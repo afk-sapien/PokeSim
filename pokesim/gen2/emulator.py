@@ -24,7 +24,8 @@ from ..runtime.game_loop import GEN2_WAIT, Decider, GameLoop
 from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
-from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
+from ..runtime import ledger as progress_ledger
+from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NO_PROGRESS, PARK, Supervisor
 from ..runtime.supervision import report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
@@ -104,7 +105,7 @@ def solid(image):
 # any new progress reloads as before (runtime/supervision.py).
 RELOAD_AFTER_PARK = True
 # The stalls that can set the goal that stopped aside, and the failure each one records.
-PARKS = {'stuck': decide.STUCK, 'no progress': decide.NO_PROGRESS, 'a menu task kept failing': decide.MENU_FAILED}
+PARKS = {'stuck': decide.STUCK, NO_PROGRESS: decide.NO_PROGRESS, 'a menu task kept failing': decide.MENU_FAILED}
 # The pipeline sources of the collection's goal besides its rungs: an activity under way, and the Day Care
 # walk or the patrol when no rung has work.
 PARK_SOURCES = frozenset({'holds', 'collection'})
@@ -199,7 +200,7 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2)
+        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
         self.reloads = 0
         self.last_reload = 0.0
         self.supervisor = Supervisor(store)
@@ -685,8 +686,9 @@ class Emulator(EmulatorBase):
         kept = collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
                          getattr(self.policy, 'demand', None) or {})
         if kept:
-            # Durable progress only the worker can judge, so quiet_unclimbed's stretch ends here too.
+            # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
             invariants.note_progress(self)
+            progress_ledger.of(self).durable('collected')
         if gained or kept:
             self.stall.progress(self.play_clock.frames, now)
 
@@ -704,6 +706,8 @@ class Emulator(EmulatorBase):
             self.progress_key, self.progress_frame = key, self.frame
             self.stuck_frame = self.frame
             self.failure_streak = 0
+            # A new key is activity, not durable progress, for the progress ledger.
+            progress_ledger.of(self).active()
 
     def _reset_watch(self):
         """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
@@ -908,6 +912,7 @@ class Emulator(EmulatorBase):
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
             self.stall.frame = None
             self.waiting = True
+            progress_ledger.of(self).hidden('idle')
             return
         # Walking the grass while the clock is wrong is the plan too. It earns no progress, so only
         # the progress clocks restart; a patrol that stops moving still trips the stuck checks.
@@ -915,6 +920,7 @@ class Emulator(EmulatorBase):
         if self.waiting:
             self.progress_frame = self.frame
             self.stall.frame = None
+            progress_ledger.of(self).hidden('waiting')
         limit, frame = config.STUCK_RELOAD_SECONDS * 60, self.frame
         failure = self.policy.take_failure()
         if failure:
@@ -932,7 +938,7 @@ class Emulator(EmulatorBase):
         elif frame - self.stuck_frame > limit:
             self._unstick(self.stuck_frame, 'stuck')
         elif frame - self.progress_frame > 3 * limit:
-            self._unstick(self.progress_frame, 'no progress')
+            self._unstick(self.progress_frame, NO_PROGRESS)
         elif frame - self.screen_frame >= SCREEN_FRAMES:
             level = back_out(self.policy)
             self.screen_frame = frame
@@ -989,7 +995,7 @@ class Emulator(EmulatorBase):
         # watch clocks still pointed at its frames, which kept the guards and reward checks off.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2)
+        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self._reset_watch()

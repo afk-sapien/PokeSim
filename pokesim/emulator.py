@@ -36,10 +36,11 @@ from .runtime import battle_clock, capture, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
+from .runtime import ledger as progress_ledger
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, LoopGuard, StallWatch, held_rose  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held, held_rose  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -127,7 +128,7 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1)
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
         self.supervisor = Supervisor(store)
         self.commands: queue.Queue = queue.Queue()
         self.manual: queue.Queue = queue.Queue(maxsize=MANUAL_QUEUE)
@@ -470,8 +471,10 @@ class Emulator(EmulatorBase):
     def _note_progress(self, previous, snap):
         """Restart the stall clocks on a new high (Supervisor.progressed), which also starts the ladder
         again. A journal entry alone is not progress, so neither a replay after a reload nor a gift
-        loop restarts them. A rise in Pokémon held does, until stalls.GEN1_HELD_RISE goes."""
-        gained = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships)
+        loop restarts them. A rise in Pokémon held does, until stalls.GEN1_HELD_RISE goes, and the
+        progress ledger counts a new most held for as long."""
+        gained = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
+                                            held(snap) if GEN1_HELD_RISE else None)
         stall = getattr(self, 'stall', None)
         if stall is not None and (gained or held_rose(previous, snap)):
             stall.progress(self.play_clock.frames, time.time())
@@ -956,7 +959,7 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1)
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):

@@ -69,6 +69,19 @@ def best_level(db, species, identity):
                       'AND species = ? AND identity = ?', (species, identity)).fetchone()[0]
 
 
+def durable_progress(db, after):
+    """(id, kind, frame, goal, species, identity, score) of the net checkpoint rows and the net improve
+    rows without a level after id ``after``, oldest first. The progress ledger reads them."""
+    return db.execute('SELECT id, kind, frame, goal, species, identity, score FROM progress_events '
+                      "WHERE id > ? AND net = 1 AND (kind = 'checkpoint' OR kind = 'improve' AND score IS NULL) "
+                      'ORDER BY id', (after,)).fetchall()
+
+
+def last_progress_id(db):
+    """The newest progress row's id, or 0 before the first."""
+    return db.execute('SELECT MAX(id) FROM progress_events').fetchone()[0] or 0
+
+
 def add_encounters(db, goal, hour, encounters, target, met_rule):
     """Add to the encounter counters of one goal in one game hour."""
     db.execute('INSERT INTO encounter_counts(goal, hour, encounters, target, met_rule) VALUES (?, ?, ?, ?, ?) '
@@ -88,3 +101,10 @@ def stall_truth(db, kind=None):
     sql = 'SELECT id, frame, ts, kind, source, detail_json FROM stall_truth'
     query = db.execute(sql + ' WHERE kind=? ORDER BY id', (kind,)) if kind else db.execute(sql + ' ORDER BY id')
     return query.fetchall()
+
+
+def stall_truth_between(db, first, last, kinds):
+    """(kind, source, detail_json) of the rows of ``kinds`` from frame ``first`` to ``last``, oldest first."""
+    kinds = tuple(kinds)
+    return db.execute(f'SELECT kind, source, detail_json FROM stall_truth WHERE frame BETWEEN ? AND ? '
+                      f'AND kind IN ({_marks(kinds)}) ORDER BY id', (first, last, *kinds)).fetchall()

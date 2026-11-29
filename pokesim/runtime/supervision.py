@@ -37,12 +37,13 @@ from dataclasses import dataclass
 from ..pcvalue import BOXES_FULL
 from ..planning.monitor import LEGENDARY_RETRY, STOOD_DOWN
 from ..stalls import LossLoop
+from .ledger import KEEP_MONS, ProgressLedger, trim  # noqa: F401
 
 KEY = 'supervisor-ladder-v1'
 BEST_KEY = 'supervisor-best-v1'
 MONITOR_KEY = 'supervisor-monitor-v1'
-# Pokémon whose own bests are kept. A gift and release loop brings a new one each time.
-KEEP_MONS = 64
+# The names of the bests in the progress score, in order. A new one other than experience is durable progress.
+SCORE = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins')
 # Reloads in a row without new progress before the run is reported as stalled, and the report's title.
 STALL_RELOADS = 3
 STALL_TITLE = 'Stuck? The adventure had to reload three times'
@@ -55,6 +56,9 @@ LEAGUE_RESTARTS = 3
 MAX_RELOADS = 12
 # The guards' reason for a battle that neither side can finish. Waiting longer cannot help it.
 CANNOT_END = 'battle cannot end'
+# Gen II's guard for a run whose progress key stood still. The key moves with activity, so the ledger
+# takes no trigger from it.
+NO_PROGRESS = 'no progress'
 # The help request of a run that has stopped making game progress.
 STOPPED = 'The policy has stopped making game progress'
 # The policy's mode once it drops its way to a goal and looks for another.
@@ -215,14 +219,6 @@ def mon_key(mon):
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
 
 
-def _trim(table, party):
-    """Forget the oldest Pokémon past ``KEEP_MONS``, never one in the party."""
-    extra = len(table) - KEEP_MONS
-    if extra > 0:
-        for key in [key for key in table if key not in party][:extra]:
-            del table[key]
-
-
 class Supervisor:
     """The reload ladder of one adventure, the same in Red, Blue and Yellow and in Gold, Silver and Crystal.
 
@@ -248,6 +244,8 @@ class Supervisor:
         self.boss = None
         # Recent losses to each boss, which the loss loop check counts. It stays in shadow.
         self.loss_loop = LossLoop(saved.get('losses'))
+        # The quiet stretch and the rungs it would climb, in shadow too.
+        self.ledger = ProgressLedger(store)
 
     @property
     def stalled(self):
@@ -277,20 +275,26 @@ class Supervisor:
         if self.reloads >= MAX_RELOADS and give_up():
             reloads = self.reloads
             self.reset()
-            return Rung(GIVE_UP, reloads)
+            return self._tripped(why, Rung(GIVE_UP, reloads))
         if self.reloads >= MAX_RELOADS or looping():
             first, self.exhausted = not self.exhausted, True
             if first:
                 self._save()
-            return Rung(HOLD, self.reloads, first=first)
+            return self._tripped(why, Rung(HOLD, self.reloads, first=first), loop=self.reloads < MAX_RELOADS)
         if park is not None and self.may_park(reload_after_park) and park():
             self.reloads += 1
             self._save()
-            return Rung(PARK, self.reloads)
+            return self._tripped(why, Rung(PARK, self.reloads))
         self.reloads += 1
         self._save()
         league = (self.reloads >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
-        return Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS)
+        return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS))
+
+    def _tripped(self, why, rung, loop=False):
+        """Tell the progress ledger of a guard that tripped, unless the trigger was Gen II's progress key."""
+        if why != NO_PROGRESS:
+            self.ledger.tripped(why, rung.kind, loop)
+        return rung
 
     def restarted_league(self, wins):
         """Count a League attempt restarted from its entry save. True when it is time to call the League run off.
@@ -326,7 +330,7 @@ class Supervisor:
         self._save()
         return True
 
-    def progressed(self, snapshot, areas, wins):
+    def progressed(self, snapshot, areas, wins, held=None):
         """Whether the run beat its own best, which starts the ladder again.
 
         Wandering to new tiles is not progress, so only a new high counts: badges, event flags, Pokédex
@@ -336,14 +340,20 @@ class Supervisor:
         A level 100 party walking eggs to hatching earns no experience, so each egg counts once per
         cycle below its fewest seen and once on hatching. A reload back to a fuller egg replays steps
         that already counted.
+
+        The progress ledger reads the same snapshot in shadow, with the new bests other than experience
+        and a hatch as durable progress. ``held`` is the Pokémon held, for Red, Blue and Yellow.
         """
         party = snapshot.party
         score = (snapshot.badges.bit_count(), sum(byte.bit_count() for byte in snapshot.event_flags),
                  len(snapshot.owned), areas, sum(getattr(mon, 'experience', 0) or 0 for mon in party), wins)
         best = self.best if len(self.best) == len(score) else (0,) * len(score)
         gained = any(new > old for new, old in zip(score, best))
+        # The first score only sets the bests, as each Pokémon's first sight does.
+        gains = [name for name, new, old in zip(SCORE, score, best)
+                 if new > old and name != 'experience'] if best is self.best else []
         changed = gained or best is not self.best
-        trained = False
+        trained = hatched = False
         keys = set()
         for mon in party:
             key = mon_key(mon)
@@ -358,13 +368,15 @@ class Supervisor:
             fewest = self.eggs.get(key)
             if fewest is None and cycles >= 0 or fewest is not None and cycles < fewest:
                 trained |= fewest is not None
+                hatched |= fewest is not None and fewest >= 0 and cycles < 0
                 self.eggs[key], changed = cycles, True
         if changed:
             self.best = tuple(max(new, old) for new, old in zip(score, best))
-            _trim(self.trained, keys)
-            _trim(self.eggs, keys)
+            trim(self.trained, keys)
+            trim(self.eggs, keys)
             if self.store is not None:
                 self.store.set(BEST_KEY, {'score': list(self.best), 'trained': self.trained, 'eggs': self.eggs})
+        self.ledger.look(snapshot, gains, hatched, held)
         if gained or trained:
             self.reset()
         return gained or trained

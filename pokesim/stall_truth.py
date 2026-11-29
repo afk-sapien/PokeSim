@@ -4,9 +4,10 @@ Each stall bundle, help request and restart writes one row to ``stall_truth`` in
 pokesim.sqlite. A bundle folder is pruned to the newest few, but its row stays. A new game keeps every
 row, since the replay reads the whole history of the adventure. Nothing reads the rows for a decision.
 
-``kind`` is ``bundle``, ``help`` or ``restart``. ``source`` says who caused a restart: ``owner`` for an
-action on a page, ``supervisor`` when a worker that exited is started again, and ``boot`` when the app
-starts the adventures that were running. Other details go in ``detail_json``.
+``kind`` is ``bundle``, ``help``, ``restart`` or ``ledger``. ``source`` says who caused a restart:
+``owner`` for an action on a page, ``supervisor`` when a worker that exited is started again, and
+``boot`` when the app starts the adventures that were running. Other details go in ``detail_json``.
+A ``ledger`` row is a rung the progress ledger would climb in shadow (runtime/ledger.py).
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from .state import connect, journal, kv
 
 log = logging.getLogger(__name__)
 
-KINDS = frozenset({'bundle', 'help', 'restart'})
+KINDS = frozenset({'bundle', 'help', 'restart', 'ledger'})
 # Both generations ask for help with these words, so the start of the reason names the request.
 LOOP = 'The run is caught in a loop'
 

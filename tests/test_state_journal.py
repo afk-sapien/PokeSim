@@ -16,7 +16,7 @@ from pokesim.store import Store
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
 MODULES = ('activity_ledger.py', 'league_history.py', 'gen2/activity.py', 'stalls.py', 'progress_events.py',
-           'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py')
+           'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
 # A module that reaches past pokesim.state names one of these. ``self.lock`` is a class's own thread lock.
 RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
 

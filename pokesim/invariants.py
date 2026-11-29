@@ -18,6 +18,9 @@ named by the class, for 60 game minutes after it trips.
 import logging
 from collections import Counter, deque
 
+from .runtime.ledger import INTERVAL as RUNG_INTERVAL
+from .runtime.ledger import LAST_RUNG
+from .runtime.ledger import LIMIT as QUIET_LIMIT
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from .stalls import GEN1_HELD_RISE, held
@@ -27,15 +30,9 @@ log = logging.getLogger(__name__)
 WINDOW = 60 * MINUTE
 # The start of the reason of a help request for a tripped class.
 REPEATED = 'The run keeps repeating work a healthy run never does.'
-# A quiet stretch's first rung is due at its limit, StallWatch's 120 game minutes until each goal
-# declares its expected quiet, and each later rung one interval after the last climb. A stretch at the
-# last rung is held and counts nothing more (progress-and-recovery.md sections 4.4 and 6). The interval
-# is twice the longest a healthy run went from a rung to durable progress, 41.7 game minutes after a
-# stand-down on the deep Yellow postgame rung, rounded up to a whole game minute. It holds until the
-# store copies replay of section 5 measures it again.
-QUIET_LIMIT = 120 * MINUTE
-RUNG_INTERVAL = 84 * MINUTE
-LAST_RUNG = 5
+# A quiet stretch's first rung is due at its limit and each later rung one interval after the last
+# climb, the progress ledger's own values (runtime/ledger.py). A stretch at the last rung is held and
+# counts nothing more (progress-and-recovery.md sections 4.4 and 6).
 # The recovery actions that climb, beside the Supervisor ladder's own rungs (runtime/supervision.py).
 STAND_DOWN, BACK_OUT, RELOAD_IN_PLACE, BATTLE_RELOAD = 'stand-down', 'back out', 'reload in place', 'reload'
 
@@ -124,6 +121,8 @@ class Quiet:
         self.count = self.longest = 0
         # The most frames from a stretch's last climb to the progress that ended it, and that climb's kind.
         self.climbs = [0, None]
+        # Told of each climb, with its frame and kind, as the progress ledger is in a worker.
+        self.acted = None
 
     def start(self, frame):
         self.since, self.rung, self.due, self.last = frame, 0, frame + self.limit, None
@@ -142,6 +141,8 @@ class Quiet:
         if self.since is None:
             self.start(frame)
         self.last = frame, kind
+        if self.acted is not None:
+            self.acted(frame, kind)
         if kind == HOLD:
             self.rung = LAST_RUNG
         elif self.rung < LAST_RUNG and frame >= self.since + self.limit:
@@ -271,15 +272,17 @@ def note_progress(host):
 
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
-    once a run. ``tripped`` maps each tripped class to what tripped it."""
+    once a run. ``tripped`` maps each tripped class to what tripped it. ``acted`` is told of each
+    recovery action (Quiet.climbed)."""
 
-    def __init__(self, generation, limits=None):
+    def __init__(self, generation, limits=None, acted=None):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
         self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat',
                                                         'unknown_screen')}
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
         self.quiet = Quiet(generation)
+        self.quiet.acted = acted
         self.names, self.tripped, self.stood = {}, {}, []
         self.when = {}   # The frame each class tripped on.
         self.reset()
