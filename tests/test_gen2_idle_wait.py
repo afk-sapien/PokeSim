@@ -18,7 +18,7 @@ def guard(*, waiting, still=False, stuck_frame=None):
     from pokesim.gen2.emulator import Emulator
     reloads, recoveries = [], []
     frame = 10 ** 6
-    policy = SimpleNamespace(recoveries=0, take_failure=lambda: None, idle=lambda snapshot: still,
+    policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: still,
                              waiting=lambda snapshot: waiting, recover=lambda level: recoveries.append(level))
     emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                           snapshot=SimpleNamespace(valid=True, started=True), frame=frame, last_reload_frame=0,
@@ -57,7 +57,7 @@ def test_a_rewinding_reload_keeps_the_guards_watching_the_clock_wait():
     assert emu.frame >= emu.guard_frame and not emu.waiting
     # The patrol then counts as waiting at the first check, 60 frames after the reload grace ends.
     emu.frame += 3600
-    policy = SimpleNamespace(recoveries=0, take_failure=lambda: None, idle=lambda snapshot: False,
+    policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: True, recover=lambda level: None)
     reloads = []
     emu.__dict__.update(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),

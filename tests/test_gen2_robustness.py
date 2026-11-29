@@ -336,7 +336,7 @@ def make_emulator(**extra):
     events = []
     recoveries = []
     reloads = []
-    policy = SimpleNamespace(recoveries=0, failure=None, details=lambda: {},
+    policy = SimpleNamespace(recoveries=0, backouts=0, failure=None, details=lambda: {},
                              take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: False, recover=lambda level: recoveries.append(level),
                              hopeless_battle=lambda snapshot: False)

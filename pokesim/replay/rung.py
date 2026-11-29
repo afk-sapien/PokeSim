@@ -183,22 +183,6 @@ def idle(run, frames):
         run.frame += frames
 
 
-def _stand_downs(run, seen):
-    """Stand-downs since the last call, as goal keys. ``seen`` carries what was already counted."""
-    if run.generation == 2:
-        stood = dict(run.policy.monitor_tables.get('stood_down') or {})
-        found = [key for key, when in stood.items() if seen.get(key) != when]
-        seen.clear()
-        seen.update(stood)
-        return found
-    outcomes = run.policy.collection.director.outcomes
-    last = outcomes[-1] if outcomes else None
-    if last is None or seen.get('last') is last:
-        return []
-    seen['last'] = last
-    return [last['key']] if last['status'] == 'deferred' else []
-
-
 def _goal_events(key, previous, current, cards=None, demand=None):
     """The progress events of ``current`` for goal ``key``. Any goal also progresses on experience. A level
     can take many battles, and a training detour fights its battles while the policy reports the goal it
@@ -351,6 +335,7 @@ def run_one(args, watch=None):
     """Play one checkpoint and write its run file. ``watch``, called with the run and each snapshot, ends
     the run early when it returns true, as the ladder gate does on a stall."""
     randomizer = randomize(args.randomizer, args.rom)
+    from pokesim.invariants import Invariants
     from pokesim.planning.monitor import Monitor
     run, read, game = _open(Path(args.rom), Path(args.state), args.data_root, args.seed, args.fair_wild_dvs)
     idle(run, args.lead_in)
@@ -358,11 +343,13 @@ def run_one(args, watch=None):
     monitor = Monitor()
     start = run.frame
     titles, spans, wasted = {}, Counter(), Counter()
-    stand_downs, seen = [], {}
-    _stand_downs(run, seen)
+    stand_downs = []
     errors = 0
     recoveries = getattr(run.policy, 'recoveries', 0)
     snapshot = read()
+    # The invariant counters, which also name the stand-downs. The first look counts nothing.
+    invariants = Invariants(run.generation)
+    invariants.observe(run.policy, snapshot, run.frame)
     cards = _cards(run)
     party = [_levels(snapshot)]
     span = None  # [row, frames, progressed]
@@ -440,7 +427,8 @@ def run_one(args, watch=None):
         if now != counted:
             flees[line].update(now - counted)
             counted = now
-        for stood in _stand_downs(run, seen):
+        invariants.observe(run.policy, current, run.frame)
+        for stood in invariants.stood:
             stand_downs.append({'key': stood, 'goal': line, 'frame': run.frame})
         if current is not None and run.generation == 2 and key == 'collection_release':
             released += _released(snapshot, current, run.frame)
@@ -464,6 +452,7 @@ def run_one(args, watch=None):
         'flees': {line: dict(counts) for line, counts in flees.items()}, 'randomizer': randomizer,
         'fair_wild_dvs': bool(args.fair_wild_dvs),
         'story': [key for key in story if key not in (story if held is None else held)],
+        'invariants': invariants.report(),
     }
     if shadow is not None:
         result['shadow'] = {**shadow.summary(), 'frames_by_pick': dict(would)}
@@ -567,7 +556,7 @@ def gate_rung(args):
     result = run_one(audit, watch)
     summary = {'ladder': args.ladder.name, 'rung': args.rung, 'seed': args.seed, 'randomizer': code,
                'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall, **shares(result),
-               'story': result['story']}
+               'story': result['story'], 'invariants': result['invariants']}
     if result.get('pipeline') is not None:
         summary['pipeline'] = result['pipeline']
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
@@ -599,6 +588,14 @@ def mean_result(runs):
     if len(pipelines) == len(runs):
         result['pipeline'] = {field: sum(pipeline[field] for pipeline in pipelines)
                               for field in ('decisions', 'agreed', 'frames', 'frames_agreed')}
+    counted = [run for run in runs if 'invariants' in run]   # A tree from before the counters has none.
+    if counted:
+        # Each counter's worst value over the seeds, as [value, key, seed], and every class a seed tripped.
+        result['invariants'] = {metric: max(([*run['invariants'][metric], run['seed']] for run in counted
+                                             if metric in run['invariants']), key=lambda worst: worst[0])
+                                for metric in counted[0]['invariants'] if metric != 'tripped'}
+        result['invariants']['tripped'] = [[run['seed'], kind, message] for run in counted
+                                           for kind, message in run['invariants']['tripped'].items()]
     return result
 
 
@@ -633,12 +630,15 @@ def compare(results, baseline, points=GATE_WASTE_POINTS, further=GATE_FURTHER_PO
     """What a gate run did worse than the baseline: a run that failed, more stalls than the baseline had, more
     errors, fewer story milestones, or a wasted share up by more than ``points``. A rung that earned more
     milestones may rise by ``further``. A rung played on several seeds is judged on its runs together
-    (``mean_result``). A rung the baseline lacks is only reported."""
+    (``mean_result``). A tripped invariant counter fails a rung whatever its baseline. Other changes on a
+    rung the baseline lacks are only reported."""
     problems = []
     for result in results:
         name = f'{result["ladder"]}/{result["rung"]}'
         base = baseline.get(name)
         seeds = len(result.get('seeds', ()))
+        problems += [f'{name}: {kind} on seed {seed}, {message}'
+                     for seed, kind, message in (result.get('invariants') or {}).get('tripped', [])]
         if result.get('failed'):
             problems.append(f'{name}: the run failed, {result["failed"]}')
         elif base is not None:

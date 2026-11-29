@@ -164,7 +164,8 @@ class Gen2Adapter:
             self.screen_key, self.screen_frame = screen, run.frame
         elif run.frame - self.screen_frame >= SCREEN_FRAMES:
             # The guards back out of a screen that stopped changing, then mix in other buttons.
-            run.policy.recover(1 if run.policy.recoveries % 3 == 0 else 2)
+            from .policy import back_out
+            back_out(run.policy)
             self.screen_frame = run.frame
 
     def waiting(self, run, snapshot):

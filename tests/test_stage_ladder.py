@@ -571,6 +571,25 @@ def test_a_rung_on_three_seeds_keeps_the_mean_and_counts_its_stalls():
     assert failed == {'ladder': 'gold', 'rung': 'badges_6', 'seeds': [7, 8, 9], 'failed': 'seed 8: exit 1'}
 
 
+def test_a_tripped_invariant_fails_the_rung_whatever_its_baseline():
+    # The invariant counters are hard fails. No baseline entry, no stall it already had and no waste share
+    # excuses one, and the paired stage never judges it again.
+    churn = 'KAKUNA moved between the party and the PC 40 times in 60 game minutes, more than 12'
+    clean = {'pc_churn': [3, 'KAKUNA'], 'unknown_screen': [1, None], 'tripped': {}}
+    churned = {'pc_churn': [40, 'KAKUNA'], 'unknown_screen': [0, None], 'tripped': {'pc_churn': churn}}
+    # A merge base from before the counters reports none.
+    runs = [dict(_run(7, 10.0, ['fog', 'storm']), invariants=clean),
+            dict(_run(8, 10.0, ['fog', 'storm']), invariants=churned), _run(9, 10.0, ['fog', 'storm'])]
+    result = stage_ladder.mean_result(runs)
+    assert result['invariants'] == {'pc_churn': [40, 'KAKUNA', 8], 'unknown_screen': [1, None, 7],
+                                    'tripped': [[8, 'pc_churn', churn]]}
+    problems = [f'gold/badges_6: pc_churn on seed 8, {churn}']
+    assert stage_ladder.compare([result], GOLD_BASE) == problems
+    assert stage_ladder.compare([result], {}) == problems
+    assert stage_ladder.waste_only([dict(result, waste=20.0)], GOLD_BASE) == []
+    assert 'invariants' not in stage_ladder.mean_result([_run(7, 10.0), _run(8, 10.0)])
+
+
 def test_a_rung_on_three_seeds_fails_on_more_stalls_fewer_milestones_or_a_higher_mean_waste():
     baseline = {'gold/badges_6': {'stall': 'quiet', 'stalls': 1, 'errors': 0.33, 'waste': 10.0, 'milestones': 2.67,
                                   'story': ['fog', 'storm', 'mineral']}}

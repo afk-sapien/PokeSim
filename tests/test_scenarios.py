@@ -161,6 +161,36 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
     assert play(scenario)['failure'] == failure
 
 
+def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, monkeypatch):
+    # A run that boxes a Kakuna and takes it out again every 10 game seconds still achieves something each
+    # minute, so only the PC churn counter stops it.
+    import pokesim.scenarios as scenarios
+    from pokesim.invariants import LIMITS
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    lead = SimpleNamespace(species=157, nick='TYPHLOSION', name='Typhlosion', trainer_id=1, dvs=(15, 15, 15, 15),
+                           level=50, hp=100, status=0)
+    kakuna = SimpleNamespace(species=14, nick='KAKUNA', name='Kakuna', trainer_id=1, dvs=(1, 2, 3, 4), level=9, hp=20,
+                             status=0)
+    snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 36', party=[lead, kakuna])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_pc'), flees={}, recoveries=0, details=lambda: {})
+    run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
+
+    def step(_):
+        run.frame += 5 * MINUTE // 60
+        if run.frame % (10 * MINUTE // 60) == 0:
+            snapshot.party = [lead] if len(snapshot.party) == 2 else [lead, kakuna]
+    run.step = step
+    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
+                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    result = play(Scenario(name='pc', folder=tmp_path, checkpoint=checkpoint))
+    limit = LIMITS[2]['pc_churn']
+    assert result['failure'] == (f'pc_churn: KAKUNA moved between the party and the PC {limit + 1} times in 60 game '
+                                 f'minutes, more than {limit}')
+    assert result['invariants']['pc_churn'] == [limit + 1, 'KAKUNA']
+
+
 def test_a_scenario_idles_its_frames_before_the_first_decision(tmp_path, monkeypatch):
     # An idle plays the same save on another stream of in-game luck. The budget starts after it.
     import pokesim.scenarios as scenarios

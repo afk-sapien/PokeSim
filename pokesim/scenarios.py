@@ -26,6 +26,7 @@ from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS,
 from .checkpoints import read_manifest
 from .events import diff
 from .game_data import VARIANT_ENV, current_variant
+from .invariants import Invariants
 from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, W_EVENT_FLAGS, W_IS_IN_BATTLE, W_MONEY,
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
@@ -911,6 +912,7 @@ def play(scenario, rom=None, progress=None):
         target = int(value) if name == 'owned' and value.isdigit() else None
         others, foe, inherited = 0, None, True
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
+        invariants = Invariants(run.generation)
         while run.frame < end:
             snapshot = read()
             if snapshot.in_battle == 1:
@@ -949,6 +951,10 @@ def play(scenario, rom=None, progress=None):
             if held is not None and run.frame - churn.since >= held * MINUTE:
                 failure = f'{churn.key} held for {held} game minutes in one stretch'
                 break
+            tripped = invariants.observe(run.policy, snapshot, run.frame)
+            if tripped:
+                failure = f'{tripped[0]}: {invariants.tripped[tripped[0]]}'
+                break
             battle_frame = watch.battle_clock(snapshot, battle_frame, run.frame)
             worst = max(worst, run.frame - progress_frame)
             if run.frame - progress_frame >= scenario.max_quiet_game_minutes * MINUTE:
@@ -978,6 +984,7 @@ def play(scenario, rom=None, progress=None):
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.reset()
+                invariants.reset()
                 battle_frame = None
                 continue
             run.step(snapshot)
@@ -997,7 +1004,7 @@ def play(scenario, rom=None, progress=None):
         return {'name': scenario.name, 'generation': run.generation, 'passed': failure is None, 'failure': failure,
                 'pipeline': pipeline,
                 'game_minutes': (run.frame - start) // MINUTE, 'worst_quiet_minutes': worst // MINUTE,
-                'goal_changes': churn.report(run.frame),
+                'goal_changes': churn.report(run.frame), 'invariants': invariants.report(),
                 'reached_frame': reached_frame, 'followed_frame': followed_frame, 'reloads': reloads, 'policy_recoveries': run.policy.recoveries, 'achieved': achieved[-12:],
                 'achievements': len(achieved), 'final_map': final.map_name, 'flees': flees,
                 'final_party': [[mon.name, mon.level, mon.hp, mon.status] for mon in final.party],

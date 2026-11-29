@@ -32,7 +32,7 @@ from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
 from . import journal
 from .ledger import balls
-from .policy import Policy
+from .policy import Policy, back_out
 from .release import headroom
 from pokecore.gen2.ram import BADGES, read_snapshot
 from .store_stock import StoreStock
@@ -925,8 +925,7 @@ class Emulator(EmulatorBase):
         elif frame - self.progress_frame > 3 * limit:
             self._unstick(self.progress_frame, 'no progress')
         elif frame - self.screen_frame >= SCREEN_FRAMES:
-            level = 1 if self.policy.recoveries % 3 == 0 else 2
-            self.policy.recover(level)
+            level = back_out(self.policy)
             self.screen_frame = frame
             log.warning('the screen has not changed for %d frames, recovery level %d', SCREEN_FRAMES, level)
         self._check_stall()

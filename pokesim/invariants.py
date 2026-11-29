@@ -1,0 +1,232 @@
+"""Invariant counters: repeated work a healthy run never does, counted during any run.
+
+Four classes of waste each have a counter.
+
+- pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
+- goal_flap: one goal stood down, per 60 game minutes.
+- task_repeat: one menu task started outside battle, per 60 game minutes, or one trade preparation phase
+  begun, per preparation, or either held past a game-minute budget in one stretch.
+- unknown_screen: back-outs of screens no plan knew, per 60 game minutes.
+
+Each limit is twice the worst value measured on healthy runs of its generation. A run past a limit has
+tripped that class, and the ladder gate and the stuck replays fail it whatever its baseline says.
+"""
+from collections import Counter, deque
+
+from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
+
+WINDOW = 60 * MINUTE
+
+# The limits of each generation: counts in any 60 game minutes, phases begun in one trade preparation, or
+# game minutes in one stretch. Each is twice the worst value on healthy runs of that generation: the ladder
+# gate at 30, 60 and 120 game minutes, the stuck replays that pass, and trade preparations from saved
+# states that end ready. Gen I's trade limit is past its travel deadline, which ends a preparation first.
+LIMITS = {
+    1: {'pc_churn': 16, 'goal_flap': 4, 'task_repeat': 168, 'task_minutes': 3.6, 'trade_repeat': 2,
+        'trade_minutes': 22.2, 'unknown_screen': 12},
+    2: {'pc_churn': 10, 'goal_flap': 6, 'task_repeat': 64, 'task_minutes': 2.2, 'trade_repeat': 2,
+        'trade_minutes': 10.8, 'unknown_screen': 0},
+}
+# The class each counter trips.
+CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
+           'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
+           'unknown_screen': 'unknown_screen'}
+# The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
+# other phases end a preparation, so their time is not judged.
+TIMED_PHASES = {'travelling', 'storage'}
+
+
+class Window:
+    """Events per key in the last 60 game minutes, and the most any key had at once."""
+
+    def __init__(self):
+        self.events, self.worst = {}, [0, None]
+
+    def add(self, key, frame, count=1):
+        """Note ``count`` events of ``key`` at ``frame`` and return its total in the window."""
+        if len(self.events) > 256:
+            self.events = {k: kept for k, kept in self.events.items() if kept and kept[-1][0] > frame - WINDOW}
+        events = self.events.setdefault(key, deque())
+        events.append((frame, count))
+        while events[0][0] <= frame - WINDOW:
+            events.popleft()
+        total = sum(n for _, n in events)
+        if total > self.worst[0]:
+            self.worst = [total, key]
+        return total
+
+
+class Held:
+    """What is in hand, since when, and the longest stretch any judged one held. A menu task is the same
+    task while it is the same object, a phase while it has the same name."""
+
+    def __init__(self, same):
+        self.same, self.longest = same, [0, None]
+        self.reset()
+
+    def reset(self):
+        self.primed, self.ref, self.key, self.since, self.timed = False, None, None, 0, False
+
+    def look(self, ref, key, frame, timed=True):
+        """Note what is in hand at ``frame``. Returns whether a new one started, and the stretch that held
+        up to now as (key, frames), or None when nothing judged was in hand. The first look after a reset
+        starts nothing."""
+        started = self.primed and not self.same(ref, self.ref)
+        if not self.primed:
+            self.primed, self.ref, self.key, self.since, self.timed = True, ref, key, frame, timed
+        held = (self.key, frame - self.since) if self.ref is not None and self.timed else None
+        if held and held[1] > self.longest[0]:
+            self.longest = [held[1], held[0]]
+        if started:
+            self.ref, self.key, self.since, self.timed = ref, key, frame, timed
+        return started and ref is not None, held
+
+
+def stand_downs(generation, policy, seen):
+    """Stand-downs since the last call, as goal keys. ``seen`` carries what was already counted. Gold,
+    Silver and Crystal keep each goal's last stand-down frame, Red, Blue and Yellow their director's last
+    outcome."""
+    if generation == 2:
+        stood = dict((getattr(policy, 'monitor_tables', None) or {}).get('stood_down') or {})
+        found = [key for key, when in stood.items() if seen.get(key) != when]
+        seen.clear()
+        seen.update(stood)
+        return found
+    outcomes = getattr(getattr(getattr(policy, 'collection', None), 'director', None), 'outcomes', None)
+    last = outcomes[-1] if outcomes else None
+    if last is None or seen.get('last') is last:
+        return []
+    seen['last'] = last
+    return [last['key']] if last['status'] == 'deferred' else []
+
+
+def party_read(snapshot):
+    """The party as a count of each Pokémon's identity, its trainer ID and DVs, so an evolution or a hatch
+    moves nothing. None when the read is not one to trust: missing, in battle, glitched or mid join."""
+    if snapshot is None or getattr(snapshot, 'in_battle', 0) or not getattr(snapshot, 'valid', True):
+        return None
+    party = getattr(snapshot, 'party', None) or ()
+    if any(getattr(mon, 'pending', False) for mon in party):
+        return None
+    return Counter((mon.trainer_id, tuple(mon.dvs)) for mon in party)
+
+
+def menu_task(policy):
+    """The menu task in hand and its key: a Gold, Silver or Crystal menu task, or a Red, Blue or Yellow
+    shortcut."""
+    menu = getattr(policy, 'menu', None)
+    if menu is not None:
+        return menu, policy.task_key(menu)
+    shortcut = getattr(policy, 'shortcut', None)
+    machine = getattr(shortcut, 'machine', None)
+    return (machine, shortcut.key) if machine is not None else (None, None)
+
+
+def label(key):
+    return ' '.join(str(part) for part in key) if isinstance(key, tuple) else str(key)
+
+
+class Invariants:
+    """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
+    once a run. ``tripped`` maps each tripped class to what tripped it."""
+
+    def __init__(self, generation, limits=None):
+        self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
+        self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat',
+                                                        'unknown_screen')}
+        self.task = Held(lambda a, b: a is b)
+        self.phase = Held(lambda a, b: a == b)
+        self.names, self.tripped, self.stood = {}, {}, []
+        self.reset()
+
+    def reset(self):
+        """Forget the last reads. A reload restores the policy and the party, so its counts and stand-downs
+        can go back, and the next observe starts from what it holds then. The windows are kept."""
+        self.party = self.last = self.backouts = self.seen = None
+        self.task.reset()
+        self.phase.reset()
+
+    def over(self, metric, value):
+        limit = self.limits.get(metric)
+        if metric.endswith('_minutes') and limit is not None:
+            limit *= MINUTE
+        return limit is not None and value > limit and CLASSES[metric] not in self.tripped
+
+    def trip(self, metric, message, found):
+        self.tripped[CLASSES[metric]] = message
+        found.append(CLASSES[metric])
+
+    def observe(self, policy, snapshot, frame, trade=None):
+        """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is
+        under way."""
+        found = []
+        self.look_party(snapshot, frame, found)
+        self.look_stand_downs(policy, frame, found)
+        menu, key = menu_task(policy)
+        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle.
+        outside = not getattr(snapshot, 'in_battle', 0)
+        self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=outside)
+        phase = (trade or {}).get('phase')
+        self.look_held(self.phase, 'trade', phase, phase, frame, phase in TIMED_PHASES, found)
+        if phase is None:
+            # A player may trade many times an hour, so a phase counts again only within one preparation.
+            self.windows['trade_repeat'].events.clear()
+        backouts = getattr(policy, 'backouts', None)
+        if backouts is not None and self.backouts is not None and backouts > self.backouts:
+            count = self.windows['unknown_screen'].add(None, frame, backouts - self.backouts)
+            if self.over('unknown_screen', count):
+                self.trip('unknown_screen', f'{count} back-outs of screens no plan knew in 60 game minutes, more '
+                          f'than {self.limits["unknown_screen"]}', found)
+        self.backouts = backouts
+        return found
+
+    def look_party(self, snapshot, frame, found):
+        read = party_read(snapshot)
+        stable, self.last = read is not None and read == self.last, read
+        if not stable or read == self.party:
+            return
+        for mon in snapshot.party:
+            self.names[(mon.trainer_id, tuple(mon.dvs))] = getattr(mon, 'nick', None) or str(mon.species)
+        if self.party is not None:
+            for who, moves in ((read - self.party) + (self.party - read)).items():
+                count = self.windows['pc_churn'].add(who, frame, moves)
+                if self.over('pc_churn', count):
+                    self.trip('pc_churn', f'{self.names.get(who, who)} moved between the party and the PC {count} '
+                              f'times in 60 game minutes, more than {self.limits["pc_churn"]}', found)
+        self.party = read
+
+    def look_stand_downs(self, policy, frame, found):
+        primed, self.seen = self.seen is not None, {} if self.seen is None else self.seen
+        self.stood = stand_downs(self.generation, policy, self.seen)
+        if not primed:
+            self.stood = []
+        for key in self.stood:
+            count = self.windows['goal_flap'].add(key, frame)
+            if self.over('goal_flap', count):
+                self.trip('goal_flap', f'{key} stood down {count} times in 60 game minutes, more than '
+                          f'{self.limits["goal_flap"]}', found)
+
+    def look_held(self, held, kind, ref, key, frame, timed, found, counted=True):
+        started, stretch = held.look(ref, key, frame, timed)
+        what = f'the {key} menu task' if kind == 'task' else f'the trade phase {key}'
+        if started and counted:
+            count = self.windows[f'{kind}_repeat'].add(key, frame)
+            if self.over(f'{kind}_repeat', count):
+                when = 'started {} times in 60 game minutes' if kind == 'task' else 'began {} times in one preparation'
+                self.trip(f'{kind}_repeat', f'{what} {when.format(count)}, more than '
+                          f'{self.limits[f"{kind}_repeat"]}', found)
+        if stretch is not None and self.over(f'{kind}_minutes', stretch[1]):
+            what = f'the {stretch[0]} menu task' if kind == 'task' else f'the trade phase {stretch[0]}'
+            self.trip(f'{kind}_minutes', f'{what} held for more than {self.limits[f"{kind}_minutes"]:g} game minutes '
+                      'in one stretch', found)
+
+    def report(self):
+        """The worst value of each counter as [value, key], with held time in game minutes, and what tripped."""
+        report = {metric: list(window.worst) for metric, window in self.windows.items()}
+        worst, who = report['pc_churn']
+        report['pc_churn'] = [worst, self.names.get(who, who)]
+        for metric, held in (('task_minutes', self.task), ('trade_minutes', self.phase)):
+            frames, key = held.longest
+            report[metric] = [round(frames / MINUTE, 1) if frames else 0, key]
+        report['tripped'] = dict(self.tripped)
+        return report

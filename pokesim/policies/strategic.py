@@ -209,6 +209,7 @@ class StrategicPolicy(Policy):
         self.reason = self.goal.reason
         self.completed = {}
         self.recoveries = 0
+        self.backouts = 0   # B presses on a screen the plan could not handle (pokesim.invariants).
         self.decisions = 0
         self.journey = []
         self.interactions = {}
@@ -720,19 +721,24 @@ class StrategicPolicy(Policy):
             self.watch = ActionWatch()
             self.watch.last_failure = s.frame
             if kind != 'overworld':
+                self.backouts += 1
                 return tap('b')
             return self._recover(s)
         if self.intent and self.intent_since is not None and frame - self.intent_since > 900:
             self.intent = None
             self.recoveries += 1
             self.reason = "The action did not complete, return to a known menu"
-            return tap("b") if kind != "overworld" else wait()
+            if kind == "overworld":
+                return wait()
+            self.backouts += 1
+            return tap("b")
         if self.unchanged_since is not None and frame - self.unchanged_since > 1800:
             self.recoveries += 1
             self.intent = None
             self.unchanged_since = frame
             self.reason = "No progress detected, retry from a known state"
             if kind not in ("overworld", "dialogue", "naming"):
+                self.backouts += 1
                 return tap("b")
         actions = self._dispatch(s, scr, kind, mem)
         self.last_action = (pos, actions[0].button)

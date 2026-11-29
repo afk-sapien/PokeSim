@@ -30,10 +30,20 @@ from .state import SAVE_VERSION, Goal, Saved
 from .storage import StoragePart
 from .story import StoryPart
 
-__all__ = ['Goal', 'Memory', 'Policy', 'SAVE_VERSION', 'SUBSTATUS_TRANSFORMED', 'Saved', 'transformed', 'update_world']
+__all__ = ['Goal', 'Memory', 'Policy', 'SAVE_VERSION', 'SUBSTATUS_TRANSFORMED', 'Saved', 'back_out', 'transformed',
+           'update_world']
 
 # Cut, Strength and Whirlpool, the field moves the Move Deleter removes, in the order it picks them.
 DELETED = (15, 70, 250)
+
+
+def back_out(policy):
+    """Back out of a screen that stopped changing, which no plan knew: B first, then other buttons as well
+    unless the last back-out started a new round of three. Returns the recovery level."""
+    policy.backouts += 1
+    level = 1 if policy.recoveries % 3 == 0 else 2
+    policy.recover(level)
+    return level
 
 
 class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPart, ItemPart, BattlePart, protocol.Policy):
@@ -97,6 +107,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.refused_in_row = 0
         self.result_ref = None
         self.recoveries = 0
+        self.backouts = 0   # Back-outs of a screen that stopped changing, which no plan knew (pokesim.invariants).
         self.stranded = 0
         self.rescue = deque()
         # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.
