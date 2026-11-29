@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
+
+### Changed
+
+- The `emulator` extra needs pyboy-rs 0.2 (`pyboy-rs>=0.2,<0.3`), where it took 0.1.7 to 0.1.9.
+  pyboy-rs 0.2 follows the Game Boy hardware's timer, interrupt and LCD timing where 0.1 followed
+  PyBoy 2.7.0, so the same input from the same state can play out on other frames.
+- `emulator_state` loads every state format the installed pyboy-rs loads, read from
+  `backend_formats()`, so pyboy-rs 0.2 loads `pyboy-format-15` states and writes
+  `pyboy-format-15+pyboy-rs-3`. `Emulator.state_body(state)` gives the PyBoy format 15 part of a
+  state, without the pyboy-rs section after it.
 
 ### Added
 
