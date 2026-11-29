@@ -64,6 +64,9 @@ def capture(source, output, rom, game_data):
     record = {'settings': settings, 'checkpoint': state.name,
               'checkpoint_sha256': metadata['sha256'], 'start_frame': metadata['frame'],
               'note': 'Database backup and latest complete autosave are separate snapshots, not an atomic application backup'}
+    # The clean cartridge and the bytes the checkpoint was played on. A save from before the manifest
+    # carried the second has only the first.
+    record.update({key: metadata[key] for key in ('rom_sha1', 'rom_sha256') if metadata.get(key)})
     (output / 'fixture.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({key: value for key, value in record.items() if key != 'settings'}, indent=2))
 

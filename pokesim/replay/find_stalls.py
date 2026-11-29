@@ -38,9 +38,18 @@ def main(argv=None, prog=None):
     parser.add_argument('--seed', type=int, default=7, help='vary the choices, including from a checkpoint')
     parser.add_argument('--fair-wild-dvs', nargs='?', const=True, type=bytes.fromhex, metavar='KEY',
                         help='play Fair wild DVs, keyed by the seed or by an adventure\'s hex key')
+    parser.add_argument('--adventure', type=Path, metavar='JSON',
+                        help="an adventure.json or fixture.json whose settings the run plays, so a patched "
+                             "cartridge's checkpoint plays on that cartridge")
     args = parser.parse_args(argv)
     if args.hours <= 0 or args.stall_minutes <= 0 or args.give_up_minutes < 0:
         parser.error('--hours and --stall-minutes must be positive')
+    if args.adventure:
+        from pokesim.randomized import use_adventure
+        try:
+            use_adventure(args.adventure, args.rom)
+        except ValueError as error:
+            parser.error(str(error))
     root = Path(__file__).resolve().parents[2]
     if args.output.resolve().is_relative_to(root) and not args.output.resolve().is_relative_to(root / 'data'):
         parser.error('Outputs contain private game data. Choose a folder outside the checkout.')

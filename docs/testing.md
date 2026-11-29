@@ -167,6 +167,13 @@ uv run --locked python -m pokesim.replay stuck-scenarios run
 POKESIM_SCENARIO_TESTS=1 uv run --locked --extra dev pytest tests/test_scenarios.py -q
 ```
 
+Every save manifest, `report.json` and `fixture.json` names the clean cartridge (`rom_sha1`) and the
+bytes the emulator booted (`rom_sha256`), which differ on an adventure that plays a patched
+cartridge. A load on other bytes is refused with both hashes. To replay such an adventure's save, give
+`find-stalls`, `validate-progress` or `stuck-scenarios` its settings with `--adventure` and the
+adventure's `adventure.json` or a fixture's `fixture.json`. A save from before `rom_sha256` loads as
+before and logs one line saying its cartridge bytes are unverified.
+
 `capture` also edits the copied save into a situation that is hard to reach by playing:
 
 ```sh

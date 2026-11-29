@@ -2,8 +2,11 @@
 from dataclasses import dataclass
 import hashlib
 import io
+import logging
 from pathlib import PurePosixPath
 import zipfile
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,32 @@ def unsupported_message():
 def identify(raw):
     digest = hashlib.sha1(raw).hexdigest()
     return next((cartridge for cartridge in CARTRIDGES if cartridge.sha1 == digest), None)
+
+
+# The records from before rom_sha256 that have said so, one line each.
+_UNVERIFIED = set()
+
+
+def check_bytes(metadata, booted):
+    """Refuse a checkpoint, scenario or fixture record played on other cartridge bytes than ``booted``, the
+    sha256 of the bytes this run booted.
+
+    A patched adventure boots its clean ROM patched in memory, so the clean ROM's SHA-1 cannot tell the
+    two apart. A record with no ``rom_sha256`` was written before records carried it. It loads as before,
+    and says once that its cartridge bytes are unverified."""
+    recorded = metadata.get('rom_sha256')
+    if not recorded:
+        key = (metadata.get('rom_sha1'), metadata.get('sha256'), metadata.get('frame'))
+        if key not in _UNVERIFIED:
+            _UNVERIFIED.add(key)
+            log.info('a checkpoint at frame %s has no rom_sha256, so the cartridge bytes it was played on are '
+                     'unverified', metadata.get('frame'))
+        return
+    if recorded != booted:
+        raise ValueError(f'This checkpoint was played on cartridge bytes with sha256 {recorded}, and this run '
+                         f'booted bytes with sha256 {booted}. A patched adventure plays only on its patched '
+                         'cartridge: give a replay tool the adventure\'s settings with --adventure and its '
+                         'adventure.json or fixture.json')
 
 
 def by_version(version):

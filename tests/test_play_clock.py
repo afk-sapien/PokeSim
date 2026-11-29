@@ -87,11 +87,13 @@ def test_autosave_persists_clock_in_store_and_checkpoint(tmp_path):
     emu.mem = Mock()
     emu.mem.to_dict.return_value = {}
     emu.rom_sha1 = 'test-rom'
+    emu.pb = Mock(rom_sha256='booted-bytes')
     emu.frame = 0
     emu.executed_frames = 0
     emu.legendary_recovery = LegendaryRecovery({'pending': {'150': 1234}, 'attempts': {'150': 1}})
     emu._state_bytes = lambda: b'save'
     emu._autosave()
+    assert store.checkpoint_metadata(store.latest_state())['rom_sha256'] == 'booted-bytes'
     assert store.checkpoint_metadata(store.latest_state())['play_clock'] == emu.play_clock.state_dict()
     assert store.checkpoint_metadata(store.latest_state())['legendary_recovery'] == emu.legendary_recovery.state_dict()
     store.close()

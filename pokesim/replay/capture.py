@@ -159,6 +159,9 @@ def capture(args):
             shutil.copyfile(args.fallback.with_suffix(suffix), folder / f'fallback{suffix}')
         scenario['fallback'] = 'fallback.state'
     (folder / 'scenario.json').write_text(json.dumps(scenario, indent=2) + '\n', encoding='utf-8')
+    # The tracked row names the clean cartridge only. The bytes the save was played on stay in the
+    # private start.json, since a patched cartridge's sha256 depends on nothing but its settings and
+    # the clean ROM, so a small setting could be found from it by trying them.
     row = {'name': args.name, 'rom_sha1': read_manifest(start.with_suffix('.json')).get('rom_sha1', ''),
            'state_sha256': state_sha256(folder / 'start.state'), 'frames': frames, 'expect': args.expect}
     if report.get('kind'):

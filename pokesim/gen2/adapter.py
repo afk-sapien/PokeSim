@@ -58,6 +58,8 @@ class Gen2Adapter:
         run.data = self.data = cartridge_game_data(rom, self.game, self.data_root)
         # A randomized run (RANDOMIZER set) plays the patched cartridge, as the managed worker does.
         run.pb = boot(rom_stream(rom), sound=False)
+        # The bytes booted, which the run's saves name and its loads compare.
+        self.rom_sha256 = run.pb.rom_sha256
         # Before the step count and the Mart stock register their hooks, so the trace knows them.
         run.tracer = trace_module.for_run(trace, 2, run.pb, run.seed)
         run.pb.set_emulation_speed(0)
@@ -110,9 +112,12 @@ class Gen2Adapter:
 
     def check(self, metadata):
         from pokecore.emulator_state import validate_runtime
+
+        from ..cartridges import check_bytes
         if metadata.get('rom_sha1') != self.sha1 or metadata.get('generation') != 2:
             raise ValueError('This checkpoint belongs to a different cartridge')
         validate_runtime(metadata)
+        check_bytes(metadata, self.rom_sha256)
 
     def before_load(self, run, first):
         # A reload resumes at the furthest clock reading, so the one before it is kept.

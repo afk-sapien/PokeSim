@@ -168,6 +168,8 @@ def write_bundle(folder: Path, state: bytes, metadata: dict, report: dict, png: 
     if png:
         CheckpointStore.atomic_write(folder / 'noticed.png', png)
     extra = {'has_before': before is not None}
+    # The clean cartridge and the bytes the run booted, so a reader of the report knows which game it is.
+    extra.update({key: metadata[key] for key in ('rom_sha1', 'rom_sha256') if metadata.get(key)})
     if segments:
         # A closed segment is never written again, so a link to its files costs no space until it is pruned.
         for segment in segments:

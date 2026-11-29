@@ -107,8 +107,8 @@ class HeadlessRun(runtime_trace.HeadlessPins):
 
     def manifest(self):
         """The manifest a checkpoint of this moment carries."""
-        return checkpoint_manifest(self.policy, rom_sha1=self.rom_sha1, frame=self.frame,
-                                   **self.adapter.manifest_fields(self))
+        return checkpoint_manifest(self.policy, rom_sha1=self.rom_sha1, rom_sha256=self.pb.rom_sha256,
+                                   frame=self.frame, **self.adapter.manifest_fields(self))
 
     def state(self):
         """The save state of this moment."""

@@ -20,6 +20,9 @@ def opened(monkeypatch):
     class Emulator:
         def __init__(self, rom, **kwargs):
             self.memory, self.state = bytearray(0x10000), None
+            # The bytes booted, as pokecore's emulator names them.
+            with open(rom, 'rb') as file:
+                self.rom_sha256 = hashlib.sha256(file.read()).hexdigest()
             emulators.append(self)
 
         def set_emulation_speed(self, speed):

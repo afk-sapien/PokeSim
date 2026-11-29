@@ -303,8 +303,9 @@ class EmulatorBase:
         return {}
 
     def _manifest(self):
-        return checkpoint_manifest(self.policy, rom_sha1=self.rom_sha1, frame=self.frame, play_clock=self.play_clock,
-                                   store=self.store, legendary_recovery=self.legendary_recovery,
+        return checkpoint_manifest(self.policy, rom_sha1=self.rom_sha1, rom_sha256=getattr(self.pb, 'rom_sha256', None),
+                                   frame=self.frame, play_clock=self.play_clock, store=self.store,
+                                   legendary_recovery=self.legendary_recovery,
                                    **self._manifest_fields())
 
     def _write_autosave(self):

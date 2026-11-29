@@ -10,7 +10,9 @@ from types import SimpleNamespace
 
 from pokecore.emulator import Emulator as PyBoy
 from pokesim.adapter import Gen1Adapter
+from pokesim.cartridges import check_bytes
 from pokesim.checkpoints import CheckpointStore, open_state
+from pokesim.randomized import rom_stream
 from pokesim.runtime.game_loop import Decider, GameLoop, write_gen1_options
 from pokesim.yellow import open_emulator
 
@@ -33,7 +35,9 @@ def run(rom, checkpoint, frames):
         raise ValueError('This replay requires a strategic checkpoint')
     # The version and emulator a scripted run picks, which refuses Yellow under Red's game data.
     cartridge = Gen1Adapter(raw, rom_sha1)
-    pb = open_emulator(str(rom), default=PyBoy, yellow=cartridge.yellow, window='null', sound_emulated=False)
+    # A patched adventure's settings (--adventure) boot its patched bytes, as its worker does.
+    pb = open_emulator(rom_stream(rom), default=PyBoy, yellow=cartridge.yellow, window='null', sound_emulated=False)
+    check_bytes(metadata, pb.rom_sha256)
     pb.set_emulation_speed(0)
     policy = StrategicPolicy(42)
     policy.load_state_dict(metadata['policy_state'])
@@ -116,9 +120,18 @@ def main(argv=None, prog=None):
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--frames', type=int, default=432000)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--adventure', type=Path, metavar='JSON',
+                        help="an adventure.json or fixture.json whose settings the replay plays, so a patched "
+                             "cartridge's checkpoint plays on that cartridge")
     args = parser.parse_args(argv)
     if args.frames <= 0:
         parser.error('--frames must be positive')
+    if args.adventure:
+        from pokesim.randomized import use_adventure
+        try:
+            use_adventure(args.adventure, args.rom)
+        except ValueError as error:
+            parser.error(str(error))
     if args.output.resolve() in (args.rom.resolve(), args.checkpoint.resolve(), args.checkpoint.with_suffix('.json').resolve()):
         parser.error('Output must not overwrite a replay input')
     result = run(args.rom, args.checkpoint, args.frames)

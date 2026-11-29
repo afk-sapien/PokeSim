@@ -109,6 +109,9 @@ def main(argv=None, prog=None):
                         help='a cartridge to replay with, repeatable. By default ROM_PATH, BLUE_ROM_PATH, '
                              'YELLOW_ROM_PATH and the cartridges in GEN2_CARTRIDGE_DIR, chosen by the checkpoint ROM hash')
     parser.add_argument('--root', type=Path, default=Path(os.environ.get('POKESIM_SCENARIOS', DEFAULT_ROOT)))
+    parser.add_argument('--adventure', type=Path, metavar='JSON',
+                        help="an adventure.json or fixture.json to play the scenarios with its settings, so a "
+                             "patched cartridge's scenarios replay on that cartridge. Only its game's scenarios play")
     commands = parser.add_subparsers(dest='command', required=True)
     showing = commands.add_parser('show', help='describe a scenario after its edits')
     showing.add_argument('scenario', type=Path)
@@ -119,6 +122,16 @@ def main(argv=None, prog=None):
     running.add_argument('--output', type=Path, help='write the full results as JSON')
     running.set_defaults(action=run)
     args = parser.parse_args(argv)
+    if args.adventure:
+        from pokesim.randomized import use_adventure
+        from pokesim.scenarios import rom_candidates
+        try:
+            rom = use_adventure(args.adventure, args.rom or rom_candidates())
+        except ValueError as error:
+            parser.error(str(error))
+        # The patched cartridge only, since its settings would patch any other game wrongly.
+        if rom is not None:
+            args.rom = [rom]
     return args.action(args)
 
 

@@ -2,18 +2,29 @@
 
 An adventure stores one share code, such as ``PSR1-RED-WS-12345``, chosen when it is created.
 Its worker patches the clean ROM in memory and boots from those bytes. The patched copy is never
-written to disk, so the clean file keeps the identity that saves, checkpoints, trackers and trades
-rely on. Only the tables the planner reads (wild slots, starters and leader parties) follow the
-seed. Fishing, gifts, trades and static encounters are not randomized.
+written to disk, so the clean file keeps the identity that trackers and trades rely on. Saves,
+checkpoints, stall reports and fixtures name the clean ROM's SHA-1 and, beside it, the sha256 of the
+bytes booted, and a load on other bytes is refused (cartridges.check_bytes). Only the tables the
+planner reads (wild slots, starters and leader parties) follow the seed. Fishing, gifts, trades and
+static encounters are not randomized.
+
+An offline tool plays an adventure's cartridge with ``--adventure`` (``use_adventure``). The code
+stays in the process: no log line, report or message prints it.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+import json
+import logging
 import os
 from pathlib import Path
 
 ENV = 'RANDOMIZER'
+log = logging.getLogger(__name__)
+# Whether this process has read a Gen I table the settings rewrite. Settings given after that would
+# leave the planner on the clean tables while the emulator plays the patched cartridge.
+_tables_read = False
 
 
 def validate(code, version=None):
@@ -75,6 +86,42 @@ def rom_stream(rom_path):
     return io.BytesIO(run.rom)
 
 
+def use_adventure(path, roms):
+    """Play this process on the cartridge an adventure plays, from its ``adventure.json`` or a fixture's
+    ``fixture.json`` at ``path``. ``roms`` is the clean ROM or ROMs a tool was given.
+
+    Returns None for a clean cartridge, which changes nothing. For a patched one it returns the ROM of
+    the adventure's game and installs the settings as the worker does, before any table is read. The
+    code is read here and kept in the environment, and nothing prints it."""
+    settings = json.loads(Path(path).read_text(encoding='utf-8')).get('settings') or {}
+    code = settings.get('randomizer') or ''
+    if not code:
+        return None
+    if _tables_read:
+        raise ValueError("The adventure's settings came after this process read the game tables. Give them "
+                         "with the tool's --adventure option, before anything is played")
+    from pokecore.randomizer import decode_share_code
+
+    from . import config
+    from .cartridges import identify
+    try:
+        game = decode_share_code(code)[0]
+    except ValueError:
+        # Not chained, since the decoder's own message may quote the code.
+        raise ValueError(f'{path} does not hold a valid patched cartridge setting') from None
+    candidates = [Path(roms)] if isinstance(roms, (str, Path)) else [Path(rom) for rom in roms]
+    rom = next((rom for rom in candidates if rom.is_file()
+                and getattr(identify(rom.read_bytes()), 'version', None) == game), None)
+    if rom is None:
+        raise ValueError(f'The adventure plays Pokémon {game.title()}. Give the tool that clean cartridge')
+    os.environ[ENV] = validate(code, game)
+    os.environ['ROM_PATH'] = str(rom.resolve())
+    # The ROM the tables' run is read from, which config fixed when it was first imported.
+    config.ROM_PATH = Path(os.environ['ROM_PATH'])
+    log.info("playing the adventure's patched Pokémon %s cartridge", game.title())
+    return rom
+
+
 def status():
     """Share code and options for the run page, or None when this adventure is not randomized."""
     run = current()
@@ -96,6 +143,9 @@ def _gen1_tables(run):
 
 def gen1_game_data(name, data, variant):
     """Rewrite a loaded Gen I bundle file for this process's randomized run."""
+    global _tables_read
+    if name in ('strategy.json', 'collection.json'):
+        _tables_read = True
     run = current() if name in ('strategy.json', 'collection.json') else None
     if run is None or run.effective.generation != 1 or (variant == 'yellow') != (run.version == 'yellow'):
         return data

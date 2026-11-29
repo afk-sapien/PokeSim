@@ -11,6 +11,7 @@ import time
 
 from .. import config, invariants, seeds
 from ..audio import AudioFeed
+from ..cartridges import check_bytes
 from ..checkpoints import open_state
 from ..events import HIGH, LOW
 from ..progress_events import mon_identity
@@ -434,6 +435,7 @@ class Emulator(EmulatorBase):
         if metadata is None:
             raise ValueError('Gen II checkpoints require cartridge identity metadata')
         validate_runtime(metadata)
+        check_bytes(metadata, getattr(self.pb, 'rom_sha256', None))
         running = self._clock_reading()
         if running is not None:
             self._remember_clock(running)

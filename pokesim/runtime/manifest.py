@@ -11,13 +11,15 @@ from pokecore.emulator_state import checkpoint_metadata
 from .. import __version__, config
 
 
-def checkpoint_manifest(policy, *, rom_sha1, frame, generation=1, pb=None, policy_name=None, run_memory=None,
-                        play_clock=None, store=None, legendary_recovery=None, history=None, store_rows=None):
+def checkpoint_manifest(policy, *, rom_sha1, frame, rom_sha256=None, generation=1, pb=None, policy_name=None,
+                        run_memory=None, play_clock=None, store=None, legendary_recovery=None, history=None,
+                        store_rows=None):
     """The manifest for the game as it is now.
 
-    Gen II saves with the clock locked to game time, so it passes the emulator ``pb``, the lock goes
-    into the manifest and Core leaves off the legacy PyBoy tag. The optional parts are left out when
-    a writer has none.
+    ``rom_sha1`` names the clean cartridge and ``rom_sha256`` the bytes the emulator booted, which differ
+    from the clean file's on a patched adventure. Gen II saves with the clock locked to game time, so it
+    passes the emulator ``pb``, the lock goes into the manifest and Core leaves off the legacy PyBoy tag.
+    The optional parts are left out when a writer has none.
     """
     manifest = {'app_version': __version__}
     if generation == 2:
@@ -27,8 +29,10 @@ def checkpoint_manifest(policy, *, rom_sha1, frame, generation=1, pb=None, polic
         manifest.update(checkpoint_metadata(rtc_clock=lock), rtc_clock=lock, generation=2)
     else:
         manifest.update(checkpoint_metadata())
-    manifest.update(rom_sha1=rom_sha1, frame=frame, policy=policy_name or config.POLICY,
-                    policy_state=policy.state_dict(),
+    manifest['rom_sha1'] = rom_sha1
+    if rom_sha256 is not None:
+        manifest['rom_sha256'] = rom_sha256
+    manifest.update(frame=frame, policy=policy_name or config.POLICY, policy_state=policy.state_dict(),
                     run_memory=run_memory.to_dict() if run_memory is not None else {})
     if play_clock is not None:
         manifest['play_clock'] = play_clock.state_dict()

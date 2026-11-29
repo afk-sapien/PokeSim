@@ -19,6 +19,7 @@ from .yellow import YELLOW_SHA1, open_emulator
 
 from . import config
 from .audio import AudioFeed, enable_checkpoint_sound
+from .cartridges import check_bytes
 from .checkpoints import open_state
 from .events import HIGH, Event, RunMemory, diff
 from . import invariants, progress_events, rewards, seeds, stall_truth
@@ -325,6 +326,7 @@ class Emulator(EmulatorBase):
             if metadata.get("rom_sha1") != self.rom_sha1:
                 raise ValueError("Checkpoint was created with a different ROM")
             validate_runtime(metadata)
+            check_bytes(metadata, getattr(self.pb, 'rom_sha256', None))
             if metadata.get("policy") != config.POLICY:
                 raise ValueError("Checkpoint requires a different policy")
         with open_state(path) as f:

@@ -45,6 +45,8 @@ class Gen1Adapter:
         # A randomized run (RANDOMIZER set) plays the patched cartridge, as the managed worker does.
         run.pb = open_emulator(rom_stream(rom), default=CoreEmulator, yellow=self.yellow, window='null',
                                sound_emulated=False, snapshot=True)
+        # The bytes booted, which the run's saves name and its loads compare.
+        self.rom_sha256 = run.pb.rom_sha256
         # Before fair DVs register their hook, so the trace knows it.
         run.tracer = runtime_trace.for_run(trace, 1, run.pb, run.seed)
         run.pb.set_emulation_speed(0)
@@ -108,9 +110,12 @@ class Gen1Adapter:
 
     def check(self, metadata):
         from pokecore.emulator_state import validate_runtime
+
+        from .cartridges import check_bytes
         validate_runtime(metadata)
         if metadata['rom_sha1'] != self.sha1:
             raise ValueError('ROM or emulator version does not match the checkpoint')
+        check_bytes(metadata, self.rom_sha256)
 
     def before_load(self, run, first):
         pass
