@@ -62,7 +62,10 @@ testpaths = ["tests"]
 # one process.
 addopts = "-n 12 --dist loadgroup"
 filterwarnings = ["ignore::UserWarning"]
-markers = ["slow: a long test that runs only when POKESIM_SLOW_TESTS=1, as the local nightly run sets"]
+markers = [
+    "slow: a long test that runs only when POKESIM_SLOW_TESTS=1, as the local nightly run sets",
+    "linux_host: a test of a host tool that runs only on Linux, skipped on macOS and Windows",
+]
 
 [tool.setuptools.package-data]
 pokesim = ["web/static/*", "web/static/fonts/*", "broker/static/*", "_build.json", "story/*.json"]

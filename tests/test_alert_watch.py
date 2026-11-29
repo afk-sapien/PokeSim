@@ -13,6 +13,8 @@ sys.path.insert(0, str(TOOLS))
 
 import alert_watch  # noqa: E402
 
+pytestmark = pytest.mark.linux_host
+
 
 def run(monkeypatch, state, problems, command=()):
     monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(problems)))
@@ -83,7 +85,6 @@ def host(tmp_path):
     return check
 
 
-@pytest.mark.skipif(sys.platform == 'win32', reason='the watch runs on a Linux host')
 def test_a_down_or_unreachable_app_is_one_alert_and_a_deploy_is_quiet(host):
     assert 'a deploy is running' in host('DEPLOYING')
     assert 'app_down' in host('DOWN') and 'is not running' in host('DOWN')

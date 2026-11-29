@@ -6,6 +6,8 @@ import pytest
 
 from tools import preflight
 
+pytestmark = pytest.mark.linux_host
+
 JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest">
 <testcase classname="tests.test_scenarios" name="test_the_player_gets_going_again[red-a]"/>

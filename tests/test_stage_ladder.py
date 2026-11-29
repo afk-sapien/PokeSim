@@ -3,7 +3,6 @@ import contextlib
 import gzip
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -611,7 +610,7 @@ def test_the_tracked_baseline_is_the_default_and_names_every_rung_once():
         assert all(isinstance(key, str) for key in rung.get('story', [])), name
 
 
-@pytest.mark.skipif(shutil.which('flock') is None, reason='needs flock')
+@pytest.mark.linux_host
 def test_a_load_gate_inside_a_heavy_run_runs_at_once(tmp_path, monkeypatch):
     # A gate run under the heavy lock once waited 14 hours on the lock its own parent held.
     monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
@@ -623,7 +622,7 @@ def test_a_load_gate_inside_a_heavy_run_runs_at_once(tmp_path, monkeypatch):
     assert done.stdout == 'ran\n'
 
 
-@pytest.mark.skipif(shutil.which('flock') is None, reason='needs flock')
+@pytest.mark.linux_host
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 def test_a_load_gate_runs_its_command_at_nice_10_or_lower_priority(tmp_path, monkeypatch, mode):
     # The local runs rule asked agents to add nice -n 10 by hand, and a full suite once ran at nice 0.
@@ -655,7 +654,7 @@ def fake_systemd(tmp_path, fragment):
     return bin_dir, log
 
 
-@pytest.mark.skipif(shutil.which('flock') is None, reason='needs flock')
+@pytest.mark.linux_host
 @pytest.mark.parametrize('mode', ['pytest', 'heavy'])
 def test_a_load_gate_runs_its_command_in_the_tests_slice_once(tmp_path, monkeypatch, mode):
     # The owner caps all local PokeSim work at 12 cores, so test runs go in the slice the sims share.
@@ -675,7 +674,7 @@ def test_a_load_gate_runs_its_command_in_the_tests_slice_once(tmp_path, monkeypa
     assert scopes[0].startswith('--user --scope --quiet --collect --slice=pokesim-tests.slice sh ')
 
 
-@pytest.mark.skipif(shutil.which('flock') is None, reason='needs flock')
+@pytest.mark.linux_host
 @pytest.mark.parametrize('fragment', ['', None])
 def test_a_load_gate_without_the_slices_runs_uncapped(tmp_path, monkeypatch, fragment):
     # systemd calls a slice with no unit file loaded too, so the gate looks for the file. A machine

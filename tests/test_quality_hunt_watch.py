@@ -3,7 +3,9 @@ import importlib.util
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+import pytest
+
+ROOT =Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location('quality_hunt_watch_tool', ROOT / 'tools' / 'quality_hunt_watch.py')
 tool = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tool)
@@ -196,6 +198,7 @@ def test_collect_reads_files_only_so_every_auth_mode_works(tmp_path, monkeypatch
     assert gold['captures'] == [[16, 5.0]]
 
 
+@pytest.mark.linux_host
 def test_the_overnight_watch_reads_the_app_without_its_site():
     for name in ('overnight_watch.sh', 'alert_watch.sh'):
         script = (ROOT / 'tools' / name).read_text(encoding='utf-8')
@@ -203,6 +206,7 @@ def test_the_overnight_watch_reads_the_app_without_its_site():
     assert 'urllib' not in (ROOT / 'tools' / 'quality_hunt_watch.py').read_text(encoding='utf-8')
 
 
+@pytest.mark.linux_host
 def test_the_overnight_watch_lets_the_helper_check_gen2_data_it_already_has():
     # The helper checks each game's manifest and prepares the data again when it fails, so no folder
     # check may skip it.
@@ -211,6 +215,7 @@ def test_the_overnight_watch_lets_the_helper_check_gen2_data_it_already_has():
     assert '.release-local/gen2-data/gen2' not in script
 
 
+@pytest.mark.linux_host
 def test_the_overnight_watch_only_health_checks_the_hosted_app():
     """The tests and the quality hunts follow the local dev instance, so the hosted app gets one SSH call."""
     script = (ROOT / 'tools' / 'overnight_watch.sh').read_text(encoding='utf-8')

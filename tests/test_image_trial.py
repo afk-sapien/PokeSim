@@ -13,7 +13,9 @@ import pytest
 from pokesim.app.coordinator import SUMMARY
 from tools import image_trial
 
-LINE = '2026-11-11 10:05:00,000 {level} pokesim.app.{name}: {message}'
+pytestmark = pytest.mark.linux_host
+
+LINE ='2026-11-11 10:05:00,000 {level} pokesim.app.{name}: {message}'
 
 
 def trial_log(*extra, gen1=3, gen2=3, failed=0, summary=True):

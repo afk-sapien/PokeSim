@@ -18,6 +18,8 @@ from pokesim.strategy_data import SPECIES
 from tools import live_soak
 from tools.stage_ladder import attempt
 
+pytestmark = pytest.mark.linux_host
+
 HOUR = live_soak.FRAMES_PER_HOUR
 SQUIRTLE = 177
 

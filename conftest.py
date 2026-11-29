@@ -1,6 +1,11 @@
-"""Slow tests that run only on request, and optional sharding so CI can run one suite as several jobs.
+"""Slow tests that run only on request, Linux host tool tests, and optional sharding so CI can run one suite
+as several jobs.
 
 A test marked `slow` is skipped unless POKESIM_SLOW_TESTS=1. The local nightly run sets it.
+
+A test marked `linux_host` tests a host tool that runs only on Linux, such as the deploy, the nightly run or
+the load gate. It is skipped on macOS and Windows. On Linux it may carry no skip of its own, so a missing
+command like flock fails it there instead of hiding it, and every Linux run counts it.
 
 Set POKESIM_TEST_SHARD to "index/total" (for example "2/4"). Whole test modules are assigned to shards by
 their recorded run time in tests/durations.json, so tests that share module state stay together and the
@@ -11,11 +16,14 @@ suite, and a shard that selects nothing is an error. `python tools/record_durati
 import json
 import os
 from pathlib import Path
+import sys
 
 import pytest
 
 DURATIONS = Path(__file__).resolve().parent / 'tests' / 'durations.json'
 SLOW_SKIP = pytest.mark.skip(reason='set POKESIM_SLOW_TESTS=1 to run the slow tests, as the local nightly run does')
+LINUX_HOST_SKIP = pytest.mark.skip(reason='tests a host tool that runs only on Linux')
+LINUX = sys.platform == 'linux'
 
 
 def recorded():
@@ -30,6 +38,15 @@ def recorded():
 
 
 def pytest_collection_modifyitems(config, items):
+    hosts = [item for item in items if item.get_closest_marker('linux_host')]
+    if LINUX:
+        hidden = [item.nodeid for item in hosts if item.get_closest_marker('skip') or item.get_closest_marker('skipif')]
+        if hidden:
+            raise pytest.UsageError('A Linux host tool test must run on Linux, so it takes no skip of its own: '
+                                    + ', '.join(hidden))
+    else:
+        for item in hosts:
+            item.add_marker(LINUX_HOST_SKIP)
     if os.environ.get('POKESIM_SLOW_TESTS') != '1':
         for item in items:
             if item.get_closest_marker('slow'):

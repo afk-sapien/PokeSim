@@ -270,6 +270,24 @@ def test_slow_tests_skip_unless_asked(monkeypatch):
     assert asked.get_closest_marker('skip') is None
 
 
+def test_linux_host_tool_tests_skip_off_linux_and_always_run_on_linux(monkeypatch):
+    conftest = root_conftest()
+    monkeypatch.delenv('POKESIM_TEST_SHARD', raising=False)
+    monkeypatch.setattr(conftest, 'LINUX', False)
+    host, other = Item('tests/test_a.py::host', ['linux_host']), Item('tests/test_a.py::other')
+    conftest.pytest_collection_modifyitems(Config(), [host, other])
+    assert 'only on Linux' in host.get_closest_marker('skip').kwargs['reason']
+    assert other.get_closest_marker('skip') is None
+    monkeypatch.setattr(conftest, 'LINUX', True)
+    ran = Item('tests/test_a.py::host', ['linux_host'])
+    conftest.pytest_collection_modifyitems(Config(), [ran])
+    assert ran.get_closest_marker('skip') is None
+    # A skip of its own, such as one for a missing flock, would hide the test on Linux too.
+    hidden = Item('tests/test_a.py::hidden', ['linux_host', 'skipif'])
+    with pytest.raises(pytest.UsageError, match='tests/test_a.py::hidden'):
+        conftest.pytest_collection_modifyitems(Config(), [hidden])
+
+
 def test_validate_and_gate_both_refuse_unfinished_pins():
     text = (ROOT / '.github/workflows/release.yml').read_text()
     validate = text.split('\n  gate:')[0]

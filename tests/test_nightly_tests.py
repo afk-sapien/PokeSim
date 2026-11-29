@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.linux_host
+
 ROOT = Path(__file__).resolve().parents[1]
 # What pytest prints for a run with one failed replay.
 PYTEST = '''short test summary info
