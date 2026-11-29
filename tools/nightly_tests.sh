@@ -167,9 +167,10 @@ EOF
       ROM_PATH=$ROMS/red.gb BLUE_ROM_PATH=$ROMS/blue.gb YELLOW_ROM_PATH=$ROMS/yellow.gb \
       POKESIM_SCENARIO_TESTS=1 POKESIM_SCENARIOS=$SCENARIOS POKESIM_SLOW_TESTS=1
     out=$(mktemp)
-    # The outer limit covers the wait for the heavy lock, and the inner one the tests alone.
+    # The outer limit covers the wait for the heavy lock, and the inner one the tests alone. Six workers
+    # are the most one heavy run may hold on the test machine, as in the ladder gate.
     timeout 3h sh tools/load_gate.sh heavy timeout 2h \
-      uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser -n 10 2>&1 | tee "$out"
+      uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser -n 6 2>&1 | tee "$out"
     rc=${PIPESTATUS[0]}
     summary=$(grep -E '^(=+ )?[0-9]+ (passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?)\b.* in [0-9.]+s' "$out" | tail -1)
     # xdist names a test in an xdist_group with an @<group> suffix, which the ids drop.

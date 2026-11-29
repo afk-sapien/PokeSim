@@ -108,9 +108,9 @@ GEN1_MAIN_END = 0xDA80
 ROLLING_GAME_MINUTES = 10
 REPLAY_GAME_MINUTES = 120
 REPLAY_QUIET_MINUTES = 90
-# The gate plays ten rungs at once. The environment variable marks a gate that already holds the load
-# gate's heavy lock.
-GATE_JOBS = 10
+# The gate plays six rungs at once, the most worker processes one heavy run may hold on the test
+# machine. The environment variable marks a gate that already holds the load gate's heavy lock.
+GATE_JOBS = 6
 GATE_HELD = 'POKESIM_LADDER_GATE_HELD'
 # The baseline is tracked, so it moves only in a pull request, and a branch compares with its own base.
 GATE_BASELINE = ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
