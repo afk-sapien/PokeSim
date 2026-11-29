@@ -1,13 +1,14 @@
-# Release status: 0.7.6 prepared for publication
+# Release status: 0.7.7 prepared for publication
 
-PokeSim 0.7.6 moves the emulator to PyBoy RS 0.2.0, rides the Bicycle in all six games, flies
+PokeSim 0.7.7 moves the emulator to PyBoy RS 0.2.0, rides the Bicycle in all six games, flies
 in the Red, Blue and Yellow postgame, presses through battles sooner, and fixes runs that stood
 still in training, at full bags and on blocked routes. pokecore moves to 0.13.0 and PyBoy RS to
-0.2.0. See the [release notes](docs/release-notes.md). The publication workflow must verify the
-exact tagged commit, build the packages and both container images, and verify the uploaded
-assets before making the release public. The publication receipt is recorded after that
-succeeds. PokeSim 0.7.5 was published on November 20, 2026
-([notes](docs/release-0.7.5.md)).
+0.2.0. These are the 0.7.6 changes. 0.7.6 was tagged but not published, because its macOS and
+Windows test jobs failed, and 0.7.7 fixes those tests. See the [release notes](docs/release-notes.md).
+The publication workflow must verify the exact tagged commit, build the packages and both
+container images, and verify the uploaded assets before making the release public. The
+publication receipt is recorded after that succeeds. PokeSim 0.7.5 was published on
+November 20, 2026 ([notes](docs/release-0.7.5.md)).
 
 0.5.0 moves every adventure to the Rust emulator (PyBoy RS 0.1.2 through Core 0.7.0) and adds
 Gold, Silver and Crystal. See the [0.5.0 release notes](docs/release-0.5.0.md). Core and PyBoy RS

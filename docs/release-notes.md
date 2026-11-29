@@ -1,7 +1,10 @@
-# PokeSim 0.7.6 release
+# PokeSim 0.7.7 release
 
 The emulator moves to PyBoy RS 0.2.0, the player rides the Bicycle in all six games and flies
 in the Red, Blue and Yellow postgame, and battles and training take fewer frames.
+
+These are the changes of 0.7.6, which was tagged but not published because its macOS and
+Windows test jobs failed. 0.7.7 fixes those tests and changes nothing in the application.
 
 ## PyBoy RS 0.2.0
 
@@ -40,11 +43,11 @@ format.
   `BATTLE_ANIMATIONS` setting never reached a Library adventure before, so every adventure
   played with animations on. It is now what new adventures start with.
 
-See the [changelog](../CHANGELOG.md#076) for every change.
+See the [changelog](../CHANGELOG.md#077) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.6`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.7`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
 [installation guide](desktop.md). pokecore moves to 0.13.0 and PyBoy RS to 0.2.0.
@@ -53,4 +56,4 @@ Adventures continue from their saves. Each adventure's save moves to the PyBoy R
 its first checkpoint. 0.7.5 refuses those saves with "Unsupported checkpoint emulator or state
 format", so a return to 0.7.5 needs the library backup taken before the upgrade.
 
-0.7.6 adds two indexes to the Library database and changes no table.
+0.7.7 adds two indexes to the Library database and changes no table.

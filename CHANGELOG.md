@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.7
+
+- Publish the 0.7.6 changes below. 0.7.6 was tagged but not published, because its macOS and Windows test jobs failed, and 0.7.7 changes nothing in the application.
+- For contributors, every push to `main` runs the full platform matrix, so a platform failure shows on the commit that caused it and not first on a release tag. The tests of Linux-only host tools skip on other systems through one `linux_host` marker, and every text file the tests open names its encoding, which a guard test checks in `pokesim`, `tools` and the tests. The map audit's 60-second story bound is judged on Linux, where pull requests run it, since a macOS Intel runner took 33 to 63 seconds on the same code.
+
 ## 0.7.6
 
 - Move to PyBoy RS 0.2.0. It follows real hardware timing, so the same presses from the same save play out differently than under 0.1.9. The emulator alone runs 6.8% faster on a deep Red save, 7.6% on a deep Gold save and 4.6% on a deep Crystal save. An 8-adventure library played from its newest backup for 30 minutes kept all 8 adventures running with no restart or error, and all 8 newest checkpoints were in the new format. pokecore moves to 0.13.0, which asks for PyBoy RS 0.2 or later and below 0.3.
