@@ -13,6 +13,7 @@ from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from ..navigation import Navigator
 from pokecore.gen2.ram import Memory
+from pokecore.shortcuts import current_screen
 from pokecore.gen2.state import script_running
 from ..world import update as update_world
 from ..naming import Naming
@@ -38,9 +39,13 @@ DELETED = (15, 70, 250)
 
 
 def back_out(policy):
-    """Back out of a screen that stopped changing, which no plan knew: B first, then other buttons as well
-    unless the last back-out started a new round of three. Returns the recovery level."""
+    """Back out of a screen that stopped changing: B first, then other buttons as well unless the last
+    back-out started a new round of three. Notes the screen and goal for the invariant counters
+    (pokesim.invariants). Returns the recovery level."""
     policy.backouts += 1
+    memory, goal = getattr(policy, 'memory', None), getattr(policy, 'goal', None)
+    screen = None if memory is None else current_screen(memory.memory, memory.data.game)
+    policy.backed_out = (screen, 'screen unchanged', None if goal is None else goal.key)
     level = 1 if policy.recoveries % 3 == 0 else 2
     policy.recover(level)
     return level
@@ -107,7 +112,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.refused_in_row = 0
         self.result_ref = None
         self.recoveries = 0
-        self.backouts = 0   # Back-outs of a screen that stopped changing, which no plan knew (pokesim.invariants).
+        # Back-outs of a screen that stopped changing, and the screen, cause and goal of the last one
+        # (pokesim.invariants).
+        self.backouts, self.backed_out = 0, None
         self.stranded = 0
         self.rescue = deque()
         # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.

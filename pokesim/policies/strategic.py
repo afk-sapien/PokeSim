@@ -209,7 +209,9 @@ class StrategicPolicy(Policy):
         self.reason = self.goal.reason
         self.completed = {}
         self.recoveries = 0
-        self.backouts = 0   # B presses on a screen the plan could not handle (pokesim.invariants).
+        # B presses that backed out of a screen, and the screen kind, cause and goal of the last one
+        # (pokesim.invariants).
+        self.backouts, self.backed_out = 0, None
         self.decisions = 0
         self.journey = []
         self.interactions = {}
@@ -721,8 +723,7 @@ class StrategicPolicy(Policy):
             self.watch = ActionWatch()
             self.watch.last_failure = s.frame
             if kind != 'overworld':
-                self.backouts += 1
-                return tap('b')
+                return self._back_out(kind, 'action failed')
             return self._recover(s)
         if self.intent and self.intent_since is not None and frame - self.intent_since > 900:
             self.intent = None
@@ -730,16 +731,14 @@ class StrategicPolicy(Policy):
             self.reason = "The action did not complete, return to a known menu"
             if kind == "overworld":
                 return wait()
-            self.backouts += 1
-            return tap("b")
+            return self._back_out(kind, 'action timed out')
         if self.unchanged_since is not None and frame - self.unchanged_since > 1800:
             self.recoveries += 1
             self.intent = None
             self.unchanged_since = frame
             self.reason = "No progress detected, retry from a known state"
             if kind not in ("overworld", "dialogue", "naming"):
-                self.backouts += 1
-                return tap("b")
+                return self._back_out(kind, 'screen unchanged')
         actions = self._dispatch(s, scr, kind, mem)
         self.last_action = (pos, actions[0].button)
         if self.shortcut.active:
@@ -2096,6 +2095,13 @@ class StrategicPolicy(Policy):
         direction = self.nav.explore(pos, snapshot.frame, self.rng)
         self.nav.issued(pos, direction, snapshot.frame)
         return tap(direction, 8, 12)
+
+    def _back_out(self, kind, cause):
+        """Press B to leave a ``kind`` screen, and note the back-out with its screen, cause and goal for the
+        invariant counters (pokesim.invariants)."""
+        self.backouts += 1
+        self.backed_out = (kind, cause, self.goal.key)
+        return tap('b')
 
     def _remember_failure(self, s, message):
         self.history.append({'time': ':'.join(f'{v:02d}' for v in s.playtime), 'place': s.map_name,

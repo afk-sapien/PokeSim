@@ -192,24 +192,59 @@ def test_a_goal_that_keeps_standing_down_trips_goal_flap():
     assert gen1.observe(policy, read(LEAD), 3) == ['goal_flap']
 
 
-def test_back_outs_of_unknown_screens_trip_unknown_screen():
-    counters = Invariants(2, limits={'unknown_screen': 4})
-    policy = SimpleNamespace(backouts=7)
-    assert counters.observe(policy, read(LEAD), 0) == []       # the policy's count before the run began
-    policy.backouts = 11
-    assert counters.observe(policy, read(LEAD), MINUTE) == []
-    policy.backouts = 12
-    assert counters.observe(policy, read(LEAD), 2 * MINUTE) == ['unknown_screen']
-    assert counters.tripped['unknown_screen'] == '5 back-outs of screens no plan knew in 60 game minutes, more than 4'
+def at(where):
+    """A party read on the map named ``where``."""
+    return SimpleNamespace(**vars(read(LEAD)), map_name=where)
+
+
+FOSSIL = '(action failed, goal collect_pickup, at Mt. Moon B2F)'
+RELEASE = '(screen unchanged, goal party_release, at Cinnabar Pokémon Center)'
+
+
+def test_back_outs_trip_back_outs_and_name_the_classes_in_their_window():
+    # Yellow tripped at 13 back-outs in 60 game minutes: 12 on one blank dialogue box at the Mt. Moon B2F
+    # fossil spot and 1 on Bill's PC, both screens the bot named. Every back-out counts, whatever its class,
+    # and the trip names each class by its screen, cause, goal and map, so it needs no replay.
+    counters = Invariants(1, limits={'back_outs': 4})
+    policy = SimpleNamespace(backouts=7, backed_out=None)
+    assert counters.observe(policy, at('Mt. Moon B2F'), 0) == []       # the policy's count before the run began
+    for minute in range(1, 5):
+        policy.backouts, policy.backed_out = 7 + minute, ('dialogue', 'action failed', 'collect_pickup')
+        assert counters.observe(policy, at('Mt. Moon B2F'), minute * MINUTE) == []
+    policy.backouts, policy.backed_out = 12, ('pc', 'screen unchanged', 'party_release')
+    assert counters.observe(policy, at('Cinnabar Pokémon Center'), 5 * MINUTE) == ['back_outs']
+    assert counters.tripped['back_outs'] == ('5 back-outs in 60 game minutes, more than 4: 4 on the dialogue screen '
+                                             f'{FOSSIL}, 1 on the pc screen {RELEASE}')
     policy.backouts = 20
-    assert counters.observe(policy, read(LEAD), 3 * MINUTE) == []   # each class trips once
-    assert counters.report()['unknown_screen'] == [13, None]
+    assert counters.observe(policy, at('Cinnabar Pokémon Center'), 6 * MINUTE) == []   # each class trips once
+    assert counters.report()['back_outs'] == [13, f'9 on the pc screen {RELEASE}, 4 on the dialogue screen {FOSSIL}']
+
+
+def test_a_trip_names_the_three_commonest_classes_and_counts_the_rest():
+    counters = Invariants(2, limits={'back_outs': 4})
+    policy = SimpleNamespace(backouts=0, backed_out=None)
+    counters.observe(policy, at('Route 29'), 0)
+    for backouts, screen in enumerate(('start_menu', 'start_menu', 'pc', 'mart', 'yes_no'), 1):
+        policy.backouts, policy.backed_out = backouts, (screen, 'screen unchanged', None)
+        found = counters.observe(policy, at('Route 29'), backouts * MINUTE)
+    assert found == ['back_outs']
+    assert counters.tripped['back_outs'] == (
+        '5 back-outs in 60 game minutes, more than 4: 2 on the start_menu screen (screen unchanged, no goal, at '
+        'Route 29), 1 on the pc screen (screen unchanged, no goal, at Route 29), 1 on the mart screen (screen '
+        'unchanged, no goal, at Route 29), and 1 more')
+
+
+def test_each_gen1_back_out_notes_its_screen_cause_and_goal():
+    from pokesim.policies.strategic import StrategicPolicy
+    policy = StrategicPolicy(7)
+    assert [action.button for action in policy._back_out('dialogue', 'action failed')] == ['b']
+    assert (policy.backouts, policy.backed_out) == (1, ('dialogue', 'action failed', 'boot'))
 
 
 def test_a_reload_starts_the_reads_again_but_keeps_the_windows():
     # A reload restores the policy, so its back-out count, stand-downs and party can go back. None of that is
     # a back-out, a stand-down or a move.
-    counters = Invariants(2, limits={'unknown_screen': 5, 'pc_churn': 1, 'goal_flap': 1})
+    counters = Invariants(2, limits={'back_outs': 5, 'pc_churn': 1, 'goal_flap': 1})
     policy = SimpleNamespace(backouts=0, monitor_tables={'stood_down': {'restock': 5}})
     counters.observe(policy, read(LEAD, KAKUNA), 0)
     counters.observe(policy, read(LEAD, KAKUNA), 1)
@@ -221,7 +256,7 @@ def test_a_reload_starts_the_reads_again_but_keeps_the_windows():
         assert counters.observe(policy, read(LEAD), frame) == []
     policy.backouts = 3
     assert counters.observe(policy, read(LEAD), 5) == []
-    assert counters.report()['unknown_screen'] == [5, None] and counters.report()['pc_churn'] == [0, None]
+    assert counters.report()['back_outs'] == [5, None] and counters.report()['pc_churn'] == [0, None]
     assert counters.report()['goal_flap'] == [0, None]
 
 
@@ -230,7 +265,7 @@ def test_a_counter_without_a_limit_counts_and_never_trips():
     counters.observe(policy, read(LEAD), 0)
     policy.backouts = 1000
     assert counters.observe(policy, read(LEAD), 1) == [] and counters.tripped == {}
-    assert counters.report()['unknown_screen'] == [1000, None]
+    assert counters.report()['back_outs'] == [1000, None]
 
 
 def test_the_report_names_every_counter_and_what_tripped():
@@ -238,13 +273,13 @@ def test_the_report_names_every_counter_and_what_tripped():
     counters.observe(quiet(), read(LEAD), 0)
     assert counters.report() == {'pc_churn': [0, None], 'goal_flap': [0, None], 'task_repeat': [0, None],
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
-                                 'unknown_screen': [0, None], 'quiet_unclimbed': [0, None],
+                                 'back_outs': [0, None], 'quiet_unclimbed': [0, None],
                                  'climb_minutes': [0, None], 'quiet_minutes': [0, None], 'tripped': {}}
 
 
 # The counter each class is tripped by below, with its limit at 0.
 METRIC = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'trade_minutes',
-          'unknown_screen': 'unknown_screen'}
+          'back_outs': 'back_outs'}
 
 
 def live_policy(policy):
@@ -261,7 +296,7 @@ def play(host, kind):
         if step and kind == 'goal_flap':
             policy.monitor_tables = {'stood_down': {'hunt_dex': host.play_clock.frames}}
             policy.collection.director.outcomes.append({'key': 'hunt_dex', 'status': 'deferred'})
-        policy.backouts += bool(step and kind == 'unknown_screen')
+        policy.backouts += bool(step and kind == 'back_outs')
         party = read(LEAD, KAKUNA) if step and kind == 'pc_churn' else read(LEAD)
         trade = {'phase': 'travelling'} if kind == 'task_repeat' else None
         # Each party read is seen twice before it counts.
@@ -305,14 +340,14 @@ def test_a_loop_or_a_stall_asks_before_a_tripped_counter(tmp_path):
     game = gen2_game(store, loop)
     try:
         live_policy(game.policy)
-        game.invariants = Invariants(2, limits={'unknown_screen': 0})
-        play(game, 'unknown_screen')
+        game.invariants = Invariants(2, limits={'back_outs': 0})
+        play(game, 'back_outs')
         assert gen2_help(game)['reason'] == 'The policy has stopped making game progress'
         loop[0] = 'It walked the same 4 tiles 30 times'
         assert gen2_help(game)['reason'] == 'The run is caught in a loop. It walked the same 4 tiles 30 times'
         loop[0] = None
         game.stall.progress(game.play_clock.frames, 0)
-        assert gen2_help(game)['kind'] == 'unknown_screen'
+        assert gen2_help(game)['kind'] == 'back_outs'
         game.paused = True
         assert gen2_help(game) is None
     finally:
@@ -336,7 +371,7 @@ def test_a_reload_that_brings_back_an_older_party_moves_nothing(generation):
 
 
 class BackingOut:
-    """A policy that backs out of a screen no plan knows on every decision, and stops the run after three."""
+    """A policy that backs out of a screen on every decision, and stops the run after three."""
 
     def __init__(self, emu):
         self.emu, self.backouts, self.menu, self.mode = emu, 0, None, 'exploring'
@@ -387,13 +422,13 @@ def worker(cls, monkeypatch, stop=None):
 
 @pytest.mark.parametrize('cls', [Gen1, Gen2])
 def test_each_worker_counts_every_decision_with_the_real_limits(cls, monkeypatch):
-    # No healthy Gen II run backed out of a screen no plan knew, so its limit is 0. Gen I's is 12.
+    # No healthy Gen II run backed out of a screen, so its limit is 0. Gen I's is 12.
     emu = worker(cls, monkeypatch)
     generation = 1 if cls is Gen1 else 2
     emu.invariants = Invariants(generation)
     emu._run()
-    assert emu.invariants.report()['unknown_screen'] == [2, None]
-    assert list(emu.invariants.tripped) == ([] if generation == 1 else ['unknown_screen'])
+    assert emu.invariants.report()['back_outs'] == [2, None]
+    assert list(emu.invariants.tripped) == ([] if generation == 1 else ['back_outs'])
 
 
 @pytest.mark.parametrize('cls', [Gen1, Gen2])

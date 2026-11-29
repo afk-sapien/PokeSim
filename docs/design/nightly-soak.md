@@ -68,7 +68,7 @@ All six deep fixtures at once, each in its own `profile-simulation run` process,
 
 The soak fails the night, and its service exits nonzero, on any of these.
 
-1. Any of the five classes tripped in a child: `pc_churn`, `goal_flap`, `task_repeat` (with its held time and the trade phases), `unknown_screen`, `quiet_unclimbed`. The limits are `LIMITS` in `invariants.py` as they stand, the same the gate and the replays use, so the soak moves no limit and has none of its own. `quiet_unclimbed` is 0, so a stall that climbed no rung within one interval fails the night.
+1. Any of the five classes tripped in a child: `pc_churn`, `goal_flap`, `task_repeat` (with its held time and the trade phases), `back_outs` (with the classes of its window), `quiet_unclimbed`. The limits are `LIMITS` in `invariants.py` as they stand, the same the gate and the replays use, so the soak moves no limit and has none of its own. `quiet_unclimbed` is 0, so a stall that climbed no rung within one interval fails the night.
 2. A fatal error in a child, or a child that exits before its budget, exits nonzero or is killed.
 3. A broken soak: no fixture, a fixture that does not load, a floor hit, the first take timing out, a stop from outside, or the soak itself failing.
 

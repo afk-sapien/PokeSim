@@ -46,7 +46,7 @@ Four more facts the steps below depend on.
 | LossLoop | both | a repeated loss to the same opponent | shadow only | `stalls.py:192` | kept in shadow |
 | Supervisor ladder | both | each guard trip | PARK, RELOAD (League restart after 2 reloads in the League), report at 3, HOLD past 12 or on a loop, GIVE_UP past 12 when there is something to stand down | `runtime/supervision.py:195-293`, `STALL_RELOADS` `:47`, `MAX_RELOADS` `:55` | replaced by the ladder in section 4.4 |
 | Planning monitor | both | a goal spends its budget, or 3 times its expected frames, with no progress event | `stand_down`, backoff 50,000 frames doubling, `LEGENDARY_RETRY` 36,000 linear to 180,000 | `planning/monitor.py:60-113` | kept. A stand-down during a quiet stretch counts as rung 1 |
-| Invariant counters | both | `pc_churn`, `goal_flap`, `task_repeat`, `unknown_screen` past their limits (#805, #806) | a help request named by the class, once a run | `invariants.py` | kept. Section 6 adds the fifth |
+| Invariant counters | both | `pc_churn`, `goal_flap`, `task_repeat`, `back_outs` past their limits (#805, #806) | a help request named by the class, once a run | `invariants.py` | kept. Section 6 adds the fifth |
 
 ### The app
 
@@ -178,7 +178,7 @@ The bar is section 12's bar, unchanged: every labeled stall caught, at most one 
 
 ## 6. The fifth counter: quiet with no new rung
 
-`quiet_unclimbed` counts a quiet stretch that went past its limit, or past its last rung, by more than one rung interval with no new rung climbed. It sits in `invariants.py` beside `pc_churn`, `goal_flap`, `task_repeat` and `unknown_screen`.
+`quiet_unclimbed` counts a quiet stretch that went past its limit, or past its last rung, by more than one rung interval with no new rung climbed. It sits in `invariants.py` beside `pc_churn`, `goal_flap`, `task_repeat` and `back_outs`.
 
 1. A stretch starts at the PlayClock frame of its last durable progress. A reload never moves it back.
 2. Its first rung is due at its limit (section 4.3). Each later rung is due one interval after the last.

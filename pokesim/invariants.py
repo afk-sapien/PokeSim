@@ -6,7 +6,8 @@ Five classes of waste each have a counter.
 - goal_flap: one goal stood down, per 60 game minutes.
 - task_repeat: one menu task started outside battle, per 60 game minutes, or one trade preparation phase
   begun, per preparation, or either held past a game-minute budget in one stretch.
-- unknown_screen: back-outs of screens no plan knew, per 60 game minutes.
+- back_outs: back-outs of a screen, per 60 game minutes, whatever their screen or cause. A trip names the
+  classes in its window, each by screen kind, cause, goal and map.
 - quiet_unclimbed: a rung of the recovery ladder overdue by one rung interval, in a quiet stretch with no
   durable progress (Quiet, docs/design/progress-and-recovery.md section 6).
 
@@ -43,37 +44,59 @@ STAND_DOWN, BACK_OUT, RELOAD_IN_PLACE, BATTLE_RELOAD = 'stand-down', 'back out',
 # quiet_unclimbed's limit is 0, so its first overdue rung trips.
 LIMITS = {
     1: {'pc_churn': 16, 'goal_flap': 4, 'task_repeat': 168, 'task_minutes': 3.6, 'trade_repeat': 2,
-        'trade_minutes': 22.2, 'unknown_screen': 12, 'quiet_unclimbed': 0},
+        'trade_minutes': 22.2, 'back_outs': 12, 'quiet_unclimbed': 0},
     2: {'pc_churn': 10, 'goal_flap': 6, 'task_repeat': 64, 'task_minutes': 2.2, 'trade_repeat': 2,
-        'trade_minutes': 10.8, 'unknown_screen': 0, 'quiet_unclimbed': 0},
+        'trade_minutes': 10.8, 'back_outs': 0, 'quiet_unclimbed': 0},
 }
 # The class each counter trips.
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
-           'unknown_screen': 'unknown_screen', 'quiet_unclimbed': 'quiet_unclimbed'}
+           'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed'}
+# The back-out classes a trip or the report names, commonest first. The rest are counted together.
+NAMED_CLASSES = 3
 # The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
 # other phases end a preparation, so their time is not judged.
 TIMED_PHASES = {'travelling', 'storage'}
 
 
 class Window:
-    """Events per key in the last 60 game minutes, and the most any key had at once."""
+    """Events per key in the last 60 game minutes, and the most any key had at once. ``name``, when given,
+    names that most from the events of its window instead of by its key."""
 
-    def __init__(self):
-        self.events, self.worst = {}, [0, None]
+    def __init__(self, name=None):
+        self.events, self.worst, self.name = {}, [0, None], name
 
-    def add(self, key, frame, count=1):
-        """Note ``count`` events of ``key`` at ``frame`` and return its total in the window."""
+    def add(self, key, frame, count=1, tag=None):
+        """Note ``count`` events of ``key`` at ``frame``, each of class ``tag``, and return its total in the
+        window."""
         if len(self.events) > 256:
             self.events = {k: kept for k, kept in self.events.items() if kept and kept[-1][0] > frame - WINDOW}
         events = self.events.setdefault(key, deque())
-        events.append((frame, count))
+        events.append((frame, count, tag))
         while events[0][0] <= frame - WINDOW:
             events.popleft()
-        total = sum(n for _, n in events)
+        total = sum(n for _, n, _ in events)
         if total > self.worst[0]:
-            self.worst = [total, key]
+            self.worst = [total, key if self.name is None else self.name(events)]
         return total
+
+
+def back_out_classes(events):
+    """The back-outs in ``events`` by class, commonest first, each as how many on which screen with its
+    cause, goal and map. None when no back-out names its class."""
+    classes = Counter()
+    for _, n, tag in events:
+        if tag is not None:
+            classes[tag] += n
+    if not classes:
+        return None
+    named = []
+    for (screen, cause, goal, where), n in classes.most_common(NAMED_CLASSES):
+        on = f'the {screen} screen' if screen else 'an unnamed screen'
+        what = [cause, f'goal {goal}' if goal else 'no goal'] + ([f'at {where}'] if where else [])
+        named.append(f'{n} on {on} ({", ".join(what)})')
+    rest = sum(n for _, n, _ in events) - sum(n for _, n in classes.most_common(NAMED_CLASSES))
+    return ', '.join(named + ([f'and {rest} more'] if rest else []))
 
 
 class Held:
@@ -277,8 +300,8 @@ class Invariants:
 
     def __init__(self, generation, limits=None, acted=None):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
-        self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat',
-                                                        'unknown_screen')}
+        self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat')}
+        self.windows['back_outs'] = Window(back_out_classes)
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
         self.quiet = Quiet(generation)
@@ -336,10 +359,16 @@ class Invariants:
             self.windows['trade_repeat'].events.clear()
         backouts = getattr(policy, 'backouts', None)
         if backouts is not None and self.backouts is not None and backouts > self.backouts:
-            count = self.windows['unknown_screen'].add(None, frame, backouts - self.backouts)
-            if self.over('unknown_screen', count):
-                self.trip('unknown_screen', f'{count} back-outs of screens no plan knew in 60 game minutes, more '
-                          f'than {self.limits["unknown_screen"]}', found)
+            # The policy notes the screen, cause and goal of its last back-out, and the read adds the map. A
+            # step backs out at most once, so a rise of more than one between reads counts under the last.
+            noted = getattr(policy, 'backed_out', None)
+            tag = None if noted is None else (*noted, getattr(snapshot, 'map_name', None))
+            window = self.windows['back_outs']
+            count = window.add(None, frame, backouts - self.backouts, tag)
+            if self.over('back_outs', count):
+                named = back_out_classes(window.events[None])
+                self.trip('back_outs', f'{count} back-outs in 60 game minutes, more than {self.limits["back_outs"]}'
+                          + (f': {named}' if named else ''), found)
             if self.generation == 2:
                 # A Red, Blue or Yellow back-out is a B press, a Gold, Silver or Crystal one leaves a screen.
                 self.quiet.climbed(frame, BACK_OUT)
