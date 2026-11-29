@@ -36,6 +36,7 @@ from pokesim import config, progress_events, state
 from pokesim.app.watchdog import Limits, Watchdog
 from pokesim.progress_events import HOUR, JOURNAL, NET
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT, ProgressLedger
+from pokesim.runtime.reload import FRAMES_PER_SECOND
 from pokesim.runtime.supervision import STALL_TITLE
 from pokesim.stalls import (FRAMES_PER_GAME_MINUTE, GEN1_HELD_RISE, LOOP_EVENTS, LOOP_LIMIT, PROGRESS_EVENTS,
                             REAL_PROGRESS, LossLoop, LoopGuard, StallWatch, _RECEIVED, _RELEASED, species_key)
@@ -111,15 +112,18 @@ class Flag:
     check: str
     # The frame of the last progress before a quiet check's flag, which starts its quiet stretch, or None.
     since: float | None = None
+    # The ledger's rung for a ledger flag, or None.
+    rung: int | None = None
 
 
 @dataclass
 class Alarm:
     """What a reader would see: the first flag, and the frames from the start of its quiet stretch, or
-    the flag itself, to the last flag that joined it."""
+    the flag itself, to the last flag that joined it. ``top`` is the highest rung of its ledger flags."""
     first: Flag
     start: float
     end: float
+    top: int = 0
 
 
 @dataclass
@@ -451,9 +455,11 @@ def ground_truth(adventure, axis, labels=()):
     merged into episodes.
 
     A bundle row's stall starts its quiet game minutes before the row, and a help row's two stuck spells
-    of STUCK_RELOAD_SECONDS before it, as a reload report's does. A restart row is no stall: a boot or a
-    supervisor restart says the worker was down, and an owner's ends a healthy stretch (healthy)."""
+    of STUCK_RELOAD_SECONDS before it, as a reload report's does. That limit is game seconds, so the spells
+    step back along the axis's frames, not wall time. A restart row is no stall: a boot or a supervisor
+    restart says the worker was down, and an owner's ends a healthy stretch (healthy)."""
     items, used = [], set()
+    spells = 2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND
     for entry in adventure.events:
         if entry.type != 'stall':
             continue
@@ -468,8 +474,8 @@ def ground_truth(adventure, axis, labels=()):
                                  axis(entry.ts), ['bundle' if bundle else 'stall alert']))
         elif entry.title in RELOADED or GAVE_UP.match(entry.title):
             # At least two reloads came first, each after a stuck spell of STUCK_RELOAD_SECONDS.
-            begun = entry.ts - 2 * config.STUCK_RELOAD_SECONDS
-            items.append(Episode(begun, axis(begun), entry.ts, axis(entry.ts),
+            ended = axis(entry.ts)
+            items.append(Episode(axis.when(ended - spells), ended - spells, entry.ts, ended,
                                  ['reload report' if entry.title in RELOADED else 'give-up']))
     for bundle in adventure.bundles:
         if bundle not in used and bundle[1] is not None:
@@ -484,8 +490,7 @@ def ground_truth(adventure, axis, labels=()):
             begun = frame - (minutes if isinstance(minutes, (int, float)) else 0) * FRAMES_PER_GAME_MINUTE
             items.append(Episode(axis.when(begun), begun, row.ts, frame, ['bundle row']))
         else:
-            begun = row.ts - 2 * config.STUCK_RELOAD_SECONDS
-            items.append(Episode(begun, min(axis(begun), frame), row.ts, frame, ['help row']))
+            items.append(Episode(min(axis.when(frame - spells), row.ts), frame - spells, row.ts, frame, ['help row']))
     cleared = []
     for label in labels:
         if label.get('adventure') != adventure.id:
@@ -747,7 +752,7 @@ class LedgerChecks:
                 climb = {'ts': ts, 'frame': frame, **{name: detail.get(name) for name in (
                     'rung', 'since', 'began', 'tier', 'trigger', 'quiet_game_minutes')}}
                 self.climbs.append(climb)
-                flag = Flag(ts, frame, 'ledger', climb['since'])
+                flag = Flag(ts, frame, 'ledger', climb['since'], climb['rung'])
                 self.flags.append(flag)
                 self.pending.append(flag)
         since, began, rung = self.at
@@ -927,9 +932,21 @@ def alarms(flags):
             alarm = Alarm(flag, flag.frame if flag.since is None else min(flag.since, flag.frame), flag.frame)
             kept.append(alarm)
         alarm.end = max(alarm.end, flag.frame)
+        alarm.top = max(alarm.top, flag.rung or 0)
         if flag.since is not None:
             stretches[flag.since] = alarm
     return kept
+
+
+def false_alarm(alarm, episodes):
+    """True when no true stall comes within a game hour of the alarm."""
+    return not any(e.start_frame - HOUR <= alarm.end and alarm.start <= e.end_frame + HOUR for e in episodes)
+
+
+def by_top_rung(episodes, flags, start, end):
+    """The false alarms ``score`` counts in the window, by the highest rung each reached."""
+    raised = alarms([f for f in flags if start <= f.ts <= end])
+    return dict(sorted(Counter(str(a.top) for a in raised if false_alarm(a, episodes)).items()))
 
 
 def score(episodes, flags, start, end):
@@ -945,7 +962,7 @@ def score(episodes, flags, start, end):
             frames.append(max(0, first.frame - episode.start_frame))
             minutes.append(max(0.0, first.ts - episode.start_ts) / 60)
     raised = alarms(flags)
-    false = [a for a in raised if not any(e.start_frame - HOUR <= a.end and a.start <= e.end_frame + HOUR for e in episodes)]
+    false = [a for a in raised if false_alarm(a, episodes)]
     return {'stalls': len(window), 'caught': caught, 'missed': len(window) - caught, 'false_alarms': len(false),
             'alarms': len(raised),
             'detect_frames': {'median': round(statistics.median(frames)) if frames else None,
@@ -966,14 +983,18 @@ def model(episodes, flags, start, end):
 def ledger_score(episodes, found, start, end, owners):
     """One ledger variant scored as ``score`` scores a model, plus the columns of section 5.4: the true stalls
     with no rung by their limit plus one interval and their sources, the rungs it would climb in a healthy
-    stretch, and how often each rung would fire. ``owners`` holds the frames of the owner's restarts."""
+    stretch, and how often each rung would fire. The false alarms and the healthy stretches are also split
+    by the top rung each reached. ``owners`` holds the frames of the owner's restarts."""
     result = score(episodes, found['flags'], start, end)
+    result['false_alarms_by_top_rung'] = by_top_rung(episodes, found['flags'], start, end)
     window = [e for e in episodes if start <= e.end_ts <= end]
     late = [e for e in window if not any(e.start_frame - HOUR <= f.frame <= e.start_frame + LIMIT + INTERVAL
                                          for f in found['flags'])]
     result['missed_by_limit'] = len(late)
     result['missed_by_source'] = dict(Counter(source for e in late for source in e.sources))
-    result['healthy_false_fires'] = healthy_fires(found['stretches'], episodes, owners)
+    kept = healthy(found['stretches'], episodes, owners)
+    result['healthy_false_fires'] = sum(stretch['rung'] for stretch in kept)
+    result['healthy_by_top_rung'] = dict(sorted(Counter(str(stretch['rung']) for stretch in kept).items()))
     result['rungs'] = dict(Counter(str(c['rung']) for c in found['climbs']))
     result['tiers'] = dict(Counter(c['tier'] for c in found['climbs']))
     result['held_stretches'] = len(found['held'])
@@ -984,10 +1005,11 @@ def ledger_score(episodes, found, start, end, owners):
     return result
 
 
-def healthy_fires(stretches, episodes, owners):
-    """The rungs climbed in healthy stretches (section 5.2, item 4): each ended in durable progress, no true
-    stall came within a game hour of it, and the owner restarted nothing inside it."""
-    fires = 0
+def healthy(stretches, episodes, owners):
+    """The healthy stretches that climbed (section 5.2, item 4): each ended in durable progress, no true
+    stall came within a game hour of it, and the owner restarted nothing inside it. A stretch's rung is the
+    top rung it reached, and each of its rungs is a healthy fire."""
+    kept = []
     for stretch in stretches:
         since, ended = stretch['since'], stretch['ended']
         if not stretch['rung'] or stretch['ended_by'] == 'new_game':
@@ -996,17 +1018,30 @@ def healthy_fires(stretches, episodes, owners):
             continue
         if any(since <= frame <= ended for frame in owners):
             continue
-        fires += stretch['rung']
-    return fires
+        kept.append(stretch)
+    return kept
 
 
-def shadow_ledger(adventure, start, end):
-    """The ledger rows the workers wrote in shadow in the window: their rungs, and per kind the Gen II idle
-    and waiting resets they hid, summed over each stretch's last row."""
+def shadow_ledger(adventure, axis, episodes, start, end):
+    """The ledger rows the workers wrote in shadow in the window: each row, their rungs, the rows scored
+    against the true stalls as ``score`` scores a model, and per kind the Gen II idle and waiting resets
+    they hid, summed over each stretch's last row. A row's start of quiet goes on the axis by its quiet
+    frames, so a row keeps its stretch on any axis."""
     rows = [t for t in adventure.truth if t.kind == 'ledger' and start <= t.ts <= end]
-    last = {}
+    last, climbs, flags = {}, [], []
     for row in rows:
-        last[row.detail.get('since')] = row.detail.get('hidden') or {}
+        detail = row.detail
+        last[detail.get('since')] = detail.get('hidden') or {}
+        frame, since = truth_frame(row, axis), detail.get('since')
+        if isinstance(since, (int, float)) and row.frame is not None:
+            since = frame - (row.frame - since)
+        rung = detail.get('rung')
+        climbs.append({'ts': row.ts, 'frame': frame, 'rung': rung, 'since': since,
+                       **{name: detail.get(name) for name in ('tier', 'trigger', 'quiet_game_minutes')}})
+        flags.append(Flag(row.ts, frame, 'ledger', since if isinstance(since, (int, float)) else None,
+                          rung if isinstance(rung, int) else None))
+    scored = score(episodes, flags, start, end)
+    scored['false_alarms_by_top_rung'] = by_top_rung(episodes, flags, start, end)
     hidden = {}
     for kept in last.values():
         for kind, seen in kept.items():
@@ -1017,7 +1052,7 @@ def shadow_ledger(adventure, start, end):
             total['game_minutes'] = round(total['game_minutes'] + minutes, 1)
             total['longest'] = max(total['longest'], minutes)
     return {'rows': len(rows), 'stretches': len(last), 'rungs': dict(Counter(str(t.detail.get('rung')) for t in rows)),
-            'hidden': hidden}
+            'hidden': hidden, 'climbs': climbs, 'score': scored}
 
 
 def bar(result, days, side='new'):
@@ -1104,7 +1139,7 @@ def run_input(stores, days, labels, churn_n, source=None):
                                                  if t.kind == 'restart' and t.source == 'owner')),
                   'stall_truth_rows': dict(Counter(t.kind for t in truth)),
                   'encounter_counts_rows': adventure.encounter_rows,
-                  'shadow_ledger': shadow_ledger(adventure, start, end)}
+                  'shadow_ledger': shadow_ledger(adventure, axis, episodes, start, end)}
         result['bar'] = bar(result, days)
         result['ledger_bar'] = bar(result, days, 'ledger')
         results.append(result)
@@ -1145,6 +1180,13 @@ AMBIGUITIES = [
     'owner\'s action that makes a stretch unhealthy.',
     'Hidden stretches: Gen II\'s idle and waiting resets need the live run, so the report sums the shadow rows the '
     'workers wrote, and an input from before step 2 has none.',
+    'Live ledger: the shadow ledger keeps each row the workers wrote and scores those rows against the true stalls '
+    'as a model is scored, which gives live times to detect. A row\'s start of quiet goes on the axis by its own '
+    'quiet frames. An input from before step 2 has no rows.',
+    'Top rung: a ledger alarm\'s top rung is the highest rung of the flags that joined it, and a healthy stretch\'s '
+    'is the rung it reached before it ended.',
+    'Stuck spells: STUCK_RELOAD_SECONDS is game seconds, so a reload report\'s, give-up\'s or help row\'s two spells '
+    'step back that many frames along the axis, and the wall start is where the axis places that frame.',
     'Freed: whether a rung frees the run needs the ledger to act, which waits for step 4 of the note. The bundle '
     'replays and stuck scenarios report which still get stuck, beside the shadow ledger\'s rungs.',
     'improve: there is no worth oracle yet, so a new level 100, perfect or shiny Pokémon stands in for it.',
@@ -1243,6 +1285,13 @@ def render(report):
                 lines.append(f"  {'':<6} {'':<8} {'':>7} ledger: {cell(ledger)}, {ledger['missed_by_limit']} late, "
                              f"{ledger['healthy_false_fires']} healthy fires, quiet_unclimbed {result['quiet_unclimbed']} "
                              f"| {'; '.join(result['ledger_bar']) or 'pass'}")
+                if 'false_alarms_by_top_rung' in ledger:
+                    lines.append(f"  {'':<6} {'':<8} {'':>7} by top rung: false {ledger['false_alarms_by_top_rung']}, "
+                                 f"healthy {ledger['healthy_by_top_rung']}")
+            live = result.get('shadow_ledger', {})
+            if live.get('rows') and 'score' in live:
+                lines.append(f"  {'':<6} {'':<8} {'':>7} live ledger rows {live['rows']}: {cell(live['score'])}, "
+                             f"false by top rung {live['score']['false_alarms_by_top_rung']}")
     lines.append(f"\nBar: {'pass' if report['bar']['pass'] else 'fail'}")
     if 'ledger_bar' in report:
         lines.append(f"Ledger bar: {'pass' if report['ledger_bar']['pass'] else 'fail'}")

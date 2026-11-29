@@ -6,10 +6,11 @@ import pytest
 
 from pokesim import config
 from pokesim.replay.progress import (Axis, Episode, Flag, LedgerChecks, Replayed, Row, Status, alarms, connect,
-                                     ground_truth, load, main, rebuild, reclassified, replay, score, segments,
-                                     stored_rows)
+                                     ground_truth, ledger_score, load, main, rebuild, reclassified, replay, score,
+                                     segments, shadow_ledger, stored_rows)
 from pokesim.progress_events import HOUR
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT
+from pokesim.runtime.reload import FRAMES_PER_SECOND
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from pokesim.stalls import GEN1_HELD_RISE
 
@@ -186,6 +187,40 @@ def test_a_new_most_held_ends_the_ledger_stretch_in_red_blue_and_yellow_only(tmp
             assert ledger['ledger']['climbs'][0]['frame'] == axis(T0) + LIMIT
 
 
+def test_false_alarms_and_healthy_fires_split_by_the_top_rung_they_reached(tmp_path):
+    # A badge at minute 250 ends the first stretch at rung 2, and the next stretch reaches rung 3 by minute 600.
+    adv = load(quiet(tmp_path / 'adv', extra=[(T0 + 250 * 60, 'badge', 'Won the Boulder Badge', '')]))
+    axis = played(adv)
+    *_, ledger = replay(adv, axis, rebuild(adv, axis), T0, T0 + 10 * 3600)
+    result = ledger_score([], ledger['ledger'], T0, T0 + 10 * 3600, [])
+    assert [c['rung'] for c in ledger['ledger']['climbs']] == [1, 2, 1, 2, 3]
+    assert result['false_alarms'] == 2 and result['false_alarms_by_top_rung'] == {'2': 1, '3': 1}
+    assert result['healthy_false_fires'] == 2 and result['healthy_by_top_rung'] == {'2': 1}
+
+
+def test_the_shadow_ledger_keeps_the_live_rows_and_scores_them(tmp_path):
+    # PlayClock frames run 36 times faster than wall time on this statistics axis.
+    rate = 1000 * HOUR / 100000
+    folder = truth(store(tmp_path / 'adv', events=[(T0, 'map', 'Found Route 2', '')]), [
+        (20000 * rate, T0 + 20000, 'ledger', 'ledger',
+         {'rung': 1, 'since': 20000 * rate - LIMIT, 'tier': 'frozen', 'trigger': 'quiet', 'quiet_game_minutes': 120,
+          'hidden': {}}),
+        (80000 * rate, T0 + 80000, 'help', '', {'request': 'stall'}),
+        (80010 * rate, T0 + 80010, 'ledger', 'ledger',
+         {'rung': 2, 'since': 80010 * rate - LIMIT - INTERVAL, 'tier': 'circling', 'trigger': 'quiet',
+          'quiet_game_minutes': 204, 'hidden': {}}),
+    ])
+    adv = load(folder)
+    axis = Axis([(T0, 0), (T0 + 100000, 1000 * HOUR)], 'statistics')
+    live = shadow_ledger(adv, axis, ground_truth(adv, axis), T0, T0 + 100000)
+    assert [(c['ts'], c['frame'], c['rung'], c['tier']) for c in live['climbs']] == [
+        (T0 + 20000, 20000 * rate, 1, 'frozen'), (T0 + 80010, 80010 * rate, 2, 'circling')]
+    scored = live['score']
+    assert (scored['stalls'], scored['caught'], scored['false_alarms']) == (1, 1, 1)
+    assert scored['detect_frames']['median'] == 10 * rate + 2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND
+    assert scored['false_alarms_by_top_rung'] == {'1': 1}
+
+
 def test_a_loop_climbs_the_ledger_to_its_last_rung_at_once():
     clock = [216000.0]
     checks = LedgerChecks(False, Replayed(clock), Status())
@@ -219,8 +254,10 @@ def test_stall_truth_rows_join_the_ground_truth_and_restarts_do_not(tmp_path):
     bundle, asked = episodes
     assert (bundle.start_frame, bundle.end_frame) == (50000 * rate - 150 * MINUTE, 50000 * rate)
     assert bundle.start_ts == pytest.approx(axis.when(bundle.start_frame)) and bundle.end_ts == T0 + 50000
-    assert asked.end_ts - asked.start_ts == 2 * config.STUCK_RELOAD_SECONDS
-    assert asked.end_frame - asked.start_frame == pytest.approx(2 * config.STUCK_RELOAD_SECONDS * rate)
+    # Two stuck spells are game time, so they span the same frames however fast the axis runs.
+    assert asked.end_frame - asked.start_frame == 2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND
+    assert asked.start_ts == pytest.approx(axis.when(asked.start_frame))
+    assert asked.end_ts - asked.start_ts == pytest.approx(2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND / rate)
     assert [(row.kind, row.source) for row in adv.truth if row.kind == 'restart'] == [
         ('restart', 'owner'), ('restart', 'boot'), ('restart', 'supervisor')]
     assert axis.when(axis(T0 + 1234.5)) == pytest.approx(T0 + 1234.5)
@@ -326,6 +363,12 @@ def test_the_reload_report_the_runtime_journals_is_a_stall(tmp_path):
     from pokesim.runtime.supervision import report
     adv = load(store(tmp_path / 'adv', events=[(T0, 'stall', *report('no progress', 'Route 1'))]))
     assert [episode.sources for episode in ground_truth(adv, Axis([], 'wall'))] == [['reload report']]
+    # Its two stuck spells are game seconds, which run 36 times faster than wall time on this axis.
+    axis = Axis([(T0 - 100000, 0), (T0 + 100000, 2000 * HOUR)], 'statistics')
+    [episode] = ground_truth(adv, axis)
+    assert (episode.end_ts, episode.end_frame) == (T0, axis(T0))
+    assert episode.end_frame - episode.start_frame == 2 * config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND
+    assert episode.start_ts == pytest.approx(axis.when(episode.start_frame))
 
 
 def test_segments_split_on_long_gaps(tmp_path):
