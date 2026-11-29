@@ -1,57 +1,56 @@
-# PokeSim 0.7.5 release
+# PokeSim 0.7.6 release
 
-Deep postgame adventures play faster with the same decisions, the emulator moves to PyBoy RS
-0.1.9, and Flash lights the dark caves in all six games.
+The emulator moves to PyBoy RS 0.2.0, the player rides the Bicycle in all six games and flies
+in the Red, Blue and Yellow postgame, and battles and training take fewer frames.
 
-## Faster on deep saves
+## PyBoy RS 0.2.0
 
-Gold, Silver and Crystal keep each answer they derive from the game, such as the PC rating,
-training projects, hunt helpers and in-game trade counts, until the memory it reads changes.
-Their rung builds copy and replace only what they change. Red, Blue and Yellow decode only the
-party, box and Pokédex regions that changed since the last step, as Gen II already did.
+PyBoy RS 0.2.0 follows real hardware timing, so the same presses from the same save play out
+differently than under 0.1.9. The emulator alone runs 6.8% faster on a deep Red save, 7.6% on
+a deep Gold save and 4.6% on a deep Crystal save.
 
-Wall time for one game hour, seed 7, on PyBoy RS 0.1.7 with the compiled route search the image
-installs, the mean of two runs each, before this work and after it:
-
-| Save | Played | Before | After |
-|---|---|---|---|
-| Red | 17,136 hours | 37.9 s | 32.8 s |
-| Gold | 6,873 hours | 54.5 s | 39.7 s |
-| Crystal | 6,680 hours | 65.9 s | 46.9 s |
-
-Each replay made the same decisions on the same frames before and after.
-
-## PyBoy RS 0.1.9
-
-On the same three deep saves, one game hour each, PyBoy RS 0.1.9 made the same decisions on
-the same frames as 0.1.7. With this release's code on both, a game hour took:
-
-| Save | 0.1.7 | 0.1.9 |
-|---|---|---|
-| Red | 32.9 s | 31.0 s |
-| Gold | 39.7 s | 38.5 s |
-| Crystal | 46.8 s | 45.5 s |
+An 8-adventure library played from its newest backup for 30 minutes on this release. All 8
+adventures kept running with no restart or error, and all 8 newest checkpoints were in the new
+format.
 
 ## Gameplay
 
-- Flash lights Rock Tunnel in Red, Blue and Yellow and the dark caves of Gold, Silver and
-  Crystal, so viewers see them.
-- A lost first rival fight in Oak's Lab no longer holds a fresh Red, Blue or Yellow game in
-  Viridian City, and Pikachu walking up to Bill no longer blocks his door in Yellow.
-- A Gold, Silver or Crystal wild battle that a map script started is fought, not run from.
-- Gold, Silver and Crystal walk a straight run of plain tiles as one held press.
-- Twin Pokémon, two with the same trainer, DVs and family, can be traded, told apart by
-  nickname.
+- The player rides the Bicycle in all six games once it has one and 20 rideable steps lie
+  ahead. Gold, Silver and Crystal register it to SELECT. Cycling Road stays closed.
+- After the League, Red, Blue and Yellow fetch HM02 and fly. On two deep Red saves, a League
+  win after the first took 75,876 and 76,022 frames on average instead of 154,822 and 144,407.
+- Battles press as soon as the game waits for a button. Over 40 saved training battles each,
+  the median battle took 1,466 frames instead of 1,749.5 in Gold and 1,793.5 instead of 2,074
+  in Red.
+- After the Hall of Fame, a TM still lying in a ball is picked up when it would help. Over 30
+  paired Red, Blue and Yellow runs, League wins rose from 17 to 20.
+- Gold, Silver and Crystal heal and pick the lead by the members that can fight where they
+  train. On a deep Gold save the trainee gained 37,246 experience an hour instead of 24,049.
 
-See the [changelog](../CHANGELOG.md#075) for every change.
+## For hosts
+
+- Only the newest 1,000 repeat milestones keep their save and screenshot. Set
+  `EVENT_MILESTONE_SAVE_KEEP` and `EVENT_MILESTONE_SHOT_KEEP` to change the count, or to 0 to
+  keep all. The first of each kind stays forever: each badge, each new Pokédex entry, the first
+  win over each trainer and the first League victory. A trimmed repeat keeps its journal text.
+  Autosaves and other named saves are never touched. Each autosave clears at most 500, so a
+  long journal's backlog clears over its next hours of play.
+- Battle animations are a setting of each adventure, in its settings or on the new adventure
+  form, running or stopped. Off, battles skip move animations and play faster. The
+  `BATTLE_ANIMATIONS` setting never reached a Library adventure before, so every adventure
+  played with animations on. It is now what new adventures start with.
+
+See the [changelog](../CHANGELOG.md#076) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.5`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.6`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore moves to 0.12.4 and PyBoy RS to 0.1.9.
+[installation guide](desktop.md). pokecore moves to 0.13.0 and PyBoy RS to 0.2.0.
 
-0.7.5 does not change the Library database tables or the save format, so adventures continue
-from their saves. A twin's trade setting is stored beside its family's setting, so a return to
-0.7.4 still keeps both twins.
+Adventures continue from their saves. Each adventure's save moves to the PyBoy RS 0.2 format at
+its first checkpoint. 0.7.5 refuses those saves with "Unsupported checkpoint emulator or state
+format", so a return to 0.7.5 needs the library backup taken before the upgrade.
+
+0.7.6 adds two indexes to the Library database and changes no table.

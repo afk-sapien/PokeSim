@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pokesim"
-version = "0.7.6.dev0"
+version = "0.7.6"
 description = "One application for autonomous Pokémon Red, Blue, Yellow, Gold, Silver and Crystal adventures with live views and cable trading"
 readme = "README.md"
 license = "MIT"
@@ -20,7 +20,7 @@ dependencies = [
   # pokecore's source is the packages/pokecore workspace member, and uv, CI and the container install it from
   # there (tool.uv.sources below). This URL is the released copy that pip and pipx users get, so
   # tools/release.py check-pins fails when its version differs from the member's.
-  "pokecore[emulator] @ https://github.com/afk-sapien/PokeSim/releases/download/pokecore-v0.12.4/pokecore-0.12.4-py3-none-any.whl#sha256=3fd3a247fcf7a08fefaeaff6c40245adc3028072901a9007a6462615a8506ae3 ; (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')) or (sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86_64'))",
+  "pokecore[emulator] @ https://github.com/afk-sapien/PokeSim/releases/download/pokecore-v0.13.0/pokecore-0.13.0-py3-none-any.whl#sha256=2352245183ee8371bf1a76fa76059b46c27a314b3f277c4c63feeaec46dbab22 ; (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')) or (sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86_64'))",
   "pyboy-rs @ https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=c9fd26955053ad80748d7c85aec98c58a27d1ea58b7415d4bd01e5bd0c693fd7 ; sys_platform == 'linux' and platform_machine == 'x86_64'",
   "pyboy-rs @ https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl#sha256=f98c56f31bcc8e1993010bb9630eac6b22a0ed42c9887cfa74075d146202060f ; sys_platform == 'linux' and platform_machine == 'aarch64'",
   "pyboy-rs @ https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-macosx_10_12_x86_64.whl#sha256=8c37726efbccecba9369c45a70121eff46c46e0d1c0272414d762a35ac2351e4 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
