@@ -222,7 +222,7 @@ def test_runtime_default_is_off_and_new_adventures_default_on():
     field = next(field for field in dataclasses.fields(SimulationSettings) if field.name == 'extra_store_items')
     assert field.default is False
     from pathlib import Path
-    source = Path(__file__).resolve().parents[1].joinpath('pokesim/app/manager.py').read_text()
+    source = Path(__file__).resolve().parents[1].joinpath('pokesim/app/manager.py').read_text(encoding='utf-8')
     assert "'extra_store_items': data.get('extra_store_items', True)" in source
 
 

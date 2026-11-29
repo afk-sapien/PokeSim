@@ -301,7 +301,7 @@ def test_pre_optimization_baseline_qualification(terrain):
         pytest.skip('Set POKESIM_NAVIGATION_BASELINE to the pre-change module for differential qualification')
     baseline = ModuleType('pokesim.policies._baseline_navigation')
     baseline.__package__ = 'pokesim.policies'
-    exec(compile(Path(path).read_text(), path, 'exec'), baseline.__dict__)
+    exec(compile(Path(path).read_text(encoding='utf-8'), path, 'exec'), baseline.__dict__)
     baseline.__dict__.update(terrain)
     nav = navigation.Navigator()
     for label, mutate in [('initial', lambda: None), *list(mutations(nav))]:

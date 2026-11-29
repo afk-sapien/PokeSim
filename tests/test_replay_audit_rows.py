@@ -273,7 +273,7 @@ def _audit(monkeypatch, out, steps, completed=None):
     monkeypatch.setattr(rung, '_open', lambda *args: (run, lambda: reads[run.frame // 100], 'yellow'))
     rung.run_one(SimpleNamespace(randomizer='', rom='yellow.gb', state='badges_6.state', data_root=None, seed=7,
                                  fair_wild_dvs=False, lead_in=0, reseed_goals=False, frames=100 * len(steps), out=out))
-    return json.loads(out.read_text())
+    return json.loads(out.read_text(encoding='utf-8'))
 
 
 def test_a_battle_on_an_errands_way_does_not_cut_the_errand_short(monkeypatch, tmp_path):

@@ -19,7 +19,7 @@ from test_layout_audit import (DIALOGS, FROM, GAME_PAGES, LIBRARY_PAGES, adventu
                                settle, visit)
 
 HERE = Path(__file__).parent
-AXE = (HERE / 'vendor' / 'axe-core' / 'axe.min.js').read_text()
+AXE = (HERE / 'vendor' / 'axe-core' / 'axe.min.js').read_text(encoding='utf-8')
 AXE_VERSION = '4.10.3'
 REPORT = os.environ.get('AXE_REPORT')
 WIDTHS = [(390, 844), (1024, 768), (1440, 900)]
@@ -63,7 +63,7 @@ def scan(page, name, width, theme, root=None):
     for row in found:
         row.update(page=name, width=width, theme=theme)
     if REPORT:
-        with open(Path(REPORT) / 'findings.jsonl', 'a') as log:
+        with open(Path(REPORT) / 'findings.jsonl', 'a', encoding='utf-8') as log:
             for row in found:
                 log.write(json.dumps(row) + '\n')
             log.write(json.dumps({'rule': 'checked', 'page': name, 'width': width, 'theme': theme}) + '\n')
@@ -84,17 +84,17 @@ def summary():
     if REPORT:
         folder = Path(REPORT)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'findings.jsonl').write_text('')
+        (folder / 'findings.jsonl').write_text('', encoding='utf-8')
     yield
     if REPORT:
         write_summary(Path(REPORT))
 
 
 def write_summary(folder):
-    rows = [json.loads(line) for line in (folder / 'findings.jsonl').read_text().splitlines() if line]
+    rows = [json.loads(line) for line in (folder / 'findings.jsonl').read_text(encoding='utf-8').splitlines() if line]
     checked = [row for row in rows if row['rule'] == 'checked']
     found = [row for row in rows if row['rule'] != 'checked']
-    (folder / 'report.json').write_text(json.dumps({'checked': checked, 'findings': found}, indent=1))
+    (folder / 'report.json').write_text(json.dumps({'checked': checked, 'findings': found}, indent=1), encoding='utf-8')
     grouped = {}
     for row in found:
         key = (row['outcome'], row['impact'], row['rule'], row['page'])
@@ -110,7 +110,7 @@ def write_summary(folder):
                                                        key=lambda item: (item[0][0], order.get(item[0][1], 9), item[0][2:])):
         lines.append(f'| {outcome} | {impact} | {rule} | {name} | {entry["count"]} | {", ".join(sorted(entry["states"]))} '
                      f'| `{sorted(entry["targets"])[0]}` |')
-    (folder / 'summary.md').write_text('\n'.join(lines) + '\n')
+    (folder / 'summary.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 def test_scan_catches_known_contrast_and_label_failures(page):

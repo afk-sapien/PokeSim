@@ -45,7 +45,7 @@ def test_signatures_match_the_retail_cartridge():
 
 
 def test_coordinator_admits_yellow_for_cable_and_time_capsule():
-    source = (Path(__file__).resolve().parents[1] / 'pokesim/app/coordinator.py').read_text()
+    source = (Path(__file__).resolve().parents[1] / 'pokesim/app/coordinator.py').read_text(encoding='utf-8')
     assert "LINKABLE = {'red', 'blue', 'yellow', 'gold', 'silver', 'crystal'}" in source
     assert len(re.findall(r"game\['version'\] (?:not )?in LINKABLE", source)) == 3
     assert "in {'red', 'blue', 'yellow'}" in source
@@ -54,6 +54,6 @@ def test_coordinator_admits_yellow_for_cable_and_time_capsule():
 def test_cable_and_save_paths_open_yellow_through_the_translating_emulator():
     root = Path(__file__).resolve().parents[1] / 'pokesim'
     for path in ('interactions/cable.py', 'interactions/verification.py', 'runtime/participant.py', 'trade/execute.py'):
-        assert 'open_emulator(' in (root / path).read_text(), path
+        assert 'open_emulator(' in (root / path).read_text(encoding='utf-8'), path
 
 

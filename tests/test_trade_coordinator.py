@@ -37,7 +37,7 @@ def test_committed_recovery_restarts_both_and_does_not_publish_again(coordinator
     assert calls == [('journal', '124'), ('red', 'load', '124'), ('blue', 'load', '124'), ('red', 'release', '124'), ('blue', 'release', '124')]
     module.write(c.active_path, active)
     c.cycle()
-    status = json.loads((c.root / 'public' / 'status.json').read_text())
+    status = json.loads((c.root / 'public' / 'status.json').read_text(encoding='utf-8'))
     assert status['completed'] == 1 and len(status['history']) == 1
 
 

@@ -133,7 +133,7 @@ def test_main_writes_the_state(tmp_path, monkeypatch, capsys):
     state = tmp_path / 'quality-hunts.json'
     monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps([row()])))
     assert tool.main(['tool', 'judge', str(state)]) == 0
-    assert json.loads(state.read_text())['a']['hours'] == 100.0
+    assert json.loads(state.read_text(encoding='utf-8'))['a']['hours'] == 100.0
     assert 'no quality hunt yet' in capsys.readouterr().out
 
 
@@ -154,14 +154,14 @@ def adventure(root, aid, version, state='running', frames=0, policy=None):
     folder = root / 'adventures' / aid
     folder.mkdir(parents=True)
     (folder / 'adventure.json').write_text(json.dumps(
-        {'id': aid, 'name': aid.title(), 'version': version, 'state': state, 'rom_id': 'r'}))
+        {'id': aid, 'name': aid.title(), 'version': version, 'state': state, 'rom_id': 'r'}), encoding='utf-8')
     db = sqlite3.connect(folder / 'pokesim.sqlite')
     db.execute('CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT)')
     db.execute('CREATE TABLE capture_receipts (dex INTEGER, recorded_at REAL)')
     # The policy's state lives in the newest autosave's manifest, and an older one holds a stale copy.
     (folder / 'states').mkdir()
-    (folder / 'states' / 'auto-v1-1.json').write_text(json.dumps({'policy_state': {'decisions': 1}}))
-    (folder / 'states' / 'auto-v1-2.json').write_text(json.dumps({'policy_state': policy or {'decisions': 7}}))
+    (folder / 'states' / 'auto-v1-1.json').write_text(json.dumps({'policy_state': {'decisions': 1}}), encoding='utf-8')
+    (folder / 'states' / 'auto-v1-2.json').write_text(json.dumps({'policy_state': policy or {'decisions': 7}}), encoding='utf-8')
     db.execute("INSERT INTO kv VALUES ('play_clock', ?)", (json.dumps({'frames': frames}),))
     db.execute('INSERT INTO capture_receipts VALUES (16, 5.0)')
     db.commit()

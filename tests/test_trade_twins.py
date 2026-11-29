@@ -89,7 +89,8 @@ def test_a_trade_keeps_the_setting_of_the_twins_that_stayed(tmp_path, monkeypatc
     moved = {'instance': 'red', 'sent': {'nick': 'A'},
              'received': {'nick': 'B', 'name': 'Zubat', 'level': 8, 'evolved_from': None}}
     proposal = {'give': {'instance': 'red', 'trade_key': twin}, 'take': {'instance': 'red', 'trade_key': plain}}
-    (transaction / 'result.json').write_text(json.dumps({'moved': [moved], 'reason': 'Test', 'proposal': proposal}))
+    (transaction / 'result.json').write_text(json.dumps({'moved': [moved], 'reason': 'Test', 'proposal': proposal}),
+                                             encoding='utf-8')
     pair.journal(tmp_path, '9')
     assert set(store.trade_preferences()) == {twin}
     store.close()

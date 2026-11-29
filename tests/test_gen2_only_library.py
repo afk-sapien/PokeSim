@@ -36,7 +36,7 @@ def test_gen2_preparation_also_prepares_gen1_tables_without_a_download(tmp_path,
     assets = Assets(registry, game_data_dir=reference)
     # A Gen II-only library: the folder exists and holds a Gen II bundle but no Gen I pointer.
     (assets.game_data_dir / 'gen2' / 'gold').mkdir(parents=True)
-    (assets.game_data_dir / 'gen2' / 'gold' / 'data.json').write_text('{}')
+    (assets.game_data_dir / 'gen2' / 'gold' / 'data.json').write_text('{}', encoding='utf-8')
     monkeypatch.setattr(gen2_data, 'ensure', lambda *args: None)
     monkeypatch.setattr(assets_module, 'ensure_game_data', lambda *a: None if assets._has_gen1_data() else pytest.fail('download'))
 
@@ -44,7 +44,7 @@ def test_gen2_preparation_also_prepares_gen1_tables_without_a_download(tmp_path,
 
     for name in game_data.FILES:
         assert game_data.load(name, directory=assets.game_data_dir) == game_data.load(name, directory=reference)
-    assert (assets.game_data_dir / 'gen2' / 'gold' / 'data.json').read_text() == '{}'
+    assert (assets.game_data_dir / 'gen2' / 'gold' / 'data.json').read_text(encoding='utf-8') == '{}'
 
 
 def test_gen1_preparation_copies_the_reference_into_a_folder_that_already_exists(tmp_path, monkeypatch):

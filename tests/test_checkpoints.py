@@ -66,7 +66,7 @@ def test_unserializable_metadata_does_not_publish_state(checkpoints):
 def test_invalid_manifest_shape_is_rejected(checkpoints, metadata):
     path = checkpoints.autosave_path()
     path.write_bytes(b'state')
-    path.with_suffix('.json').write_text(json.dumps(metadata))
+    path.with_suffix('.json').write_text(json.dumps(metadata), encoding='utf-8')
     with pytest.raises(ValueError, match='format'):
         checkpoints.checkpoint_metadata(path)
 
@@ -124,7 +124,7 @@ def test_interrupted_compression_repairs_the_manifest(tmp_path):
     path = checkpoints.write_checkpoint(RAW, MEMORY, name='event-3.state')
     # The save was replaced but the run stopped before its manifest was rewritten.
     path.write_bytes(compress_state(RAW))
-    assert json.loads(path.with_suffix('.json').read_text())['sha256'] == hashlib.sha256(RAW).hexdigest()
+    assert json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))['sha256'] == hashlib.sha256(RAW).hexdigest()
 
     compress_event_states(tmp_path, threading.Lock())
 
@@ -150,7 +150,8 @@ def test_journal_sidecars_are_written_compressed_and_still_read(checkpoints):
     assert checkpoints.checkpoint_metadata(path)['policy_state'] == POLICY['policy_state']
     assert read_manifest(sidecar)['generation'] == 2
     autosave = checkpoints.write_checkpoint(RAW, POLICY)
-    assert json.loads(autosave.with_suffix('.json').read_text())['generation'] == 2, 'autosave sidecars stay plain'
+    assert json.loads(autosave.with_suffix('.json')
+                      .read_text(encoding='utf-8'))['generation'] == 2, 'autosave sidecars stay plain'
 
 
 def test_plain_sidecars_of_compressed_saves_are_compressed_in_place(tmp_path):

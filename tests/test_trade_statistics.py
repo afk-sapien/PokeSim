@@ -144,7 +144,7 @@ def test_legacy_completed_journal_updates_once(tmp_path, monkeypatch):
     with closing(Store(peer)) as store:
         row = {'instance': 'red', 'sent': {'species': sid(64), 'nick': 'GONE'},
                'received': {'species': sid(65), 'nick': 'HERE', 'name': 'Alakazam', 'level': 30, 'evolved_from': sid(64)}}
-        (folder / 'result.json').write_text(json.dumps({'moved': [row], 'reason': 'Verified exchange'}))
+        (folder / 'result.json').write_text(json.dumps({'moved': [row], 'reason': 'Verified exchange'}), encoding='utf-8')
         pair.journal(root, '42')
         pair.journal(root, '42')
         assert totals(store, 64)['traded_out'] == 1

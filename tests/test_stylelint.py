@@ -47,7 +47,7 @@ BREAKPOINTS = ROOT / 'tools' / 'stylelint' / 'breakpoints.mjs'
 # The lint tooling stays out of the source archive, so this check needs a checkout.
 @pytest.mark.skipif(not BREAKPOINTS.exists(), reason='needs the Stylelint tooling from a checkout')
 def test_panel_script_uses_the_shared_phone_breakpoint():
-    widths = BREAKPOINTS.read_text()
+    widths = BREAKPOINTS.read_text(encoding='utf-8')
     phone = re.search(r'phone: (\d+)', widths.replace('smallPhone', 'small')).group(1)
-    script = (ROOT / 'pokesim' / 'web' / 'static' / 'panel.js').read_text()
+    script = (ROOT / 'pokesim' / 'web' / 'static' / 'panel.js').read_text(encoding='utf-8')
     assert f"matchMedia('(max-width: {phone}px), (max-height: 500px)')" in script

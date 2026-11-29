@@ -91,8 +91,8 @@ def test_an_open_library_has_no_login_wall(tmp_path, monkeypatch):
 
 
 def test_the_command_prints_one_line_per_failure_and_exits_non_zero(tmp_path, monkeypatch, capsys):
-    (tmp_path / 'manager.json').write_text('{"url": "http://127.0.0.1:9", "application_id": "x"}')
-    (tmp_path / 'cli.token').write_text('secret')
+    (tmp_path / 'manager.json').write_text('{"url": "http://127.0.0.1:9", "application_id": "x"}', encoding='utf-8')
+    (tmp_path / 'cli.token').write_text('secret', encoding='utf-8')
     seen = {}
 
     def fake(base_url, token, rom=None, with_backup=False, **options):
@@ -107,8 +107,8 @@ def test_the_command_prints_one_line_per_failure_and_exits_non_zero(tmp_path, mo
 
 
 def test_the_command_defaults_to_the_address_in_manager_json(tmp_path, monkeypatch, capsys):
-    (tmp_path / 'manager.json').write_text('{"url": "http://127.0.0.1:9", "application_id": "x"}')
-    (tmp_path / 'cli.token').write_text('secret')
+    (tmp_path / 'manager.json').write_text('{"url": "http://127.0.0.1:9", "application_id": "x"}', encoding='utf-8')
+    (tmp_path / 'cli.token').write_text('secret', encoding='utf-8')
     seen = []
 
     def fake(base_url, token, **options):

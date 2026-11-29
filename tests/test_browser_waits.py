@@ -23,7 +23,7 @@ def first_text(node):
 def test_every_wait_for_function_is_given_a_function():
     bare = []
     for path in sorted(BROWSER_TESTS.rglob('*.py')):
-        for node in ast.walk(ast.parse(path.read_text(), str(path))):
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), str(path))):
             if isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'wait_for_function' and node.args:
                 text = first_text(node.args[0])
                 if text is not None and not FUNCTION.match(text):

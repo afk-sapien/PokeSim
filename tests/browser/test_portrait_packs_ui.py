@@ -108,7 +108,8 @@ def test_older_red_blue_pack_upgrades_to_every_game_in_one_click(page, tmp_path,
         directory.mkdir(parents=True)
         for dex in range(1, 152):
             (directory / f'{dex}.png').write_bytes(image.getvalue())
-        (directory / 'manifest.json').write_text(json.dumps({'revision': portrait_packs.REVISION, 'count': 151}))
+        (directory / 'manifest.json').write_text(json.dumps({'revision': portrait_packs.REVISION, 'count': 151}),
+                                                 encoding='utf-8')
         manager.registry.set_setting('community_portraits', True)
         captured['manager'] = manager
         return create_app(manager)

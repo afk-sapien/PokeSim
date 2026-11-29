@@ -433,12 +433,12 @@ def test_the_lives_are_what_each_restart_does():
 def test_the_scan_follows_each_way_a_key_is_named(tmp_path):
     root = tmp_path / 'pokesim'
     (root / 'sub').mkdir(parents=True)
-    (root / '__init__.py').write_text('')
-    (root / 'sub' / '__init__.py').write_text('')
-    (root / 'keys.py').write_text("KEY = 'imported'\nTABLE = {1: (KEY, 'x'), 2: ('second', 'y')}\n")
+    (root / '__init__.py').write_text('', encoding='utf-8')
+    (root / 'sub' / '__init__.py').write_text('', encoding='utf-8')
+    (root / 'keys.py').write_text("KEY = 'imported'\nTABLE = {1: (KEY, 'x'), 2: ('second', 'y')}\n", encoding='utf-8')
     (root / 'state').mkdir()
-    (root / 'state' / '__init__.py').write_text('')
-    (root / 'state' / 'domains.py').write_text('def restarted(generation):\n    return ()\n')
+    (root / 'state' / '__init__.py').write_text('', encoding='utf-8')
+    (root / 'state' / 'domains.py').write_text('def restarted(generation):\n    return ()\n', encoding='utf-8')
     (root / 'sub' / 'user.py').write_text('''
 from .. import keys
 from ..state import domains
@@ -480,7 +480,7 @@ def declared(db):
 
 def unknown(store, value):
     store.get(value.name)
-''')
+''', encoding='utf-8')
     found, unresolved = Package(root).scan()
     assert sorted((kind, text) for _, kind, text in found) == sorted([
         ('key', 'literal'), ('key', 'module'), ('key', 'imported'), ('key', 'imported'), ('key', 'second'),

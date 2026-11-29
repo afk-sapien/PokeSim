@@ -27,11 +27,11 @@ def test_stamped_assets_are_immutable_and_live_data_is_not_cached():
 
 
 def test_the_stamp_follows_the_file(tmp_path, monkeypatch):
-    (tmp_path / 'a.css').write_text('one')
+    (tmp_path / 'a.css').write_text('one', encoding='utf-8')
     monkeypatch.setattr(pages, 'STATIC', tmp_path)
     first = pages.stamp('<link href="/static/a.css?v=old"><script src="/static/missing.js"></script>')
     assert '/static/missing.js"' in first
-    (tmp_path / 'a.css').write_text('two')
+    (tmp_path / 'a.css').write_text('two', encoding='utf-8')
     os.utime(tmp_path / 'a.css', ns=(1, 1))
     second = pages.stamp('<link href="/static/a.css">')
     assert first.split('"')[1] != second.split('"')[1]

@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_installers_select_the_current_release():
     version = installed_version(ROOT)
-    assert f'    version={version}\n' in (ROOT / 'install.sh').read_text()
-    assert f"$version = '{version}'\n" in (ROOT / 'install.ps1').read_text()
+    assert f'    version={version}\n' in (ROOT / 'install.sh').read_text(encoding='utf-8')
+    assert f"$version = '{version}'\n" in (ROOT / 'install.ps1').read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize('name', ['install.sh', 'install.ps1'])
 def test_installers_name_the_pinned_release_and_every_supported_game(name):
-    text = (ROOT / name).read_text()
+    text = (ROOT / name).read_text(encoding='utf-8')
     # The messages read the release from the pin, so a release bump leaves no other number behind.
     assert re.findall(r'PokeSim \d\S*', text) == []
     assert f'Add your own {supported_names()} ROM' in text
@@ -44,7 +44,7 @@ def shell_environment(tmp_path):
 
     def script(name, body):
         path = commands / name
-        path.write_text('#!/bin/sh\n' + body + '\n')
+        path.write_text('#!/bin/sh\n' + body + '\n', encoding='utf-8')
         path.chmod(0o755)
 
     script('uname', 'if [ "$1" = -m ]; then echo ${FAKE_MACHINE:-x86_64}; else echo ${FAKE_SYSTEM:-Linux}; fi')
@@ -79,7 +79,7 @@ def test_bootstrap_without_uv_and_launch_from_path_with_spaces(shell_environment
     fake_bin = tmp_path / 'tool commands'
     fake_bin.mkdir()
     launcher = fake_bin / 'pokesim-desktop'
-    launcher.write_text('#!/bin/sh\n[ "$1" = --help ]\n')
+    launcher.write_text('#!/bin/sh\n[ "$1" = --help ]\n', encoding='utf-8')
     launcher.chmod(0o755)
     fake_uv = tmp_path / 'fake-uv'
     fake_uv.write_text('''#!/bin/sh
@@ -89,7 +89,7 @@ then
 else
     printf '%s\\n' "$@" > "$CALLS"
 fi
-''')
+''', encoding='utf-8')
     fake_uv.chmod(0o755)
     bootstrap = tmp_path / 'bootstrap'
     bootstrap.write_text('''#!/bin/sh
@@ -98,7 +98,7 @@ set -eu
 mkdir -p "$UV_INSTALL_DIR"
 cp "$FAKE_UV" "$UV_INSTALL_DIR/uv"
 chmod +x "$UV_INSTALL_DIR/uv"
-''')
+''', encoding='utf-8')
     script('curl', '''for argument in "$@"
 do
     destination=$argument
@@ -110,7 +110,7 @@ cp "$BOOTSTRAP" "$destination"
     assert result.returncode == 0, result.stderr
     assert 'Installing uv for your user account' in result.stdout
     assert f'"{launcher}"' in result.stdout
-    arguments = Path(env['CALLS']).read_text().splitlines()
+    arguments = Path(env['CALLS']).read_text(encoding='utf-8').splitlines()
     assert arguments[:6] == ['tool', 'install', '--python', '3.12', '--managed-python', '--upgrade']
     assert arguments[-1].startswith('https://github.com/afk-sapien/PokeSim/releases/download/')
     # Retry finds the user-local uv even though its directory is absent from PATH.
@@ -174,7 +174,7 @@ def test_quickstart_test_ignores_inherited_compose_configuration(tmp_path, monke
 
 def test_public_quickstart_uses_completed_release_assets():
     for name in ('README.md', 'docs/desktop.md', 'docs/self-hosting.md'):
-        text = (ROOT / name).read_text()
+        text = (ROOT / name).read_text(encoding='utf-8')
         assert 'https://raw.githubusercontent.com/afk-sapien/PokeSim/main/' not in text
         assert 'https://github.com/afk-sapien/PokeSim/releases/latest/download/' in text
 
@@ -216,17 +216,18 @@ def test_musl_is_detected_from_the_c_library_in_use(shell_environment, ldd, refu
 
 def test_installer_scripts_never_tell_users_to_pip_install_pokesim():
     for name in ('install.sh', 'install.ps1'):
-        text = (ROOT / name).read_text()
+        text = (ROOT / name).read_text(encoding='utf-8')
         for line in text.splitlines():
             if 'pip install pokesim' in line:
                 assert 'Do not' in line, (name, line)
-    assert 'OSArchitecture' in (ROOT / 'install.ps1').read_text()
+    assert 'OSArchitecture' in (ROOT / 'install.ps1').read_text(encoding='utf-8')
 
 
 def test_pyproject_markers_cover_exactly_the_platforms_with_a_wheel():
     from packaging.markers import Marker
     from packaging.requirements import Requirement
-    requirements = [Requirement(line) for line in tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['dependencies']]
+    requirements = [Requirement(line) for line in tomllib.loads((ROOT / 'pyproject.toml').read_text(
+        encoding='utf-8'))['project']['dependencies']]
     core = next(item for item in requirements if item.name == 'pokecore')
     wheels = [item for item in requirements if item.name == 'pyboy-rs']
     assert core.marker is not None, 'Without a marker pip would look up pyboy-rs on PyPI on unsupported platforms'

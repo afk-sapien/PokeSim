@@ -177,9 +177,9 @@ def test_a_library_outside_the_app_reads_the_same_way(tmp_path):
     red = Adventure(tmp_path, 'a' * 32)
     for row in RED_STORY:
         red.row(row)
-    (tmp_path / 'adventures' / ('a' * 32) / 'adventure.json').write_text('{"name": "Red", "version": "red"}')
+    (tmp_path / 'adventures' / ('a' * 32) / 'adventure.json').write_text('{"name": "Red", "version": "red"}', encoding='utf-8')
     Adventure(tmp_path, 'b' * 32)
-    (tmp_path / 'adventures' / ('b' * 32) / 'adventure.json').write_text('{"name": "Gold", "version": "gold"}')
+    (tmp_path / 'adventures' / ('b' * 32) / 'adventure.json').write_text('{"name": "Gold", "version": "gold"}', encoding='utf-8')
     now = RED_STORY[-1][0] + 2 * 15684 + 360
     assert progress_sweep.library(tmp_path, now) == [
         f'{"a" * 32} Red: STALLED, 8.8 h without progress, limit 8.7 h, 8 badges',

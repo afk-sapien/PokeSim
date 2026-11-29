@@ -43,7 +43,7 @@ def checkpoint(directory, rom, name, contents):
         'format': 1, 'sha256': hashlib.sha256(buf.getvalue()).hexdigest(),
         'rom_sha1': hashlib.sha1(rom.read_bytes()).hexdigest(),
         'pyboy_version': '2.7.0', 'policy': 'strategic',
-        'policy_state': {}, 'run_memory': {}, 'frame': 120}))
+        'policy_state': {}, 'run_memory': {}, 'frame': 120}), encoding='utf-8')
     return path
 
 

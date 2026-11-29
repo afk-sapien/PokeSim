@@ -200,7 +200,7 @@ def checkpoint(directory, rom, name, contents, active=1, manifest=True):
             "format": 1, "sha256": hashlib.sha256(buf.getvalue()).hexdigest(),
             "rom_sha1": hashlib.sha1(rom.read_bytes()).hexdigest(),
             "pyboy_version": "2.7.0", "policy": "strategic",
-            "policy_state": {}, "run_memory": {}, "frame": 120}))
+            "policy_state": {}, "run_memory": {}, "frame": 120}), encoding="utf-8")
     return path
 
 
@@ -247,9 +247,9 @@ def test_a_trade_swaps_both_sides_and_applies_the_trade_evolution(tmp_path):
     for instance, source in (("red", red), ("blue", blue)):
         published = Path(result["states"][instance])
         assert published != source and published.name.startswith("auto-v1-")
-        manifest = json.loads(published.with_suffix(".json").read_text())
+        manifest = json.loads(published.with_suffix(".json").read_text(encoding="utf-8"))
         assert manifest["sha256"] == hashlib.sha256(published.read_bytes()).hexdigest()
-        assert manifest["rom_sha1"] == json.loads(source.with_suffix(".json").read_text())["rom_sha1"]
+        assert manifest["rom_sha1"] == json.loads(source.with_suffix(".json").read_text(encoding="utf-8"))["rom_sha1"]
 
 
 @needs_rom

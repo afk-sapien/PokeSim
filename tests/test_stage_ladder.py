@@ -256,7 +256,7 @@ def test_check_fails_on_a_rung_whose_save_reads_as_another_stage(tmp_path, monke
         (ladder / rung).mkdir(parents=True)
         (ladder / rung / 'start.state').write_bytes(gzip.compress(rung.encode()))
     (ladder / 'ladder.json').write_text(json.dumps({'game': 'red', 'generation': 1, 'randomizer': '',
-                                                    'rom_sha1': hashlib.sha1(b'cartridge').hexdigest()}))
+                                                    'rom_sha1': hashlib.sha1(b'cartridge').hexdigest()}), encoding='utf-8')
     stages = {'new_game': 'new game', 'badges_2': '2 badges'}
     monkeypatch.setattr(stage_ladder, 'rung_save', lambda rom, info, state: state.decode())
     monkeypatch.setattr(pokecore.save_summary, 'summarize_save', lambda save: SimpleNamespace(stage=stages[save]))

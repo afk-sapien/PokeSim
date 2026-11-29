@@ -33,7 +33,7 @@ def test_each_alert_is_handed_over_once_and_again_after_it_clears(tmp_path, monk
     assert run(monkeypatch, state, [problem('help:a'), problem('trade:x', 'trade')], command) == 0
     assert run(monkeypatch, state, [], command) == 0
     assert run(monkeypatch, state, [problem('help:a')], command) == 0
-    tasks = out.read_text().splitlines()
+    tasks = out.read_text(encoding='utf-8').splitlines()
     assert len(tasks) == 3
     assert tasks[0].startswith('PokeSim alert, help_request (adventure aaaa')
     assert 'Wandering Training Camp asked for help.' in tasks[0]
@@ -43,9 +43,9 @@ def test_each_alert_is_handed_over_once_and_again_after_it_clears(tmp_path, monk
 def test_an_alert_the_command_could_not_hand_over_is_tried_again(tmp_path, monkeypatch):
     state = tmp_path / 'alerts.json'
     assert run(monkeypatch, state, [problem('help:a')], [sys.executable, '-c', 'raise SystemExit(1)']) == 1
-    assert json.loads(state.read_text()) == []
+    assert json.loads(state.read_text(encoding='utf-8')) == []
     assert run(monkeypatch, state, [problem('help:a')], [sys.executable, '-c', '']) == 0
-    assert json.loads(state.read_text()) == ['help:a']
+    assert json.loads(state.read_text(encoding='utf-8')) == ['help:a']
 
 
 def test_a_run_with_no_command_prints_alerts_but_marks_none_seen(tmp_path, monkeypatch, capsys):
@@ -56,7 +56,7 @@ def test_a_run_with_no_command_prints_alerts_but_marks_none_seen(tmp_path, monke
     out = tmp_path / 'tasks.txt'
     command = [sys.executable, '-c', f'import sys; open({str(out)!r}, "a").write(sys.stdin.read())']
     assert run(monkeypatch, state, [problem('help:a')], command) == 0
-    assert 'asked for help' in out.read_text()
+    assert 'asked for help' in out.read_text(encoding='utf-8')
 
 
 def test_alerts_handed_over_before_the_app_went_down_stay_seen(tmp_path, monkeypatch):
@@ -66,7 +66,8 @@ def test_alerts_handed_over_before_the_app_went_down_stay_seen(tmp_path, monkeyp
     run(monkeypatch, state, [problem('help:a')], command)
     run(monkeypatch, state, [problem('app-down', 'app_down', 'The app is not running.')], command)
     run(monkeypatch, state, [problem('help:a')], command)
-    assert [line.split(',')[1].split()[0] for line in out.read_text().splitlines()] == ['help_request', 'app_down']
+    assert [line.split(',')[1].split()[0] for line in out.read_text(
+            encoding='utf-8').splitlines()] == ['help_request', 'app_down']
 
 
 @pytest.fixture
@@ -74,7 +75,7 @@ def host(tmp_path):
     """A fake ssh whose remote command prints what ANSWER says, or fails when ANSWER is empty."""
     ssh = tmp_path / 'bin' / 'ssh'
     ssh.parent.mkdir()
-    ssh.write_text('#!/bin/sh\n[ -n "$ANSWER" ] || exit 255\nprintf "%s" "$ANSWER"\n')
+    ssh.write_text('#!/bin/sh\n[ -n "$ANSWER" ] || exit 255\nprintf "%s" "$ANSWER"\n', encoding='utf-8')
     ssh.chmod(0o755)
 
     def check(answer):

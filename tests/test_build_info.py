@@ -11,7 +11,7 @@ from pokesim.build_info import source_info
 
 def test_source_version_matches_package_metadata():
     root = Path(__file__).resolve().parents[1]
-    assert tomllib.loads((root / 'pyproject.toml').read_text())['project']['version'] == __version__
+    assert tomllib.loads((root / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version'] == __version__
 
 
 def test_git_checkout_reports_revision_and_dirty_state(tmp_path, monkeypatch):
@@ -26,7 +26,7 @@ def test_installed_package_keeps_embedded_identity_without_git(tmp_path, monkeyp
     package = tmp_path / 'pokesim'
     package.mkdir()
     expected = {'version': __version__, 'revision': 'b' * 40, 'dirty': False}
-    (package / '_build.json').write_text(json.dumps(expected))
+    (package / '_build.json').write_text(json.dumps(expected), encoding='utf-8')
     assert source_info(tmp_path) == expected
 
 
@@ -39,6 +39,6 @@ def test_unknown_identity_is_explicit_and_mismatched_metadata_is_rejected(tmp_pa
     monkeypatch.delenv('POKESIM_REVISION', raising=False)
     assert source_info(tmp_path)['revision'] is None
     (tmp_path / 'pokesim').mkdir()
-    (tmp_path / 'pokesim' / '_build.json').write_text(json.dumps({'version': 'wrong'}))
+    (tmp_path / 'pokesim' / '_build.json').write_text(json.dumps({'version': 'wrong'}), encoding='utf-8')
     with pytest.raises(RuntimeError, match='identity'):
         source_info(tmp_path)

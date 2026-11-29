@@ -92,7 +92,7 @@ def test_bundles_hash_their_files():
     yellow_bundle()
     root = game_data.bundle_path(variant='yellow')
     import json
-    manifest = json.loads((root / 'manifest.json').read_text())
+    manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest['variant'] == 'yellow'
     for name, digest in manifest['files'].items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest

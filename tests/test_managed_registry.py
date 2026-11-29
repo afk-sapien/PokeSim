@@ -27,7 +27,8 @@ def test_create_is_durable_idempotent_and_rejects_changed_request(tmp_path):
     store.close()
     reopened = Registry(tmp_path)
     assert len(reopened.adventures()) == 2
-    assert json.loads((tmp_path / 'adventures' / first['id'] / 'adventure.json').read_text())['campaign_id'] == first['campaign_id']
+    assert json.loads((tmp_path / 'adventures' / first['id'] / 'adventure.json').read_text(
+        encoding='utf-8'))['campaign_id'] == first['campaign_id']
     reopened.close()
 
 
@@ -147,7 +148,7 @@ def test_legacy_global_speed_migrates_once_and_preserves_other_settings(tmp_path
     assert store.adventure(second['id'])['archived']
     assert store.setting('max_running') is None
     assert store.setting('speed') is None
-    manifest = json.loads((tmp_path / 'adventures' / first['id'] / 'adventure.json').read_text())
+    manifest = json.loads((tmp_path / 'adventures' / first['id'] / 'adventure.json').read_text(encoding='utf-8'))
     assert manifest['settings']['speed'] == expected
     store.update(first['id'], settings={'speed': 0.5})
     store.close()

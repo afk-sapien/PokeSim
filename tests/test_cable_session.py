@@ -44,10 +44,10 @@ def test_plan_roundtrip():
 def test_outputs_never_overwrite(tmp_path):
     out = tmp_path / 'occupied'
     out.mkdir()
-    (out / 'manifest.json').write_text('previous')
+    (out / 'manifest.json').write_text('previous', encoding='utf-8')
     with pytest.raises(FileExistsError):
         run_session(sample_plan(), out)
-    assert (out / 'manifest.json').read_text() == 'previous'
+    assert (out / 'manifest.json').read_text(encoding='utf-8') == 'previous'
 
 
 def test_identity_matches_existing_preference_contract():
@@ -228,7 +228,7 @@ def test_parent_disconnect_cancels_child(cartridge_plan, tmp_path):
     import subprocess
     import sys
     plan = tmp_path / 'plan.json'
-    plan.write_text(json.dumps(asdict(replace(cartridge_plan, speed=1))))
+    plan.write_text(json.dumps(asdict(replace(cartridge_plan, speed=1))), encoding='utf-8')
     child = subprocess.Popen([sys.executable, '-m', 'pokesim.interactions.link_worker',
         '--plan', str(plan), '--watch-parent', '--out', str(tmp_path / 'results')],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -239,7 +239,7 @@ def test_parent_disconnect_cancels_child(cartridge_plan, tmp_path):
         child.wait(timeout=10)
         assert child.returncode != 0
         assert not (tmp_path / 'results' / 'manifest.json').exists()
-        failure = json.loads((tmp_path / 'results' / 'failure.json').read_text())
+        failure = json.loads((tmp_path / 'results' / 'failure.json').read_text(encoding='utf-8'))
         assert 'cancelled' in failure['error']
     finally:
         if child.poll() is None:

@@ -25,20 +25,20 @@ def make_tree(root, base=TEMP_BASE, fragments=False, sdist_hash=None, temp_files
     (root / 'pyproject.toml').write_text(
         '[project]\nname = "x"\nversion = "9.9.9"\ndependencies = [\n'
         f'  "pokecore[emulator] @ {url(CORE)}",\n'
-        f'  "pyboy-rs @ {url(WHEEL)} ; sys_platform == \'win32\'",\n]\n')
+        f'  "pyboy-rs @ {url(WHEEL)} ; sys_platform == \'win32\'",\n]\n', encoding='utf-8')
     lock = ''
     for name, package in ((CORE, 'pokecore'), (WHEEL, 'pyboy-rs')):
         version = '0.2.0' if package == 'pokecore' else '0.1.1'
         lock += (f'[[package]]\nname = "{package}"\nversion = "{version}"\nsource = {{ url = "{base + name}" }}\n'
                  f'wheels = [\n    {{ url = "{base + name}", hash = "sha256:{HASHES[name]}" }},\n]\n\n')
-    (root / 'uv.lock').write_text(lock)
+    (root / 'uv.lock').write_text(lock, encoding='utf-8')
     (root / 'Dockerfile').write_text(
         f'ARG EMULATOR_SOURCE_URL={base + SDIST}\n'
-        f'ARG EMULATOR_SOURCE_SHA256={HASHES[SDIST] if sdist_hash is None else sdist_hash}\n')
+        f'ARG EMULATOR_SOURCE_SHA256={HASHES[SDIST] if sdist_hash is None else sdist_hash}\n', encoding='utf-8')
     if temp_files:
         (root / 'tools/temp-wheels').mkdir(parents=True)
         (root / 'tools/temp-wheels' / WHEEL).write_bytes(BLOBS[WHEEL])
-        (root / 'TEMP_REMOVE_BEFORE_RELEASE.md').write_text('# TEMP\n')
+        (root / 'TEMP_REMOVE_BEFORE_RELEASE.md').write_text('# TEMP\n', encoding='utf-8')
     return root
 
 
@@ -56,7 +56,7 @@ def test_temporary_pins_fail_every_marker(tmp_path):
 
 def test_a_dockerfile_temp_comment_alone_fails(tmp_path):
     final_tree(tmp_path)
-    with (tmp_path / 'Dockerfile').open('a') as stream:
+    with (tmp_path / 'Dockerfile').open('a', encoding='utf-8') as stream:
         stream.write('# TEMP-0.5.0-RELEASE-WHEELS: leftover\n')
     assert any('TEMP-' in problem for problem in release.temp_problems(tmp_path))
 
@@ -74,16 +74,16 @@ def test_empty_or_malformed_dockerfile_checksum_fails(tmp_path, checksum):
 def test_dockerfile_archive_must_match_the_locked_version(tmp_path):
     final_tree(tmp_path)
     path = tmp_path / 'Dockerfile'
-    path.write_text(path.read_text().replace('0.1.1', '0.1.0'))
+    path.write_text(path.read_text(encoding='utf-8').replace('0.1.1', '0.1.0'), encoding='utf-8')
     assert any('does not match the locked pyboy-rs' in problem for problem in release.local_problems(tmp_path))
 
 
 def test_pyproject_url_without_a_matching_hash_fragment_fails(tmp_path):
     final_tree(tmp_path)
     path = tmp_path / 'pyproject.toml'
-    path.write_text(path.read_text().replace('#sha256=' + HASHES[WHEEL], '#sha256=' + '0' * 64))
+    path.write_text(path.read_text(encoding='utf-8').replace('#sha256=' + HASHES[WHEEL], '#sha256=' + '0' * 64), encoding='utf-8')
     assert any('fragment' in problem for problem in release.local_problems(tmp_path))
-    path.write_text(path.read_text().replace('#sha256=' + '0' * 64, ''))
+    path.write_text(path.read_text(encoding='utf-8').replace('#sha256=' + '0' * 64, ''), encoding='utf-8')
     assert any('fragment' in problem for problem in release.local_problems(tmp_path))
 
 
@@ -114,14 +114,16 @@ def workspace_tree(root, member_version='0.2.0', fragment=True):
         '[project]\nname = "x"\nversion = "9.9.9"\ndependencies = [\n'
         f'  "pokecore[emulator] @ {core} ; sys_platform == \'win32\'",\n'
         f'  "pyboy-rs @ {FINAL_BASE + WHEEL}#sha256={HASHES[WHEEL]} ; sys_platform == \'win32\'",\n]\n\n'
-        '[tool.uv.workspace]\nmembers = ["packages/pokecore"]\n\n[tool.uv.sources]\npokecore = { workspace = true }\n')
+        '[tool.uv.workspace]\nmembers = ["packages/pokecore"]\n\n[tool.uv.sources]\npokecore = { workspace = true }\n',
+        encoding='utf-8')
     (root / 'packages/pokecore/src/pokecore').mkdir(parents=True)
-    (root / 'packages/pokecore/pyproject.toml').write_text(f'[project]\nname = "pokecore"\nversion = "{member_version}"\n')
+    (root / 'packages/pokecore/pyproject.toml').write_text(f'[project]\nname = "pokecore"\nversion = "{member_version}"\n',
+                                                           encoding='utf-8')
     (root / 'packages/pokecore/src/pokecore/__init__.py').write_bytes(b'VERSION = 1\n')
     (root / 'uv.lock').write_text(
         f'[[package]]\nname = "pokecore"\nversion = "{member_version}"\nsource = {{ editable = "packages/pokecore" }}\n\n'
         f'[[package]]\nname = "pyboy-rs"\nversion = "0.1.1"\nsource = {{ url = "{FINAL_BASE + WHEEL}" }}\n'
-        f'wheels = [\n    {{ url = "{FINAL_BASE + WHEEL}", hash = "sha256:{HASHES[WHEEL]}" }},\n]\n')
+        f'wheels = [\n    {{ url = "{FINAL_BASE + WHEEL}", hash = "sha256:{HASHES[WHEEL]}" }},\n]\n', encoding='utf-8')
     return root
 
 
@@ -154,7 +156,7 @@ def test_remote_check_compares_a_workspace_member_wheel_with_its_fragment_and_so
     wheel = core_wheel({'pokecore/__init__.py': b'VERSION = 1\n'})
     served = {FINAL_BASE + WHEEL: BLOBS[WHEEL], FINAL_BASE + SDIST: BLOBS[SDIST], FINAL_BASE + CORE: wheel}
     path = tmp_path / 'pyproject.toml'
-    path.write_text(path.read_text().replace(HASHES[CORE], hashlib.sha256(wheel).hexdigest()))
+    path.write_text(path.read_text(encoding='utf-8').replace(HASHES[CORE], hashlib.sha256(wheel).hexdigest()), encoding='utf-8')
     assert release.remote_problems(tmp_path, opener=lambda url: served[url.partition('#')[0]]) == []
     (tmp_path / 'packages/pokecore/src/pokecore/__init__.py').write_bytes(b'VERSION = 2\n')
     (tmp_path / 'packages/pokecore/src/pokecore/new.py').write_bytes(b'')
@@ -171,7 +173,7 @@ def manifest(tmp_path, **changes):
     assets = {name: {'url': FINAL_BASE + name, 'sha256': digest} for name, digest in HASHES.items()}
     assets.update(changes)
     path = tmp_path / 'manifest.json'
-    path.write_text(json.dumps({'assets': assets, 'pyboy_rs_sdist': SDIST}))
+    path.write_text(json.dumps({'assets': assets, 'pyboy_rs_sdist': SDIST}), encoding='utf-8')
     return path
 
 
@@ -183,8 +185,8 @@ def test_finalize_rewrites_everything_consistently(tmp_path):
     release.finalize(tree, assets, sdist)
     assert release.local_problems(tree) == []
     assert not (tree / 'tools/temp-wheels').exists() and not (tree / 'TEMP_REMOVE_BEFORE_RELEASE.md').exists()
-    assert '#sha256=' + HASHES[WHEEL] in (tree / 'pyproject.toml').read_text()
-    assert 'temp' not in (tree / 'uv.lock').read_text().lower()
+    assert '#sha256=' + HASHES[WHEEL] in (tree / 'pyproject.toml').read_text(encoding='utf-8')
+    assert 'temp' not in (tree / 'uv.lock').read_text(encoding='utf-8').lower()
 
 
 def test_finalize_takes_new_hashes_from_the_manifest(tmp_path):
@@ -194,8 +196,8 @@ def test_finalize_takes_new_hashes_from_the_manifest(tmp_path):
     new = '1' * 64
     assets, sdist = release.load_manifest(manifest(tmp_path, **{WHEEL: {'url': FINAL_BASE + WHEEL, 'sha256': new}}))
     release.finalize(tree, assets, sdist)
-    assert f'hash = "sha256:{new}"' in (tree / 'uv.lock').read_text()
-    assert f'#sha256={new}' in (tree / 'pyproject.toml').read_text()
+    assert f'hash = "sha256:{new}"' in (tree / 'uv.lock').read_text(encoding='utf-8')
+    assert f'#sha256={new}' in (tree / 'pyproject.toml').read_text(encoding='utf-8')
     assert release.local_problems(tree) == []
 
 
@@ -204,7 +206,8 @@ def test_finalize_refuses_an_incomplete_or_malformed_manifest(tmp_path):
     (tree / 'tools').mkdir(parents=True)
     make_tree(tree)
     path = tmp_path / 'incomplete.json'
-    path.write_text(json.dumps({'assets': {SDIST: {'url': FINAL_BASE + SDIST, 'sha256': HASHES[SDIST]}}, 'pyboy_rs_sdist': SDIST}))
+    path.write_text(json.dumps({'assets': {SDIST: {'url': FINAL_BASE + SDIST, 'sha256': HASHES[SDIST]}}, 'pyboy_rs_sdist': SDIST}),
+                    encoding='utf-8')
     assets, sdist = release.load_manifest(path)
     with pytest.raises(SystemExit, match='lacks'):
         release.finalize(tree, assets, sdist)
@@ -218,13 +221,13 @@ def path_sourced_tree(root):
     """The 0.5.0 candidate's shape: Core locked from tools/temp-wheels through [tool.uv.sources]."""
     (root / 'tools/temp-wheels').mkdir(parents=True)
     (root / 'tools/temp-wheels' / CORE).write_bytes(BLOBS[CORE])
-    (root / 'TEMP_REMOVE_BEFORE_RELEASE.md').write_text('# TEMP\n')
+    (root / 'TEMP_REMOVE_BEFORE_RELEASE.md').write_text('# TEMP\n', encoding='utf-8')
     (root / 'pyproject.toml').write_text(
         '[project]\nname = "x"\nversion = "9.9.9"\ndependencies = [\n'
         f'  "pokecore[emulator] @ {TEMP_BASE + CORE}#sha256={HASHES[CORE]} ; sys_platform == \'linux\'",\n'
         f'  "pyboy-rs @ {FINAL_BASE + WHEEL}#sha256={HASHES[WHEEL]} ; sys_platform == \'win32\'",\n]\n\n'
         '# TEMP: lock Core from the copy in tools/temp-wheels.\n[tool.uv.sources]\n'
-        f'pokecore = {{ path = "tools/temp-wheels/{CORE}" }}\n\n[tool.uv]\nrequired-version = ">=0.9"\n')
+        f'pokecore = {{ path = "tools/temp-wheels/{CORE}" }}\n\n[tool.uv]\nrequired-version = ">=0.9"\n', encoding='utf-8')
     (root / 'uv.lock').write_text(
         '[[package]]\nname = "pokecore"\nversion = "0.2.0"\n'
         f'source = {{ path = "tools/temp-wheels/{CORE}" }}\n'
@@ -233,10 +236,10 @@ def path_sourced_tree(root):
         f'source = {{ url = "{FINAL_BASE + WHEEL}" }}\n'
         f'wheels = [\n    {{ url = "{FINAL_BASE + WHEEL}", hash = "sha256:{HASHES[WHEEL]}" }},\n]\n\n'
         '[package.metadata]\nrequires-dist = [\n'
-        f'    {{ name = "pokecore", extras = ["emulator"], path = "tools/temp-wheels/{CORE}" }},\n]\n')
+        f'    {{ name = "pokecore", extras = ["emulator"], path = "tools/temp-wheels/{CORE}" }},\n]\n', encoding='utf-8')
     (root / 'Dockerfile').write_text(
         'COPY pokesim ./pokesim\n# TEMP: uv.lock reads Core from this copy.\nCOPY tools/temp-wheels ./tools/temp-wheels\n'
-        f'ARG EMULATOR_SOURCE_URL={FINAL_BASE + SDIST}\nARG EMULATOR_SOURCE_SHA256={HASHES[SDIST]}\n')
+        f'ARG EMULATOR_SOURCE_URL={FINAL_BASE + SDIST}\nARG EMULATOR_SOURCE_SHA256={HASHES[SDIST]}\n', encoding='utf-8')
     return root
 
 
@@ -250,11 +253,11 @@ def test_finalize_rewrites_a_path_sourced_tree(tmp_path):
     assets, sdist = release.load_manifest(manifest(tmp_path))
     release.finalize(tree, assets, sdist)
     assert release.local_problems(tree) == []
-    pyproject = (tree / 'pyproject.toml').read_text()
+    pyproject = (tree / 'pyproject.toml').read_text(encoding='utf-8')
     assert pyproject.count('#sha256=' + HASHES[CORE]) == 1 and 'tool.uv.sources' not in pyproject
     assert '[tool.uv]' in pyproject
-    assert 'temp' not in (tree / 'Dockerfile').read_text().lower()
-    assert f'source = {{ url = "{FINAL_BASE + CORE}" }}' in (tree / 'uv.lock').read_text()
+    assert 'temp' not in (tree / 'Dockerfile').read_text(encoding='utf-8').lower()
+    assert f'source = {{ url = "{FINAL_BASE + CORE}" }}' in (tree / 'uv.lock').read_text(encoding='utf-8')
     assert sorted(path.name for path in tree.iterdir()) == ['Dockerfile', 'pyproject.toml', 'tools', 'uv.lock']
 
 
@@ -266,7 +269,7 @@ def test_finalize_changes_nothing_when_its_result_fails_the_checks(tmp_path):
     assets = {name: {'url': FINAL_BASE + name, 'sha256': HASHES[name]} for name in (CORE, WHEEL)}
     assets[other] = {'url': FINAL_BASE + other, 'sha256': HASHES[SDIST]}
     path = tmp_path / 'manifest.json'
-    path.write_text(json.dumps({'assets': assets, 'pyboy_rs_sdist': other}))
+    path.write_text(json.dumps({'assets': assets, 'pyboy_rs_sdist': other}), encoding='utf-8')
     assets, sdist = release.load_manifest(path)
     with pytest.raises(SystemExit, match='nothing was changed'):
         release.finalize(tree, assets, sdist)

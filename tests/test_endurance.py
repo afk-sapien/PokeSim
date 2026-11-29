@@ -38,7 +38,7 @@ def test_timeout_preserves_failure_report_and_inputs(tmp_path, monkeypatch):
     output = tmp_path / 'results'
     with pytest.raises(subprocess.TimeoutExpired):
         endurance.main(['--rom', str(rom), '--checkpoint', str(checkpoint), '--output', str(output)])
-    report = json.loads((output / 'summary.json').read_text())
+    report = json.loads((output / 'summary.json').read_text(encoding='utf-8'))
     assert report['status'] == 'failed' and report['inputs_unchanged']
     assert 'timed out' in report['error']
 
@@ -49,12 +49,12 @@ def test_a_baseline_from_before_the_move_replays_with_its_own_script(tmp_path, m
     root = tmp_path / 'checkout'
     (root / 'tools').mkdir(parents=True)
     if old:
-        (root / 'tools' / 'validate_progress.py').write_text('')
+        (root / 'tools' / 'validate_progress.py').write_text('', encoding='utf-8')
     seen = []
 
     def run(command, **kwargs):
         seen.append(command)
-        (tmp_path / 'out.json').write_text('{}')
+        (tmp_path / 'out.json').write_text('{}', encoding='utf-8')
     monkeypatch.setattr(subprocess, 'run', run)
     endurance.run_replay(root, tmp_path / 'r.gb', tmp_path / 's.state', 60, tmp_path / 'out.json', 5)
     replay = [str(root / 'tools' / 'validate_progress.py')] if old else ['-m', 'pokesim.replay', 'validate-progress']

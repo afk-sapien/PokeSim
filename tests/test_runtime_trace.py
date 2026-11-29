@@ -214,7 +214,7 @@ def test_a_segment_that_cannot_begin_stops_recording_and_waits_to_try_again(tmp_
     folder = tracer.folder
     assert tracer.begin('auto-v1-1', game.save(), {})
     blocked = tmp_path / 'blocked'
-    blocked.write_text('')
+    blocked.write_text('', encoding='utf-8')
     tracer.folder = blocked
     assert not tracer.begin('auto-v1-2', game.save(), {})
     # Nothing more goes to the segment before the failure.

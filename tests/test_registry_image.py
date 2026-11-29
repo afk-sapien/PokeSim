@@ -41,7 +41,7 @@ def docker(local_output, registry_output):
 def test_anonymous_pull_uses_empty_credentials_and_matches_tested_image(monkeypatch, tmp_path):
     credentials = tmp_path / 'credentials'
     credentials.mkdir()
-    (credentials / 'config.json').write_text('{"auths":{"ghcr.io":{"auth":"private"}}}')
+    (credentials / 'config.json').write_text('{"auths":{"ghcr.io":{"auth":"private"}}}', encoding='utf-8')
     monkeypatch.setenv('DOCKER_CONFIG', str(credentials))
     inspect, calls = docker(local(), config())
     monkeypatch.setattr(subprocess, 'check_output', inspect)

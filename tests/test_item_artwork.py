@@ -84,7 +84,7 @@ def test_single_set_install_keeps_red_icons_and_adds_johto_icons(manager, monkey
     directory.mkdir(parents=True)
     for item in IMAGES:
         (directory / f'{item}.png').write_bytes(png())
-    (directory / 'manifest.json').write_text(json.dumps({'revision': REVISION, 'count': len(IMAGES)}))
+    (directory / 'manifest.json').write_text(json.dumps({'revision': REVISION, 'count': len(IMAGES)}), encoding='utf-8')
     manager.registry.set_setting('item_artwork', True)
     pack = manager.assets.item_artwork
     assert pack.path(222) == directory / '222.png'

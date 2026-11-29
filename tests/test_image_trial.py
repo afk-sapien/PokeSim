@@ -105,7 +105,7 @@ def gen2_bundle(root, game, schema=None):
     write_bundle(root, game, raw)
     if schema is not None:
         manifest = root / 'gen2' / game / 'manifest.json'
-        manifest.write_text(json.dumps({**json.loads(manifest.read_text()), 'schema': schema}))
+        manifest.write_text(json.dumps({**json.loads(manifest.read_text(encoding='utf-8')), 'schema': schema}), encoding='utf-8')
 
 
 def game_data_check(app, source=None):
@@ -173,7 +173,7 @@ SHA = 'a' * 40
 def checked(reports, **fields):
     report = {'commit': SHA, 'passed': True, 'finished': time.time() - 3600, 'image_id': 'sha256:built',
               'compose_sha256': 'c' * 64, **fields}
-    (reports / f'{SHA}.json').write_text(json.dumps(report))
+    (reports / f'{SHA}.json').write_text(json.dumps(report), encoding='utf-8')
     return image_trial.check(SimpleNamespace(sha=SHA, tag='pokesim:0.7.0-local-aaaaaaa'))
 
 

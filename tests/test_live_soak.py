@@ -518,11 +518,11 @@ def test_check_needs_a_passing_smoke_for_that_commit(tmp_path, capsys):
     smokes = tmp_path / 'smoke'
     smokes.mkdir()
     assert live_soak.check(args) == 1
-    (smokes / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': False, 'problems': ['x']}))
+    (smokes / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': False, 'problems': ['x']}), encoding='utf-8')
     assert live_soak.check(args) == 1
-    (smokes / f'{sha}.json').write_text(json.dumps({'commit': 'b' * 40, 'passed': True}))
+    (smokes / f'{sha}.json').write_text(json.dumps({'commit': 'b' * 40, 'passed': True}), encoding='utf-8')
     assert live_soak.check(args) == 1
-    (smokes / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}))
+    (smokes / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}), encoding='utf-8')
     assert live_soak.check(args) == 0
     assert 'no smoke report' in capsys.readouterr().err
 
@@ -531,11 +531,11 @@ def test_the_behaviour_comparison_is_printed_and_never_decides(tmp_path, capsys)
     sha = 'a' * 40
     args = SimpleNamespace(sha=sha, reports=tmp_path)
     (tmp_path / 'smoke').mkdir()
-    (tmp_path / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}))
+    (tmp_path / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}), encoding='utf-8')
     assert live_soak.check(args) == 1
     assert 'behaviour soak, advisory: aaaaaaa passed' in capsys.readouterr().err
-    (tmp_path / 'smoke' / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}))
-    (tmp_path / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': False, 'problems': ['x', 'y']}))
+    (tmp_path / 'smoke' / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}), encoding='utf-8')
+    (tmp_path / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': False, 'problems': ['x', 'y']}), encoding='utf-8')
     assert live_soak.check(args) == 0
     assert 'found 2 problems' in capsys.readouterr().err
 
@@ -570,7 +570,8 @@ class SmokeWorkers:
         logs.mkdir(exist_ok=True)
         if (logs / 'worker.log').exists():
             (logs / 'worker.log').replace(logs / 'worker.previous.log')
-        (logs / 'worker.log').write_text(f'12:00:00 INFO worker resumed\n{self.log if self.starts == 1 else ""}')
+        (logs / 'worker.log').write_text(f'12:00:00 INFO worker resumed\n{self.log if self.starts == 1 else ""}',
+                                         encoding='utf-8')
 
     def child(self, aid):
         if not self.running:
@@ -664,12 +665,12 @@ class TradeWorkers:
         self.coordinator = Coordinator()
         for aid in self.ids:
             (root / 'adventures' / aid / 'logs').mkdir(parents=True)
-            (root / 'adventures' / aid / 'logs' / 'worker.log').write_text('12:00:00 ERROR before the pass\n')
+            (root / 'adventures' / aid / 'logs' / 'worker.log').write_text('12:00:00 ERROR before the pass\n', encoding='utf-8')
 
     def start_adventure(self, aid):
         self.running.add(aid)
         self.frames[aid] = 1000
-        with (self.registry.root / 'adventures' / aid / 'logs' / 'worker.log').open('a') as log:
+        with (self.registry.root / 'adventures' / aid / 'logs' / 'worker.log').open('a', encoding='utf-8') as log:
             log.write(self.log)
 
     def child(self, aid):
@@ -719,23 +720,23 @@ def test_check_takes_a_passing_report_for_a_commit_with_the_same_tree(tmp_path, 
         return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *command], cwd=repo,
                               capture_output=True, text=True, check=True).stdout.strip()
     git('init', '-q')
-    (repo / 'a.txt').write_text('one')
+    (repo / 'a.txt').write_text('one', encoding='utf-8')
     git('add', 'a.txt')
     git('commit', '-q', '-m', 'soaked')
     soaked = git('rev-parse', 'HEAD')
     git('commit', '-q', '--allow-empty', '-m', 'merge with no change')
     twin = git('rev-parse', 'HEAD')
-    (repo / 'a.txt').write_text('two')
+    (repo / 'a.txt').write_text('two', encoding='utf-8')
     git('commit', '-q', '-am', 'changed')
     changed = git('rev-parse', 'HEAD')
     monkeypatch.setattr(live_soak, 'ROOT', repo)
     smokes = reports / 'smoke'
     smokes.mkdir()
-    (smokes / f'{soaked}.json').write_text(json.dumps({'commit': soaked, 'passed': True}))
+    (smokes / f'{soaked}.json').write_text(json.dumps({'commit': soaked, 'passed': True}), encoding='utf-8')
     assert live_soak.check(SimpleNamespace(sha=twin, reports=reports)) == 0
     assert f'tree of {soaked[:7]}' in capsys.readouterr().err
     assert live_soak.check(SimpleNamespace(sha=changed, reports=reports)) == 1
-    (smokes / f'{soaked}.json').write_text(json.dumps({'commit': soaked, 'passed': False}))
+    (smokes / f'{soaked}.json').write_text(json.dumps({'commit': soaked, 'passed': False}), encoding='utf-8')
     assert live_soak.check(SimpleNamespace(sha=twin, reports=reports)) == 1
 
 
@@ -772,14 +773,14 @@ def test_a_gate_report_counts_its_attempt(tmp_path):
     assert attempt(tmp_path, 'abc') == 1
     for index, commit in enumerate(('abc', 'def', 'abc')):
         (tmp_path / str(index)).mkdir()
-        (tmp_path / str(index) / 'gate-report.json').write_text(json.dumps({'commit': commit}))
+        (tmp_path / str(index) / 'gate-report.json').write_text(json.dumps({'commit': commit}), encoding='utf-8')
     assert attempt(tmp_path, 'abc') == 3
 
 
 @pytest.mark.parametrize('schema,refused', [(1, True), (2, False), (3, False)])
 def test_a_commit_older_than_the_data_schema_is_refused(tmp_path, schema, refused):
     (tmp_path / 'pokesim' / 'app').mkdir(parents=True)
-    (tmp_path / 'pokesim' / 'app' / 'registry.py').write_text(f'SCHEMA = {schema}\n')
+    (tmp_path / 'pokesim' / 'app' / 'registry.py').write_text(f'SCHEMA = {schema}\n', encoding='utf-8')
     assert (live_soak.schema_of(tmp_path) < 2) is refused
 
 
@@ -814,7 +815,7 @@ def test_the_staged_runner_gets_relative_cartridge_and_data_folders_from_the_cal
     """The runner starts inside the staged tree, so a relative folder must already point at the caller's."""
     folder, calls = tmp_path / 'candidate', []
     (folder / 'tree').mkdir(parents=True)
-    (folder / 'results.json').write_text('[]')
+    (folder / 'results.json').write_text('[]', encoding='utf-8')
 
     def run(command, cwd, **kwargs):
         calls.append(command)

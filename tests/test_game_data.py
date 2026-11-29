@@ -20,8 +20,8 @@ def synthetic_bundle(tmp_path, monkeypatch):
     (bundle / 'tables.json').write_bytes(raw)
     (bundle / 'manifest.json').write_text(json.dumps({
         'schema': game_data.SCHEMA, 'source_revision': game_data.SOURCE_REVISION,
-        'files': {'tables.json': hashlib.sha256(raw).hexdigest()}}))
-    (root / 'current.json').write_text(json.dumps({'bundle': identity}))
+        'files': {'tables.json': hashlib.sha256(raw).hexdigest()}}), encoding='utf-8')
+    (root / 'current.json').write_text(json.dumps({'bundle': identity}), encoding='utf-8')
     monkeypatch.setenv('GAME_DATA_DIR', str(root))
     return root, bundle
 
@@ -29,7 +29,7 @@ def synthetic_bundle(tmp_path, monkeypatch):
 def test_local_bundle_is_verified_before_use(tmp_path, monkeypatch):
     _, bundle = synthetic_bundle(tmp_path, monkeypatch)
     assert game_data.load('tables.json') == {'example': True}
-    (bundle / 'tables.json').write_text('{"example":false}')
+    (bundle / 'tables.json').write_text('{"example":false}', encoding='utf-8')
     with pytest.raises(RuntimeError, match='verified'):
         game_data.load('tables.json')
 
@@ -42,7 +42,7 @@ def test_missing_bundle_provides_setup_instructions(tmp_path, monkeypatch):
 
 def test_bundle_pointer_cannot_escape_data_directory(tmp_path, monkeypatch):
     root, _ = synthetic_bundle(tmp_path, monkeypatch)
-    (root / 'current.json').write_text(json.dumps({'bundle': '../../outside'}))
+    (root / 'current.json').write_text(json.dumps({'bundle': '../../outside'}), encoding='utf-8')
     with pytest.raises(RuntimeError):
         game_data.load('tables.json')
 

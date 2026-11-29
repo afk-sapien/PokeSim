@@ -38,10 +38,11 @@ def test_each_workflow_reports_its_own_runs(monkeypatch, capsys):
 
 
 def test_the_rerun_workflow_watches_both_gated_workflows_and_reruns_only_once():
-    workflow = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text())
+    workflow = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
     # PyYAML reads the bare `on` key as True.
     trigger = workflow[True]['workflow_run']
-    names = {yaml.safe_load((ROOT / '.github/workflows' / name).read_text())['name'] for name in flake_rate.REQUIRED}
+    names = {yaml.safe_load((ROOT / '.github/workflows' / name).read_text(
+        encoding='utf-8'))['name'] for name in flake_rate.REQUIRED}
     assert set(trigger['workflows']) == names
     assert trigger['branches'] == ['main']
     condition = workflow['jobs']['rerun']['if']

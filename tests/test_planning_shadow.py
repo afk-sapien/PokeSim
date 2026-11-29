@@ -138,13 +138,13 @@ def test_gen2_hunts_value_new_entries():
 def test_the_audit_reports_agreement_shares_and_disagreements(tmp_path, capsys):
     base = {'game': 'red', 'frames': 100, 'errors': 0, 'recoveries': 0, 'frames_by_goal': {'heal': 100},
             'wasted': {}, 'titles': {}, 'stand_downs': [], 'rows': True}
-    (tmp_path / 'old.json').write_text(json.dumps(base))
+    (tmp_path / 'old.json').write_text(json.dumps(base), encoding='utf-8')
     old = load(tmp_path)['red']
     assert shadow_lines(old) == []
     shadow = {'decisions': {'collection': 4}, 'agreed': {'collection': 3}, 'differences': {'collection score': 1},
               'disagreements': {'collection: collection repeat -> collection new entry': 1}, 'failed': [],
               'frames_by_pick': {'collection new entry': 75, 'heal': 25}}
-    (tmp_path / 'new.json').write_text(json.dumps({**base, 'shadow': shadow}))
+    (tmp_path / 'new.json').write_text(json.dumps({**base, 'shadow': shadow}), encoding='utf-8')
     lines = shadow_lines(load(tmp_path)['red'])
     assert 'would have chosen: collection new entry 75.0%, heal 25.0%' in lines
     assert 'differences: collection score 1' in lines
@@ -154,7 +154,7 @@ def test_the_audit_reports_agreement_shares_and_disagreements(tmp_path, capsys):
     piped = {**shadow, 'decisions': {'pipeline': 10}, 'agreed': {'pipeline': 9}, 'frames': {'pipeline': 200},
              'frames_agreed': {'pipeline': 150}, 'sources': {'pipeline story': 6, 'pipeline heal': 4},
              'sources_agreed': {'pipeline story': 6, 'pipeline heal': 3}}
-    (tmp_path / 'new.json').write_text(json.dumps({**base, 'shadow': piped}))
+    (tmp_path / 'new.json').write_text(json.dumps({**base, 'shadow': piped}), encoding='utf-8')
     lines = shadow_lines(load(tmp_path)['red'])
     assert '| pipeline | 10 | 90.0% | 75.0% |' in lines
     assert '| pipeline | heal | 4 | 75.0% |' in lines and '| pipeline | story | 6 | 100.0% |' in lines

@@ -302,7 +302,8 @@ class Run:
 
 def scenario(tmp_path, **settings):
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'c').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'c').hexdigest()}),
+                                               encoding='utf-8')
     return Scenario(folder=tmp_path, name='tower', checkpoint=checkpoint, budget_game_minutes=2,
                     until='stand_down:tower:room', **settings)
 

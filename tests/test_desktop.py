@@ -45,10 +45,10 @@ def test_rom_install_is_local_verified_and_cannot_replace_an_adventure(tmp_path,
 
 def test_bad_settings_are_preserved_and_reported(tmp_path):
     path = tmp_path / 'settings.json'
-    path.write_text('broken')
+    path.write_text('broken', encoding='utf-8')
     with pytest.raises(ValueError, match='Restore'):
         desktop_setup.read_settings(tmp_path)
-    assert path.read_text() == 'broken'
+    assert path.read_text(encoding='utf-8') == 'broken'
 
 
 def test_archive_checksum_failure_does_not_publish_data(tmp_path):
@@ -220,7 +220,7 @@ def test_startup_failure_keeps_recovery_ui_available(tmp_path):
 
 
 def test_existing_instance_must_prove_its_identity(tmp_path, monkeypatch):
-    (tmp_path / 'instance.json').write_text(json.dumps({'port': 9876, 'token': 'ours'}))
+    (tmp_path / 'instance.json').write_text(json.dumps({'port': 9876, 'token': 'ours'}), encoding='utf-8')
     response = Mock()
     response.__enter__ = Mock(return_value=io.BytesIO(b'{"token":"someone-else"}'))
     response.__exit__ = Mock(return_value=False)

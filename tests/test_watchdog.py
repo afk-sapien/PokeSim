@@ -613,8 +613,8 @@ def test_the_problems_file_lets_a_watch_outside_the_app_see_the_main_page_alerts
     world.registry.rows = [game()]
     world.child(seen=status(stuck=1000))
     world.tick()
-    rows = json.loads((tmp_path / PROBLEMS_FILE).read_text())
+    rows = json.loads((tmp_path / PROBLEMS_FILE).read_text(encoding='utf-8'))
     assert [(row['key'], row['kind'], row['adventure_id']) for row in rows] == [(f'stuck:{AID}', 'stuck', AID)]
     world.child(seen=status(stuck=5))
     world.tick(60)
-    assert json.loads((tmp_path / PROBLEMS_FILE).read_text()) == []
+    assert json.loads((tmp_path / PROBLEMS_FILE).read_text(encoding='utf-8')) == []

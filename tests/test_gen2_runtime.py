@@ -113,7 +113,7 @@ def test_game_corner_menu_survives_policy_reload(real_data):
 
 def test_constant_parser_accounts_for_item_holes_and_hm_aliases(tmp_path):
     source = tmp_path / 'constants.asm'
-    source.write_text('const_def $bf\nadd_tm DYNAMICPUNCH\nconst ITEM_C0\nadd_tm HEADBUTT\nadd_hm CUT\n')
+    source.write_text('const_def $bf\nadd_tm DYNAMICPUNCH\nconst ITEM_C0\nadd_tm HEADBUTT\nadd_hm CUT\n', encoding='utf-8')
     result = constants(source)
     assert result['TM01'] == result['TM_DYNAMICPUNCH'] == 191
     assert result['TM02'] == 193
@@ -377,7 +377,7 @@ def test_kanto_objectives_use_scripts_available_in_every_version(real_data):
     from pathlib import Path
     import re
     from pokesim.gen2 import kanto
-    text = Path(kanto.__file__).read_text()
+    text = Path(kanto.__file__).read_text(encoding='utf-8')
     for event in re.findall(r"snapshot.event\('([^']+)'\)", text):
         assert event in real_data.events
     for name, script in re.findall(r"'([A-Z][A-Z_0-9]+)', '([A-Za-z0-9_]+)'\)", text):
@@ -2550,7 +2550,7 @@ def test_real_lighthouse_jasmine_is_reached_while_amphy_blocks_the_near_side():
     policy = Policy(data, seed=1, starter='cyndaquil')
     metadata = Path(state).with_suffix('.policy.json')
     if metadata.is_file():
-        policy.load_state_dict(json.loads(metadata.read_text()))
+        policy.load_state_dict(json.loads(metadata.read_text(encoding='utf-8')))
     frame = 0
     for _ in range(30):
         snapshot = read_snapshot(pb.memory, data, frame)

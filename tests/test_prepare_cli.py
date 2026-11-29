@@ -39,8 +39,8 @@ def test_repeated_download_setup_uses_verified_data_offline(tmp_path, monkeypatc
     (bundle / 'manifest.json').write_text(json.dumps({
         'schema': game_data.SCHEMA, 'source_revision': game_data.SOURCE_REVISION,
         'files': files,
-    }))
-    (tmp_path / 'current.json').write_text(json.dumps({'bundle': identity}))
+    }), encoding='utf-8')
+    (tmp_path / 'current.json').write_text(json.dumps({'bundle': identity}), encoding='utf-8')
 
     def unexpected_download(*args, **kwargs):
         pytest.fail('Prepared data must not require another download')

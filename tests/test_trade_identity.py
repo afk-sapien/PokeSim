@@ -271,7 +271,7 @@ def test_families_match_gen2_evolutions():
     path = Path(root or '') / 'gen2' / 'crystal' / 'data.json'
     if not root or not path.exists():
         pytest.skip('Set GEN2_DATA_DIR to check families against Gold, Silver and Crystal data')
-    species = json.loads(path.read_text())['species']
+    species = json.loads(path.read_text(encoding='utf-8'))['species']
     linked = {}
     for dex, row in species.items():
         for evolution in row.get('evolutions', ()):

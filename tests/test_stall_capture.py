@@ -33,7 +33,7 @@ def sha(data):
 def kept(store):
     """The one bundle the store holds, and its report."""
     folder, = store.stalls.iterdir()
-    return folder, json.loads((folder / 'report.json').read_text())
+    return folder, json.loads((folder / 'report.json').read_text(encoding='utf-8'))
 
 
 def test_a_quiet_stretch_is_captured_once_and_new_progress_starts_another():
@@ -85,7 +85,7 @@ def test_a_bundle_links_its_closed_trace_segments(tmp_path):
     before = CheckpointStore(tmp_path / 'states').write_checkpoint(b'before', MANIFEST)
     folder = write_bundle(tmp_path / 'stall', b'noticed', MANIFEST, {'kind': 'quiet'}, None, before, [segment])
     assert os.path.samefile(folder / 'trace' / 'auto-v1-5' / trace.SEGMENT, segment / trace.SEGMENT)
-    assert json.loads((folder / 'report.json').read_text()) == {'kind': 'quiet', 'has_before': True,
+    assert json.loads((folder / 'report.json').read_text(encoding='utf-8')) == {'kind': 'quiet', 'has_before': True,
                                                                 'trace': ['auto-v1-5']}
     assert (folder / 'before.state').read_bytes() == b'before' and not (folder / 'noticed.png').exists()
 
@@ -214,7 +214,7 @@ def test_a_headless_run_keeps_the_same_bundle(tmp_path):
     again = capture.keep_run(run, tmp_path / 'stalls' / 'stall-00130m', {'kind': 'ladder'}, compress=True)
     assert again.name == 'stall-00130m-2'
     assert gzip.decompress((first / 'noticed.state').read_bytes()) == b'noticed'
-    assert json.loads((first / 'report.json').read_text()) == {'kind': 'ladder', 'has_before': True}
+    assert json.loads((first / 'report.json').read_text(encoding='utf-8')) == {'kind': 'ladder', 'has_before': True}
 
 
 def bundle(tmp_path, compress=False):
@@ -239,9 +239,9 @@ def test_capture_keeps_the_scenario_and_writes_its_row(tmp_path, cli):
     assert cli(bundle(tmp_path), 'seafoam-boulders', '--issue', '#412') == 0
     folder = cli.root / 'seafoam-boulders'
     assert (folder / 'start.state').read_bytes() == b'before'
-    setup = json.loads((folder / 'scenario.json').read_text())
+    setup = json.loads((folder / 'scenario.json').read_text(encoding='utf-8'))
     assert setup['checkpoint'] == 'start.state' and setup['budget_game_minutes'] == 240
-    text = cli.index.read_text()
+    text = cli.index.read_text(encoding='utf-8')
     assert text.startswith(scenario.HEADER)
     assert tomllib.loads(text)['scenario'] == [{'name': 'seafoam-boulders', 'rom_sha1': 'f' * 40,
                                                'state_sha256': sha(b'before'), 'frames': [100, 900],
@@ -254,9 +254,10 @@ def test_a_second_capture_needs_force_and_keeps_the_header(tmp_path, cli):
     cli(source, 'route-30')
     with pytest.raises(SystemExit, match='already has a row'):
         cli(source)
-    cli.index.write_text('# Notes kept above the rows.\n' + cli.index.read_text()[len(scenario.HEADER):])
+    cli.index.write_text('# Notes kept above the rows.\n' + cli.index.read_text(encoding='utf-8')[len(scenario.HEADER):],
+                         encoding='utf-8')
     assert cli(source, 'seafoam-boulders', '--force', '--expect', 'passes') == 0
-    text = cli.index.read_text()
+    text = cli.index.read_text(encoding='utf-8')
     assert text.startswith('# Notes kept above the rows.\n\n[[scenario]]')
     found = {row['name']: row['expect'] for row in tomllib.loads(text)['scenario']}
     assert found == {'route-30': 'stuck', 'seafoam-boulders': 'passes'}
@@ -264,7 +265,7 @@ def test_a_second_capture_needs_force_and_keeps_the_header(tmp_path, cli):
 
 def test_a_gzipped_start_is_named_by_its_unpacked_bytes(tmp_path, cli):
     cli(bundle(tmp_path, compress=True))
-    row, = tomllib.loads(cli.index.read_text())['scenario']
+    row, = tomllib.loads(cli.index.read_text(encoding='utf-8'))['scenario']
     assert row['state_sha256'] == sha(b'before')
     assert (cli.root / 'seafoam-boulders' / 'start.state').read_bytes()[:2] == b'\x1f\x8b'
 
@@ -272,7 +273,7 @@ def test_a_gzipped_start_is_named_by_its_unpacked_bytes(tmp_path, cli):
 def test_a_plain_save_is_its_own_window(tmp_path, cli):
     save = CheckpointStore(tmp_path / 'states').write_checkpoint(b'save', dict(MANIFEST, frame=40))
     cli(save)
-    row, = tomllib.loads(cli.index.read_text())['scenario']
+    row, = tomllib.loads(cli.index.read_text(encoding='utf-8'))['scenario']
     assert row['frames'] == [40, 40] and 'kind' not in row
 
 

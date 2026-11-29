@@ -277,12 +277,12 @@ def test_full_boxes_preserve_pending_reward_without_booting(tmp_path, monkeypatc
         rewards.earn(store, 1)
         state = store.states / 'auto-v1-1.state'
         state.write_bytes(b'checkpoint')
-        state.with_suffix('.json').write_text('{}')
+        state.with_suffix('.json').write_text('{}', encoding='utf-8')
         store.close()
     monkeypatch.setattr(pair.CheckpointStore, 'latest_state', lambda self: self.states / 'auto-v1-1.state')
     monkeypatch.setattr(pair, 'inspect', lambda *args: (snap(box_counts=(20,) * 12), {}, {}))
     event.stage(tmp_path, '1', league_rewards=True)
-    assert json.loads((tmp_path / 'transactions/1/result.json').read_text())['status'] == 'no_opportunity'
+    assert json.loads((tmp_path / 'transactions/1/result.json').read_text(encoding='utf-8'))['status'] == 'no_opportunity'
     for name in ('red', 'blue'):
         store = Store(pair.PAIR_ROOT / name)
         assert rewards.status(store)['pending'] == 1
@@ -300,7 +300,7 @@ def test_rewards_bypass_trade_cooldown_and_do_not_need_board(tmp_path, monkeypat
     monkeypatch.setattr(c, 'control', lambda *args: {'phase': 'prepared'})
     kinds = []
     def stage(action, transaction):
-        kinds.append(json.loads(c.active_path.read_text())['kind'])
+        kinds.append(json.loads(c.active_path.read_text(encoding='utf-8'))['kind'])
         service.write(tmp_path / f'transactions/{transaction}/result.json', {'status': 'no_opportunity'})
     monkeypatch.setattr(c, 'worker', stage)
     c.cycle()

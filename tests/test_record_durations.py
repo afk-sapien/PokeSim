@@ -8,14 +8,14 @@ def report(path, cases):
     body = ''.join(
         f'<testcase classname="{classname}" name="t{index}" time="{seconds}">{"<skipped/>" if skipped else ""}</testcase>'
         for index, (classname, seconds, skipped) in enumerate(cases))
-    path.write_text(f'<testsuites><testsuite name="pytest">{body}</testsuite></testsuites>')
+    path.write_text(f'<testsuites><testsuite name="pytest">{body}</testsuite></testsuites>', encoding='utf-8')
     return path
 
 
 def project(tmp_path):
     (tmp_path / 'tests/browser').mkdir(parents=True)
     for name in ('tests/test_x.py', 'tests/browser/test_y.py', 'tests/test_kept.py'):
-        (tmp_path / name).write_text('')
+        (tmp_path / name).write_text('', encoding='utf-8')
     return tmp_path
 
 

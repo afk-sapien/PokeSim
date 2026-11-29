@@ -21,7 +21,7 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 
 def test_the_known_failures_file_skips_blank_lines_and_comments(tmp_path):
     path = tmp_path / 'known-failures.txt'
-    path.write_text('# replays that fail on main\ngold-b\n\nsilver-c  # since October\n')
+    path.write_text('# replays that fail on main\ngold-b\n\nsilver-c  # since October\n', encoding='utf-8')
     assert preflight.known_failures(path) == {'gold-b', 'silver-c'}
     assert preflight.known_failures(tmp_path / 'missing.txt') == set()
 
@@ -30,13 +30,13 @@ def test_index_rows_that_expect_stuck_are_known_failures(tmp_path):
     index = tmp_path / 'index.toml'
     assert preflight.expected_stuck(index) == set()
     index.write_text('# header\n\n[[scenario]]\nname = "gold-b"\nexpect = "stuck"\n\n'
-                     '[[scenario]]\nname = "red-a"\nexpect = "passes"\n')
+                     '[[scenario]]\nname = "red-a"\nexpect = "passes"\n', encoding='utf-8')
     assert preflight.expected_stuck(index) == {'gold-b'}
 
 
 def test_each_replay_outcome_is_read_from_the_junit_report(tmp_path):
     junit = tmp_path / 'replays.xml'
-    junit.write_text(JUNIT)
+    junit.write_text(JUNIT, encoding='utf-8')
     assert preflight.replay_outcomes(junit) == {'red-a': 'passed', 'gold-b': 'failed', 'silver-c': 'failed',
                                                 'blue-d': 'skipped'}
     assert preflight.replay_outcomes(tmp_path / 'missing.xml') == {}
@@ -55,9 +55,9 @@ def test_a_passing_summary_says_how_many_replays_have_an_until(tmp_path):
     # 62 replays passing read as more than it was, since most pass on any achievement in their window.
     for name, until in (('red-a', 'badge'), ('gold-b', None), ('silver-c', '')):
         (tmp_path / 'nested' / name).mkdir(parents=True)
-        (tmp_path / 'nested' / name / 'scenario.json').write_text(json.dumps({'name': name, 'until': until}))
+        (tmp_path / 'nested' / name / 'scenario.json').write_text(json.dumps({'name': name, 'until': until}), encoding='utf-8')
     (tmp_path / 'broken').mkdir()
-    (tmp_path / 'broken' / 'scenario.json').write_text('{')
+    (tmp_path / 'broken' / 'scenario.json').write_text('{', encoding='utf-8')
     outcomes = {'red-a': 'passed', 'gold-b': 'passed', 'silver-c': 'passed', 'blue-d': 'passed'}
     assert preflight.with_until(tmp_path, outcomes) == 1
     _, _, summary = preflight.judge(0, 0, outcomes, set(), 1)
@@ -85,12 +85,12 @@ def test_changed_tracked_files_are_refused(tmp_path):
         subprocess.run(['git', '-C', str(tmp_path), *args], check=True, capture_output=True)
 
     git('init', '-q')
-    (tmp_path / 'a.py').write_text('x = 1\n')
+    (tmp_path / 'a.py').write_text('x = 1\n', encoding='utf-8')
     git('add', 'a.py')
     git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'a')
-    (tmp_path / 'notes.txt').write_text('untracked files do not count\n')
+    (tmp_path / 'notes.txt').write_text('untracked files do not count\n', encoding='utf-8')
     assert len(preflight.head(tmp_path)) == 40
-    (tmp_path / 'a.py').write_text('x = 2\n')
+    (tmp_path / 'a.py').write_text('x = 2\n', encoding='utf-8')
     with pytest.raises(SystemExit, match='tracked files differ from HEAD'):
         preflight.head(tmp_path)
 
@@ -114,7 +114,7 @@ def fake_run(tmp_path, monkeypatch):
     posted = []
     data = tmp_path / 'data'
     (data / 'scenarios').mkdir(parents=True)
-    (data / 'scenarios' / 'known-failures.txt').write_text('gold-b\n')
+    (data / 'scenarios' / 'known-failures.txt').write_text('gold-b\n', encoding='utf-8')
     monkeypatch.setenv('DATA_DIR', str(data))
     monkeypatch.delenv('POKESIM_SCENARIOS', raising=False)
     monkeypatch.setattr(preflight, 'head', lambda: 'a' * 40)
@@ -124,12 +124,12 @@ def fake_run(tmp_path, monkeypatch):
 
     def start(gate=0, junit=JUNIT):
         def replays(env, path):
-            path.write_text(junit)
+            path.write_text(junit, encoding='utf-8')
             return 1
         monkeypatch.setattr(preflight, 'run_gate', lambda roms, env: gate)
         monkeypatch.setattr(preflight, 'run_replays', replays)
         return preflight.main([str(tmp_path / 'roms')]), posted, json.loads(
-            (data / 'preflight' / f'{"a" * 40}.json').read_text())
+            (data / 'preflight' / f'{"a" * 40}.json').read_text(encoding='utf-8'))
     start.posted = posted
     return start
 

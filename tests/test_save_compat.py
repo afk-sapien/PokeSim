@@ -70,7 +70,7 @@ def _fixture(name):
 
 def _adventure(tmp_path, folder, rom, state=None):
     """Lay the case out as the adventure folder the old release left, and return its manifest."""
-    manifest = json.loads((folder / 'save.json').read_text())
+    manifest = json.loads((folder / 'save.json').read_text(encoding='utf-8'))
     if hashlib.sha1(rom.read_bytes()).hexdigest() != manifest['rom_sha1']:
         pytest.skip(f'{rom.name} is not the cartridge {folder.name} was saved from')
     adventure = tmp_path / 'adventure'
@@ -83,7 +83,7 @@ def _adventure(tmp_path, folder, rom, state=None):
     else:
         save.write_bytes(state)
         manifest['sha256'] = hashlib.sha256(state).hexdigest()
-    save.with_suffix('.json').write_text(json.dumps(manifest))
+    save.with_suffix('.json').write_text(json.dumps(manifest), encoding='utf-8')
     return adventure, manifest
 
 
@@ -146,7 +146,7 @@ Path({str(report)!r}).write_text(json.dumps({{'manifest': manifest, 'version': _
     result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True,
                             cwd=ROOT, timeout=900)
     assert result.returncode == 0, result.stderr[-3000:]
-    newest = json.loads(report.read_text())
+    newest = json.loads(report.read_text(encoding='utf-8'))
     assert newest['manifest']['app_version'] == newest['version']
     assert newest['manifest']['frame'] > manifest['frame']
     played = (manifest.get('play_clock') or {}).get('frames', 0)

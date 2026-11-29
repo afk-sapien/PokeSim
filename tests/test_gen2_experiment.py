@@ -124,7 +124,7 @@ def test_wrong_size_is_rejected_before_emulation(tmp_path):
 @pytest.mark.parametrize('profile', PROFILES, ids=lambda profile: profile.game)
 def test_profiles_match_recorded_upstream_symbols(profile):
     source = Path(__file__).resolve().parents[1] / 'docs/validation/gen2-symbols.json'
-    symbols = json.loads(source.read_text())[profile.symbols]['addresses']
+    symbols = json.loads(source.read_text(encoding='utf-8'))[profile.symbols]['addresses']
     fields = {'player_name': 'wPlayerName', 'map_group': 'wMapGroup', 'party_count': 'wPartyCount',
               'party_mons': 'wPartyMons', 'party_nicknames': 'wPartyMonNicknames', 'caught': 'wPokedexCaught',
               'seen': 'wPokedexSeen', 'badges': 'wJohtoBadges', 'battle_mode': 'wBattleMode'}

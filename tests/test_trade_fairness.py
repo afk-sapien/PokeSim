@@ -25,7 +25,7 @@ def scheduler(tmp_path, monkeypatch):
     attempts = []
     def stage(c, action, transaction):
         assert action == 'stage'
-        active = json.loads(c.active_path.read_text())
+        active = json.loads(c.active_path.read_text(encoding='utf-8'))
         attempts.append(active.get('kind', 'trade'))
         service.write(tmp_path / f'transactions/{transaction}/result.json', {'status': 'no_opportunity'})
     monkeypatch.setattr(service.Coordinator, 'worker', stage)

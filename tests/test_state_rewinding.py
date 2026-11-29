@@ -152,10 +152,10 @@ def test_a_restart_drops_the_last_kv_copies(tmp_path, generation, keys):
 
 def test_a_tool_reads_the_newest_autosave_manifest(tmp_path):
     assert manifests.newest(tmp_path) is None
-    (tmp_path / 'auto-v1-5.json').write_text(json.dumps({'policy_state': {'decisions': 5}}))
-    (tmp_path / 'auto-v1-40.json').write_text(json.dumps({'policy_state': {'decisions': 40}}))
-    (tmp_path / 'before-load.json').write_text(json.dumps({'policy_state': {'decisions': 99}}))
+    (tmp_path / 'auto-v1-5.json').write_text(json.dumps({'policy_state': {'decisions': 5}}), encoding='utf-8')
+    (tmp_path / 'auto-v1-40.json').write_text(json.dumps({'policy_state': {'decisions': 40}}), encoding='utf-8')
+    (tmp_path / 'before-load.json').write_text(json.dumps({'policy_state': {'decisions': 99}}), encoding='utf-8')
     assert manifests.newest(tmp_path)['policy_state'] == {'decisions': 40}
     # A manifest cut off mid-write gives way to the one before it.
-    (tmp_path / 'auto-v1-41.json').write_text('{"policy_state"')
+    (tmp_path / 'auto-v1-41.json').write_text('{"policy_state"', encoding='utf-8')
     assert manifests.newest(tmp_path)['policy_state'] == {'decisions': 40}

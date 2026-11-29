@@ -60,7 +60,7 @@ def test_recovered_event_is_not_counted_as_a_trade(tmp_path, monkeypatch):
     })
     c.finish(active)
     c.finish(active)
-    status = json.loads((tmp_path / 'public/status.json').read_text())
+    status = json.loads((tmp_path / 'public/status.json').read_text(encoding='utf-8'))
     assert status['completed'] == 0 and status['history'] == []
     assert len(status['events']) == 1 and status['mew_recipients'] == ['red']
 
@@ -76,7 +76,7 @@ def test_event_waits_for_champion_and_space_and_never_reissues(tmp_path, monkeyp
         store = Store(pair.PAIR_ROOT / name)
         path = store.states / 'auto-v1-1.state'
         path.write_bytes(b'unchanged checkpoint')
-        path.with_suffix('.json').write_text('{}')
+        path.with_suffix('.json').write_text('{}', encoding='utf-8')
         store.close()
     monkeypatch.setattr(pair.CheckpointStore, 'latest_state', lambda self: self.states / 'auto-v1-1.state')
     # The metadata reader is replaced, but no emulator or writer may run for ineligible gifts.
@@ -86,14 +86,14 @@ def test_event_waits_for_champion_and_space_and_never_reissues(tmp_path, monkeyp
                                    replace(base, owned=frozenset({1, 151})))):
         monkeypatch.setattr(pair, 'inspect', lambda *args: (state, {}, {}))
         event.stage(tmp_path, str(index))
-        result = json.loads((tmp_path / 'transactions' / str(index) / 'result.json').read_text())
+        result = json.loads((tmp_path / 'transactions' / str(index) / 'result.json').read_text(encoding='utf-8'))
         assert result['status'] == 'no_opportunity'
     for name in ('red', 'blue'):
         with sqlite3.connect(pair.PAIR_ROOT / name / 'pokesim.sqlite') as db:
             db.execute('INSERT INTO kv(k,v) VALUES (?,?)', (event.EVENT_KEY, json.dumps('previous-event')))
     monkeypatch.setattr(pair, 'inspect', lambda *args: (base, {}, {}))
     event.stage(tmp_path, '9')
-    assert json.loads((tmp_path / 'transactions/9/result.json').read_text())['status'] == 'no_opportunity'
+    assert json.loads((tmp_path / 'transactions/9/result.json').read_text(encoding='utf-8'))['status'] == 'no_opportunity'
 
 
 def test_final_rival_win_delivers_one_mew_before_hall_of_fame_and_survives_retries(tmp_path, monkeypatch):
@@ -113,7 +113,7 @@ def test_final_rival_win_delivers_one_mew_before_hall_of_fame_and_survives_retri
         rewards.earn(store, 3)
         state = store.states / 'auto-v1-1.state'
         state.write_bytes(b'checkpoint')
-        state.with_suffix('.json').write_text('{}')
+        state.with_suffix('.json').write_text('{}', encoding='utf-8')
         store.close()
         memories[name] = populate(Memory(), contents=())
 
@@ -130,7 +130,7 @@ def test_final_rival_win_delivers_one_mew_before_hall_of_fame_and_survives_retri
         memory=memories[rom.stem], stop=lambda **kwargs: None))
     monkeypatch.setattr(event, '_state_bytes', lambda pb: b'gift checkpoint')
     event.stage(tmp_path, '1')
-    result = json.loads((tmp_path / 'transactions/1/result.json').read_text())
+    result = json.loads((tmp_path / 'transactions/1/result.json').read_text(encoding='utf-8'))
     assert result['kind'] == 'mew_event'
     assert result['reason'] == 'One-time Mew gift for defeating the final rival'
     assert len(result['gifts']) == 2
@@ -147,7 +147,7 @@ def test_final_rival_win_delivers_one_mew_before_hall_of_fame_and_survives_retri
         store.close()
     # Even a checkpoint from before receiving or trading Mew cannot earn it again.
     event.stage(tmp_path, '2')
-    assert json.loads((tmp_path / 'transactions/2/result.json').read_text())['status'] == 'no_opportunity'
+    assert json.loads((tmp_path / 'transactions/2/result.json').read_text(encoding='utf-8'))['status'] == 'no_opportunity'
 
 
 @pytest.mark.parametrize('policy', [
@@ -168,7 +168,7 @@ def test_final_rival_gift_takes_priority_without_trade_board_or_cooldown(tmp_pat
     kinds = []
 
     def stage(action, transaction):
-        kinds.append(json.loads(c.active_path.read_text())['kind'])
+        kinds.append(json.loads(c.active_path.read_text(encoding='utf-8'))['kind'])
         service.write(tmp_path / f'transactions/{transaction}/result.json', {'status': 'no_opportunity'})
 
     monkeypatch.setattr(c, 'worker', stage)
@@ -193,7 +193,7 @@ def test_existing_mew_does_not_block_other_rewards_or_create_another_gift(tmp_pa
     kinds = []
 
     def stage(action, transaction):
-        kinds.append(json.loads(c.active_path.read_text())['kind'])
+        kinds.append(json.loads(c.active_path.read_text(encoding='utf-8'))['kind'])
         service.write(tmp_path / f'transactions/{transaction}/result.json', {'status': 'no_opportunity'})
 
     monkeypatch.setattr(c, 'worker', stage)

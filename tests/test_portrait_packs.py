@@ -150,7 +150,7 @@ def legacy_install(manager):
         (directory / f'{dex}.png').write_bytes(png(color=(1, 2, 3, 255)))
     (directory / 'LICENCE.txt').write_bytes(b'Older notice')
     (directory / 'manifest.json').write_text(json.dumps({
-        'revision': portrait_packs.REVISION, 'source': portrait_packs.SOURCE, 'count': 151}))
+        'revision': portrait_packs.REVISION, 'source': portrait_packs.SOURCE, 'count': 151}), encoding='utf-8')
     manager.registry.set_setting('community_portraits', True)
     return directory
 

@@ -20,8 +20,8 @@ def legacy(tmp_path):
     coordinator = tmp_path / 'legacy-coordinator'
     coordinator.mkdir()
     (coordinator / 'public').mkdir()
-    (coordinator / 'policy.json').write_text(json.dumps({'peers': {'red': {}, 'blue': {}}}))
-    (coordinator / 'public' / 'status.json').write_text(json.dumps({'history': [{'id': '12345'}]}))
+    (coordinator / 'policy.json').write_text(json.dumps({'peers': {'red': {}, 'blue': {}}}), encoding='utf-8')
+    (coordinator / 'public' / 'status.json').write_text(json.dumps({'history': [{'id': '12345'}]}), encoding='utf-8')
     work = coordinator / 'transactions' / '12345'
     sources, roms, states, hashes = {}, {}, {}, {}
     for name in ('red', 'blue'):
@@ -42,7 +42,8 @@ def legacy(tmp_path):
         states[name], hashes[name] = str(path), sha256(path.read_bytes()).hexdigest()
         CheckpointStore(source / 'states').write_checkpoint(b'progressed-' + name.encode(), metadata)
         sources[name] = source
-    (work / 'result.json').write_text(json.dumps({'id': '12345', 'status': 'staged', 'states': states, 'hashes': hashes}))
+    (work / 'result.json').write_text(json.dumps({'id': '12345', 'status': 'staged', 'states': states, 'hashes': hashes}),
+                                      encoding='utf-8')
     registry = Registry(tmp_path / 'application')
     class Assets:
         def install_rom(self, raw, owner):
@@ -83,7 +84,7 @@ def test_stopped_confirmation_required(legacy):
 def test_incomplete_legacy_evidence_never_imports_either_peer(legacy, fault):
     manager, sources, roms, coordinator = legacy
     if fault == 'active':
-        (coordinator / 'active.json').write_text('{}')
+        (coordinator / 'active.json').write_text('{}', encoding='utf-8')
     elif fault in {'hold', 'barrier'}:
         store = Store(sources['red'])
         store.set('trade_hold' if fault == 'hold' else 'trade_barrier', {'id': '12345'} if fault == 'hold' else 'other')
@@ -92,7 +93,7 @@ def test_incomplete_legacy_evidence_never_imports_either_peer(legacy, fault):
         with sqlite3.connect(sources['red'] / 'pokesim.sqlite') as db:
             db.execute('INSERT INTO completed_trades VALUES (?)', ('trade:unknown',))
     elif fault == 'status':
-        (coordinator / 'public' / 'status.json').write_text('{"history": []}')
+        (coordinator / 'public' / 'status.json').write_text('{"history": []}', encoding='utf-8')
     elif fault == 'hash':
         path = next((coordinator / 'transactions' / '12345' / 'after' / 'red').glob('*.state'))
         path.write_bytes(b'corrupted')
@@ -166,10 +167,11 @@ def test_database_failure_rolls_back_both_import_rows(legacy):
 def test_reward_barrier_lineage_is_preserved(legacy, kind):
     manager, sources, roms, coordinator = legacy
     result_path = coordinator / 'transactions' / '12345' / 'result.json'
-    result = json.loads(result_path.read_text())
+    result = json.loads(result_path.read_text(encoding='utf-8'))
     result['kind'] = kind
-    result_path.write_text(json.dumps(result))
-    (coordinator / 'public' / 'status.json').write_text(json.dumps({'history': [], 'events': [{'id': '12345'}]}))
+    result_path.write_text(json.dumps(result), encoding='utf-8')
+    (coordinator / 'public' / 'status.json').write_text(json.dumps({'history': [], 'events': [{'id': '12345'}]}),
+                                                        encoding='utf-8')
     for source in sources.values():
         store = Store(source)
         with store.lock, store.db:

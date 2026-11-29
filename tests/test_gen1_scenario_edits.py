@@ -78,7 +78,7 @@ def test_a_scenario_names_the_legendaries_that_came_back(tmp_path, monkeypatch):
     import json
     from pokesim import scenarios
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}), encoding='utf-8')
     (tmp_path / 'red.gb').write_bytes(b'red')
     booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), policy=SimpleNamespace(collection=SimpleNamespace()))
     monkeypatch.setattr(scenarios, 'HeadlessRun', lambda *args, **kwargs: booted)
@@ -170,7 +170,7 @@ def test_a_scenario_hands_the_run_its_returned_events_and_the_demand_for_the_who
     from pokesim import scenarios
     from pokesim.policies.collection import Collection
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}), encoding='utf-8')
     (tmp_path / 'red.gb').write_bytes(b'red')
     booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), policy=SimpleNamespace(collection=Collection()))
     monkeypatch.setattr(scenarios, 'HeadlessRun', lambda *args, **kwargs: booted)

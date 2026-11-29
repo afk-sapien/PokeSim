@@ -20,9 +20,9 @@ def git(repo, *args, env=None):
 def commit(repo, schema, message, date=None):
     """Commits on the current branch, at ``date`` (a git date) when given."""
     (repo / 'pokesim' / 'app').mkdir(parents=True, exist_ok=True)
-    (repo / 'pyproject.toml').write_text('[project]\nversion = "0.7.0.dev0"\n')
-    (repo / 'pokesim' / 'app' / 'registry.py').write_text(f'SCHEMA = {schema}\n')
-    (repo / message).write_text(message)
+    (repo / 'pyproject.toml').write_text('[project]\nversion = "0.7.0.dev0"\n', encoding='utf-8')
+    (repo / 'pokesim' / 'app' / 'registry.py').write_text(f'SCHEMA = {schema}\n', encoding='utf-8')
+    (repo / message).write_text(message, encoding='utf-8')
     git(repo, 'add', '-A')
     env = {**os.environ, 'GIT_COMMITTER_DATE': date, 'GIT_AUTHOR_DATE': date} if date else None
     git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', message, env=env)
@@ -47,8 +47,8 @@ def deploy(tmp_path, repo, revision, schema, *args):
     """Runs the script against a fake host that runs `revision` on data of `schema`, with no green gates."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n')
+    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n', encoding='utf-8')
+    (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n', encoding='utf-8')
     for tool in ('ssh', 'gh'):
         (bin_dir / tool).chmod(0o755)
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
@@ -97,10 +97,10 @@ def soaked(tmp_path, repo, revision, sha, report, *args, trial=None):
     past every check stops at the image check or the build."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} 1\n')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n')
+    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} 1\n', encoding='utf-8')
+    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n', encoding='utf-8')
     (bin_dir / 'docker').write_text('#!/bin/sh\nif [ "$1 $2" = "image inspect" ]; then echo sha256:built; exit 0; fi\n'
-                                    'echo "docker reached" >&2\nexit 1\n')
+                                    'echo "docker reached" >&2\nexit 1\n', encoding='utf-8')
     for tool in ('ssh', 'gh', 'docker'):
         (bin_dir / tool).chmod(0o755)
     reports = tmp_path / 'reports'
@@ -109,7 +109,7 @@ def soaked(tmp_path, repo, revision, sha, report, *args, trial=None):
         (reports / kind).mkdir(parents=True, exist_ok=True)
         (reports / kind / f'{sha}.json').unlink(missing_ok=True)
         if body is not None:
-            (reports / kind / f'{sha}.json').write_text(json.dumps(body))
+            (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
            'DEPLOY_DIR': '/srv/app', 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0'}
     return subprocess.run(['sh', str(SCRIPT), *args, sha], cwd=repo, env=env, capture_output=True, text=True)
@@ -204,8 +204,8 @@ def fake_host(tmp_path, shas, running=None):
     (bin_dir / 'ssh').write_text(
         '#!/bin/sh\necho "ssh $*" >> "$CALLS"\nwhile [ "$1" = -o ]; do shift 2; done\nshift\n'
         f'case $# in\n  1) cat >/dev/null ;;\n  4) cat >/dev/null; printf "%s\\n%s\\n" {shas["base"]} 1 ;;\n'
-        '  *) exec "$@" ;;\nesac\n')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n')
+        '  *) exec "$@" ;;\nesac\n', encoding='utf-8')
+    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n', encoding='utf-8')
     (bin_dir / 'docker').write_text(
         '#!/bin/sh\necho "docker $*" >> "$CALLS"\n'
         'case "$1 $2" in\n'
@@ -220,21 +220,21 @@ def fake_host(tmp_path, shas, running=None):
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " alpine "; then\n'
         '  [ -z "${FAIL_BACKUP:-}" ] || exit 1\n  while [ "$1" != alpine ]; do shift; done\n'
-        '  shift; exec "$@"\nfi\nexit 0\n')
+        '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
     for tool in ('ssh', 'gh', 'docker'):
         (bin_dir / tool).chmod(0o755)
     host = tmp_path / 'host'
     (host / 'backups').mkdir(parents=True)
     (host / 'app').mkdir()
-    (host / 'app' / 'app.sqlite').write_text('1\n')
-    (host / 'compose.yaml').write_text('services: {}\n')
-    (host / '.env').write_text('POKESIM_IMAGE=pokesim:old\n')
+    (host / 'app' / 'app.sqlite').write_text('1\n', encoding='utf-8')
+    (host / 'compose.yaml').write_text('services: {}\n', encoding='utf-8')
+    (host / '.env').write_text('POKESIM_IMAGE=pokesim:old\n', encoding='utf-8')
     sha = shas['main']
     reports = tmp_path / 'reports'
     trial = passing_trial(sha, compose_sha256=hashlib.sha256(b'services: {}\n').hexdigest())
     for kind, body in (('smoke', {'commit': sha, 'passed': True}), ('image-trial', trial)):
         (reports / kind).mkdir(parents=True)
-        (reports / kind / f'{sha}.json').write_text(json.dumps(body))
+        (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
            'DEPLOY_DIR': str(host), 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0', 'CALLS': str(calls),
            'RUNNING': running or shas['base']}
@@ -246,15 +246,15 @@ def deploy_to_host(tmp_path, repo, shas, running=None, **faults):
     env, host = fake_host(tmp_path, shas, running)
     env.update({name: '1' for name, on in faults.items() if on})
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
-    return result, host, (tmp_path / 'calls').read_text().splitlines()
+    return result, host, (tmp_path / 'calls').read_text(encoding='utf-8').splitlines()
 
 
 def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas)
     assert result.returncode == 0, result.stderr
-    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text()
-    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text()
+    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
+    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert not (host / 'deploy.lock').exists()
 
 
@@ -268,7 +268,7 @@ def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
         env['FAIL_RMI'] = '1'
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text()
+    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
 
 
 def test_a_failed_backup_starts_the_old_image_again(tmp_path, repo):
@@ -277,18 +277,18 @@ def test_a_failed_backup_starts_the_old_image_again(tmp_path, repo):
     assert result.returncode == 1
     stop = calls.index('docker compose stop -t 120')
     assert 'docker compose up -d --wait' in calls[stop:], 'the app was left stopped'
-    assert (host / '.env').read_text() == 'POKESIM_IMAGE=pokesim:old\n'
-    assert 'was not written, pokesim:old runs again' in (host / 'deploy.log').read_text()
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+    assert 'was not written, pokesim:old runs again' in (host / 'deploy.log').read_text(encoding='utf-8')
 
 
 def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas, FAIL_UP=True)
     assert result.returncode == 1
-    log = (host / 'deploy.log').read_text()
+    log = (host / 'deploy.log').read_text(encoding='utf-8')
     assert 'pokesim:old did not come back up, the app is down' in log
     assert 'runs again' not in log and 'rolled back' not in log
-    assert (host / '.env').read_text() == 'POKESIM_IMAGE=pokesim:old\n'
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 
 @pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
@@ -296,11 +296,11 @@ def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_op
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas, **{fault: True})
     assert result.returncode == 1
-    assert 'pokesim:old runs again' in (host / 'deploy.log').read_text()
-    assert (host / 'app' / 'app.sqlite').read_text() == '1\n'
+    assert 'pokesim:old runs again' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert (host / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'
     # SQLite would play the new image's journal back into the old database.
     assert not (host / 'app' / 'app.sqlite-journal').exists()
-    assert (host / '.env').read_text() == 'POKESIM_IMAGE=pokesim:old\n'
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 
 def test_a_second_deploy_is_refused_while_the_first_runs_however_long_it_takes(tmp_path, repo):
@@ -312,7 +312,7 @@ def test_a_second_deploy_is_refused_while_the_first_runs_however_long_it_takes(t
                              stderr=subprocess.PIPE, text=True)
     try:
         deadline = time.monotonic() + 60
-        while not calls.exists() or 'docker compose stop -t 120' not in calls.read_text():
+        while not calls.exists() or 'docker compose stop -t 120' not in calls.read_text(encoding='utf-8'):
             assert first.poll() is None and time.monotonic() < deadline, 'the first deploy never stopped the app'
             time.sleep(0.05)
         # The first deploy has held the host for 20 minutes by now.
@@ -325,7 +325,7 @@ def test_a_second_deploy_is_refused_while_the_first_runs_however_long_it_takes(t
     assert second.returncode == 1, second.stdout
     assert 'another deploy is running' in second.stderr
     assert first.returncode == 0, err
-    assert calls.read_text().count('docker compose stop') == 1
+    assert calls.read_text(encoding='utf-8').count('docker compose stop') == 1
 
 
 def test_a_deploy_is_refused_when_the_host_changed_after_its_checks(tmp_path, repo):
@@ -333,9 +333,10 @@ def test_a_deploy_is_refused_when_the_host_changed_after_its_checks(tmp_path, re
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas, running=shas['feature'])
     assert result.returncode == 1
-    assert f'refused: the host runs {shas["feature"]} now, not the {shas["base"]}' in (host / 'deploy.log').read_text()
+    assert f'refused: the host runs {shas["feature"]} now, not the {shas["base"]}' in (host / 'deploy.log').read_text(
+        encoding='utf-8')
     assert 'docker compose stop -t 120' not in calls
-    assert (host / '.env').read_text() == 'POKESIM_IMAGE=pokesim:old\n'
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 
 def test_every_ssh_call_fails_rather_than_asks_for_a_password(tmp_path, repo):

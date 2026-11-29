@@ -71,7 +71,7 @@ def test_live_state_leaves_out_boxed_pokemon_unless_asked(tmp_path, monkeypatch)
 
 
 def test_live_page_never_reads_boxed_pokemon_from_state():
-    assert 'storage' not in (STATIC / 'app.js').read_text()
+    assert 'storage' not in (STATIC / 'app.js').read_text(encoding='utf-8')
 
 
 def planned_status():
@@ -107,7 +107,7 @@ def test_live_view_trims_the_plan_to_what_the_live_page_draws(tmp_path, monkeypa
 
 
 def test_live_page_asks_for_the_live_view_and_reads_only_its_plan_fields():
-    text = (STATIC / 'app.js').read_text()
+    text = (STATIC / 'app.js').read_text(encoding='utf-8')
     assert "'/api/state?view=live'" in text
     read = set(re.findall(r'\bstrategy\??\.([a-z_]+)', text))
     assert {'objective', 'collection'} <= read
@@ -130,7 +130,7 @@ def test_supervisor_summary_carries_playback_and_health_without_game_data(tmp_pa
 def test_supervisor_and_backup_poll_the_summary():
     root = Path(web.__file__).parents[1] / 'app'
     for name in ('supervisor.py', 'backup.py'):
-        text = (root / name).read_text()
+        text = (root / name).read_text(encoding='utf-8')
         assert "'/api/summary'" in text and "'/api/state'" not in text, name
 
 
@@ -157,7 +157,7 @@ def test_trading_offers_carry_only_what_the_trading_pages_draw(tmp_path, monkeyp
 
 
 def test_offer_fields_cover_every_field_the_trade_controls_read():
-    read = set(re.findall(r'\bmon\.(\w+)', (STATIC / 'trade-ui.js').read_text()))
+    read = set(re.findall(r'\bmon\.(\w+)', (STATIC / 'trade-ui.js').read_text(encoding='utf-8')))
     assert read and read <= set(OFFER_FIELDS), read - set(OFFER_FIELDS)
 
 
@@ -198,9 +198,9 @@ def test_pokedex_status_views_trim_for_their_page_and_default_stays_full(tmp_pat
 
 
 def test_pages_ask_for_their_pokedex_view_and_holder_fields_cover_the_pokedex():
-    assert "'/api/pokedex/status?view=pc'" in (STATIC / 'pc.js').read_text()
-    assert "'/api/pokedex/status?view=party'" in (STATIC / 'party-popup.js').read_text()
-    script = (STATIC / 'pokedex.js').read_text()
+    assert "'/api/pokedex/status?view=pc'" in (STATIC / 'pc.js').read_text(encoding='utf-8')
+    assert "'/api/pokedex/status?view=party'" in (STATIC / 'party-popup.js').read_text(encoding='utf-8')
+    script = (STATIC / 'pokedex.js').read_text(encoding='utf-8')
     assert "'/api/pokedex/status?view=dex'" in script
     read = set(re.findall(r'\bmon\.(\w+)', script))
     assert read and read <= set(HOLDER_FIELDS), read - set(HOLDER_FIELDS)
@@ -208,7 +208,7 @@ def test_pages_ask_for_their_pokedex_view_and_holder_fields_cover_the_pokedex():
 
 def reads(script, *names):
     """Fields a page script reads from objects it names, such as mon.level or status.plan."""
-    text = ''.join((STATIC / name).read_text() for name in script.split('+'))
+    text = ''.join((STATIC / name).read_text(encoding='utf-8') for name in script.split('+'))
     return {name: set(re.findall(rf'\b{name}\.([a-z_]+)', text)) for name in names}
 
 
@@ -238,4 +238,4 @@ def test_each_page_view_keeps_every_field_its_page_reads(tmp_path, monkeypatch):
 def test_browser_mocks_of_pokedex_status_also_match_its_views():
     """A route glob without the query string silently stops mocking once a page asks for a view."""
     for test in (Path(__file__).parent / 'browser').glob('test_*.py'):
-        assert "route('**/api/pokedex/status'" not in test.read_text(), test.name
+        assert "route('**/api/pokedex/status'" not in test.read_text(encoding='utf-8'), test.name

@@ -161,7 +161,7 @@ def test_a_search_stops_when_the_ends_do_not_disagree(history, monkeypatch):
 def test_a_kept_run_is_used_again_only_for_the_frame_budget_it_played(tmp_path, monkeypatch):
     ladder = tmp_path / 'ladder' / 'silver'
     (ladder / 'badges_6').mkdir(parents=True)
-    (ladder / 'ladder.json').write_text('{"generation": 2}')
+    (ladder / 'ladder.json').write_text('{"generation": 2}', encoding='utf-8')
     (ladder / 'badges_6' / 'start.state').write_bytes(b'')
     options = Options(roms=tmp_path / 'roms', ladders=tmp_path / 'ladder', out=tmp_path / 'replay', frames=3600,
                       log=lambda line: None)
@@ -169,8 +169,8 @@ def test_a_kept_run_is_used_again_only_for_the_frame_budget_it_played(tmp_path, 
 
     def keep(folder):
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'shim.json').write_text('{"code": 0, "attached": true, "head": "h"}')
-        (folder / 'summary.json').write_text('{"waste": 1.0, "stall": null}')
+        (folder / 'shim.json').write_text('{"code": 0, "attached": true, "head": "h"}', encoding='utf-8')
+        (folder / 'summary.json').write_text('{"waste": 1.0, "stall": null}', encoding='utf-8')
 
     played = []
 

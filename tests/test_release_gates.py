@@ -49,7 +49,7 @@ FULL_RUN = ("github.event_name == 'schedule' || github.event_name == 'workflow_d
 
 def load_workflow(workflow):
     import yaml
-    return yaml.safe_load((ROOT / '.github/workflows' / workflow).read_text())
+    return yaml.safe_load((ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8'))
 
 
 def matrix_switches(workflow):
@@ -137,7 +137,7 @@ def test_only_a_pull_request_run_is_ever_cancelled(workflow):
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
 def test_required_steps_exist_in_the_workflow_files(workflow):
-    text = (ROOT / '.github/workflows' / workflow).read_text()
+    text = (ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8')
     for step in release.REQUIRED_STEPS[workflow]:
         assert f'name: {step}' in text, step
 
@@ -162,7 +162,7 @@ def test_every_native_test_shard_is_required():
 
 
 def test_publish_job_is_the_only_writer_and_never_runs_in_a_dry_run():
-    text = (ROOT / '.github/workflows/release.yml').read_text()
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
     jobs = re.split(r'^  (?=[a-z-]+:\n)', text.split('\njobs:\n')[1], flags=re.M)
     writers = [part.split(':')[0] for part in jobs if 'packages: write' in part or 'docker push' in part
                or 'gh release' in part or 'docker login' in part]
@@ -187,7 +187,7 @@ def test_a_publish_of_an_earlier_run_builds_nothing_and_rehearses_the_images_it_
 
 
 def test_publish_checks_come_from_the_dispatching_commit_and_guard_every_push():
-    text = (ROOT / '.github/workflows/release.yml').read_text()
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
     publish = text.split('\n  publish:')[1]
     assert 'path: dispatch' in publish and 'run-id: ${{ inputs.images_from_run || github.run_id }}' in publish
     assert ' tools/release.py check-image' not in publish
@@ -246,7 +246,7 @@ def test_shards_balance_by_recorded_time_and_guess_new_modules(tmp_path, monkeyp
     durations = tmp_path / 'durations.json'
     durations.write_text(json.dumps({'modules': {
         'tests/test_a.py': {'seconds': 90, 'tests': 1}, 'tests/test_b.py': {'seconds': 30, 'tests': 1},
-        'tests/test_c.py': {'seconds': 30, 'tests': 1}, 'tests/test_d.py': {'seconds': 30, 'tests': 1}}}))
+        'tests/test_c.py': {'seconds': 30, 'tests': 1}, 'tests/test_d.py': {'seconds': 30, 'tests': 1}}}), encoding='utf-8')
     monkeypatch.setattr(conftest, 'DURATIONS', durations)
     assert conftest.recorded()[1] == 30
     names = [f'tests/test_{module}.py::t' for module in 'abcde']
@@ -289,7 +289,7 @@ def test_linux_host_tool_tests_skip_off_linux_and_always_run_on_linux(monkeypatc
 
 
 def test_validate_and_gate_both_refuse_unfinished_pins():
-    text = (ROOT / '.github/workflows/release.yml').read_text()
+    text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
     validate = text.split('\n  gate:')[0]
     assert 'python tools/release.py check-pins --remote' in validate
     gate = text.split('\n  gate:')[1].split('\n  build:')[0]
@@ -298,9 +298,10 @@ def test_validate_and_gate_both_refuse_unfinished_pins():
 
 
 def test_gate_main_stops_on_temporary_pins(tmp_path, monkeypatch, capsys):
-    (tmp_path / 'pyproject.toml').write_text('dependencies = ["x @ https://example.test/refs/heads/a/temp-wheels/x.whl"]\n')
-    (tmp_path / 'uv.lock').write_text('')
-    (tmp_path / 'Dockerfile').write_text('')
+    (tmp_path / 'pyproject.toml').write_text('dependencies = ["x @ https://example.test/refs/heads/a/temp-wheels/x.whl"]\n',
+                                                  encoding='utf-8')
+    (tmp_path / 'uv.lock').write_text('', encoding='utf-8')
+    (tmp_path / 'Dockerfile').write_text('', encoding='utf-8')
     monkeypatch.setenv('GH_TOKEN', 'unused')
     with pytest.raises(SystemExit) as stopped:
         release.main(['check-gates', '--repo', 'o/r', '--sha', 'abc', '--tree', str(tmp_path)])
@@ -309,5 +310,5 @@ def test_gate_main_stops_on_temporary_pins(tmp_path, monkeypatch, capsys):
 
 def test_python_install_workflow_has_no_unused_reusable_entry():
     """Nothing calls it as a reusable workflow, so it always checks out the ref that triggered it."""
-    text = (ROOT / '.github/workflows/python-install.yml').read_text()
+    text = (ROOT / '.github/workflows/python-install.yml').read_text(encoding='utf-8')
     assert 'workflow_call' not in text and 'inputs.ref' not in text

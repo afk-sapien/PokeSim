@@ -61,9 +61,10 @@ def test_a_stall_bundle_holds_both_saves_and_old_bundles_are_dropped(tmp_path, m
     bundle = CheckpointStore(folder)
     assert (folder / 'before.state').read_bytes() == b'before' and (folder / 'noticed.png').read_bytes() == b'png'
     assert bundle.checkpoint_metadata(folder / 'before.state') and bundle.checkpoint_metadata(folder / 'noticed.state')
-    assert json.loads((folder / 'report.json').read_text()) == {'map': 'Seafoam Islands B4F', 'has_before': True}
+    assert json.loads((folder / 'report.json').read_text(encoding='utf-8')) == {'map': 'Seafoam Islands B4F', 'has_before': True}
     without = store.write_stall_bundle(b'noticed', MANIFEST, {}, None, None, keep=2)
-    assert not (without / 'before.state').exists() and not json.loads((without / 'report.json').read_text())['has_before']
+    assert not (without / 'before.state').exists() and not json.loads(
+        (without / 'report.json').read_text(encoding='utf-8'))['has_before']
 
 
 def test_only_progress_marks_the_next_autosave_as_the_one_to_keep():
@@ -163,7 +164,7 @@ def test_a_reported_stall_leaves_a_bundle_and_the_setting_turns_it_off(tmp_path,
     playing.play_clock.frames = 130 * MINUTE
     Emulator._check_stall(playing, 600)
     folder, = playing.store.stalls.iterdir()
-    report = json.loads((folder / 'report.json').read_text())
+    report = json.loads((folder / 'report.json').read_text(encoding='utf-8'))
     assert report['has_before'] and report['reloads'] == 3 and report['party'] == [['Lapras', 40, 0, 0]]
     assert (folder / 'before.state').read_bytes() == b'state' and len(seen) == 1
     monkeypatch.setattr(config, 'KEEP_STALL_BUNDLES', 0)

@@ -33,7 +33,7 @@ from test_flows import expect
 from test_trading_tabs import FROM, Library
 
 HERE = Path(__file__).parent
-AUDIT = (HERE / 'layout_audit.js').read_text()
+AUDIT = (HERE / 'layout_audit.js').read_text(encoding='utf-8')
 REPORT = os.environ.get('LAYOUT_AUDIT_REPORT')
 WIDTHS = [(320, 800), (360, 800), (390, 844), (520, 900), (700, 900), (768, 1024), (1024, 768), (1100, 900), (1120, 900), (1280, 900),
           (1440, 900), (1920, 1080), (844, 390)]
@@ -220,7 +220,7 @@ def audit(page, name, width, root=None):
         (folder / 'shots').mkdir(parents=True, exist_ok=True)
         slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
         page.screenshot(path=str(folder / 'shots' / f'{slug}-{width}.png'), full_page=root is None)
-        with open(folder / 'violations.jsonl', 'a') as log:
+        with open(folder / 'violations.jsonl', 'a', encoding='utf-8') as log:
             for row in found:
                 log.write(json.dumps(row) + '\n')
             log.write(json.dumps({'type': 'checked', 'page': name, 'width': width}) + '\n')
@@ -246,17 +246,17 @@ def summary():
     if REPORT:
         log = Path(REPORT) / 'violations.jsonl'
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text('')
+        log.write_text('', encoding='utf-8')
     yield
     if REPORT:
         write_summary(Path(REPORT))
 
 
 def write_summary(folder):
-    rows = [json.loads(line) for line in (folder / 'violations.jsonl').read_text().splitlines() if line]
+    rows = [json.loads(line) for line in (folder / 'violations.jsonl').read_text(encoding='utf-8').splitlines() if line]
     checked = [row for row in rows if row['type'] == 'checked']
     found = [row for row in rows if row['type'] != 'checked']
-    (folder / 'report.json').write_text(json.dumps({'checked': checked, 'violations': found}, indent=1))
+    (folder / 'report.json').write_text(json.dumps({'checked': checked, 'violations': found}, indent=1), encoding='utf-8')
     by_type, by_page = {}, {}
     for row in found:
         by_type[row['type']] = by_type.get(row['type'], 0) + 1
@@ -272,7 +272,7 @@ def write_summary(folder):
         lines = lines[:3]
     for row in sorted(found, key=lambda r: (r['page'], r['type'], r['selector'], r['width'])):
         lines.append(f'| {row["type"]} | {row["width"]} | {row["page"]} | `{row["selector"]}` | {row["detail"]} |')
-    (folder / 'summary.md').write_text('\n'.join(lines) + '\n')
+    (folder / 'summary.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 def visit(page, width, height, url, ready):

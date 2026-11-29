@@ -43,7 +43,7 @@ class Nesting(HTMLParser):
 @pytest.mark.parametrize('page', sorted(path.name for path in (Path(__file__).parents[1] / 'pokesim/web/static').glob('*.html')))
 def test_every_static_page_closes_what_it_opens(page):
     # A browser drops a stray end tag without a word, so a broken page still looks whole.
-    nesting = Nesting((Path(__file__).parents[1] / 'pokesim/web/static' / page).read_text())
+    nesting = Nesting((Path(__file__).parents[1] / 'pokesim/web/static' / page).read_text(encoding='utf-8'))
     assert nesting.stray == [] and nesting.open == []
 
 

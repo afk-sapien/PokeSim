@@ -22,7 +22,7 @@ def test_windowed_launch_restores_streams_before_uvicorn_formatters(tmp_path, mo
         assert config is not None
         logging.getLogger('pokesim.windowed-test').warning('Windowed diagnostic')
         handler.flush()
-        assert 'Windowed diagnostic' in (tmp_path / 'manager.log').read_text()
+        assert 'Windowed diagnostic' in (tmp_path / 'manager.log').read_text(encoding='utf-8')
     finally:
         for name, (handlers, level, propagate) in saved_loggers.items():
             logger = logging.getLogger(name)

@@ -44,7 +44,7 @@ def test_failed_health_keeps_evidence_and_marks_stopped_runs(tmp_path, monkeypat
     with pytest.raises(AssertionError, match=f'{failed_label} became unhealthy'):
         soak_release.main()
 
-    report = json.loads((output / 'status.json').read_text())
+    report = json.loads((output / 'status.json').read_text(encoding='utf-8'))
     assert report['status'] == 'failed'
     assert report['runs'][failed_label]['status'] == 'failed'
     other = 'campaign' if failed_label == 'soak' else 'soak'

@@ -202,7 +202,7 @@ def test_a_restart_clears_only_offer_preferences(tmp_path):
 def test_checkpoint_staging_rechecks_saved_withdrawals(tmp_path, monkeypatch, state):
     root = tmp_path / 'coordinator'
     root.mkdir()
-    (root / 'policy.json').write_text(json.dumps({'allow_last_copies': True}))
+    (root / 'policy.json').write_text(json.dumps({'allow_last_copies': True}), encoding='utf-8')
     pair_root = tmp_path / 'pair'
     monkeypatch.setattr(pair, 'PAIR_ROOT', pair_root)
     snapshots = {}
@@ -213,7 +213,7 @@ def test_checkpoint_staging_rechecks_saved_withdrawals(tmp_path, monkeypatch, st
             for mon in data['storage']['pokemon']:
                 store.set_trade_preference(preferences.identity(mon), {'state': state})
         (store.states / 'auto-test.state').write_bytes(b'test checkpoint')
-        (store.states / 'auto-test.json').write_text('{}')
+        (store.states / 'auto-test.json').write_text('{}', encoding='utf-8')
         snapshot = Mock()
         snapshot.to_dict.return_value = {'party': [], 'storage': data['storage'], 'dex_owned': [dex]}
         snapshots[name] = snapshot
@@ -223,7 +223,7 @@ def test_checkpoint_staging_rechecks_saved_withdrawals(tmp_path, monkeypatch, st
     perform = Mock()
     monkeypatch.setattr(pair, 'perform', perform)
     pair.stage(root, '123')
-    result = json.loads((root / 'transactions/123/result.json').read_text())
+    result = json.loads((root / 'transactions/123/result.json').read_text(encoding='utf-8'))
     assert result['status'] == 'no_opportunity'
     perform.assert_not_called()
 
@@ -238,7 +238,7 @@ def test_completed_trade_clears_preference_once_with_its_journal(tmp_path, monke
     moved = {'instance': 'red', 'sent': {'nick': 'OLD'},
              'received': {'nick': 'NEW', 'name': 'Zubat', 'level': 8, 'evolved_from': None}}
     (transaction / 'result.json').write_text(json.dumps({'moved': [moved], 'reason': 'Useful exchange',
-        'proposal': {'give': {'instance': 'red', 'trade_key': key}}}))
+        'proposal': {'give': {'instance': 'red', 'trade_key': key}}}), encoding='utf-8')
     pair.journal(tmp_path, '123')
     pair.journal(tmp_path, '123')
     assert store.trade_preferences() == {}

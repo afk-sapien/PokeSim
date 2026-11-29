@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STORES = ROOT / 'deploy' / 'stores'
 # The published release the templates install. On a development version of main it is the last release.
 VERSION = installed_version(ROOT)
-QUICKSTART = (ROOT / 'compose.quickstart.yaml').read_text()
+QUICKSTART = (ROOT / 'compose.quickstart.yaml').read_text(encoding='utf-8')
 # Store apps keep their settings for good, so they leave out the one-time admin pair and the
 # proxy list that only a Compose setup behind a proxy needs.
 COMPOSE_ONLY = {'AUTH_TRUSTED_PROXIES', 'POKESIM_ADMIN_USER', 'POKESIM_ADMIN_PASSWORD'}
@@ -27,7 +27,7 @@ def test_quickstart_facts_the_templates_copy():
 
 @pytest.mark.parametrize('name', COMPOSE_TEMPLATES)
 def test_compose_templates_match_the_quickstart(name):
-    text = (STORES / name).read_text()
+    text = (STORES / name).read_text(encoding='utf-8')
     assert f'    image: ghcr.io/afk-sapien/pokesim:{VERSION}\n' in text
     for key in ENVIRONMENT:
         assert f'      {key}: ' in text
@@ -55,7 +55,7 @@ def test_unraid_template_matches_the_quickstart():
 
 
 def test_umbrel_manifest_names_the_release():
-    manifest = (STORES / 'umbrel' / 'pokesim' / 'umbrel-app.yml').read_text()
+    manifest = (STORES / 'umbrel' / 'pokesim' / 'umbrel-app.yml').read_text(encoding='utf-8')
     assert f'version: "{VERSION}"\n' in manifest
     assert 'port: 8930\n' in manifest
     assert (STORES / 'umbrel' / 'pokesim' / 'data' / '.gitkeep').exists()
@@ -63,15 +63,15 @@ def test_umbrel_manifest_names_the_release():
 
 def test_truenas_app_matches_the_quickstart():
     app = STORES / 'truenas' / 'pokesim'
-    assert f'app_version: {VERSION}\n' in (app / 'app.yaml').read_text()
-    values = (app / 'ix_values.yaml').read_text()
+    assert f'app_version: {VERSION}\n' in (app / 'app.yaml').read_text(encoding='utf-8')
+    values = (app / 'ix_values.yaml').read_text(encoding='utf-8')
     assert f'    repository: ghcr.io/afk-sapien/pokesim\n    tag: {VERSION}\n' in values
     assert '  container_port: 8000\n' in values
-    template = (app / 'templates' / 'docker-compose.yaml').read_text()
+    template = (app / 'templates' / 'docker-compose.yaml').read_text(encoding='utf-8')
     for key in ENVIRONMENT:
         assert f'add_env("{key}", ' in template
     assert 'add_storage("/data", values.storage.data)' in template
-    questions = (app / 'questions.yaml').read_text()
+    questions = (app / 'questions.yaml').read_text(encoding='utf-8')
     assert '                  default: 8930\n' in questions
     for variable in ('public_url', 'auth', 'ntfy_url', 'ntfy_token', 'ntfy_min_priority', 'ntfy_mute'):
         assert f'        - variable: {variable}\n' in questions

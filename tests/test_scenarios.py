@@ -81,7 +81,7 @@ def test_scenarios_are_found_with_their_settings(tmp_path):
     folder.mkdir(parents=True)
     (folder / 'scenario.json').write_text(json.dumps({'name': 'frozen', 'checkpoint': '../door.state', 'until': 'champion',
                                                       'edits': {'money': 0}, 'budget_game_minutes': 30,
-                                                      'trade_partners': [13132]}))
+                                                      'trade_partners': [13132]}), encoding='utf-8')
     scenario, = discover(tmp_path)
     assert scenario.trade_partners == [13132]
     assert scenario.checkpoint == tmp_path / 'league' / 'door.state' and scenario.until == 'champion'
@@ -90,7 +90,7 @@ def test_scenarios_are_found_with_their_settings(tmp_path):
 
 
 def test_a_key_from_a_newer_checkout_is_ignored_with_a_warning(tmp_path):
-    (tmp_path / 'scenario.json').write_text(json.dumps({'name': 'later', 'seed': 3, 'from_the_future': [1]}))
+    (tmp_path / 'scenario.json').write_text(json.dumps({'name': 'later', 'seed': 3, 'from_the_future': [1]}), encoding='utf-8')
     with pytest.warns(UserWarning, match='from_the_future'):
         scenario = Scenario.load(tmp_path)
     assert scenario.name == 'later' and scenario.seed == 3 and not hasattr(scenario, 'from_the_future')
@@ -122,7 +122,7 @@ def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monke
     # A goal change every game minute is busy but healthy.
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 36', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='train_pc'), flees={}, recoveries=0, details=lambda: {})
     run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
@@ -143,7 +143,7 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
     # battles kept the quiet check passing. A restock that ends and comes back later starts its clock again.
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 23', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='restock'), flees={}, recoveries=0, details=lambda: {})
     run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
@@ -164,7 +164,7 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
 def test_a_scenario_idles_its_frames_before_the_first_decision(tmp_path, monkeypatch):
     # An idle plays the same save on another stream of in-game luck. The budget starts after it.
     import pokesim.scenarios as scenarios
-    (tmp_path / 'start.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}))
+    (tmp_path / 'start.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     (tmp_path / 'scenario.json').write_text('{"idle_frames": 5, "budget_game_minutes": 1}', encoding='utf-8')
     scenario = Scenario.load(tmp_path)
     assert scenario.idle_frames == 5 and Scenario(name='plain', folder=tmp_path, checkpoint=tmp_path).idle_frames == 0
@@ -237,7 +237,7 @@ def test_the_player_gets_going_again(scenario, replays):
 
 def test_a_scenario_that_raises_fails_alone(tmp_path):
     # A Yellow replay that raised in core errored the shared fixture, so all 35 scenarios errored with it.
-    (tmp_path / 'scenario.json').write_text(json.dumps({'name': 'broken', 'checkpoint': 'missing.state'}))
+    (tmp_path / 'scenario.json').write_text(json.dumps({'name': 'broken', 'checkpoint': 'missing.state'}), encoding='utf-8')
     result = _replay(tmp_path)
     assert set(result) == {'error'} and 'FileNotFoundError' in result['error']
 
@@ -296,13 +296,14 @@ def test_the_cartridge_comes_from_the_checkpoint_rom_hash(tmp_path):
     crystal.write_bytes(b'crystal')
     (crystal.parent / 'notes.txt').write_bytes(b'crystal')
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'crystal').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'crystal').hexdigest()}),
+                                                          encoding='utf-8')
     roms = rom_candidates({'ROM_PATH': str(red), 'GEN2_CARTRIDGE_DIR': str(crystal.parent)})
     assert roms == [red, crystal]
     generation, sha1 = checkpoint_cartridge(checkpoint)
     assert generation == 2 and find_rom(sha1, roms) == crystal
     assert find_rom(hashlib.sha1(b'blue').hexdigest(), roms) is None
-    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}), encoding='utf-8')
     assert checkpoint_cartridge(checkpoint)[0] == 1 and find_rom(checkpoint_cartridge(checkpoint)[1], roms) == red
 
 
@@ -368,7 +369,8 @@ def test_gen2_battle_clock_restarts_for_each_new_opponent():
 def test_gen2_scenarios_refuse_the_gen1_bag_edit_before_booting(tmp_path):
     from pokesim.scenarios import open_run
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'gold').hexdigest()}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'gold').hexdigest()}),
+                                                          encoding='utf-8')
     (tmp_path / 'gold.gbc').write_bytes(b'gold')
     scenario = Scenario(folder=tmp_path, name='edited', checkpoint=checkpoint, edits={'money': 0, 'items': {'POTION': 0}})
     with pytest.raises(ValueError):
@@ -414,12 +416,14 @@ def test_a_yellow_scenario_replays_with_yellow_game_data(tmp_path, monkeypatch):
     # The Gen I policy reads its game data at import, and Red data on Yellow made every PC shortcut fail.
     checkpoint = tmp_path / 'start.state'
     for sha1, variant in [('cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1', 'yellow'), ('d7037c83e1ae5b39bde3c30787637ba1d4c48ce2', 'red')]:
-        checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 1, 'rom_sha1': sha1}))
+        checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 1, 'rom_sha1': sha1}), encoding='utf-8')
         assert gen1_variant(Scenario(name='s', folder=tmp_path, checkpoint=checkpoint)) == variant
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}),
+                                               encoding='utf-8')
     assert gen1_variant(Scenario(name='s', folder=tmp_path, checkpoint=checkpoint)) is None
     import pokesim.scenarios as scenarios
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 1, 'rom_sha1': 'cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1'}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 1, 'rom_sha1': 'cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1'}),
+                                                          encoding='utf-8')
     calls = []
     monkeypatch.setattr(scenarios, 'current_variant', lambda: 'red')
     monkeypatch.setattr(scenarios, '_play_elsewhere', lambda scenario, rom, variant: calls.append(variant) or {'passed': True})
@@ -432,7 +436,7 @@ def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None):
     checkpoint starts in."""
     import pokesim.scenarios as scenarios
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}))
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     steps = [SimpleNamespace(in_battle=1, enemy_species=under_way)] if under_way else []
     steps += [SimpleNamespace(in_battle=0, enemy_species=0)]
     for species in battles:

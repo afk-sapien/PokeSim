@@ -97,7 +97,7 @@ def test_the_command_prints_the_version_output_and_writes_the_notes(tmp_path, ca
     release.main(['check-pokecore', 'pokecore-v0.11.1','--root', str(tree), '--notes', str(tmp_path / 'notes.md'),
                            '--wheel', str(wheel)])
     assert capsys.readouterr().out == 'version=0.11.1\n'
-    assert (tmp_path / 'notes.md').read_text() == '### Fixed\n\n- A fix.\n'
+    assert (tmp_path / 'notes.md').read_text(encoding='utf-8') == '### Fixed\n\n- A fix.\n'
 
 
 def test_the_command_fails_on_a_wheel_that_differs_from_the_source(tmp_path):
@@ -118,10 +118,10 @@ def test_a_wheel_named_for_another_version_is_refused(tmp_path):
 
 def test_pin_rewrites_only_the_url_and_fragment(tmp_path):
     tree = make_tree(tmp_path)
-    before = (tree / 'pyproject.toml').read_text()
+    before = (tree / 'pyproject.toml').read_text(encoding='utf-8')
     wheel = build_wheel(tree)
     assert release.pin(tree, '0.11.1', opener_for(wheel)) == []
-    after = (tree / 'pyproject.toml').read_text()
+    after = (tree / 'pyproject.toml').read_text(encoding='utf-8')
     url = release.wheel_url('0.11.1')
     assert url == 'https://github.com/afk-sapien/PokeSim/releases/download/pokecore-v0.11.1/pokecore-0.11.1-py3-none-any.whl'
     assert after == before.replace(f'{OLD_URL}#sha256={"0" * 64}', f'{url}#sha256={hashlib.sha256(wheel).hexdigest()}')
@@ -136,24 +136,25 @@ def test_pin_rewrites_only_the_url_and_fragment(tmp_path):
 ])
 def test_pin_refuses_an_unverified_wheel_and_leaves_pyproject_alone(tmp_path, case, expected):
     tree = make_tree(tmp_path)
-    before = (tree / 'pyproject.toml').read_text()
+    before = (tree / 'pyproject.toml').read_text(encoding='utf-8')
     wheel = build_wheel(tree, change=('pokecore/gen1.py', b'W_X = 2\n') if case == 'differs' else None)
     opener = opener_for(wheel, listed='f' * 64 if case == 'unlisted' else None)
     if case == 'missing':
         opener = opener_for(wheel, version='9.9.9')
     problems = release.pin(tree, '0.11.2' if case == 'version' else '0.11.1', opener)
     assert len(problems) == 1 and expected in problems[0], problems
-    assert (tree / 'pyproject.toml').read_text() == before
+    assert (tree / 'pyproject.toml').read_text(encoding='utf-8') == before
 
 
 def test_pin_refuses_a_pyproject_without_exactly_one_pokecore_url(tmp_path):
     tree = make_tree(tmp_path)
     path = tree / 'pyproject.toml'
-    path.write_text(path.read_text().replace('"flask>=3"', f'"pokecore @ {OLD_URL}#sha256={"0" * 64}"'))
-    before = path.read_text()
+    path.write_text(path.read_text(encoding='utf-8').replace('"flask>=3"', f'"pokecore @ {OLD_URL}#sha256={"0" * 64}"'),
+                    encoding='utf-8')
+    before = path.read_text(encoding='utf-8')
     assert release.pin(tree, '0.11.1', opener_for(build_wheel(tree))) == [
         'pyproject.toml has 2 pokecore URL requirements, expected exactly one']
-    assert path.read_text() == before
+    assert path.read_text(encoding='utf-8') == before
 
 
 def test_the_repository_pin_is_the_one_requirement_the_rewrite_finds():
