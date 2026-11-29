@@ -4,8 +4,14 @@
 #   bash tools/nightly_tests.sh install   write the systemd user units. It enables nothing.
 #   bash tools/nightly_tests.sh run       update the nightly clone and run the suite in it
 #   bash tools/nightly_tests.sh notify    hand today's verdict line to POKESIM_NIGHTLY_NOTIFY_COMMAND
+#   bash tools/nightly_tests.sh soak      update the nightly clone and play the nightly soak in it
 # The run uses its own clone, apart from any working checkout, and takes the heavy lock of
 # tools/load_gate.sh, so it never runs beside a replay batch or an agent's tests.
+# The soak (tools/nightly_soak.py, docs/design/nightly-soak.md) plays the deep postgame fixtures from the
+# same clone at 04:00, after the overnight watch, and adds its verdict to the first line of <date>.txt,
+# " | SOAK <what it found>", or nothing for a clean soak. It starts that line when the suite wrote none.
+# It writes <date>-soak.json and the <date>-soak folder, which holds its log and the autosaves it kept,
+# and keeps the newest 30 of each.
 # Each run writes <date>.txt and <date>.log to the results folder and keeps the newest 30 of each.
 # The first line of the .txt file is the verdict, one of:
 #   nightly <date> <sha7>: <N> passed, only the known <K> failed
@@ -22,10 +28,12 @@
 #   POKESIM_NIGHTLY_DATA        the private data folder
 #   POKESIM_NIGHTLY_SCENARIOS   the stuck scenarios, by default the scenarios folder in the data folder
 #   POKESIM_NIGHTLY_NOTIFY_COMMAND  optional, a shell command that reads one verdict line on stdin
+#   POKESIM_NIGHTLY_SOAK        optional, the soak's fixtures, by default speed-fixtures in the data folder
 # The service exits nonzero on a new failure, a red main or a broken run, and its OnFailure unit runs
 # notify. So a night with only the known failures, or none, and a green main sends nothing. Without a notify command the line stays in
-# the journal.
-# Turn the nightly off with systemctl --user disable --now pokesim-nightly.timer.
+# the journal. The soak's service does the same on a failed or broken soak.
+# Turn the nightly off with systemctl --user disable --now pokesim-nightly.timer, and the soak with
+# systemctl --user disable --now pokesim-soak.timer.
 # The whole script is one function, so bash has read all of it before the clone changes under it.
 set -uo pipefail
 main() {
@@ -46,6 +54,10 @@ UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 DAY=${POKESIM_NIGHTLY_DAY:-$(date +%F)}
 txt=$RESULTS/$DAY.txt
 log=$RESULTS/$DAY.log
+soakdir=$RESULTS/$DAY-soak
+soaklog=$soakdir/soak.log
+# How long the soak waits for a suite that still runs.
+SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
 red=''
 
 # A run that cannot finish still writes a verdict, so a broken night never looks like a quiet one.
@@ -56,6 +68,36 @@ broke() {
   printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
     "${red:+ | RED MAIN $red}" "$log" >"$txt"
   exit 1
+}
+
+# The soak's verdict joins the first line the suite wrote tonight, or starts that line when the suite
+# wrote none, so the notify command sends both. A second soak on the same day replaces the first's.
+soak_verdict() {
+  local sha part first
+  sha=$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
+  part=$(mktemp "$RESULTS/.verdict.XXXXXX")
+  if [ -s "$txt" ]; then
+    first=$(head -1 "$txt")
+    { printf '%s%s\n' "${first%% | SOAK *}" "$1"; tail -n +2 "$txt" | grep -v '^soak: '; } >"$part"
+  else
+    printf 'nightly %s %s: no suite verdict%s\n' "$DAY" "$sha" "$1" >"$part"
+  fi
+  printf 'soak: %s at %s, log %s\n' "$RESULTS/$DAY-soak.json" "$sha" "$soaklog" >>"$part"
+  mv -f "$part" "$txt"
+}
+
+soak_broke() {
+  echo "-- $1"
+  soak_verdict " | SOAK BROKE $1"
+  exit 1
+}
+
+# Moves the clone to origin/$BRANCH, so tonight's run follows tonight's main. The arguments are the
+# command that fails the night, which gets the reason last.
+move_clone() {
+  [ -d "$CLONE/.git" ] || git clone -q "$REPO" "$CLONE" || "$@" "could not clone $REPO"
+  git -C "$CLONE" fetch -q origin && git -C "$CLONE" reset -q --hard "origin/$BRANCH" \
+    && git -C "$CLONE" clean -qfdx -e .venv -e .release-local || "$@" "could not move the clone to origin/$BRANCH"
 }
 
 case ${1:-} in
@@ -114,9 +156,43 @@ Persistent=false
 [Install]
 WantedBy=timers.target
 EOF
-    echo "nightly: wrote pokesim-nightly.service, pokesim-nightly-failed.service and pokesim-nightly.timer to $UNITS"
+    cat >"$UNITS/pokesim-soak.service" <<EOF
+[Unit]
+Description=PokeSim nightly soak: the deep postgame fixtures on origin/main for about 90 minutes
+After=network-online.target
+# A failed or broken soak hands today's verdict line on.
+OnFailure=pokesim-nightly-failed.service
+
+[Service]
+Type=oneshot
+Slice=pokesim-tests.slice
+Nice=10
+Environment="PATH=$(dirname "$uv"):/usr/local/bin:/usr/bin:/bin"
+Environment="POKESIM_NIGHTLY_ENV=$ENV_FILE"
+Environment="POKESIM_NIGHTLY_CLONE=$CLONE"
+Environment="POKESIM_NIGHTLY_RESULTS=$RESULTS"
+ExecStart=/bin/bash "$CLONE/tools/nightly_tests.sh" soak
+# An hour for a suite that still runs, an hour for the heavy lock, the 2 hour wall and the reports.
+TimeoutStartSec=4h30min
+# A stop gives each child 120 seconds to write its report, and the soak then writes its verdict.
+TimeoutStopSec=5min
+EOF
+    cat >"$UNITS/pokesim-soak.timer" <<EOF
+[Unit]
+Description=Run the PokeSim nightly soak at 04:00, after the overnight watch
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+    echo "nightly: wrote pokesim-nightly.service, pokesim-nightly-failed.service, pokesim-nightly.timer,"
+    echo "nightly: pokesim-soak.service and pokesim-soak.timer to $UNITS"
     echo "nightly: enable it with systemctl --user daemon-reload && systemctl --user enable --now pokesim-nightly.timer"
-    echo "nightly: turn it off with systemctl --user disable --now pokesim-nightly.timer"
+    echo "nightly: and the soak with systemctl --user enable --now pokesim-soak.timer"
+    echo "nightly: turn them off with systemctl --user disable --now pokesim-nightly.timer pokesim-soak.timer"
     echo "nightly: each run writes $RESULTS/<date>.txt"
     [ -n "${POKESIM_NIGHTLY_NOTIFY_COMMAND:-}" ] \
       || echo "nightly: no POKESIM_NIGHTLY_NOTIFY_COMMAND in $ENV_FILE, so a failed night shows only in the journal" >&2
@@ -125,7 +201,7 @@ EOF
     if [ -f "$txt" ]; then
       line=$(head -1 "$txt")
     else
-      line="nightly $DAY: NEW FAILURES (the run broke before it wrote a verdict, see journalctl --user -u pokesim-nightly)"
+      line="nightly $DAY: NEW FAILURES (the run broke before it wrote a verdict, see journalctl --user -u pokesim-nightly -u pokesim-soak)"
     fi
     if [ -z "${POKESIM_NIGHTLY_NOTIFY_COMMAND:-}" ]; then
       echo "nightly: $line"
@@ -141,11 +217,7 @@ EOF
     flock -n 8 || { echo "nightly: another run is under way" >&2; exit 1; }
     exec >"$log" 2>&1
     echo "== $(date -Is) nightly tests on origin/$BRANCH"
-    [ -d "$CLONE/.git" ] || git clone -q "$REPO" "$CLONE" || broke "$CLONE" "could not clone $REPO"
-    if ! { git -C "$CLONE" fetch -q origin && git -C "$CLONE" reset -q --hard "origin/$BRANCH" \
-        && git -C "$CLONE" clean -qfdx -e .venv -e .release-local; }; then
-      broke "$CLONE" "could not move the clone to origin/$BRANCH"
-    fi
+    move_clone broke "$CLONE"
     [ -f "$CLONE/tools/nightly_tests.sh" ] || broke "$CLONE" "origin/$BRANCH has no tools/nightly_tests.sh"
     # The suite step runs from the updated clone, so tonight's run follows tonight's main.
     export POKESIM_NIGHTLY_ENV=$ENV_FILE POKESIM_NIGHTLY_RESULTS=$RESULTS POKESIM_NIGHTLY_DAY=$DAY
@@ -239,8 +311,53 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     done
     [ ${#new[@]} -eq 0 ] && [ -z "$red" ]
     ;;
+  soak)
+    mkdir -p "$soakdir"
+    exec 8>"$RESULTS/.lock"
+    exec >"$soaklog" 2>&1
+    echo "== $(date -Is) nightly soak on origin/$BRANCH"
+    trap 'soak_broke "stopped from outside before the soak began"' TERM INT
+    # The suite holds this lock until it has written its verdict, and the clone must not move under it.
+    flock -w "$SOAK_WAIT" 8 || soak_broke "the suite still held the nightly lock after $SOAK_WAIT seconds"
+    move_clone soak_broke
+    [ -f "$CLONE/tools/nightly_soak.py" ] || soak_broke "origin/$BRANCH has no tools/nightly_soak.py"
+    export POKESIM_NIGHTLY_ENV=$ENV_FILE POKESIM_NIGHTLY_RESULTS=$RESULTS POKESIM_NIGHTLY_DAY=$DAY
+    exec bash "$CLONE/tools/nightly_tests.sh" soak-play
+    ;;
+  soak-play)
+    mkdir -p "$soakdir"
+    exec >>"$soaklog" 2>&1
+    cd "$ROOT" || soak_broke "could not enter $ROOT"
+    echo "-- soak at $(git log -1 --format='%h %s' 2>/dev/null)"
+    DATA=${POKESIM_NIGHTLY_DATA:-}
+    FIXTURES=${POKESIM_NIGHTLY_SOAK:-${DATA:+$DATA/speed-fixtures}}
+    [ -n "$FIXTURES" ] && [ -d "$FIXTURES" ] \
+      || soak_broke "no fixtures folder at ${FIXTURES:-(unset)}: set POKESIM_NIGHTLY_SOAK or POKESIM_NIGHTLY_DATA in $ENV_FILE"
+    # A Gen II fixture plays with the suite's Gen II data (docs/design/nightly-soak.md, fact 13).
+    uv run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data \
+      || soak_broke "could not prepare the Gen II data"
+    export GEN2_DATA_DIR=$ROOT/.release-local/gen2-data
+    # A stop from outside reaches every process of the service. The soak then stops its children and
+    # still prints its verdict, and this step waits for it before it writes the verdict line.
+    trap 'echo "-- stopped from outside"' TERM INT
+    out=$(mktemp "$RESULTS/.soak.XXXXXX")
+    uv run -q --locked python tools/nightly_soak.py run --fixtures "$FIXTURES" --results "$RESULTS" --day "$DAY" >"$out"
+    rc=$?
+    suffix=$(tail -1 "$out")
+    rm -f "$out"
+    case $rc in
+      0) ;;
+      1) [ -n "$suffix" ] || suffix=' | SOAK BROKE the soak failed but printed no verdict' ;;
+      *) suffix=" | SOAK BROKE nightly_soak.py exited with $rc" ;;
+    esac
+    soak_verdict "$suffix"
+    head -1 "$txt"
+    ls -1t "$RESULTS"/[0-9]*-soak.json 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f --
+    ls -1dt "$RESULTS"/[0-9]*-soak/ 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -rf --
+    [ "$rc" -eq 0 ]
+    ;;
   *)
-    echo "usage: bash tools/nightly_tests.sh install | run | notify" >&2
+    echo "usage: bash tools/nightly_tests.sh install | run | notify | soak" >&2
     exit 2
     ;;
 esac
