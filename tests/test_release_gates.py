@@ -41,10 +41,24 @@ def test_unfinished_runs_are_waited_for_not_passed():
     assert release.judge('ci.yml', [])[0] == 'wait'
 
 
-# A matrix axis that is the full list on a tag, the nightly run or a manual run, and a short list otherwise.
+# A matrix axis that is the full list on a push to main, a tag, the nightly run or a manual run, and a short
+# list otherwise.
 SWITCH = re.compile(r"^\$\{\{ fromJSON\(\((?P<when>.+?)\) && '(?P<full>.+?)' \|\| '(?P<fast>.+?)'\) \}\}$")
 FULL_RUN = ("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
-            " || startsWith(github.ref, 'refs/tags/')")
+            " || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')")
+CLAUSE = re.compile(r"^github\.(?P<key>\w+) == '(?P<value>[^']*)'$|^startsWith\(github\.ref, '(?P<prefix>[^']*)'\)$")
+
+
+def full_run(when, event_name, ref):
+    """Evaluate a full-run condition, a chain of || clauses, for one event and ref."""
+    context = {'event_name': event_name, 'ref': ref}
+    results = []
+    for clause in when.split(' || '):
+        match = CLAUSE.match(clause)
+        assert match, clause
+        results.append(ref.startswith(match['prefix']) if match['prefix'] is not None
+                       else context[match['key']] == match['value'])
+    return any(results)
 
 
 def load_workflow(workflow):
@@ -75,7 +89,7 @@ def axis(value, fast):
 def workflow_job_names(workflow, fast=False):
     """The job names GitHub reports for a workflow file, with every matrix combination expanded.
 
-    fast picks the pull request and branch push matrix, otherwise the full one a tag runs.
+    fast picks the pull request and feature branch push matrix, otherwise the full one main and a tag run.
     """
     import itertools
     names = []
@@ -119,12 +133,26 @@ def test_pull_requests_run_one_platform_and_keep_the_required_gate(workflow):
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
-def test_the_full_matrix_runs_on_tags_nightly_and_by_hand(workflow):
+def test_the_full_matrix_runs_on_main_tags_nightly_and_by_hand(workflow):
     switches = matrix_switches(workflow)
     assert switches
     assert {match['when'] for match in switches} == {FULL_RUN}
     on = load_workflow(workflow).get('on', load_workflow(workflow).get(True))
-    assert on['push']['tags'] == ['**'] and on['schedule'] and 'workflow_dispatch' in on
+    assert 'main' in on['push']['branches'] and on['push']['tags'] == ['**']
+    assert on['schedule'] and 'workflow_dispatch' in on
+
+
+@pytest.mark.parametrize(('event_name', 'ref', 'full'), [
+    ('push', 'refs/heads/main', True),
+    ('push', 'refs/tags/v0.7.7', True),
+    ('schedule', 'refs/heads/main', True),
+    ('workflow_dispatch', 'refs/heads/test/some-branch', True),
+    ('pull_request', 'refs/pull/795/merge', False),
+    ('push', 'refs/heads/feature/multi-user', False),
+])
+def test_every_push_to_main_runs_the_full_matrix(event_name, ref, full):
+    """A platform failure shows on the main commit that caused it, not first on the release tag."""
+    assert full_run(FULL_RUN, event_name, ref) is full
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
