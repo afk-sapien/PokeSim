@@ -9,13 +9,19 @@ Four classes of waste each have a counter.
 - unknown_screen: back-outs of screens no plan knew, per 60 game minutes.
 
 Each limit is twice the worst value measured on healthy runs of its generation. A run past a limit has
-tripped that class, and the ladder gate and the stuck replays fail it whatever its baseline says.
+tripped that class, and the ladder gate and the stuck replays fail it whatever its baseline says. A live
+adventure counts the same way and asks for help, named by the class, for 60 game minutes after it trips.
 """
+import logging
 from collections import Counter, deque
 
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 
+log = logging.getLogger(__name__)
+
 WINDOW = 60 * MINUTE
+# The start of the reason of a help request for a tripped class.
+REPEATED = 'The run keeps repeating work a healthy run never does.'
 
 # The limits of each generation: counts in any 60 game minutes, phases begun in one trade preparation, or
 # game minutes in one stretch. Each is twice the worst value on healthy runs of that generation: the ladder
@@ -87,7 +93,10 @@ def stand_downs(generation, policy, seen):
     Silver and Crystal keep each goal's last stand-down frame, Red, Blue and Yellow their director's last
     outcome."""
     if generation == 2:
-        stood = dict((getattr(policy, 'monitor_tables', None) or {}).get('stood_down') or {})
+        stood = (getattr(policy, 'monitor_tables', None) or {}).get('stood_down') or {}
+        if stood == seen:
+            # A deep postgame table holds hundreds of goals and rarely changes between two steps.
+            return []
         found = [key for key, when in stood.items() if seen.get(key) != when]
         seen.clear()
         seen.update(stood)
@@ -126,6 +135,23 @@ def label(key):
     return ' '.join(str(part) for part in key) if isinstance(key, tuple) else str(key)
 
 
+def count(host, snapshot, trade=None):
+    """Count one decision of a live worker, the step the ladder gate counts. ``host`` keeps its counters
+    in ``invariants``, ``trade`` is its trade preparation's state. The worker's frame goes back on every
+    reload, so its counts go by the PlayClock, which never does. A class that trips is logged once."""
+    counters = getattr(host, 'invariants', None)
+    if counters is None:
+        return
+    for kind in counters.observe(host.policy, snapshot, host.play_clock.frames, trade):
+        log.warning('%s tripped: %s', kind, counters.tripped[kind])
+
+
+def help_request(host):
+    """The help request of ``host``'s counters (Invariants.help) at its PlayClock frame, or None."""
+    counters = getattr(host, 'invariants', None)
+    return counters.help(host.play_clock.frames) if counters is not None else None
+
+
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
     once a run. ``tripped`` maps each tripped class to what tripped it."""
@@ -137,6 +163,7 @@ class Invariants:
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
         self.names, self.tripped, self.stood = {}, {}, []
+        self.when = {}   # The frame each class tripped on.
         self.reset()
 
     def reset(self):
@@ -154,12 +181,23 @@ class Invariants:
 
     def trip(self, metric, message, found):
         self.tripped[CLASSES[metric]] = message
+        self.when[CLASSES[metric]] = self.frame
         found.append(CLASSES[metric])
+
+    def help(self, frame):
+        """The help request of the class that tripped last, its reason and its class as ``kind``, until 60
+        game minutes after it tripped. None when no class asks."""
+        if not self.when:
+            return None
+        kind = max(self.when, key=self.when.get)
+        if frame - self.when[kind] >= WINDOW:
+            return None
+        return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind}
 
     def observe(self, policy, snapshot, frame, trade=None):
         """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is
         under way."""
-        found = []
+        found, self.frame = [], frame
         self.look_party(snapshot, frame, found)
         self.look_stand_downs(policy, frame, found)
         menu, key = menu_task(policy)

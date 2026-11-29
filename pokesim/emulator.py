@@ -21,7 +21,7 @@ from . import config
 from .audio import AudioFeed, enable_checkpoint_sound
 from .checkpoints import open_state
 from .events import HIGH, Event, RunMemory, diff
-from . import progress_events, rewards, seeds, stall_truth
+from . import invariants, progress_events, rewards, seeds, stall_truth
 from .legendary import LegendaryRecovery
 from .loop_errors import loop_failed
 from .play_clock import PlayClock
@@ -127,6 +127,7 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
+        self.invariants = invariants.Invariants(1)
         self.supervisor = Supervisor(store)
         self.commands: queue.Queue = queue.Queue()
         self.manual: queue.Queue = queue.Queue(maxsize=MANUAL_QUEUE)
@@ -281,7 +282,8 @@ class Emulator(EmulatorBase):
         guard = getattr(self, 'loop_guard', None)
         return self.supervisor.help_request(getattr(self, 'stall', None), self.play_clock.frames,
                                             held=self.paused or self.manual_mode, loop=guard and guard.reason,
-                                            full=full, action=strategy.get('action', ''))
+                                            full=full, action=strategy.get('action', ''),
+                                            invariant=invariants.help_request(self))
 
     def progress_status(self):
         """The status page's progress line (Supervisor.progress)."""
@@ -629,10 +631,13 @@ class Emulator(EmulatorBase):
         return self._write_autosave()
 
     def _reset_watch(self):
-        """Restart the guard clocks from the current frame, which a reload has just rewound."""
+        """Restart the guard clocks from the current frame, which a reload has just rewound, and the invariant
+        counters' reads of the policy and party it restored."""
         self.stuck_frame = self.last_reload_frame = self.frame
         self.last_reload = time.time()
         self.invalid_frame = self.battle_frame = self.throws = self.parked = None
+        if counters := getattr(self, 'invariants', None):
+            counters.reset()
 
     def _give_up(self, why, reloads=None):
         """Abandon the collection project that every reload left stuck, so the next goal runs instead.
@@ -949,6 +954,7 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
+        self.invariants = invariants.Invariants(1)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):
@@ -1029,6 +1035,7 @@ class Emulator(EmulatorBase):
                     self._report_missed_shiny(snap)
                     preparation = getattr(self, 'preparation', None)
                     loop.decide(snap, preparation)
+                    invariants.count(self, snap, preparation.state if preparation else None)
                     if not preparation and hasattr(self.policy, 'collection'):
                         activity_events = progress_events.drain(
                             self.store, self.policy.collection.take_activity_events())

@@ -56,12 +56,14 @@ def bundle(store, folder, report):
 
 
 def help_kind(request):
-    """What a help request is about, which stays the same while it lasts."""
+    """What a help request is about, which stays the same while it lasts. A tripped invariant counter's
+    request names its class."""
     if not isinstance(request, dict):
         return None
     reason = str(request.get('reason') or '')
     from .pcvalue import BOXES_FULL
-    return 'loop' if reason.startswith(LOOP) else 'boxes_full' if reason == BOXES_FULL else 'stall'
+    return request.get('kind') or ('loop' if reason.startswith(LOOP) else 'boxes_full' if reason == BOXES_FULL
+                                   else 'stall')
 
 
 class HelpWatch:

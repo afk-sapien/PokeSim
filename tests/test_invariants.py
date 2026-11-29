@@ -1,7 +1,16 @@
-"""The invariant counters in pokesim/invariants.py, on fake policies and snapshots."""
+"""The invariant counters in pokesim/invariants.py, on fake policies and snapshots, and in both workers."""
+import queue
 from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
-from pokesim.invariants import LIMITS, MINUTE, Invariants
+import pytest
+
+from pokesim.emulator import Emulator as Gen1
+from pokesim.gen2.emulator import Emulator as Gen2
+from pokesim.invariants import LIMITS, MINUTE, REPEATED, WINDOW, Invariants, count
+from pokesim.runtime.policy import Action
+from pokesim.store import Store
+from test_stall_truth import gen1_game, gen1_help, gen2_game, gen2_help, truth
 
 KAKUNA = SimpleNamespace(species=14, nick='KAKUNA', trainer_id=100, dvs=(1, 2, 3, 4))
 LEAD = SimpleNamespace(species=157, nick='TYPHLOSION', trainer_id=100, dvs=(15, 15, 15, 15))
@@ -227,3 +236,169 @@ def test_the_report_names_every_counter_and_what_tripped():
     assert counters.report() == {'pc_churn': [0, None], 'goal_flap': [0, None], 'task_repeat': [0, None],
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
                                  'unknown_screen': [0, None], 'tripped': {}}
+
+
+# The counter each class is tripped by below, with its limit at 0.
+METRIC = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'trade_minutes',
+          'unknown_screen': 'unknown_screen'}
+
+
+def live_policy(policy):
+    """Give a status fake's policy what the counters read: both generations' stand-downs and the back-outs."""
+    vars(policy).update(monitor_tables={'stood_down': {}}, backouts=0,
+                        collection=SimpleNamespace(director=SimpleNamespace(outcomes=[])))
+
+
+def play(host, kind):
+    """Two decisions of ``host`` as its worker counts them, the second doing the work of ``kind`` once."""
+    policy = host.policy
+    for step in range(2):
+        host.play_clock.frames += 60
+        if step and kind == 'goal_flap':
+            policy.monitor_tables = {'stood_down': {'hunt_dex': host.play_clock.frames}}
+            policy.collection.director.outcomes.append({'key': 'hunt_dex', 'status': 'deferred'})
+        policy.backouts += bool(step and kind == 'unknown_screen')
+        party = read(LEAD, KAKUNA) if step and kind == 'pc_churn' else read(LEAD)
+        trade = {'phase': 'travelling'} if kind == 'task_repeat' else None
+        # Each party read is seen twice before it counts.
+        count(host, party, trade)
+        count(host, party, trade)
+
+
+@pytest.mark.parametrize('kind', list(METRIC))
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_live_worker_asks_once_for_help_named_by_the_class_that_tripped(tmp_path, generation, kind):
+    store = Store(tmp_path)
+    store.clock = lambda: 42
+    game = (gen1_game, gen2_game)[generation - 1](store, [None])
+    ask = (gen1_help, gen2_help)[generation - 1]
+    try:
+        game.stall.progress(game.play_clock.frames, 0)        # making progress, so no stall asks first
+        live_policy(game.policy)
+        game.invariants = Invariants(generation, limits={METRIC[kind]: 0})
+        assert ask(game) is None
+        play(game, kind)
+        request = ask(game)
+        assert request['kind'] == kind and request['action'] == 'exploring'
+        assert request['reason'] == f'{REPEATED} {kind}: {game.invariants.tripped[kind]}.'
+        game.frame = 0                                       # a reload rewinds the frame, not the PlayClock
+        game.play_clock.frames += WINDOW - 1
+        game.stall.progress(game.play_clock.frames, 0)
+        assert ask(game) == request
+        game.play_clock.frames += 1
+        game.stall.progress(game.play_clock.frames, 0)
+        assert ask(game) is None
+        play(game, kind)                                     # each class trips once
+        assert ask(game) is None
+        assert [(row['request'], row['reason']) for row in truth(store, 'help')] == [(kind, request['reason'])]
+    finally:
+        store.close()
+
+
+def test_a_loop_or_a_stall_asks_before_a_tripped_counter(tmp_path):
+    store = Store(tmp_path)
+    loop = [None]
+    game = gen2_game(store, loop)
+    try:
+        live_policy(game.policy)
+        game.invariants = Invariants(2, limits={'unknown_screen': 0})
+        play(game, 'unknown_screen')
+        assert gen2_help(game)['reason'] == 'The policy has stopped making game progress'
+        loop[0] = 'It walked the same 4 tiles 30 times'
+        assert gen2_help(game)['reason'] == 'The run is caught in a loop. It walked the same 4 tiles 30 times'
+        loop[0] = None
+        game.stall.progress(game.play_clock.frames, 0)
+        assert gen2_help(game)['kind'] == 'unknown_screen'
+        game.paused = True
+        assert gen2_help(game) is None
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_reload_that_brings_back_an_older_party_moves_nothing(generation):
+    # A reload restores the save's party. Each worker's reload restarts its watch, and the counters' reads.
+    worker = (Gen1, Gen2)[generation - 1]
+    host = SimpleNamespace(frame=0, play_clock=SimpleNamespace(frames=0), policy=quiet(), explored=set(),
+                           invariants=Invariants(generation, limits={'pc_churn': 0}))
+    for party in (read(LEAD, KAKUNA), read(LEAD, KAKUNA)):
+        count(host, party)
+    worker._reset_watch(host)
+    for party in (read(LEAD), read(LEAD), read(LEAD), read(LEAD, KAKUNA), read(LEAD, KAKUNA)):
+        host.play_clock.frames += 60
+        count(host, party)
+    assert host.invariants.tripped.keys() == {'pc_churn'}
+    assert host.invariants.report()['pc_churn'] == [1, 'KAKUNA']
+
+
+class BackingOut:
+    """A policy that backs out of a screen no plan knows on every decision, and stops the run after three."""
+
+    def __init__(self, emu):
+        self.emu, self.backouts, self.menu, self.mode = emu, 0, None, 'exploring'
+        self.monitor_tables, self.backing_out = {'stood_down': {}}, False
+
+    def step(self, context):
+        self.backouts += 1
+        if self.backouts == 3:
+            self.emu.commands.put(('stop', None))
+        return [Action(None, 0, 30)]
+
+
+class Travelling:
+    """A trade preparation that travels on every step. Gen I's answers its context with actions, Gen II's
+    its snapshot with one action."""
+
+    def __init__(self, generation):
+        self.generation, self.state = generation, {'phase': 'travelling'}
+
+    def step(self, seen):
+        return [Action(None, 0, 30)] if self.generation == 1 else Action(None, 0, 30)
+
+
+def worker(cls, monkeypatch, stop=None):
+    """A worker of ``cls`` with fakes around its own run loop, which ticks the frames it is asked to on its
+    frame and its PlayClock, and stops once the PlayClock reaches ``stop``."""
+    emu = object.__new__(cls)
+    emu.commands, emu.manual = queue.Queue(), queue.Queue()
+    emu.store = Mock(get=Mock(return_value=None))
+    emu.frame = emu._reward_check_frame = emu.input_epoch = 0
+    emu.preparation, emu.paused, emu.manual_mode = None, False, False
+    emu.fatal_error, emu.stopping = None, False
+    emu.pb, emu.steps, emu.policy = MagicMock(), Mock(), BackingOut(emu)
+    emu.play_clock = SimpleNamespace(frames=0)
+    emu._read = Mock(return_value=read(LEAD))
+    emu._check_guards, emu._autosave = Mock(), Mock()
+    emu._report_missed_shiny = emu._report_marathon = emu._report_pin = Mock()
+    monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda memory, frame: read(LEAD))
+
+    def tick(frames):
+        emu.frame += frames
+        emu.play_clock.frames += frames
+        if stop is not None and emu.play_clock.frames >= stop:
+            emu.commands.put(('stop', None))
+    emu._tick = tick
+    return emu
+
+
+@pytest.mark.parametrize('cls', [Gen1, Gen2])
+def test_each_worker_counts_every_decision_with_the_real_limits(cls, monkeypatch):
+    # No healthy Gen II run backed out of a screen no plan knew, so its limit is 0. Gen I's is 12.
+    emu = worker(cls, monkeypatch)
+    generation = 1 if cls is Gen1 else 2
+    emu.invariants = Invariants(generation)
+    emu._run()
+    assert emu.invariants.report()['unknown_screen'] == [2, None]
+    assert list(emu.invariants.tripped) == ([] if generation == 1 else ['unknown_screen'])
+
+
+@pytest.mark.parametrize('cls', [Gen1, Gen2])
+def test_each_worker_counts_its_trade_preparation(cls, monkeypatch):
+    # The ladder gate and the replays never start a trade, so only the worker judges a preparation.
+    emu = worker(cls, monkeypatch, stop=90)
+    generation = 1 if cls is Gen1 else 2
+    emu.invariants = Invariants(generation, limits={'trade_minutes': 0})
+    emu.preparation = Travelling(generation)
+    emu._run()
+    assert emu.invariants.tripped == {
+        'task_repeat': 'the trade phase travelling held for more than 0 game minutes in one stretch'}

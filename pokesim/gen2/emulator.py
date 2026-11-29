@@ -9,7 +9,7 @@ import queue
 import threading
 import time
 
-from .. import config, seeds
+from .. import config, invariants, seeds
 from ..audio import AudioFeed
 from ..checkpoints import open_state
 from ..events import HIGH, LOW
@@ -199,6 +199,7 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
+        self.invariants = invariants.Invariants(2)
         self.reloads = 0
         self.last_reload = 0.0
         self.supervisor = Supervisor(store)
@@ -701,8 +702,11 @@ class Emulator(EmulatorBase):
             self.failure_streak = 0
 
     def _reset_watch(self):
-        """Restart the stuck clocks after a reload, which also rewinds the frame counter."""
+        """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
+        counters' reads of the policy and party it restored."""
         self.explored = set()
+        if counters := getattr(self, 'invariants', None):
+            counters.reset()
         self.progress_frame = self.screen_frame = self.stuck_frame = self.last_reload_frame = self.frame
         self.screen_key = self.progress_key = None
         self.invalid_frame = self.battle_frame = self.throws = None
@@ -980,6 +984,7 @@ class Emulator(EmulatorBase):
         # watch clocks still pointed at its frames, which kept the guards and reward checks off.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
+        self.invariants = invariants.Invariants(2)
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self._reset_watch()
@@ -1018,7 +1023,10 @@ class Emulator(EmulatorBase):
                         if activate(self) or deliver(self):
                             continue
                     if self.preparation and not self.paused:
-                        loop.pending = [self.preparation.step(self._read())]
+                        snapshot = self._read()
+                        loop.pending = [self.preparation.step(snapshot)]
+                        # A finished preparation clears itself in its step.
+                        invariants.count(self, snapshot, self.preparation and self.preparation.state)
                     elif not self.manual.empty():
                         loop.pending = [self.manual.get_nowait()]
                     elif self.manual_mode:
@@ -1032,6 +1040,7 @@ class Emulator(EmulatorBase):
                     else:
                         snapshot = self._read()
                         loop.decide(snapshot)
+                        invariants.count(self, snapshot)
                         self._report_missed_shiny(snapshot)
                         self._report_marathon(snapshot)
                         self._report_pin(snapshot)
@@ -1068,7 +1077,8 @@ class Emulator(EmulatorBase):
                 'clock': getattr(self, 'game_clock', None), 'areas_discovered': len(self.history['maps']),
                 'glitched': self.invalid_frame is not None and self.frame - self.invalid_frame > 300,
                 'help_request': observe_help(self, self.supervisor.help_request(
-                    self.stall, frames, full=full, action=self.policy.mode, **shared)),
+                    self.stall, frames, full=full, action=self.policy.mode, invariant=invariants.help_request(self),
+                    **shared)),
                 'progress': self.supervisor.progress(
                     self.stall, frames, time.time(), achievement=self.last_achievement, glitched=self.invalid_frame is not None,
                     last_reload=self.last_reload, mode=self.policy.mode, **shared)}
