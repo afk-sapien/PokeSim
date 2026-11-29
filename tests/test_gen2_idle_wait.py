@@ -58,7 +58,7 @@ def test_a_rewinding_reload_keeps_the_guards_watching_the_clock_wait():
     # The patrol then counts as waiting at the first check, 60 frames after the reload grace ends.
     emu.frame += 3600
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
-                             waiting=lambda snapshot: True, recover=lambda level: None)
+                             waiting=lambda snapshot: True, recover=lambda level: None, goal=None, screen=lambda: None)
     reloads = []
     emu.__dict__.update(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                         snapshot=SimpleNamespace(valid=True, started=True), policy=policy, failure_streak=0)
