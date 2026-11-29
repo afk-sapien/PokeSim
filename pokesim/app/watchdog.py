@@ -36,6 +36,12 @@ TRADE_WAITING = ('preparing', 'connecting')
 OWNER_FAILURES = ('Cancelled by the owner', 'Set aside for a trade you chose')
 
 
+def free_bytes(root):
+    """Free bytes on the disk that holds the data folder. The tests set this reading, so a nearly
+    full test machine never raises the disk alert in a test about something else."""
+    return shutil.disk_usage(root).free
+
+
 @dataclass(frozen=True)
 class Limits:
     """Real seconds unless the name says otherwise. Each one reads POKESIM_WATCHDOG_<NAME> in minutes,
@@ -603,7 +609,7 @@ class Watchdog:
         if root is None or not self.limits.disk_free_gb:
             return
         try:
-            free = shutil.disk_usage(root).free / 1e9
+            free = free_bytes(root) / 1e9
         except OSError:
             return
         if free < self.limits.disk_free_gb:

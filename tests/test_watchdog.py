@@ -592,10 +592,9 @@ def test_the_manager_sends_watchdog_alerts_through_notifications(client, monkeyp
 
 
 def test_a_nearly_full_data_folder_is_announced_and_recovers(world, tmp_path, monkeypatch):
-    from pokesim.app import watchdog
     world.manager.root = tmp_path
     free = [3e9]
-    monkeypatch.setattr(watchdog.shutil, 'disk_usage', lambda path: SimpleNamespace(free=free[0]))
+    monkeypatch.setattr(watchdog_module, 'free_bytes', lambda root: free[0])
     world.tick()
     assert world.sent == [('Needs attention', 'The data folder has 3.0 GB free, under 10 GB. '
                                               'Free some space before saves and backups fail.')]
@@ -603,6 +602,14 @@ def test_a_nearly_full_data_folder_is_announced_and_recovers(world, tmp_path, mo
     free[0] = 40e9
     world.tick(60)
     assert world.sent[-1] == ('Recovered', 'The data folder has room again.')
+
+
+def test_a_nearly_full_test_machine_raises_no_disk_alert(world, tmp_path, monkeypatch):
+    # Tests read the free space tests/conftest.py sets, never the machine's own disk.
+    world.manager.root = tmp_path
+    monkeypatch.setattr(watchdog_module.shutil, 'disk_usage', lambda path: SimpleNamespace(free=1e9))
+    world.tick()
+    assert world.sent == [] and world.watchdog.public()['problems'] == []
     assert Limits.from_environment({'POKESIM_WATCHDOG_DISK_FREE_GB': '2'}).disk_free_gb == 2
 
 

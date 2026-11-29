@@ -3,9 +3,19 @@ from copy import deepcopy
 
 import pytest
 
+from pokesim.app import watchdog
 from pokesim.gen2 import collection
 
 _SCALARS = (int, float, complex, str, bytes, bool, type(None))
+# What the watchdog reads as free on the data folder's disk in every test, well over its 10 GB alert.
+ROOMY_DISK_BYTES = 500e9
+
+
+@pytest.fixture(autouse=True)
+def roomy_disk(monkeypatch):
+    """No test reads this machine's disk. Its free space would otherwise decide whether the watchdog
+    raises a disk alert in every test that ticks it. The disk alert's own test sets its reading."""
+    monkeypatch.setattr(watchdog, 'free_bytes', lambda root: ROOMY_DISK_BYTES)
 
 
 def _held(policy):
