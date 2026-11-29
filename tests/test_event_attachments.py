@@ -9,7 +9,7 @@ import pytest
 from pokesim import config
 from pokesim.events import Event
 from pokesim.runtime import emulator
-from pokesim.store import Store
+from pokesim.store import ATTACHMENT_ROUND, Store
 from pokesim.web.event_page import render_event
 from test_events import snap
 
@@ -170,7 +170,8 @@ def test_thousands_of_rematches_keep_each_first_and_the_newest_thousand(store):
               milestone(store, 'evolve', 'Pidgey evolved into Pidgeotto', priority=4)]
     rematches = [store.add_event(Event('trainer', 'Defeated Will', priority=4), snap(), b'png', None)
                  for _ in range(3001)]
-    assert store.prune_milestone_shots(1000) == 2000, 'more than one round of the pass'
+    # Each autosave clears one round, so the first pass over a long journal never holds the game for long.
+    assert [store.prune_milestone_shots(1000) for _ in range(5)] == [ATTACHMENT_ROUND] * 4 + [0]
     assert all(shot_kept(store, eid) for eid in firsts)
     assert shot_kept(store, rematches[0]), 'the first win over Will keeps its screenshot'
     assert not any(store.event(eid)['shot'] for eid in rematches[1:2001])

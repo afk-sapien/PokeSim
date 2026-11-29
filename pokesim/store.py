@@ -25,6 +25,7 @@ TRADE_KEY_RETRY_SECONDS = 30
 # evolutions, hatches, key items, the Elite Four and similar. The first of each kind keeps its screenshot and
 # save forever, and repeats keep them only for the newest few (Store.prune_milestone_saves and prune_milestone_shots).
 MILESTONE_PRIORITY = 4
+# The most entries one prune clears, so a long backlog clears over several autosaves (Store._clear_oldest).
 ATTACHMENT_ROUND = 500
 
 
@@ -565,33 +566,31 @@ class Store:
         This runs inside the adventure's own process, which holds its runtime lock. Backups, restores
         and deletions take the app's maintenance guard and stop the adventure before touching its
         files, so they never overlap. ``self.lock`` keeps a new entry from landing mid pass.
+
+        One call clears at most ``ATTACHMENT_ROUND`` entries. The autosave calls it on the game thread,
+        so the first pass over a long adventure spreads over its next autosaves instead of stopping the game.
         """
         if keep <= 0:
             return 0
-        removed = 0
-        while True:
-            with self.lock:
-                total = self.db.execute(f"SELECT COUNT(*) FROM events WHERE {where}", params).fetchone()[0]
-                if total <= keep:
-                    return removed
-                # Rounds of a few hundred keep a first pass over a long adventure from blocking new entries.
-                rows = self.db.execute(f"SELECT id, {', '.join(columns)} FROM events WHERE {where} ORDER BY id LIMIT ?",
-                                       (*params, min(total - keep, ATTACHMENT_ROUND))).fetchall()
-                cleared = []
-                for row in rows:
-                    try:
-                        for path in self._attachment_files(row, columns):
-                            path.unlink(missing_ok=True)
-                    except OSError:
-                        log.exception("Cannot remove the attachments of event %d", row["id"])
-                        continue
-                    cleared.append((row["id"],))
-                with self.transaction():
-                    self.db.executemany(f"UPDATE events SET {', '.join(f'{column}=NULL' for column in columns)} "
-                                        "WHERE id=?", cleared)
-                removed += len(cleared)
-                if len(cleared) < len(rows):
-                    return removed
+        with self.lock:
+            total = self.db.execute(f"SELECT COUNT(*) FROM events WHERE {where}", params).fetchone()[0]
+            if total <= keep:
+                return 0
+            rows = self.db.execute(f"SELECT id, {', '.join(columns)} FROM events WHERE {where} ORDER BY id LIMIT ?",
+                                   (*params, min(total - keep, ATTACHMENT_ROUND))).fetchall()
+            cleared = []
+            for row in rows:
+                try:
+                    for path in self._attachment_files(row, columns):
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    log.exception("Cannot remove the attachments of event %d", row["id"])
+                    continue
+                cleared.append((row["id"],))
+            with self.transaction():
+                self.db.executemany(f"UPDATE events SET {', '.join(f'{column}=NULL' for column in columns)} "
+                                    "WHERE id=?", cleared)
+            return len(cleared)
 
     def prune_reward_results(self, min_age: float = 3600) -> int:
         """Remove the saves of custom rewards and purchases that are finished, and return how many went.
