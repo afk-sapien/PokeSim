@@ -54,13 +54,18 @@ def test_real_locked_rebased_clock_reads_zero_elapsed(cartridge):
         lock_clock(emulator, at=core.FIXED_CLOCK_EPOCH, rebase=True)
         assert emulator.clock_locked
         assert _elapsed(emulator) == 0
+        # Host readings on each side bound the exported base however slow the runner is, and
+        # 1 s covers the clock's whole seconds.
+        earliest = time.time()
         exported = export_clock(emulator)
-        assert abs(struct.unpack('<d', exported[:8])[0] - time.time()) <= 5
+        latest = time.time()
+        stored = struct.unpack('<d', exported[:8])[0]
+        assert earliest - 1 <= stored <= latest + 1
         assert emulator.clock_locked and _elapsed(emulator) == 0  # exporting changes nothing
         fresh = core.boot(io.BytesIO(cartridge), rtc=exported, sound=False)
         try:
             assert not fresh.clock_locked
-            assert _elapsed(fresh) <= 5
+            assert _elapsed(fresh) <= time.time() - stored + 1
         finally:
             fresh.stop(save=False)
         lock_clock(emulator, False)
@@ -140,11 +145,14 @@ def test_real_boot_locks_at_the_current_reading_and_follows_frames(cartridge):
     emulator = core.boot(io.BytesIO(cartridge), sound=False)
     try:
         _run(emulator, BLANK_CARTRIDGE_CLOCK_RESET)
+        earliest = time.time()
         before = core.host_elapsed(emulator)
         locked_at = core.follow_game_time(emulator)
+        # The host time between the two readings bounds how far the lock moved past `before`, and
+        # 1 s covers the clock's whole seconds.
+        assert before <= locked_at <= before + time.time() - earliest + 1
         state = emulator.rtc_state()
         assert state['locked'] and state['follow_frames']
-        assert before <= locked_at <= before + 1
         time.sleep(0.2)
         assert core.clock_elapsed(emulator) == pytest.approx(locked_at)  # wall time does not move it
         # Core counts emulated cycles, so a tick with the screen off (the boot logo) can count more
@@ -218,6 +226,8 @@ def test_real_cable_copy_of_a_saved_state_reads_at_least_game_time(cartridge):
     adventure = _adventure(cartridge)
     try:
         ahead = 9 * 86_400 + 1_234.5
+        # Every host reading below comes after this one, so it bounds them however slow the runner is.
+        earliest = time.time()
         adventure._sync_clock(running=ahead)
         state = adventure._state_bytes()
         assert core.clock_elapsed(adventure.pb) == pytest.approx(ahead)  # saving keeps the reading
@@ -225,7 +235,7 @@ def test_real_cable_copy_of_a_saved_state_reads_at_least_game_time(cartridge):
         try:
             side.load_state(io.BytesIO(state))
             assert not side.clock_locked
-            assert ahead <= core.host_elapsed(side) <= ahead + 5
+            assert ahead <= core.host_elapsed(side) <= ahead + time.time() - earliest + 1
             registers = side.rtc_registers()
             assert registers['days'] == 9
         finally:
@@ -254,10 +264,12 @@ def test_real_existing_save_migrates_from_its_current_reading(cartridge):
     from pokesim.gen2.emulator import CLOCK_KEY
     adventure = _adventure(cartridge)
     try:
-        adventure.pb.set_rtc_timezero(time.time() - 40 * 86_400)
+        set_at = time.time()
+        adventure.pb.set_rtc_timezero(set_at - 40 * 86_400)
         adventure._sync_clock({'frame': 10})
         reading = core.clock_elapsed(adventure.pb)
-        assert 40 * 86_400 <= reading <= 40 * 86_400 + 5
+        # The host time since the clock was set bounds the reading however slow the runner is.
+        assert 40 * 86_400 <= reading <= 40 * 86_400 + time.time() - set_at + 1
         assert adventure.store.get(CLOCK_KEY)['elapsed'] == pytest.approx(reading)
         time.sleep(0.2)
         assert core.clock_elapsed(adventure.pb) == pytest.approx(reading)

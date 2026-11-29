@@ -7,7 +7,7 @@ import pytest
 from pokesim.app import supervisor as supervisor_module
 from pokesim.app.supervisor import RESTART_FIRST_SECONDS, RESTART_MAX_SECONDS, RESTART_RESET_SECONDS, restart_delay
 
-from test_managed_supervisor import adventure, supervisor  # noqa: F401
+from test_managed_supervisor import adventure, due_after, supervisor  # noqa: F401
 
 
 def answering(child, frames=None, **status):
@@ -46,12 +46,13 @@ def test_a_worker_that_keeps_exiting_keeps_restarting_with_a_longer_wait(supervi
     for made in range(1, 6):
         before = time.monotonic()
         exit_worker(supervisor, aid)
+        after = time.monotonic()
         row = supervisor.registry.adventure(aid)
         assert row['state'] == 'failed' and aid not in supervisor.children
         assert row['summary']['next_retry'] > time.time()
         count, due, why = supervisor.restarts[aid]
         assert count == made and why == 'its worker exited'
-        assert due - before == pytest.approx(restart_delay(made - 1), abs=1)
+        assert due_after(restart_delay(made - 1), before, due, after)
         # Nothing starts before the wait is over.
         supervisor.run_restarts()
         assert aid not in supervisor.children
@@ -76,9 +77,11 @@ def test_ten_healthy_minutes_put_the_wait_back_to_ten_seconds(supervisor):  # no
     child.healthy_since = time.monotonic() - RESTART_RESET_SECONDS - 1
     supervisor.check(aid, child)
     assert aid not in supervisor.restarts
+    before = time.monotonic()
     exit_worker(supervisor, aid)
+    after = time.monotonic()
     assert supervisor.restarts[aid][0] == 1
-    assert supervisor.restarts[aid][1] - time.monotonic() == pytest.approx(RESTART_FIRST_SECONDS, abs=1)
+    assert due_after(RESTART_FIRST_SECONDS, before, supervisor.restarts[aid][1], after)
 
 
 def test_a_restart_that_does_not_start_waits_longer_for_the_next(supervisor):  # noqa: F811
@@ -91,11 +94,13 @@ def test_a_restart_that_does_not_start_waits_longer_for_the_next(supervisor):  #
         raise RuntimeError('the disk is full')
 
     supervisor.assets.prepare = broken
+    before = time.monotonic()
     supervisor.run_restarts()
+    after = time.monotonic()
     row = supervisor.registry.adventure(aid)
     assert row['state'] == 'failed' and row['error'] == 'the disk is full'
     assert supervisor.restarts[aid][0] == 2
-    assert supervisor.restarts[aid][1] - time.monotonic() == pytest.approx(restart_delay(1), abs=1)
+    assert due_after(restart_delay(1), before, supervisor.restarts[aid][1], after)
 
 
 def test_an_owner_who_stops_the_adventure_cancels_its_restart(supervisor):  # noqa: F811

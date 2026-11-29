@@ -395,6 +395,12 @@ def not_ready():
     return NotReady('Worker was not ready after 45 seconds (still running). Last output: none.')
 
 
+def due_after(delay, before, due, after):
+    """Whether a restart planned between the monotonic readings `before` and `after` is due `delay`
+    seconds after it was planned. The bounds come from the clock, so a slow runner cannot fail it."""
+    return before + delay <= due <= after + delay
+
+
 def start_reasons(folder):
     """Why each start in the adventure's database was made, oldest first."""
     from pokesim import stall_truth
@@ -406,20 +412,25 @@ def test_a_startup_start_not_ready_in_time_restarts_with_a_wait_that_doubles(tmp
     # Over two reboots in a row, a deep save was not ready within 45 seconds in three startup
     # starts. Its later starts took 7 to 28 seconds, so the host needed only time.
     from pokesim.app.supervisor import restart_delay
+    # The startup plans the first restart, and each run_restarts below that starts too late plans the next.
+    before = time.monotonic()
     with booted(tmp_path, monkeypatch, [not_ready(), not_ready(), not_ready()]) as (manager, aid, children):
         supervisor = manager.supervisor
+        after = time.monotonic()
         for made in range(1, 4):
             row = manager.registry.adventure(aid)
             assert row['state'] == 'failed' and 'not ready after 45 seconds' in row['error']
             assert row['summary']['next_retry'] > time.time()
             count, due, _ = supervisor.restarts[aid]
-            assert count == made and due - time.monotonic() == pytest.approx(restart_delay(made - 1), abs=1)
+            assert count == made and due_after(restart_delay(made - 1), before, due, after)
             assert len(children) == made and aid not in supervisor.children
             # Nothing starts before the wait is over.
             supervisor.run_restarts()
             assert len(children) == made
             supervisor.restarts[aid][1] = time.monotonic() - 1
+            before = time.monotonic()
             supervisor.run_restarts()
+            after = time.monotonic()
         row = manager.registry.adventure(aid)
         assert row['state'] == 'running' and row['error'] is None
         assert len(children) == 4 and supervisor.children[aid] is children[3] and children[3].starts == 1

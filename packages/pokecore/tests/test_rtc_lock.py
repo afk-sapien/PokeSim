@@ -31,22 +31,28 @@ def locked(elapsed=3 * DAY + 5 * HOUR, at=2_000_000_000.0):
 
 
 def test_export_while_locked_follows_the_host_not_the_fake_time():
-    with locked() as emulator:
+    shown = 3 * DAY + 5 * HOUR
+    with locked(elapsed=shown) as emulator:
         before = (emulator.rtc_state(), emulator.clock_lock_state())
+        # The base is the host time of the export less what the locked clock shows. Host readings
+        # on each side bound it however slow the runner is, and 1 s covers the clock's whole seconds.
+        earliest = time.time()
         exported = emulator.export_rtc()
+        latest = time.time()
         assert (emulator.rtc_state(), emulator.clock_lock_state()) == before
         stored = struct.unpack_from("<d", exported)[0]
-        assert abs(stored - (time.time() - (3 * DAY + 5 * HOUR))) <= 3
+        assert earliest - shown - 1 <= stored <= latest - shown + 1
         with machine(rtc_file=exported) as other:
             assert not other.clock_locked
-            assert abs(reading(other) - (3 * DAY + 5 * HOUR)) <= 3  # not +1057 days
+            assert shown - 1 <= reading(other) <= time.time() - stored + 1  # not +1057 days
         out = io.BytesIO()
         emulator.stop(rtc_file=out)
-        assert abs(struct.unpack_from("<d", out.getvalue())[0] - stored) <= 3
+        assert stored - 1 <= struct.unpack_from("<d", out.getvalue())[0] <= time.time() - shown + 1
 
 
 def test_checkpoint_without_clock_data_releases_a_lock_deterministically():
-    with machine(rtc_file=rtc_file(time.time() - 500)) as live:
+    made = time.time()
+    with machine(rtc_file=rtc_file(made - 500)) as live:
         live.tick(5, render=False, sound=False)
         checkpoint = live.checkpoint()
     assert checkpoint["rtc_clock"] is None
@@ -56,7 +62,8 @@ def test_checkpoint_without_clock_data_releases_a_lock_deterministically():
         with locked(elapsed=HOUR, at=1.0e9) as emulator:
             emulator.restore_checkpoint(form)
             assert not emulator.clock_locked and emulator.clock_lock_state() is None
-            assert abs(reading(emulator) - 500) <= 5
+            # The host time since the clock file was made bounds the reading however slow the runner is.
+            assert 500 - 1 <= reading(emulator) <= 500 + time.time() - made + 1
 
 
 def test_locked_checkpoint_restores_into_a_differently_locked_emulator():

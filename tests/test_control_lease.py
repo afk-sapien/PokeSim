@@ -26,6 +26,19 @@ from test_accounts import library, people  # noqa: F401
 # How long a page waits for the worker's answer, as the library sets it and as these tests do.
 FULL_ANSWER_SECONDS = lease_module.ANSWER_SECONDS
 QUICK_ANSWER_SECONDS = 2
+# A wait for a background step ends as soon as the step lands. The ceiling only stops a test whose
+# step never lands, so it is wide enough that a slow runner never reaches it.
+SETTLE_SECONDS = 60
+
+
+def settles(condition):
+    """Wait until `condition()` holds, and give whether it did before SETTLE_SECONDS ran out."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    while not condition():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
 
 
 @pytest.fixture(autouse=True)
@@ -468,10 +481,7 @@ def test_a_grant_while_the_worker_resumes_wins(game, monkeypatch):
             # waits for this send to end, so only the grant is awaited here. The send thread logs
             # what it raises, so what it saw is checked below.
             asking.start()
-            deadline = time.monotonic() + 5
-            while leases.holder(game.red) != game.ids.carol and time.monotonic() < deadline:
-                time.sleep(0.01)
-            granted.append(leases.holder(game.red) == game.ids.carol)
+            granted.append(settles(lambda: leases.holder(game.red) == game.ids.carol))
         return worker(aid, action, generation)
     monkeypatch.setattr(leases, 'worker', resumed)
     assert control(game.alice, game.red, 'resume').status_code == 409
@@ -1263,9 +1273,7 @@ def test_a_proxy_that_lowers_a_role_ends_what_the_old_role_allowed(game, people,
     named[0] = 'member'
     frank.get('/api/v1/session')
     # The recheck runs in the background, so wait for its last step.
-    deadline = time.monotonic() + 5
-    while manager.leases.current(game.red).queue and time.monotonic() < deadline:
-        time.sleep(0.01)
+    settles(lambda: not manager.leases.current(game.red).queue)
     assert manager.registry.trade_offer(sent['id'])['status'] == 'withdrawn'
     assert manager.leases.current(game.red).queue == []
     frank.get('/api/v1/session')

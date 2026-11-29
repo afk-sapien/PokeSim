@@ -1,7 +1,6 @@
 """The monitor checks workers side by side, and a start downloads data without the admission lock."""
 from types import SimpleNamespace
 import threading
-import time
 
 import pytest
 
@@ -103,14 +102,14 @@ def test_a_stuck_check_does_not_hold_up_another_workers_check(supervisor, gate, 
 
     def hangs(method, path, data=None, timeout=None):
         asked.append(path)
-        assert hung.wait(10)
+        assert hung.wait(60)
         return {}
     stuck.request = hangs
     try:
-        began = time.perf_counter()
         supervisor.check_all(list(supervisor.children.items()))
-        assert time.perf_counter() - began < 3
         assert supervisor.registry.adventure(live_id)['summary']['activity'] == 'Viridian City'
+        # The stuck check is held until this test lets it go, so a pass that waited for it would
+        # find it done. How long the pass took is not judged, since a slow runner takes longer.
         assert not supervisor.checks[stuck_id].done()
         # The next pass leaves the stuck check alone and checks the live worker again.
         live.location = 'Route 2'

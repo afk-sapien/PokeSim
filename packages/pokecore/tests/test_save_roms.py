@@ -67,12 +67,17 @@ def test_locked_rebased_clock_reads_zero_elapsed_and_exports_host_time(gen2):
     try:
         clock.lock_clock(emulator, at=clock.FIXED_CLOCK_EPOCH, rebase=True)
         assert emulator.clock_locked and _elapsed(emulator) == 0
+        # Host readings on each side bound the exported base however slow the runner is, and
+        # 1 s covers the clock's whole seconds.
+        earliest = time.time()
         exported = clock.export_clock(emulator)
-        assert abs(struct.unpack('<d', exported[:8])[0] - time.time()) <= 5
+        latest = time.time()
+        stored = struct.unpack('<d', exported[:8])[0]
+        assert earliest - 1 <= stored <= latest + 1
         assert emulator.clock_locked and _elapsed(emulator) == 0
         fresh = clock.boot(rom, rtc=exported, sound=False)
         try:
-            assert not fresh.clock_locked and _elapsed(fresh) <= 5
+            assert not fresh.clock_locked and _elapsed(fresh) <= time.time() - stored + 1
         finally:
             fresh.stop(save=False)
         clock.lock_clock(emulator, False)
@@ -93,11 +98,14 @@ def test_game_time_follows_frames_not_wall_time(gen2):
     _, rom = gen2
     emulator = clock.boot(rom, sound=False)
     try:
+        earliest = time.time()
         before = clock.host_elapsed(emulator)
         locked_at = clock.follow_game_time(emulator)
+        # The host time between the two readings bounds how far the lock moved past `before`, and
+        # 1 s covers the clock's whole seconds.
+        assert before <= locked_at <= before + time.time() - earliest + 1
         state = emulator.rtc_state()
         assert state['locked'] and state['follow_frames']
-        assert before <= locked_at <= before + 1
         time.sleep(0.2)
         assert clock.clock_elapsed(emulator) == pytest.approx(locked_at)
         # Core counts emulated cycles, so ticks before the game turns the screen on do not each
@@ -120,6 +128,8 @@ def test_copy_of_a_rebased_state_reads_at_least_game_time(gen2):
     emulator = clock.boot(rom, sound=False)
     try:
         ahead = 9 * 86_400 + 1_234.5
+        # Every host reading below comes after this one, so it bounds them however slow the runner is.
+        earliest = time.time()
         clock.follow_game_time(emulator, ahead)
         assert clock.rebase_to_host(emulator) == pytest.approx(ahead)
         state = emulator.save()
@@ -129,13 +139,13 @@ def test_copy_of_a_rebased_state_reads_at_least_game_time(gen2):
         try:
             side.load(state)
             assert not side.clock_locked
-            assert ahead <= clock.host_elapsed(side) <= ahead + 5
+            assert ahead <= clock.host_elapsed(side) <= ahead + time.time() - earliest + 1
             assert side.rtc_registers()['days'] == 9
         finally:
             side.stop(save=False)
         exported = save.checkpoint_clock(rom, state)
         assert len(exported) == 10
-        assert abs(time.time() - struct.unpack('<d', exported[:8])[0] - ahead) <= 5
+        assert earliest - ahead - 1 <= struct.unpack('<d', exported[:8])[0] <= time.time() - ahead + 1
     finally:
         emulator.stop(save=False)
 
