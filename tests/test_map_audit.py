@@ -165,8 +165,17 @@ def test_a_carpet_read_as_a_door_cuts_off_the_olivine_port_pier(game):
     assert ('carpet', 'OLIVINE_PORT', 7, 17, 'walled in') in before
 
 
-# Check E runs the whole story, so a run past this many seconds fails, as it would slow every push.
+# Check E runs the whole story, so a run past this many seconds fails, as it would slow every push. The bound
+# is judged on Linux, where every pull request runs it and it takes 7 to 16 s. A macOS Intel runner's speed
+# varies too much between runs to judge it there. Over five runs with no change to check E, the whole suite
+# took 275 to 485 s there and check E took 33 to 63 s with it, 12 to 13% of the suite each time.
 STORY_SECONDS = 60
+
+
+def judge_story_seconds(seconds):
+    """Fail a check E that took STORY_SECONDS or longer on Linux. Elsewhere only its findings are judged."""
+    if sys.platform == 'linux':
+        assert seconds < STORY_SECONDS, f'check E took {seconds:.0f} s'
 
 
 def gen1_tool(variant='red'):
@@ -181,9 +190,19 @@ def timed_story_check(*args, check=None, **kwargs):
     import time
     start = time.perf_counter()
     found = (check or tool.check_story_gen1)(*args, **kwargs)
-    seconds = time.perf_counter() - start
-    assert seconds < STORY_SECONDS, f'check E took {seconds:.0f} s'
+    judge_story_seconds(time.perf_counter() - start)
     return found
+
+
+@pytest.mark.parametrize(('system', 'judged'), [('linux', True), ('darwin', False), ('win32', False)])
+def test_check_e_time_is_judged_on_linux(monkeypatch, system, judged):
+    monkeypatch.setattr(sys, 'platform', system)
+    judge_story_seconds(STORY_SECONDS - 1)
+    if judged:
+        with pytest.raises(AssertionError, match=f'check E took {STORY_SECONDS} s'):
+            judge_story_seconds(STORY_SECONDS)
+    else:
+        judge_story_seconds(STORY_SECONDS)
 
 
 def test_every_gen2_story_step_is_offered_and_reachable_in_turn(game):
@@ -278,7 +297,7 @@ def test_every_yellow_story_step_is_offered_and_reachable_in_turn():
     assert result.returncode == 0, result.stderr[-3000:]
     game, count, seconds, *rest = result.stdout.split(maxsplit=3)
     assert (game, count) == ('yellow', '0'), result.stdout
-    assert int(seconds) < STORY_SECONDS
+    judge_story_seconds(int(seconds))
 
 
 def test_a_lift_that_always_goes_to_b1f_cuts_off_mr_fuji():
