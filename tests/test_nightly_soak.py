@@ -57,6 +57,7 @@ report.update(finished=True, stopped='parent' if state['stop'] else 'budget', pa
 Path(args.report).write_text(json.dumps(report))
 '''
 SLOWEST = min(nightly_soak.RATES.values())
+COPIES_FLOOR_MB = nightly_soak.COPIES_FLOOR_MB  # read before the quick fixture sets it to 1
 
 
 @pytest.fixture
@@ -197,6 +198,17 @@ def test_a_soak_that_cannot_play_breaks_the_night(tmp_path, quick, monkeypatch, 
         code, record = soak(tmp_path, root)
     assert code == 1
     assert record['verdict'].startswith(' | SOAK BROKE ') and why in record['verdict']
+
+
+@pytest.mark.linux_host
+def test_a_disk_without_room_for_twice_a_full_nights_copies_breaks_the_night(tmp_path, quick, monkeypatch):
+    # A full night's six copies peaked at 2,867 MB on the RAM disk, so 4,000 MB free holds one night with
+    # less than half of it to spare.
+    monkeypatch.setattr(nightly_soak, 'COPIES_FLOOR_MB', COPIES_FLOOR_MB)
+    monkeypatch.setattr(nightly_soak.shutil, 'disk_usage',
+                        lambda path: argparse.Namespace(total=8000 * nightly_soak.MB, used=0, free=4000 * nightly_soak.MB))
+    code, record = soak(tmp_path, fixtures(tmp_path, a={}))
+    assert (code, record['verdict']) == (1, f' | SOAK BROKE 4000 MB free for the copies, under {COPIES_FLOOR_MB}')
 
 
 @pytest.mark.linux_host

@@ -42,7 +42,7 @@ TICK_SECONDS = 2
 GRACE_SECONDS = 120        # for a stopped child to write its report
 MEMORY_FLOOR_MB = 2048
 START_MEMORY_MB = 4096     # the floor plus the 2,010 MB the six children and their copies took, as measured
-COPIES_FLOOR_MB = 2100     # twice the six copies' measured peak
+COPIES_FLOOR_MB = 5734     # twice the 2,867 MB a full night's six copies peaked at, as measured
 LOCKS = ('heavy', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5')
 MB = 2 ** 20
 
