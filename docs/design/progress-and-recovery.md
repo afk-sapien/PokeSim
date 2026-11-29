@@ -1,6 +1,6 @@
 # Progress and recovery
 
-Status: proposal, 2026-11-29. No behaviour change. Every fact below was checked on main at 40a7f490, and every `file:line` is on that commit.
+Status: proposal, 2026-11-29, revised the same day after the step 3 replay. No behaviour change. Sections 1 to 3, and the parts the revision left alone, were checked on main at 40a7f490. Every `file:line` the revision added is on main at 8ed6d90b. Section 10 lists what the revision changed, and each change says whether it was measured.
 
 Today a run that stops making progress meets 25 guards and clock resets across the workers, the app and the offline runs, with eleven definitions of progress between them. Each guard keeps its own clock and its own idea of what moving means. This note proposes one progress ledger on the PlayClock with two tiers, one recovery ladder that every guard climbs, and a fifth invariant counter that fails a run whose quiet stretch climbs nothing. It says how the ledger is proven in shadow before it may act.
 
@@ -93,12 +93,39 @@ One `ProgressLedger` in `pokesim/runtime/ledger.py`, owned by the shared `Superv
 
 ### 4.2 Two tiers
 
-Durable progress is the only thing that ends a quiet stretch.
+Durable progress is the only thing that ends a quiet stretch. It has one definition, which the ledger and `invariants.Quiet` both call.
 
-1. Badges, event flags, Pokédex owned, League wins, a new species, a shiny, a hatch, a first-ever area.
+1. Badges, event flags, Pokédex owned, a new species, a shiny, a hatch, a first-ever area.
 2. A level-up, counted only when a Pokémon passes its own best level. A reload that replays the same level-up counts once, since the best survives the reload.
 3. The journal whitelist, one list for both generations, made from definitions 3, 4 and 5 and the net kinds of definition 8.
-4. The watchdog and the sweep read the same tier, so the hosted app and the worker agree on when a stretch began.
+4. A League win only under the rule of section 4.2.2, which is still open.
+5. The watchdog and the sweep read the same tier, so the hosted app and the worker agree on when a stretch began.
+
+#### 4.2.1 One definition
+
+Read from the code, not measured. Today the ledger (`runtime/ledger.py:137`, `:205`) and `invariants.Quiet` (`invariants.py:188`) each judge durable progress, and they disagree.
+
+| Reading | Ledger | `invariants.Quiet` |
+|---|---|---|
+| Badges, event flags, Pokédex owned | the new bests of `Supervisor.progressed` (`runtime/supervision.py:333`) | its own score (`invariants.py:190-194`) |
+| League | a League win: `championships` in Red, Blue and Yellow (`emulator.py:476`), `history['league']` in Gold, Silver and Crystal (`gen2/emulator.py:685`) | the Hall of Fame count (`invariants.py:192`), which stops at 255 in Red, Blue and Yellow (defect c, section 5.5) |
+| Areas | a new high in maps seen, kept in the store | a map first seen since the counter began, kept in memory |
+| Best level | keyed by trainer ID and DVs (`runtime/ledger.py:76`) | the same key (`invariants.py:204`), so both carry defect b |
+| Rows | the net checkpoint rows, and the net improve rows without a level (`state/journal.py:72`) | none |
+| What only the worker judges | `durable('collected')` (`gen2/emulator.py:691`) | `note_progress` (`invariants.py:289`), from the same call |
+| Where its bests live | the store, so a worker restart keeps the stretch | memory, so a new counter starts a new stretch |
+
+The proposal, not measured: one function in one module judges a snapshot and the new rows against one set of bests kept in the store. The ledger, `Quiet` and the replay's `LedgerChecks` all call it. A difference between them then means a bug in one caller, not a second rule. The function is written at step 4, with a failing test for each row of the table where the two disagree today.
+
+#### 4.2.2 A League win
+
+A League win is not durable progress by itself. That is the lead's ruling. The exact rule is open until measurement 1 is in (section 8).
+
+Measured on the store copies, last 500 game hours of red d8571b: 1,541 League wins, one per 19.5 game minutes, with the rematch running 93.8% of the time, and 40 other durable events, one per 12.5 game hours. Counting each win, the ledger never sees that run go quiet.
+
+Not measured: the seam for busy laps that gain nothing is the planner, not the ladder. `Rematch.finished` (`policies/kinds.py:397`) ends a rematch on a new Hall of Fame entry or on the Hall of Fame map, and that decides how long a lap holds the bot. The ladder frees a run that cannot move. A run that moves and wins but gains nothing is a planning choice, so the fix belongs where the rematch is chosen and finished. In Red, Blue and Yellow at the cap of 255, only the map half of `Rematch.finished` still works (defect c).
+
+#### 4.2.3 Activity and level-ups
 
 Activity never ends a stretch. It tells a frozen run from a circling one.
 
@@ -108,27 +135,64 @@ Activity never ends a stretch. It tells a frozen run from a circling one.
 
 Level-ups are the open tension. Section 12 of goal-system.md kept the net kinds without levels, because "counting every level-up would count churn as progress again". The first replay also found that most of its false alarms were training with no `improve` rows. Counting a Pokémon's new best level, and nothing below it, answers both readings, since training to level 100 ends 99 times per Pokémon and replaying a level ends nothing. The replay in section 5 measures it both ways before anything acts.
 
-### 4.3 The goal declares its expected quiet
+### 4.3 The limit comes from the goal's kind
 
-Each goal declares how long it may run with no durable progress, in PlayClock frames.
+A stretch's limit, in PlayClock frames, comes from the kind of the goal running in it. None of this is measured yet, since the samples it needs are not recorded.
 
-1. The default is the StallWatch limit, 120 game minutes.
-2. A hunt declares it from its expected encounters, the same rate section 4 of goal-system.md calls healthy while it stays at a quarter or more of expected.
-3. A goal that waits on a clock or a condition declares the wait. That replaces the Gen II idle and waiting resets.
-4. In the story the sweep's stage gaps are the default per stage. Postgame keeps the sweep's day as the ceiling.
-5. Each limit comes from measured healthy runs at twice the worst healthy value, the rule the invariant counters used.
+1. **From measured time to the goal's own progress.** A kind's limit is read from samples of how long goals of that kind take to reach their own progress, the event that clears their spent count in the planning monitor. The rule picks a high quantile of a kind's samples, once it has enough of them. Until then the default is the StallWatch limit, 120 game minutes.
+2. **A hard ceiling.** One fixed ceiling caps every limit, a hunt's and a declared wait's too, so a stall inside a wait cannot hide. It is a constant, never learned, so the samples of a kind that hides stalls cannot raise it. Inside any wait a frozen stretch still climbs at the stuck limits (section 4.2.3), and a circling one climbs at the ceiling at the latest.
+3. **Waits and hunts.** A hunt reads its limit from its expected encounters, the same rate section 4 of goal-system.md calls healthy at a quarter or more of expected. A goal that waits on a clock or a condition declares the wait, up to the ceiling. That replaces the Gen II idle and waiting resets.
+4. **The story.** The sweep's stage gaps stay the default per stage until a kind has its own samples.
+
+"Twice the worst healthy value" is dropped as the rule. One long healthy stretch would set the limit for every goal. Measured in step 3, before the scorer fix of #816: the longest healthy climbed stretch in the store copies ran 1,235.8 game minutes from its start to durable progress, and the 115 healthy climbed stretches ran medians of 131 to 199 game minutes per adventure.
+
+**What has to be recorded.** One duration sample where `planning/monitor.py` clears a goal's spent count (`spent.pop(key, None)` in `Monitor.observe`, `planning/monitor.py:105`): the goal's key, its kind and the PlayClock frames since that key's last clear or its start. Red, Blue and Yellow count spent in frames, and Gold, Silver and Crystal count decisions (`planning/monitor.py:7-9`, `gen2/standdown.py:8`). The Gen II callers also pass no frame (`exhausted`, `gen2/standdown.py:43`). So the sample takes its frames from the PlayClock (`progress_events.frame`), never from the spent count.
+
+**What `progress_events` already gives**, read from the code.
+
+1. A `goal` row when each goal ends (`GoalWatch.observe`, `progress_events.py:250`), with its key, tier and frame, so the length of each goal run.
+2. The running goal's key on every row, so the time from a goal's start to its first net row.
+3. `encounter_counts`, one row per goal per game hour, so a hunt's rate for item 3.
+4. Not the goal's own progress. Some of the events that clear the monitor, such as a catch or a map the goal was for, write a net 0 row or no row at all. The kv `goal-time-v1` is lifetime per goal key, not per run.
 
 ### 4.4 One ladder
 
-Each rung is climbed at most once per quiet stretch. A stretch climbs its first rung at its limit, and each later rung one rung interval after the last. The interval comes from the replay, at twice the worst time a healthy run took to make durable progress after a rung.
-
 1. Replan and bench the goal. Today: the Gen I `recover_stall` park, the Gen II PARK through `_parking`, a monitor stand-down, the Gen II `back_out`.
 2. Reload in place. Today's `_reload_in_place`, retried at every autosave chance until one save is made, then loaded. In the League it is the League restart, as today.
-3. Rewind to `before-stall.state` with the goal benched. It emits the `Rewind` event of goal-system.md section 6, so every ledger reconciles.
+3. Rewind to the save from before the stretch, with the goal benched. It emits the `Rewind` event of goal-system.md section 6, so every ledger reconciles.
 4. Restart the worker once, with a `restart` row in `stall_truth` whose source is `ledger`.
 5. Park the adventure and alert once. Today's HOLD and the repeating stall alert become this one alert.
 
-`_unstick` enters the same ladder. A frozen guard trip climbs the stretch's next rung instead of counting its own reloads. A loop (LoopGuard, HOLD today) climbs straight to rung 5, since no reload frees a loop. The 12 reload limit, the report at 3 and GIVE_UP go, because no stretch can climb more than five rungs.
+#### 4.4.1 Rungs climb per incident
+
+Not measured. Rungs climb per incident, not per stretch.
+
+1. An incident is one trouble: a guard trip, or a stretch past its limit. Its key is the trigger, the map and the running goal's key.
+2. A trip whose key matches an open incident climbs that incident's next rung. A trip with a new key opens a new incident at rung 1.
+3. An incident closes at durable progress, or when its trigger stays clear for one interval: the player moves again, the battle ends, the screen changes.
+4. A trip with the key of an incident that closed less than one interval ago reopens it at its old rung, so a trouble that comes back right after its rung still climbs.
+5. A loop (LoopGuard, HOLD today) climbs straight to rung 5, since no reload frees a loop.
+
+So five unrelated trips in one long healthy stretch cost five first rungs and park nothing. A run that trips and recovers again and again with no durable progress still climbs, on the stretch's own quiet incident, which climbs at its limit and then one interval at a time whatever the trips do.
+
+Today's shadow ledger climbs per stretch. `tripped` (`runtime/ledger.py:223`) climbs the stretch's next rung at every guard trip, so five unrelated trips reach rung 5. Measured in the step 3 replay: 15 store stretches reached rung 5. How many got there by unrelated trips is not measured. A `ledger` row names its trigger and guard but not its map or goal key (`_climb`, `runtime/ledger.py:233`), so the rows cannot tell incidents apart yet. Each row has to record both.
+
+`_unstick` enters the same ladder. A frozen guard trip climbs its incident's next rung instead of counting its own reloads. The 12 reload limit, the report at 3 and GIVE_UP go, because no incident can climb more than five rungs.
+
+#### 4.4.2 What each rung costs
+
+Read from the code on 8ed6d90b, not measured. "Takes back" is the game time a rung replays. The PlayClock never goes back, so the time is lost.
+
+| Rung | Takes back | Other cost | When it is refused |
+|---|---|---|---|
+| 1, bench | nothing | the benched goal waits. Red, Blue and Yellow: 60,000 frames (16.7 game minutes), doubling with each stand-down in a row up to 480,000 (133.3) (`RETRY`, `policies/director.py:34`). Gold, Silver and Crystal: 1,000,000 frames (277.8 game minutes) (`STAND_DOWN`, `gen2/standdown.py:22`) | never |
+| 2, reload in place | nothing, since it saves the game as it stands and loads that save back (`runtime/emulator.py:453`) | one load, and the policy's plans and menus | when the game cannot be saved (`runtime/emulator.py:459`). Today it is then never tried again in the stretch (`:468`) |
+| 2, a frozen guard's reload | back to the newest settled autosave at least 30 game seconds before the trouble began (`_unstick`, `emulator.py:670`, `runtime/reload.py:10`, `:24`). That is the guard's own limit plus 0.5 to 5.5 game minutes, so 10.5 to 15.5 for the 600 s stuck guard. In the League, the whole attempt, from the League entry save (`runtime/emulator.py:351`) | the battle under way is lost, and a boss loss sends the team to train (`emulator.py:677-682`) | when every save predates the latest trade or reward barrier. It keeps playing where it stands (`emulator.py:725`) |
+| 3, rewind | the whole stretch. On the timer alone it climbs at the limit plus two intervals, 288 game minutes at today's 120 and 84, plus up to one autosave gap of 5 game minutes (`config.py:40`) | the stretch's activity: experience, catches, items, money | when a trade or a custom reward completed after the save (`_behind_barrier`, `runtime/emulator.py:340`, barriers at `:47`). Then it takes nothing back and frees nothing, and the incident goes on to rung 4 |
+| 4, restart | back to the newest autosave, at most 300 game seconds (`config.py:40`, `runtime/game_loop.py:119`) | the boot's wall time | never, but it cannot be measured headless (section 8) |
+| 5, park | nothing | every game minute until the owner acts | never |
+
+The rewind needs its own save. `before-stall.state` is kept at the first autosave after StallWatch's last reset (`runtime/capture.py:27`, `stalls.py:45`). StallWatch resets on `Supervisor.progressed`, which counts experience. In a circling stretch the save is then from just after the last experience gain, minutes old and inside the stretch, so rung 3 would replay less than the stretch and free no more than rung 2. Rung 3 loads a save kept at the ledger's own durable progress instead, and none is kept when `KEEP_STALL_BUNDLES` is 0 (`runtime/capture.py:34`).
 
 ### 4.5 The watchdog reads the rung
 
@@ -153,6 +217,14 @@ A third model, `LedgerChecks`, joins `OldChecks` (`replay/progress.py:514`) and 
 3. Ground truth from `ground_truth` (`:408`): every `stall_truth` row (bundle, help, restart), the stall alerts, the reload reports, the give-ups and the labels file. A bundle folder is pruned to the newest 5, but its row stays, so the truth is no longer only the 14 bundles of the first run.
 4. A healthy hunt is a stretch whose `encounter_counts` rows show at least a quarter of the expected rate, or one that ended in durable progress with no rung and no owner action.
 
+#### 5.2.1 What counts as truth
+
+Not measured. The rows of item 3 are what today's guards did, so they cannot judge a ladder meant to do better than those guards. Step 3 also scored the reload reports, give-ups and help rows in wall seconds, which made a single 20 game minute spell into 12 game hours on a statistics axis 36 times wall speed. The scorer now counts them in game seconds (#816).
+
+1. **A hand-labelled sample.** Stretches drawn across every adventure, each read by hand from its trace, maps and screenshots and labelled stuck, circling with nothing gained, or healthy. The sample includes League laps: rematch stretches where only the wins rise. The label file of item 3 holds them, so the replay scores against them first.
+2. **Shadow rows from live workers.** The fair measure of the ledger is its own `ledger` rows (section 5.1) from workers running #810 or later, scored against the sample. A row replay rebuilds the ledger from logged rows and misses what only a live worker reads, the held count and the best levels among them. The scorer scores those rows since #816.
+3. Item 3's rows stay as a second truth, reported beside the sample, never in its place.
+
 ### 5.3 Replayed live over the stalls
 
 Row replay cannot say whether a rung frees a run. The live replay can.
@@ -165,16 +237,39 @@ Row replay cannot say whether a rung frees a run. The live replay can.
 
 | Column | Meaning |
 |---|---|
-| False fires on healthy hunts | rungs the ledger would climb in a healthy stretch (5.2, item 4) |
+| False fires on healthy hunts | rungs the ledger would climb in a healthy stretch (5.2, item 4), split by the top rung each reached |
+| Game minutes lost | per adventure per week, by rung, from the costs of section 4.4.2, on healthy stretches |
 | Misses on real stalls | true stalls with no rung by their limit plus one interval |
-| Time to detect | median and worst, in PlayClock frames and wall minutes, beside `OldChecks` |
-| Rungs per stretch | how often each rung would fire, and in 5.3 how often each freed the run |
+| Time to detect | median and worst, in PlayClock frames and game minutes, beside `OldChecks` |
+| Rungs per incident | how often each rung would fire, and in 5.3 how often each freed the run |
 | Level-ups | the first three columns with and without the best-level count of 4.2 |
 | Held rise | the first three columns with and without `GEN1_HELD_RISE` |
 | Hidden stretches | Gen II stretches today's idle and waiting resets hid, and how long each ran |
 | `quiet_unclimbed` | the fifth counter's count per adventure (section 6) |
 
-The bar is section 12's bar, unchanged: every labeled stall caught, at most one false alarm per adventure per week, and a median time to detect no worse than today. On top of it, `quiet_unclimbed` reads 0 in every bundle replay and every stuck scenario.
+The bar is per rung, since a bench and a park do not cost the same. It replaces the single count of section 12, "at most one false alarm per adventure per week". None of it is measured yet.
+
+1. **Rungs 1 and 2** by the game minutes they lose per adventure per week on healthy stretches, from the costs of section 4.4.2: a benched goal's wait, a reload's replay. The number is the lead's, set from the first fair measure (section 5.2.1).
+2. **Rung 3** near zero on healthy stretches, since it throws the whole stretch away.
+3. **Rung 5** zero on healthy stretches.
+4. **Catches**, unchanged: every labelled stall caught, and a median time to detect no worse than today.
+5. `quiet_unclimbed` reads 0 in every bundle replay and every stuck scenario.
+
+Rung 4 has no bar yet (section 8).
+
+### 5.5 Defects carried into step 4
+
+Found in the red-deep diagnosis of step 3, measured on that save. No patch now. Each gets one failing test when step 4 is ordered.
+
+1. **a. Held read as 0.** The held count read 0 in 26 reads. Each recovery from 0 counted as a held rise, and held rises reset StallWatch 65 times in the stretch. `held_rose` (`stalls.py:108`) compares with the previous snapshot only, and the ledger and `Quiet` both take a held rise as progress. The rule to test: a rise is against the best, and an untrusted read sets nothing.
+2. **b. Shared best-level key.** `Quiet` keys a best level by trainer ID and DVs (`invariants.py:204`), and the ledger's `level_key` (`runtime/ledger.py:76`) uses the same key. Species 117 at level 82 and species 12 at level 100 shared it, so a party swap read as a level-up from 82 to 100 and ended the stretch at PlayClock frame 3,773,537,194. The rule to test: the key tells two Pokémon apart, the species among it.
+3. **c. The Gen I Hall of Fame count stops at 255.** pokecore reads the raw byte, and the red-deep save holds 255. Gold, Silver and Crystal already add back the wins past their cap (`count_league`, `gen2/emulator.py:53`). Red, Blue and Yellow do not. Readers that compare or wait for a rise, so are dead or wrong at the cap:
+   - `invariants.py:192`, `Quiet`'s score, so a League win never ends its stretch.
+   - `policies/kinds.py:399`, `Rematch.finished`, where only the Hall of Fame map half still ends the rematch, with `hof_count` recorded at `policies/collection.py:1531`.
+   - `planning/progress.py:57`, the `league` progress event, and `scenarios.py:740-742`, the scenario's `champion` gain.
+   - `emulator.py:700-701` into `call_off_league` (`runtime/supervision.py:313`), where "no new Hall of Fame entry" stays true across wins.
+
+   The rule to test: every Gen I reader reads one League count that rises past 255, as `count_league` does for Gen II. The ledger already counts Gen I wins from `championships` (`emulator.py:476`), so it does not carry this defect.
 
 ## 6. The fifth counter: quiet with no new rung
 
@@ -188,24 +283,44 @@ The bar is section 12's bar, unchanged: every labeled stall caught, at most one 
 
 Reading the code, not measured, two of today's cases should count: a stretch whose one reload in place found the game unsaveable (the first of the four further facts in section 1), and a party that circles under level 100 with no durable progress, which `progressed` never lets go quiet. The step that adds the counter starts with a failing test for each.
 
-The interval is not chosen yet. It comes from the replay in section 5, at twice the worst healthy value.
+The interval is not chosen yet, and "twice the worst healthy value" is no longer the rule (section 4.3). Measured in step 3, before the scorer fix of #816: over the 115 healthy climbed store stretches, the gap from a stretch's last rung to its durable progress had a median of 25.2 game minutes, a p99 of 101.3 and a worst of 109.7. The lead sets the interval from the first fair measure (section 5.2.1), and the counter reads whatever interval the ladder uses.
 
 ## 7. Steps, for the lead to order
 
 Each is one PR. Agent time excludes CI and preflight.
 
-1. The fifth counter and its two failing tests, counted in the gate, the scenarios and soak, with no limit moved on any other class. About 2 hours.
-2. The ledger in shadow in both workers, with the `ledger` rows of section 5.1. About 4 hours.
-3. `LedgerChecks` in the replay and the report of section 5.4 over the store copies, the dev data and the bundles. About 3 hours plus about 2 hours of run time.
-4. If the bar is met: the guards and `_unstick` climb through the ledger, with the reload retry, the rewind rung and the restart rung. About 5 hours.
+1. Done in #808: the fifth counter and its two failing tests, counted in the gate, the scenarios and soak, with no limit moved on any other class.
+2. Done in #810: the ledger in shadow in both workers, with the `ledger` rows of section 5.1.
+3. Done in #813, scorer fixed in #816: `LedgerChecks` in the replay and the report of section 5.4 over the store copies, the dev data and the bundles.
+4. Held. If the bar is met: the guards and `_unstick` climb through the ledger, with the reload retry, the rewind rung and the restart rung. About 5 hours.
 5. The watchdog reads the rung, its fingerprint goes, and the Gen II idle and waiting resets give way to declared quiet. About 3 hours.
+
+What the revision needs before step 4, all in shadow, each a PR for the lead to order or drop:
+
+1. The duration sample of section 4.3, recorded where the planning monitor clears a goal's spent count. About 1 hour.
+2. The map and the goal key on each `ledger` row, and the shadow ledger climbing per incident (section 4.4.1). About 3 hours.
+3. One durable-progress function for the ledger, `Quiet` and `LedgerChecks` (section 4.2.1), with a failing test for each row where they disagree today. About 3 hours.
+4. The hand-labelled sample of section 5.2.1. About 2 hours of agent reading per 50 stretches.
 
 ## 8. Open questions
 
 1. Level-ups: the best-level count of section 4.2, or none, decided by the level-up columns of section 5.4.
 2. The keep list: step 4 changes what resets StallWatch, from `progressed` to the durable tier. That needs the lead's ruling at that step, not before.
-3. The restart rung cannot be measured headless, since a headless replay has no worker to restart. Its only evidence is owner restarts in `stall_truth` followed by durable progress within one interval.
+3. The restart rung cannot be measured headless, since a headless replay has no worker to restart. Its only evidence is owner restarts in `stall_truth` followed by durable progress within one interval. Its bar is open for the same reason.
+4. The League rule of section 4.2.2, which waits on measurement 1.
+5. The hard ceiling's value, and the quantile and sample count a kind needs before its limit leaves the default (section 4.3). One candidate for the ceiling is the sweep's postgame day, 24 game hours (`app/progress_sweep.py:29`).
 
 ## 9. No behaviour change
 
-This PR adds this note and nothing else.
+The first PR added this note and nothing else, and the revision changes only this note.
+
+## 10. What the revision changed
+
+| Item | Change | Measured |
+|---|---|---|
+| a. The bar | per rung: rungs 1 and 2 by game minutes lost per adventure per week, rung 3 near zero, rung 5 zero (5.4), with each rung's cost from the code (4.4.2) | the costs are read from the code, not measured. No number is set |
+| b. The limit | from the goal kind's measured time to its own progress, under a fixed hard ceiling. "Twice the worst" is dropped (4.3, 6) | the healthy stretch lengths and rung gaps are measured, before #816. The samples the rule needs are not recorded yet |
+| c. Per incident | rungs climb per incident, keyed by trigger, map and goal key (4.4.1) | not measured. The 15 store stretches at rung 5 are measured, how many came from unrelated trips is not |
+| d. One definition | one durable-progress function for the ledger and `Quiet` (4.2.1) | the differences are read from the code |
+| e. League wins | not durable by themselves, the rule open, the planner the seam (4.2.2) | the win rate in d8571b is measured. The seam is not |
+| f. Truth | a hand-labelled sample with League laps, and live shadow rows (5.2.1), with defects a, b and c (5.5) | the defects are measured on the red-deep save. The sample does not exist yet |
