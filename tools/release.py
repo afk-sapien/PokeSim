@@ -760,8 +760,11 @@ REQUIRED_STEPS = {
 
 
 def api(path, token):
-    request = Request('https://api.github.com/' + path, headers={
-        'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+    """GET one GitHub API path. An empty token reads as anyone can, which is enough for a public repository."""
+    headers = {'Accept': 'application/vnd.github+json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    request = Request('https://api.github.com/' + path, headers=headers)
     with urlopen(request, timeout=30) as response:
         return json.load(response)
 

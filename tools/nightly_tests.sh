@@ -13,14 +13,17 @@
 #   nightly <date> <sha7>: NEW FAILURES <test ids>
 # A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
 # known-failures.txt in the scenarios folder or in a scenarios/index.toml row that expects stuck.
+# Before the tests, tools/main_checks.py reads main's required checks on GitHub. A gate that is red on
+# its newest main run, or a job that passed only on a rerun in the day before, adds
+# " | RED MAIN <what it found>" to the verdict.
 # Private settings come from the file POKESIM_NIGHTLY_ENV names, by default operations/nightly.env in
 # the data folder of the checkout that runs install:
 #   POKESIM_NIGHTLY_ROMS        red.gb, blue.gb, yellow.gb and the Gen II cartridges
 #   POKESIM_NIGHTLY_DATA        the private data folder
 #   POKESIM_NIGHTLY_SCENARIOS   the stuck scenarios, by default the scenarios folder in the data folder
 #   POKESIM_NIGHTLY_NOTIFY_COMMAND  optional, a shell command that reads one verdict line on stdin
-# The service exits nonzero on a new failure or a broken run, and its OnFailure unit runs notify. So a
-# night with only the known failures, or none, sends nothing. Without a notify command the line stays in
+# The service exits nonzero on a new failure, a red main or a broken run, and its OnFailure unit runs
+# notify. So a night with only the known failures, or none, and a green main sends nothing. Without a notify command the line stays in
 # the journal.
 # Turn the nightly off with systemctl --user disable --now pokesim-nightly.timer.
 # The whole script is one function, so bash has read all of it before the clone changes under it.
@@ -43,13 +46,15 @@ UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 DAY=${POKESIM_NIGHTLY_DAY:-$(date +%F)}
 txt=$RESULTS/$DAY.txt
 log=$RESULTS/$DAY.log
+red=''
 
 # A run that cannot finish still writes a verdict, so a broken night never looks like a quiet one.
 broke() {
   local sha
   sha=$(git -C "$1" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
   echo "-- $2"
-  printf 'nightly %s %s: NEW FAILURES (the run broke: %s)\nlog: %s\n' "$DAY" "$sha" "$2" "$log" >"$txt"
+  printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
+    "${red:+ | RED MAIN $red}" "$log" >"$txt"
   exit 1
 }
 
@@ -152,6 +157,13 @@ EOF
     cd "$ROOT" || broke "$ROOT" "could not enter $ROOT"
     sha=$(git rev-parse --short=7 HEAD)
     echo "-- suite at $(git log -1 --format='%h %s')"
+    # Read before the tests, so the day it looks back over ends near the timer's start each night.
+    red=$(uv run -q --locked python tools/main_checks.py)
+    case $? in
+      0 | 1) red=${red//$'\n'/ } ;;
+      *) red='could not read the required checks on main, see the log.' ;;
+    esac
+    [ -z "$red" ] || echo "-- red on main: $red"
     ROMS=${POKESIM_NIGHTLY_ROMS:-}
     DATA=${POKESIM_NIGHTLY_DATA:-}
     SCENARIOS=${POKESIM_NIGHTLY_SCENARIOS:-${DATA:+$DATA/scenarios}}
@@ -213,6 +225,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     else
       verdict="$passed passed, none failed"
     fi
+    [ -z "$red" ] || verdict="$verdict | RED MAIN $red"
     {
       echo "nightly $DAY $sha: $verdict"
       [ ${#quiet[@]} -eq 0 ] || echo "known failures that did not fail: ${quiet[*]}"
@@ -224,7 +237,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     for kind in txt log; do
       ls -1t "$RESULTS"/[0-9]*."$kind" 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm --
     done
-    [ ${#new[@]} -eq 0 ]
+    [ ${#new[@]} -eq 0 ] && [ -z "$red" ]
     ;;
   *)
     echo "usage: bash tools/nightly_tests.sh install | run | notify" >&2
