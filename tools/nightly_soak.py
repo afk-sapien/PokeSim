@@ -112,7 +112,7 @@ class Gate:
         import fcntl  # Linux only, as the soak is, so the tests of its pure parts import it anywhere
         self.directory.mkdir(parents=True, exist_ok=True)
         while len(self.held) < len(LOCKS):
-            handle = open(self.directory / LOCKS[len(self.held)], 'a')
+            handle = open(self.directory / LOCKS[len(self.held)], 'a', encoding='utf-8')
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -332,9 +332,10 @@ def run(args, child=None, stopping=()):
 # ---------------- one child ----------------
 def last_row(database):
     """The highest stall_truth id in ``database``, 0 when it has none."""
+    from pokesim import state
     if not database.exists():
         return 0
-    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+    with closing(state.connect(database, read_only=True)) as db:
         try:
             return db.execute('SELECT COALESCE(MAX(id), 0) FROM stall_truth').fetchone()[0]
         except sqlite3.OperationalError:
@@ -343,9 +344,10 @@ def last_row(database):
 
 def new_rows(database, after):
     """The stall_truth rows past id ``after`` in ``database``, counted by kind."""
+    from pokesim import state
     if not database.exists():
         return {}
-    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)) as db:
+    with closing(state.connect(database, read_only=True, timeout=30)) as db:
         try:
             return dict(db.execute('SELECT kind, COUNT(*) FROM stall_truth WHERE id > ? GROUP BY kind ORDER BY kind',
                                    (after,)).fetchall())

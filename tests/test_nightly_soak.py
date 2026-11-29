@@ -123,7 +123,7 @@ def test_the_gate_takes_the_locks_in_order_and_holds_what_it_has_while_a_slot_is
     import fcntl
     gate = nightly_soak.Gate(tmp_path)
     tmp_path.joinpath('slot3').touch()
-    with open(tmp_path / 'slot3', 'a') as busy:
+    with open(tmp_path / 'slot3', 'a', encoding='utf-8') as busy:
         fcntl.flock(busy, fcntl.LOCK_EX)
         assert not gate.take()
         assert [Path(handle.name).name for handle in gate.held] == ['heavy', 'slot1', 'slot2']
@@ -191,7 +191,7 @@ def test_a_soak_that_cannot_play_breaks_the_night(tmp_path, quick, monkeypatch, 
         monkeypatch.setattr(nightly_soak, 'available_mb', lambda: 3000)
         monkeypatch.setattr(nightly_soak, 'START_MEMORY_MB', 4096)
     (tmp_path / 'gate').mkdir()
-    with open(tmp_path / 'gate' / 'heavy', 'a') as heavy:
+    with open(tmp_path / 'gate' / 'heavy', 'a', encoding='utf-8') as heavy:
         if setup == 'busy':
             fcntl.flock(heavy, fcntl.LOCK_EX)
         code, record = soak(tmp_path, root)
@@ -210,7 +210,7 @@ def test_a_trip_keeps_the_newest_autosave_played_before_it(tmp_path):
     states.mkdir()
     for stamp, played in (('1', 10), ('2', 20), ('3', 30)):
         (states / f'auto-v1-{stamp}.state').write_bytes(stamp.encode())
-        (states / f'auto-v1-{stamp}.json').write_text(json.dumps({'play_clock': {'frames': played}}))
+        (states / f'auto-v1-{stamp}.json').write_text(json.dumps({'play_clock': {'frames': played}}), encoding='utf-8')
     (states / 'auto-v1-4.state').write_bytes(b'no metadata')
     assert nightly_soak.keep(states, 25, tmp_path / 'kept') == 'auto-v1-2.state'
     assert sorted(path.name for path in (tmp_path / 'kept').iterdir()) == ['auto-v1-2.json', 'auto-v1-2.state']
