@@ -43,9 +43,8 @@ def back_out(policy):
     back-out started a new round of three. Notes the screen and goal for the invariant counters
     (pokesim.invariants). Returns the recovery level."""
     policy.backouts += 1
-    memory, goal = getattr(policy, 'memory', None), getattr(policy, 'goal', None)
-    screen = None if memory is None else current_screen(memory.memory, memory.data.game)
-    policy.backed_out = (screen, 'screen unchanged', None if goal is None else goal.key)
+    goal = policy.goal
+    policy.backed_out = (policy.screen(), 'screen unchanged', None if goal is None else goal.key)
     level = 1 if policy.recoveries % 3 == 0 else 2
     policy.recover(level)
     return level
@@ -232,6 +231,12 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def take_failure(self):
         failure, self.failure = self.failure, None
         return failure
+
+    def screen(self):
+        """The screen the last decision's memory shows, by pokecore's name, or None before the first decision.
+        ``self.memory`` is the host's view of the emulator's memory (``PolicyContext.mem``), not the
+        ``Memory`` wrapper a step builds over it."""
+        return None if self.memory is None else current_screen(self.memory, self.data.game)
 
     def on_restore(self):
         objects = self.nav.objects
