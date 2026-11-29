@@ -603,8 +603,8 @@ def lance_loop(tmp_path, aim):
     finally:
         store.close()
     axis = Axis([(entry.ts, (entry.ts - start) * 60) for entry in entries], 'playtime')
-    _, flags, _ = replay(Adventure('silver', 'silver', entries, [], [], [], [], []), axis, found,
-                         entries[0].ts, entries[-1].ts)
+    _, flags, *_ = replay(Adventure('silver', 'silver', entries, [], [], [], [], []), axis, found,
+                          entries[0].ts, entries[-1].ts)
     first = axis(next(entry.ts for entry in entries if entry.type == 'blackout'))
     return [(flag.check, round((flag.frame - first) / FRAMES_PER_GAME_MINUTE, 1)) for flag in flags]
 

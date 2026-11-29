@@ -4,9 +4,14 @@ import sqlite3
 
 import pytest
 
-from pokesim.replay.progress import (Axis, Episode, Flag, Row, alarms, connect, ground_truth, load, main, rebuild,
-                                     reclassified, replay, score, segments, stored_rows)
+from pokesim import config
+from pokesim.replay.progress import (Axis, Episode, Flag, LedgerChecks, Replayed, Row, Status, alarms, connect,
+                                     ground_truth, load, main, rebuild, reclassified, replay, score, segments,
+                                     stored_rows)
 from pokesim.progress_events import HOUR
+from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
+from pokesim.stalls import GEN1_HELD_RISE
 
 T0 = 1_700_000_000
 
@@ -48,6 +53,31 @@ def shadow(folder, rows):
     db.commit()
     db.close()
     return folder
+
+
+def truth(folder, rows):
+    """Add stall_truth rows, (frame, ts, kind, source, detail), as stall_truth.record writes them."""
+    db = sqlite3.connect(folder / 'pokesim.sqlite')
+    db.execute("CREATE TABLE stall_truth (id INTEGER PRIMARY KEY AUTOINCREMENT, frame INTEGER, ts REAL NOT NULL, "
+               "kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', detail_json TEXT NOT NULL DEFAULT '{}')")
+    db.executemany('INSERT INTO stall_truth (frame, ts, kind, source, detail_json) VALUES (?, ?, ?, ?, ?)',
+                   [(frame, ts, kind, source, json.dumps(detail)) for frame, ts, kind, source, detail in rows])
+    db.commit()
+    db.close()
+    return folder
+
+
+def quiet(folder, version='red', hours=10, maps=('Route 1',), extra=(), receipts=()):
+    """A new area, then a playtime entry every ten minutes, which keeps the worker running and is no
+    progress. Each entry stands in ``maps`` in turn."""
+    events = [(T0, 'map', 'Found Route 2', '')] + [
+        (T0 + i * 600, 'playtime', 'Played on', '', maps[i % len(maps)]) for i in range(1, hours * 6 + 1)]
+    return store(folder, version=version, events=sorted([*events, *extra]), receipts=receipts)
+
+
+def played(adventure):
+    """The playtime axis the store's entries give, one frame per frame of play."""
+    return Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adventure.events], 'playtime')
 
 
 def churning(tmp_path):
@@ -101,12 +131,116 @@ def test_duplicate_catches_stall_old_misses_new_catches(tmp_path):
     axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
     episodes = ground_truth(adv, axis)
     assert len(episodes) == 1
-    old, new, churn = replay(adv, axis, rebuild(adv, axis), end - 86400, end)
+    old, new, churn, _ = replay(adv, axis, rebuild(adv, axis), end - 86400, end)
     assert not [f for f in old if f.check == 'stallwatch']
     assert [f for f in new if f.check == 'stallwatch']
     assert churn
     assert score(episodes, old, end - 86400, end)['missed'] == 1
     assert score(episodes, new, end - 86400, end)['caught'] == 1
+
+
+def test_the_ledger_climbs_a_quiet_stretch_at_its_limit_then_each_interval(tmp_path):
+    adv = load(quiet(tmp_path / 'adv'))
+    axis = played(adv)
+    *_, ledger = replay(adv, axis, rebuild(adv, axis), T0, T0 + 10 * 3600)
+    since, climbs = axis(T0), ledger['ledger']['climbs']
+    assert [c['rung'] for c in climbs] == list(range(1, LAST_RUNG + 1))
+    assert [c['frame'] for c in climbs] == [since + LIMIT + k * INTERVAL for k in range(LAST_RUNG)]
+    assert {c['since'] for c in climbs} == {since} and {c['tier'] for c in climbs} == {'frozen'}
+    assert {c['trigger'] for c in climbs} == {'quiet'}
+    # The rungs of one stretch are one alarm from its start, and the last rung holds it.
+    raised = alarms(ledger['ledger']['flags'])
+    assert len(raised) == 1 and raised[0].start == since
+    assert ledger['ledger']['held'][0][0] == since + LIMIT + (LAST_RUNG - 1) * INTERVAL
+    # A stretch whose player keeps moving circles rather than freezes.
+    adv = load(quiet(tmp_path / 'moving', maps=('Route 1', 'Route 2')))
+    *_, moving = replay(adv, played(adv), rebuild(adv, played(adv)), T0, T0 + 10 * 3600)
+    assert {c['tier'] for c in moving['ledger']['climbs']} == {'circling'}
+
+
+def test_a_new_best_level_ends_the_ledger_stretch_and_a_repeat_does_not(tmp_path):
+    def grew(minute, level):
+        return (T0 + minute * 60, 'level', f'PIDGEY grew to level {level}', '')
+    adv = load(quiet(tmp_path / 'adv', hours=5, extra=[grew(1, 10), grew(100, 10), grew(110, 11)]))
+    axis = played(adv)
+    *_, ledger = replay(adv, axis, rebuild(adv, axis), T0, T0 + 5 * 3600)
+    # The first sight only sets a best, and a reload's repeat of it ends nothing.
+    assert ledger['ledger']['climbs'][0]['frame'] == axis(T0 + 110 * 60) + LIMIT
+    assert ledger['ledger']['stretches'][0]['ended_by'] == 'level'
+    # Without the best-level count, as section 5.4 measures both ways, the level-ups end nothing.
+    assert ledger['ledger_no_levels']['climbs'][0]['frame'] == axis(T0) + LIMIT
+
+
+@pytest.mark.skipif(not GEN1_HELD_RISE, reason='the held rise is gone')
+def test_a_new_most_held_ends_the_ledger_stretch_in_red_blue_and_yellow_only(tmp_path):
+    receipts = [(T0 + i * 1800, f'catch-{i}', 19) for i in range(1, 10)]
+    for version in ('red', 'gold'):
+        adv = load(quiet(tmp_path / version, version=version, hours=5, receipts=receipts))
+        axis = played(adv)
+        *_, ledger = replay(adv, axis, rebuild(adv, axis), T0, T0 + 5 * 3600)
+        if version == 'red':
+            assert not ledger['ledger']['climbs']
+            assert ledger['ledger_no_held']['climbs'][0]['frame'] == axis(T0) + LIMIT
+        else:
+            assert 'ledger_no_held' not in ledger
+            assert ledger['ledger']['climbs'][0]['frame'] == axis(T0) + LIMIT
+
+
+def test_a_loop_climbs_the_ledger_to_its_last_rung_at_once():
+    clock = [216000.0]
+    checks = LedgerChecks(False, Replayed(clock), Status())
+    checks.restart()
+    assert checks.tick(T0, clock[0], []) == []
+    clock[0] += 3600
+    flags = checks.tick(T0 + 60, clock[0], [Flag(T0 + 60, clock[0], 'loopguard')])
+    assert [(f.check, f.since) for f in flags] == [('ledger', 216000)]
+    assert [(c['rung'], c['trigger']) for c in checks.climbs] == [(LAST_RUNG, 'loop')]
+    # A worker restart reads the kept stretch back, so it climbs nothing again.
+    checks.restart()
+    clock[0] += 3600
+    assert checks.tick(T0 + 120, clock[0], []) == [] and checks.ledger.since == 216000
+
+
+def test_stall_truth_rows_join_the_ground_truth_and_restarts_do_not(tmp_path):
+    # PlayClock frames run 36 times faster than wall time on this statistics axis.
+    rate = 1000 * HOUR / 100000
+    folder = truth(store(tmp_path / 'adv', events=[(T0, 'map', 'Found Route 2', '')]), [
+        (50000 * rate, T0 + 50000, 'bundle', '', {'stall': 'quiet', 'quiet_game_minutes': 150}),
+        (80000 * rate, T0 + 80000, 'help', '', {'request': 'stall'}),
+        (90000 * rate, T0 + 90000, 'restart', 'owner', {'action': 'start'}),
+        (95000 * rate, T0 + 95000, 'restart', 'boot', {}),
+        (97000 * rate, T0 + 97000, 'restart', 'supervisor', {'why': 'its worker exited'}),
+        (99000 * rate, T0 + 99000, 'ledger', 'ledger', {'rung': 1, 'hidden': {}}),
+    ])
+    adv = load(folder)
+    axis = Axis([(T0, 0), (T0 + 100000, 1000 * HOUR)], 'statistics')
+    episodes = ground_truth(adv, axis)
+    assert [e.sources for e in episodes] == [['bundle row'], ['help row']]
+    bundle, asked = episodes
+    assert (bundle.start_frame, bundle.end_frame) == (50000 * rate - 150 * MINUTE, 50000 * rate)
+    assert bundle.start_ts == pytest.approx(axis.when(bundle.start_frame)) and bundle.end_ts == T0 + 50000
+    assert asked.end_ts - asked.start_ts == 2 * config.STUCK_RELOAD_SECONDS
+    assert asked.end_frame - asked.start_frame == pytest.approx(2 * config.STUCK_RELOAD_SECONDS * rate)
+    assert [(row.kind, row.source) for row in adv.truth if row.kind == 'restart'] == [
+        ('restart', 'owner'), ('restart', 'boot'), ('restart', 'supervisor')]
+    assert axis.when(axis(T0 + 1234.5)) == pytest.approx(T0 + 1234.5)
+
+
+def test_cli_reports_the_ledger_beside_the_old_checks(tmp_path):
+    folder = churning(tmp_path / 'stores')
+    truth(folder, [(None, T0 + 49 * 300 + 5, 'help', '', {'request': 'quiet_unclimbed'})])
+    out = tmp_path / 'out' / 'report.json'
+    assert main(['run', str(tmp_path / 'stores'), '--days', '7', '--out', str(out)]) == 0
+    report = json.loads(out.read_text(encoding='utf-8'))
+    result = report['inputs'][0]['adventures'][0]
+    # Each catch is a new most held, so the ledger misses the churn as the old checks do, and catches it without.
+    assert (result['ledger']['caught'], result['ledger']['missed'], result['ledger']['missed_by_limit']) == (0, 1, 1)
+    assert result['ledger']['missed_by_source'] == {'help row': 1, 'stall alert': 1}
+    variants = result['ledger_variants']
+    assert (variants['ledger_no_held']['caught'], variants['ledger_no_held']['missed_by_limit']) == (1, 0)
+    assert set(variants) == {'ledger_no_levels', 'ledger_no_held'}
+    assert result['quiet_unclimbed'] == 1 and result['ledger_bar']
+    assert report['ledger_bar']['pass'] is False and report['constants']['ledger_limit_frames'] == LIMIT
 
 
 def test_the_old_watchdog_counts_an_improve_row_as_main_does(tmp_path):
@@ -118,7 +252,7 @@ def test_the_old_watchdog_counts_an_improve_row_as_main_does(tmp_path):
     improves = [Row(T0 + minute * 60, axis(T0 + minute * 60), 'improve', 1) for minute in range(50, 240, 50)]
 
     def quiet(rows):
-        old, _, _ = replay(adv, axis, rows, T0, T0 + 4 * 3600)
+        old, *_ = replay(adv, axis, rows, T0, T0 + 4 * 3600)
         return [f for f in old if f.check == 'watchdog']
     assert quiet([]) and not quiet(improves)
 
