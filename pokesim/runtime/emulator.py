@@ -18,7 +18,7 @@ import queue
 import threading
 import time
 
-from .. import __version__, audio, config
+from .. import __version__, audio, config, invariants
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
 from ..planning import pin
@@ -465,6 +465,9 @@ class EmulatorBase:
         except (ValueError, OSError, EOFError) as error:
             log.warning('cannot reload the stalled game in place: %s', error)
             return
+        # Only a reload that loaded climbs. One that found the game unsaveable is never tried again in the
+        # stretch, which quiet_unclimbed then counts.
+        invariants.note_climb(self, invariants.RELOAD_IN_PLACE)
         log.warning('reloaded the stalled game in place from %s', path.name)
 
     # ---------------- commands ----------------

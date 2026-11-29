@@ -1,42 +1,59 @@
 """Invariant counters: repeated work a healthy run never does, counted during any run.
 
-Four classes of waste each have a counter.
+Five classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
 - task_repeat: one menu task started outside battle, per 60 game minutes, or one trade preparation phase
   begun, per preparation, or either held past a game-minute budget in one stretch.
 - unknown_screen: back-outs of screens no plan knew, per 60 game minutes.
+- quiet_unclimbed: a rung of the recovery ladder overdue by one rung interval, in a quiet stretch with no
+  durable progress (Quiet, docs/design/progress-and-recovery.md section 6).
 
-Each limit is twice the worst value measured on healthy runs of its generation. A run past a limit has
-tripped that class, and the ladder gate and the stuck replays fail it whatever its baseline says. A live
-adventure counts the same way and asks for help, named by the class, for 60 game minutes after it trips.
+The first four limits are twice the worst value measured on healthy runs of their generation, and
+quiet_unclimbed's is 0. A run past a limit has tripped that class, and the ladder gate and the stuck
+replays fail it whatever its baseline says. A live adventure counts the same way and asks for help,
+named by the class, for 60 game minutes after it trips.
 """
 import logging
 from collections import Counter, deque
 
+from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
+from .stalls import GEN1_HELD_RISE, held
 
 log = logging.getLogger(__name__)
 
 WINDOW = 60 * MINUTE
 # The start of the reason of a help request for a tripped class.
 REPEATED = 'The run keeps repeating work a healthy run never does.'
+# A quiet stretch's first rung is due at its limit, StallWatch's 120 game minutes until each goal
+# declares its expected quiet, and each later rung one interval after the last climb. A stretch at the
+# last rung is held and counts nothing more (progress-and-recovery.md sections 4.4 and 6). The interval
+# is twice the longest a healthy run went from a rung to durable progress, 41.7 game minutes after a
+# stand-down on the deep Yellow postgame rung, rounded up to a whole game minute. It holds until the
+# store copies replay of section 5 measures it again.
+QUIET_LIMIT = 120 * MINUTE
+RUNG_INTERVAL = 84 * MINUTE
+LAST_RUNG = 5
+# The recovery actions that climb, beside the Supervisor ladder's own rungs (runtime/supervision.py).
+STAND_DOWN, BACK_OUT, RELOAD_IN_PLACE, BATTLE_RELOAD = 'stand-down', 'back out', 'reload in place', 'reload'
 
 # The limits of each generation: counts in any 60 game minutes, phases begun in one trade preparation, or
 # game minutes in one stretch. Each is twice the worst value on healthy runs of that generation: the ladder
 # gate at 30, 60 and 120 game minutes, the stuck replays that pass, and trade preparations from saved
 # states that end ready. Gen I's trade limit is past its travel deadline, which ends a preparation first.
+# quiet_unclimbed's limit is 0, so its first overdue rung trips.
 LIMITS = {
     1: {'pc_churn': 16, 'goal_flap': 4, 'task_repeat': 168, 'task_minutes': 3.6, 'trade_repeat': 2,
-        'trade_minutes': 22.2, 'unknown_screen': 12},
+        'trade_minutes': 22.2, 'unknown_screen': 12, 'quiet_unclimbed': 0},
     2: {'pc_churn': 10, 'goal_flap': 6, 'task_repeat': 64, 'task_minutes': 2.2, 'trade_repeat': 2,
-        'trade_minutes': 10.8, 'unknown_screen': 0},
+        'trade_minutes': 10.8, 'unknown_screen': 0, 'quiet_unclimbed': 0},
 }
 # The class each counter trips.
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
-           'unknown_screen': 'unknown_screen'}
+           'unknown_screen': 'unknown_screen', 'quiet_unclimbed': 'quiet_unclimbed'}
 # The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
 # other phases end a preparation, so their time is not judged.
 TIMED_PHASES = {'travelling', 'storage'}
@@ -86,6 +103,92 @@ class Held:
         if started:
             self.ref, self.key, self.since, self.timed = ref, key, frame, timed
         return started and ref is not None, held
+
+
+class Quiet:
+    """The quiet stretch of quiet_unclimbed: the frames since the run's last durable progress, and the
+    rungs the stretch climbed.
+
+    Durable progress is a new high in badges, event flags, Pokédex entries owned or Hall of Fame entries,
+    a map seen for the first time, a Pokémon past its own best level, a hatch, a rise in Pokémon held in
+    Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives, and what only the worker can judge
+    (``progress``). Each is a best kept here, so a reload that replays it moves nothing. Experience,
+    position and catches are activity and end nothing. A climb is any of today's recovery actions
+    (``climbed``). The stretch lives in memory, so a new counter starts a new one.
+    """
+
+    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL):
+        self.generation, self.limit, self.interval = generation, limit, interval
+        self.score = self.held = self.since = None
+        self.levels, self.eggs, self.hatched, self.maps = {}, set(), set(), set()
+        self.count = self.longest = 0
+        # The most frames from a stretch's last climb to the progress that ended it, and that climb's kind.
+        self.climbs = [0, None]
+
+    def start(self, frame):
+        self.since, self.rung, self.due, self.last = frame, 0, frame + self.limit, None
+
+    def progress(self, frame):
+        """End the stretch with durable progress at ``frame`` and start the next."""
+        if self.since is not None:
+            if self.last is not None and frame - self.last[0] > self.climbs[0]:
+                self.climbs = [frame - self.last[0], self.last[1]]
+            self.longest = max(self.longest, frame - self.since)
+        self.start(frame)
+
+    def climbed(self, frame, kind):
+        """Note a recovery action of ``kind`` at ``frame``. Past the stretch's limit it climbs the next
+        rung, and a hold climbs to the last at once. Before the limit it is only measured."""
+        if self.since is None:
+            self.start(frame)
+        self.last = frame, kind
+        if kind == HOLD:
+            self.rung = LAST_RUNG
+        elif self.rung < LAST_RUNG and frame >= self.since + self.limit:
+            self.rung, self.due = self.rung + 1, frame + self.interval
+
+    def look(self, snapshot, trusted, frame):
+        """Read ``snapshot`` at ``frame``, when the read is ``trusted``, and return the new counts. A rung
+        overdue by one interval counts once and passes the stretch on to the next rung."""
+        if self.since is None:
+            self.start(frame)
+        if trusted and self.durable(snapshot):
+            self.progress(frame)
+        counted = 0
+        while self.rung < LAST_RUNG and frame > self.due + self.interval:
+            self.rung, self.due, counted = self.rung + 1, self.due + self.interval, counted + 1
+        self.count += counted
+        self.longest = max(self.longest, frame - self.since)
+        return counted
+
+    def durable(self, snapshot):
+        """Whether ``snapshot`` holds new durable progress. The first read of each best only sets it."""
+        flags = getattr(snapshot, 'event_flags', None) or b''
+        score = ((getattr(snapshot, 'badges', 0) or 0).bit_count(), int.from_bytes(flags, 'little').bit_count(),
+                 len(getattr(snapshot, 'owned', None) or ()), getattr(snapshot, 'hall_of_fame_count', 0) or 0)
+        gained = self.score is not None and any(new > old for new, old in zip(score, self.score))
+        self.score = score if self.score is None else tuple(map(max, score, self.score))
+        where = getattr(snapshot, 'map', None)
+        if where is not None and where not in self.maps:
+            gained |= bool(self.maps)
+            self.maps.add(where)
+        if self.generation == 1 and GEN1_HELD_RISE and hasattr(snapshot, 'box_counts'):
+            count = held(snapshot)
+            gained |= self.held is not None and count > self.held
+            self.held = count if self.held is None else max(count, self.held)
+        for mon in snapshot.party:
+            key = mon.trainer_id, tuple(mon.dvs)
+            if getattr(mon, 'egg', False):
+                self.eggs.add(key)
+                continue
+            if key in self.eggs and key not in self.hatched:
+                self.hatched.add(key)
+                gained = True
+            level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
+            if best is None or level > best:
+                gained |= best is not None
+                self.levels[key] = level
+        return gained
 
 
 def stand_downs(generation, policy, seen):
@@ -152,6 +255,20 @@ def help_request(host):
     return counters.help(host.play_clock.frames) if counters is not None else None
 
 
+def note_climb(host, kind):
+    """Note a recovery action of ``kind`` by ``host`` at its PlayClock frame (Quiet.climbed)."""
+    counters = getattr(host, 'invariants', None)
+    if counters is not None:
+        counters.quiet.climbed(host.play_clock.frames, kind)
+
+
+def note_progress(host):
+    """Note durable progress that only ``host`` can judge, such as a better copy caught (Quiet.progress)."""
+    counters = getattr(host, 'invariants', None)
+    if counters is not None:
+        counters.quiet.progress(host.play_clock.frames)
+
+
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
     once a run. ``tripped`` maps each tripped class to what tripped it."""
@@ -162,13 +279,15 @@ class Invariants:
                                                         'unknown_screen')}
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
+        self.quiet = Quiet(generation)
         self.names, self.tripped, self.stood = {}, {}, []
         self.when = {}   # The frame each class tripped on.
         self.reset()
 
     def reset(self):
         """Forget the last reads. A reload restores the policy and the party, so its counts and stand-downs
-        can go back, and the next observe starts from what it holds then. The windows are kept."""
+        can go back, and the next observe starts from what it holds then. The windows and the quiet
+        stretch are kept, since a reload is no progress."""
         self.party = self.last = self.backouts = self.seen = None
         self.task.reset()
         self.phase.reset()
@@ -198,8 +317,11 @@ class Invariants:
         """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is
         under way."""
         found, self.frame = [], frame
-        self.look_party(snapshot, frame, found)
+        read = party_read(snapshot)
+        self.look_party(snapshot, read, frame, found)
         self.look_stand_downs(policy, frame, found)
+        if self.stood:
+            self.quiet.climbed(frame, STAND_DOWN)
         menu, key = menu_task(policy)
         # Each battle turn begins a move or ball task, and the battle timeout already judges a battle.
         outside = not getattr(snapshot, 'in_battle', 0)
@@ -215,11 +337,21 @@ class Invariants:
             if self.over('unknown_screen', count):
                 self.trip('unknown_screen', f'{count} back-outs of screens no plan knew in 60 game minutes, more '
                           f'than {self.limits["unknown_screen"]}', found)
+            if self.generation == 2:
+                # A Red, Blue or Yellow back-out is a B press, a Gold, Silver or Crystal one leaves a screen.
+                self.quiet.climbed(frame, BACK_OUT)
         self.backouts = backouts
+        self.look_quiet(snapshot, read is not None and getattr(snapshot, 'started', True), frame, found)
         return found
 
-    def look_party(self, snapshot, frame, found):
-        read = party_read(snapshot)
+    def look_quiet(self, snapshot, trusted, frame, found):
+        quiet = self.quiet
+        if quiet.look(snapshot, trusted, frame) and self.over('quiet_unclimbed', quiet.count):
+            self.trip('quiet_unclimbed', f'no durable progress for {(frame - quiet.since) // MINUTE} game minutes, '
+                      f'and rung {quiet.rung} was not climbed within {quiet.interval // MINUTE} game minutes of '
+                      'coming due', found)
+
+    def look_party(self, snapshot, read, frame, found):
         stable, self.last = read is not None and read == self.last, read
         if not stable or read == self.party:
             return
@@ -259,12 +391,18 @@ class Invariants:
                       'in one stretch', found)
 
     def report(self):
-        """The worst value of each counter as [value, key], with held time in game minutes, and what tripped."""
+        """The worst value of each counter as [value, key], with held time in game minutes, and what tripped.
+        ``quiet_unclimbed`` is the stretch counts, ``climb_minutes`` the longest a stretch went from its last
+        climb to the progress that ended it, by that climb's kind, and ``quiet_minutes`` the longest stretch."""
         report = {metric: list(window.worst) for metric, window in self.windows.items()}
         worst, who = report['pc_churn']
         report['pc_churn'] = [worst, self.names.get(who, who)]
-        for metric, held in (('task_minutes', self.task), ('trade_minutes', self.phase)):
-            frames, key = held.longest
+        for metric, clock in (('task_minutes', self.task), ('trade_minutes', self.phase)):
+            frames, key = clock.longest
             report[metric] = [round(frames / MINUTE, 1) if frames else 0, key]
+        quiet = self.quiet
+        report['quiet_unclimbed'] = [quiet.count, None]
+        report['climb_minutes'] = [round(quiet.climbs[0] / MINUTE, 1) if quiet.climbs[0] else 0, quiet.climbs[1]]
+        report['quiet_minutes'] = [round(quiet.longest / MINUTE, 1) if quiet.longest else 0, None]
         report['tripped'] = dict(self.tripped)
         return report

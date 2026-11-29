@@ -26,7 +26,7 @@ from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS,
 from .checkpoints import read_manifest
 from .events import diff
 from .game_data import VARIANT_ENV, current_variant
-from .invariants import Invariants
+from .invariants import BATTLE_RELOAD, Invariants
 from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, W_EVENT_FLAGS, W_IS_IN_BATTLE, W_MONEY,
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
@@ -985,6 +985,8 @@ def play(scenario, rom=None, progress=None):
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.reset()
                 invariants.reset()
+                # The run's frame goes on through a reload, so the quiet stretch does too.
+                invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None
                 continue
             run.step(snapshot)

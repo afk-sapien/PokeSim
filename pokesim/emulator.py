@@ -36,7 +36,7 @@ from .runtime import battle_clock, capture, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, Supervisor
+from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, LoopGuard, StallWatch, held_rose  # noqa: F401
@@ -683,6 +683,7 @@ class Emulator(EmulatorBase):
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)
+        invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
         if rung.kind == HOLD:
@@ -769,6 +770,7 @@ class Emulator(EmulatorBase):
                     and self.supervisor.may_park(RELOAD_AFTER_PARK)):
                 self._drop_pin(pin.STUCK)
                 recover(self.snapshot)
+                invariants.note_climb(self, PARK)
                 self.parked = (self.stuck_frame, frame)
                 self.stuck_frame = frame
                 self.input_epoch += 1

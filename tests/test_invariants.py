@@ -5,10 +5,13 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from pokesim import config, invariants
 from pokesim.emulator import Emulator as Gen1
 from pokesim.gen2.emulator import Emulator as Gen2
-from pokesim.invariants import LIMITS, MINUTE, REPEATED, WINDOW, Invariants, count
+from pokesim.invariants import (BACK_OUT, LAST_RUNG, LIMITS, MINUTE, QUIET_LIMIT, REPEATED, RUNG_INTERVAL,
+                                STAND_DOWN, WINDOW, Invariants, Quiet, count, help_request)
 from pokesim.runtime.policy import Action
+from pokesim.runtime.supervision import GIVE_UP, HOLD, PARK, RELOAD, Supervisor
 from pokesim.store import Store
 from test_stall_truth import gen1_game, gen1_help, gen2_game, gen2_help, truth
 
@@ -28,14 +31,14 @@ def quiet():
 def test_one_pokemon_boxed_and_taken_out_again_trips_pc_churn():
     # A live Gold run boxed one Pokémon and took it out again, 260 deposits and 259 withdrawals in 4 game
     # hours (#791). Each party read is seen twice before it counts, so a read in the middle of a PC menu
-    # is no move.
+    # is no move. The 4 game hours hold no durable progress and no rung, so quiet_unclimbed trips later.
     counters, policy = Invariants(2), quiet()
     frame, tripped, gap = 0, [], 4 * 60 * MINUTE // 519
     for move in range(519):
         party = read(LEAD, KAKUNA) if move % 2 else read(LEAD)
         frame += gap
         tripped += counters.observe(policy, party, frame) + counters.observe(policy, party, frame + 60)
-    assert tripped == ['pc_churn']
+    assert tripped == ['pc_churn', 'quiet_unclimbed']
     worst, who = counters.report()['pc_churn']
     assert worst > LIMITS[2]['pc_churn'] and who == 'KAKUNA'
     assert counters.tripped['pc_churn'].startswith('KAKUNA moved between the party and the PC ')
@@ -235,7 +238,8 @@ def test_the_report_names_every_counter_and_what_tripped():
     counters.observe(quiet(), read(LEAD), 0)
     assert counters.report() == {'pc_churn': [0, None], 'goal_flap': [0, None], 'task_repeat': [0, None],
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
-                                 'unknown_screen': [0, None], 'tripped': {}}
+                                 'unknown_screen': [0, None], 'quiet_unclimbed': [0, None],
+                                 'climb_minutes': [0, None], 'quiet_minutes': [0, None], 'tripped': {}}
 
 
 # The counter each class is tripped by below, with its limit at 0.
@@ -402,3 +406,187 @@ def test_each_worker_counts_its_trade_preparation(cls, monkeypatch):
     emu._run()
     assert emu.invariants.tripped == {
         'task_repeat': 'the trade phase travelling held for more than 0 game minutes in one stretch'}
+
+
+def durable(level=50, egg=False, experience=0, **fields):
+    """A read of one Pokémon at ``level`` and the run's durable bests, which ``fields`` change."""
+    values = dict(valid=True, started=True, in_battle=0, badges=1, event_flags=b'\x01', owned={14},
+                  hall_of_fame_count=0, map=1)
+    mon = SimpleNamespace(**vars(KAKUNA), level=level, egg=egg, experience=experience, friendship=0)
+    return SimpleNamespace(**{**values, **fields, 'party': (mon,)})
+
+
+@pytest.mark.parametrize('saveable', [True, False])
+def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_quiet_unclimbed(
+        tmp_path, monkeypatch, saveable):
+    # A quiet stretch reloads in place once. While a trade holds the game it cannot be saved, so it is not
+    # reloaded, and the stall watch never tries again in that stretch. No rung is climbed at all.
+    from test_stall_bundles import game
+    monkeypatch.setattr(config, 'KEEP_STALL_BUNDLES', 0)
+    playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: None, invariants=Invariants(1))
+    playing.snapshot.party = (SimpleNamespace(**vars(KAKUNA), level=40, hp=0, status=0),)
+    if not saveable:
+        playing.store.get = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
+    playing.stall.progress(0, 0)
+
+    def at(frame):
+        playing.play_clock.frames = frame
+        Gen1._check_stall(playing, 600)
+        count(playing, playing.snapshot)
+        return help_request(playing)
+
+    assert at(0) is None
+    assert at(QUIET_LIMIT + MINUTE) is None
+    assert len(playing.loads) == saveable
+    request = at(QUIET_LIMIT + RUNG_INTERVAL + MINUTE)
+    if saveable:
+        # The reload in place was the first rung. Today nothing climbs the next, which comes due one
+        # interval after it, so the stretch counts one interval later.
+        assert request is None
+        request = at(QUIET_LIMIT + MINUTE + 2 * RUNG_INTERVAL + MINUTE)
+        assert len(playing.loads) == 1
+    rung = 2 if saveable else 1
+    tripped = playing.invariants.tripped['quiet_unclimbed']
+    assert request == {'reason': f'{REPEATED} quiet_unclimbed: {tripped}.', 'kind': 'quiet_unclimbed'}
+    assert tripped.endswith(f'rung {rung} was not climbed within {RUNG_INTERVAL // MINUTE} game minutes of coming due')
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_party_circling_under_level_100_trips_quiet_unclimbed_though_its_experience_rises(generation):
+    # Each battle won on a route already cleared earns experience, which the stall watch and the ladder
+    # take as progress, so the run is never stalled and never climbs. Its best level stands, so the quiet
+    # stretch goes on, and its first rung is overdue one interval after the limit.
+    counters, supervisor, tripped = Invariants(generation), Supervisor(), []
+    end = QUIET_LIMIT + RUNG_INTERVAL + MINUTE
+    for frame in range(0, end + 1, MINUTE):
+        snapshot = durable(level=60, experience=100_000 + frame // MINUTE)
+        assert supervisor.progressed(snapshot, 1, 0)
+        tripped += counters.observe(quiet(), snapshot, frame)
+    assert tripped == ['quiet_unclimbed'] and counters.when['quiet_unclimbed'] == end
+    assert counters.tripped['quiet_unclimbed'] == (
+        f'no durable progress for {end // MINUTE} game minutes, and rung 1 was not climbed within '
+        f'{RUNG_INTERVAL // MINUTE} game minutes of coming due')
+    assert counters.report()['quiet_unclimbed'] == [1, None]
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_level_up_every_100_game_minutes_counts_nothing(generation):
+    counters = Invariants(generation)
+    for step, frame in enumerate(range(0, 1000 * MINUTE + 1, 10 * MINUTE)):
+        assert counters.observe(quiet(), durable(level=50 + step // 10), frame) == []
+    assert counters.report()['quiet_unclimbed'] == [0, None]
+    assert counters.report()['quiet_minutes'] == [100.0, None]
+
+
+def test_only_a_new_best_ends_a_stretch_so_a_reload_that_replays_progress_moves_nothing():
+    stretch = Quiet(2)
+
+    def since(snapshot, minute):
+        stretch.look(snapshot, True, minute * MINUTE)
+        return stretch.since // MINUTE
+
+    assert since(durable(), 0) == 0                    # the first read only sets each best
+    assert since(durable(level=51), 10) == 10          # a Pokémon past its own best level
+    assert since(durable(level=50), 20) == 10          # a reload to the save before it
+    assert since(durable(level=51), 30) == 10          # and the same level-up again
+    assert since(durable(map=2), 40) == 40             # a map seen for the first time
+    assert since(durable(map=1), 50) == 40
+    news = ({'badges': 3}, {'event_flags': b'\x03'}, {'owned': {14, 15}}, {'hall_of_fame_count': 1})
+    for minute, new in enumerate(news, 6):
+        assert since(durable(**new), minute * 10) == minute * 10
+        assert since(durable(), minute * 10 + 5) == minute * 10
+
+
+def test_a_hatch_ends_a_stretch_once_and_an_untrusted_read_sets_no_best():
+    stretch = Quiet(2)
+    for minute, egg in enumerate((True, False, True, False)):
+        stretch.look(durable(egg=egg), True, minute * MINUTE)
+    assert stretch.since == MINUTE
+    stretch.look(durable(badges=3), False, 5 * MINUTE)
+    assert stretch.since == MINUTE
+    stretch.look(durable(badges=3), True, 6 * MINUTE)
+    assert stretch.since == 6 * MINUTE
+
+
+def test_each_rung_overdue_by_one_interval_counts_once_up_to_the_last():
+    stretch = Quiet(1)
+    stretch.look(durable(), True, 0)
+    assert stretch.look(durable(), True, QUIET_LIMIT + RUNG_INTERVAL) == 0
+    assert stretch.look(durable(), True, QUIET_LIMIT + RUNG_INTERVAL + 1) == 1
+    assert stretch.look(durable(), True, QUIET_LIMIT + 2 * RUNG_INTERVAL + 1) == 1
+    assert stretch.look(durable(), True, 100 * QUIET_LIMIT) == LAST_RUNG - 2
+    assert stretch.look(durable(), True, 200 * QUIET_LIMIT) == 0 and stretch.count == LAST_RUNG
+
+
+def test_a_climb_past_the_limit_takes_the_next_rung_and_one_before_it_is_only_measured():
+    stretch = Quiet(2)
+    stretch.look(durable(), True, 0)
+    stretch.climbed(60 * MINUTE, PARK)
+    assert stretch.rung == 0
+    climb = QUIET_LIMIT + 10 * MINUTE
+    stretch.climbed(climb, RELOAD)
+    assert stretch.rung == 1
+    assert stretch.look(durable(), True, climb + 2 * RUNG_INTERVAL) == 0
+    assert stretch.look(durable(), True, climb + 2 * RUNG_INTERVAL + 1) == 1
+    stretch.look(durable(level=51), True, climb + 3 * RUNG_INTERVAL)
+    assert stretch.climbs == [3 * RUNG_INTERVAL, RELOAD] and stretch.since == climb + 3 * RUNG_INTERVAL
+    held = Quiet(1)
+    held.look(durable(), True, 0)
+    held.climbed(MINUTE, HOLD)
+    assert held.look(durable(), True, 100 * QUIET_LIMIT) == 0 and held.rung == LAST_RUNG
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_stand_down_climbs_and_only_a_gen2_back_out_does(generation):
+    # A Red, Blue or Yellow back-out is a B press, a Gold, Silver or Crystal one leaves a screen.
+    counters = Invariants(generation)
+    policy = SimpleNamespace(backouts=0, monitor_tables={'stood_down': {}},
+                             collection=SimpleNamespace(director=SimpleNamespace(outcomes=[])))
+    counters.observe(policy, durable(), 0)
+    if generation == 2:
+        policy.monitor_tables = {'stood_down': {'restock': 1}}
+    else:
+        policy.collection.director.outcomes.append({'key': 'restock', 'status': 'deferred'})
+    counters.observe(policy, durable(), 1)
+    assert counters.quiet.last == (1, STAND_DOWN)
+    policy.backouts = 1
+    counters.observe(policy, durable(), 2)
+    assert counters.quiet.last == ((2, BACK_OUT) if generation == 2 else (1, STAND_DOWN))
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_each_rung_the_stall_ladder_climbs_is_a_climb(monkeypatch, generation):
+    from test_behavior_parity import gen1_ladder, gen2_ladder
+    noted = []
+    monkeypatch.setattr(invariants, 'note_climb', lambda host, kind: noted.append(kind))
+    steps = (gen1_ladder, gen2_ladder)[generation - 1]()
+    assert noted == [RELOAD] * steps.count('reload') + [GIVE_UP] and steps.count('reload') == 12
+
+
+def test_a_gen1_park_without_a_reload_is_a_climb(monkeypatch):
+    from pokesim.runtime.reload import FRAMES_PER_SECOND
+    noted = []
+    monkeypatch.setattr(invariants, 'note_climb', lambda host, kind: noted.append(kind))
+    start = 10 ** 6
+    game = SimpleNamespace(frame=start, last_reload_frame=0, invalid_frame=None, battle_frame=None, parked=None,
+                           stuck_frame=start - config.STUCK_RELOAD_SECONDS * FRAMES_PER_SECOND - 1, input_epoch=0,
+                           snapshot=SimpleNamespace(valid=True, started=True, in_battle=0, map=12),
+                           supervisor=Supervisor(), policy=SimpleNamespace(recover_stall=noted.append),
+                           _drop_pin=lambda why: None, _unstick=Mock(), _check_stall=Mock())
+    Gen1._check_guards(game)
+    assert noted == [game.snapshot, PARK] and not game._unstick.called
+
+
+def test_a_better_copy_caught_in_gold_ends_the_quiet_stretch(monkeypatch):
+    # Only the worker judges a better copy or a catch for a linked adventure (stalls.collected).
+    from test_gen2_quiet_collection import COMMON, PIKACHU, RARE, TEAM, emulator, gen2_look, mon, rarity
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, caught: rarity(caught))
+    emu, _ = emulator({})
+    emu.invariants = Invariants(2)
+    held = [mon(PIKACHU, COMMON)]
+    looks = [gen2_look([TEAM], held), gen2_look([TEAM], held), gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=2)])]
+    for step, snapshot in enumerate(looks):
+        emu.play_clock.frames = 1000 + step * MINUTE
+        Gen2._note_progress(emu, snapshot, float(step))
+        emu.previous = snapshot
+        assert emu.invariants.quiet.since == (None if step < 2 else emu.play_clock.frames)

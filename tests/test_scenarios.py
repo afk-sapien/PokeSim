@@ -134,7 +134,9 @@ def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monke
     watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
                             battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
-    assert play(Scenario(name='pc', folder=tmp_path, checkpoint=checkpoint))['failure'] == failure
+    # The fake run's achievements are no durable progress, so it ends before quiet_unclimbed could count.
+    scenario = Scenario(name='pc', folder=tmp_path, checkpoint=checkpoint, budget_game_minutes=120)
+    assert play(scenario)['failure'] == failure
 
 
 @pytest.mark.parametrize('every, failure', [(None, 'restock held for 20 game minutes in one stretch'), (10, None)])

@@ -682,8 +682,12 @@ class Emulator(EmulatorBase):
         and leave the ladder alone (stalls.collected), as a held rise does in Red, Blue and Yellow."""
         from .postgame import tail
         gained = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
-        if gained or collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
-                               getattr(self.policy, 'demand', None) or {}):
+        kept = collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
+                         getattr(self.policy, 'demand', None) or {})
+        if kept:
+            # Durable progress only the worker can judge, so quiet_unclimbed's stretch ends here too.
+            invariants.note_progress(self)
+        if gained or kept:
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
@@ -807,6 +811,7 @@ class Emulator(EmulatorBase):
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
+        invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
         if rung.kind == HOLD:
