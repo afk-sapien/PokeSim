@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .gen1 import (BOX_CAPACITY, BOX_COUNT, BOX_DATA_SIZE, BOX_MONS_OFFSET, BOX_NICKS_OFFSET,
-                   S_BOXES, W_BOX_COUNT, W_CURRENT_BOX, decode_text, individual_data)
+                   S_BOXES, W_BOX_COUNT, W_CURRENT_BOX, W_DAY_CARE_IN_USE, W_DAY_CARE_MON,
+                   W_DAY_CARE_MON_NAME, decode_text, individual_data)
 from .yellow import red_layout
 
 
@@ -156,3 +157,16 @@ def read_box_records(memory, counts=None, *, version=None) -> tuple[BoxRecords, 
             continue
         out.append(BoxRecords(box, structs, names))
     return tuple(out)
+
+
+def read_daycare(memory, *, version=None) -> BoxMon | None:
+    """The Pokémon the Gen I Day Care holds, decoded like a box record, or None when it is empty.
+
+    Its level is the box level byte, the level it was left at, except while the Day-Care Man's
+    return dialogue is open, when the game has written the level its experience reached.
+    """
+    memory = red_layout(memory, version)
+    if not memory[W_DAY_CARE_IN_USE]:
+        return None
+    return decode_box(memory_bytes(memory, None, W_DAY_CARE_MON, 33),
+                      memory_bytes(memory, None, W_DAY_CARE_MON_NAME, 11))[0]

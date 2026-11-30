@@ -8,9 +8,9 @@ resting screen with the effect observed, or that a refusal sends nothing.
 import pytest
 
 from pokecore.controls import ControllerPort
-from pokecore.gen1 import W_PARTY_NICKS, W_TILEMAP
+from pokecore.gen1 import W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_DAY_CARE_MON_NAME, W_MONEY, W_PARTY_NICKS, W_TILEMAP
 from pokecore.menus import menu_options
-from pokecore.shortcuts import (RunAway, buy_item, change_box, choose_move, deposit_item,
+from pokecore.shortcuts import (RunAway, buy_item, change_box, choose_move, day_care, deposit_item,
                                     deposit_pokemon, item_kind, learn_move, list_items, list_moves, list_party,
                                     release_pokemon, reorder_party, run_away, sell_item, switch_pokemon,
                                     tm_number, toss_item, use_field_move, use_item, withdraw_item,
@@ -18,6 +18,7 @@ from pokecore.shortcuts import (RunAway, buy_item, change_box, choose_move, depo
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.screens import _quantity, menu_rows, text_lines
 from pokecore.gen1_ui import read_screen
+from pokecore.storage import read_daycare
 
 CHARS = {' ': 0x7F, 'é': 0xBA, '!': 0xE7, '.': 0xE8, "'": 0xE0, '?': 0xE6, ',': 0xF4, '×': 0xF1, '$': 0xF0}
 CONTRACTIONS = {"'s": 0xBD, "'t": 0xBE, "'l": 0xBC, "'d": 0xBB}
@@ -722,6 +723,125 @@ def test_item_pc_deposit_and_withdraw():
         del BACK['pc_items']
     assert 'not stored' in withdraw_item(game.port(), 0x01)['outcome']
     assert 'Only 1' in deposit_item(game.port(), 0x10, 2)['outcome']
+
+
+# Day Care --------------------------------------------------------------------------------
+
+def kept(nick, **fields):
+    """A party Pokémon whose DVs survive the trip through the Day Care's bytes.
+
+    Attack 2, Defense 3, Speed 4 and Special 5 give an HP DV of 5.
+    """
+    return mon(nick, **fields) | {'dvs': (5, 2, 3, 4, 5)}
+
+
+def leave_at_day_care(game, held, experience=8000):
+    """Write ``held`` into the Day Care the way the Day-Care Man's MoveMon does."""
+    dvs = held['dvs']
+    block = bytearray(33)
+    block[0], block[3] = held['species'], held['level']
+    block[8:12] = bytes(held['moves'])
+    block[12:14] = held['trainer_id'].to_bytes(2, 'big')
+    block[14:17] = experience.to_bytes(3, 'big')
+    block[27:29] = bytes([dvs[1] << 4 | dvs[2], dvs[3] << 4 | dvs[4]])
+    game.memory[W_DAY_CARE_MON:W_DAY_CARE_MON + 33] = block
+    name = bytes(encode(held['nick']) + [0x50]).ljust(11, b'\x50')
+    game.memory[W_DAY_CARE_MON_NAME:W_DAY_CARE_MON_NAME + 11] = name
+    game.memory[W_DAY_CARE_IN_USE] = 1
+    game.day_care_mon = held
+
+
+def purse(game):
+    return int(bytes(game.memory[W_MONEY:W_MONEY + 3]).hex())
+
+
+def day_care_man(game, *, fee=400, takes=None):
+    """The Day-Care Man from his greeting. He raises a party Pokémon while his place is empty,
+    and returns it for ``fee`` otherwise. ``takes`` is the party slot he really takes."""
+    def raise_one():
+        held = game.party.pop(game.selected() if takes is None else takes)
+        leave_at_day_care(game, held)
+        game.sync()
+        game.say(f"Fine, I'll look after {held['nick']}", 'for a while.', then='overworld')
+
+    def give_back():
+        if purse(game) < fee:
+            game.say("Hey, you don't have enough $!", then='overworld')
+            return
+        game.memory[W_MONEY:W_MONEY + 3] = bytes.fromhex(f'{purse(game) - fee:06d}')
+        game.memory[W_DAY_CARE_IN_USE] = 0
+        game.party.append(game.day_care_mon)
+        game.sync()
+        game.say("Thank you! Here's your POKéMON!", then='overworld')
+
+    if game.memory[W_DAY_CARE_IN_USE]:
+        game.say(f"Your {game.day_care_mon['nick']} has grown a lot!", f'You owe me ${fee} for the',
+                 'return of this POKéMON.', then='yes_no')
+        game.choices[('yes_no', 'YES')] = give_back
+    else:
+        game.say('I run a DAYCARE.', 'Should I raise one of your POKéMON?', then='yes_no')
+        game.choices[('yes_no', 'YES')] = lambda: game.say('Which POKéMON should I raise?', then='party')
+        game.a['party'] = raise_one
+
+
+def refused(result, game, text):
+    assert text in result['outcome'], result
+    assert not result['shortcut']['completed'] and game.inputs == []
+
+
+def test_day_care_takes_the_requested_pokemon_and_gives_it_back_for_the_fee():
+    game = Game('dialogue', party=[kept('ONE'), kept('TWO', species=4), kept('SIX')])
+    day_care_man(game)
+    result = day_care(game.port(), 0, 1)
+    assert done(result) and read_daycare(game.memory).nick == 'TWO' and game.kind == 'overworld', result
+    assert [m['nick'] for m in game.party] == ['ONE', 'SIX'] and result['shortcut']['action'] == 'deposit'
+    game.memory[W_MONEY:W_MONEY + 3] = bytes.fromhex('001000')
+    game.inputs.clear()
+    game.go('dialogue')
+    day_care_man(game, fee=400)
+    result = day_care(game.port(), 0)
+    assert done(result) and read_daycare(game.memory) is None and game.party[-1]['nick'] == 'TWO', result
+    assert result['shortcut']['action'] == 'withdraw' and purse(game) == 600
+
+
+def test_day_care_never_counts_a_look_alike():
+    # ONE and TWO share species, trainer and DVs. Only the nickname tells them apart, and the
+    # man taking ONE where TWO was asked for is no deposit of TWO.
+    game = Game('dialogue', party=[kept('ONE'), kept('TWO'), kept('SIX')])
+    day_care_man(game, takes=0)
+    result = day_care(game.port(), 0, 1)
+    assert not result['shortcut']['completed'] and read_daycare(game.memory).nick == 'ONE', result
+
+
+def test_day_care_refusals_send_no_input():
+    game = Game('dialogue', party=[kept('ONE')])
+    day_care_man(game)
+    refused(day_care(game.port(), 0, 3), game, 'unavailable')
+    refused(day_care(game.port(), 0), game, 'empty')
+    refused(day_care(game.port(), 0, 0), game, 'only one')
+    game.party.append(kept('CUT', moves=(15, 33, 0, 0)))
+    refused(day_care(game.port(), 0, 1), game, 'HM')
+    leave_at_day_care(game, kept('HELD'))
+    refused(day_care(game.port(), 0, 0), game, 'taken')
+    game = Game('dialogue', party=[kept(str(index)) for index in range(6)])
+    leave_at_day_care(game, kept('HELD'))
+    day_care_man(game)
+    refused(day_care(game.port(), 0), game, 'full')
+    refused(day_care(Game().port(), 0, 0), Game(), 'greeting')
+    with pytest.raises(ValueError, match='only place 0'):
+        day_care(game.port(), 1)
+
+
+def test_day_care_reports_a_short_purse_as_the_game_refusing():
+    # The fee is the game's to charge, so the purse is not checked before the inputs go out.
+    game = Game('dialogue', party=[kept('ONE')])
+    leave_at_day_care(game, kept('TWO'))
+    game.memory[W_MONEY:W_MONEY + 3] = bytes.fromhex('000300')
+    day_care_man(game, fee=400)
+    result = day_care(game.port(), 0)
+    assert result['shortcut']['stop_reason'] == 'game_refused' and not result['shortcut']['completed'], result
+    assert read_daycare(game.memory).nick == 'TWO' and len(game.party) == 1 and purse(game) == 300
+    assert game.inputs.count('YES') == 1
 
 
 # Gen 2 and queries ---------------------------------------------------------------------

@@ -9,6 +9,7 @@ from __future__ import annotations
 from ..gen1 import (BIT_STRENGTH_ACTIVE, W_BADGES, W_CUR_MAP, W_CURRENT_BOX, W_MAP_PAL_OFFSET, W_STATUS_FLAGS1,
                     W_WALK_BIKE_SURF_STATE, W_WHICH_POKEMON)
 from ..gen1_ui import read_battler, read_screen
+from ..storage import read_daycare
 from . import gen2ui
 from .items import (GEN1_FIELD_MOVES, GEN1_HM_MOVES, GEN2_FIELD_MOVES, GEN2_HM_MOVES, gen2_pocket, generation,
                     item_kind, item_names, key_item, tm_number)
@@ -1842,12 +1843,14 @@ class Radio(GameShortcut):
 
 
 class DayCare(GameShortcut):
-    """Gen 2: leave party ``slot`` (0 based) at the Day Care, or take ``parent`` back with ``slot=None``.
+    """Leave party ``slot`` (0 based) at the Day Care, or take place ``parent``'s Pokémon back with ``slot=None``.
 
-    ``parent`` is 0 for the wBreedMon1 place (the Day-Care Man) and 1 for wBreedMon2 (the
-    Day-Care Lady). Start at that person's greeting or first YES/NO, after talking to them.
-    Every YES/NO is answered YES. Both directions are confirmed by species, trainer ID, DVs
-    and nickname, so a look-alike from the same trainer never counts.
+    Gen 2 has two places: ``parent`` 0 is wBreedMon1 (the Day-Care Man) and 1 is wBreedMon2
+    (the Day-Care Lady). Gen 1 has one, place 0, whose Day-Care Man takes neither the last
+    party Pokémon nor one that knows an HM move. Start at that person's greeting or first
+    YES/NO, after talking to them. Every YES/NO is answered YES, and a purse short of the fee
+    is the game's refusal. Both directions are confirmed by species, trainer ID, DVs and
+    nickname, so a look-alike from the same trainer never counts.
     """
 
     kind = 'day_care'
@@ -1858,8 +1861,8 @@ class DayCare(GameShortcut):
         if slot is not None:
             _slot(slot, 'Party slot', 6)
         super().__init__(**options)
-        if self.gen != 2:
-            raise ValueError('day_care is a Gen 2 shortcut')
+        if self.gen == 1 and parent:
+            raise ValueError('Red, Blue and Yellow have only place 0, the Day-Care Man')
         self.parent, self.slot = parent, slot
         self.target_id, self.party_size = None, 0
 
@@ -1870,8 +1873,11 @@ class DayCare(GameShortcut):
         return fields
 
     def held(self, obs):
-        from ..gen2.state import read_daycare
-        held = read_daycare(obs.raw, self.version)['parents'][self.parent]
+        if self.gen == 1:
+            held = read_daycare(obs.memory, version=self.version)
+            return None if held is None else (held.species, held.trainer_id, held.dvs, held.nick)
+        from ..gen2.state import read_daycare as read_gen2_daycare
+        held = read_gen2_daycare(obs.raw, self.version)['parents'][self.parent]
         return None if held is None else (held['species'], held['trainer_id'], tuple(held['dvs']), held['nickname'])
 
     def check(self, obs):
@@ -1894,6 +1900,10 @@ class DayCare(GameShortcut):
             raise Abort('Party slot is unavailable. No input sent.', cleanup=False)
         if party[self.slot].get('egg'):
             raise Abort('An Egg cannot stay at the Day Care. No input sent.', cleanup=False)
+        if self.gen == 1 and len(party) == 1:
+            raise Abort('The party has only one Pokemon. No input sent.', cleanup=False)
+        if self.gen == 1 and GEN1_HM_MOVES.intersection(party[self.slot]['moves']):
+            raise Abort('A Pokemon that knows an HM move cannot stay at the Day Care. No input sent.', cleanup=False)
         self.target_id = identity(party[self.slot])
 
     def effect(self, obs):

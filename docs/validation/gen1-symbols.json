@@ -1,0 +1,38 @@
+{
+  "pokered.sym": {
+    "url": "https://raw.githubusercontent.com/pret/pokered/c88672bb44df548ac21d7f6651047ffc43fd3750/pokered.sym",
+    "revision": "c88672bb44df548ac21d7f6651047ffc43fd3750",
+    "sha256": "438e0ede19d4f511043b54f4ec6a2ddfdc1db1a0c1b1c78854562dfe1e8df185",
+    "note": "The symbols branch build of pret/pokered ba9c0568f64ae602fadda577a08c66639f93082a. The link metadata's SOURCE_REVISION, 705ec4ddc2f0e5a1265170b33f101141c5892960, is not the pin because pret/pokered no longer has that commit, so no symbols file can be fetched for it.",
+    "addresses": {
+      "wDayCareInUse": "00:da48",
+      "wDayCareMonName": "00:da49",
+      "wDayCareMonOT": "00:da54",
+      "wDayCareMon": "00:da5f"
+    }
+  },
+  "pokeblue.sym": {
+    "url": "https://raw.githubusercontent.com/pret/pokered/c88672bb44df548ac21d7f6651047ffc43fd3750/pokeblue.sym",
+    "revision": "c88672bb44df548ac21d7f6651047ffc43fd3750",
+    "sha256": "884b0d35cca10748a112c51459904d2d04aafe0751c3c6f58dd811fec8eeb780",
+    "note": "The symbols branch build of pret/pokered ba9c0568f64ae602fadda577a08c66639f93082a. The link metadata's SOURCE_REVISION, 705ec4ddc2f0e5a1265170b33f101141c5892960, is not the pin because pret/pokered no longer has that commit, so no symbols file can be fetched for it.",
+    "addresses": {
+      "wDayCareInUse": "00:da48",
+      "wDayCareMonName": "00:da49",
+      "wDayCareMonOT": "00:da54",
+      "wDayCareMon": "00:da5f"
+    }
+  },
+  "pokeyellow.sym": {
+    "url": "https://raw.githubusercontent.com/pret/pokeyellow/573535d742a347c6b20ab74f962df4c9820a0bbb/pokeyellow.sym",
+    "revision": "573535d742a347c6b20ab74f962df4c9820a0bbb",
+    "sha256": "8d268a39aaaf0f9c16cd92a801b8afd54659694d05c4e2f4071847b10a6083f5",
+    "note": "The symbols branch build of pret/pokeyellow e89ead154b9968aa50eed9328ff2b38b6c194382, the link metadata's YELLOW_SOURCE_REVISION.",
+    "addresses": {
+      "wDayCareInUse": "00:da47",
+      "wDayCareMonName": "00:da48",
+      "wDayCareMonOT": "00:da53",
+      "wDayCareMon": "00:da5e"
+    }
+  }
+}

@@ -68,8 +68,8 @@ with GameBoy("/path/to/pokemon-red.gb") as game:
 
 - Cartridges: identify and validate the six clean English cartridges
   (`cartridges`, `rom`)
-- Gen 1 readers: party, bag, progress, screen text, cursors, sprites and
-  storage (`gen1`, `gen1_ui`), with Yellow mapped onto the Red layout (`yellow`)
+- Gen 1 readers: party, bag, progress, screen text, cursors, sprites, storage
+  and Day Care (`gen1`, `gen1_ui`, `storage`), with Yellow mapped onto the Red layout (`yellow`)
 - Gen 2 readers: party, boxes, items, player, Pokedex, clock, Day Care and full
   snapshots (`gen2`)
 - Save summaries from a cartridge `.sav` with no emulator: badges, Pokedex, party,

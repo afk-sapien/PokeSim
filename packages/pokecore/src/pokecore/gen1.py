@@ -114,6 +114,13 @@ W_PLAYTIME_H = 0xDA41
 W_PLAYTIME_M = W_PLAYTIME_H + 2
 W_PLAYTIME_S = W_PLAYTIME_H + 3
 
+# The Day Care holds one Pokémon as a 33-byte box record while wDayCareInUse is nonzero.
+# Taking it back clears only the flag, so the record's bytes stay behind.
+W_DAY_CARE_IN_USE = 0xDA48
+W_DAY_CARE_MON_NAME = 0xDA49
+W_DAY_CARE_MON_OT = 0xDA54
+W_DAY_CARE_MON = 0xDA5F
+
 # Overworld, menu and battle state, by pret/pokered name. Bits count from 0.
 # wSpritePlayerStateData1FacingDirection: a key of FACINGS.
 W_FACING = 0xC109

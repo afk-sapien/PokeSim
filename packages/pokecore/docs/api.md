@@ -171,6 +171,9 @@ All trade helpers are pure and read-only.
   `SHADES` makes index 0 transparent.
 - `formulas.experience_at(level, growth)` and `experience_progress(total, level, growth)`
   are the experience curves of both generations, by the growth name without `GROWTH_`.
+- `formulas.day_care_fee(start_level, experience, growth)` is what the Day Care asks to
+  return a Pokémon left at `start_level`: 100, plus 100 for each level its experience has
+  reached since, up to level 100. Both generations charge it.
 
 ## Generation I module
 
@@ -543,6 +546,11 @@ count 0 until the game initializes the boxes, and memory without banks reports
 returns a frozen `BoxRecords(box, structs, names)` for each box that holds
 Pokémon. Its `mons` property is `decode_box` of those bytes. A box whose bank the
 memory cannot serve is left out. Neither reader switches banks or writes memory.
+
+`storage.read_daycare(memory, *, version=None)` returns the `BoxMon` the Gen I Day
+Care holds, or None while `gen1.W_DAY_CARE_IN_USE` is 0. Its `level` is the level it
+was left at, and its `experience` keeps growing while it stays. Red, Blue and Yellow
+have one Day Care place, and Yellow's sits one byte lower.
 
 ## Repairs
 

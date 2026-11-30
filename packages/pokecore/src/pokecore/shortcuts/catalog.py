@@ -153,7 +153,7 @@ def _catalog():
                            'description': 'Party slot to leave, 0 based, or null to take the Pokemon back.'}},
                  ['parent'], start=_start(('dialogue', 'yes_no'), 'forbidden',
                                           note="That Day Care person's greeting is on screen."),
-                 generations=(2,), returns={'parent': 'integer', 'action': 'string', 'party_slot': 'integer'}),
+                 generations=(1, 2), returns={'parent': 'integer', 'action': 'string', 'party_slot': 'integer'}),
         _command('show_partner', 'ShowPartner', 'Show a party Pokemon to a person who asks to see one.',
                  {'slot': PARTY_SLOT, 'event': _int(0, 2047, 'Event flag that turns on once the person saw it.')},
                  ['slot', 'event'], start=_start(('dialogue', 'yes_no'), 'forbidden',
@@ -210,6 +210,9 @@ def describe(name=None, version=None):
             if command['name'] == 'change_box' and gen == 1:
                 command['arguments']['properties']['box']['maximum'] = 11
                 command['arguments']['properties']['box']['description'] = 'Box, 0 based.'
+            if command['name'] == 'day_care' and gen == 1:
+                command['arguments']['properties']['parent']['maximum'] = 0
+                command['arguments']['properties']['parent']['description'] = 'Day Care place: only 0, the Day-Care Man.'
             if command['name'] == 'use_field_move':
                 moves = GEN2_FIELD_MOVES if gen == 2 else GEN1_FIELD_MOVES
                 command['arguments']['properties']['move']['enum'] = sorted(moves)

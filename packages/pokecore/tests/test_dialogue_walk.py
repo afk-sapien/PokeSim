@@ -315,6 +315,8 @@ def test_catalog_filters_by_version():
     names = {command['name'] for command in describe(version='red')}
     assert 'give_item' not in names and 'walk' in names
     assert describe('change_box', version='red')['arguments']['properties']['box']['maximum'] == 11
+    assert describe('day_care', version='yellow')['arguments']['properties']['parent']['maximum'] == 0
+    assert describe('day_care', version='crystal')['arguments']['properties']['parent']['maximum'] == 1
     with pytest.raises(ValueError):
         describe('give_item', version='red')
     with pytest.raises(KeyError):

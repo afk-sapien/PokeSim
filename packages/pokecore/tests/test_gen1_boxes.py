@@ -1,7 +1,10 @@
-"""Gen I box counts and raw records, from WRAM for the active box and cartridge RAM for the rest."""
-from pokecore.gen1 import (BOX_DATA_SIZE, BOX_MONS_OFFSET, BOX_NICKS_OFFSET, S_BOXES,
-                           W_BOX_COUNT, W_CURRENT_BOX)
-from pokecore.storage import box_location, decode_box, read_box_counts, read_box_records
+"""Gen I box counts and raw records, from WRAM for the active box and cartridge RAM for the rest,
+and the Pokémon the Day Care holds."""
+import pytest
+
+from pokecore.gen1 import (BOX_DATA_SIZE, BOX_MONS_OFFSET, BOX_NICKS_OFFSET, S_BOXES, W_BOX_COUNT,
+                           W_CURRENT_BOX, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_DAY_CARE_MON_NAME)
+from pokecore.storage import box_location, decode_box, read_box_counts, read_box_records, read_daycare
 
 
 class Banked:
@@ -85,3 +88,27 @@ def test_yellow_reads_shifted_wram_and_the_same_cartridge_banks():
     assert read_box_counts(memory, version='yellow')[:2] == (1, 1)
     records = read_box_records(memory, version='yellow')
     assert [(record.box, record.mons[0].species) for record in records] == [(0, 177), (1, 84)]
+
+
+@pytest.mark.parametrize('version, shift', [('red', 0), ('blue', 0), ('yellow', 1)])
+def test_day_care_reads_the_held_pokemon_only_while_in_use(version, shift):
+    # Yellow keeps the Day Care one byte below Red and Blue, as the pret symbol files pinned in
+    # tests/test_gen1_symbols.py record.
+    memory = bytearray(65536)
+    assert read_daycare(memory, version=version) is None
+    block = bytearray(33)
+    block[0], block[3], block[8] = 177, 12, 33
+    block[12:14] = (7).to_bytes(2, 'big')
+    block[14:17] = (2000).to_bytes(3, 'big')
+    block[27:29] = bytes([0x23, 0x45])
+    start = W_DAY_CARE_MON - shift
+    memory[start:start + 33] = block
+    name = W_DAY_CARE_MON_NAME - shift
+    memory[name:name + 11] = bytes([0x80, 0x50]).ljust(11, b'\x50')
+    # A withdrawn Pokémon's bytes stay behind, and only the in-use flag says the place is empty.
+    assert read_daycare(memory, version=version) is None
+    memory[W_DAY_CARE_IN_USE - shift] = 1
+    held = read_daycare(memory, version=version)
+    assert (held.species, held.level, held.moves, held.trainer_id, held.experience, held.dvs, held.nick) == (
+        177, 12, (33, 0, 0, 0), 7, 2000, (5, 2, 3, 4, 5), 'A')
+    assert bytes(memory[start:start + 33]) == bytes(block)

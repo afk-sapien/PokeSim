@@ -92,3 +92,15 @@ def test_experience_curves_are_shared_by_both_generations():
     assert progress == {'total': 130, 'level_start': 125, 'next_level': 216, 'remaining': 86,
                         'max_level': False, 'percent': 5.5}
     assert formulas.experience_progress(10 ** 6, 100, 'MEDIUM_FAST')['percent'] == 100
+
+
+def test_day_care_fee_is_shared_by_both_generations():
+    # 100, plus 100 for each level the experience has reached past the level it was left at,
+    # counted up to level 100, as pret's Red, Blue and Yellow Day Care script charges.
+    from pokecore.gen2 import breeding
+    assert breeding.day_care_fee is formulas.day_care_fee
+    assert formulas.day_care_fee(20, 20 ** 3, 'MEDIUM_FAST') == 100
+    assert formulas.day_care_fee(20, 23 ** 3 + 5, 'MEDIUM_FAST') == 400
+    assert formulas.day_care_fee(20, 23 ** 3 - 1, 'MEDIUM_FAST') == 300
+    assert formulas.day_care_fee(50, 117360, 'MEDIUM_SLOW') == 100
+    assert formulas.day_care_fee(98, 10 ** 7, 'SLOW') == 300

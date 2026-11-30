@@ -8,7 +8,8 @@ plain class or :class:`GameTables` is).
 from collections import Counter
 from functools import lru_cache
 
-from .ram import calculated_stats, experience_at
+from ..formulas import day_care_fee
+from .ram import calculated_stats
 
 DITTO = 132
 TYROGUE = 236
@@ -46,9 +47,7 @@ def retrieval_cost(data, snapshot):
     total = 0
     for mon in getattr(snapshot, 'daycare', ()):
         if mon:
-            growth = data.species[mon.species]['growth']
-            level = max(level for level in range(mon.level, 101) if experience_at(level, growth) <= mon.experience)
-            total += (level - mon.level + 1) * 100
+            total += day_care_fee(mon.level, mon.experience, data.species[mon.species]['growth'])
     return total
 
 

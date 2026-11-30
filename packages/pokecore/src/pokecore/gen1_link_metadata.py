@@ -44,6 +44,10 @@ BUILDS = {
             'sBox10': (3, 44326),
             'sBox11': (3, 45448),
             'sBox12': (3, 46570),
+            'wDayCareInUse': (0, 55880),
+            'wDayCareMonName': (0, 55881),
+            'wDayCareMonOT': (0, 55892),
+            'wDayCareMon': (0, 55903),
         },
         "signatures": {
             'CableClubNPC.establishConnectionLoop': 'f0aafe022829fe01',
@@ -97,6 +101,10 @@ BUILDS = {
             'sBox10': (3, 44326),
             'sBox11': (3, 45448),
             'sBox12': (3, 46570),
+            'wDayCareInUse': (0, 55880),
+            'wDayCareMonName': (0, 55881),
+            'wDayCareMonOT': (0, 55892),
+            'wDayCareMon': (0, 55903),
         },
         "signatures": {
             'CableClubNPC.establishConnectionLoop': 'f0aafe022829fe01',

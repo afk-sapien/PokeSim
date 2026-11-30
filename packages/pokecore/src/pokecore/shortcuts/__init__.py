@@ -123,7 +123,7 @@ def tune_radio(port, station=78, music=0x40, **options):
 
 
 def day_care(port, parent, slot=None, **options):
-    """Gen 2: leave party ``slot`` at Day Care place ``parent``, or take it back with ``slot=None``."""
+    """Leave party ``slot`` at Day Care place ``parent``, or take it back with ``slot=None``. Gen 1 has only place 0."""
     return _run(port, DayCare, parent, slot, **options)
 
 
