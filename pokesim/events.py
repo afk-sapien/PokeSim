@@ -87,6 +87,29 @@ def _mon_label(p) -> str:
     return p.nick if p.nick and p.nick.upper() != p.name.upper() else p.name
 
 
+def _earlier_copies(prev, cur):
+    """(copy in ``prev``, Pokémon) for each party Pokémon of ``cur`` that ``prev`` held exactly once, paired
+    by trainer ID and DVs, which stay with a Pokémon through a reorder or a trip to the PC. A reorder then
+    pairs each Pokémon with itself, and one taken out of the PC is compared with its box copy, whose level
+    byte the box record kept. A Pokémon whose DVs were not read is left unpaired.
+
+    The previous read's boxes are searched only when the party holds a Pokémon its previous party did not,
+    so a read with the same party looks at the two parties alone. A Pokémon the previous read never held,
+    such as one received in a trade, has no copy and gains nothing here."""
+    keys = [(mon.trainer_id, mon.dvs) for mon in cur.party]
+    pool = prev.party
+    if not set(keys) <= {(mon.trainer_id, mon.dvs) for mon in pool}:
+        pool = pool + prev.stored_details
+    copies = {}
+    for mon in pool:
+        key = (mon.trainer_id, mon.dvs)
+        copies[key] = None if key in copies else mon
+    if len(set(keys)) < len(keys):
+        keys = [key if keys.count(key) == 1 else None for key in keys]
+    return [(copies[key], mon) for key, mon in zip(keys, cur.party)
+            if key is not None and key[1] and copies.get(key) is not None]
+
+
 def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
     """Compare two snapshots. Mutates `mem`. Safe to call with prev=None (only records state)."""
     events: list[Event] = []
@@ -143,17 +166,16 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                                 priority=URGENT, tags="trophy", progress='badge'))
 
     # --- levels / faints ---
-    if len(prev.party) == len(cur.party):
-        for a, b in zip(prev.party, cur.party):
-            if a.species == b.species and b.level > a.level:
-                dex = SPECIES_DEX.get(b.species)
-                events.append(Event("level", f"{_mon_label(b)} grew to level {b.level}",
-                                    priority=HIGH if b.level in (50, 100) else NORMAL if b.level % 10 == 0 else MINIMAL,
-                                    tags="arrow_up", species=dex, identity=mon_identity(b.trainer_id, b.dvs, dex),
-                                    score=b.level))
-            if a.species == b.species and a.hp > 0 and b.hp == 0 and not cur.all_fainted:
-                events.append(Event("faint", f"{_mon_label(b)} fainted", priority=MINIMAL,
-                                    still=lambda s, i=len(events): True))
+    for a, b in _earlier_copies(prev, cur):
+        if a.species == b.species and b.level > a.level:
+            dex = SPECIES_DEX.get(b.species)
+            events.append(Event("level", f"{_mon_label(b)} grew to level {b.level}",
+                                priority=HIGH if b.level in (50, 100) else NORMAL if b.level % 10 == 0 else MINIMAL,
+                                tags="arrow_up", species=dex, identity=mon_identity(b.trainer_id, b.dvs, dex),
+                                score=b.level))
+        if a.species == b.species and (a.hp or 0) > 0 and b.hp == 0 and not cur.all_fainted:
+            events.append(Event("faint", f"{_mon_label(b)} fainted", priority=MINIMAL,
+                                still=lambda s, i=len(events): True))
     if cur.all_fainted and not prev.all_fainted:
         events.append(Event("blackout", "Blacked out!",
                             f"The whole party fainted on {cur.map_name}" +

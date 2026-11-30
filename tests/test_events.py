@@ -2,7 +2,8 @@ import dataclasses
 
 from pokesim.events import HIGH, LOW, MINIMAL, NORMAL, URGENT, Event, RunMemory, diff
 from pokesim.notify import Ntfy
-from pokesim.ram import DEX_NAMES, PartyMon, Snapshot, bcd, decode_text, flag_bits
+from pokesim.progress_events import mon_identity
+from pokesim.ram import DEX_NAMES, PartyMon, Snapshot, StoredMon, bcd, decode_text, flag_bits
 
 
 def snap(**kw) -> Snapshot:
@@ -64,8 +65,10 @@ def test_evolution_suppresses_catch():
 
 def test_badge_levels_faint_blackout():
     mem = RunMemory(seen_maps={1})
-    prev = snap(party=(PartyMon(0x99, 20, 20, 9, "BULBASAUR"), PartyMon(0x54, 5, 10, 8, "PIKACHU")))
-    cur = snap(badges=0b1, party=(PartyMon(0x99, 20, 22, 10, "BULBASAUR"), PartyMon(0x54, 0, 10, 8, "PIKACHU")))
+    bulba, pika = dict(dvs=(1, 2, 3, 4), trainer_id=1), dict(dvs=(2, 3, 4, 5), trainer_id=1)
+    prev = snap(party=(PartyMon(0x99, 20, 20, 9, "BULBASAUR", **bulba), PartyMon(0x54, 5, 10, 8, "PIKACHU", **pika)))
+    cur = snap(badges=0b1, party=(PartyMon(0x99, 20, 22, 10, "BULBASAUR", **bulba),
+                                  PartyMon(0x54, 0, 10, 8, "PIKACHU", **pika)))
     evs = diff(prev, cur, mem)
     assert types(evs) == ["badge", "level", "faint"]
     assert evs[0].title.startswith("Beat Brock") and "Boulder" in evs[0].title and evs[0].priority == URGENT
@@ -80,10 +83,74 @@ def test_badge_levels_faint_blackout():
 def test_level_priorities():
     mem = RunMemory(seen_maps={1})
     for lvl, prio in ((11, MINIMAL), (20, NORMAL), (50, HIGH), (100, HIGH)):
-        prev = snap(party=(PartyMon(0x99, 20, 20, lvl - 1, "BULBASAUR"),))
-        cur = snap(party=(PartyMon(0x99, 20, 20, lvl, "BULBASAUR"),))
+        prev = snap(party=(_mon(0x99, lvl - 1, (1, 2, 3, 4)),))
+        cur = snap(party=(_mon(0x99, lvl, (1, 2, 3, 4)),))
         evs = diff(prev, cur, mem)
         assert types(evs) == ["level"] and evs[0].priority == prio, lvl
+
+
+def _mon(species, level, dvs, hp=20, trainer_id=1):
+    return PartyMon(species, hp, 20, level, "X", dvs=dvs, trainer_id=trainer_id)
+
+
+def _boxed(species, level, dvs, trainer_id=1):
+    return StoredMon(box=0, position=0, species=species, level=level, nick="X", moves=(), experience=0, dvs=dvs,
+                     stat_exp=(), trainer_id=trainer_id)
+
+
+def test_swapped_copies_of_one_species_gain_nothing():
+    """A reorder pairs each Pokémon with itself, so the higher copy moving up a slot is no level gain
+    and the fainted copy moving down is no new faint."""
+    mem = RunMemory(seen_maps={1})
+    low, high = _mon(0x54, 40, (1, 1, 1, 1)), _mon(0x54, 60, (2, 2, 2, 2), hp=0)
+    assert diff(snap(party=(low, high)), snap(party=(high, low)), mem) == []
+
+
+def test_withdrawn_copy_above_its_box_level_gains_a_level():
+    """A copy whose experience grew outside the party comes back at the level the experience gives.
+    The previous read's box copy is what it is compared with."""
+    mem = RunMemory(seen_maps={1})
+    lead, dvs = _mon(0x99, 40, (1, 2, 3, 4)), (2, 3, 4, 5)
+    prev = snap(party=(lead,), stored_details=(_boxed(0x54, 30, dvs),))
+    evs = diff(prev, snap(party=(lead, _mon(0x54, 35, dvs))), mem)
+    assert types(evs) == ["level"] and evs[0].score == 35
+    assert evs[0].identity == mon_identity(1, dvs, 25)
+
+
+def test_withdrawn_copy_at_its_box_level_gains_nothing():
+    mem = RunMemory(seen_maps={1})
+    lead, dvs = _mon(0x99, 40, (1, 2, 3, 4)), (2, 3, 4, 5)
+    prev = snap(party=(lead,), stored_details=(_boxed(0x54, 30, dvs),))
+    assert diff(prev, snap(party=(lead, _mon(0x54, 30, dvs))), mem) == []
+
+
+def test_traded_in_copy_gains_nothing():
+    """A trade swaps a party Pokémon for one the previous read never held. Its levels were gained elsewhere."""
+    mem = RunMemory(seen_maps={1})
+    first, second = _mon(0x99, 40, (1, 2, 3, 4)), _mon(0x54, 30, (2, 3, 4, 5))
+    back = _mon(0x99, 60, (7, 7, 7, 7), trainer_id=2)
+    assert diff(snap(party=(first, second)), snap(party=(second, back)), mem) == []
+
+
+def test_level_gain_counts_when_the_party_grows_in_the_same_read():
+    mem = RunMemory(seen_maps={1})
+    lead = _mon(0x99, 40, (1, 2, 3, 4))
+    prev = snap(party=(lead,))
+    cur = snap(party=(_mon(0x99, 41, (1, 2, 3, 4)), _mon(0x54, 5, (2, 3, 4, 5))))
+    assert [ev.score for ev in diff(prev, cur, mem) if ev.type == "level"] == [41]
+
+
+class _Unread(tuple):
+    def __iter__(self):
+        raise AssertionError("an unchanged party read the boxes")
+
+
+def test_unchanged_party_does_not_look_through_the_boxes():
+    mem = RunMemory(seen_maps={1})
+    dvs = (1, 2, 3, 4)
+    prev = snap(party=(_mon(0x99, 40, dvs),), stored_details=_Unread())
+    evs = diff(prev, snap(party=(_mon(0x99, 41, dvs),), stored_details=_Unread()), mem)
+    assert types(evs) == ["level"] and evs[0].score == 41
 
 
 def test_trainer_and_rival():
