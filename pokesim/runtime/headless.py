@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 
+from .. import progress_events
 from ..checkpoints import CheckpointStore, open_state
 from ..seeds import RELOAD_IDLE, reload_idle
 from . import trace as runtime_trace
@@ -43,7 +45,12 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         # A scenario passes its own generator so that a failure replays the same way.
         self.rng, self.seed = rng, seed
         self.frame = 0
+        # The journal entries the last read confirmed, which the read wrote to the run's store.
+        self.events = []
         self.adapter.boot(self, rom, trace=trace, fair_wild_dvs=fair_wild_dvs)
+        from ..invariants import Invariants
+        # The waste counters the application's worker keeps, counted at each decision (adapter.decided).
+        self.invariants = Invariants(self.generation)
         self.policy = self.adapter.new_policy(self, seed)
         # The goals' stand-downs count on the run's frames, which a reload keeps, as the PlayClock does live.
         self.policy.monitor_tables = Tables(clock=lambda: self.frame)
@@ -86,11 +93,20 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self.policy.rng.seed(self.seed)
         self.adapter.after_load(self, metadata, first)
 
-    def reload(self, path):
-        """Go back to a checkpoint as the application's guards do, idling a moment so the trouble differs."""
+    @property
+    def play_clock(self):
+        """The run's frames as the PlayClock the counters read, which a reload never takes back."""
+        return SimpleNamespace(frames=self.frame)
+
+    def reload(self, path, why):
+        """Go back to a checkpoint as the application's guards do for ``why`` (runtime/supervision.py),
+        idling a moment so the trouble differs. As there, the reload writes its progress row first and the
+        counters forget their last reads after it."""
         frame = self.frame
+        progress_events.reload(self.store, why)
         with runtime_trace.reason(self, 'reload'):
             self._load(Path(path))
+        self.invariants.reset()
         # The same save and the same choices would replay the same trouble. A scenario's own
         # generator picks the idle, and otherwise the reload stream does, so a rerun idles the same.
         self.tick(1 + self.rng.randrange(RELOAD_IDLE) if self.rng else reload_idle(self.seed, frame))
@@ -133,9 +149,13 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self.frame += frames
 
     def step(self, snapshot):
-        """One decision and its actions, through the loop the application plays."""
+        """One decision, counted as the application's worker counts it, and its actions, through the loop
+        the application plays."""
         self.feed_pins(snapshot)
-        self.loop.step(snapshot)
+        self.loop.decide(snapshot)
+        self.adapter.decided(self, snapshot)
+        while self.loop.pending:
+            self.loop.act()
         self.adapter.after_step(self, snapshot)
 
     def waiting(self, snapshot):

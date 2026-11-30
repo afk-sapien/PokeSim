@@ -25,6 +25,7 @@ import functools
 import logging
 from collections import Counter, deque
 
+from . import progress_events
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
 from .runtime.ledger import LIMIT as QUIET_LIMIT
@@ -476,6 +477,35 @@ def count(host, snapshot, trade=None):
     look_picks(host, snapshot, counters.repeats)
     for kind in counters.observe(host.policy, snapshot, host.play_clock.frames, trade):
         log.warning('%s tripped: %s', kind, counters.tripped[kind])
+
+
+def attach(host, policy):
+    """Wire a Red, Blue or Yellow ``policy`` to ``host``'s store and counters, as the live worker and a
+    headless run both do: one goal watch on the host, its store and the policy, its level gains judged
+    against the next boss (gain_band), and the counters' pick_repeat count on the policy's collection,
+    which its filler cooldown and party_first expiry read."""
+    from .policies.progression import gain_band
+    host.goal_watch = host.store.goal_watch = policy.goal_watch = progress_events.GoalWatch()
+    host.goal_watch.readiness = lambda snapshot, key, species: gain_band(
+        snapshot, key, species, losses=getattr(policy, 'losses', None))
+    if hasattr(policy, 'collection'):
+        policy.collection.repeats = host.invariants.repeats
+
+
+def decided(host, snapshot, preparation=None):
+    """What follows a Red, Blue or Yellow decision on ``host``, the live worker or a headless run: count it
+    (count), then, outside a trade preparation, write the activity rows the decision queued and let the
+    goal watch take the running project. Returns the journal entries the queue held, for the host to
+    journal."""
+    count(host, snapshot, preparation.state if preparation else None)
+    collection = getattr(host.policy, 'collection', None)
+    if preparation or collection is None:
+        return []
+    events = progress_events.drain(host.store, collection.take_activity_events())
+    if (watch := getattr(host, 'goal_watch', None)) is not None:
+        tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
+        watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot))
+    return events
 
 
 def help_request(host):

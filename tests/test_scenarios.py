@@ -110,6 +110,13 @@ def test_goal_changes_count_per_game_hour_and_in_any_60_game_minutes():
     assert churn.report(200 * MINUTE) == {'per_hour': [59, 31, 0, 0], 'worst_hour': 60}
 
 
+def fake_run(policy, snapshot):
+    """A Gold run that reads ``snapshot`` and keeps the counters a headless run keeps."""
+    from pokesim.invariants import Invariants
+    return SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None,
+                           invariants=Invariants(2))
+
+
 def test_a_scenario_checks_goal_churn_unless_it_turns_the_check_off(tmp_path):
     (tmp_path / 'scenario.json').write_text('{}', encoding='utf-8')
     assert Scenario.load(tmp_path).max_goal_switches_per_hour == 120
@@ -126,7 +133,7 @@ def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monke
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 36', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='train_pc'), flees={}, recoveries=0, details=lambda: {})
-    run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
+    run = fake_run(policy, snapshot)
 
     def step(snapshot):
         run.frame += seconds * MINUTE // 60
@@ -149,7 +156,7 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 23', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='restock'), flees={}, recoveries=0, details=lambda: {})
-    run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
+    run = fake_run(policy, snapshot)
 
     def step(snapshot):
         run.frame += MINUTE
@@ -177,9 +184,11 @@ def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, m
                              status=0)
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 36', party=[lead, kakuna])
     policy = SimpleNamespace(goal=SimpleNamespace(key='train_pc'), flees={}, recoveries=0, details=lambda: {})
-    run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
+    run = fake_run(policy, snapshot)
 
     def step(_):
+        # Counted after the decision, as HeadlessRun.step counts it.
+        run.invariants.observe(policy, snapshot, run.frame)
         run.frame += 5 * MINUTE // 60
         if run.frame % (10 * MINUTE // 60) == 0:
             snapshot.party = [lead] if len(snapshot.party) == 2 else [lead, kakuna]
@@ -203,7 +212,7 @@ def test_a_scenario_idles_its_frames_before_the_first_decision(tmp_path, monkeyp
     assert scenario.idle_frames == 5 and Scenario(name='plain', folder=tmp_path, checkpoint=tmp_path).idle_frames == 0
     snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=False, map_name='Route 36', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='train_pc'), flees={}, recoveries=0, details=lambda: {})
-    run = SimpleNamespace(generation=2, frame=0, policy=policy, read=lambda: snapshot, stop=lambda: None)
+    run = fake_run(policy, snapshot)
     seen = []
 
     def tick(frames):
@@ -476,8 +485,7 @@ def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None):
         steps += [SimpleNamespace(in_battle=1, enemy_species=species), SimpleNamespace(in_battle=0, enemy_species=0)]
     for step in steps:
         step.started, step.map_name, step.party = False, 'Route 42', []
-    run = SimpleNamespace(generation=2, frame=0, policy=SimpleNamespace(flees={'attempts': flees}, recoveries=0,
-                                                                        details=lambda: {}), stop=lambda: None)
+    run = fake_run(SimpleNamespace(flees={'attempts': flees}, recoveries=0, details=lambda: {}), None)
     run.read = lambda: steps[min(run.frame, len(steps) - 1)]
 
     def step(snapshot):

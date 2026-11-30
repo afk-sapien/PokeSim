@@ -115,10 +115,8 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get("play_clock", {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
-        self.goal_watch = store.goal_watch = self.policy.goal_watch = progress_events.GoalWatch()
-        from .policies.progression import gain_band
-        self.goal_watch.readiness = lambda snapshot, key, species: gain_band(
-            snapshot, key, species, losses=getattr(self.policy, 'losses', None))
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
         # The newest autosave's manifest replaces this, and the policy's state, when start() loads it.
@@ -129,7 +127,6 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
         self.supervisor = Supervisor(store)
         self.commands: queue.Queue = queue.Queue()
         self.manual: queue.Queue = queue.Queue(maxsize=MANUAL_QUEUE)
@@ -168,8 +165,6 @@ class Emulator(EmulatorBase):
             # The cartridge's own encounter odds, with a randomized run's overrides, read once.
             from .planning.cost import wild_odds
             self.policy.collection.wild = wild_odds(self.rom, self.policy.collection.version)
-            # The planner's filler cooldown and party_first expiry read the pick_repeat count.
-            self.policy.collection.repeats = self.invariants.repeats
         if hasattr(self.policy, "nav"):
             self.policy.nav.use_world = not self.rom_note.startswith("unverified")
         self.input_epoch = 0
@@ -1046,16 +1041,8 @@ class Emulator(EmulatorBase):
                     self._report_missed_shiny(snap)
                     preparation = getattr(self, 'preparation', None)
                     loop.decide(snap, preparation)
-                    invariants.count(self, snap, preparation.state if preparation else None)
-                    if not preparation and hasattr(self.policy, 'collection'):
-                        activity_events = progress_events.drain(
-                            self.store, self.policy.collection.take_activity_events())
-                        if watch := getattr(self, 'goal_watch', None):
-                            collection = self.policy.collection
-                            tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
-                            watch.observe(self.store, collection.project_key, tier, hunt=collection.hunt(snap))
-                        if activity_events:
-                            self._handle_events(activity_events, snap)
+                    if activity_events := invariants.decided(self, snap, preparation):
+                        self._handle_events(activity_events, snap)
                     if self.paused:
                         continue
                 act = loop.pending[0]

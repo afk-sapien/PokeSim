@@ -202,6 +202,7 @@ def snapshot(args):
         raise SystemExit('Ladders contain private game data. Choose a folder outside the checkout or under data/.')
     cartridge, code = prepare(args.rom, args.randomizer)
     write_ladder(folder, cartridge, code)
+    from pokesim.runtime.supervision import CANNOT_END, NO_PROGRESS
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
     wanted = list(rungs_for(cartridge.generation, bool(code)))
     refresh = set(args.refresh or ())
@@ -272,7 +273,7 @@ def snapshot(args):
                 if stall_count >= args.max_stalls or before is None:
                     report['gave_up'] = 'too many stalls' if before is not None else 'a stall with no save before it'
                     break
-                run.reload(before[1])
+                run.reload(before[1], NO_PROGRESS if quiet or watch.loop else CANNOT_END)
                 watch.reset()
                 battle_frame = None
                 progress_frame = last_rolling = run.frame

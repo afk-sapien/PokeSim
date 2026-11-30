@@ -335,7 +335,6 @@ def run_one(args, watch=None):
     """Play one checkpoint and write its run file. ``watch``, called with the run and each snapshot, ends
     the run early when it returns true, as the ladder gate does on a stall."""
     randomizer = randomize(args.randomizer, args.rom)
-    from pokesim.invariants import Invariants
     from pokesim.planning.monitor import Monitor
     run, read, game = _open(Path(args.rom), Path(args.state), args.data_root, args.seed, args.fair_wild_dvs)
     idle(run, args.lead_in)
@@ -347,9 +346,9 @@ def run_one(args, watch=None):
     errors = 0
     recoveries = getattr(run.policy, 'recoveries', 0)
     snapshot = read()
-    # The invariant counters, which also name the stand-downs. The first look counts nothing.
-    invariants = Invariants(run.generation)
-    invariants.observe(run.policy, snapshot, run.frame)
+    # The invariant counters, which also name the stand-downs. The run counts each decision as the
+    # application's worker does (HeadlessRun.step), and the first counts nothing.
+    invariants = run.invariants
     cards = _cards(run)
     party = [_levels(snapshot)]
     span = None  # [row, frames, progressed]
@@ -381,7 +380,10 @@ def run_one(args, watch=None):
         before = run.frame
         try:
             run.step(snapshot)
+            # The stand-downs the step's count found.
+            standing = invariants.stood
         except Exception as error:  # Count it and go on, as the managed loop does.
+            standing = []
             errors += 1
             if errors > 50:
                 print('too many errors', repr(error), file=sys.stderr)
@@ -427,8 +429,7 @@ def run_one(args, watch=None):
         if now != counted:
             flees[line].update(now - counted)
             counted = now
-        invariants.observe(run.policy, current, run.frame)
-        for stood in invariants.stood:
+        for stood in standing:
             stand_downs.append({'key': stood, 'goal': line, 'frame': run.frame})
         if current is not None and run.generation == 2 and key == 'collection_release':
             released += _released(snapshot, current, run.frame)

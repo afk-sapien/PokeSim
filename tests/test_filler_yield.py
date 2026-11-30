@@ -14,14 +14,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim import progress_events
+from pokesim import progress_events, tm_shop
+from pokesim.adapter import Gen1Adapter
 from pokesim.events import ELITE_FOUR
-from pokesim.invariants import PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count
-from pokesim.planning import arbiter, values
+from pokesim.invariants import PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, attach, decided
+from pokesim.planning import arbiter, cost, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.cost import CHAMPION_CLASS, WildOdds
-from pokesim.policies import collection as collection_module, marathon
+from pokesim.policies import collection as collection_module, marathon, strategic
 from pokesim.policies.collection import (Collection, cooled, level_after, party_first, stale_keys)
+from pokesim.runtime.headless import HeadlessRun
+from pokesim.state.journal import progress_rows
 from pokesim.store import Store
 from pokesim.strategy_data import SPECIES
 from test_collection import state
@@ -47,31 +50,71 @@ def draw(name):
     return options, projects, party
 
 
+class Drawing:
+    """A policy's collection as a decision's count reads it: the running project, with no hunt."""
+    repeats = project = project_key = None
+
+    def hunt(self, snapshot):
+        return None
+
+    def take_activity_events(self):
+        return []
+
+
 def worker(tmp_path):
-    return SimpleNamespace(store=Store(tmp_path), goal_watch=progress_events.GoalWatch(), policy=SimpleNamespace(),
+    """A live worker as Emulator wires it, its count attached to the policy (invariants.attach), and
+    how it decides and how its PlayClock moves on."""
+    host = SimpleNamespace(store=Store(tmp_path), policy=SimpleNamespace(collection=Drawing()),
                            play_clock=SimpleNamespace(frames=0), invariants=Invariants(1))
+    attach(host, host.policy)
+
+    def ahead(frames):
+        host.play_clock.frames += frames
+    return host, lambda snapshot: decided(host, snapshot), ahead
 
 
-def dry_picks(tmp_path, name, frames, step2=True):
-    """Draw from the fixture for ``frames`` with nothing ever progressing, in the worker's order, and
-    return the keys picked and the pick_repeat report.
+class Run(SimpleNamespace):
+    """What a headless run's decisions read: its store, its count and its frame, which stands in for
+    the PlayClock."""
+    play_clock = HeadlessRun.play_clock
 
-    Each decision draws (the collection's pick), then counts (invariants.count), then the goal watch notes
-    the running project. Between two projects one decision runs with none, as after a League run, and the
+
+def headless(tmp_path, monkeypatch):
+    """A Red run as HeadlessRun and Gen1Adapter wire it, with the policy's cartridge reads stubbed, and
+    how it decides and how its frame moves on."""
+    monkeypatch.setattr(strategic, 'StrategicPolicy', lambda seed: SimpleNamespace(collection=Drawing()))
+    monkeypatch.setattr(cost, 'wild_odds', lambda rom, version: None)
+    monkeypatch.setattr(tm_shop, 'cartridge_data', lambda raw: ((), ()))
+    adapter = Gen1Adapter(b'', '')
+    adapter.rom = SimpleNamespace(read_bytes=bytes)
+    run = Run(store=Store(tmp_path), frame=0, invariants=Invariants(1))
+    run.policy = adapter.new_policy(run, 7)
+
+    def ahead(frames):
+        run.frame += frames
+    return run, lambda snapshot: adapter.decided(run, snapshot), ahead
+
+
+def dry_picks(name, frames, host, step2=True):
+    """Draw from the fixture for ``frames`` with nothing ever progressing, in the worker's order, on
+    ``host`` (worker or headless), and return the keys picked and the pick_repeat report.
+
+    Each decision draws (the collection's pick), then counts and the goal watch notes the running project
+    (invariants.decided). Between two projects one decision runs with none, as after a League run, and the
     goal watch writes the ended project's goal row there, so the count reads it after the next draw.
     ``step2`` False draws as main did, with no cooldown and no stale trainees.
     """
     options, projects, party = draw(name)
-    host = worker(tmp_path)
-    repeats, money, picked = host.invariants.repeats, PURSE_CAP, []
+    run, decide, ahead = host
+    repeats, money, picked = run.policy.collection.repeats, PURSE_CAP, []
 
     def decision(key):
-        count(host, SimpleNamespace(party=(), in_battle=0, valid=True, started=True, money=money))
-        host.goal_watch.observe(host.store, key)
+        run.policy.collection.project_key = key
+        decide(SimpleNamespace(party=(), in_battle=0, valid=True, started=True, money=money))
 
     decision(None)
-    while host.play_clock.frames < frames:
-        clock = host.play_clock.frames
+    while run.play_clock.frames < frames:
+        clock = run.play_clock.frames
         if step2:
             repeats.ended(money, clock)
         kept = party_first(options, projects, stale_keys(repeats, party) if step2 else ())
@@ -82,10 +125,27 @@ def dry_picks(tmp_path, name, frames, step2=True):
             repeats.began(pick.key, money)
         picked.append(pick.key)
         decision(pick.key)
-        host.play_clock.frames += round(pick.expected_frames)
+        ahead(round(pick.expected_frames))
         decision(None)
     decision(None)
-    return picked, host.invariants.report()['pick_repeat']
+    return picked, run.invariants.report()['pick_repeat']
+
+
+def rows(store):
+    with store.reading() as db:
+        return list(progress_rows(db))
+
+
+@pytest.mark.parametrize('name', sorted(DRAWS))
+def test_a_headless_run_makes_the_workers_picks_and_rows_over_the_captured_draws(tmp_path, monkeypatch, name):
+    """The ladder gate and the stuck replays play headless, so they count what the live worker counts:
+    the same picks, the same pick_repeat and the same progress rows over sixty game hours."""
+    played, live = headless(tmp_path / 'headless', monkeypatch), worker(tmp_path / 'worker')
+    run = played[0]
+    assert run.policy.collection.repeats is run.invariants.repeats
+    assert run.goal_watch is run.store.goal_watch is run.policy.goal_watch
+    assert dry_picks(name, SOAK, played) == dry_picks(name, SOAK, live)
+    assert rows(run.store) == rows(live[0].store)
 
 
 def rematch_frames(name):
@@ -95,9 +155,9 @@ def rematch_frames(name):
 @pytest.mark.parametrize('name', sorted(DRAWS))
 def test_main_loops_the_rematch_on_both_draws_and_step_2_picks_it_twice(tmp_path, name):
     budget = (REPEAT_LIMIT + 1) * rematch_frames(name)
-    picked, worst = dry_picks(tmp_path / 'main', name, budget, step2=False)
+    picked, worst = dry_picks(name, budget, worker(tmp_path / 'main'), step2=False)
     assert set(picked) == {'rematch:1'} and worst == [REPEAT_LIMIT + 1, 'rematch']
-    picked, worst = dry_picks(tmp_path / 'step2', name, budget)
+    picked, worst = dry_picks(name, budget, worker(tmp_path / 'step2'))
     # A dry rematch cools for a marathon interval, so it comes back once in the same frames.
     assert worst == [2, 'rematch'] and picked[0] == 'rematch:1' and picked.count('rematch:1') == 2
     assert len(set(picked)) > 2
@@ -105,23 +165,23 @@ def test_main_loops_the_rematch_on_both_draws_and_step_2_picks_it_twice(tmp_path
 
 def test_on_d8571b_the_party_trainee_trains_before_the_boxed_ones_come_out(tmp_path):
     options, projects, party = draw('d8571b')
-    picked, _ = dry_picks(tmp_path, 'd8571b', (REPEAT_LIMIT + 1) * rematch_frames('d8571b'))
+    picked, _ = dry_picks('d8571b', (REPEAT_LIMIT + 1) * rematch_frames('d8571b'), worker(tmp_path))
     assert party == [('t1', ('trainee', 't1'))] and picked[1] == 'train:1'
     # train:1 has no new best in REPEAT_LIMIT picks, so the boxed trainees it kept in may come out.
-    picked, _ = dry_picks(tmp_path / 'soak', 'd8571b', SOAK)
+    picked, _ = dry_picks('d8571b', SOAK, worker(tmp_path / 'soak'))
     first = next(number for number, key in enumerate(picked) if projects[key]['box'])
     assert first >= REPEAT_LIMIT
 
 
 def test_on_97d34c_every_trainee_is_boxed_so_one_comes_out_after_the_rematch(tmp_path):
     _, projects, party = draw('97d34c')
-    picked, _ = dry_picks(tmp_path, '97d34c', (REPEAT_LIMIT + 1) * rematch_frames('97d34c'))
+    picked, _ = dry_picks('97d34c', (REPEAT_LIMIT + 1) * rematch_frames('97d34c'), worker(tmp_path))
     assert party == [] and projects[picked[1]]['method'] == 'train' and projects[picked[1]]['box']
 
 
 @pytest.mark.parametrize('name', sorted(DRAWS))
 def test_a_fully_dry_draw_stays_under_the_limit_for_sixty_game_hours(tmp_path, name):
-    _, worst = dry_picks(tmp_path, name, SOAK)
+    _, worst = dry_picks(name, SOAK, worker(tmp_path))
     assert worst[1] == 'rematch' and worst[0] < REPEAT_LIMIT
 
 

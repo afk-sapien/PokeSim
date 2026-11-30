@@ -72,7 +72,7 @@ class FakeRun:
     def step(self, snapshot):
         self.frame += 600
 
-    def reload(self, path):
+    def reload(self, path, why):
         self.reloads.append(json.loads(Path(path).with_suffix('.json').read_text(encoding='utf-8'))['frame'])
 
     def stop(self):

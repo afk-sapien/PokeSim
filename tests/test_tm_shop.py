@@ -380,7 +380,9 @@ def test_headless_run_leaves_the_counter_alone_without_a_trip_or_a_sale(purchase
 
 
 def test_headless_policy_reads_the_cartridge_tm_tables(monkeypatch, shop_data, tmp_path):
+    from types import SimpleNamespace
     from pokesim.adapter import Gen1Adapter
+    from pokesim.invariants import Invariants
     from pokesim.planning import cost
     rom = tmp_path / 'cartridge.gb'
     rom.write_bytes(b'cartridge')
@@ -388,7 +390,7 @@ def test_headless_policy_reads_the_cartridge_tm_tables(monkeypatch, shop_data, t
     monkeypatch.setattr(tm_shop, 'cartridge_data', lambda raw: shop_data if raw == b'cartridge' else ({}, {}))
     adapter = object.__new__(Gen1Adapter)
     adapter.rom, adapter.version = rom, 'red'
-    policy = adapter.new_policy(None, 1)
+    policy = adapter.new_policy(SimpleNamespace(store=SimpleNamespace(), invariants=Invariants(1)), 1)
     assert (policy.tm_moves, policy.tm_compatible) == shop_data
 
 

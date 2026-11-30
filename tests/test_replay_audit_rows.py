@@ -259,10 +259,11 @@ def _walk(in_battle=0, experience=8000, items=()):
 def _audit(monkeypatch, out, steps, completed=None):
     """The run file ``out`` of the audit loop over ``steps``, each a goal key and the read that step leaves.
     ``completed`` holds the policy's story milestones after each step."""
+    from pokesim.invariants import Invariants
     from pokesim.replay import rung
     reads = [_walk()] + [after for _, after in steps]
     policy = SimpleNamespace(goal=None, recoveries=0, collection=SimpleNamespace(director=SimpleNamespace(outcomes=[])))
-    run = SimpleNamespace(frame=0, generation=1, policy=policy, stop=lambda: None)
+    run = SimpleNamespace(frame=0, generation=1, policy=policy, stop=lambda: None, invariants=Invariants(1))
 
     def step(snapshot):
         if completed:

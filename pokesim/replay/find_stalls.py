@@ -15,7 +15,7 @@ from pathlib import Path
 import time
 
 from pokesim.runtime.capture import keep_run
-from pokesim.runtime.supervision import Supervisor
+from pokesim.runtime.supervision import CANNOT_END, Supervisor
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, held_rose
 
 LEAGUE_ROOMS = ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')
@@ -54,7 +54,6 @@ def main(argv=None, prog=None):
     if args.output.resolve().is_relative_to(root) and not args.output.resolve().is_relative_to(root / 'data'):
         parser.error('Outputs contain private game data. Choose a folder outside the checkout.')
     # These modules read the game data as they load, so --help works on a machine without game data.
-    from pokesim.events import diff
     from pokesim.runtime.headless import HeadlessRun
     from pokesim.policies.progression import milestones
     from pokesim.ram import read_snapshot
@@ -74,7 +73,7 @@ def main(argv=None, prog=None):
     stalls, timeline, modes = [], [], Counter()
     open_stall = None
     escapes, league_entry = 0, args.output / 'league-entry.state'
-    previous, pending, outcome = None, [], 'budget reached'
+    previous, outcome = None, 'budget reached'
     # The best so far, kept across a League restart as the application keeps it.
     supervisor = Supervisor()
     wall = time.monotonic()
@@ -91,14 +90,12 @@ def main(argv=None, prog=None):
 
     try:
         while run.frame - start < budget:
-            snapshot = read_snapshot(run.pb.memory, run.frame)
-            events = [event for event in pending if event.still(snapshot)]
+            # The read journals as the application's observe step does, and leaves its entries in run.events.
+            snapshot = run.read()
+            events = run.events
             if (previous is not None and snapshot.valid and snapshot.map == MAPS['LORELEIS_ROOM']
                     and previous.map not in league and not snapshot.in_battle):
                 run.save(league_entry)          # the application keeps the same save to restart a lost attempt
-            new = diff(previous, snapshot, run.memory)
-            pending = [event for event in new if event.still is not None]
-            events += [event for event in new if event.still is None]
             # Progress as the application counts it: a new best, or more Pokémon held (GEN1_HELD_RISE).
             best = bool(snapshot.valid and snapshot.started
                         and supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships))
@@ -142,14 +139,14 @@ def main(argv=None, prog=None):
                     # and restarts the League attempt if that did not help.
                     escapes += 1
                     restart = escapes >= 2 and snapshot.map in league and league_entry.exists()
-                    run.reload(league_entry if restart else calm or folder / 'before.state')
+                    run.reload(league_entry if restart else calm or folder / 'before.state', CANNOT_END)
                     open_stall['escape'] = 'restarted the League attempt' if restart else 'reloaded a checkpoint from before the battle'
                     kept = json.loads((folder / 'report.json').read_text(encoding='utf-8'))
                     kept['escape'] = open_stall['escape']
                     (folder / 'report.json').write_text(json.dumps(kept, indent=2), encoding='utf-8')
                     print(f'  battle could not end, {open_stall["escape"]}', flush=True)
                     # Watch again from here, so a second dead end is noticed instead of waited out.
-                    previous, pending, open_stall, progress_frame = None, [], None, run.frame
+                    previous, open_stall, progress_frame = None, None, run.frame
                     recent.clear()
             if open_stall and args.give_up_minutes and run.frame - open_stall['noticed_frame'] >= args.give_up_minutes * MINUTE:
                 outcome = f'gave up in {open_stall["folder"]}'

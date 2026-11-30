@@ -25,14 +25,13 @@ from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS,
 
 from .cartridges import rom_candidates
 from .checkpoints import read_manifest
-from .events import diff
 from .game_data import VARIANT_ENV, current_variant
-from .invariants import BATTLE_RELOAD, Invariants
+from .invariants import BATTLE_RELOAD
 from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, W_EVENT_FLAGS, W_IS_IN_BATTLE, W_MONEY,
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
 from .runtime.headless import HeadlessRun
-from .runtime.supervision import Supervisor
+from .runtime.supervision import CANNOT_END, Supervisor
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, collected, held_rose
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
@@ -520,7 +519,7 @@ class Gen1Watch(PlannerMarks):
         self.reset()
 
     def reset(self):
-        self.previous, self.pending, self.checkpoint = None, [], None
+        self.previous, self.checkpoint = None, None
         self.throws = ThrowClock()
         self.counts, self.rising = None, {}
         # The map at the last look and whether it was dark, for the flash mark.
@@ -602,10 +601,8 @@ class Gen1Watch(PlannerMarks):
                  else f'One more of Pokédex {detail} for another adventure') for kind, detail in found]
 
     def observe(self, snapshot):
-        events = [event for event in self.pending if event.still(snapshot)]
-        new = diff(self.previous, snapshot, self.run.memory)
-        self.pending = [event for event in new if event.still is not None]
-        events += [event for event in new if event.still is None]
+        # The journal entries the run's read confirmed and wrote, taken once.
+        events, self.run.events = self.run.events, []
         # The first look only sets the best, as in the Gen II watch.
         memory, first = self.run.memory, not self.supervisor.best
         earned = bool(snapshot.valid and snapshot.started
@@ -898,7 +895,8 @@ def play(scenario, rom=None, progress=None):
         target = int(value) if name == 'owned' and value.isdigit() else None
         others, foe, inherited = 0, None, True
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
-        invariants = Invariants(run.generation)
+        # The run counts each decision as the application's worker does (HeadlessRun.step).
+        invariants = run.invariants
         while run.frame < end:
             snapshot = read()
             if snapshot.in_battle == 1:
@@ -937,9 +935,9 @@ def play(scenario, rom=None, progress=None):
             if held is not None and run.frame - churn.since >= held * MINUTE:
                 failure = f'{churn.key} held for {held} game minutes in one stretch'
                 break
-            tripped = invariants.observe(run.policy, snapshot, run.frame)
-            if tripped:
-                failure = f'{tripped[0]}: {invariants.tripped[tripped[0]]}'
+            if invariants.tripped:
+                kind = next(iter(invariants.tripped))
+                failure = f'{kind}: {invariants.tripped[kind]}'
                 break
             battle_frame = watch.battle_clock(snapshot, battle_frame, run.frame)
             worst = max(worst, run.frame - progress_frame)
@@ -956,7 +954,7 @@ def play(scenario, rom=None, progress=None):
                     failure = f'a battle could not end after {scenario.max_reloads} reloads'
                     break
                 if scenario.fallback and (reloads >= 2 or hopeless and watch.in_league(snapshot)):
-                    run.reload(scenario.fallback)
+                    run.reload(scenario.fallback, CANNOT_END)
                     if run.generation == 2:
                         # As the application does after a League attempt restarts from its entry save, a
                         # trainee the run took in stands down from League runs and the run is called off.
@@ -964,13 +962,12 @@ def play(scenario, rom=None, progress=None):
                         if league_restarted(run.policy, snapshot):
                             call_off_league(run.policy)
                 else:
-                    run.reload(scenario.checkpoint)
+                    run.reload(scenario.checkpoint, CANNOT_END)
                     if run.generation == 1:
                         apply_edits(run.pb.memory, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.reset()
-                invariants.reset()
                 # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None

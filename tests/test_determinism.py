@@ -14,6 +14,8 @@ import pytest
 pytest.importorskip('pyboy_rs')
 from pokecore import trace as core  # noqa: E402
 
+from pokesim.runtime.supervision import CANNOT_END  # noqa: E402
+
 RED = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
 CRYSTAL = Path(os.environ.get('GEN2_CARTRIDGE_DIR', 'roms')) / 'crystal.gbc'
 FRAMES = 20000
@@ -76,7 +78,7 @@ def play(start, folder, event):
             if not done and run.frame >= EVENT_FRAME:
                 done = True
                 if event == 'reload':
-                    run.reload(checkpoint)
+                    run.reload(checkpoint, CANNOT_END)
                 elif event == 'demand':
                     demand(generation, run)
             run.step(read())
@@ -133,7 +135,7 @@ def test_a_red_run_starts_with_the_rows_its_save_carries_and_keeps_its_own_on_a_
         with run.store.transaction() as db:
             assert claims.get(db, 'legendary', '144')['state'] == claims.DELIVERED
             claims.put(db, 'legendary', '144', claims.CONSUMED, frame=run.frame, species=144)
-        run.reload(checkpoint)
+        run.reload(checkpoint, CANNOT_END)
         # An application reload keeps its adventure's rows, so the run's store keeps the spent claim.
         with run.store.reading() as db:
             assert claims.get(db, 'legendary', '144')['state'] == claims.CONSUMED
@@ -162,7 +164,7 @@ def test_a_crystal_run_starts_with_the_rows_its_save_carries_and_keeps_its_own_o
         with run.store.transaction() as db:
             assert claims.get(db, 'legendary', '243')['state'] == claims.DELIVERED
             claims.put(db, 'legendary', '243', claims.CONSUMED, frame=run.frame, species=243)
-        run.reload(checkpoint)
+        run.reload(checkpoint, CANNOT_END)
         # An application reload keeps its adventure's rows, so the run's store keeps the spent claim.
         with run.store.reading() as db:
             assert claims.get(db, 'legendary', '243')['state'] == claims.CONSUMED

@@ -50,7 +50,12 @@ class GameAdapter(Protocol):
         """Start a new game with no checkpoint."""
 
     def read(self, run):
-        """The snapshot of the game as it is now."""
+        """The snapshot of the game as it is now. A Red, Blue or Yellow read also leaves the journal entries
+        it confirms in ``run.events``, each written to the run's store as the application writes them."""
+
+    def decided(self, run, snapshot):
+        """Count the decision the policy just made from ``snapshot`` in ``run.invariants``, as the
+        application's worker of this generation counts it."""
 
     def options(self, pb):
         """Write the text speed and battle animation byte."""

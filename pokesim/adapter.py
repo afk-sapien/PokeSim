@@ -28,8 +28,9 @@ class Gen1Adapter:
             variant = 'yellow' if self.yellow else 'red'
             raise ValueError(f'This cartridge needs {VARIANT_ENV}={variant} before pokesim is imported')
         self.version = 'yellow' if self.yellow else 'blue' if sha1 == BLUE_SHA1 else 'red'
-        # The snapshot the last read decoded, since the start or the last load.
-        self.last = None
+        # The last read's baseline for the journal entries, since the start or the last load, and the
+        # entries it left waiting for the next read to confirm.
+        self.last, self.pending = None, []
 
     def boot(self, run, rom, trace=None, fair_wild_dvs=None):
         from pokecore.emulator import Emulator as CoreEmulator
@@ -65,6 +66,7 @@ class Gen1Adapter:
         and the Pokédex goals the application keeps in its adventure's (store_observe.py). The policy
         is not attached to it, so losses, trades and League marks stay as a run without an adventure
         keeps them."""
+        from .catches import CatchTracker
         from .legendary import LegendaryRecovery
         from .legendary_returns import StepTracker
         from .milestones import MilestoneTracker
@@ -72,10 +74,14 @@ class Gen1Adapter:
         # After the trace, which must know every hook.
         run.step_tracker = StepTracker(run.store, self.sha1, clock=lambda: run.frame / 60)
         run.step_tracker.attach(run.pb)
+        # Each catch writes its progress row, as the application's tracker does.
+        run.catch_tracker = CatchTracker(run.store, self.sha1)
+        run.catch_tracker.attach(run.pb)
         run.milestones = MilestoneTracker(run.store)
         run.legendary_recovery = LegendaryRecovery()
 
     def new_policy(self, run, seed):
+        from . import invariants
         from .planning.cost import wild_odds
         from .policies.strategic import StrategicPolicy
         from .tm_shop import cartridge_data
@@ -85,24 +91,50 @@ class Gen1Adapter:
         # As the application's emulator attaches them. Without them the policy teaches no TM and the
         # Champion counter sells nothing.
         policy.tm_moves, policy.tm_compatible = cartridge_data(self.rom.read_bytes())
+        invariants.attach(run, policy)
         return policy
 
     def start_fresh(self, run):
         pass
 
     def read(self, run):
+        """The snapshot now, observed in the application's order (Emulator._observe_snapshot): the
+        journal entries since the last read, the story flags, then the store. The entries go to the run's
+        store, as the application journals them, and stay in ``run.events`` until the next read."""
         from . import store_observe
+        from .events import diff
         from .ram import end_damaged_nicknames, read_snapshot, start_wild_battle
+        last = self.last
         snap = read_snapshot(run.pb.memory, run.frame)
-        # As the application's observe step does (Emulator._observe_snapshot).
-        if end_damaged_nicknames(run.pb.memory, snap.party, self.last and self.last.party):
+        if end_damaged_nicknames(run.pb.memory, snap.party, last and last.party):
             snap = read_snapshot(run.pb.memory, run.frame)
-        start_wild_battle(run.pb.memory, snap, self.last)
+        start_wild_battle(run.pb.memory, snap, last)
+        new = diff(last, snap, run.memory)
+        if snap.valid and snap.started:
+            run.goal_watch.story(run.store, snap.event_flags)
+        # A PC transfer briefly leaves the party invalid, so a recent valid read stays the baseline.
+        if snap.valid or last is None or not 0 <= snap.frame - last.frame <= 120:
+            self.last = snap
+        # Last read's tentative entries hold if this read still shows them, and this read's wait for the next.
+        events = [event for event in self.pending if event.still(snap)]
+        self.pending = [event for event in new if event.still is not None]
+        events += [event for event in new if event.still is None]
         # Before the decision, as the application observes before its next one. The run's frames
         # stand in for the PlayClock, as for the goals' stand-downs.
-        _, snap, _ = store_observe.observe(run, snap, run.frame)
-        self.last = snap
+        found, snap, restored = store_observe.observe(run, snap, run.frame)
+        events += found
+        if restored:
+            self.last = snap
+        for event in events:
+            run.store.add_event(event, snap, None, None)
+        run.events = events
         return snap
+
+    def decided(self, run, snapshot):
+        """Count the decision and journal the entries it queued, as the application's worker does."""
+        from . import invariants
+        for event in invariants.decided(run, snapshot):
+            run.store.add_event(event, snapshot, None, None)
 
     def options(self, pb):
         from .runtime.game_loop import write_gen1_options
@@ -131,8 +163,8 @@ class Gen1Adapter:
         if first and metadata.get('store_rows'):
             store_observe.put_rows(run.store, metadata['store_rows'], 1)
             run.step_tracker.read()
-        # The application's load forgets its last snapshot too.
-        self.last = None
+        # The application's load forgets its last snapshot and its tentative entries too.
+        self.last, self.pending = None, []
 
     def manifest_fields(self, run):
         from . import store_observe

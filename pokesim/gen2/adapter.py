@@ -107,6 +107,11 @@ class Gen2Adapter:
                 snapshot = count_league(run.history, self.data, read_snapshot(run.pb.memory, self.data, run.frame))
         return snapshot
 
+    def decided(self, run, snapshot):
+        # As the Gen II worker counts a decision. The run has no goal watch, so pick_repeat stays at none.
+        from .. import invariants
+        invariants.count(run, snapshot)
+
     def options(self, pb):
         write_options(pb, self.data)
 

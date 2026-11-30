@@ -60,7 +60,7 @@ def test_the_same_goal_standing_down_four_times_in_a_row_is_a_loop():
 
 def test_a_kanto_marathon_checkpoint_restarts_the_quiet_clock():
     collection = SimpleNamespace(project={'method': 'marathon', 'checkpoint': 3})
-    watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection=collection)))
+    watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection=collection), events=[]))
     snapshot = read_snapshot(cartridge(), 0)
     assert watch.observe(snapshot)[1] is False                      # the first look only sets the mark
     assert watch.observe(snapshot)[1] is False

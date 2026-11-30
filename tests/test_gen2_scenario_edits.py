@@ -283,6 +283,8 @@ class Run:
                                       details=lambda: {'reason': 'test'})
         self.data = SimpleNamespace(species={}, events={})
         self.history = {}
+        from pokesim.invariants import Invariants
+        self.invariants = Invariants(2)
 
     def read(self):
         return SimpleNamespace(valid=True, started=True, map=1, map_name='Olivine City', party=(), owned=frozenset(),
