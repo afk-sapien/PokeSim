@@ -52,9 +52,10 @@ from pokecore.gen1 import (
 from .display_names import place_name
 from .game_data import load
 from dataclasses import dataclass, fields, replace
-from pokecore.formulas import level_at
-from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records
-from pokecore.gen1 import BIT_TRANSFORMED, W_ENEMY_BATTLE_STATUS3, W_MAP_PAL_OFFSET, W_TOWN_VISITED, read_party
+from pokecore.formulas import day_care_fee, level_at
+from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records, read_daycare
+from pokecore.gen1 import (BIT_TRANSFORMED, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_ENEMY_BATTLE_STATUS3,
+                           W_MAP_PAL_OFFSET, W_TOWN_VISITED, read_party)
 from pokecore.regions import region
 from pokecore import repairs
 
@@ -136,6 +137,10 @@ class StoredMon:
     # with the species' types and cancels the trade when they differ.
     types: tuple[int, ...] = ()
 
+    @property
+    def name(self) -> str:
+        return SPECIES_NAMES.get(self.species, f"#{self.species}")
+
 
 _STORED_FIELDS = tuple(field.name for field in fields(StoredMon))
 
@@ -183,6 +188,10 @@ class Snapshot:
     dark: bool = False
     # The towns and cities entered so far, one bit per map ID (wTownVisitedFlag).
     towns_visited: int = 0
+    # The Pokémon the Day Care holds, at the level its experience has reached, and what taking it back costs.
+    # It is no box's Pokémon, so it is never offered for a trade or a release.
+    daycare: StoredMon | None = None
+    daycare_fee: int = 0
 
     def storage_entries(self):
         """Expose individual data while preserving legacy compact storage snapshots."""
@@ -305,6 +314,9 @@ class Snapshot:
                         "pokemon": [{**mon, "box": mon['box'] + 1, "position": mon['position'] + 1,
                                      "name": SPECIES_NAMES.get(mon['species'], "Unknown")}
                                     for mon in self.storage_entries()]},
+            "daycare": self.daycare and {
+                **{name: getattr(self.daycare, name) for name in _STORED_FIELDS if name not in ('box', 'position')},
+                "name": self.daycare.name, "fee": self.daycare_fee},
         }
 
 
@@ -417,6 +429,30 @@ def _read_storage(mem, counts=None):
     return tuple(stored), tuple(rows), tuple(unlisted)
 
 
+def read_day_care(mem):
+    """(the Pokémon the Day Care holds, the fee to take it back), or (None, 0) when it holds none.
+
+    pokecore's read_daycare gives the level it was left at. The level here is the one its experience has
+    reached, as the cartridge works it out when it hands the Pokémon back. It is worked out again only when
+    the Day Care's bytes change (pokecore.regions).
+    """
+    from .strategy_data import MOVES as MOVE_DATA
+    raw = bytes(mem[W_DAY_CARE_IN_USE:W_DAY_CARE_MON + 33])
+    return region('gen1 day care', raw, MOVE_DATA, lambda: _day_care(mem, raw[-4:], MOVE_DATA))
+
+
+def _day_care(mem, raw_pp, move_data):
+    from .strategy_data import SPECIES
+    mon = read_daycare(mem)
+    growth = mon and 1 <= mon.level <= 100 and SPECIES.get(mon.species, {}).get('growth')
+    if not growth:
+        return None, 0
+    return (StoredMon(None, 0, mon.species, level_at(mon.experience, growth), mon.nick, mon.moves, mon.experience,
+                      mon.dvs, mon.stat_exp, mon.trainer_id, hp=mon.hp, status=mon.status, pp=mon.pp,
+                      max_pp=_max_pp(mon.moves, raw_pp, move_data), types=tuple(mon.types)),
+            day_care_fee(mon.level, mon.experience, growth))
+
+
 # A torn party read waits for the last whole party read this long, the window in which the
 # observation baseline also stays across a PC transfer. A withdraw's torn window is at most 47 frames.
 WHOLE_PARTY_FRAMES = 120
@@ -493,6 +529,7 @@ def _decode_snapshot(mem, frame: int) -> Snapshot:
     decoded['player_id'] = mem[W_PLAYER_ID] << 8 | mem[W_PLAYER_ID + 1]
     decoded['dark'] = bool(mem[W_MAP_PAL_OFFSET])
     decoded['towns_visited'] = mem[W_TOWN_VISITED] | mem[W_TOWN_VISITED + 1] << 8
+    decoded['daycare'], decoded['daycare_fee'] = read_day_care(mem)
     if decoded['in_battle'] and mem[W_ENEMY_STATUS3] & TRANSFORMED:
         # A transformed Ditto reads as the player's species, and species2 keeps the one that was met.
         decoded['enemy_species'] = mem[W_ENEMY_SPECIES2]

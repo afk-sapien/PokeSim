@@ -176,6 +176,22 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         if a.species == b.species and (a.hp or 0) > 0 and b.hp == 0 and not cur.all_fainted:
             events.append(Event("faint", f"{_mon_label(b)} fainted", priority=MINIMAL,
                                 still=lambda s, i=len(events): True))
+    # --- the Day Care ---
+    # Each level its Pokémon walks is shown, but it is no progress, since walking earns it whatever the project
+    # is. Its return is the level row a trained copy writes. The cartridge empties the Day Care before the
+    # Pokémon reaches the party, so the read that sees it empty writes the row, and the party copy that
+    # arrives after has no earlier copy to gain on.
+    a, b = prev.daycare, cur.daycare
+    if a is not None and b is None:
+        dex = SPECIES_DEX.get(a.species)
+        events.append(Event("level", f"{_mon_label(a)} came back from the Day Care at level {a.level}",
+                            priority=HIGH if a.level in (50, 100) else NORMAL if a.level % 10 == 0 else MINIMAL,
+                            tags="arrow_up", species=dex, identity=mon_identity(a.trainer_id, a.dvs, dex),
+                            score=a.level, still=lambda s: s.daycare is None))
+    elif a is not None and (a.trainer_id, a.dvs, a.species) == (b.trainer_id, b.dvs, b.species) and b.level > a.level:
+        events.append(Event("day_care", f"{_mon_label(b)} grew to level {b.level} at the Day Care",
+                            priority=NORMAL if b.level % 10 == 0 else MINIMAL, tags="arrow_up",
+                            species=SPECIES_DEX.get(b.species)))
     if cur.all_fainted and not prev.all_fainted:
         events.append(Event("blackout", "Blacked out!",
                             f"The whole party fainted on {cur.map_name}" +

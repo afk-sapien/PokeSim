@@ -45,5 +45,4 @@ def day_care_fee(start_level, experience, growth):
     100, plus 100 for each level its experience has reached past ``start_level``, counted up to
     level 100. Both generations charge it.
     """
-    reached = max(level for level in range(start_level, 101) if experience_at(level, growth) <= experience)
-    return (reached - start_level + 1) * 100
+    return (max(level_at(experience, growth), start_level) - start_level + 1) * 100

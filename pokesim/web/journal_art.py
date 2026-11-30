@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-SPECIES_TYPES = ('catch', 'obtain', 'hatch', 'evolve', 'level')
+SPECIES_TYPES = ('catch', 'obtain', 'hatch', 'evolve', 'level', 'day_care')
 # The species name is the last capture group that matches. A level-up names the Pokémon by its
 # nickname, which only resolves when the player kept the species name.
 PATTERNS = (
@@ -17,7 +17,8 @@ PATTERNS = (
     re.compile(r'^(.+?) joined the Pok[eé]dex$'),
     re.compile(r'^(.+?) hatched from its Egg$'),
     re.compile(r'^.+? evolved into (.+?)!?$'),
-    re.compile(r'^(.+?) grew to level \d+$'),
+    re.compile(r'^(.+?) grew to level \d+(?: at the Day Care)?$'),
+    re.compile(r'^(.+?) came back from the Day Care at level \d+$'),
 )
 
 

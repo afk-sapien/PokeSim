@@ -21,7 +21,8 @@ def marathons(db, course='Kanto Marathon'):
 
 def collection(snapshot):
     from .pokemon import dv_rating, stored_strength
-    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    daycare = getattr(snapshot, 'daycare', None)
+    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries() + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
     complete = all(power is not None for power in powers)
