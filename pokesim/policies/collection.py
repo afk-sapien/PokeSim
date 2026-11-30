@@ -59,6 +59,9 @@ FRAMES_PER_EXPERIENCE = 5
 # ten times what a training step earns per frame, and Red's training share fell from 57% to 2% while its
 # hunts walked to marts and PCs. The trade-off is set out in docs/history/planner-systems.md.
 HUNT_TIER = Tier.FILLER
+# The least the Day Care asks to give a copy back (pokecore.formulas.day_care_fee), so a copy goes in only
+# when the purse already covers that over tm_shop.RESERVE.
+DAY_CARE_FEE = 100
 # Fewest uses a trainee's attacking moves must hold between heals. A Red Chansey whose only attack was
 # Double Slap, 10 uses, trained for 600000 frames and walked to the Pokémon Center a hundred times.
 TRAINING_PP = 20
@@ -219,6 +222,9 @@ def candidate(project, travel, tails, short, owned, wild=None):
     elif method == 'train':
         # A family with its level 100 credit gains nothing the Pokédex counts, so its training is filler.
         tier, value = Tier.FILLER, values.SMALL
+    elif method == 'day_care':
+        # The Day Care walks its copy to 100, so an errand for a family short of its credit counts as training.
+        tier, value = (Tier.UPGRADE, values.LEVEL_100) if project.get('mastery_needed') else (Tier.FILLER, values.SMALL)
     elif legendary_project(project):
         # A returned legendary the Pokédex already has is a repeat, not an entry.
         tier, value = (Tier.PROGRESS, values.NEW_ENTRY) if dex(sid) not in owned else (Tier.UPGRADE, values.SMALL)
@@ -611,6 +617,23 @@ def training_family(sid):
     return sorted(family)
 
 
+def enters_day_care(mon):
+    """Whether ``mon``, a party or storage row, may walk to 100 at the Day Care: below 100, holding no HM
+    move, with no level evolution left, and knowing every move its learnset still teaches. The Day Care
+    neither evolves a Pokémon nor asks it to learn a move."""
+    from .battle import HM_MOVES
+    sid, level, moves = mon['species'], mon['level'], mon['moves']
+    return (level < 100 and not HM_MOVES & set(moves)
+            and not any(evo['method'] == 'level' for evo in EVOS.get(sid, []))
+            and not any(learned > level and move not in moves for learned, move in SPECIES[sid]['learnset']))
+
+
+def seat_reference(project):
+    """The partner reference of the member a Day Care errand lends its seat from."""
+    return {'trainee_key': project['seat_key'], 'family': project['seat_family'],
+            'trainee_nick': project['seat_nick'], 'scoped_partner': True}
+
+
 # Another adventure's partner requests last 3 game minutes. The coordinator sends them again sooner.
 DEMAND_FRAMES = 10_800
 
@@ -638,6 +661,11 @@ class Collection:
         self.eevee_choice = 134
         self.dojo_choice = 106
         self.trade_preferences = lambda: {}
+        # The release requests by identity, which the policy hands. A copy with one never goes to the Day Care.
+        self.release_requests = lambda: {}
+        # The Day Care project under way until its last move, so a manager or a stand-down that sets it aside
+        # never leaves the party a seat short (day_care_move).
+        self.day_care_errand = None
         # The PC as the next release rates it. The policy hands its own pc_rated, the battle's rating.
         self.pc_rated = self.demand_rated
         self.history = []
@@ -687,9 +715,12 @@ class Collection:
     def demand(self):
         return self.peer_demand if self.clock < self.demand_until else {}
 
-    def credit_short(self, family):
-        """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks."""
+    def credit_short(self, family, s=None):
+        """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks. Given the
+        snapshot ``s``, the credit of a copy walking at the Day Care counts as held, as it will be."""
         held = set(self.milestones.get('level_100', ()))
+        if getattr(s, 'daycare', None) is not None:
+            held |= level_credit(s.daycare.species)
         return any(level_credit(relative) - held for relative in family)
 
     def teach_plan(self, s, mon):
@@ -699,7 +730,7 @@ class Collection:
         (docs/design/finished-adventures.md section 3.1)."""
         from ..battle_power import battler
         from ..tm_shop import teach_first
-        if not self.credit_short(training_family(mon['species'])):
+        if not self.credit_short(training_family(mon['species']), s):
             return None
         partner = battler(mon)
         return None if partner is None else teach_first(partner, s, self.tm_moves, self.tm_compatible)
@@ -722,8 +753,108 @@ class Collection:
             return values.SMALL
         share = paid / len(fighters)
         steps = [values.level_step(mon.level, level_after(mon.level, SPECIES.get(mon.species, {}).get('growth'), share))
-                 for mon in below if self.credit_short(training_family(mon.species))]
+                 for mon in below if self.credit_short(training_family(mon.species), s)]
         return max(values.SMALL, sum(steps))
+
+    def day_care_offer(self, s, preferences):
+        """The Day Care errand the draw offers after the Champion, or None.
+
+        A copy at the Day Care comes back at 100 once the purse covers its fee over tm_shop.RESERVE.
+        With the Day Care empty, a boxed copy that enters_day_care goes in: first one no machine lets
+        train, then the slowest to 100 by battle frames, then one whose family is short of its credit. A
+        copy the trainer means to release, offer or keep, the project's trainee and the reserve the next
+        League run brings out stay. A full party lends the seat of a level 100 member, which the errand
+        boxes first and gives back last (day_care_move), so the party is never left a seat short.
+        """
+        from ..battle_power import battler
+        from ..tm_shop import RESERVE, teach_first
+        from ..trade.preferences import identity
+        from .team import reserve_to_deposit
+        if not self.completed_champion or not partner_exchange_possible(s) or s.box_full and s.next_free_box is None:
+            return None
+        seat = {'seat_key': None}
+        if len(s.party) >= 6:
+            index = reserve_to_deposit(s, prefer_completed=True)
+            lent = s.party[index] if index is not None else None
+            if lent is None or lent.level < 100 or not identity(asdict(lent)):
+                return None
+            seat = {'seat_key': identity(asdict(lent)), 'seat_family': [lent.species], 'seat_nick': lent.nick}
+            if len(self.partner_matches(s, seat_reference(seat))) != 1:
+                return None
+
+        def errand(mon, **fields):
+            return {'method': 'day_care', 'trainee_key': identity(mon), 'parent': mon['species'],
+                    'family': [mon['species']], 'trainee_nick': mon.get('nick', ''), 'scoped_partner': True,
+                    **seat, **fields}
+        if s.daycare is not None:
+            inside = asdict(s.daycare)
+            if s.daycare.level < 100 or s.daycare_fee > s.money - RESERVE or not identity(inside):
+                return None
+            return errand(inside, mastery_needed=self.credit_short(training_family(s.daycare.species)))
+        if s.money - RESERVE < DAY_CARE_FEE:
+            return None
+        reserve = league_rotation.select_reserve(s, preferences, self.league_appearances)
+        kept = [identity(reserve)] if reserve is not None else []
+        kept += [p.get('trainee_key') for p in (self.project, (self.paused or {}).get('project')) if p]
+        kept += list(self.release_requests())
+        choices = []
+        for mon in s.storage_entries():
+            key = identity(mon)
+            if (not key or not enters_day_care(mon) or any(other and same(key, other) for other in kept)
+                    or preferences.get(key, {}).get('state') in ('offered', 'locked')):
+                continue
+            project = errand(mon, mastery_needed=self.credit_short(training_family(mon['species']), s))
+            if len(self.partner_matches(s, project)) != 1:
+                continue
+            partner = battler(mon)
+            no_machine = not can_train(mon) and (
+                partner is None or teach_first(partner, s, self.tm_moves, self.tm_compatible) is None)
+            growth = SPECIES[mon['species']]['growth']
+            left = experience_at_level(100, growth) - max(mon['experience'], experience_at_level(mon['level'], growth))
+            choices.append(((not no_machine, -left * FRAMES_PER_EXPERIENCE, not project['mastery_needed']), project))
+        return min(choices, key=lambda choice: choice[0])[1] if choices else None
+
+    @staticmethod
+    def day_care_move(s, p):
+        """The next move of the Day Care errand ``p``: ('give', party index) or ('take', None) at the Day
+        Care, ('deposit', party index) or ('withdraw', storage row) at a PC, None once it is done, or an
+        Abandon when its copy or its seat went elsewhere.
+
+        The copy goes in from a box and comes back to one. An errand that lent a seat boxes that member
+        first and withdraws the same member last, so no other rule moves either of them.
+        """
+        from ..trade.preferences import identity
+        lent = p.get('seat_key') is not None
+        seats = Collection.partner_matches(s, seat_reference(p)) if lent else []
+
+        def seat_back():
+            if len(seats) == 1 and seats[0].get('party_index') is None and len(s.party) < 6:
+                return 'withdraw', seats[0]
+            return None
+
+        def seat_out():
+            index = seats[0].get('party_index') if len(seats) == 1 else None
+            return ('deposit', index) if index is not None else Abandon('The member that lends its seat is gone')
+
+        inside = (s.daycare is not None and s.daycare.species in p['family']
+                  and same(identity(asdict(s.daycare)), p['trainee_key']))
+        if inside:
+            if s.daycare.level < 100:
+                return seat_back()
+            return ('take', None) if len(s.party) < 6 else seat_out()
+        copies = Collection.partner_matches(s, p)
+        if len(copies) != 1:
+            return seat_back() or Abandon('The copy for the Day Care is gone' if not copies
+                                          else 'More than one copy matches the Day Care errand')
+        copy = copies[0]
+        index = copy.get('party_index')
+        if copy['level'] >= 100:
+            return ('deposit', index) if index is not None else seat_back()
+        if s.daycare is not None:
+            return seat_back() or Abandon('Another Pokémon is at the Day Care')
+        if index is not None:
+            return 'give', index
+        return ('withdraw', copy) if len(s.party) < 6 else seat_out()
 
     def demand_rated(self, s):
         """The PC rated with the peers' demand and no plans or trade settings, for a Collection with no policy."""
@@ -762,7 +893,7 @@ class Collection:
         return target
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','last_repeat','last_hunt','quality_searches','capture_searches','deferred_catches','next_marathon','marathon_records','activity_events','paused')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','last_repeat','last_hunt','quality_searches','capture_searches','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
                 'director': self.director.state_dict()}
 
     def defer(self, s, species):
@@ -848,6 +979,7 @@ class Collection:
         self.marathon_records = data.get('marathon_records', {})
         self.activity_events = data.get('activity_events', [])
         self.deferred_catches = data.get('deferred_catches', {})
+        self.day_care_errand = data.get('day_care_errand')
         for key in self.state_dict():
             if key in data and key not in ('director', 'remaining'):
                 setattr(self,key,data[key])
@@ -1309,6 +1441,18 @@ class Collection:
         if self.project:
             goal = self.goal(s)
             return None if goal is None else (goal, None, None)
+        if self.day_care_errand is not None:
+            # A Day Care errand set aside before its last move takes the turn back, so a lent seat comes
+            # home before anything else is drawn. One that stood down waits it out, and meanwhile the draw
+            # starts no training or League run (offers).
+            errand = self.day_care_errand
+            move = self.day_care_move(s, errand)
+            if move is None or isinstance(move, Abandon):
+                self.day_care_errand = None
+            elif not self.director.waiting(kinds.rules('day_care').key(errand), self.clock):
+                self._start(s, nav, dict(errand), None, None)
+                goal = self.goal(s)
+                return None if goal is None else (goal, None, None)
         token = self.plan_token(s)
         if token == self.idle_token and s.frame < self.idle_until:
             return None
@@ -1378,6 +1522,8 @@ class Collection:
             self.marathon_previous = None
         if project.get('dv_hunt'):
             self.last_hunt[str(project['species'])] = self.clock
+        if project['method'] == 'day_care':
+            self.day_care_errand = dict(project)
         self.idle_frames = 0
         self.project_maps = [s.map]
         self.project_flags = list(s.event_flags)
@@ -1611,6 +1757,8 @@ class Collection:
             if (exchange or mon['box'] is None) and plan is not None:
                 reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
         waiting = False
+        # A Day Care errand not yet done, which may hold a member's seat (pick).
+        lent = self.day_care_errand is not None
         for mon, plan in zip(individuals, ready):
             sid, level, box = mon['species'], mon['level'], mon.get('box')
             family = training_family(sid)
@@ -1645,6 +1793,10 @@ class Collection:
             if plan == 'wait':
                 waiting = True
                 continue
+            # A family whose credit a copy walks to at the Day Care trains nothing for it meanwhile, and
+            # nobody trains while a Day Care errand has a seat out (pick).
+            if lent or self.credit_short(family) and not self.credit_short(family, s):
+                continue
             # Aim for the next ten rather than the whole climb. Training to 100 in one project
             # held a partner for hundreds of game hours while trades and unregistered species
             # waited; a ten level step finishes, hands the turn back, and resumes later.
@@ -1654,7 +1806,11 @@ class Collection:
                  'investment_priority': investment['priority'],
                  'investment_reason': investment['reason'],
                  'perfect_partner': is_perfect(mon),
-                 'mastery_needed': self.credit_short(family)})
+                 'mastery_needed': self.credit_short(family, s)})
+        if not lent:
+            errand = self.day_care_offer(s, preferences)
+            if errand is not None:
+                add(errand)
         if self.marathon_due(s, nav):
             add(marathon.candidate())
         from .ledger import funds_short
@@ -1664,7 +1820,7 @@ class Collection:
             # At the cap the prize funds nothing, so the rematch is worth only the experience it pays, and
             # a party with nobody to take it gains nothing from one.
             rematch['league_gain'] = self.league_gain(s)
-        if short or rematch['league_gain']:
+        if not lent and (short or rematch['league_gain']):
             add(rematch)
         porygon = next(sid for sid,mon in SPECIES.items() if mon['dex']==137)
         if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):

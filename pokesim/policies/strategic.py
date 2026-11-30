@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import asdict, replace
 from functools import partial
 
-from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DepositItem, DepositPokemon, FieldMove, LearnMove,
+from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, DepositItem, DepositPokemon, FieldMove, LearnMove,
                                     ReleasePokemon, ReorderParty, RunAway, SellItem, SwitchPokemon, UseItem, WithdrawPokemon,
                                     item_kind)
 
@@ -221,6 +221,7 @@ class StrategicPolicy(Policy):
         # The best fighter level that lost to each boss. Store.attach keeps it in the adventure's store.
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
+        self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
         self.collection.pc_rated = lambda snapshot: self.pc_rated(snapshot)
         # Always the adventure-choices stream, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
@@ -770,6 +771,10 @@ class StrategicPolicy(Policy):
         return actions
 
     def _dispatch(self, s, scr, kind, mem):
+        if kind in ('dialogue', 'yes_no') and self.goal is not None and self.goal.key == 'collect_day_care':
+            actions = self._day_care(s, scr, kind)
+            if actions is not None:
+                return actions
         text = ScreenText(scr.text.upper())
         active = min(mem[W_PLAYER_MON_NUMBER], max(0, len(s.party) - 1))
         if kind == "yes_no":
@@ -1864,6 +1869,20 @@ class StrategicPolicy(Policy):
 
     def _ui(self):
         return gen1_ui(self.sp)
+
+    def _day_care(self, s, scr, kind):
+        """The Day Care errand's talk with the gentleman, which the Core shortcut answers: leave the party
+        member the errand names, or take the copy back. A prompt the errand has no move for is refused."""
+        project = self.collection.project
+        if s.map != MAPS['DAYCARE'] or not project or project.get('method') != 'day_care':
+            return None
+        move = Collection.day_care_move(s, project)
+        if isinstance(move, tuple) and move[0] in ('give', 'take'):
+            purpose = 'Leave a Pokémon at the Day Care' if move[0] == 'give' else 'Take a Pokémon back from the Day Care'
+            actions = self._start_shortcut(s, DayCare(0, move[1]), ('day_care', move[1]), purpose)
+            if actions:
+                return actions
+        return self._select(scr, 1) if kind == 'yes_no' else tap('b')
 
     def _start_shortcut(self, s, machine, key, purpose, on_done=None):
         """Begin a Core shortcut. None when it refuses, failed here recently, or memory is unavailable."""

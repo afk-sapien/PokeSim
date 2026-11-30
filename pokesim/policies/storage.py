@@ -140,6 +140,8 @@ class StorageController:
             return snapshot.next_free_box
         if goal_key in FIELD_MOVE_GOALS:
             return self.field_move_box(snapshot, goal_key)
+        if day_care(goal_key, project):
+            return day_care_box(snapshot, Collection.day_care_move(snapshot, project))
         return project.get('box') if goal_key in ('party_collection', 'party_league') and project else None
 
     @staticmethod
@@ -171,6 +173,8 @@ class StorageController:
                     return self.change_box(screen, release[0], 'Open the box holding the spare duplicate')
                 return MenuDecision(tap('b'), 'Let a spare duplicate go, keeping one of every species',
                                     request=('release', release[1]))
+            if day_care(goal_key, project):
+                return self.day_care_step(snapshot, screen, project)
             if goal_key == 'party_box' or (goal_key in ('party_collection', 'party_league') and len(snapshot.party) < 6
                                            and project and project.get('box') != snapshot.active_box):
                 return self.change_box(screen, self.box_target(snapshot, goal_key, project, preferences, collection),
@@ -186,3 +190,36 @@ class StorageController:
             return MenuDecision(tap('b'), 'Deposit a reserve Pokémon' if self.operation == 'deposit'
                                 else 'Withdraw a stored partner', request=(self.operation, target))
         raise ValueError(f'Unsupported PC menu: {kind}')
+
+    def day_care_step(self, snapshot, screen, project):
+        """The PC move of the Day Care errand ``project`` (Collection.day_care_move), after opening its box."""
+        move = Collection.day_care_move(snapshot, project)
+        if not isinstance(move, tuple) or move[0] not in ('deposit', 'withdraw'):
+            return MenuDecision(tap('b'))
+        box = day_care_box(snapshot, move)
+        if box is not None:
+            return self.change_box(screen, box, 'Open the box the Day Care errand needs')
+        self.operation = move[0]
+        if move[0] == 'deposit':
+            if snapshot.box_full:
+                return MenuDecision(tap('b'))
+            return MenuDecision(tap('b'), 'Box a Pokémon for the Day Care errand', request=('deposit', move[1]))
+        return MenuDecision(tap('b'), 'Withdraw a Pokémon for the Day Care errand',
+                            request=('withdraw', move[1]['position']))
+
+
+def day_care(goal_key, project):
+    """Whether ``goal_key`` is a PC visit of a Day Care errand."""
+    return goal_key == 'party_collection' and bool(project) and project.get('method') == 'day_care'
+
+
+def day_care_box(snapshot, move):
+    """The box a Day Care errand's PC ``move`` needs open: one with room for a deposit, or the box of the
+    Pokémon to withdraw. None when the open box serves."""
+    if not isinstance(move, tuple):
+        return None
+    if move[0] == 'deposit' and snapshot.box_full:
+        return snapshot.next_free_box
+    if move[0] == 'withdraw' and move[1]['box'] != snapshot.active_box:
+        return move[1]['box']
+    return None

@@ -561,9 +561,42 @@ class Train(Partner):
         return f'{c.name(run["parent"])} toward level {run["target_level"]}'
 
 
+class DayCare(Kind):
+    """Leave a boxed copy at the Day Care to walk to 100, or take it back to a box at 100. Each move
+    comes from Collection.day_care_move, which also gives back any seat the errand lent."""
+    kind = 'day_care'
+    category = 'training'
+    about = 'leave a held Pokémon at the Day Care to reach level 100'
+    params = (PARENT,)
+
+    def key(self, p):
+        return f'day_care:{p["trainee_key"]}'
+
+    def step(self, view, p):
+        move = c.Collection.day_care_move(view.s, p)
+        if not isinstance(move, tuple):
+            return None
+        name = p.get('trainee_nick') or c.name(p['parent'])
+        if move[0] == 'give':
+            return object_goal('collect_day_care', f'Leave {name} at the Day Care',
+                               'It gains a level for each walk while it waits there', 'DAYCARE', 'DAYCARE_GENTLEMAN')
+        if move[0] == 'take':
+            return object_goal('collect_day_care', f'Take {name} back from the Day Care',
+                               'It reached level 100', 'DAYCARE', 'DAYCARE_GENTLEMAN')
+        return Goal('party_collection', 'Swap a Pokémon at the PC', f'Carry {name} between the boxes and the Day Care',
+                    c.CENTERS, 'up', True)
+
+    def finished(self, view, run):
+        move = c.Collection.day_care_move(view.s, run)
+        return move if isinstance(move, Abandon) else move is None
+
+    def label(self, run):
+        return f'{c.name(run["parent"])} at the Day Care'
+
+
 RULES = {rules.kind: rules for rules in (
     Grass(), Surf(), Fish(), Safari(), Static(), Gift(), Trade(), Fossil(), ReturnFossil(), Marathon(),
-    Rematch(), Trainer(), Explore(), Prize(), Rod(), Amber(), Evolve(), Train())}
+    Rematch(), Trainer(), Explore(), Prize(), Rod(), Amber(), Evolve(), Train(), DayCare())}
 OTHER = Kind()
 
 
