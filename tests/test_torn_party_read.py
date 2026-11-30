@@ -201,3 +201,72 @@ def test_the_withdraw_confirm_never_sees_the_party_that_stands_in():
             assert len(party) == confirm.before[0] + 1, f'frame {frame}'
         torn = memory.torn_party_reads if hasattr(memory, 'torn_party_reads') else 0
     assert confirmed and torn >= 10
+
+
+def repeat_of(species, held, catch_goal=1):
+    """A Collection running a repeat catch of ``species`` that started with ``held`` copies."""
+    from pokesim.policies.collection import Collection
+    collection = Collection()
+    collection.project = {'method': 'grass', 'species': species, 'key': 'repeat', 'repeat': True,
+                          'initial_count': held, 'catch_goal': catch_goal}
+    collection.remaining = 36000
+    return collection
+
+
+@needs_saffron
+def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
+    # pret's _MoveMon copies the withdrawn Pokémon into the party before RemovePokemon takes it out of
+    # the box, so for a frame the game holds it twice, and that read is whole. A repeat of its species
+    # counted the second copy as a catch there and finished. The policy tells observe that a shortcut
+    # runs, and no project is judged until it settles.
+    from pokesim.policies.collection import held_count
+    frames = saffron_withdraw()
+    _, memory = next(frames)
+    s = ram.read_snapshot(memory, 0)
+    species = s.boxed_pokemon[0][0]
+    held = held_count(s, species)
+    collection = repeat_of(species, held)
+    # The catch count in gains keeps the most catches ever seen, and progress reads it. With two
+    # catches to go the latch shows without the repeat finishing: judged mid-move, it keeps a catch.
+    latched, settled = repeat_of(species, held, catch_goal=2), repeat_of(species, held, catch_goal=2)
+    twice = 0
+    for frame, memory in frames:
+        s = ram.read_snapshot(memory, frame)
+        twice += held_count(s, species) > held
+        collection.observe(s, settling=True)
+        settled.observe(s, settling=True)
+        latched.observe(s)
+        assert collection.project is not None, f'frame {frame}'
+    collection.observe(s)
+    settled.observe(s)
+    assert twice
+    assert collection.project is not None and not collection.project.get('gains', {}).get('catches')
+    assert latched.project['gains']['catches'] == 1
+    assert settled.project is not None and not settled.project.get('gains', {}).get('catches')
+
+
+def test_a_shortcut_that_never_settles_ends_at_its_own_budget_and_projects_are_judged_again():
+    from pokecore.shortcuts.machine import Shortcut, StopReason
+    from pokesim.policies.collection import held_count
+    from pokesim.shortcuts import ShortcutRunner
+
+    class Stuck(Shortcut):
+        def flow(self):
+            while True:
+                yield None
+
+    memory = game((ABRA, 30))
+    s = ram.read_snapshot(memory, 0)
+    # The repeat holds one copy more than it started with, so it is finished once it is judged.
+    collection = repeat_of(ABRA, held_count(s, ABRA) - 1)
+    runner = ShortcutRunner()
+    runner.start(Stuck(version='red', max_steps=5), 'stuck', 0, memory)
+    steps = 1
+    while runner.active:
+        collection.observe(s, settling=runner.active)
+        assert collection.project is not None
+        runner.step(memory, None, steps)
+        steps += 1
+    assert runner.last.reason is StopReason.BUDGET and steps <= 7
+    collection.observe(s, settling=runner.active)
+    assert collection.project is None and collection.history[-1].startswith('Completed')
