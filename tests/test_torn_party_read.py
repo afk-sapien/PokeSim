@@ -180,12 +180,12 @@ def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
     assert len(party) == before + 1
 
 
-def repeat_of(species, held):
+def repeat_of(species, held, catch_goal=1):
     """A Collection running a repeat catch of ``species`` that started with ``held`` copies."""
     from pokesim.policies.collection import Collection
     collection = Collection()
     collection.project = {'method': 'grass', 'species': species, 'key': 'repeat', 'repeat': True,
-                          'initial_count': held, 'catch_goal': 1}
+                          'initial_count': held, 'catch_goal': catch_goal}
     collection.remaining = 36000
     return collection
 
@@ -201,16 +201,25 @@ def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     _, memory = next(frames)
     s = ram.read_snapshot(memory, 0)
     species = s.boxed_pokemon[0][0]
-    collection = repeat_of(species, held_count(s, species))
+    held = held_count(s, species)
+    collection = repeat_of(species, held)
+    # The catch count in gains keeps the most catches ever seen, and progress reads it. With two
+    # catches to go the latch shows without the repeat finishing: judged mid-move, it keeps a catch.
+    latched, settled = repeat_of(species, held, catch_goal=2), repeat_of(species, held, catch_goal=2)
     twice = 0
     for frame, memory in frames:
         s = ram.read_snapshot(memory, frame)
-        twice += held_count(s, species) > collection.project['initial_count']
+        twice += held_count(s, species) > held
         collection.observe(s, settling=True)
+        settled.observe(s, settling=True)
+        latched.observe(s)
         assert collection.project is not None, f'frame {frame}'
     collection.observe(s)
+    settled.observe(s)
     assert twice
     assert collection.project is not None and not collection.project.get('gains', {}).get('catches')
+    assert latched.project['gains']['catches'] == 1
+    assert settled.project is not None and not settled.project.get('gains', {}).get('catches')
 
 
 def test_a_shortcut_that_never_settles_ends_at_its_own_budget_and_projects_are_judged_again():
