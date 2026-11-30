@@ -1,4 +1,5 @@
 """Bounded collecting expeditions and evolution projects for a continuing adventure."""
+import logging
 import math
 import random
 from collections import Counter
@@ -35,6 +36,8 @@ from ..shiny import is_shiny
 from ..milestones import is_perfect, level_credit
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, EVENTS, event_set, object_hidden
 from ..ram import MAP_NAMES
+
+log = logging.getLogger(__name__)
 
 DATA = load('collection.json')
 EVOS = {int(sid): rows for sid, rows in DATA['evolutions'].items()}
@@ -262,6 +265,20 @@ def stale_keys(repeats, trainees):
     (dex, identity) its level rows carry, and ``repeats`` is invariants.Repeats."""
     from ..invariants import REPEAT_LIMIT
     return {key for key, mon in trainees if key and repeats.since_best(mon) >= REPEAT_LIMIT}
+
+
+# Whether this process has said that its postgame draws run with no pick_repeat count. Said once.
+_UNVERIFIED = []
+
+
+def unverified_cooldown():
+    """Say once that a postgame draw has no pick_repeat count attached (Collection.repeats), as on a
+    headless run or validate-progress, so it plays without the filler cooldown and the party_first expiry
+    that the live worker applies."""
+    if not _UNVERIFIED:
+        _UNVERIFIED.append(True)
+        log.warning('cooldown: unverified. This run attaches no pick_repeat count, so its postgame draws '
+                    'skip the filler cooldown and the party_first expiry that the live worker applies')
 
 
 def cooled(options, dry, clock):
@@ -652,7 +669,8 @@ class Collection:
         # The pick's weighing of the paused project, given back with it. Never saved.
         self.paused_weighed = None
         # The live worker's pick_repeat count (invariants.Repeats), which the host attaches. The cooldown
-        # and the party_first expiry read it. None, as under a test or a replay, turns both off. Never saved.
+        # and the party_first expiry read it. None, as under a test or a headless run, turns both off, and
+        # the first postgame draw says so (unverified_cooldown). Never saved.
         self.repeats = None
         # Whether the last draw found the adventure finished (finished_test). Never saved.
         self.finished = False
@@ -678,7 +696,7 @@ class Collection:
         below = [mon for mon in fighters if mon.level < 100]
         if not below:
             return 0
-        paid = self.wild.league_experience() if self.wild is not None else None
+        paid = self.wild.league_experience if self.wild is not None else None
         if paid is None:
             return values.SMALL
         share = paid / len(fighters)
@@ -1275,6 +1293,8 @@ class Collection:
             return None
         if self.repeats is not None:
             self.repeats.ended(s.money, self.clock)
+        else:
+            unverified_cooldown()
         skipped = None if self.pin is None else {}
         offered = self.offers(s, nav, rng, skipped)
         if isinstance(offered, Goal):

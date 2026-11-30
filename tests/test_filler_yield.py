@@ -15,10 +15,12 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import progress_events
+from pokesim.events import ELITE_FOUR
 from pokesim.invariants import PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count
 from pokesim.planning import arbiter, values
 from pokesim.planning.arbiter import Candidate, Tier
-from pokesim.policies import marathon
+from pokesim.planning.cost import CHAMPION_CLASS, WildOdds
+from pokesim.policies import collection as collection_module, marathon
 from pokesim.policies.collection import (Collection, cooled, level_after, party_first, stale_keys)
 from pokesim.store import Store
 from pokesim.strategy_data import SPECIES
@@ -165,12 +167,51 @@ def test_the_rematch_at_the_cap_is_worth_what_its_experience_buys_the_party():
     # Without the cartridge's League parties the run is filler.
     assert c.league_gain(state(party=party)) == values.SMALL
     # The run's experience is shared by both fighters, the one at 100 included.
-    c.wild = SimpleNamespace(league_experience=lambda: 400000)
+    c.wild = SimpleNamespace(league_experience=400000)
     growth = SPECIES[BULBASAUR].get('growth')
     assert c.league_gain(state(party=party)) == pytest.approx(values.level_step(50, level_after(50, growth, 200000)))
     assert c.league_gain(state(party=party)) > values.SMALL
     # A family that holds its level 100 credit gains nothing the Pokédex counts.
     assert collection(range(1, 152)).league_gain(state(party=party)) == values.SMALL
+
+
+class Trainers(dict):
+    """A trainer table that counts its walks."""
+    walks = 0
+
+    def values(self):
+        self.walks += 1
+        return super().values()
+
+
+def test_the_league_runs_experience_walks_the_trainer_table_once_per_cartridge():
+    party = [{'species': 1, 'level': 50}]
+    trainers = Trainers({number: {'class': kind, 'party': party}
+                         for number, kind in enumerate([*ELITE_FOUR, CHAMPION_CLASS])})
+    odds = WildOdds(SimpleNamespace(species={1: {'base_exp': 70}}, trainers=trainers))
+    # Four Elite Four parties and the mean of one Champion party, each at 70 * 50 / 7, half again.
+    assert odds.league_experience == pytest.approx(5 * 70 * 50 / 7 * 1.5)
+    assert odds.league_experience == odds.league_experience
+    assert trainers.walks == 1
+
+
+def said_unverified(caplog):
+    return sum('cooldown: unverified' in record.getMessage() for record in caplog.records)
+
+
+def test_a_postgame_draw_with_no_count_attached_says_once_that_its_cooldown_is_unverified(monkeypatch, caplog):
+    monkeypatch.setattr(collection_module, '_UNVERIFIED', [])
+    for _ in range(2):
+        c, s, nav = full_postgame()
+        c.pick(s, nav, random.Random(3), SimpleNamespace(key='story'))
+    assert said_unverified(caplog) == 1
+    # The live worker attaches its count, so it never says it.
+    monkeypatch.setattr(collection_module, '_UNVERIFIED', [])
+    caplog.clear()
+    c, s, nav = full_postgame()
+    c.repeats = Repeats()
+    c.pick(s, nav, random.Random(3), SimpleNamespace(key='story'))
+    assert said_unverified(caplog) == 0
 
 
 def rematches(c, s, nav):

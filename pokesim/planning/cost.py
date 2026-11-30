@@ -8,6 +8,7 @@ The encounter odds come from core's tables read from the adventure's own cartrid
 run's overrides applied, never from a committed table. Each host loads them once per adventure.
 """
 import logging
+from functools import cached_property
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -116,10 +117,12 @@ class WildOdds:
                    for (_, species), chance in zip(table['slots'], GEN1_SLOTS)) / sum(GEN1_SLOTS)
         return base * top / 7
 
+    @cached_property
     def league_experience(self):
         """The experience one League run pays in all: the Elite Four's Pokémon and the mean of the
         Champion's three parties, at base experience times level over 7, and half again for a trainer's
-        Pokémon. None when the cartridge's trainer table lacks a League party."""
+        Pokémon. None when the cartridge's trainer table lacks a League party. Read once, as the
+        cartridge's trainer table never changes."""
         from ..events import ELITE_FOUR
 
         def paid(party):
