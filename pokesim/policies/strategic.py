@@ -31,7 +31,8 @@ from ..planning.errand import Trip
 from .shopping import ShoppingController
 from .storage import FIELD_MOVE_GOALS
 from .storage import StorageController
-from .collection import CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, improves, legendary_project, reserve_allows, snorlax_project
+from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
+                         legendary_project, reserve_allows, snorlax_project)
 from . import kinds
 from ..planning import values
 from ..planning import boss
@@ -240,8 +241,6 @@ class StrategicPolicy(Policy):
         self.failures = {}
         self.readiness = {}
         self.next_goal = None
-        self.tm_moves = {}
-        self.tm_compatible = {}
         self.shop_offers = set()
         self.map_view = None
         self.escape_attempted = False
@@ -265,6 +264,24 @@ class StrategicPolicy(Policy):
         # The new game keeps the store's tables, empty, as the restart emptied the store's copy.
         tables.clear()
         self.monitor_tables = tables
+
+    @property
+    def tm_moves(self):
+        """The cartridge's TM moves (tm_shop.cartridge_data), kept on the collection, which plans teaches too."""
+        return self.collection.tm_moves
+
+    @tm_moves.setter
+    def tm_moves(self, moves):
+        self.collection.tm_moves = moves
+
+    @property
+    def tm_compatible(self):
+        """The TMs each species learns on this cartridge, kept on the collection as ``tm_moves`` is."""
+        return self.collection.tm_compatible
+
+    @tm_compatible.setter
+    def tm_compatible(self, compatible):
+        self.collection.tm_compatible = compatible
 
     @property
     def monitor_tables(self):
@@ -1651,20 +1668,42 @@ class StrategicPolicy(Policy):
         the Champion counter's offers or the items standing down change, not on a timer."""
         from .. import tm_shop, champion_shop
         from .collection import champion
+        project = self.collection.project
         token = (tuple((individual(p), p.hp > 0, p.status, tuple(p.max_pp)) for p in s.party), s.items, s.money,
-                 frozenset(self.shop_offers), standing, self.tm_plan is None, champion(s))
+                 frozenset(self.shop_offers), standing, self.tm_plan is None, champion(s),
+                 project.get('key') if project else None)
         if token != self.tm_token:
             bag = dict(s.items)
             supplies = [(item, target) for item in (ITEMS['PP_UP'], ITEMS['RARE_CANDY'])
                         if bag.get(item) and (target := champion_shop.recipient(s, item)) is not None]
-            owned = tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=True)
+            # A trainee whose attacks hold too few uses learns the machine that lets it train first
+            # (docs/design/finished-adventures.md section 3.1).
+            first = self._teach_first(s, project)
+            owned = (first if first and bag.get(first['item'])
+                     else tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=True))
             # A TM still on the ground is free, so it comes before one the counter sells.
-            purchase = None if self.tm_plan else (
+            purchase = None if self.tm_plan else first if first and not bag.get(first['item']) else (
                 tm_shop.ground(s, self.tm_moves, self.tm_compatible, skip=standing)
                 or tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=False, skip=standing)
                 or champion_shop.choose(s, self.shop_offers, skip=standing))
             self.tm_token, self.tm_options = token, (supplies, owned, purchase)
         return self.tm_options
+
+    def _teach_first(self, s, project):
+        """The plan to teach the training project's trainee the machine it needs before it can train
+        (tm_shop.teach_first), with the move slot it replaces as ``forget``, or None."""
+        from .. import tm_shop
+        if not project or project.get('method') != 'train':
+            return None
+        index = Collection.trainee(s, project)
+        if index is None or can_train(asdict(s.party[index])):
+            return None
+        taught = tm_shop.teach_first(s.party[index], s, self.tm_moves, self.tm_compatible)
+        if taught in (None, 'wait'):
+            return None
+        item, slot = taught
+        return {'item': item, 'target': index, 'signature': tm_shop.signature(s.party[index]), 'forget': slot,
+                'teach_first': True}
 
     def purchase_candidate(self, plan):
         """The arbiter's candidate for a trip to the Champion counter to buy ``plan``, or to the ball on
@@ -1775,9 +1814,11 @@ class StrategicPolicy(Policy):
                 # The bag holds the TM, so the trip that bought it is over whether or not the teach starts.
                 # This is an observation, so it stays outside rule A.
                 self.tm_plan = None
-                name = tm_shop.label(item, self.tm_moves)
+                # Only a trainee that needs a machine to train is taught an HM here (_teach_first).
+                name = (tm_shop.label(item, self.tm_moves) if item in self.tm_moves
+                        else move_name(HM_ITEM_MOVES[item]))
                 taught = Goal('teach_tm', f'Teach {name}', f'Improve {mon.nick or mon.name} using an owned TM')
-                actions = self._use_item(s, item, target, taught.reason)
+                actions = self._use_item(s, item, target, taught.reason, slot=owned.get('forget'))
                 if not actions:
                     return choice.goal, None
                 self.goal = choice.offer(taught, teach, site='tm')
@@ -1790,8 +1831,11 @@ class StrategicPolicy(Policy):
             return choice.offer(self._buy_goal(s, self.tm_plan),
                                 choice.errand_candidate(trip_key(self.tm_plan), 'moves'), site='tm_trip'), None
         if purchase:
-            # The trip starts only when the step ends with it running (decide pipeline rule A).
-            return choice.offer(self._buy_goal(s, purchase), self.purchase_candidate(purchase), site='tm',
+            # The trip starts only when the step ends with it running (decide pipeline rule A). A TM the
+            # trainee needs to train serves the project under way, so it takes the pick's tier and value.
+            candidate = (choice.errand_candidate(trip_key(purchase), 'moves', TM_TRIP_FRAMES)
+                         if purchase.get('teach_first') else self.purchase_candidate(purchase))
+            return choice.offer(self._buy_goal(s, purchase), candidate, site='tm',
                                 commit=partial(self._commit_purchase, purchase, s.frame)), None
         return choice.goal, None
 
@@ -1848,9 +1892,10 @@ class StrategicPolicy(Policy):
         return self._start_shortcut(s, LearnMove(forget), ('learn', forget),
                                     "Keep useful coverage and protect HM moves")
 
-    def _use_item(self, snapshot, item, target=0, purpose=None, move=None):
+    def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None):
         """Use ``item`` on party slot ``target``, and on its move slot ``move`` for an Ether. A PP Up
-        with no ``move`` picks its own slot."""
+        with no ``move`` picks its own slot. A TM or HM replaces move ``slot`` when every slot is full,
+        or the one replacement_slot picks."""
         if not any(mid == item and qty for mid, qty in snapshot.items):
             return None
         kind = item_kind(item)
@@ -1867,7 +1912,7 @@ class StrategicPolicy(Policy):
             mon = snapshot.party[target]
             learned = HM_ITEM_MOVES.get(item) or self.tm_moves.get(item)
             if all(mon.moves):
-                forget = replacement_slot(mon, learned) if learned else None
+                forget = slot if slot is not None else replacement_slot(mon, learned) if learned else None
                 if forget is None:
                     return None
         machine = UseItem(item, target if party_target else None, move, forget_move=forget)

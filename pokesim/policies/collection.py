@@ -156,13 +156,18 @@ def _with_new(s, species, dvs, rated=None):
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 
 
+def attacking_pp(moves):
+    """The uses between heals that ``moves``' attacking moves hold."""
+    return sum(MOVES.get(move, {}).get('pp', 0) for move in moves if MOVES.get(move, {}).get('power'))
+
+
 def can_train(mon):
     """True unless ``mon``'s attacking moves hold fewer than TRAINING_PP uses between heals. A row
     without its moves, from an older snapshot, is not judged."""
     moves = mon.get('moves')
     if moves is None:
         return True
-    return sum(MOVES.get(move, {}).get('pp', 0) for move in moves if MOVES.get(move, {}).get('power')) >= TRAINING_PP
+    return attacking_pp(moves) >= TRAINING_PP
 
 
 def training_frames(project):
@@ -620,6 +625,10 @@ class Collection:
         # The cartridge's encounter odds, which the host attaches once per adventure. None prices
         # every catch with the unpriced estimate.
         self.wild = None
+        # The cartridge's TM moves and the TMs each species learns (tm_shop.cartridge_data), which the
+        # host attaches once per adventure through the policy. Empty, no TM is taught.
+        self.tm_moves = {}
+        self.tm_compatible = {}
         # What the game looked like when the last plan found nothing to do. The plan is not drawn
         # again until something in it changes, or until the frame the first move blocked at that draw is free.
         self.idle_token = None
@@ -682,6 +691,18 @@ class Collection:
         """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks."""
         held = set(self.milestones.get('level_100', ()))
         return any(level_credit(relative) - held for relative in family)
+
+    def teach_plan(self, s, mon):
+        """For a copy ``mon``, a party or storage row whose attacks hold too few uses to train: the
+        machine and move slot that let it train (tm_shop.teach_first), 'wait' while the purse cannot
+        cover that TM, or None, as when its family holds every level 100 credit it can earn
+        (docs/design/finished-adventures.md section 3.1)."""
+        from ..battle_power import battler
+        from ..tm_shop import teach_first
+        if not self.credit_short(training_family(mon['species'])):
+            return None
+        partner = battler(mon)
+        return None if partner is None else teach_first(partner, s, self.tm_moves, self.tm_compatible)
 
     def league_gain(self, s):
         """What one League run's experience buys the party at the money cap, in values' units
@@ -1582,11 +1603,14 @@ class Collection:
         preferences = self.trade_preferences()
         # A stronger stored copy that cannot be withdrawn must not keep the party copy from training.
         exchange = partner_exchange_possible(s)
+        # A copy whose attacks hold too few uses trains once a machine lets it (teach_plan). One no
+        # machine can help must not keep a weaker copy from training, while one waiting for the purse does.
+        ready = [True if can_train(mon) else self.teach_plan(s, mon) for mon in individuals]
         reachable_best = {}
-        for mon in individuals:
-            if exchange or mon['box'] is None:
+        for mon, plan in zip(individuals, ready):
+            if (exchange or mon['box'] is None) and plan is not None:
                 reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
-        for mon in individuals:
+        for mon, plan in zip(individuals, ready):
             sid, level, box = mon['species'], mon['level'], mon.get('box')
             family = training_family(sid)
             key = identity(mon)
@@ -1602,7 +1626,7 @@ class Collection:
                 continue
             if box is not None and not partner_exchange_possible(s):
                 continue
-            if not can_train(mon):
+            if plan is None or plan == 'wait':
                 continue
             # Prefer missing evolutions before a general level milestone for this partner. A stone
             # counts too: a Weepinbell was being trained to level 100 with Victreebel unregistered.

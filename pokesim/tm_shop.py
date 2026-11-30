@@ -3,7 +3,7 @@ import hashlib
 
 from .battle_power import battle_power, best_replacement, moveset_score
 from .policies.battle import HM_MOVES
-from .policies.collection import champion
+from .policies.collection import TRAINING_PP, attacking_pp, champion
 from .strategy_data import MAPS, MOVES, SPECIES, WORLD, event_set
 
 # The twelve renewable cartridge TMs keep their original shops and prices.
@@ -177,6 +177,48 @@ def ground(snapshot, moves, compatible, *, skip=()):
             'before': before, 'after': after, 'ground': place}
 
 
+def teach_first(mon, snapshot, moves, compatible):
+    """The machine that lets ``mon``, whose attacks hold fewer than TRAINING_PP uses between heals,
+    train, as (item, the move slot it replaces), 'wait' while the purse cannot cover it, or None
+    (docs/design/finished-adventures.md section 3.1).
+
+    It replaces the move whose loss costs the moveset least, never an attack or an HM move. A machine
+    qualifies when its attack lifts the uses to TRAINING_PP in one teach. A Champion counter TM the bag
+    holds or the purse covers comes first, the best moveset first. An HM the bag holds is taught only
+    when no counter TM qualifies, since a TM the purse cannot cover yet is worth waiting for."""
+    from .policies.strategic import HM_ITEM_MOVES
+    known = tuple(mon.moves) + (0,) * (4 - len(mon.moves))
+    slots = [i for i, mid in enumerate(known) if not mid or (mid not in HM_MOVES and not MOVES.get(mid, {}).get('power'))]
+    if not slots:
+        return None
+
+    def after(i, mid):
+        return tuple(mid if j == i else move for j, move in enumerate(known))
+
+    slot = max(slots, key=lambda i: (moveset_score(mon, after(i, 0)), not known[i], -i))
+    attacking = attacking_pp(known)
+
+    def qualifies(mid):
+        return bool(mid) and mid not in known and bool(MOVES.get(mid, {}).get('power')) and (
+            attacking + MOVES[mid]['pp'] >= TRAINING_PP)
+
+    bag = dict(snapshot.items)
+    tms = [item for item in sorted(LIMITED) if item in compatible.get(mon.species, ()) and qualifies(moves.get(item))]
+    if tms:
+        covered = [item for item in tms if bag.get(item) or (
+            champion(snapshot) and len(bag) < PURCHASE_BAG_LIMIT and snapshot.money >= PRICES[item] + RESERVE)]
+        if not covered:
+            return 'wait'
+        best = max(covered, key=lambda item: (moveset_score(mon, after(slot, moves[item])), bool(bag.get(item)),
+                                              -PRICES[item], -item))
+        return best, slot
+    hms = [item for item, mid in HM_ITEM_MOVES.items()
+           if bag.get(item) and mid in SPECIES[mon.species].get('hms', ()) and qualifies(mid)]
+    if not hms:
+        return None
+    return max(hms, key=lambda item: (moveset_score(mon, after(slot, HM_ITEM_MOVES[item])), -item)), slot
+
+
 def valid_plan(snapshot, plan, moves, compatible, offers=()):
     if plan and plan.get("supply"):
         from .champion_shop import valid_plan as valid_supply
@@ -184,6 +226,11 @@ def valid_plan(snapshot, plan, moves, compatible, offers=()):
     if not plan or not champion(snapshot):
         return False
     index, item = plan['target'], plan['item']
+    if plan.get('teach_first'):
+        # The trainee still needs this machine to train, and the bag holds it or the purse covers it.
+        taught = (teach_first(snapshot.party[index], snapshot, moves, compatible)
+                  if 0 <= index < len(snapshot.party) and signature(snapshot.party[index]) == plan['signature'] else None)
+        return taught not in (None, 'wait') and taught[0] == item
     # A ball on the ground is free, and a purchase needs the price and the reserve.
     reachable = len(snapshot.items) < PURCHASE_BAG_LIMIT and (
         on_ground(snapshot, plan['ground']) if plan.get('ground') else snapshot.money >= PRICES[item] + RESERVE)
