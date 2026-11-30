@@ -52,6 +52,7 @@ from pokecore.gen1 import (
 from .display_names import place_name
 from .game_data import load
 from dataclasses import dataclass, fields, replace
+from pokecore.formulas import level_at
 from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records
 from pokecore.gen1 import BIT_TRANSFORMED, W_ENEMY_BATTLE_STATUS3, W_MAP_PAL_OFFSET, W_TOWN_VISITED, read_party
 from pokecore.regions import region
@@ -416,11 +417,54 @@ def _read_storage(mem, counts=None):
     return tuple(stored), tuple(rows), tuple(unlisted)
 
 
-def _read_party(mem, move_data):
-    """The party, decoded again only when its bytes change (pokecore.regions)."""
+# A torn party read waits for the last whole party read this long, the window in which the
+# observation baseline also stays across a PC transfer. A withdraw's torn window is at most 47 frames.
+WHOLE_PARTY_FRAMES = 120
+
+
+def _checked_party(mem, move_data, raw):
+    """The party, whether each counted slot's species is the one the species list gives, and
+    whether each slot's level is the one its experience reaches.
+
+    The cartridge writes a party slot in steps. A withdraw from the PC or the Day Care (pret's
+    _MoveMon) copies the 33 bytes the box keeps, then works the level out of the experience one
+    level at a time, about half a frame a level, before it writes the level byte and the stats. A
+    deposit shifts the species list before the structs, and a catch or a gift lists its species
+    before the nickname screen and writes the struct after it. A slot with species 0 is a Pokémon
+    on the nickname screen in a slot never used before (PartyMon.pending), whole as it is.
+    """
+    from .strategy_data import SPECIES
+    party = tuple(PartyMon(**mon) for mon in read_party(mem, move_data))
+    counted = [(slot, mon) for slot, mon in enumerate(party) if not mon.pending]
+    listed = all(raw[W_PARTY_SPECIES - W_PARTY_COUNT + slot] == mon.species for slot, mon in counted)
+    levelled = all(mon.level == level_at(mon.experience, growth) for _, mon in counted
+                   if (growth := SPECIES.get(mon.species, {}).get('growth')))
+    return party, listed, levelled
+
+
+def _read_party(mem, move_data, frame, in_battle):
+    """The party, decoded and checked again only when its bytes change (pokecore.regions).
+
+    A party the cartridge is still writing (_checked_party) is not used. The last whole party read
+    in the last WHOLE_PARTY_FRAMES stands in for it, and the machine counts the read in
+    ``torn_party_reads``. With no whole party that recent, as after a load, the read is used as it
+    is. In a battle the level is not checked: the cartridge adds the experience before the "gained
+    EXP. Points!" text and raises the level after it, and that level is the one the game has.
+    """
     raw = bytes(mem[W_PARTY_COUNT:W_PARTY_NICKS + 6 * 11])
-    return region('gen1 party', raw, move_data,
-                  lambda: tuple(PartyMon(**mon) for mon in read_party(mem, move_data)))
+    party, listed, levelled = region('gen1 party', raw, move_data, lambda: _checked_party(mem, move_data, raw))
+    whole = listed and (levelled or in_battle in (1, 2))
+    last = getattr(mem, 'whole_party', None)
+    try:
+        if whole:
+            mem.whole_party = (frame, party)
+            return party
+        mem.torn_party_reads = getattr(mem, 'torn_party_reads', 0) + 1
+    except AttributeError:      # a plain bytearray keeps nothing
+        return party
+    if last is not None and 0 <= frame - last[0] <= WHOLE_PARTY_FRAMES:
+        return last[1]
+    return party
 
 
 def read_snapshot(mem, frame: int) -> Snapshot:
@@ -440,7 +484,7 @@ def _decode_snapshot(mem, frame: int) -> Snapshot:
     from .strategy_data import MOVES as MOVE_DATA
     from pokecore.snapshot import read_fields
     decoded = read_fields(mem, party=False)
-    decoded['party'] = _read_party(mem, MOVE_DATA)
+    decoded['party'] = _read_party(mem, MOVE_DATA, frame, decoded['in_battle'])
     box_counts = read_box_counts(mem)
     stored, rows, unlisted = _read_storage(mem, box_counts)
     from .yellow import PIKACHU_HAPPINESS, YellowMemory

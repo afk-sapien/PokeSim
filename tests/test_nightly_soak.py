@@ -278,3 +278,4 @@ def test_a_real_child_plays_its_budget_through_a_pause_and_reports_its_counters(
     assert result['signals'] == ['pause', 'resume'] and result['paused_seconds'] >= 1.5
     assert result['fatal_error'] is None and 'quiet_unclimbed' in result['invariants']
     assert 'pick_repeat' in result['invariants'] and isinstance(result['reported'], dict)
+    assert isinstance(result['torn_party_reads'], int)

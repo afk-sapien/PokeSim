@@ -104,3 +104,13 @@ def test_day_care_fee_is_shared_by_both_generations():
     assert formulas.day_care_fee(20, 23 ** 3 - 1, 'MEDIUM_FAST') == 300
     assert formulas.day_care_fee(50, 117360, 'MEDIUM_SLOW') == 100
     assert formulas.day_care_fee(98, 10 ** 7, 'SLOW') == 300
+
+
+def test_level_at_is_the_highest_level_the_experience_reaches():
+    # pret's CalcLevelFromExperience, which a withdraw from the PC or the Day Care runs, stops at level 100.
+    assert formulas.level_at(23 ** 3, 'MEDIUM_FAST') == 23 and formulas.level_at(23 ** 3 - 1, 'MEDIUM_FAST') == 22
+    assert formulas.level_at(0, 'MEDIUM_SLOW') == 1 and formulas.level_at(0, 'MEDIUM_FAST') == 1
+    assert formulas.level_at(117360, 'MEDIUM_SLOW') == 50 and formulas.level_at(10 ** 7, 'SLOW') == 100
+    for growth in ('FAST', 'MEDIUM_FAST', 'MEDIUM_SLOW', 'SLOW'):
+        assert all(formulas.level_at(formulas.experience_at(level, growth), growth) == level
+                   for level in range(2, 101))

@@ -438,6 +438,8 @@ def child(args):
                       fatal_error=str(emu.fatal_error) if emu.fatal_error else None,
                       invariants=emu.invariants.report(), reported=emu.invariants.reported(),
                       stall_truth=new_rows(data / 'pokesim.sqlite', first),
+                      # Gen I party reads caught mid-write since the core last booted (pokesim.ram._read_party).
+                      torn_party_reads=getattr(emu.pb.memory, 'torn_party_reads', 0),
                       peak_rss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)
 
     while emu.thread.is_alive():

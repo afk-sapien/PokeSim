@@ -4,6 +4,8 @@ The experience curves are the same in both generations. ``growth`` is the curve'
 without the GROWTH_ prefix: 'FAST', 'MEDIUM_FAST', 'MEDIUM_SLOW' or 'SLOW'. Any other
 value, including None, reads as MEDIUM_FAST, the cube curve.
 """
+from bisect import bisect_right
+from functools import cache
 
 
 def experience_at(level, growth):
@@ -25,6 +27,16 @@ def experience_progress(total, level, growth):
     return {'total': total, 'level_start': start, 'next_level': end,
             'remaining': max(0, end - total), 'max_level': level >= 100,
             'percent': 100 if level >= 100 else round(max(0, min(100, (total - start) * 100 / max(1, end - start))), 1)}
+
+
+@cache
+def _curve(growth):
+    return tuple(experience_at(level, growth) for level in range(1, 101))
+
+
+def level_at(experience, growth):
+    """The highest level from 1 to 100 that ``experience`` reaches, as the cartridge works it out."""
+    return max(1, bisect_right(_curve(growth), experience))
 
 
 def day_care_fee(start_level, experience, growth):
