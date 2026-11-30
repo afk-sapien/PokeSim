@@ -259,8 +259,9 @@ class Night:
 
 
 def verdict(children, broken, short):
-    """What the night's verdict line gains, and whether the soak fails the night. A report-only counter
-    past its limit (invariants.REPORTED) is named after the rest and fails nothing."""
+    """What the night's verdict line gains, and whether the soak fails the night. What a child reports
+    and fails nothing (invariants.Invariants.reported), such as an adventure found finished, is named
+    after the rest."""
     parts, failed, noted = [], bool(broken), []
     for name in sorted(children):
         report = children[name]

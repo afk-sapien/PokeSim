@@ -168,6 +168,8 @@ class Emulator(EmulatorBase):
             # The cartridge's own encounter odds, with a randomized run's overrides, read once.
             from .planning.cost import wild_odds
             self.policy.collection.wild = wild_odds(self.rom, self.policy.collection.version)
+            # The planner's filler cooldown and party_first expiry read the pick_repeat count.
+            self.policy.collection.repeats = self.invariants.repeats
         if hasattr(self.policy, "nav"):
             self.policy.nav.use_world = not self.rom_note.startswith("unverified")
         self.input_epoch = 0
@@ -991,6 +993,8 @@ class Emulator(EmulatorBase):
         # The restart's transaction dropped the old seed, so the new game draws its own starter and choices.
         self.adventure_seed = self.policy.seed = seeds.adventure_seed(self.store)
         self.policy.reset()
+        if hasattr(self.policy, 'collection'):
+            self.policy.collection.repeats = self.invariants.repeats
         self.pb = self._boot(tracer=getattr(self, 'tracer', None))
         self._audio_enabled = False
         self.frame = 0

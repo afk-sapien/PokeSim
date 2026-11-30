@@ -146,13 +146,13 @@ def test_a_clean_soak_adds_nothing_and_each_failure_names_its_class_and_fixture(
     assert record['children']['c']['exit_code'] == 3 and 'log_tail' in record['children']['c']
 
 
-def test_a_report_only_counter_past_its_limit_is_named_last_and_fails_nothing():
+def test_an_adventure_found_finished_is_named_last_and_fails_nothing():
     done = {'finished': True, 'exit_code': 0, 'stopped': 'budget', 'executed_frames': 10, 'frames': 10}
-    looping = dict(done, reported={'pick_repeat': [1313, 'rematch']})
-    assert nightly_soak.verdict({'a': looping, 'b': done}, None, False) == (
-        ' | SOAK report pick_repeat a 1313 rematch', False)
-    assert nightly_soak.verdict({'a': dict(looping, trips={'pc_churn': {}}), 'b': done}, None, False) == (
-        ' | SOAK pc_churn a | SOAK report pick_repeat a 1313 rematch', True)
+    finished = dict(done, reported={'finished': [15, 'rematch']})
+    assert nightly_soak.verdict({'a': finished, 'b': done}, None, False) == (
+        ' | SOAK report finished a 15 rematch', False)
+    assert nightly_soak.verdict({'a': dict(finished, trips={'pc_churn': {}}), 'b': done}, None, False) == (
+        ' | SOAK pc_churn a | SOAK report finished a 15 rematch', True)
     assert nightly_soak.verdict({'a': dict(done, reported={})}, None, False) == ('', False)
 
 

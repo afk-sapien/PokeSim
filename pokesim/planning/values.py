@@ -2,8 +2,8 @@
 
 The lead approved these weights (planner design S3, Decided). A new Pokédex entry is one unit and a
 legendary counts as one entry. Money has no worth of its own. It is worth what it funds, so a rematch
-is worth its prize only while the purse is short and a small constant otherwise. A shiny search is
-filler and gets no extra worth.
+is worth its prize only while the purse is short, and otherwise only the experience it pays. A shiny
+search is filler and gets no extra worth.
 """
 
 NEW_ENTRY = 1.0
@@ -26,9 +26,10 @@ def quality_catch(odds):
     return QUALITY * odds * odds / 2
 
 
-def rematch(short):
-    """A rematch while ``short``, the purse below what it needs, is worth what the prize funds: one unit."""
-    return NEW_ENTRY if short else SMALL
+def rematch(short, gain=SMALL):
+    """A rematch while ``short``, the purse below what it needs, is worth what the prize funds: one unit.
+    At the cap the prize funds nothing, so it is worth ``gain``, what its experience buys the party."""
+    return NEW_ENTRY if short else gain
 
 
 def move_gain(before, after):

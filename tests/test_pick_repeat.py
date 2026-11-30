@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import progress_events
-from pokesim.invariants import (PURSE, PURSE_CAP, REPORTED, Invariants, Repeats, count, progressed,
+from pokesim.invariants import (PURSE, PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count, progressed,
                                 stored_repeats)
 from pokesim.store import Store
 
@@ -122,16 +122,62 @@ def test_a_purse_that_rose_below_the_cap_during_a_pick_is_progress(tmp_path):
     assert worker.invariants.repeats.picks == {REMATCH: 2, MARATHON: 1}
 
 
-def test_more_picks_than_the_reported_limit_trip_nothing(tmp_path):
-    worker = host(tmp_path)
-    for _ in range(REPORTED['pick_repeat'] + 2):
+def past_the_limit(worker):
+    for _ in range(REPEAT_LIMIT + 2):
         decide(worker, REMATCH)
         decide(worker, MARATHON)
+
+
+def test_more_picks_than_the_limit_trip_pick_repeat_once(tmp_path):
+    worker = host(tmp_path)
+    past_the_limit(worker)
     report = worker.invariants.report()
-    assert report['pick_repeat'] == [REPORTED['pick_repeat'] + 1, 'rematch'] and report['tripped'] == {}
+    assert report['pick_repeat'] == [REPEAT_LIMIT + 1, 'rematch']
+    assert list(report['tripped']) == ['pick_repeat']
+    assert 'rematch project was picked 15 times' in report['tripped']['pick_repeat']
+    assert worker.invariants.help(worker.play_clock.frames)['kind'] == 'pick_repeat'
+    assert worker.invariants.reported() == {} and Invariants(1).reported() == {}
+
+
+def test_an_adventure_the_planner_finds_finished_is_reported_in_place_of_a_trip(tmp_path):
+    worker = host(tmp_path)
+    worker.policy = SimpleNamespace(collection=SimpleNamespace(finished=True))
+    past_the_limit(worker)
     assert worker.invariants.tripped == {} and worker.invariants.help(worker.play_clock.frames) is None
-    assert worker.invariants.reported() == {'pick_repeat': [REPORTED['pick_repeat'] + 1, 'rematch']}
-    assert Invariants(1).reported() == {}
+    assert worker.invariants.reported() == {'finished': [REPEAT_LIMIT + 1, 'rematch']}
+
+
+def test_gen2_counts_pick_repeat_with_no_limit(tmp_path):
+    worker = host(tmp_path, 2)
+    past_the_limit(worker)
+    assert worker.invariants.report()['pick_repeat'] == [REPEAT_LIMIT + 1, 'rematch']
+    assert worker.invariants.tripped == {} and worker.invariants.reported() == {}
+
+
+def test_a_pick_with_no_progress_is_dry_until_its_key_progresses():
+    repeats = Repeats()
+    repeats.now = 500
+    feed(repeats, goal(REMATCH), ('league', REMATCH, 1, None, None), goal(MARATHON))
+    # A lap is no progress, so the rematch is dry from the clock of its pick.
+    assert repeats.dry == {REMATCH: 500, MARATHON: 500} and repeats.since == [1, 'rematch']
+    # A progress row during a pick, read before its goal row, makes that pick not dry.
+    repeats.now = 900
+    feed(repeats, ('dex', REMATCH, 1, None, None), goal(REMATCH))
+    assert repeats.dry == {MARATHON: 500} and repeats.since == [1, 'rematch']
+    # A purse rise is read after the pick's goal row, so it takes back that pick's dry mark.
+    repeats.paid(10000)
+    feed(repeats, goal(MARATHON))
+    repeats.paid(40000)
+    assert repeats.dry == {} and repeats.since == [0, None]
+
+
+def test_picks_since_a_pokemons_best_count_every_key():
+    repeats = Repeats()
+    feed(repeats, goal(REMATCH), goal(TRAIN), ('level', TRAIN, 0, 'a', 50), goal(MARATHON), goal(REMATCH))
+    # A pick's rows come before its goal row, so the level came in the marathon's pick, one of the two since.
+    assert repeats.since_best((113, 'a')) == 2
+    # A Pokémon with no new best counts from when the count began.
+    assert repeats.since_best((113, 'b')) == 4
 
 
 def test_a_worker_without_a_goal_watch_counts_no_picks():
@@ -184,4 +230,4 @@ def test_the_repeat_class_shows_on_the_red_fixture_and_on_no_other(name):
     finally:
         db.close()
     assert worst == FIXTURES[name]
-    assert (worst[0] > REPORTED['pick_repeat']) == (name == 'red-deep')
+    assert (worst[0] > REPEAT_LIMIT) == (name == 'red-deep')

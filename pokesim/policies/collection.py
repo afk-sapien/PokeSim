@@ -171,6 +171,22 @@ def training_frames(project):
     return max(0, needed) * FRAMES_PER_EXPERIENCE
 
 
+def level_after(level, growth, gain):
+    """The level, with its fraction, that ``gain`` experience takes a Pokémon at the start of ``level`` to."""
+    total = experience_at_level(level, growth) + gain
+    while level < 100 and experience_at_level(level + 1, growth) <= total:
+        level += 1
+    if level >= 100:
+        return 100
+    start = experience_at_level(level, growth)
+    return level + (total - start) / max(1, experience_at_level(level + 1, growth) - start)
+
+
+def attacks(mon):
+    """Whether ``mon``, a party member, holds a move with power, so it can take part in a battle."""
+    return any(MOVES.get(move, {}).get('power') for move in mon.moves)
+
+
 def candidate(project, travel, tails, short, owned, wild=None):
     """The arbiter's candidate for a project.
 
@@ -185,7 +201,7 @@ def candidate(project, travel, tails, short, owned, wild=None):
     tier = Tier.PROGRESS
     if method == 'rematch':
         tier = Tier.UPKEEP if short else Tier.FILLER
-        value = values.rematch(short)
+        value = values.rematch(short, project.get('league_gain', values.SMALL))
     elif method == 'marathon':
         tier, value = Tier.RACE, values.SMALL
     elif method in ('explore', 'trainer'):
@@ -219,7 +235,7 @@ def boxed_trainee(project):
     return project['method'] == 'train' and project.get('box') is not None
 
 
-def party_first(options, projects):
+def party_first(options, projects, stale=frozenset()):
     """``options`` without the boxed trainees that a party trainee matches or beats on tier.
 
     A trainee in the party keeps training before a boxed one comes out. After step 5 a boxed low level
@@ -227,12 +243,41 @@ def party_first(options, projects):
     each swap took a PC trip of about 10000 frames that the walk price did not show. A boxed trainee in a
     higher tier, such as one still short of a level 100 credit while the party trainee is not, still comes
     out. ``projects`` maps each option's key to its project.
+
+    A party trainee blocks only while it makes progress. One whose ``trainee_key`` is in ``stale`` has gone
+    the pick_repeat limit of picks without a new best level, so it blocks nothing
+    (docs/design/finished-adventures.md section 2.c).
     """
     party = [option.tier for option in options
-             if projects[option.key]['method'] == 'train' and not boxed_trainee(projects[option.key])]
+             if projects[option.key]['method'] == 'train' and not boxed_trainee(projects[option.key])
+             and projects[option.key].get('trainee_key') not in stale]
     if not party:
         return options
     return [option for option in options if not (boxed_trainee(projects[option.key]) and option.tier >= min(party))]
+
+
+def stale_keys(repeats, trainees):
+    """The trainee keys that went the pick_repeat limit of picks without a new best level, so they no longer
+    keep boxed trainees out (party_first). ``trainees`` pairs each party member's trainee_key with the
+    (dex, identity) its level rows carry, and ``repeats`` is invariants.Repeats."""
+    from ..invariants import REPEAT_LIMIT
+    return {key for key, mon in trainees if key and repeats.since_best(mon) >= REPEAT_LIMIT}
+
+
+def cooled(options, dry, clock):
+    """``options`` without the filler whose last pick made no progress less than a marathon INTERVAL
+    before ``clock``. ``dry`` maps each such key to the clock at that pick (invariants.Repeats.dry).
+
+    A filler candidate is an estimate, and the rematch at the money cap won every draw for hundreds of
+    picks with nothing to show. So a filler key whose pick yielded nothing sits out as the marathon does
+    after a race. When every filler is cooling, they all stay, and the planner picks as it would without
+    the cooldown (docs/design/finished-adventures.md section 2.b).
+    """
+    filler = [option for option in options if option.tier == Tier.FILLER]
+    cooling = {option.key for option in filler if clock < dry.get(option.key, -math.inf) + marathon.INTERVAL}
+    if not cooling or len(cooling) == len(filler):
+        return options
+    return [option for option in options if option.key not in cooling]
 
 
 def project_budget(project):
@@ -398,6 +443,7 @@ DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member
 SEARCHED = decide.Failure(decide.NOT_NOW, 'its searches for a better copy are spent')
 NEEDED_SEARCHED = decide.Failure(decide.NOT_NOW, 'its searches for a copy another adventure needs are spent')
 TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains first')
+COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
 
 
 def needs(found):
@@ -605,9 +651,40 @@ class Collection:
         self.paused = None
         # The pick's weighing of the paused project, given back with it. Never saved.
         self.paused_weighed = None
+        # The live worker's pick_repeat count (invariants.Repeats), which the host attaches. The cooldown
+        # and the party_first expiry read it. None, as under a test or a replay, turns both off. Never saved.
+        self.repeats = None
+        # Whether the last draw found the adventure finished (finished_test). Never saved.
+        self.finished = False
 
     def demand(self):
         return self.peer_demand if self.clock < self.demand_until else {}
+
+    def credit_short(self, family):
+        """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks."""
+        held = set(self.milestones.get('level_100', ()))
+        return any(level_credit(relative) - held for relative in family)
+
+    def league_gain(self, s):
+        """What one League run's experience buys the party at the money cap, in values' units
+        (docs/design/finished-adventures.md section 2.a).
+
+        The run's experience (cost.WildOdds.league_experience) is shared evenly by the members that can
+        attack, those at 100 included. Each member below 100 whose family is short of a level 100 credit is
+        worth its share as values.level_step values a training step, and the rest are filler, as their
+        training is. 0 when no member below 100 can attack, since nobody gains anything.
+        """
+        fighters = [mon for mon in s.party if attacks(mon)]
+        below = [mon for mon in fighters if mon.level < 100]
+        if not below:
+            return 0
+        paid = self.wild.league_experience() if self.wild is not None else None
+        if paid is None:
+            return values.SMALL
+        share = paid / len(fighters)
+        steps = [values.level_step(mon.level, level_after(mon.level, SPECIES.get(mon.species, {}).get('growth'), share))
+                 for mon in below if self.credit_short(training_family(mon.species))]
+        return max(values.SMALL, sum(steps))
 
     def demand_rated(self, s):
         """The PC rated with the peers' demand and no plans or trade settings, for a Collection with no policy."""
@@ -1196,6 +1273,8 @@ class Collection:
         token = self.plan_token(s)
         if token == self.idle_token and s.frame < self.idle_until:
             return None
+        if self.repeats is not None:
+            self.repeats.ended(s.money, self.clock)
         skipped = None if self.pin is None else {}
         offered = self.offers(s, nav, rng, skipped)
         if isinstance(offered, Goal):
@@ -1247,6 +1326,8 @@ class Collection:
     def _start(self, s, nav, project, appearances, weighed):
         """Start ``project``, the pick's new project, with the League ``appearances`` it counted."""
         self.project = GoalRun.start(project, kinds.rules(project['method']))
+        if self.repeats is not None:
+            self.repeats.began(project['key'], s.money)
         if appearances is not None:
             self.league_appearances = appearances
         if self.pin and project['key'] == self.pin.key:
@@ -1523,12 +1604,18 @@ class Collection:
                  'investment_priority': investment['priority'],
                  'investment_reason': investment['reason'],
                  'perfect_partner': is_perfect(mon),
-                 'mastery_needed': any(level_credit(relative) - set(self.milestones.get('level_100', ())) for relative in family)})
+                 'mastery_needed': self.credit_short(family)})
         if self.marathon_due(s, nav):
             add(marathon.candidate())
         from .ledger import funds_short
         short = funds_short(s)
-        add({'method':'rematch','hof_count':s.hall_of_fame_count})
+        rematch = {'method': 'rematch', 'hof_count': s.hall_of_fame_count}
+        if not short:
+            # At the cap the prize funds nothing, so the rematch is worth only the experience it pays, and
+            # a party with nobody to take it gains nothing from one.
+            rematch['league_gain'] = self.league_gain(s)
+        if short or rematch['league_gain']:
+            add(rematch)
         porygon = next(sid for sid,mon in SPECIES.items() if mon['dex']==137)
         if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
             add({'method':'prize','species':porygon,'map':MAPS['GAME_CORNER_PRIZE_ROOM']})
@@ -1563,13 +1650,40 @@ class Collection:
         projects = {project['key']: project for project in candidates}
         priced = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild)
                   for project in candidates]
-        options = party_first(priced, projects)
+        repeats = self.repeats
+        options = party_first(priced, projects, () if repeats is None else self.stale_trainees(s, repeats))
+        unblocked = {option.key for option in options}
+        if repeats is not None:
+            options = cooled(options, repeats.dry, self.clock)
+        self.finished = self.finished_test(s, priced, projects)
         if skipped is not None:
             kept = {option.key for option in options}
             for option in priced:
                 if option.key not in kept:
-                    skipped.setdefault(option.key, (projects[option.key], TRAINS_FIRST, option))
+                    why = COOLING if option.key in unblocked else TRAINS_FIRST
+                    skipped.setdefault(option.key, (projects[option.key], why, option))
         return options, projects, travel, labels
+
+    def stale_trainees(self, s, repeats):
+        """stale_keys for the party in ``s``."""
+        from ..trade.preferences import identity
+        pairs = []
+        for mon in s.party:
+            number = dex(mon.species)
+            pairs.append((identity(dict(asdict(mon), box=None)),
+                          (number, progress_events.mon_identity(mon.trainer_id, mon.dvs, number))))
+        return stale_keys(repeats, pairs)
+
+    def finished_test(self, s, options, projects):
+        """Whether the adventure is finished (docs/design/finished-adventures.md section 2.e): all 151
+        owned, every level 100 credit held, nothing a peer asks for, and no hunt or training worth more
+        than SMALL. A rematch while the purse is short funds something and is left out, since a purse rise
+        is progress. ``options`` are the draw's priced options, before party_first and the cooldown, and
+        ``projects`` maps their keys to their projects. Until the owner rules on case e it only turns a
+        pick_repeat trip into a report (invariants.Invariants.look_repeats)."""
+        if len(s.owned) < 151 or set(range(1, 152)) - set(self.milestones.get('level_100', ())) or self.demand():
+            return False
+        return not any(option.value > values.SMALL for option in options if projects[option.key]['method'] != 'rematch')
 
     def closed(self, s):
         """Why a manager cannot pick a collection goal now, or None when they can."""

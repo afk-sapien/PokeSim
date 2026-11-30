@@ -1,8 +1,10 @@
 # Finished adventures
 
-Status: ruled 2026-11-29. Accepted: a to d, f with the live purse at 14, teach first with a TM before an HM, and the Gen I Day Care slot priced by measured steps. Gen II and section 3.3 stay out. e waits for the owner. The order is section 6. Docs only, no behaviour change. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
+Status: ruled 2026-11-29. Accepted: a to d, f with the live purse at 14, teach first with a TM before an HM, and the Gen I Day Care slot priced by measured steps. Gen II and section 3.3 stay out. e waits for the owner. The order is section 6, and steps 1 and 2 are in. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
 
 The class: in Gen I postgame the planner picks the same filler project, the League rematch, hundreds of times with nothing to show for it, while trainees that could still earn a level 100 credit never get picked. This note answers points a to f, then sets out the first change (teach first, then a Day Care slot), what stays out, two later items and the open cases.
+
+The longest run, 1,362 picks on red 081d1d (1,313 in its fixture), is history from older code. Main does not loop from that checkpoint. A full PC ended every League win in that run, so no catch could be stored. By the timing, #621, which lets a full PC release again, ended it: the first release came about 70 minutes after the 0.7.3 release commit that carried it, and the PC has not been full since. The loops main still has are on the two patched Red adventures, d8571b and 97d34c, which step 2's test replays from their captured draws.
 
 ## 1. What each method yields
 
@@ -73,6 +75,8 @@ Why this rule:
 4. The top rate winning every draw is correct while it keeps yielding. The cooldown touches only a winner that has stopped yielding.
 
 When every filler is cooling down, the adventure has nothing left to do. That is case e. Until e is ruled, the planner then picks as it does today (section 2.e, "Until the ruling").
+
+The draw cools the key itself. A project's goal row is written as the next decision notes the new project, so the count reads it only after the next draw. Left at that, a dry key could win the draw that follows it, and fully dry draws then tripped the limit within 60 game hours. So when a draw starts a project it notes the newest progress row and the purse (`Repeats.began`). The next draw asks the f function whether any row since then, or the purse, is progress, and cools the key that just ended when nothing is (`Repeats.ended`). The goal row and the count stay where they were.
 
 ### c. party_first blocks must expire
 
@@ -173,6 +177,8 @@ Most picks of one key between progress rows:
 | silver 3e5c53 | 7 | 7 | train, 43 game h |
 | gold b8d82f | 2 | 1 | train |
 | crystal dc4e48 | 2 | 1 | train |
+
+081d1d's 1,362 and 1,313 come from older code that let a full PC block every catch (see the summary). Main does not loop from that checkpoint.
 
 **Proposed limit: 14.** The healthy worst is 7, so 14 is twice that.
 
@@ -302,7 +308,7 @@ Gen II comes back in only if a Gen II store shows the same shape.
 The check comes first, then the planner, then the trainees. One PR each:
 
 1. **The f check, report-only.** It runs in the nightly soak and in the invariants report, and fails nothing yet. Its test fails today on the red 081d1d fixture (1,313 picks) and passes on the Yellow and Silver fixtures (7 each). It writes the definition of progress from f as one function. About 3 agent hours.
-2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves.
+2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves. Its failing test replays the first draws of d8571b and 97d34c, since main no longer loops from the 081d1d checkpoint (`tests/test_filler_yield.py`).
 3. **Teaching** for party and boxed copies (3.1), plus the `reachable_best` fix from d. About 5 agent hours.
 4. **The Gen I Day Care slot** (3.2), with the Gen I reader and shortcut in pokecore. About 6 agent hours.
 5. **The finished state** (e), after the owner answers. About 3 agent hours for option 2.
