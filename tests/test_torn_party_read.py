@@ -140,16 +140,19 @@ def test_a_party_with_no_whole_read_in_the_last_120_frames_reads_as_it_is():
     assert memory.torn_party_reads == 1
 
 
-@pytest.mark.skipif(not RED_ROM.exists() or not SAFFRON.exists(), reason='no ROM or no Saffron scenario')
-def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
+needs_saffron = pytest.mark.skipif(not RED_ROM.exists() or not SAFFRON.exists(), reason='no ROM or no Saffron scenario')
+
+
+def saffron_withdraw():
+    """The Saffron withdraw frame by frame as (frame, memory), the first before any press."""
     from pokesim.checkpoints import open_state
     pb = yellow.open_emulator(str(RED_ROM), yellow=False, snapshot=True, window='null', sound_emulated=False,
                               ram_file=io.BytesIO(bytes(32768)))
     try:
         with open_state(SAFFRON) as stream:
             pb.load_state(stream)
-        before = len(ram.read_snapshot(pb.memory, 0).party)
         frame = 0
+        yield frame, pb.memory
         for _ in range(4):
             pb.press('a')
             for wait in range(61):
@@ -157,11 +160,81 @@ def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
                     pb.release('a')
                 pb.tick(1)
                 frame += 1
-                party = ram.read_snapshot(pb.memory, frame).party
-                assert all(mon.level == level_at(mon.experience, SPECIES[mon.species]['growth'])
-                           for mon in party), f'frame {frame}'
-        # The window was really there: about 14 frames for this copy, each one kept back.
-        assert pb.memory.torn_party_reads >= 10
-        assert len(ram.read_snapshot(pb.memory, frame).party) == before + 1
+                yield frame, pb.memory
     finally:
         pb.stop(save=False)
+
+
+@needs_saffron
+def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
+    frames = saffron_withdraw()
+    _, memory = next(frames)
+    before = len(ram.read_snapshot(memory, 0).party)
+    for frame, memory in frames:
+        party = ram.read_snapshot(memory, frame).party
+        assert all(mon.level == level_at(mon.experience, SPECIES[mon.species]['growth'])
+                   for mon in party), f'frame {frame}'
+        torn = memory.torn_party_reads if hasattr(memory, 'torn_party_reads') else 0
+    # The window was really there: about 14 frames for this copy, each one kept back.
+    assert torn >= 10
+    assert len(party) == before + 1
+
+
+def repeat_of(species, held):
+    """A Collection running a repeat catch of ``species`` that started with ``held`` copies."""
+    from pokesim.policies.collection import Collection
+    collection = Collection()
+    collection.project = {'method': 'grass', 'species': species, 'key': 'repeat', 'repeat': True,
+                          'initial_count': held, 'catch_goal': 1}
+    collection.remaining = 36000
+    return collection
+
+
+@needs_saffron
+def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
+    # pret's _MoveMon copies the withdrawn Pokémon into the party before RemovePokemon takes it out of
+    # the box, so for a frame the game holds it twice, and that read is whole. A repeat of its species
+    # counted the second copy as a catch there and finished. The policy tells observe that a shortcut
+    # runs, and no project is judged until it settles.
+    from pokesim.policies.collection import held_count
+    frames = saffron_withdraw()
+    _, memory = next(frames)
+    s = ram.read_snapshot(memory, 0)
+    species = s.boxed_pokemon[0][0]
+    collection = repeat_of(species, held_count(s, species))
+    twice = 0
+    for frame, memory in frames:
+        s = ram.read_snapshot(memory, frame)
+        twice += held_count(s, species) > collection.project['initial_count']
+        collection.observe(s, settling=True)
+        assert collection.project is not None, f'frame {frame}'
+    collection.observe(s)
+    assert twice
+    assert collection.project is not None and not collection.project.get('gains', {}).get('catches')
+
+
+def test_a_shortcut_that_never_settles_ends_at_its_own_budget_and_projects_are_judged_again():
+    from pokecore.shortcuts.machine import Shortcut, StopReason
+    from pokesim.policies.collection import held_count
+    from pokesim.shortcuts import ShortcutRunner
+
+    class Stuck(Shortcut):
+        def flow(self):
+            while True:
+                yield None
+
+    memory = game((ABRA, 30))
+    s = ram.read_snapshot(memory, 0)
+    # The repeat holds one copy more than it started with, so it is finished once it is judged.
+    collection = repeat_of(ABRA, held_count(s, ABRA) - 1)
+    runner = ShortcutRunner()
+    runner.start(Stuck(version='red', max_steps=5), 'stuck', 0, memory)
+    steps = 1
+    while runner.active:
+        collection.observe(s, settling=runner.active)
+        assert collection.project is not None
+        runner.step(memory, None, steps)
+        steps += 1
+    assert runner.last.reason is StopReason.BUDGET and steps <= 7
+    collection.observe(s, settling=runner.active)
+    assert collection.project is None and collection.history[-1].startswith('Completed')

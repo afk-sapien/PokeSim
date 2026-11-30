@@ -532,7 +532,8 @@ class StrategicPolicy(Policy):
         # Accept training gains in battle or after returning to the overworld.
         # A release visit to the PC is storage work, so its frames do not count against the project.
         # Nor do the heals, restocks and box changes the project needs, or the walk back from them.
-        self.collection.observe(s, overworld=kind == 'overworld',
+        # No project is judged while a shortcut moves Pokémon (settling).
+        self.collection.observe(s, overworld=kind == 'overworld', settling=self.shortcut.active,
                                 suspended=self.pickups.active is not None or self.tm_plan is not None
                                 or self.goal.key == 'party_release',
                                 support=self.goal.key in SUPPORT_TRIPS,
