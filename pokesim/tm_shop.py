@@ -183,9 +183,10 @@ def teach_first(mon, snapshot, moves, compatible):
     (docs/design/finished-adventures.md section 3.1).
 
     It replaces the move whose loss costs the moveset least, never an attack or an HM move. A machine
-    qualifies when its attack lifts the uses to TRAINING_PP in one teach. A Champion counter TM the bag
-    holds or the purse covers comes first, the best moveset first. An HM the bag holds is taught only
-    when no counter TM qualifies, since a TM the purse cannot cover yet is worth waiting for."""
+    qualifies when its attack lifts the uses to TRAINING_PP in one teach, and a TM only when the bag
+    holds it or has room to buy it. A Champion counter TM the bag holds or the purse covers comes
+    first, the best moveset first. An HM the bag holds is taught only when no counter TM qualifies,
+    since a TM the purse cannot cover yet is worth waiting for."""
     from .policies.strategic import HM_ITEM_MOVES
     known = tuple(mon.moves) + (0,) * (4 - len(mon.moves))
     slots = [i for i, mid in enumerate(known) if not mid or (mid not in HM_MOVES and not MOVES.get(mid, {}).get('power'))]
@@ -203,10 +204,14 @@ def teach_first(mon, snapshot, moves, compatible):
             attacking + MOVES[mid]['pp'] >= TRAINING_PP)
 
     bag = dict(snapshot.items)
-    tms = [item for item in sorted(LIMITED) if item in compatible.get(mon.species, ()) and qualifies(moves.get(item))]
+    # A TM the bag neither holds nor has room to buy cannot be had, and nothing is sure to empty a full
+    # bag, so it does not hold the copy back.
+    room = len(bag) < PURCHASE_BAG_LIMIT
+    tms = [item for item in sorted(LIMITED) if item in compatible.get(mon.species, ())
+           and qualifies(moves.get(item)) and (bag.get(item) or room)]
     if tms:
         covered = [item for item in tms if bag.get(item) or (
-            champion(snapshot) and len(bag) < PURCHASE_BAG_LIMIT and snapshot.money >= PRICES[item] + RESERVE)]
+            champion(snapshot) and snapshot.money >= PRICES[item] + RESERVE)]
         if not covered:
             return 'wait'
         best = max(covered, key=lambda item: (moveset_score(mon, after(slot, moves[item])), bool(bag.get(item)),

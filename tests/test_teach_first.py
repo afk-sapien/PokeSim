@@ -65,6 +65,25 @@ def test_the_copy_waits_for_the_purse_rather_than_take_an_hm():
     assert tm_shop.teach_first(mon, covered, MOVES_TABLE, ALL)[0] in (210, 211)
 
 
+def full_bag(items=()):
+    """A bag of PURCHASE_BAG_LIMIT kinds: ``items``, then ordinary items that teach nothing."""
+    filler = tuple((item, 1) for item in range(1, 60) if item not in dict(items))
+    return (*items, *filler[:tm_shop.PURCHASE_BAG_LIMIT - len(items)])
+
+
+def test_a_full_bag_is_no_wait_since_nothing_is_sure_to_empty_it():
+    mon = clefable()
+    # The purse covers any TM, but the bag has no room to buy one.
+    full = shopper(party=(mon,), items=full_bag())
+    assert tm_shop.teach_first(mon, full, MOVES_TABLE, ALL) is None
+    # An owned HM is taught instead, as when no counter TM qualifies.
+    held = shopper(party=(mon,), items=full_bag(((STRENGTH, 1),)))
+    assert tm_shop.teach_first(mon, held, MOVES_TABLE, ALL)[0] == STRENGTH
+    # A TM the full bag already holds is still taught.
+    owned = shopper(party=(mon,), items=full_bag(((211, 1),)))
+    assert tm_shop.teach_first(mon, owned, MOVES_TABLE, ALL)[0] == 211
+
+
 def test_an_owned_hm_is_taught_only_when_no_counter_tm_qualifies():
     mon = clefable()
     owned = shopper(party=(mon,), money=0, items=((STRENGTH, 1),))
@@ -86,8 +105,8 @@ def test_ditto_learns_no_machine():
     assert tm_shop.teach_first(ditto, bag, MOVES_TABLE, ALL) is None
 
 
-def offered(snapshot, machines=(MOVES_TABLE, ALL)):
-    """The train projects the collection offers for ``snapshot`` with these TM tables."""
+def drawn(snapshot, machines):
+    """The arbiter's options and the projects by key that the collection draws for ``snapshot``."""
     c = Collection()
     c.tm_moves, c.tm_compatible = machines
     c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
@@ -97,7 +116,12 @@ def offered(snapshot, machines=(MOVES_TABLE, ALL)):
     c.observe(snapshot)
     c.director.select = Mock(wraps=c.director.select)
     c.choose(snapshot, nav, random.Random(4), Goal('collect_plan', 'Plan', 'Plan'))
-    options, projects = c.director.select.call_args.args
+    return c.director.select.call_args.args
+
+
+def offered(snapshot, machines=(MOVES_TABLE, ALL)):
+    """The train projects the collection offers for ``snapshot`` with these TM tables."""
+    options, projects = drawn(snapshot, machines)
     return [projects[option.key] for option in options if projects[option.key]['method'] == 'train']
 
 
@@ -127,6 +151,23 @@ def test_a_stronger_copy_that_cannot_train_does_not_shut_out_a_weaker_one():
     waiting = offered(replace(postgame(party=(strong, weak)), money=29999),
                       ({210: 38}, {strong.species: frozenset({210})}))
     assert not waiting
+    # A full bag is not sure to empty, so a copy that needs a TM bought does not wait on it.
+    full = offered(replace(postgame(party=(strong, weak)), items=full_bag()),
+                   ({210: 38}, {strong.species: frozenset({210})}))
+    assert [p['trainee_key'] for p in full] == [identity(asdict(weak))]
+
+
+def rematch_tier(snapshot, machines):
+    options, projects = drawn(snapshot, machines)
+    return next((option.tier for option in options if projects[option.key]['method'] == 'rematch'), None)
+
+
+def test_a_copy_waiting_for_a_tm_keeps_the_rematch_worth_its_prize():
+    # ₽29,999 covers the ball reserve, so funds are not short, but not a ₽10,000 TM with the reserve.
+    blocked = chansey()
+    s = replace(postgame(party=(blocked,)), money=29999)
+    assert rematch_tier(s, ({210: 38}, {blocked.species: frozenset({210})})) == Tier.UPKEEP
+    assert rematch_tier(s, ({}, {})) != Tier.UPKEEP
 
 
 def policy_with(snapshot, machines):

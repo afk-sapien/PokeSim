@@ -1610,6 +1610,7 @@ class Collection:
         for mon, plan in zip(individuals, ready):
             if (exchange or mon['box'] is None) and plan is not None:
                 reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
+        waiting = False
         for mon, plan in zip(individuals, ready):
             sid, level, box = mon['species'], mon['level'], mon.get('box')
             family = training_family(sid)
@@ -1626,7 +1627,7 @@ class Collection:
                 continue
             if box is not None and not partner_exchange_possible(s):
                 continue
-            if plan is None or plan == 'wait':
+            if plan is None:
                 continue
             # Prefer missing evolutions before a general level milestone for this partner. A stone
             # counts too: a Weepinbell was being trained to level 100 with Victreebel unregistered.
@@ -1638,6 +1639,11 @@ class Collection:
             investment = training_investment(mon, individuals, hunt_available=sid in huntable,
                                              searches=self.quality_searches.get(str(sid), 0))
             if not investment['eligible']:
+                continue
+            # A copy that would train once the purse covers its TM keeps the rematch's prize worth
+            # winning (below), since the purse grows only from prizes.
+            if plan == 'wait':
+                waiting = True
                 continue
             # Aim for the next ten rather than the whole climb. Training to 100 in one project
             # held a partner for hundreds of game hours while trades and unregistered species
@@ -1652,7 +1658,7 @@ class Collection:
         if self.marathon_due(s, nav):
             add(marathon.candidate())
         from .ledger import funds_short
-        short = funds_short(s)
+        short = funds_short(s) or waiting
         rematch = {'method': 'rematch', 'hof_count': s.hall_of_fame_count}
         if not short:
             # At the cap the prize funds nothing, so the rematch is worth only the experience it pays, and
