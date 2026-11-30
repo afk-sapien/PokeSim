@@ -467,10 +467,10 @@ async function refreshState() {
   }
 }
 
-const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
 // Each entry's lamp says what kind of moment it was, so the log can be skimmed by colour
 // as well as read: milestones in signal, the team in green, a blackout in red.
-const EVENT_LAMPS = {badge: 'signal', champion: 'signal', catch: 'ok', obtain: 'ok', trade: 'ok', evolve: 'ok', level: 'ok', blackout: 'crit', trainer: 'warn'}
+const EVENT_LAMPS = {badge: 'signal', champion: 'signal', catch: 'ok', obtain: 'ok', trade: 'ok', evolve: 'ok', level: 'ok', day_care: 'ok', blackout: 'crit', trainer: 'warn'}
 function renderEvents() {
   // The journal reads again every 15 seconds. Unchanged entries keep their nodes and loaded pictures.
   put($('#events'), 'innerHTML', eventRows.map((event) => {

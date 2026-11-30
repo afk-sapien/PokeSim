@@ -1,12 +1,17 @@
 const $ = (selector) => document.querySelector(selector)
 const params = new URLSearchParams(location.search)
-let selectedBox = params.get('box') === 'party' ? 0 : Math.min(14, Math.max(1, Number(params.get('box')) || 1))
+// The copy at the Day Care is listed after the last box, so it takes the number after Gen II's fourteenth.
+const DAY_CARE = 15
+let selectedBox = params.get('box') === 'party' ? 0 : params.get('box') === 'daycare' ? DAY_CARE
+  : Math.min(14, Math.max(1, Number(params.get('box')) || 1))
 let followActive = !params.has('box')
 // A link from another page (the Pokédex) can name one slot in the box: its card is marked
 // and its popup opens once the fresh PC has loaded.
 let openSlot = Number(params.get('slot')) || 0
 let storage = null
 let party = []
+// The copy at the Day Care, as a list of none or one.
+let daycare = []
 let busy = false
 let refreshAgain = false
 let signature = ''
@@ -54,7 +59,7 @@ function paintCards(grid, cards, empty) {
 
 function render() {
   const counts = storage?.box_counts || Array(12).fill(0)
-  const pokemon = [...party, ...(storage?.pokemon || [])].map(PokemonTypes.asEgg)
+  const pokemon = [...party, ...(storage?.pokemon || []), ...daycare].map(PokemonTypes.asEgg)
   const search = $('#pc-search').value.trim().toLowerCase()
   const query = search.replace(/^#/, '')
   const all = $('#pc-scope').value === 'all'
@@ -65,7 +70,7 @@ function render() {
   const rows = pokemon.filter((mon) => MonGrid.matches(mon, search, rating) && (all || mon.box === selectedBox))
   rows.sort((a, b) => comparePartners(a, b, all ? sort : 'box', all ? order : 'asc'))
   residents = rows
-  const url = new URLSearchParams({box: selectedBox === 0 ? 'party' : String(selectedBox)})
+  const url = new URLSearchParams({box: selectedBox === 0 ? 'party' : selectedBox === DAY_CARE ? 'daycare' : String(selectedBox)})
   if (query) url.set('q', $('#pc-search').value)
   if (all) url.set('scope', 'all')
   if (rating !== 'all') url.set('rating', rating)
@@ -74,8 +79,9 @@ function render() {
   history.replaceState(null, '', `${PokeSim.base}/pc?${url}`)
   $('#pc-total').textContent = `${counts.reduce((sum, count) => sum + count, 0)} / ${counts.length * 20}`
   $('#pc-active').textContent = `Box ${storage?.active_box || 1}`
-  $('#pc-heading').textContent = all ? 'Party and all boxes' : selectedBox === 0 ? 'Party' : `Box ${selectedBox}`
-  $('#pc-note').textContent = all ? 'All partners' : selectedBox === 0 ? 'Traveling team' : selectedBox === storage?.active_box ? 'Taking new arrivals' : 'Stored partners'
+  $('#pc-heading').textContent = all ? 'Party and all boxes' : selectedBox === 0 ? 'Party' : selectedBox === DAY_CARE ? 'Day Care' : `Box ${selectedBox}`
+  $('#pc-note').textContent = all ? 'All partners' : selectedBox === 0 ? 'Traveling team' : selectedBox === DAY_CARE ? (daycare.length ? 'Growing as the party walks' : 'Nothing left here')
+    : selectedBox === storage?.active_box ? 'Taking new arrivals' : 'Stored partners'
   $('#pc-count').textContent = `${rows.length} Pokémon`
   $('#pc-sidebar').hidden = all
   $('#pc-sort-control').hidden = !all
@@ -94,13 +100,17 @@ function render() {
   $('#pc-deadlock').textContent = latest?.pc_deadlock || ''
   // The drawn cards, the picker counts and the receiving box, so a poll that only moves the
   // party's HP leaves an open box alone.
-  const key = JSON.stringify([rows, counts, party.length, storage?.active_box, selectedBox, query, all, sort, order, rating])
+  const key = JSON.stringify([rows, counts, party.length, daycare.length, storage?.active_box, selectedBox, query, all, sort, order, rating])
   if (key === signature) return
   signature = key
+  // The Day Care is a place to pick only while it holds a copy or is open.
+  const dayCare = daycare.length || selectedBox === DAY_CARE
   $('#mobile-box').innerHTML = `<option value="0">Party, ${party.length} / 6</option>` + counts.map((count, index) => `<option value="${index + 1}">Box ${index + 1}, ${count} / 20${index + 1 === storage?.active_box ? ', Receiving catches' : ''}</option>`).join('')
+    + (dayCare ? `<option value="${DAY_CARE}">Day Care, ${daycare.length} / 1</option>` : '')
   $('#mobile-box').value = String(selectedBox)
   const focusedBox = document.activeElement?.dataset.box
   $('#box-picker').innerHTML = `<button data-box="0" aria-pressed="${selectedBox === 0}" class="${selectedBox === 0 ? 'selected' : ''}"><span class="bp-name">Party</span><small>${party.length} / 6</small>${fillMeter(party.length, 6)}</button>` + counts.map((count, index) => `<button data-box="${index + 1}" aria-pressed="${index + 1 === selectedBox}" class="${index + 1 === selectedBox ? 'selected' : ''}"><span class="bp-name">Box ${index + 1}${index + 1 === storage?.active_box ? '<i class="lamp" data-on="ok" title="Receiving new catches"></i><span class="vh">, receiving catches</span>' : ''}</span><small>${count} / 20</small>${fillMeter(count, 20)}</button>`).join('')
+    + (dayCare ? `<button data-box="${DAY_CARE}" aria-pressed="${selectedBox === DAY_CARE}" class="${selectedBox === DAY_CARE ? 'selected' : ''}"><span class="bp-name">Day Care</span><small>${daycare.length} / 1</small></button>` : '')
   if (focusedBox) $(`[data-box="${focusedBox}"]`)?.focus()
   const focusedMon = document.activeElement?.dataset.mon
   const card = (mon, index) => monCard(mon, index, {all, ...releaseMark(mon)})
@@ -109,9 +119,9 @@ function render() {
   } else {
     painting++
     $('#pc-grid').removeAttribute?.('aria-busy')
-    $('#pc-grid').innerHTML = Array.from({length: selectedBox === 0 ? 6 : 20}, (_, slot) => {
+    $('#pc-grid').innerHTML = Array.from({length: selectedBox === 0 ? 6 : selectedBox === DAY_CARE ? 1 : 20}, (_, slot) => {
       const index = residents.findIndex(mon => mon.position === slot + 1)
-      return index >= 0 ? card(residents[index], index) : `<div class="pc-empty-slot"><span class="pc-slot">Slot ${slot + 1}</span></div>`
+      return index >= 0 ? card(residents[index], index) : `<div class="pc-empty-slot"><span class="pc-slot">${selectedBox === DAY_CARE ? 'Empty' : `Slot ${slot + 1}`}</span></div>`
     }).join('')
     if ((query || rating !== 'all') && !residents.length) $('#pc-grid').innerHTML = '<p class="dex-empty">No partners match these filters here.</p>'
   }
@@ -161,6 +171,14 @@ function releasePanel(mon) {
   return `<section class="pc-value" aria-label="PC value"><h3 class="legend">PC value</h3><p class="pc-value-text">${esc(value.text)}</p><p class="micro">${esc(place)}</p><div class="pc-release-row">${control}</div>${note}</section>`
 }
 
+// The copy at the Day Care has no PC value. It is never traded or released while it is there.
+function dayCarePanel(mon) {
+  if (!mon.day_care) return ''
+  const fee = Number.isFinite(mon.fee) ? ` Taking it back now costs ₽${mon.fee.toLocaleString('en-US')}.` : ''
+  return `<section class="pc-detail-section" aria-label="Day Care"><h3 class="micro">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p></section>`
+    + `<p class="detail-meta pc-detail-note">Left at the Day Care.${fee}</p>`
+}
+
 // Ask for one boxed Pokémon to go first at the next PC visit, or cancel that request.
 async function requestRelease(button, cancel) {
   const key = button.dataset.releaseKey
@@ -206,7 +224,7 @@ function detail(mon) {
   // The lock sits under the head. The guide and Pokédex links share the footer with Trade…
   const top = MonGrid.lockControl(mon, {viewer: viewer(), stale: !fresh, busy: locking.key && locking.key === mon.trade_key,
     note: locking.note && locking.key === `done:${mon.trade_key}` ? locking.note : ''})
-  $('#pc-detail-body').innerHTML = MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon)
+  $('#pc-detail-body').innerHTML = MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon) + dayCarePanel(mon)
   $('#pc-trade-action').innerHTML = `${MonGrid.detailLinks(mon)}${tradeLink(mon)}`
   if (!$('#pc-detail').open) $('#pc-detail').showModal()
   fitSprites($('#pc-detail-body'))
@@ -277,7 +295,7 @@ function openRequested() {
 
 // Everything about trading lives on the Trading page. The detail only links there.
 function tradeLink(mon) {
-  if (!fresh || !mon?.trade_key || mon.egg) return ''
+  if (!fresh || !mon?.trade_key || mon.egg || mon.day_care) return ''
   return `<a class="key pc-trade-link" href="${PokeSim.base}/trading?tab=trade&mon=${encodeURIComponent(mon.trade_key)}">Trade…</a>`
 }
 
@@ -286,6 +304,7 @@ function show(status) {
   storage = status.storage
   MonGrid.generation('pc', status.generation)
   party = (status.party || []).map((mon) => ({...mon, box: 0, position: mon.slot}))
+  daycare = status.daycare ? [{...status.daycare, box: DAY_CARE, position: 1, day_care: true}] : []
 }
 
 // Paint the PC as it was last seen while the fresh one loads.
@@ -299,7 +318,8 @@ async function showSaved() {
     $('#connection').title = 'Showing the PC as last seen while it updates'
     render()
   } catch (_) { storage = null
-    party = [] }
+    party = []
+    daycare = [] }
 }
 
 // Draw one answer from the server. The first also opens the slot the address names.

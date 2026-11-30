@@ -180,3 +180,26 @@ test('each copy is a key naming where it is, and finds its own full record by pa
   assert.equal(find(copies[0], 26), null)
   assert.equal(run('findPartner(null, {box: 0, slot: 1}, 25)'), null)
 })
+
+test('a copy at the Day Care counts as held and opens its record from the Day Care', async () => {
+  const current = status()
+  current.daycare = {dex: 25, nick: 'WALKER', level: 62}
+  const view = page(() => current)
+  await settle()
+  assert.match(view.element('#grid').innerHTML, /Caught 12, Have 4/)
+  view.context.renderDetail(25)
+  const detail = view.element('#detail-body').innerHTML
+  assert.match(detail, /Party 1, PC 2, Day Care 1/)
+  assert.match(detail, /Lv\. 62, At the Day Care/)
+  const run = code => vm.runInContext(code, view.context)
+  const copy = JSON.parse(run('JSON.stringify(held.get(25)[3])'))
+  assert.equal(run(`pcLink(${JSON.stringify(copy)})`), '/games/red/pc?box=daycare&slot=1')
+  const full = {party: [], storage: {pokemon: []}, daycare: {dex: 25, nick: 'WALKER', level: 62}}
+  const found = JSON.parse(run(`JSON.stringify(findPartner(${JSON.stringify(full)}, ${JSON.stringify(copy)}, 25))`))
+  assert.deepEqual([found.nick, found.day_care], ['WALKER', true])
+  // Taken back since the Pokédex last updated: no match, so Show in PC finds where it is now.
+  assert.equal(run(`findPartner({party: [], storage: {pokemon: []}, daycare: null}, ${JSON.stringify(copy)}, 25)`), null)
+  delete current.daycare
+  await view.context.refreshStatus()
+  assert.match(view.element('#grid').innerHTML, /Caught 12, Have 3/)
+})
