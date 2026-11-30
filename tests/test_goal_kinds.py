@@ -14,7 +14,7 @@ from pokesim.policies.director import category
 from test_collection import sid
 
 METHODS = ('grass', 'surf', 'fish', 'safari', 'static', 'gift', 'trade', 'fossil', 'return_fossil', 'marathon',
-           'rematch', 'trainer', 'explore', 'prize', 'rod', 'amber', 'evolve', 'train')
+           'rematch', 'trainer', 'explore', 'prize', 'rod', 'amber', 'evolve', 'train', 'day_care')
 
 # One project of each kind, as the offers draw builds it, with a run field each kind writes.
 PROJECTS = [
@@ -47,7 +47,11 @@ PROJECTS = [
     {'method': 'train', 'parent': sid(113), 'family': [sid(113)], 'initial_level': 65, 'target_level': 70,
      'key': 'train:chansey:70', 'initial_experience': 10000,
      'training_session': {'preparation_frames': 0, 'active_frames': 120}},
+    {'method': 'day_care', 'parent': sid(132), 'family': [sid(132)], 'trainee_key': 'ditto:7', 'trainee_nick': 'DITTO',
+     'scoped_partner': True, 'seat_key': None, 'mastery_needed': False, 'key': 'day_care:ditto:7'},
 ]
+# The kinds that came after the old switches have no old key or category to match.
+OLD_SWITCH_PROJECTS = [project for project in PROJECTS if project['method'] != 'day_care']
 
 
 def old_key(project):
@@ -130,7 +134,7 @@ def test_a_started_goal_writes_its_run_fields_and_refuses_its_params(project):
     assert run['key'] == project['key'] and 'a_new_param' not in run
 
 
-@pytest.mark.parametrize('project', PROJECTS + [
+@pytest.mark.parametrize('project', OLD_SWITCH_PROJECTS + [
     {'method': 'static', 'species': sid(143), 'map': 60, 'fragment': 'SNORLAX'},
     {'method': 'evolve', 'species': sid(26), 'parent': sid(25), 'trainee_key': 'pikachu:7'},
     {'method': 'train', 'parent': sid(113), 'target_level': 70, 'trainee_key': 'chansey:9'},
@@ -141,6 +145,12 @@ def test_a_started_goal_writes_its_run_fields_and_refuses_its_params(project):
 def test_keys_and_categories_are_the_ones_the_old_switches_gave(project):
     assert kinds.rules(project['method']).key(project) == old_key(project)
     assert category(project) == old_category(project)
+
+
+def test_a_day_care_errand_is_keyed_by_its_copy_and_counts_as_training():
+    project = PROJECTS[-1]
+    assert kinds.rules('day_care').key(project) == 'day_care:ditto:7' == project['key']
+    assert category(project) == 'training'
 
 
 def test_only_marathon_and_training_keep_their_own_clock_and_only_hunts_bring_balls():
