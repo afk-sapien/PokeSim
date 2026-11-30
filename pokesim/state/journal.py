@@ -63,10 +63,28 @@ def add_progress(db, frame, ts, kind, goal, tier, species, identity, score, net)
                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (frame, ts, kind, goal, tier, species, identity, score, net))
 
 
-def best_level(db, species, identity):
-    """The highest level a level gain's row holds for one Pokémon, or None before its first gain."""
+def best_level(db, species, identity, before=None):
+    """The highest level a level gain's row holds for one Pokémon, or None before its first gain. With
+    ``before``, only the rows before that id count."""
+    bound = '' if before is None else ' AND id < ?'
     return db.execute("SELECT MAX(score) FROM progress_events WHERE kind IN ('level', 'improve') "
-                      'AND species = ? AND identity = ?', (species, identity)).fetchone()[0]
+                      f'AND species = ? AND identity = ?{bound}',
+                      (species, identity) if before is None else (species, identity, before)).fetchone()[0]
+
+
+def progress_rows(db, after=0):
+    """(id, frame, kind, goal, net, rewound, species, identity, score) of every progress row after id
+    ``after``, oldest first. The repeat count reads them (invariants.Repeats)."""
+    return db.execute('SELECT id, frame, kind, goal, net, rewound, species, identity, score FROM progress_events '
+                      'WHERE id > ? ORDER BY id', (after,))
+
+
+def counted_from(db):
+    """The first frame by which the store holds both a goal row and a level row that names its Pokémon,
+    or 0. Older stores wrote one kind of row before the other."""
+    return db.execute("SELECT MAX((SELECT COALESCE(MIN(frame), 0) FROM progress_events WHERE kind = 'goal'), "
+                      "(SELECT COALESCE(MIN(frame), 0) FROM progress_events WHERE kind = 'level' "
+                      "AND identity IS NOT NULL AND identity != ''))").fetchone()[0]
 
 
 def durable_progress(db, after):

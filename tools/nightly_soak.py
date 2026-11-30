@@ -259,11 +259,14 @@ class Night:
 
 
 def verdict(children, broken, short):
-    """What the night's verdict line gains, and whether the soak fails the night."""
-    parts, failed = [], bool(broken)
+    """What the night's verdict line gains, and whether the soak fails the night. A report-only counter
+    past its limit (invariants.REPORTED) is named after the rest and fails nothing."""
+    parts, failed, noted = [], bool(broken), []
     for name in sorted(children):
         report = children[name]
         parts += [f'SOAK {kind} {name}' for kind in sorted(report.get('trips', {}))]
+        noted += [f'SOAK report {metric} {name} {value} {key}'
+                  for metric, (value, key) in sorted((report.get('reported') or {}).items())]
         if report.get('fatal_error'):
             parts.append(f'SOAK fatal_error {name}')
         elif not broken and not report.get('load_error') and (
@@ -277,7 +280,7 @@ def verdict(children, broken, short):
         played = sum(report.get('game_hours', 0) for report in children.values())
         budget = sum(report.get('budget_hours', 0) for report in children.values())
         parts.append(f'SOAK SHORT {played:.1f} of {budget} game hours')
-    return ''.join(f' | {part}' for part in parts), failed
+    return ''.join(f' | {part}' for part in parts + noted), failed
 
 
 def default_copies():
@@ -432,7 +435,8 @@ def child(args):
                       executed_frames=emu.executed_frames, game_hours=round(emu.executed_frames / GAME_HOUR, 2),
                       wall_seconds=round(time.monotonic() - started, 1), paused_seconds=round(paused, 1),
                       fatal_error=str(emu.fatal_error) if emu.fatal_error else None,
-                      invariants=emu.invariants.report(), stall_truth=new_rows(data / 'pokesim.sqlite', first),
+                      invariants=emu.invariants.report(), reported=emu.invariants.reported(),
+                      stall_truth=new_rows(data / 'pokesim.sqlite', first),
                       peak_rss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024)
 
     while emu.thread.is_alive():

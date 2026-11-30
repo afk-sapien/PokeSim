@@ -146,6 +146,16 @@ def test_a_clean_soak_adds_nothing_and_each_failure_names_its_class_and_fixture(
     assert record['children']['c']['exit_code'] == 3 and 'log_tail' in record['children']['c']
 
 
+def test_a_report_only_counter_past_its_limit_is_named_last_and_fails_nothing():
+    done = {'finished': True, 'exit_code': 0, 'stopped': 'budget', 'executed_frames': 10, 'frames': 10}
+    looping = dict(done, reported={'pick_repeat': [1313, 'rematch']})
+    assert nightly_soak.verdict({'a': looping, 'b': done}, None, False) == (
+        ' | SOAK report pick_repeat a 1313 rematch', False)
+    assert nightly_soak.verdict({'a': dict(looping, trips={'pc_churn': {}}), 'b': done}, None, False) == (
+        ' | SOAK pc_churn a | SOAK report pick_repeat a 1313 rematch', True)
+    assert nightly_soak.verdict({'a': dict(done, reported={})}, None, False) == ('', False)
+
+
 @pytest.mark.linux_host
 def test_the_children_pause_while_a_heavy_run_waits_and_resume_once_the_lock_is_free(tmp_path, quick):
     (tmp_path / 'gate').mkdir()
@@ -267,3 +277,4 @@ def test_a_real_child_plays_its_budget_through_a_pause_and_reports_its_counters(
     assert result['finished'] and result['stopped'] == 'budget' and result['executed_frames'] >= 36000
     assert result['signals'] == ['pause', 'resume'] and result['paused_seconds'] >= 1.5
     assert result['fatal_error'] is None and 'quiet_unclimbed' in result['invariants']
+    assert 'pick_repeat' in result['invariants'] and isinstance(result['reported'], dict)

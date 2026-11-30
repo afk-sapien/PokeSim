@@ -15,7 +15,12 @@ The first four limits are twice the worst value measured on healthy runs of thei
 quiet_unclimbed's is 0. A run past a limit has tripped that class, and the ladder gate and the stuck
 replays fail it whatever its baseline says. A live adventure counts the same way and asks for help,
 named by the class, for 60 game minutes after it trips.
+
+A live worker also counts pick_repeat, the picks of one project since the last progress
+(docs/design/finished-adventures.md section 2.f), from the progress rows its store holds (Repeats). Its
+limit is report-only (REPORTED): it is in the report and the nightly soak names it, and it trips nothing.
 """
+import functools
 import logging
 from collections import Counter, deque
 
@@ -25,6 +30,8 @@ from .runtime.ledger import LIMIT as QUIET_LIMIT
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from .stalls import GEN1_HELD_RISE, held
+from .state.journal import best_level, counted_from, last_progress_id, progress_rows
+from .state.schema import busy
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +64,14 @@ NAMED_CLASSES = 3
 # The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
 # other phases end a preparation, so their time is not judged.
 TIMED_PHASES = {'travelling', 'storage'}
+# A League win and a marathon checkpoint are laps: a finished adventure wins them again and again, so they
+# are no progress for pick_repeat.
+LAPS = frozenset({'league', 'checkpoint'})
+# The kind ``progressed`` takes for the purse, and the most a purse holds in either generation.
+PURSE, PURSE_CAP = 'purse', 999999
+# Limits that are counted and reported and never trip. pick_repeat's is twice the healthy worst of 7, on
+# the Yellow and Silver deep fixtures. It moves into LIMITS with the planner change it judges.
+REPORTED = {'pick_repeat': 14}
 
 
 class Window:
@@ -262,6 +277,120 @@ def label(key):
     return ' '.join(str(part) for part in key) if isinstance(key, tuple) else str(key)
 
 
+def progressed(kind, net=0, identity=None, score=None, best=None):
+    """Whether one progress row is progress, for pick_repeat (docs/design/finished-adventures.md 2.f).
+
+    A net row is, unless it is a lap. A level or improve row is when it names its Pokémon and its level,
+    ``score``, passes that Pokémon's best, ``best``, which is None before its first. For the purse, kind
+    PURSE, ``score`` is the purse now and ``best`` the purse at the last pick: a rise is progress while the
+    purse was below its cap, since a full purse cannot rise.
+    """
+    if kind == PURSE:
+        return best is not None and score is not None and best < PURSE_CAP and score > best
+    if net and kind not in LAPS:
+        return True
+    return kind in ('level', 'improve') and bool(identity) and score is not None and (best is None or score > best)
+
+
+def method(key):
+    """The method a project key names, such as ``rematch``, without its tier or target."""
+    parts = (key or '').split(':')
+    return parts[1] if parts[0].isdigit() and len(parts) > 1 else parts[0]
+
+
+class Repeats:
+    """pick_repeat: the picks of each project key since the last progress (progressed), and the most one
+    key had, as [picks, method]. A goal row is one pick, written as its project ends.
+
+    It takes the progress rows in id order (take). The best level of each Pokémon starts from ``seed``,
+    which gives it from the rows before a row id, or None. A live worker reads its rows each time its
+    project changes (look_picks), so ``after`` is the last row read, ``key`` the project then and ``purse``
+    the purse then.
+    """
+
+    def __init__(self, seed=None):
+        self.picks, self.worst, self.levels, self.seed = Counter(), [0, None], {}, seed
+        self.after = self.key = self.purse = None
+        self.failed = False
+
+    def take(self, row, kind, goal, net, species, identity, score):
+        if kind == 'goal':
+            self.picks[goal] += 1
+            if self.picks[goal] > self.worst[0]:
+                self.worst = [self.picks[goal], method(goal)]
+            return
+        best = None
+        if kind in ('level', 'improve') and identity and score is not None:
+            mon = species, identity
+            if mon not in self.levels:
+                self.levels[mon] = self.seed(species, identity, row) if self.seed else None
+            best = self.levels[mon]
+            if best is None or score > best:
+                self.levels[mon] = score
+        if progressed(kind, net, identity, score, best):
+            self.picks.clear()
+
+    def paid(self, money):
+        """Note the purse at a pick, ``money`` or None when the read is not one to trust."""
+        if money is None:
+            return
+        if progressed(PURSE, score=money, best=self.purse):
+            self.picks.clear()
+        self.purse = money
+
+    def read(self, db, after):
+        """Take the rows after id ``after`` and return the last id read. A rewound row counts nothing."""
+        self.seed = functools.partial(best_level, db)
+        for row, _, kind, goal, net, rewound, species, identity, score in progress_rows(db, after):
+            after = row
+            if not rewound:
+                self.take(row, kind, goal, net, species, identity, score)
+        return after
+
+
+def look_picks(host, snapshot, repeats):
+    """Feed ``repeats`` the progress rows ``host`` wrote since its project last changed, then the purse.
+
+    The goal watch writes a project's goal row as the project ends, so it is read at the next decision.
+    The rows come first, since they were written before the purse rose. The first read only takes the
+    newest row id, so the rows from before the worker started count nothing beyond the best levels. A read
+    the database refuses waits for the next decision, and any other failure is logged once and costs the
+    run nothing.
+    """
+    watch, store = getattr(host, 'goal_watch', None), getattr(host, 'store', None)
+    if watch is None or not hasattr(store, 'reading') or (repeats.after is not None and watch.key == repeats.key):
+        return
+    trusted = snapshot is not None and getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
+    try:
+        with store.reading() as db:
+            repeats.after = last_progress_id(db) if repeats.after is None else repeats.read(db, repeats.after)
+    except Exception as error:
+        if not busy(error) and not repeats.failed:
+            repeats.failed = True
+            log.exception('The repeat count cannot read the progress rows')
+        return
+    repeats.key = watch.key
+    repeats.paid(getattr(snapshot, 'money', None) if trusted else None)
+
+
+def stored_repeats(db):
+    """pick_repeat over every progress row a store holds, as [picks, method].
+
+    It counts from when the store writes both goal rows and level rows that name their Pokémon
+    (counted_from), and the rows before only set best levels. The rows hold no purse, so the purse rule
+    is the live worker's only.
+    """
+    start, repeats = counted_from(db), Repeats()
+    for row, frame, kind, goal, net, rewound, species, identity, score in progress_rows(db):
+        if (frame or 0) >= start:
+            if not rewound:
+                repeats.take(row, kind, goal, net, species, identity, score)
+        elif kind in ('level', 'improve') and identity and score is not None:
+            mon = species, identity
+            repeats.levels[mon] = max(score, repeats.levels.get(mon, score))
+    return list(repeats.worst)
+
+
 def count(host, snapshot, trade=None):
     """Count one decision of a live worker, the step the ladder gate counts. ``host`` keeps its counters
     in ``invariants``, ``trade`` is its trade preparation's state. The worker's frame goes back on every
@@ -269,6 +398,7 @@ def count(host, snapshot, trade=None):
     counters = getattr(host, 'invariants', None)
     if counters is None:
         return
+    look_picks(host, snapshot, counters.repeats)
     for kind in counters.observe(host.policy, snapshot, host.play_clock.frames, trade):
         log.warning('%s tripped: %s', kind, counters.tripped[kind])
 
@@ -306,6 +436,8 @@ class Invariants:
         self.phase = Held(lambda a, b: a == b)
         self.quiet = Quiet(generation)
         self.quiet.acted = acted
+        # Fed by the live worker (count), and kept over a reload, which is no progress.
+        self.repeats = Repeats()
         self.names, self.tripped, self.stood = {}, {}, []
         self.when = {}   # The frame each class tripped on.
         self.reset()
@@ -425,7 +557,8 @@ class Invariants:
     def report(self):
         """The worst value of each counter as [value, key], with held time in game minutes, and what tripped.
         ``quiet_unclimbed`` is the stretch counts, ``climb_minutes`` the longest a stretch went from its last
-        climb to the progress that ended it, by that climb's kind, and ``quiet_minutes`` the longest stretch."""
+        climb to the progress that ended it, by that climb's kind, and ``quiet_minutes`` the longest stretch.
+        ``pick_repeat`` is the most picks of one project since the last progress, by its method."""
         report = {metric: list(window.worst) for metric, window in self.windows.items()}
         worst, who = report['pc_churn']
         report['pc_churn'] = [worst, self.names.get(who, who)]
@@ -436,5 +569,11 @@ class Invariants:
         report['quiet_unclimbed'] = [quiet.count, None]
         report['climb_minutes'] = [round(quiet.climbs[0] / MINUTE, 1) if quiet.climbs[0] else 0, quiet.climbs[1]]
         report['quiet_minutes'] = [round(quiet.longest / MINUTE, 1) if quiet.longest else 0, None]
+        report['pick_repeat'] = list(self.repeats.worst)
         report['tripped'] = dict(self.tripped)
         return report
+
+    def reported(self):
+        """The report-only counters past their limit (REPORTED), as {counter: [value, key]}."""
+        worst = {'pick_repeat': self.repeats.worst}
+        return {metric: list(worst[metric]) for metric, limit in REPORTED.items() if worst[metric][0] > limit}
