@@ -101,8 +101,10 @@ class StallWatch:
 
 
 def held(snapshot):
-    """Pokémon in the party and every box. A catch of a species already registered is still progress."""
-    return len(snapshot.party) + (sum(snapshot.box_counts) if snapshot.box_counts else len(snapshot.boxed_pokemon))
+    """Pokémon in the party, every box and the Day Care. A catch of a species already registered is still
+    progress. Leaving a copy at the Day Care or taking it back changes nothing held."""
+    return (len(snapshot.party) + (sum(snapshot.box_counts) if snapshot.box_counts else len(snapshot.boxed_pokemon))
+            + (getattr(snapshot, 'daycare', None) is not None))
 
 
 def held_rose(previous, snapshot):

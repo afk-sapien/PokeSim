@@ -26,6 +26,7 @@ from pokesim.policies.strategic import StrategicPolicy
 from pokesim.progress_events import mon_identity
 from pokesim.ram import PartyMon, Snapshot, StoredMon, read_day_care
 from pokesim.screen import Screen
+from pokesim.stalls import held, held_rose
 from pokesim.state import journal
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS, SPECIES, WORLD
@@ -179,6 +180,19 @@ def test_walked_levels_end_no_quiet_stretch():
     quiet = Quiet(1)
     assert not quiet.durable(snap(inside(60)))
     assert not any(quiet.durable(snap(inside(level))) for level in range(61, 101))
+
+
+def test_the_copy_inside_is_held_so_a_catch_while_it_walks_is_a_rise():
+    """The quiet ledger keeps the most Pokémon ever held. Were the copy inside not held, the deposit would
+    drop the count by one and the next catch would only bring it back, so that catch would be no progress."""
+    one_boxed = (1,) + (0,) * 11
+    boxed, deposited, caught = snap(box_counts=one_boxed), snap(inside(60)), snap(inside(60), box_counts=one_boxed)
+    assert held(boxed) == held(deposited) == held(caught) - 1
+    quiet = Quiet(1)
+    assert [quiet.durable(reading) for reading in (boxed, deposited, caught)] == [False, False, True]
+    assert held_rose(deposited, caught)
+    # The return is no rise. It counts by the level row it writes.
+    assert not held_rose(snap(inside(100)), snap(box_counts=one_boxed))
 
 
 def test_the_copy_is_counted_and_shown_but_never_offered_from_the_boxes():
