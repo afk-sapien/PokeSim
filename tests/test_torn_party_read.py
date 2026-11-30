@@ -140,16 +140,19 @@ def test_a_party_with_no_whole_read_in_the_last_120_frames_reads_as_it_is():
     assert memory.torn_party_reads == 1
 
 
-@pytest.mark.skipif(not RED_ROM.exists() or not SAFFRON.exists(), reason='no ROM or no Saffron scenario')
-def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
+needs_saffron = pytest.mark.skipif(not RED_ROM.exists() or not SAFFRON.exists(), reason='no ROM or no Saffron scenario')
+
+
+def saffron_withdraw():
+    """The Saffron withdraw frame by frame as (frame, memory), the first before any press."""
     from pokesim.checkpoints import open_state
     pb = yellow.open_emulator(str(RED_ROM), yellow=False, snapshot=True, window='null', sound_emulated=False,
                               ram_file=io.BytesIO(bytes(32768)))
     try:
         with open_state(SAFFRON) as stream:
             pb.load_state(stream)
-        before = len(ram.read_snapshot(pb.memory, 0).party)
         frame = 0
+        yield frame, pb.memory
         for _ in range(4):
             pb.press('a')
             for wait in range(61):
@@ -157,11 +160,44 @@ def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
                     pb.release('a')
                 pb.tick(1)
                 frame += 1
-                party = ram.read_snapshot(pb.memory, frame).party
-                assert all(mon.level == level_at(mon.experience, SPECIES[mon.species]['growth'])
-                           for mon in party), f'frame {frame}'
-        # The window was really there: about 14 frames for this copy, each one kept back.
-        assert pb.memory.torn_party_reads >= 10
-        assert len(ram.read_snapshot(pb.memory, frame).party) == before + 1
+                yield frame, pb.memory
     finally:
         pb.stop(save=False)
+
+
+@needs_saffron
+def test_a_withdraw_on_the_cartridge_never_reads_a_slot_mid_write():
+    frames = saffron_withdraw()
+    _, memory = next(frames)
+    before = len(ram.read_snapshot(memory, 0).party)
+    for frame, memory in frames:
+        party = ram.read_snapshot(memory, frame).party
+        assert all(mon.level == level_at(mon.experience, SPECIES[mon.species]['growth'])
+                   for mon in party), f'frame {frame}'
+        torn = memory.torn_party_reads if hasattr(memory, 'torn_party_reads') else 0
+    # The window was really there: about 14 frames for this copy, each one kept back.
+    assert torn >= 10
+    assert len(party) == before + 1
+
+
+@needs_saffron
+def test_the_withdraw_confirm_never_sees_the_party_that_stands_in():
+    # Core's WithdrawPokemon confirms on the raw party and box counts, and pret's RemovePokemon takes the
+    # copy out of the box only after _MoveMon has written its level. So on every frame the confirm holds,
+    # the party read is whole and holds the copy. The Day Care take confirms by identity through Core's
+    # own party read, which has no stand-in. The policy decides again only after the shortcut settles,
+    # so it never reads the party that stands in as a withdraw that did not happen.
+    from types import SimpleNamespace
+    from pokecore.shortcuts.actions import WithdrawPokemon
+    confirm = WithdrawPokemon(0, version='red')
+    frames = saffron_withdraw()
+    _, memory = next(frames)
+    confirm.before = (memory[ram.W_PARTY_COUNT], memory[ram.W_BOX_COUNT])
+    confirmed = 0
+    for frame, memory in frames:
+        party = ram.read_snapshot(memory, frame).party
+        if confirm.effect(SimpleNamespace(memory=memory)):
+            confirmed += 1
+            assert len(party) == confirm.before[0] + 1, f'frame {frame}'
+        torn = memory.torn_party_reads if hasattr(memory, 'torn_party_reads') else 0
+    assert confirmed and torn >= 10
