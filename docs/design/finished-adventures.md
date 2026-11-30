@@ -1,6 +1,6 @@
 # Finished adventures
 
-Status: proposal, 2026-11-29. Docs only, no behaviour change. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
+Status: ruled 2026-11-29. Accepted: a to d, f with the live purse at 14, teach first with a TM before an HM, and the Gen I Day Care slot priced by measured steps. Gen II and section 3.3 stay out. e waits for the owner. The order is section 6. Docs only, no behaviour change. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
 
 The class: in Gen I postgame the planner picks the same filler project, the League rematch, hundreds of times with nothing to show for it, while trainees that could still earn a level 100 credit never get picked. This note answers points a to f, then sets out the first change (teach first, then a Day Care slot), what stays out, two later items and the open cases.
 
@@ -72,7 +72,7 @@ Why this rule:
 3. A share would spend a fixed fraction on every kind, including kinds that yield nothing. Its fractions would be hand-kept numbers.
 4. The top rate winning every draw is correct while it keeps yielding. The cooldown touches only a winner that has stopped yielding.
 
-When every filler is cooling down, the adventure has nothing left to do. That is case e.
+When every filler is cooling down, the adventure has nothing left to do. That is case e. Until e is ruled, the planner then picks as it does today (section 2.e, "Until the ruling").
 
 ### c. party_first blocks must expire
 
@@ -124,12 +124,30 @@ The options, for your ruling:
 | Option | What it does | Cost |
 |---|---|---|
 | 1. Today | League and marathon laps forever | One worker of the six, plus rows and screenshots that keep growing, for no progress |
-| 2. Pause when finished | The planner reports "finished". The worker saves and stops stepping. The adventure resumes when something new appears, such as an owner action | A finished test over the four conditions, plus a stop and resume path in the worker. Frees the worker |
+| 2. Pause when finished | The planner reports "finished" and stops picking projects. The worker stays loaded and unpaused, waits at an overworld safe point and keeps answering trades. A peer request or an owner action wakes it | The finished test, plus an idle wait and a wake path in the worker. Frees the emulation time but not the worker slot |
 | 3. Walk only | Keep running on cheap walking, which feeds the Champion shop's Rare Candies and the Day Care | Still one worker. Yields nothing once every copy is at 100 |
 | 4. New goals | Perfect copies (`values.PERFECT` exists) or shinies | No end by design. It changes what "finished" means, which is the owner's call |
 | 5. Hand the worker over | As 2, and the worker pool gives the slot to another adventure | As 2, plus a change to the worker pool |
 
 I lean towards 2, because it is the only option that both stops the waste and keeps the save as it is.
+
+**Why option 2 must keep answering trades.** Today a paused adventure cannot trade:
+
+1. The pair service refuses while either side is paused (`pokesim/trade/service.py:184`).
+2. Preparing a trade raises "Resume autonomous play before preparing a trade" while the emulator is paused or under manual control (`pokesim/runtime/preparation.py:101-102`, `pokesim/gen2/preparation.py:97`). The coordinator reports it as a paused adventure (`pokesim/app/coordinator.py:487-488`).
+
+A finished adventure is often the one that holds what the others need. A plain pause would therefore cost every peer trade that needs one of its Pokémon, for as long as it stays paused.
+
+So "finished" in option 2 must not set the paused flag. The worker stops picking projects and holds at an overworld safe point, where `prepare` already succeeds. A peer's request reaches the planner through `Collection.set_demand` (`pokesim/policies/collection.py:617`). It wakes the planner, because a peer's demand can lift a hunt or a catch above `SMALL` again. The adventure then plays until the finished test holds once more.
+
+The cost is that the worker process and its memory stay held, so option 2 frees emulation time but not the slot. Option 5 would free the slot as well, but only if the worker pool can load the adventure again on a peer request. That is the larger change.
+
+**Until the ruling.** The behaviour stays defined without a worker stop:
+
+1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no hunt or train option worth more than `SMALL`, and nothing a peer asks for (`Collection.demand()` empty).
+2. When every filler is cooling down (b), the planner picks as it does today.
+3. When the finished test holds, the f check reports "finished" for that adventure in place of a trip.
+4. Nothing stops the worker yet.
 
 ### f. The check that catches the class
 
@@ -140,6 +158,8 @@ I lean towards 2, because it is the only option that both stops the waste and ke
 1. A net row other than `league` and `checkpoint`.
 2. A new best level for any copy.
 3. A purse rise while the purse is below the cap. The stores do not record the purse (`statistics_history` has no money key), but the live check can read it.
+
+This definition lives in one function. The f check calls it from step 1, and the cooldown (b) and the `party_first` expiry (c) call the same function from step 2, so the three cannot drift apart.
 
 Most picks of one key between progress rows:
 
@@ -186,7 +206,12 @@ Today's teach paths are party only:
 2. **Which move it replaces.** The non-attacking move whose loss lowers `moveset_score` least. Never an attacking move. For example, replacing Double Slap with Strength leaves 15 PP, still under 20. HM moves stay protected, as in `best_replacement`.
 3. **Which machine.** Only machines that lift the copy's attacking base PP to 20 or more in one teach qualify. Among those, a Champion counter TM the purse covers comes first, the best `moveset_score` first. An owned HM is used only when no counter TM qualifies.
 4. **Why TM before HM.** A Gen I HM can never be forgotten (`engine/pokemon/learn_move.asm`, `HMCantDeleteText`), and the Day Care refuses a copy that knows one (`scripts/Daycare.asm`, `CantAcceptMonWithHMText`). The collection keeps these copies, so an HM locks a slot and shuts out the Day Care forever. The TM costs 20,000 frames more (0.09 game hours), against 17 to 28 game hours of training.
-5. **What the blocked copies get:**
+5. **When the purse cannot cover a counter TM that qualifies, and an HM qualifies too.** The copy waits for the purse. It does not take the HM.
+   - The HM cannot be undone and bars the Day Care for that copy forever. Waiting costs only time.
+   - Below the cap the rematch keeps `Tier.UPKEEP` (a), so the purse refills by itself.
+   - A League win pays ₽29,799 (`LEAGUE_PRIZE`, `pokesim/tm_shop.py:22`, measured on 30 wins). The dearest counter TM with the shop's reserve is ₽50,000 plus ₽20,000 (`RESERVE`, `tm_shop.py:16`), so even an empty purse reaches it in 3 wins. At the median lap pick of 0.33 to 0.66 game hours (f), that is about 1 to 2 game hours.
+   - The TM shop already waits for a better TM the purse will reach within one win (`SAVE_WINS`, `tm_shop.py:23-25`), so waiting is not a new kind of rule.
+6. **What the blocked copies get:**
    - CLEFABLE and CHANSEY: 16 learnable machines qualify. Each adds 10 to 25 PP to the 10 they have.
    - LAPRAS: 14 new machines qualify on top of Body Slam's 15.
    - EXEGGUTOR: 6 new machines qualify on top of Solar Beam's 10.
@@ -209,7 +234,11 @@ With teaching plus the Day Care, d8571b finishes its four credits in 804 game ho
 
 **Rule:** in postgame the slot is never empty while any held copy is below 100 and can go in.
 
-A copy can go in when it knows no HM and has no level evolution left.
+A copy can go in when all of these hold:
+
+1. It knows no HM.
+2. It has no level evolution left.
+3. It is not a member of the League team and not a copy the battle policy fields. Moves learned inside overwrite from slot 1 (see the facts below), so a fielded copy would come back with a moveset the battle policy did not choose.
 
 Which copy goes in first:
 
@@ -218,6 +247,10 @@ Which copy goes in first:
 3. A copy whose family lacks its credit goes before one whose family has it. This follows from a: a credit is worth `LEVEL_100` and a credited family's training is worth only `SMALL`.
 
 The copy is withdrawn when its experience reaches the level 100 amount, and the next copy goes in. The walking happens anyway, so the slot costs only the two errands.
+
+**How the bot knows when to withdraw.** The game counts the steps itself: it adds 1 experience to the Day Care Pokémon per step (`IncrementDayCareMonExp`, below). The bot reads that experience from RAM and compares it with the level 100 amount for the species' growth rate. It keeps no tally of its own.
+
+**Across a reload or rewind.** The experience lives in the game's own RAM and save, so a reload or rewind brings back the experience that belongs to that state. With no tally outside the game, nothing can drift. The measured steps per game hour only order the queue and estimate its time. They never decide a withdrawal.
 
 Gen I Day Care facts, read from pret/pokered:
 
@@ -231,7 +264,7 @@ Gen I Day Care facts, read from pret/pokered:
 | Fee of ₽100 × (levels grown + 1), needs a party below 6 | `wDayCarePerLevelCost`, `scripts/Daycare.asm` | At most ₽10,000. The withdraw errand needs a free party slot |
 | A copy that knows an HM is refused | `KnowsHMMove`, `CantAcceptMonWithHMText`, `scripts/Daycare.asm` | Together with HM permanence, this is why 3.1 prefers a TM |
 
-Gen I has no Day Care code today. The Day Care appears only under `pokesim/gen2/` and in pokecore.
+Gen I has no Day Care code today. pokecore's `DayCare` shortcut and `read_daycare` are Gen II only (`packages/pokecore/src/pokecore/shortcuts/actions.py:1844`, `packages/pokecore/src/pokecore/gen2/state.py:203`). So step 4 also adds a Gen I Day Care reader and shortcut to pokecore.
 
 **Gen II stays out.** Gen II has two slots, both gain experience, and a compatible pair breeds. PokeSim's Gen II Day Care serves breeding, through the passive `collection_hatch` (`pokesim/gen2/collection.py:712`) and `pokesim/gen2/breeding.py`. A trainee in one slot would take the breeding partner's place, and f shows no repeat class in Gen II.
 
@@ -264,13 +297,17 @@ Gen II stays out of every change above:
 
 Gen II comes back in only if a Gen II store shows the same shape.
 
-## 6. Proposed order
+## 6. Order
 
-1. Teaching for boxed and party copies, with the PP criterion and the TM-before-HM choice (3.1), plus the `reachable_best` fix from d.
-2. The Gen I Day Care slot (3.2).
-3. The yield value for the rematch (a) and the no-yield cooldown (b), which also gives `party_first` its expiry (c).
-4. The f check in the soak at 14 picks, with the live purse.
-5. The finished state (e), once you rule.
+The check comes first, then the planner, then the trainees. One PR each:
+
+1. **The f check, report-only.** It runs in the nightly soak and in the invariants report, and fails nothing yet. Its test fails today on the red 081d1d fixture (1,313 picks) and passes on the Yellow and Silver fixtures (7 each). It writes the definition of progress from f as one function. About 3 agent hours.
+2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves.
+3. **Teaching** for party and boxed copies (3.1), plus the `reachable_best` fix from d. About 5 agent hours.
+4. **The Gen I Day Care slot** (3.2), with the Gen I reader and shortcut in pokecore. About 6 agent hours.
+5. **The finished state** (e), after the owner answers. About 3 agent hours for option 2.
+
+Every code PR also runs the full local suite (5 to 6 minutes) and preflight (about 28 minutes).
 
 ## 7. Cases, recorded, no work now
 
