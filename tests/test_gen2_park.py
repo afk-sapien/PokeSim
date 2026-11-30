@@ -251,7 +251,8 @@ def test_a_box_goal_parked_from_a_real_checkpoint_stays_aside():
     """The private Gold checkpoint from the stuck watchdog's park on Slowpoke Well B2F, kept as a stuck scenario
     under the data folder. The box goal had stopped there and the park used to set aside a hunt instead."""
     import os
-    from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run, rom_candidates
+    from pokesim.cartridges import rom_candidates
+    from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run
     from pokesim.scenarios import cartridge as checkpoint_cartridge
     root = Path(__file__).resolve().parents[1]
     folder = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', root / 'data')) / 'scenarios')

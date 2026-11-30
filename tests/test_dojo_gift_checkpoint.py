@@ -73,7 +73,8 @@ def _replay_in_variant(folder, variant):
 
 @pytest.mark.parametrize('name,wanted', CASES)
 def test_the_dojo_gift_is_the_chosen_hitmon_from_its_own_ball(name, wanted):
-    from pokesim.scenarios import Scenario, find_rom, gen1_variant, rom_candidates
+    from pokesim.cartridges import rom_candidates
+    from pokesim.scenarios import Scenario, find_rom, gen1_variant
     from pokesim.scenarios import cartridge as checkpoint_cartridge
     folder = SCENARIO_ROOT / name
     if not (folder / 'scenario.json').is_file():

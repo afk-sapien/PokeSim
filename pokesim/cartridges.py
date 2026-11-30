@@ -3,7 +3,8 @@ from dataclasses import dataclass
 import hashlib
 import io
 import logging
-from pathlib import PurePosixPath
+import os
+from pathlib import Path, PurePosixPath
 import zipfile
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,22 @@ def unsupported_message():
 def identify(raw):
     digest = hashlib.sha1(raw).hexdigest()
     return next((cartridge for cartridge in CARTRIDGES if cartridge.sha1 == digest), None)
+
+
+# Where a replay tool looks for its cartridges when it is given none. A checkpoint's ROM hash picks the
+# file, so one replay covers Red, Blue, Yellow, Gold, Silver and Crystal. This module reads no game
+# tables, so a tool can list them before use_adventure installs a patched cartridge's settings.
+ROM_VARIABLES = ('ROM_PATH', 'BLUE_ROM_PATH', 'YELLOW_ROM_PATH')
+CARTRIDGE_DIRECTORY = 'GEN2_CARTRIDGE_DIR'
+
+
+def rom_candidates(environ=None):
+    environ = os.environ if environ is None else environ
+    paths = [Path(environ[name]) for name in ROM_VARIABLES if environ.get(name)]
+    if environ.get(CARTRIDGE_DIRECTORY):
+        folder = Path(environ[CARTRIDGE_DIRECTORY])
+        paths += sorted(path for path in folder.glob('*') if path.suffix.lower() in ('.gb', '.gbc'))
+    return paths
 
 
 # The records from before rom_sha256 that have said so, one line each.

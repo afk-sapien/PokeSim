@@ -123,8 +123,8 @@ def main(argv=None, prog=None):
     running.set_defaults(action=run)
     args = parser.parse_args(argv)
     if args.adventure:
+        from pokesim.cartridges import rom_candidates
         from pokesim.randomized import use_adventure
-        from pokesim.scenarios import rom_candidates
         try:
             rom = use_adventure(args.adventure, args.rom or rom_candidates())
         except ValueError as error:

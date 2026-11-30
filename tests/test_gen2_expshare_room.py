@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run, rom_candidates
+from pokesim.cartridges import rom_candidates
+from pokesim.scenarios import Scenario, find_rom, gen2_data_root, open_run
 from pokesim.scenarios import cartridge as checkpoint_cartridge
 
 ROOT = Path(__file__).resolve().parents[1]

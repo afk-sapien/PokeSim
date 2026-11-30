@@ -9,9 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from pokesim.cartridges import rom_candidates
 from pokesim.ram import PARTY_STRUCT, W_BAG_ITEMS, W_IS_IN_BATTLE, W_MONEY, W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS, read_snapshot
 from pokesim.scenarios import (MINUTE, W_BATTLE_MON_HP, W_BATTLE_MON_STATUS, W_PLAYER_MON_NUMBER, GoalChurn, Scenario,
-                               WorkerDied, apply_edits, discover, find_rom, gen2_data_root, play, replay_all, rom_candidates)
+                               WorkerDied, apply_edits, discover, find_rom, gen2_data_root, play, replay_all)
 from pokesim.scenarios import cartridge as checkpoint_cartridge, gen1_variant
 from pokesim.strategy_data import ITEMS
 

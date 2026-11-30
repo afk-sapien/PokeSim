@@ -23,6 +23,7 @@ import warnings
 
 from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS, W_PLAYER_MON_NUMBER
 
+from .cartridges import rom_candidates
 from .checkpoints import read_manifest
 from .events import diff
 from .game_data import VARIANT_ENV, current_variant
@@ -410,25 +411,10 @@ def discover(root):
     return [Scenario.load(path.parent) for path in sorted(root.glob('**/scenario.json'))] if root.is_dir() else []
 
 
-# Where play looks for a scenario's cartridge when the caller names none. The manifest's ROM hash
-# picks the file, so one replay covers Red, Blue, Yellow, Gold, Silver and Crystal scenarios.
-ROM_VARIABLES = ('ROM_PATH', 'BLUE_ROM_PATH', 'YELLOW_ROM_PATH')
-CARTRIDGE_DIRECTORY = 'GEN2_CARTRIDGE_DIR'
-
-
 def cartridge(checkpoint):
     """The generation and ROM hash a checkpoint's manifest names."""
     metadata = read_manifest(Path(checkpoint).with_suffix('.json'))
     return (2 if metadata.get('generation') == 2 else 1), metadata.get('rom_sha1')
-
-
-def rom_candidates(environ=None):
-    environ = os.environ if environ is None else environ
-    paths = [Path(environ[name]) for name in ROM_VARIABLES if environ.get(name)]
-    if environ.get(CARTRIDGE_DIRECTORY):
-        folder = Path(environ[CARTRIDGE_DIRECTORY])
-        paths += sorted(path for path in folder.glob('*') if path.suffix.lower() in ('.gb', '.gbc'))
-    return paths
 
 
 _HASHES = {}
