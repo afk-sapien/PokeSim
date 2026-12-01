@@ -903,7 +903,9 @@ def play(scenario, rom=None, progress=None):
             snapshot = read()
             if snapshot.in_battle == 1:
                 if hunted is None:
-                    hunted = getattr(getattr(run.policy, 'goal', None), 'kind', None) == HUNT
+                    # As the battle stance reads it. The policy's goal has no default, so a renamed one stops
+                    # the replay instead of counting no battle.
+                    hunted = getattr(run.policy.goal, 'kind', None) == HUNT
                 foe = wild_dex(run.generation, snapshot)
             else:
                 others += bool(hunted) and foe != target

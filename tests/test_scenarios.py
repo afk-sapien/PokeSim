@@ -493,26 +493,36 @@ def test_a_yellow_scenario_replays_with_yellow_game_data(tmp_path, monkeypatch):
     assert play(Scenario(name='s', folder=tmp_path, checkpoint=checkpoint)) == {'passed': True} and calls == ['yellow']
 
 
-def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None):
-    """Play a Gen II hunt for Mareep (179) through ``battles``, the wild species met in order, with
-    ``flees`` run attempts, and return the replay's result. Each battle is met under the hunt's goal, or
-    under the box goal when given as ``(species, 'box')``. ``under_way`` is the species of a battle the
-    checkpoint starts in, before the run has a goal."""
+def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None, policy=None, hunt=None, generation=2, target=179):
+    """Play a hunt for ``target`` (Gen II Mareep, 179, by default) through ``battles``, the wild species met
+    in order by Pokédex number, with ``flees`` run attempts, and return the replay's result. Each battle is
+    met under ``hunt``, or under the box goal when given as ``(species, 'box')``. ``under_way`` is the
+    species of a battle the checkpoint starts in, before the run has a goal. ``policy`` is a real policy
+    of ``generation``, or a stand-in."""
     import pokesim.scenarios as scenarios
     from pokesim.planning.stance import HUNT, STORY
-    hunt, box = SimpleNamespace(key='collection_hunt', kind=HUNT), SimpleNamespace(key='collection_box', kind=STORY)
+    from pokesim.strategy_data import SPECIES
+    hunt = hunt or SimpleNamespace(key='collection_hunt', kind=HUNT)
+    box = SimpleNamespace(key='collection_box', kind=STORY)
+    # Gen I battle memory holds the internal species index, which the replay turns into a Pokédex number.
+    index = {entry.get('dex'): key for key, entry in SPECIES.items()} if generation == 1 else {}
     checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': generation, 'rom_sha1': 'f' * 40}),
+                                               encoding='utf-8')
     steps = [SimpleNamespace(in_battle=1, enemy_species=under_way, goal=None)] if under_way else []
     steps += [SimpleNamespace(in_battle=0, enemy_species=0, goal=hunt)]
     for battle in battles:
         species, goal = battle if isinstance(battle, tuple) else (battle, 'hunt')
-        steps += [SimpleNamespace(in_battle=1, enemy_species=species, goal=box if goal == 'box' else hunt),
+        steps += [SimpleNamespace(in_battle=1, enemy_species=index.get(species, species),
+                                  goal=box if goal == 'box' else hunt),
                   SimpleNamespace(in_battle=0, enemy_species=0, goal=hunt)]
     for step in steps:
         step.started, step.map_name, step.party = False, 'Route 42', []
-    policy = SimpleNamespace(flees={'attempts': flees}, recoveries=0, details=lambda: {}, goal=None)
+    if policy is None:
+        policy = SimpleNamespace(flees={}, recoveries=0, details=lambda: {}, goal=None)
+    policy.flees['attempts'] = flees
     run = fake_run(policy, None)
+    run.generation = generation
 
     def read():
         # The policy holds the goal the battle was met under when the battle's first frame is read.
@@ -524,11 +534,11 @@ def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None):
     def step(snapshot):
         run.frame += 1
     run.step = step
-    caught = lambda snapshot: [('owned', '179', 'Mareep')] if run.frame == len(steps) - 1 else []
+    caught = lambda snapshot: [('owned', str(target), 'Target')] if run.frame == len(steps) - 1 else []
     watch = SimpleNamespace(observe=lambda snapshot: ([], False), marks=caught, loop=None,
                             battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
-    return play(Scenario(name='hunt', folder=tmp_path, checkpoint=checkpoint, until='owned:179', min_flees=1))
+    return play(Scenario(name='hunt', folder=tmp_path, checkpoint=checkpoint, until=f'owned:{target}', min_flees=1))
 
 
 def test_a_hunt_whose_first_wild_battle_is_its_target_owes_no_run(tmp_path, monkeypatch):
@@ -556,3 +566,29 @@ def test_a_battle_met_under_another_goal_owes_no_run(tmp_path, monkeypatch):
     # A Zubat the hunt itself met still fails it.
     assert _hunt(tmp_path, monkeypatch, [(217, 'box'), 41, 179], flees=0)['failure'] == (
         '0 run attempts, fewer than 1, in 1 other wild battles')
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_each_generations_policy_counts_a_battle_its_hunt_met(tmp_path, monkeypatch, generation):
+    # The count reads the goal the real policy holds and the kind on that generation's own Goal. A renamed
+    # attribute fails here instead of counting no battle, which would pass every min_flees scenario unchecked.
+    from pokesim.planning.stance import HUNT, STORY
+    if generation == 1:
+        from pokesim.policies.progression import Goal
+        from pokesim.policies.strategic import StrategicPolicy
+        policy, target = StrategicPolicy(1), 46
+        hunt = Goal('catch_paras', 'Catch Paras', 'Hunt it', kind=HUNT)
+    else:
+        directory = os.environ.get('GEN2_DATA_DIR')
+        if not directory:
+            pytest.skip('Set GEN2_DATA_DIR to generated local game data')
+        from pokesim.gen2.data import GameData
+        from pokesim.gen2.policy import Policy
+        from pokesim.gen2.policy.state import Goal
+        policy, target = Policy(GameData.load(directory, 'gold'), seed=1, starter='cyndaquil'), 179
+        hunt = Goal('collection_hunt', 'Hunt Mareep', 'Route 42', 0, 0, kind=HUNT)
+    # A fresh policy holds no hunt yet.
+    assert getattr(policy.goal, 'kind', STORY) == STORY
+    result = _hunt(tmp_path, monkeypatch, [41, target], flees=0, policy=policy, hunt=hunt, generation=generation,
+                   target=target)
+    assert result['failure'] == '0 run attempts, fewer than 1, in 1 other wild battles'
