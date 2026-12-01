@@ -56,6 +56,21 @@ def test_cycle_detection_ignores_training_and_recognizes_movement_without_progre
     assert all(watch.observe(replace(s, x=i % 2, frame=i * 30), 'overworld', None, 0, training=True) is None for i in range(20))
 
 
+def test_cycle_detection_sees_a_walk_that_bounces_between_two_maps():
+    # Deep postgame Red, the plan placeholder: it took the stairs between Celadon Mart 4F and 5F 1,266
+    # times with nothing changing but the map. Each floor change cleared the samples, so the cycle was
+    # never seen.
+    s = snap(x=16, y=2)
+    floors = (MAPS['CELADON_MART_4F'], MAPS['CELADON_MART_5F'])
+    watch = ActionWatch()
+    fired = [watch.observe(replace(s, map=floors[i % 2], frame=i * 86), 'overworld', None, 0) for i in range(6)]
+    assert fired[-1] and 'cycle' in fired[-1]
+    watch = ActionWatch()
+    route = [(floors[0], x, 2) for x in range(10, 17)] + [(floors[1], 16, y) for y in range(2, 9)]
+    assert all(watch.observe(replace(s, map=m, x=x, y=y, frame=i * 16), 'overworld', None, 0) is None
+               for i, (m, x, y) in enumerate(route))
+
+
 def test_action_deadline_survives_retries_but_battles_are_not_failed_walking():
     watch = ActionWatch()
     s = snap(frame=0)
