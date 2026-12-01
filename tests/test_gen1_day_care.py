@@ -19,6 +19,7 @@ from pokesim.planning import values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.goals import Abandon
 from pokesim.policies.collection import Collection, candidate, enters_day_care
+from pokesim.policies.director import RETRY
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.policies.storage import StorageController
@@ -425,6 +426,68 @@ def test_the_errand_runs_again_before_any_rematch_or_training_while_its_seat_is_
         c.abandon('A manager set the next activity', stand_down=False)
     assert c.day_care_errand['trainee_key'] == key(COPY)
     assert reloaded(c).day_care_errand == c.day_care_errand
+
+
+def stood_down(start):
+    """A planner whose Day Care errand, drawn and started at ``start``, stood down, with its navigator and errand."""
+    c = planner(start)
+    nav = navigator()
+    [p] = [p for p in drawn_projects(c, start) if p['method'] == 'day_care']
+    c._start(start, nav, p, None, None)
+    c.abandon('No encounter, training gain, or new route in two minutes')
+    assert c.director.waiting(p['key'], c.clock)
+    return c, nav, p
+
+
+def test_a_waiting_errand_runs_only_the_leg_that_brings_its_seat_home():
+    start = boxed(postgame(party=FULL), COPY)
+    c, nav, p = stood_down(start)
+    main = Goal('story', 'S', 'S')
+    # The copy is in the party and the seat in a box. The errand's own next move is the gift, but while it
+    # waits only its return leg runs: room for the seat by the team's deposit rule, then the same seat.
+    carried = boxed(replace(start, party=(STRONG, *OTHERS, COPY)), SEAT)
+    assert moved(carried, p) == ('give', 5)
+    goal = c.pick(carried, nav, random.Random(0), main)[0]
+    leg = c.project
+    assert leg is not None and leg.get('return_leg') and goal.key == 'party_collection'
+    assert moved(carried, leg)[0] == 'deposit'
+    # The leg stands down under its own key, and the errand keeps its own.
+    assert leg['key'] != p['key'] and c.day_care_errand == p
+    # Live deep Red: the copy inside, the seat boxed, and the errand waiting. The seat comes home and the leg ends.
+    c, nav, p = stood_down(start)
+    seat_out = boxed(replace(start, party=(STRONG, *OTHERS), daycare=left(COPY)), SEAT)
+    c.pick(seat_out, nav, random.Random(0), main)
+    assert c.project.get('return_leg') and moved(seat_out, c.project) == ('withdraw', (SEAT.species, 0, 0))
+    assert moved(replace(start, party=FULL, daycare=left(COPY)), c.project) is None
+
+
+def test_a_return_leg_that_stands_down_waits_out_its_own_stand_down():
+    start = boxed(postgame(party=FULL), COPY)
+    c, nav, p = stood_down(start)
+    main = Goal('story', 'S', 'S')
+    seat_out = boxed(replace(start, party=(STRONG, *OTHERS), daycare=left(COPY)), SEAT)
+    c.pick(seat_out, nav, random.Random(0), main)
+    leg = dict(c.project)
+    assert leg.get('return_leg')
+    c.abandon('No encounter, training gain, or new route in two minutes')
+    for seed in range(20):
+        c.pick(seat_out, nav, random.Random(seed), main)
+        assert not (c.project and c.project['method'] == 'day_care')
+    assert [o['key'] for o in c.director.outcomes].count(leg['key']) == 1
+    # Once the waits run out the seat comes home again.
+    c.clock = RETRY.wait(1)
+    c.pick(seat_out, nav, random.Random(0), main)
+    assert c.project['method'] == 'day_care' and moved(seat_out, c.project) == ('withdraw', (SEAT.species, 0, 0))
+
+
+def test_with_its_seat_home_a_waiting_errand_holds_back_no_rematch_or_other_family_training():
+    start = postgame(party=FULL, daycare=left(COPY, 100), daycare_fee=4100)
+    c, nav, p = stood_down(start)
+    methods = {q['method'] for q in drawn_projects(c, start)}
+    assert {'rematch', 'train'} <= methods and 'day_care' not in methods
+    # With the seat out, the party is a member short, so neither runs until it is home.
+    seat_out = boxed(replace(start, party=(STRONG, *OTHERS)), SEAT)
+    assert not {'rematch', 'train'} & {q['method'] for q in drawn_projects(c, seat_out)}
 
 
 def test_a_seat_a_newcomer_took_comes_back_before_the_errand_ends():
