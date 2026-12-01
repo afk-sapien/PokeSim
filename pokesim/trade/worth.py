@@ -33,6 +33,16 @@ def _gen2(inventory):
     return inventory.get('cartridge_generation') == 2 or inventory.get('version') in GEN2
 
 
+def arrives_as_gift(mon, inventory):
+    """Whether the PC of ``inventory`` holds the offered ``mon`` as a gift (pcvalue.held_origin).
+
+    Crystal's caught data marks a gift or an event, and a Gen II PC reads it (gen2/release.py gift).
+    Red, Blue and Yellow read a gift from the player's own trainer id, so a gift from another adventure
+    arrives there as a catch. A Gold or Silver record carries no caught data, so a Crystal gift passed
+    on through one reads as a catch here."""
+    return _gen2(inventory) and (mon.get('caught') or {}).get('location') in ('Gift', 'Event')
+
+
 def inputs(inventory, demand=None):
     """The pcvalue.Inputs for a payload: the version's own rarity, the linked adventures' ``demand``
     by Pokédex number, and in Red, Blue and Yellow the evolution families its Pokédex still needs.
@@ -102,7 +112,8 @@ def gain(inventory, mon):
     party = list(inventory.get('party') or ())
     stored = list((inventory.get('storage') or {}).get('pokemon') or ())
     incoming = Entry((-1, 0), (dex, 0), mon.get('name', ''), mon.get('level', 5), dvs=tuple(mon.get('dvs') or ()),
-                     stat_exp=tuple(mon.get('stat_exp') or ()), origin='traded')
+                     stat_exp=tuple(mon.get('stat_exp') or ()),
+                     origin=pcvalue.held_origin(dex, gift=arrives_as_gift(mon, inventory)))
     given_inputs = inputs(inventory)
     # The new copy's own rating reads only its species and later stages (pcvalue.family_need), so only
     # their rows are built. The coordinator rates every offer against every linked adventure.

@@ -31,7 +31,7 @@ from .registry import digest, identifier, validate_id
 from pokecore.identity import legacy
 from ..trade import PREPARE_SECONDS
 from ..trade.preferences import FIRST, find
-from ..trade.worth import gain
+from ..trade.worth import arrives_as_gift, gain
 
 log = logging.getLogger(__name__)
 TERMINAL = {'completed', 'aborted'}
@@ -643,6 +643,10 @@ class Coordinator:
 
     @staticmethod
     def _offer_for(offer, recipient):
+        """``offer`` as ``recipient`` holds it once traded: the species it evolves into on the cable, and
+        whether it stays a gift there (arrives_as_gift), which its accept check (_would_keep) asks with."""
+        if arrives_as_gift(offer, recipient):
+            offer = {**offer, 'gift': True}
         if offer.get('cartridge_generation') == 2 and recipient.get('cartridge_generation', 1) == 1:
             dex = offer.get('dex')
             return {**offer, 'arrived_dex': {64: 65, 67: 68, 75: 76, 93: 94}.get(dex, dex)}
@@ -1379,7 +1383,8 @@ class Coordinator:
 
     def _would_keep(self, aid, mon):
         payload = {'dex': arrived(mon), 'level': mon.get('level', 5),
-                   'dvs': list(mon.get('dvs') or ()), 'stat_exp': list(mon.get('stat_exp') or ()), 'name': mon.get('name')}
+                   'dvs': list(mon.get('dvs') or ()), 'stat_exp': list(mon.get('stat_exp') or ()), 'name': mon.get('name'),
+                   'gift': mon.get('gift') is True}
         try:
             return bool(self._request(aid, 'would_keep', payload).get('keep', True))
         except (RuntimeError, OSError, AttributeError):

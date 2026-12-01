@@ -46,6 +46,28 @@ WEIGHTS = {
     'caught': 0,        # caught by the player, or traded from a linked adventure
     'favor': 2,         # Favor shiny or Favor DVs multiplies that part
 }
+# The legendary birds, Mewtwo and Mew, the legendary beasts, Lugia, Ho-Oh and Celebi.
+LEGENDARY_DEX = frozenset({144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251})
+
+
+def held_origin(dex, *, reward=False, gift=False, stranger=False):
+    """The origin a copy of ``dex`` carries in the PC (WEIGHTS): a League ``reward``, a legendary, a
+    ``gift`` the cartridge gave, a trade from a ``stranger`` (a trainer not linked) or a catch.
+
+    Both generations' rows ask it for each held copy (release.py in each generation), and every rating
+    of a copy not held yet asks it too: the wild battle, the trade score and the incoming trade's
+    accept check. A copy rated with another origin than the one it carries once held ranks apart from
+    where the PC puts it: a wild Crystal copy rated as a gift was refused for its 80 points, and a
+    trade rated as a stranger's was kept for its 60 and released at the next visit. A cable arrival's
+    trainer joins the partners (trade/partners.py), so a copy not held yet is never a stranger's, and a
+    reward is the adventure's own (rewards.marks)."""
+    if reward:
+        return 'reward'
+    if dex in LEGENDARY_DEX:
+        return 'legendary'
+    if gift:
+        return 'gift'
+    return 'traded' if stranger else 'caught'
 # Breeding stock and offered trade partners hold a plan role for at most this many copies of a
 # species, so a breeding plan cannot pin a whole box.
 ROLE_COPIES = 2

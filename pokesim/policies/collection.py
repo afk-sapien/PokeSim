@@ -148,13 +148,13 @@ def reserve_allows(s, species, dvs, rated=None):
 
 def _with_new(s, species, dvs, rated=None):
     """The PC rated as the next release rates it, with a wild ``species`` holding ``dvs`` last."""
-    from ..events import LEGENDARY_DEX
     from .. import pcvalue
     from .team import release_rated
     number = dex(species)
-    # A caught legendary is rated as one, as release_rated rates it once held.
+    # Rated with the origin release_rated reads once it is held. A gift species is never wild
+    # (gift_species), so a wild copy is a legendary or a catch.
     candidate = pcvalue.Entry((-1, 0), (number, 0), SPECIES.get(species, {}).get('name', '?'), 5,
-                              dvs=tuple(dvs or ()), origin='legendary' if number in LEGENDARY_DEX else 'caught',
+                              dvs=tuple(dvs or ()), origin=pcvalue.held_origin(number),
                               record={'species': species, 'dvs': dvs})
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 

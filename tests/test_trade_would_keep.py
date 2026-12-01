@@ -51,7 +51,7 @@ def rated_game(stored, rarity, demand):
 @pytest.mark.parametrize('generation', [1, 2])
 def test_a_trade_the_next_visit_would_release_is_refused(generation):
     # The accept check rated an incoming copy as 'traded', 60 points up, while the copy once held is the
-    # player's own catch: a cable arrival's trainer joins the partners (merge_partners). So the check
+    # player's own catch: a cable arrival's trainer joins the partners (trade.partners.add). So the check
     # ranked it first and kept it for the linked adventure that lacks Squirtle, and once held it ranked
     # by its DVs, below the held copy, and the visit the full boxes bring released it.
     from pokesim.investment import dex_rarity

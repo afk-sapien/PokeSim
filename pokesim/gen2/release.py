@@ -19,8 +19,6 @@ UNOWN = 201
 # The Exp. Share item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the
 # only one, so it comes off its holder before a release (ledger.py).
 EXP_SHARE = 0x39
-# The legendary birds, Mewtwo and Mew, the legendary beasts, Lugia, Ho-Oh and Celebi, as the journal names them.
-LEGENDARY_DEX = frozenset({144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251})
 # Crystal's caught landmark for a gift and for an event Pokémon (pokecore gen2/ram.py caught_details).
 GIFT_LANDMARK, EVENT_LANDMARK = 0x7E, 0x7F
 
@@ -340,13 +338,10 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
     every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
     ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
     keeps once caught."""
-    from ..pcvalue import Entry
+    from ..pcvalue import Entry, held_origin
     names = getattr(policy.data, 'species', {})
-    origin = 'gift' if gift and getattr(policy.data, 'game', '') == 'crystal' else 'caught'
-    if dex in LEGENDARY_DEX:
-        origin = 'legendary'
     phantom = Entry((-1, 0), (dex, 0), names.get(dex, {}).get('name', '?'), level, dvs=tuple(dvs or ()),
-                    origin=origin)
+                    origin=held_origin(dex, gift=gift and getattr(policy.data, 'game', '') == 'crystal'))
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 
@@ -391,7 +386,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     ``rewards`` the League reward marks (rewards.marks) and ``requested`` maps a trade key to an owner's
     release request, which goes to the one Pokémon it names (named_requests).
     """
-    from ..pcvalue import Entry
+    from ..pcvalue import Entry, held_origin
     from ..rewards import mark
     preferences, requested = preferences or {}, requested or {}
     locked = {key for key, value in preferences.items() if value.get('state') in ('locked', 'withdrawn')}
@@ -401,16 +396,8 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     named = named_requests(mons, requested)
     for index, mon in enumerate(mons):
         keys = set(_keys(mon))
-        if mark(mon.trainer_id, mon.dvs) in rewards:
-            origin = 'reward'
-        elif mon.species in LEGENDARY_DEX:
-            origin = 'legendary'
-        elif gift(mon):
-            origin = 'gift'
-        elif owners is not None and mon.trainer_id not in owners:
-            origin = 'traded'
-        else:
-            origin = 'caught'
+        origin = held_origin(mon.species, reward=mark(mon.trainer_id, mon.dvs) in rewards, gift=gift(mon),
+                             stranger=owners is not None and mon.trainer_id not in owners)
         rows.append(Entry(
             None if mon.box is None else (mon.box, mon.position), _group(mon), names.get(mon.species, '?'),
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
