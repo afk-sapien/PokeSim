@@ -231,4 +231,4 @@ def test_gen1_any_goal_with_a_pending_withdraw_from_a_full_box_keeps_that_box_op
     memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
     p.step(PolicyContext(s, 0, memory))
     assert p.goal.key == kept
-    assert p.pc.withdraw_box(s, p.goal.key, p.collection.project) == 0
+    assert p.pc.withdraw_box(s, p.goal.key, p.collection.project, p.collection) == 0

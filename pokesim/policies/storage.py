@@ -87,7 +87,21 @@ class StorageController:
         boxes = [(box == snapshot.active_box, level, box) for box, _, level in field_partners(snapshot, goal_key)]
         return max(boxes)[2] if goal_key in FIELD_MOVE_GOALS and boxes else None
 
-    def withdraw_box(self, snapshot, goal_key, project):
+    @staticmethod
+    def withdrawal(snapshot, project, collection):
+        """Where the Pokémon a collection or League goal withdraws next sits, as (box, position), or None when
+        no box holds it. The withdraw itself (target) and the open box's owner (withdraw_box) both read this."""
+        if project.get('trainee_key'):
+            matches = [mon for mon in Collection.partner_matches(snapshot, project) if 'party_index' not in mon]
+            return (matches[0]['box'], matches[0]['position']) if len(matches) == 1 else None
+        if project.get('method') == 'trade':
+            partner = collection.trade_candidate(snapshot, project) if collection else None
+            return (partner['box'], partner['position']) if partner and partner.get('box') is not None else None
+        position = next((i for i, (species, _) in enumerate(snapshot.boxed_pokemon) if species == project['parent']),
+                        None)
+        return None if position is None else (snapshot.active_box, position)
+
+    def withdraw_box(self, snapshot, goal_key, project, collection=None):
         """The box holding the Pokémon the running goal's next PC move withdraws, the open box included, or
         None when that move withdraws nothing.
 
@@ -100,7 +114,8 @@ class StorageController:
             move = Collection.day_care_move(snapshot, project)
             return move[1]['box'] if isinstance(move, tuple) and move[0] == 'withdraw' else None
         if goal_key in ('party_collection', 'party_league'):
-            return project.get('box') if project else None
+            spot = self.withdrawal(snapshot, project, collection) if project else None
+            return spot[0] if spot else None
         if goal_key in FIELD_MOVE_GOALS:
             return self.field_move_box(snapshot, goal_key)
         if goal_key == 'party_upgrade' and any(species == self.species for species, _ in snapshot.boxed_pokemon):
@@ -124,15 +139,8 @@ class StorageController:
         if goal_key == 'party_collection_space':
             return None
         if goal_key in ('party_collection', 'party_league') and project:
-            if project.get('trainee_key'):
-                matches = [mon for mon in Collection.partner_matches(snapshot, project) if 'party_index' not in mon]
-                return (matches[0]['position'] if len(matches) == 1 and len(snapshot.party) < 6
-                        and matches[0]['box'] == snapshot.active_box else None)
-            if project.get('method') == 'trade':
-                partner = collection.trade_candidate(snapshot, project) if collection else None
-                return partner['position'] if partner and partner.get('box') == snapshot.active_box and len(snapshot.party) < 6 else None
-            return next((i for i, (species, level) in enumerate(snapshot.boxed_pokemon)
-                         if species == project['parent']), None) if len(snapshot.party) < 6 else None
+            spot = self.withdrawal(snapshot, project, collection)
+            return spot[1] if spot and spot[0] == snapshot.active_box and len(snapshot.party) < 6 else None
         if goal_key == 'party_fly':
             candidates = [(level, position) for box, position, level in field_partners(snapshot, goal_key)
                           if box == snapshot.active_box]

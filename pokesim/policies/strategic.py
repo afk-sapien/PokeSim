@@ -646,7 +646,7 @@ class StrategicPolicy(Policy):
         self.next_goal = self.goal.to_dict()
         league_rooms = {MAPS[n] for n in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM')}
         # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
-        owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project) is not None
+        owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project, self.collection) is not None
         # A release visit under way keeps going to the refill mark, so the next catch does not send the
         # run back to the PC for one more slot. The full PC notice is worked out again on every check.
         self.pc_deadlock = False
