@@ -331,6 +331,27 @@ def test_a_replay_interpreter_killed_by_a_signal_counts_as_a_dead_worker(tmp_pat
     assert not isinstance(caught.value, WorkerDied)
 
 
+def test_a_replay_interpreter_that_never_ends_fails_its_scenario_by_name(tmp_path, monkeypatch):
+    # One stuck replay interpreter held its pool's exit, and so the whole replay run, with no end.
+    import subprocess
+    from pokesim import scenarios
+    started = []
+
+    class Stuck(subprocess.Popen):
+        def __init__(self, args, **kwargs):
+            super().__init__([sys.executable, '-c', 'import time; time.sleep(60)'], **kwargs)
+            started.append(self)
+
+    monkeypatch.setattr(subprocess, 'Popen', Stuck)
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1, raising=False)
+    scenario = SimpleNamespace(folder=tmp_path, name='yellow-fuchsia')
+    with pytest.raises(RuntimeError, match='yellow-fuchsia replay ran past its 1 s limit') as caught:
+        scenarios._play_elsewhere(scenario, None, 'yellow')
+    # Not WorkerDied, so the run reports it as this scenario's failure instead of playing it again.
+    assert not isinstance(caught.value, WorkerDied)
+    assert len(started) == 1 and started[0].returncode is not None
+
+
 def test_the_cartridge_comes_from_the_checkpoint_rom_hash(tmp_path):
     red, crystal = tmp_path / 'red.gb', tmp_path / 'carts' / 'crystal.gbc'
     crystal.parent.mkdir()
