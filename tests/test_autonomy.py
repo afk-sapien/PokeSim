@@ -7,7 +7,7 @@ from pokesim.play_clock import PlayClock
 from pokesim.runtime.policy import Action, PolicyContext
 from pokesim.policies.progression import Goal, story_goal
 from pokesim.policies.strategic import StrategicPolicy
-from pokesim.strategy_data import ITEMS
+from pokesim.strategy_data import ITEMS, MAPS
 from test_events import snap
 from test_strategy import flags, mon
 from shortcut_fakes import PRESS, Recorder
@@ -73,6 +73,29 @@ def test_new_targets_under_the_same_goal_key_restart_the_stall_timer():
     policy._overworld(snap(frame=3000, party=(mon(),)), bytearray(65536))
     assert policy.progress_frame == 3000 and policy.recoveries == 0
     assert policy.progress_targets == frozenset(moved.targets)
+
+
+def test_the_plan_walk_does_not_keep_taking_the_stairs_it_came_up():
+    # Deep postgame Red: the plan placeholder walks to the tile it has visited least. A staircase lands on the
+    # far floor's stairs tile, and the game walks the player off it before the next sample, so that tile kept
+    # 0 visits and the walk took the Celadon Mart stairs between 4F and 5F back and forth.
+    policy = StrategicPolicy(7)
+    policy.goal = Goal('collect_plan', 'Plan', 'Plan')
+    policy.collection.pick = lambda *_: (Goal('collect_plan', 'Plan', 'Plan'), None, None)
+    floors = (MAPS['CELADON_MART_4F'], MAPS['CELADON_MART_5F'])
+    for m in floors:
+        for x in (15, 17):
+            policy.nav.visits[(m, x, 2)] = 3
+    floor, crossings = 0, 0
+    for i in range(20):
+        frame = 200 * i
+        policy.nav.observe((floors[floor], 16, 2), frame)
+        action = policy._overworld(snap(map=floors[floor], x=16, y=2, frame=frame, party=(mon(),)), bytearray(65536))[0]
+        if action.button != 'up':
+            break
+        floor, crossings = 1 - floor, crossings + 1
+    # Each arrival counts its stairs tile, so the stairs wear out like the tiles beside them.
+    assert crossings <= 8
 
 
 def test_a_project_the_pick_starts_is_one_pipeline_decision():

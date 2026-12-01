@@ -390,6 +390,13 @@ class Navigator:
 
     def observe(self, pos, frame, walking=False, interrupted=False):
         if pos != self.last_pos:
+            if self.attempt and self.attempt[0] == self.last_pos and pos[0] != self.last_pos[0]:
+                # A step through a warp lands on the far warp tile, and the game can walk the player off it
+                # before the next sample. The tile the step aimed at is counted too, so a walk to the least
+                # visited tile sees that warp as used.
+                aimed = dict(self.neighbors(self.last_pos, frame)).get(self.attempt[1])
+                if aimed is not None and aimed[0] == pos[0] and aimed != pos:
+                    self.visits[aimed] = self.visits.get(aimed, 0) + 1
             self.visits[pos] = self.visits.get(pos, 0) + 1
             self.last_pos = pos
         if not self.attempt or walking:
