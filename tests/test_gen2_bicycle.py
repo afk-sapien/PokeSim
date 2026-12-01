@@ -329,6 +329,34 @@ def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
         assert kanto() == after
 
 
+def test_a_walled_story_step_waits_for_the_story_to_move(real_data):
+    """Once the story moved on past the loan on that Silver save, the bike shop walk still failed 7 times between
+    frames 155,164 and 319,604, each time its wait ran out. Only clearing the Radio Tower moves the Rockets. A
+    story step whose walk found no route now also waits until the story notes another milestone."""
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.policy.state import Goal
+    owner = Policy(real_data, starter='cyndaquil')
+    owner.completed['ice_path'] = 1
+    owner.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 0, 0)
+    gyarados = SimpleNamespace(moves=[57], species=130, level=50, hp=1, max_hp=1, status=0, egg=False)
+
+    def pick(*unset):
+        state = SimpleNamespace(frame=100, badges=3, party=[gyarados], map=real_data.map_ids['GOLDENROD_CITY'], x=0,
+                                y=0, farfetchd_position=None, hall_of_fame_count=0, objects=(),
+                                event=lambda flag: flag not in unset)
+        owner.decisions += 1
+        owner.goal = owner.story(state, SimpleNamespace(byte=lambda name: 2))
+        return owner.goal.key
+
+    before = ('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY', 'EVENT_FOUGHT_SUDOWOODO')
+    assert pick(*before) == 'bicycle'
+    owner.no_route(SimpleNamespace(map_name='GOLDENROD_CITY'))
+    owner.clock += 10 ** 6
+    assert pick(*before) == 'plain'
+    # The story notes a milestone, here Sudowoodo, and the walk is tried again.
+    assert pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY') == 'bicycle'
+
+
 def test_the_bicycle_waits_until_the_story_walks_through_goldenrod(real_data):
     """From a Champion save in New Bark Town the loan went before Elm's ticket. The run walked to Goldenrod for it,
     back to New Bark for the ticket, then to Goldenrod again for the Radio Card. Crystal reached Kanto after about

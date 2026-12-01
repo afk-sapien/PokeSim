@@ -27,6 +27,7 @@ def gen2_walk():
                                  explore=lambda *args, **kwargs: explored.append(1) or ['up'])
     policy.goal = Goal('olivine', 'Travel to Olivine', 'OLIVINE_CITY', 5, 6)
     policy.collection, policy.monitor_tables, policy.decisions, policy.clock = {}, {}, 100, 100
+    policy.completed = {}
     policy.stranded = policy.unreachable_waits = 0
     policy.failure, policy.recoveries = None, 0
     where = SimpleNamespace(map=ROUTE_23, map_name='Route 23', x=3, y=3, badges=0, party=[])

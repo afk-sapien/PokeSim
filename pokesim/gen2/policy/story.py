@@ -75,14 +75,20 @@ class StoryPart:
         return self.stage(Goal(key or place, title, spot['map'], spot['x'], spot['y'], spot.get('face')))
 
     def stage(self, goal):
-        """Story step ``goal``, or None while its walk found no route lately and waits (no_route_waiting).
+        """Story step ``goal``, or None while its walk found no route and waits: for its wait to run out
+        (no_route_waiting) and for the story to note another milestone (MILESTONES), since the walls a story
+        walk meets are moved by the story.
 
         The chain then moves on to the next step it can do. A step that every later step needs ends the
-        chain, and the story keeps the first step set aside, so the walk looks around for it as before. On
-        a Silver save at Mahogany Town the takeover Rockets walled the bike shop door, and the loan held the
-        story for 717,604 frames while its walk failed every 57,600.
+        chain, and the story keeps the first step set aside, so the walk looks around for it and tries it
+        again when its wait runs out, as before. On a Silver save at Mahogany Town the takeover Rockets
+        walled the bike shop door, and the loan held the story for 717,604 frames while its walk failed every
+        57,600. Once the story moved on past it, the walk still failed 7 times before the Radio Tower was
+        cleared, each time its wait ran out.
         """
-        if self.no_route_waiting(goal):
+        place = [(goal.x, goal.y)]
+        if (self.no_route_waiting(goal)
+                or self.unreachable().walled(goal.key, goal.map_name, place, len(self.completed))):
             self.story_stood_down = getattr(self, 'story_stood_down', None) or goal
             return None
         return goal

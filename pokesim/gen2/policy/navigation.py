@@ -210,7 +210,8 @@ class NavigationPart:
     def no_route(self, snapshot):
         """End the turn of a walk with no route and record the failed attempt, with its map and target."""
         goal = self.goal
-        self.unreachable().record(goal.key, goal.map_name, [(goal.x, goal.y)], self.clock, snapshot.map_name)
+        self.unreachable().record(goal.key, goal.map_name, [(goal.x, goal.y)], self.clock, snapshot.map_name,
+                                  len(self.completed))
         self.unreachable_waits = 0
         self.mode = f'No route to {goal.label}'
         return Action(None, 0, 24)
