@@ -694,6 +694,28 @@ def test_a_dv_hunt_catches_only_a_copy_twice_as_rare_as_the_one_held():
     assert not improves(s, 0x99, (0, 2, 2, 2, 2))
 
 
+def test_a_gen1_copy_the_pc_still_needs_is_caught_whatever_its_rank():
+    # Gen I rates a catch with the same rule as Gen II (pcvalue.rate). Two linked adventures lack
+    # Bulbasaur, so the PC needs three and a hunt for one opens (Collection.choose's needed_capture). Its
+    # battle kept a copy ranked below the one held, for trade, but ran from one ranked above it that was
+    # not twice as rare. Once the PC holds what it needs, a copy must be twice as rare again.
+    from pokesim.policies.collection import improves
+    from pokesim.policies.team import release_rated
+    from test_duplicates import snapshot, stored
+    # Rarer than the held copy of 8s, but not twice as rare (the DV hunt test above), and commoner than it.
+    held, better, worse = (0, 8, 8, 8, 8), (0, 0, 0, 13, 15), (0, 2, 2, 2, 2)
+
+    def pc(*dvs):
+        held = snapshot([stored(position, dvs=each) for position, each in enumerate(dvs)])
+        return replace(held, box_counts=(10,) * 12, hall_of_fame_count=1)
+
+    def keeps(s, dvs):
+        return improves(s, 0x99, dvs, rated=lambda extra=(): release_rated(s, demand={1: 2}, extra=extra))
+
+    assert keeps(pc(held), better) and keeps(pc(held), worse)
+    assert not keeps(pc(held, worse, worse), better)
+
+
 def test_a_gen1_visit_takes_every_owner_request_before_a_spare_or_a_catch():
     from pokesim.policies.collection import improves
     from pokesim.policies.team import release_rated, release_target
