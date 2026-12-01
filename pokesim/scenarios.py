@@ -27,6 +27,7 @@ from .cartridges import rom_candidates
 from .checkpoints import read_manifest
 from .game_data import VARIANT_ENV, current_variant
 from .invariants import BATTLE_RELOAD
+from .planning.stance import HUNT
 from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, W_EVENT_FLAGS, W_IS_IN_BATTLE, W_MONEY,
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
@@ -887,24 +888,28 @@ def play(scenario, rom=None, progress=None):
         worst, reloads, achieved, failure, reached = 0, 0, [], None, scenario.until is None
         end, reached_frame, followed, followed_frame = start + budget, None, scenario.then is None, None
         marks = getattr(watch, 'marks', None)
-        # Wild battles against anything but an ``owned:`` target, each counted as it ends. These are
-        # the battles min_flees asks the run to leave, so a hunt whose first wild battle is its target
-        # owes no run. A battle already under way at the checkpoint is not one the hunt met, so it owes
-        # none either. The Gold Mareep hunt starts in a Silver Cave battle.
+        # Wild battles the run met under a hunt goal, against anything but an ``owned:`` target, each
+        # counted as it ends. These are the battles min_flees asks the run to leave, so a hunt whose first
+        # wild battle is its target owes no run. A battle met under any other goal, or under way at the
+        # checkpoint before the run has a goal, owes none. The Gold Mareep hunt starts in a Silver Cave
+        # battle and fights an Ursaring under the box goal before its hunt begins.
         name, _, value = (scenario.until or '').partition(':')
         target = int(value) if name == 'owned' and value.isdigit() else None
-        others, foe, inherited = 0, None, True
+        others, foe, hunted = 0, None, None
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
         # The run counts each decision as the application's worker does (HeadlessRun.step).
         invariants = run.invariants
         while run.frame < end:
             snapshot = read()
             if snapshot.in_battle == 1:
-                foe = None if inherited else wild_dex(run.generation, snapshot)
+                if hunted is None:
+                    # As the battle stance reads it. The policy's goal has no default, so a renamed one stops
+                    # the replay instead of counting no battle.
+                    hunted = getattr(run.policy.goal, 'kind', None) == HUNT
+                foe = wild_dex(run.generation, snapshot)
             else:
-                inherited = False
-                if foe is not None:
-                    others, foe = others + (foe != target), None
+                others += bool(hunted) and foe != target
+                foe, hunted = None, None
             gained, earned = watch.observe(snapshot)
             if earned or run.generation == 2 and snapshot.started and run.waiting(snapshot):
                 progress_frame = run.frame
