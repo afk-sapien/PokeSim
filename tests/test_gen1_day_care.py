@@ -399,8 +399,11 @@ def test_an_errand_that_loses_its_copy_or_its_seat_gives_up():
     # The copy went elsewhere, or two copies match it, or another copy took the Day Care first.
     assert isinstance(Collection.day_care_move(postgame(party=FULL), p), Abandon)
     assert isinstance(Collection.day_care_move(boxed(start, COPY, COPY), p), Abandon)
+    # Its lent seat comes home first, with room made by the team's own deposit rule.
     taken = boxed(replace(start, party=(STRONG, *OTHERS, COPY), daycare=left(individual(60, 7))), SEAT)
-    assert isinstance(Collection.day_care_move(taken, p), Abandon)
+    assert moved(taken, p) == ('deposit', 5)
+    assert moved(boxed(replace(taken, party=(STRONG, *OTHERS)), SEAT, COPY), p) == ('withdraw', (SEAT.species, 0, 0))
+    assert isinstance(Collection.day_care_move(boxed(replace(taken, party=FULL), COPY), p), Abandon)
     # The copy waits at 100 behind a full party with no seat of the errand's to box.
     done = postgame(party=(STRONG, replace(SEAT, trainer_id=40), *OTHERS), daycare=left(COPY, 100), daycare_fee=4100)
     [w] = errands(postgame(party=FULL, daycare=left(COPY, 100), daycare_fee=4100))
@@ -422,6 +425,30 @@ def test_the_errand_runs_again_before_any_rematch_or_training_while_its_seat_is_
         c.abandon('A manager set the next activity', stand_down=False)
     assert c.day_care_errand['trainee_key'] == key(COPY)
     assert reloaded(c).day_care_errand == c.day_care_errand
+
+
+def test_a_seat_a_newcomer_took_comes_back_before_the_errand_ends():
+    start = boxed(postgame(party=FULL), COPY)
+    c = planner(start)
+    nav = navigator()
+    [p] = [p for p in drawn_projects(c, start) if p['method'] == 'day_care']
+    c._start(start, nav, p, None, None)
+    c.abandon('A manager set the next activity', stand_down=False)
+    # The copy is inside and the errand was set aside before its last move, and a catch took the lent seat.
+    newcomer = individual(12, 9, 19)
+    gap = boxed(replace(start, party=(STRONG, *OTHERS, newcomer), daycare=left(COPY)), SEAT)
+    # The team's own deposit rule makes room, here by boxing the newcomer, and then the same seat comes back.
+    assert moved(gap, p) == ('deposit', 5)
+    goal = c.pick(gap, nav, random.Random(0), Goal('story', 'S', 'S'))[0]
+    assert c.project['method'] == 'day_care' and goal.key == 'party_collection'
+    assert moved(boxed(replace(gap, party=(STRONG, *OTHERS)), SEAT, newcomer), p) == ('withdraw', (SEAT.species, 0, 0))
+    assert moved(boxed(replace(gap, party=(STRONG, *OTHERS, SEAT)), newcomer), p) is None
+    # An errand that lost its copy brings the seat home before it gives up.
+    assert moved(boxed(replace(gap, daycare=None), SEAT), p) == ('deposit', 5)
+    # One the team would box no one for gives up: each member is the strongest or the only holder of a
+    # field move it keeps, Flash among them while Rock Tunnel is still ahead.
+    holders = tuple(replace(mon, moves=(move, 0, 0, 0)) for mon, move in zip((*OTHERS, newcomer), (15, 19, 57, 70, 148)))
+    assert isinstance(Collection.day_care_move(replace(gap, party=(STRONG, *holders), towns_visited=0), p), Abandon)
 
 
 def test_after_the_errand_fifty_draws_make_no_pc_trip_for_the_copy_or_its_seat():

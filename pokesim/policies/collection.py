@@ -821,16 +821,22 @@ class Collection:
         Abandon when its copy or its seat went elsewhere.
 
         The copy goes in from a box and comes back to one. An errand that lent a seat boxes that member
-        first and withdraws the same member last, so no other rule moves either of them.
+        first and withdraws the same member last, so no other rule moves either of them. A seat taken while
+        the errand was set aside, as by a catch on the way, is made room for by the team's own deposit rule
+        (reserve_to_deposit) before the same member comes back.
         """
         from ..trade.preferences import identity
+        from .team import reserve_to_deposit
         lent = p.get('seat_key') is not None
         seats = Collection.partner_matches(s, seat_reference(p)) if lent else []
 
         def seat_back():
-            if len(seats) == 1 and seats[0].get('party_index') is None and len(s.party) < 6:
+            if len(seats) != 1 or seats[0].get('party_index') is not None:
+                return None
+            if len(s.party) < 6:
                 return 'withdraw', seats[0]
-            return None
+            room = reserve_to_deposit(s)
+            return ('deposit', room) if room is not None else Abandon('No one in the party can make room for the lent seat')
 
         def seat_out():
             index = seats[0].get('party_index') if len(seats) == 1 else None
