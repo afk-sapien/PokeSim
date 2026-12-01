@@ -325,6 +325,33 @@ def test_a_version_1_save_loads_its_errands_from_the_flat_keys(real_data):
     assert later.starter == 'cyndaquil' and later.heal.map is None and later.completed == {}
 
 
+def test_a_capture_replays_with_the_stand_downs_that_were_still_waiting(real_data):
+    # A capture keeps only the policy's save. Its replay starts with no tables, on its own clock 840 frames
+    # ahead of the play clock the live run counted on.
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.standdown import hunt_key, stand_down, standing_down
+    from pokesim.runtime.supervision import Tables
+    live = Policy(real_data, seed=3, starter='totodile')
+    live.clock = 500_000
+    stand_down(live, hunt_key(201))
+    until = stand_down(live, hunt_key(201))
+    live.clock += 600
+    state = json.loads(json.dumps(live.state_dict()))
+    replay = Policy(real_data, starter='totodile')
+    start = live.clock + 840
+    replay.monitor_tables = Tables(clock=lambda: start)
+    replay.load_state_dict(state)
+    left = until - live.clock
+    for clock, waiting in ((start, True), (start + left - 1, True), (start + left, False)):
+        replay.clock = clock
+        assert standing_down(replay, hunt_key(201)) is waiting
+    # A reload keeps the adventure's own tables, which are newer than the save's.
+    reload = Policy(real_data, starter='totodile')
+    reload.monitor_tables['stood_down'] = {hunt_key(152): 1}
+    reload.load_state_dict(state)
+    assert reload.monitor_tables['stood_down'] == {hunt_key(152): 1}
+
+
 def test_lighthouse_route_does_not_walk_across_a_hole(real_data):
     from pokesim.gen2.routes import Regions
     source = real_data.map_ids['OLIVINE_LIGHTHOUSE_4F']
