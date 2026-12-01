@@ -107,6 +107,7 @@ def shells_need_the_linux_host_mark(request):
     started_shells.clear()
     yield
     node = request.node
+    # Any skipif passes, whatever its condition, so a skip for another reason hides a missing mark.
     if started_shells and not (node.get_closest_marker('linux_host') or node.get_closest_marker('skipif')):
         pytest.fail(f'starts `{started_shells[0]}`, a host tool Windows lacks, so it needs the linux_host mark '
                     'or a skip of its own that keeps it off Windows', pytrace=False)
