@@ -288,6 +288,12 @@ def _rate(entries, inputs):
                 if row.entry not in roles:
                     # A copy a later stage of its family still needs, then the copies for trade.
                     row.reason = FAMILY if index < own else SUPPLY
+            if len(rated) <= need and row.reason in BETTER:
+                # While the PC holds no more copies than it needs, each is kept whatever its rank, so a
+                # new copy need not be rarer to be kept (verdict). The battle then keeps every copy a hunt
+                # for a short species opens for. A Crystal hunt cast its Super Rod 65 times in an hour
+                # while each Dratini that ranked first was "Not rare enough".
+                row.reason = 'Needed'
             if row.entry.locked:
                 row.status, row.reason = 'floor', 'Keep'
             elif row.entry.slot is None:

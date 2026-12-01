@@ -55,7 +55,7 @@ def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
                             locked=rng.random() < 0.2, role=rng.random() < 0.1, stock=rng.random() < 0.2))
         rated = rate(rows, Inputs(demand={rng.choice((1, 4)): rng.randrange(3)}))
         stuck = all(row.reason in ('Keep', 'In the party', 'Egg', 'Only copy', 'Best copy', 'Rarest copy',
-                                   'Trained', 'Plan role')
+                                   'Needed', 'Trained', 'Plan role')
                     for row in rated)
         assert pcvalue.deadlocked(rated, 0) == stuck
         # A PC with room is never full, however little may go.
