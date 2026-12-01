@@ -1,7 +1,8 @@
 """A test run ends by itself when it stalls, runs too long or loses a worker, and says what it was running.
 
 Each case runs pytest in a fresh process on a small test file with this repository's pytest settings and the
-limits plugin (tools/run_limits.py), and checks the run ends long before its test would.
+limits plugin (tools/run_limits.py), and checks the run ends long before its test would, or that a long setup
+does not end it.
 """
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WAITS = 'import time\n\ndef test_quick():\n    pass\n\ndef test_waits():\n    time.sleep(300)\n'
-BEFORE = 'import faulthandler, time\n\n' + ''.join(f'def test_before_{n}():\n    pass\n\n' for n in range(3))
+BEFORE = 'import faulthandler\n\n' +''.join(f'def test_before_{n}():\n    pass\n\n' for n in range(3))
 AFTER = ''.join(f'\ndef test_after_{n}():\n    pass\n' for n in range(3))
 
 
@@ -68,15 +69,22 @@ def test_a_test_that_fakes_the_clock_does_not_trip_the_limits(tmp_path):
     assert 'run limits' not in output
 
 
-@pytest.mark.parametrize('dies, shows', (
-    pytest.param('faulthandler._sigsegv()', 'Fatal Python error: Segmentation fault', id='segfault',
-                 marks=pytest.mark.skipif(sys.platform == 'win32', reason='Windows reports an access violation')),
-    pytest.param('time.sleep(300)', 'Timeout (0:00:02)!', id='hang')))
-def test_a_worker_that_dies_ends_the_run_with_its_text_and_its_last_tests(tmp_path, dies, shows):
-    code, output, seconds = run(tmp_path, f'{BEFORE}def test_dies():\n    {dies}\n{AFTER}', '-n', '1',
-                                '-o', 'faulthandler_timeout=2')
+@pytest.mark.parametrize('workers', ('0', '1'))
+def test_a_long_setup_does_not_end_the_run(tmp_path, workers):
+    # The private replays play in one module fixture's setup of about 11 minutes. pytest's timeout for one test,
+    # shrunk here to 2 seconds, may print the stacks but must leave the run going.
+    slow = ("import time\n\nimport pytest\n\n@pytest.fixture(scope='module')\ndef slow():\n    time.sleep(4)\n\n"
+            'def test_first(slow):\n    pass\n\ndef test_second(slow):\n    pass\n')
+    code, output, _ = run(tmp_path, slow, '-n', workers, '-o', 'faulthandler_timeout=2')
+    assert code == pytest.ExitCode.OK, output[-3000:]
+    assert re.search(r'\b2 passed in ', output), output[-3000:]
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows reports an access violation')
+def test_a_worker_that_segfaults_ends_the_run_with_its_text_and_its_last_tests(tmp_path):
+    code, output, seconds = run(tmp_path, f'{BEFORE}def test_dies():\n    faulthandler._sigsegv()\n{AFTER}', '-n', '1')
     assert code == pytest.ExitCode.TESTS_FAILED, output[-3000:]
-    assert shows in output, output[-3000:]
+    assert 'Fatal Python error: Segmentation fault' in output, output[-3000:]
     assert "worker 'gw0' crashed while running '::test_dies'" in output
     # No worker takes gw0's place, so the three tests after it never run.
     assert re.search(r'\b1 failed, 3 passed in ', output), output[-3000:]

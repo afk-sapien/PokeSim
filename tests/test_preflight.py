@@ -108,6 +108,17 @@ def test_prepared_gen2_data_always_goes_through_its_helper(tmp_path, monkeypatch
     assert calls == [[preflight.sys.executable, str(tmp_path / 'tools' / 'prepare_gen2_test_data.py'), str(prepared)]]
 
 
+def test_the_replay_run_stalls_out_after_the_default_and_before_its_timeout(tmp_path, monkeypatch):
+    # One fixture plays every replay before any test ends, for longer than the run's 15 minute stall default.
+    calls = []
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda command, **_: calls.append(command) or
+                        subprocess.CompletedProcess(command, 0))
+    assert preflight.run_replays({}, tmp_path / 'junit.xml') == 0
+    command, = calls
+    stall = float(command[command.index('--stall-minutes') + 1])
+    assert 15 < stall < float(command[1].removesuffix('m'))
+
+
 @pytest.fixture
 def fake_run(tmp_path, monkeypatch):
     """Runs main with the gate, the replays and gh replaced, and returns the statuses it posted."""
