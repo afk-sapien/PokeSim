@@ -570,7 +570,8 @@ class DayCare(Kind):
     params = (PARENT,)
 
     def key(self, p):
-        return f'day_care:{p["trainee_key"]}'
+        # The return leg that brings a lent seat home stands down apart from its errand (Collection.pick).
+        return f'day_care:{p["trainee_key"]}' + (':return' if p.get('return_leg') else '')
 
     def step(self, view, p):
         move = c.Collection.day_care_move(view.s, p)

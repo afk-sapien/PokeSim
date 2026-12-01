@@ -823,25 +823,21 @@ class Collection:
         The copy goes in from a box and comes back to one. An errand that lent a seat boxes that member
         first and withdraws the same member last, so no other rule moves either of them. A seat taken while
         the errand was set aside, as by a catch on the way, is made room for by the team's own deposit rule
-        (reserve_to_deposit) before the same member comes back.
+        (reserve_to_deposit) before the same member comes back. The errand's return leg (``return_leg``, pick)
+        makes only those last moves.
         """
         from ..trade.preferences import identity
-        from .team import reserve_to_deposit
-        lent = p.get('seat_key') is not None
-        seats = Collection.partner_matches(s, seat_reference(p)) if lent else []
 
         def seat_back():
-            if len(seats) != 1 or seats[0].get('party_index') is not None:
-                return None
-            if len(s.party) < 6:
-                return 'withdraw', seats[0]
-            room = reserve_to_deposit(s)
-            return ('deposit', room) if room is not None else Abandon('No one in the party can make room for the lent seat')
+            return Collection.seat_home(s, p)
 
         def seat_out():
+            seats = Collection.partner_matches(s, seat_reference(p)) if p.get('seat_key') is not None else []
             index = seats[0].get('party_index') if len(seats) == 1 else None
             return ('deposit', index) if index is not None else Abandon('The member that lends its seat is gone')
 
+        if p.get('return_leg'):
+            return seat_back()
         inside = (s.daycare is not None and s.daycare.species in p['family']
                   and same(identity(asdict(s.daycare)), p['trainee_key']))
         if inside:
@@ -861,6 +857,20 @@ class Collection:
         if index is not None:
             return 'give', index
         return ('withdraw', copy) if len(s.party) < 6 else seat_out()
+
+    @staticmethod
+    def seat_home(s, p):
+        """The next move that brings home the seat the Day Care errand ``p`` lent: ('withdraw', storage row),
+        or ('deposit', party index) to make room by the team's own deposit rule, None unless the seat is in a
+        box now, or an Abandon when no one can make room. A seat in a box is a lent seat (offers)."""
+        from .team import reserve_to_deposit
+        seats = Collection.partner_matches(s, seat_reference(p)) if p.get('seat_key') is not None else []
+        if len(seats) != 1 or seats[0].get('party_index') is not None:
+            return None
+        if len(s.party) < 6:
+            return 'withdraw', seats[0]
+        room = reserve_to_deposit(s)
+        return ('deposit', room) if room is not None else Abandon('No one in the party can make room for the lent seat')
 
     def demand_rated(self, s):
         """The PC rated with the peers' demand and no plans or trade settings, for a Collection with no policy."""
@@ -1455,16 +1465,27 @@ class Collection:
             return None if goal is None else (goal, None, None)
         if self.day_care_errand is not None:
             # A Day Care errand set aside before its last move takes the turn back, so a lent seat comes
-            # home before anything else is drawn. One that stood down waits it out, and meanwhile the draw
-            # starts no training or League run (offers).
+            # home before anything else is drawn. One that stood down waits it out, and meanwhile only its
+            # return leg runs, which brings a seat in a box home and then ends. The leg stands down under its
+            # own key, so one that cannot bring the seat home waits too. Live deep Red's errand stood down
+            # with the copy inside and the seat boxed, and its draw held back training and the League for
+            # the whole wait, so the plan's placeholder ran.
             errand = self.day_care_errand
+            rules = kinds.rules('day_care')
             move = self.day_care_move(s, errand)
             if move is None or isinstance(move, Abandon):
                 self.day_care_errand = None
-            elif not self.director.waiting(kinds.rules('day_care').key(errand), self.clock):
-                self._start(s, nav, dict(errand), None, None)
-                goal = self.goal(s)
-                return None if goal is None else (goal, None, None)
+            else:
+                run = errand
+                if self.director.waiting(rules.key(errand), self.clock):
+                    run = {**errand, 'return_leg': True}
+                    run['key'] = rules.key(run)
+                    if not isinstance(self.seat_home(s, run), tuple) or self.director.waiting(run['key'], self.clock):
+                        run = None
+                if run is not None:
+                    self._start(s, nav, dict(run), None, None)
+                    goal = self.goal(s)
+                    return None if goal is None else (goal, None, None)
         token = self.plan_token(s)
         if token == self.idle_token and s.frame < self.idle_until:
             return None
@@ -1534,7 +1555,7 @@ class Collection:
             self.marathon_previous = None
         if project.get('dv_hunt'):
             self.last_hunt[str(project['species'])] = self.clock
-        if project['method'] == 'day_care':
+        if project['method'] == 'day_care' and not project.get('return_leg'):
             self.day_care_errand = dict(project)
         self.idle_frames = 0
         self.project_maps = [s.map]
@@ -1769,8 +1790,8 @@ class Collection:
             if (exchange or mon['box'] is None) and plan is not None:
                 reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
         waiting = False
-        # A Day Care errand not yet done, which may hold a member's seat (pick).
-        lent = self.day_care_errand is not None
+        # A Day Care errand not yet done whose seat is in a box now, so the party is a member short (pick).
+        lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
         for mon, plan in zip(individuals, ready):
             sid, level, box = mon['species'], mon['level'], mon.get('box')
             family = training_family(sid)
@@ -1819,7 +1840,7 @@ class Collection:
                  'investment_reason': investment['reason'],
                  'perfect_partner': is_perfect(mon),
                  'mastery_needed': self.credit_short(family, s)})
-        if not lent:
+        if self.day_care_errand is None:
             errand = self.day_care_offer(s, preferences)
             if errand is not None:
                 add(errand)
