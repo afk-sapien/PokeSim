@@ -3,6 +3,8 @@
 # private saves CI lacks at the commit the local dev instance runs, checks that the hosted
 # app is up, and checks that the dev instance's Gen 2 adventures go back to quality hunts
 # once training runs out. The hosted app gets the health check alone.
+# Each test that fails tonight and did not fail the night before goes to POKESIM_WATCH_ALERT_COMMAND
+# once, so a new failure is not left to the log.
 # Writes one log per night and keeps the newest 14.
 # Settings come from POKESIM_WATCH_* environment variables. HOST has no default.
 # The systemd units in deploy/systemd run it from the watch's own PokeSim clone, which it
@@ -29,6 +31,9 @@ CONTAINER=${POKESIM_WATCH_CONTAINER:-pokesim-app-pokesim-1}
 # the Python and the data folder, so the tests and the quality hunts follow it after each rebuild.
 DEV_UNIT=${POKESIM_WATCH_DEV_UNIT:-pokesim-local-sims}
 LOGS=${POKESIM_WATCH_LOGS:-$HOME/.local/state/pokesim-overnight}
+# The command the main-page alerts go to, which reads one alert on stdin. Without it new failures are
+# only logged.
+COMMAND=${POKESIM_WATCH_ALERT_COMMAND:-}
 KEEP=${POKESIM_WATCH_KEEP:-14}
 # The tests wait for the heavy lock of tools/load_gate.sh, so they never overlap a replay batch.
 GATE=${POKESIM_LOAD_GATE:-$HOME/.local/state/pokesim-load}
@@ -53,7 +58,11 @@ fi
 # with POKESIM_REVISION and GEN2_DATA_DIR in its environment.
 dev_python='' dev_data='' dev_code='' dev_revision='' dev_gen2=''
 dev_pid=$(systemctl --user show -p MainPID --value "$DEV_UNIT" 2>/dev/null)
-if [ "${dev_pid:-0}" -gt 0 ] 2>/dev/null && [ -r "/proc/$dev_pid/environ" ]; then
+# A transient unit is gone from systemd once it stops, so a machine without a dev instance has no such unit.
+dev_loaded=$(systemctl --user show -p LoadState --value "$DEV_UNIT" 2>/dev/null)
+if [ "$dev_loaded" != loaded ]; then
+  echo "-- there is no dev instance: $DEV_UNIT is not a unit on this machine"
+elif [ "${dev_pid:-0}" -gt 0 ] 2>/dev/null && [ -r "/proc/$dev_pid/environ" ]; then
   mapfile -d '' -t dev_args <"/proc/$dev_pid/cmdline"
   dev_python=${dev_args[0]}
   for i in "${!dev_args[@]}"; do
@@ -133,11 +142,20 @@ else
         && DATA_DIR=$DATA GEN2_DATA_DIR=$DEPLOYED/.release-local/gen2-data GEN2_CARTRIDGE_DIR=$ROMS \
         ROM_PATH=$ROMS/red.gb BLUE_ROM_PATH=$ROMS/blue.gb YELLOW_ROM_PATH=$ROMS/yellow.gb \
         POKESIM_SCENARIO_TESTS=1 POKESIM_SCENARIOS=$DATA/scenarios \
-        nice -n 10 uv run -q --locked --extra dev pytest -q -rf -p no:cacheprovider --ignore=tests/browser -n 10 2>&1)
+        nice -n 10 uv run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 10 2>&1)
       rc=$?
-      # Only the failures and the summary line, since the suite prints a dot per test.
-      grep -E '^(FAILED|ERROR)|^E  |[0-9]+ (passed|failed|errors?)\b' <<<"$out" | tail -40
+      # Everything but the progress dots: each failure with its short traceback, the summary and the counts.
+      grep -v -E '^[.sSxXFE]+ *(\[ *[0-9]+%\])?$' <<<"$out"
       [ "$rc" -ne 0 ] && failed+=(pokesim)
+      # A run that ended without its counts says nothing about which tests pass, so the record stays.
+      if grep -q -E '[0-9]+ (passed|failed|errors?)\b' <<<"$out"; then
+        failures=$(python3 "$HERE/nightly_failures.py" "$(git -C "$DEPLOYED" rev-parse --short HEAD)" <<<"$out")
+        if [ -n "$COMMAND" ]; then
+          python3 "$HERE/alert_watch.py" "$LOGS/nightly-failures.json" sh -c "$COMMAND" <<<"$failures"
+        else
+          python3 "$HERE/alert_watch.py" "$LOGS/nightly-failures.json" <<<"$failures"
+        fi
+      fi
     fi
   else
     echo "-- could not check out $revision for the tests"
@@ -165,7 +183,9 @@ echo "-- Gen 2 quality hunts on the dev instance"
 # hours. The state file keeps the game hour at which each one was first seen without a trainee.
 # It reads the adventures' files in the dev instance's data folder with the dev instance's own Python,
 # never the site. The hosted app's main-page alerts stay with the pokesim-alerts timer.
-if [ -z "$dev_data" ] || [ -z "$dev_code" ]; then
+if [ "$dev_loaded" != loaded ]; then
+  echo "-- no dev instance, so no quality hunt was read"
+elif [ -z "$dev_data" ] || [ -z "$dev_code" ]; then
   echo "-- the dev instance $DEV_UNIT names no data folder, so no quality hunt was read"
   failed+=(quality)
 elif ! (cd "$dev_code" && env DATA_DIR="$dev_data" ${dev_gen2:+GEN2_DATA_DIR="$dev_gen2"} \

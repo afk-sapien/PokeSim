@@ -66,4 +66,5 @@ and `summarize-soak`.
 | `overnight_watch.sh` | Nightly watch of the real-cartridge tests, the private saves and the hosted app |
 | `install_watch.sh` | Install the overnight and alert watches as systemd user units |
 | `alert_watch.py`, `alert_watch.sh` | Turn each new main-page alert of a hosted app into a task |
+| `nightly_failures.py` | Turn the overnight watch's failed tests into alerts, so a new failure is handed over once |
 | `quality_hunt_watch.py` | Check that a Gen II adventure goes back to better-DV hunts once its training runs out |

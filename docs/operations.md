@@ -234,7 +234,12 @@ runs nightly. It runs the real-cartridge tests and the Gen II quality hunt check
 instance on the watch's own machine, and only the health and smoke checks on the hosted
 app. The dev instance is the systemd user unit named by `POKESIM_WATCH_DEV_UNIT`
 (`pokesim-local-sims` by default). The watch reads its commit from `POKESIM_REVISION` and
-its data folder from `--data-dir`, and tests origin/main when it is not running. Install both as systemd user units with
+its data folder from `--data-dir`, and tests origin/main when it is not running. With no
+such unit on the machine there is no dev instance, and the quality hunt check is left out
+without failing the night. The log keeps every line of the test run except the progress
+dots, so each failure shows its short traceback. Each test that fails on a night after a
+night it did not fail goes to `POKESIM_WATCH_ALERT_COMMAND` once, with its name and that
+first night. A test that keeps failing stays quiet after that. Install both as systemd user units with
 `sh tools/install_watch.sh`, after writing `~/.config/pokesim-watch.env` with
 `POKESIM_WATCH_HOST`, `POKESIM_WATCH_APP_DIR` (the app folder on that host),
 `POKESIM_WATCH_ALERT_COMMAND` and `POKESIM_WATCH_NTFY`, an ntfy topic URL that hears about a failed watch. The units run
