@@ -161,7 +161,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             errands={errand.key: errand.state_dict() for errand in (self.heal, self.shop)},
             interaction=self.interaction, resetting_puzzle=self.resetting_puzzle,
             objects={str(mid): {str(index): point for index, point in objects.items()}
-                     for mid, objects in self.nav.objects.items()}).to_dict()
+                     for mid, objects in self.nav.objects.items()},
+            progress={name: dict(table) for name, table in self.monitor_tables.items() if table},
+            progress_clock=self.monitor_tables.now(self.clock)).to_dict()
 
     def load_state_dict(self, state):
         from ..gamecorner import Coins, Prize, Slots
@@ -181,6 +183,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.rng.setstate(tuples(saved.rng))
         self.completed = saved.completed
         self.collection = saved.collection
+        # The save's stand-downs only when the run has none, as a reload keeps its own, newer tables.
+        if saved.progress_clock is not None:
+            self.monitor_tables.adopt(saved.progress, saved.progress_clock)
         from ..standdown import migrate
         migrate(self, saved.decisions)
         from ..kinds import adopt

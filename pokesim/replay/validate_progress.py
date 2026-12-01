@@ -103,7 +103,7 @@ def run(rom, checkpoint, frames):
                 'achievements': achievements, 'mode_frames': counts,
                 'progress_samples': progress_samples,
                 'history': policy.collection.history,
-                'director': policy.collection.director.state_dict(),
+                'director': policy.collection.director.summary(),
                 'active_project': policy.collection.project,
                 'pickups': policy.pickups.state_dict(),
                 'policy_recoveries': policy.recoveries - metadata['policy_state'].get('recoveries', 0),

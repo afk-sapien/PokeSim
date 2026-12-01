@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
 
@@ -61,6 +63,7 @@ def test_a_new_failure_is_handed_over_once_and_a_known_one_stays_quiet(tmp_path,
     assert [new in line for line in hand_over(monkeypatch, tmp_path, night(known, new), 5.0)] == [True]
 
 
+@pytest.mark.linux_host
 def test_an_unset_or_failing_command_fails_the_night_and_keeps_the_test_new(tmp_path):
     # The watch's own hand-off lines, run as the watch runs them, against a night with one failing test.
     script = (TOOLS / 'overnight_watch.sh').read_text(encoding='utf-8')

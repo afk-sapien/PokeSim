@@ -247,7 +247,8 @@ def test_a_reload_keeps_a_stand_down_and_the_frames_a_project_spent():
     for frame in range(0, 360, 120):
         c.observe(replace(start, frame=frame, in_battle=1))
     saved = json.loads(json.dumps(c.state_dict()))
-    assert 'progress' not in saved['director']
+    # The save carries the tables as they were, but a reload keeps the newer ones the run already has.
+    assert 'ditto' not in saved['director']['progress'].get('stood_down', {})
     c.director.finish({'method': 'grass', 'key': 'ditto'}, 5000, False, 'No encounter')
     c.observe(replace(start, frame=360, in_battle=1))
     assert c.remaining == 240
@@ -285,6 +286,22 @@ def test_a_headless_run_counts_an_older_save_on_from_its_own_frames():
              'director': {'outcomes': [], 'progress': {'stood_down': {'ditto': 400}}}}
     c.load(json.loads(json.dumps(older)))
     assert c.director.monitor.until('ditto') == 5000 - 600 + 60000
+
+
+def test_a_capture_replays_with_the_stand_downs_that_were_still_waiting():
+    # A scenario replays a capture in a headless run, whose tables start empty and count on its own frames.
+    live = Collection()
+    live.director.attach(Tables(clock=lambda: 90000))
+    for _ in range(2):
+        live.director.finish({'method': 'grass', 'key': 'ditto'}, 89400, False, 'No encounter')
+    saved = json.loads(json.dumps(live.state_dict()))
+    replay = Collection()
+    replay.director.attach(Tables(clock=lambda: 90840))
+    replay.load(saved)
+    # The second stand-down began 600 frames before the save, so 119400 of its 120000 are left.
+    assert stand_downs(replay.director) == {'ditto': 2}
+    assert replay.director.waiting('ditto', 90840 + 119399)
+    assert not replay.director.waiting('ditto', 90840 + 119400)
 
 
 def test_a_new_game_starts_with_empty_tables_in_the_same_store():

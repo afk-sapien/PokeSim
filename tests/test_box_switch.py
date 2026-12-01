@@ -182,3 +182,53 @@ def test_gen1_a_better_copy_waits_for_the_box_switch_and_a_shiny_does_not():
     # With no switch to make, the better copy is caught as before.
     roomy = replace(s, boxed_pokemon=((165, 3),) * 18, box_counts=(18,) + GEN1_BOXES[1:])
     assert choose_battle(roomy, me, enemy, 0, can_switch=False, keeps=keeps).kind == 'item'
+
+
+def pending_withdraw(case, policy, monkeypatch):
+    """A Gen I Center visit with five in the party and the Pokémon the running goal withdraws next in a full
+    open box 1, with box 2 empty. ``case`` names the goal."""
+    from pokesim.policies import strategic
+    from pokesim.policies.progression import Goal as Gen1Goal
+    from pokesim.strategy_data import MAPS
+    from test_gen1_day_care import COPY, FULL, OTHERS, SEAT, STRONG, boxed, errands, individual, key, left, postgame
+    lapras = individual(40, 3, 131)
+    partner = {'day_care': SEAT, 'field_move': lapras}.get(case, individual(60, 2))
+    party = (STRONG, *OTHERS)
+    s = postgame(party=party, daycare=left(COPY)) if case == 'day_care' else postgame(party=party)
+    fillers = tuple(individual(5, 40 + i, 19) for i in range(19))
+    s = replace(boxed(s, partner, *fillers, bench=False), map=MAPS['LAVENDER_POKECENTER'], x=13, y=4, textbox=True)
+    assert s.box_full and s.next_free_box == 1 and len(s.party) == 5
+    project = {'parent': partner.species, 'family': [partner.species], 'trainee_key': key(partner), 'box': 0,
+               'initial_level': 60, 'target_level': 100}
+    goal = {'train': 'party_collection', 'league': 'party_league'}.get(case)
+    if case == 'day_care':
+        # The live Red's errand: the copy is inside and the lent seat comes back from the full box.
+        [policy.collection.project] = errands(boxed(postgame(party=FULL), COPY))
+    elif goal:
+        policy.collection.project = {**project, 'method': 'train'} if case == 'train' else {
+            **project, 'method': 'train', 'league_rotation': True}
+        # A drawn project is weighed against the plan on every observe. This one only has to be running.
+        monkeypatch.setattr(policy.collection, 'observe', lambda *args, **kwargs: None)
+        policy.collection.completed_champion = True
+        monkeypatch.setattr(policy.collection, 'goal', lambda s, *args: Gen1Goal(goal, 'Withdraw', 'A partner'))
+    elif case == 'field_move':
+        surf = Gen1Goal('party_surf', 'Teach Surf', 'Cross water')
+        monkeypatch.setattr(strategic, 'bicycle_goal', lambda s, room: surf)
+    else:
+        policy.pc.species, policy.pc.destination = partner.species, s.map
+    return s
+
+
+@pytest.mark.parametrize('case, kept', [('day_care', 'party_collection'), ('train', 'party_collection'),
+                                        ('league', 'party_league'), ('field_move', 'party_surf'),
+                                        ('swap', 'party_upgrade')])
+def test_gen1_any_goal_with_a_pending_withdraw_from_a_full_box_keeps_that_box_open(case, kept, monkeypatch):
+    # A live Red's Day Care errand withdrew its lent seat from a full box. The make-room switch opened a roomier
+    # box, the errand opened the full one again, and the two traded the open box until the errand stood down.
+    p = StrategicPolicy(7)
+    s = pending_withdraw(case, p, monkeypatch)
+    p.observed_map = s.map
+    memory = menu({1: '  WITHDRAW', 3: '  DEPOSIT', 5: '  RELEASE', 7: '  CHANGE BOX'}, (1, 1), top=(1, 1))
+    p.step(PolicyContext(s, 0, memory))
+    assert p.goal.key == kept
+    assert p.pc.withdraw_box(s, p.goal.key, p.collection.project, p.collection) == 0

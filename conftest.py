@@ -5,7 +5,10 @@ A test marked `slow` is skipped unless POKESIM_SLOW_TESTS=1. The local nightly r
 
 A test marked `linux_host` tests a host tool that runs only on Linux, such as the deploy, the nightly run or
 the load gate. It is skipped on macOS and Windows. On Linux it may carry no skip of its own, so a missing
-command like flock fails it there instead of hiding it, and every Linux run counts it.
+command like flock fails it there instead of hiding it, and every Linux run counts it. A test that starts
+bash, sh or a .sh tool fails unless it carries the mark or a skip of its own that keeps it off Windows, so a
+pull request's Linux run shows a missing one. The installers' POSIX tests skip on Windows only, since
+install.sh is also the macOS installer.
 
 Set POKESIM_TEST_SHARD to "index/total" (for example "2/4"). Whole test modules are assigned to shards by
 their recorded run time in tests/durations.json, so tests that share module state stay together and the
@@ -77,3 +80,34 @@ def pytest_collection_modifyitems(config, items):
     assert selected or not items, f'Shard {spec} selected no tests'
     config.hook.pytest_deselected(items=deselected)
     items[:] = selected
+
+
+SHELLS = {'bash', 'sh'}
+started_shells = []
+
+
+def note_shell(event, args):
+    """Keep each shell or .sh tool the running test starts, the host tools Windows lacks. A command given to
+    the platform's own shell (shell=True or os.popen, which is cmd.exe on Windows) counts by the words it runs."""
+    if event == 'subprocess.Popen':
+        argv = [os.fsdecode(part) for part in args[1]]
+        # sys.audit's caller is subprocess's _execute_child, whose `shell` says how the command was given.
+        words = ' '.join(argv[2:]).split() if sys._getframe(1).f_locals.get('shell') else [os.fsdecode(args[0]), *argv[1:]]
+        if any(Path(word).name in SHELLS or word.endswith('.sh') for word in words):
+            started_shells.append(' '.join([Path(words[0]).name, *words[1:2]])[:100])
+
+
+# Only Linux gives the hook the program and its argument list. Elsewhere the mark skips these tests anyway.
+if LINUX:
+    sys.addaudithook(note_shell)
+
+
+@pytest.fixture(autouse=True)
+def shells_need_the_linux_host_mark(request):
+    started_shells.clear()
+    yield
+    node = request.node
+    # Any skipif passes, whatever its condition, so a skip for another reason hides a missing mark.
+    if started_shells and not (node.get_closest_marker('linux_host') or node.get_closest_marker('skipif')):
+        pytest.fail(f'starts `{started_shells[0]}`, a host tool Windows lacks, so it needs the linux_host mark '
+                    'or a skip of its own that keeps it off Windows', pytrace=False)

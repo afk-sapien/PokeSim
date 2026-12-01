@@ -47,15 +47,24 @@ class AdventureDirector:
         self.progress = tables
         self.monitor = Monitor(tables, RETRY)
 
-    def state_dict(self):
-        return deepcopy({key: getattr(self, key) for key in ('outcomes', 'completed')})
+    def summary(self):
+        """A copy of the outcomes and the milestones, as the policy's details show them."""
+        return deepcopy({'outcomes': self.outcomes, 'completed': self.completed})
+
+    def state_dict(self, clock=0):
+        """The summary, and a copy of the tables with the frame they count on, ``clock`` when they have
+        no clock of their own. A run that starts from the save with no tables, as a scenario replay
+        does, then waits out the stand-downs the save was still waiting on."""
+        return {**self.summary(), 'progress_clock': self.progress.now(clock),
+                'progress': deepcopy({name: table for name, table in self.progress.items() if table})}
 
     def load(self, data, elapsed=0, attempts=None):
         """Take a save's outcomes, and its stand-downs only when there are none yet.
 
         A save from before the tables moved to the supervisor carries its own, timed on the
-        collection's ``elapsed`` frames, and an older one still its ``attempts`` retry times. True when
-        there were no tables, so the caller may take the save's budget figures as well.
+        collection's ``elapsed`` frames, and an older one still its ``attempts`` retry times. A newer
+        save names the frame its tables count on. True when there were no tables, so the caller may
+        take the save's budget figures as well.
         """
         # An older save also kept the recent picks the decay read. The arbiter has no use for them.
         self.outcomes = deepcopy(data.get('outcomes', []))[-24:]
@@ -69,7 +78,7 @@ class AdventureDirector:
         for key, deadline in (attempts or {}).items():
             if deadline > elapsed:
                 progress.setdefault(STOOD_DOWN, {})[key] = deadline - RETRY.wait(counts.get(key, 0))
-        if not self.progress.adopt(progress, elapsed):
+        if not self.progress.adopt(progress, data.get('progress_clock', elapsed)):
             return False
         self.trim()
         return True
