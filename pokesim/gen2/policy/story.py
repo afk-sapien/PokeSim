@@ -7,7 +7,7 @@ from dataclasses import replace
 from ... import story as facts
 from ..navigation import DIRS
 from ..puzzles import push_plan
-from ..kanto import journey as kanto_journey
+from ..kanto import first, journey as kanto_journey
 from ..menus import menu_label
 from .state import Goal
 
@@ -61,16 +61,31 @@ class StoryPart:
     """The journey and story goals, boulder puzzles and story prompts."""
 
     def story_step(self, snapshot, key, title, row=None):
-        """The goal for story step ``key`` at the place gen2.json gives it, or at ``row``, a row or place."""
+        """The goal for story step ``key`` at the place gen2.json gives it, or at ``row``, a row or place, or
+        None while it stands down (stage)."""
         row = row or facts.row(2, self.data.game, key)
         if 'object' in row:
-            return self.person(snapshot, key, title, row['map'], row['object'])
-        return Goal(key, title, row['map'], row['x'], row['y'], row.get('face'))
+            return self.stage(self.person(snapshot, key, title, row['map'], row['object']))
+        return self.stage(Goal(key, title, row['map'], row['x'], row['y'], row.get('face')))
 
     def story_place(self, place, title, key=None):
-        """The goal ``key`` at a tile off the story chain that gen2.json names ``place``."""
+        """The goal ``key`` at a tile off the story chain that gen2.json names ``place``, or None while it
+        stands down (stage)."""
         spot = facts.place(2, self.data.game, place)
-        return Goal(key or place, title, spot['map'], spot['x'], spot['y'], spot.get('face'))
+        return self.stage(Goal(key or place, title, spot['map'], spot['x'], spot['y'], spot.get('face')))
+
+    def stage(self, goal):
+        """Story step ``goal``, or None while its walk found no route lately and waits (no_route_waiting).
+
+        The chain then moves on to the next step it can do. A step that every later step needs ends the
+        chain, and the story keeps the first step set aside, so the walk looks around for it as before. On
+        a Silver save at Mahogany Town the takeover Rockets walled the bike shop door, and the loan held the
+        story for 717,604 frames while its walk failed every 57,600.
+        """
+        if self.no_route_waiting(goal):
+            self.story_stood_down = getattr(self, 'story_stood_down', None) or goal
+            return None
+        return goal
 
     def journey(self, snapshot, mem):
         """The journey goal: the story goal, or the boss training it needs. Both are offered on the step's
@@ -109,6 +124,12 @@ class StoryPart:
         return story_candidate(goal, kind, Tier.PROGRESS if 'red' in self.completed else Tier.STORY)
 
     def story(self, snapshot, mem):
+        """The story goal: the chain's first step it can do, or else the first step that stood down."""
+        self.story_stood_down = None
+        goal = self.story_chain(snapshot, mem)
+        return goal if goal is not None else self.story_stood_down
+
+    def story_chain(self, snapshot, mem):
         for key, done in MILESTONES:
             if key not in self.completed and done(snapshot):
                 self.completed[key] = snapshot.frame
@@ -151,7 +172,9 @@ class StoryPart:
         # Flash lights the dark caves for viewers. It is taken only while the road is still in Violet City,
         # so a game already past it never walks back for it.
         if not snapshot.event('EVENT_GOT_HM05_FLASH') and not snapshot.event('EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE'):
-            return step('flash', 'Receive Flash from Elder Li')
+            goal = step('flash', 'Receive Flash from Elder Li')
+            if goal:
+                return goal
         if not snapshot.event('EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE'):
             from ..quests import room_for_gift
             room = room_for_gift(self, snapshot, Goal)
@@ -176,7 +199,7 @@ class StoryPart:
             row = facts.row(2, self.data.game, 'farfetchd')
             points = row['points']
             x, y, face = points[position - 1] if 1 <= position <= len(points) else points[0]
-            return Goal(f'farfetchd_{position}', 'Return the lost Farfetch’d', row['map'], x, y, face)
+            return self.stage(Goal(f'farfetchd_{position}', 'Return the lost Farfetch’d', row['map'], x, y, face))
         if not snapshot.event('EVENT_GOT_HM01_CUT'):
             return step('cut', 'Receive Cut from the charcoal maker')
         # Goldenrod's bike shop lends the Bicycle to anyone who agrees to ride it. A run that never
@@ -187,34 +210,29 @@ class StoryPart:
             walk = self.nav.walk(snapshot, self.data.map_ids['GOLDENROD_BIKE_SHOP'])
             if walk is not None and {self.travel_region(snapshot)} | {
                     self.data.maps[edge[1]]['region'] for edge in walk} == {'johto'}:
-                errand = self.collection_errand()
                 goal = self.story_on(snapshot, mem)
-                if goal is not None and self.loan_waits(snapshot, goal, errand):
+                if goal is not None and self.loan_waits(snapshot, goal):
                     return goal
-                return step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop')
+                return step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop') or goal
         return self.story_on(snapshot, mem)
 
-    def loan_waits(self, snapshot, goal, errand):
+    def loan_waits(self, snapshot, goal):
         """Whether the Bicycle loan waits for ``goal``, the goal the story picks now.
 
         The loan comes when the story's own walk reaches Goldenrod City. Before that the story goal goes
         first. From a Champion save in New Bark Town the loan went before Elm's ticket, and the run walked
-        to Goldenrod and back for the ticket, then to Goldenrod again for the Radio Card. Past the story a
-        collection goal the last decision walked toward runs on while the collection picks it again, and
-        an activity that holds the collection does too, so the loan comes at the next change of goal. On
-        Gold post_game it cut a Max Elixir errand at Goldenrod, and the errand walked back to the store.
+        to Goldenrod and back for the ticket, then to Goldenrod again for the Radio Card. Past the story an
+        activity that holds the collection runs on, and so does a project the collection's pick has under
+        way, read from the project's own record, which a checkpoint keeps. On Gold post_game the loan cut a
+        Max Elixir errand at Goldenrod, and the errand walked back to the store.
         """
-        if self.story_site(goal) == 'story':
+        site = self.story_site(goal)
+        if site == 'story':
             city, target = self.data.map_ids['GOLDENROD_CITY'], self.data.map_ids.get(goal.map_name)
             walk = None if target is None else self.nav.walk(snapshot, target)
             return walk is None or city not in {snapshot.map, *(edge[1] for edge in walk)}
-        return errand is not None and (goal.key == errand.key or goal is getattr(self, 'ladder_hold', None))
-
-    def collection_errand(self):
-        """The goal the last decision walked toward, if the collection picked it or holds it, or None."""
-        goal = self.goal
-        last = getattr(self, 'collection_goal', None) or getattr(self, 'ladder_hold', None)
-        return goal if goal is not None and last is not None and goal.key == last.key else None
+        from ..collection import project
+        return site == 'holds' or project(self, getattr(self, 'ladder_rung', None)) is not None
 
     def story_on(self, snapshot, mem):
         """The story chain from Whitney's badge on, then the Kanto journey and the collection."""
@@ -245,9 +263,11 @@ class StoryPart:
         if self.data.game == 'crystal' and not snapshot.event('EVENT_EUSINE_IN_BURNED_TOWER'):
             return step('eusine', 'Talk with Eusine after the beasts awaken')
         if not snapshot.event('EVENT_GOT_HM03_SURF'):
-            for name in ('NAOKO', 'SAYO', 'ZUKI', 'KUNI', 'MIKI'):
-                if not snapshot.event(f'EVENT_BEAT_KIMONO_GIRL_{name}'):
-                    return step(f'kimono_{name.lower()}', 'Challenge the Kimono Girls')
+            # The Kimono Girls battle in any order.
+            left = [name for name in ('NAOKO', 'SAYO', 'ZUKI', 'KUNI', 'MIKI')
+                    if not snapshot.event(f'EVENT_BEAT_KIMONO_GIRL_{name}')]
+            if left:
+                return first(step(f'kimono_{name.lower()}', 'Challenge the Kimono Girls') for name in left)
             return step('surf', 'Receive Surf')
         if not snapshot.badges & 8:
             return step('fog', 'Challenge Morty')
@@ -268,7 +288,8 @@ class StoryPart:
                     index = next(i for i, obj in enumerate(entry['objects'], 1)
                                  if obj['sprite'] == 'SPRITE_BOULDER' and (obj['x'], obj['y']) == point)
                     if live.get(index, point) == point:
-                        return Goal(f'push_{point}', 'Move the gym boulders with Strength', 'CIANWOOD_GYM', *stand, face)
+                        return self.stage(Goal(f'push_{point}', 'Move the gym boulders with Strength', 'CIANWOOD_GYM',
+                                               *stand, face))
             return step('storm', 'Challenge Chuck')
         if not snapshot.event('EVENT_GOT_HM02_FLY'):
             return step('fly', 'Receive Fly from Chuck’s wife')
@@ -285,10 +306,11 @@ class StoryPart:
         if not snapshot.event('EVENT_CLEARED_ROCKET_HIDEOUT'):
             if not snapshot.event('EVENT_TURNED_OFF_SECURITY_CAMERAS'):
                 return step('security', 'Disable the hideout security cameras')
-            for event, key in [('EVENT_LEARNED_SLOWPOKETAIL', 'password_one'),
-                               ('EVENT_LEARNED_RATICATE_TAIL', 'password_two')]:
-                if not snapshot.event(event):
-                    return step(key, 'Find the hideout passwords')
+            # The two passwords are learned in any order.
+            left = [key for event, key in [('EVENT_LEARNED_SLOWPOKETAIL', 'password_one'),
+                                           ('EVENT_LEARNED_RATICATE_TAIL', 'password_two')] if not snapshot.event(event)]
+            if left:
+                return first(step(key, 'Find the hideout passwords') for key in left)
             if not snapshot.event('EVENT_OPENED_DOOR_TO_GIOVANNIS_OFFICE'):
                 return step('office_door', 'Open the executive’s office')
             if not snapshot.event('EVENT_BEAT_ROCKET_EXECUTIVEM_4'):
@@ -297,9 +319,11 @@ class StoryPart:
                 return step('murkrow', 'Learn the transmitter password')
             if not snapshot.event('EVENT_OPENED_DOOR_TO_ROCKET_HIDEOUT_TRANSMITTER'):
                 return step('transmitter_door', 'Open the transmitter room')
-            for number in range(1, 4):
-                if not snapshot.event(f'EVENT_TEAM_ROCKET_BASE_B2F_ELECTRODE_{number}'):
-                    return step(f'electrode_{number}', 'Stop the radio transmitter')
+            # The three Electrode fall in any order.
+            left = [number for number in range(1, 4)
+                    if not snapshot.event(f'EVENT_TEAM_ROCKET_BASE_B2F_ELECTRODE_{number}')]
+            if left:
+                return first(step(f'electrode_{number}', 'Stop the radio transmitter') for number in left)
             return self.story_place('hideout_done', 'Finish helping Lance')
         if not snapshot.badges & 64:
             return step('glacier', 'Challenge Pryce')
@@ -416,7 +440,7 @@ class StoryPart:
         plan = self.puzzle_cache[key]
         if plan:
             stand, direction = plan[0]
-            return Goal(f'push_{event}', 'Push a boulder into the opening', map_name, *stand, direction)
+            return self.stage(Goal(f'push_{event}', 'Push a boulder into the opening', map_name, *stand, direction))
         self.puzzle_cache.clear()
         self.resetting_puzzle = snapshot.map
         return self.reset_puzzle_goal(map_name)

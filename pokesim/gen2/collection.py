@@ -19,6 +19,7 @@ from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, 
                         stand_down, standing_down, train_key)
 from .standdown import monitor as standdown_monitor
 from . import kinds
+from .champion_shop import PLAN as SHOP_PLAN
 from .facts import facts
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
@@ -1049,6 +1050,21 @@ def held(policy, snapshot, mem, Goal):
     if goal and policy.monitor_tables.get(STOOD_DOWN) and standing_down(policy, hold_key(goal.key)):
         return None
     return goal
+
+
+# The record each rung keeps in the collection while its project is under way. The postgame rung keeps its
+# outing's activity, and every rung not named keeps none.
+PROJECTS = {'hunt': 'target', 'training': 'training', 'breed': 'breeding', 'champion_shop': SHOP_PLAN,
+            'store': 'store', 'npc_trades': 'npc_trade', 'prizes': 'prize', 'contest': 'contest', 'tower': 'tower',
+            'funding': 'funding'}
+
+
+def project(policy, rung):
+    """The record of the project the rung ``rung`` has under way, or None. A checkpoint keeps it."""
+    state = policy.collection
+    if rung == 'postgame':
+        return (state.get('postgame') or {}).get('activity')
+    return state.get(PROJECTS[rung]) if rung in PROJECTS else None
 
 
 def start_funding(policy, snapshot, Goal):

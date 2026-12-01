@@ -182,46 +182,151 @@ def test_a_save_past_the_bicycle_earns_none_of_its_milestones_when_the_step_fire
     assert story_milestones(owner) == held
 
 
-def test_a_collection_errand_under_way_finishes_before_the_bicycle(real_data, monkeypatch):
-    """On Gold post_game a Max Elixir errand walked into Goldenrod, the loan cut it there for 2,132 frames, and
-    the errand walked back to the store after it. The loan now waits for the next change of goal."""
+@pytest.fixture
+def loaded(real_data, monkeypatch):
+    """A Champion save with every badge and no Bicycle, in Goldenrod City, loaded from a checkpoint whose collection
+    keeps the records given. The load keeps no goal under way and none of the last decision's ladder state.
+
+    Each hold's own journey is replaced by a goal that comes while its record is kept, and the real holds() reads
+    the records. The collection's pick past the holds is the rung and goal ``pick`` names, as journey commits it.
+    """
+    import json
+    import pokesim.gen2.collection as collection
+    import pokesim.gen2.contest as contest
     import pokesim.gen2.policy.story as story
-    owner = owner_of(real_data)
-    # The chain notes the Ice Path on arrival in Blackthorn City, which this save did long ago.
-    owner.completed['ice_path'] = 1
-    # Gyarados learns Surf, Whirlpool and Waterfall, so the story looks for no partner on its way to Kanto.
-    gyarados = SimpleNamespace(moves=[57], species=130, level=50, hp=1, max_hp=1, status=0, egg=False)
-    shop, train = SimpleNamespace(key='collection_champion_shop'), SimpleNamespace(key='collection_train')
-    box, heal = SimpleNamespace(key='collection_box'), SimpleNamespace(key='heal')
-    asked, now = [], {}
+    import pokesim.gen2.tower as tower
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.policy.state import Goal
+
+    def hold(name):
+        return lambda policy, snapshot, Goal, **_: (Goal(f'collection_{name}', name, 'GOLDENROD_CITY', 0, 0)
+                                                     if policy.collection.get(name) is not None else None)
+
+    monkeypatch.setattr(contest, 'journey', hold('contest'))
+    monkeypatch.setattr(tower, 'journey', hold('tower'))
+    monkeypatch.setattr(collection, 'funding_run', hold('funding'))
+    monkeypatch.setattr(collection, 'league_loop', hold('league_loop'))
+    monkeypatch.setattr(collection, 'box_switch', lambda policy, snapshot: None)
+    pick = {}
 
     def collect(policy, snapshot, mem, Goal):
-        # The collection's pick, or the activity that holds it, as collection.journey leaves them.
-        asked.append(now['goal'].key)
-        policy.collection_decision = policy.decisions
-        policy.collection_goal, policy.ladder_hold = (None, now['goal']) if now['hold'] else (now['goal'], None)
-        return now['goal']
+        # collection.journey's head: the hold the records give, else the rung's pick with its writes landed.
+        policy.collection_decision, policy.collection_goal = policy.decisions, None
+        goal = collection.held(policy, snapshot, mem, Goal)
+        policy.ladder_hold = goal or None
+        if goal:
+            policy.ladder_rung = None
+            return goal
+        policy.ladder_rung, policy.collection_goal = pick['rung'], pick['goal']
+        return pick['goal']
 
     monkeypatch.setattr(story, 'kanto_journey', collect)
+    # Gyarados learns Surf, Whirlpool and Waterfall, so the story looks for no partner on its way to Kanto.
+    gyarados = SimpleNamespace(moves=[57], species=130, level=50, hp=1, max_hp=1, status=0, egg=False)
     state = SimpleNamespace(frame=100, badges=0xFFFF, party=[gyarados], map=real_data.map_ids['GOLDENROD_CITY'], x=0,
-                            y=0, farfetchd_position=None, hall_of_fame_count=1,
+                            y=0, farfetchd_position=None, hall_of_fame_count=1, can_catch=True,
                             event=lambda flag: flag != 'EVENT_GOT_BICYCLE')
 
-    def pick(previous, last, goal, hold=False):
-        owner.goal, owner.collection_goal, owner.ladder_hold = previous, last, None
+    def load(records, rung=None, park=None):
+        saved = Policy(real_data, starter='cyndaquil')
+        # The chain notes the Ice Path on arrival in Blackthorn City, which this save did long ago.
+        saved.completed['ice_path'] = 1
+        saved.collection.update(records)
+        owner = owner_of(real_data)
+        owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
+        assert owner.goal is None
+        if park:
+            from pokesim.gen2.standdown import stand_down
+            from pokesim.planning.monitor import hold_key
+            stand_down(owner, hold_key(park))
+        pick.update(rung=rung, goal=Goal(f'collection_{rung}', str(rung), 'GOLDENROD_CITY', 0, 0))
         owner.decisions += 1
-        now.update(goal=goal, hold=hold)
         return owner.story(state, None).key
 
-    # The errand the collection picks again runs on, and the loan comes once the collection picks another goal.
-    assert pick(shop, shop, shop) == 'collection_champion_shop'
-    assert pick(shop, shop, train) == 'bicycle'
-    # An activity that holds the collection runs on as well.
-    assert pick(shop, shop, box, hold=True) == 'collection_box'
-    assert asked == ['collection_champion_shop', 'collection_train', 'collection_box']
-    # A goal from outside the collection, and no goal at all, take the loan.
-    assert pick(heal, shop, shop) == 'bicycle' and pick(None, None, shop) == 'bicycle'
-    assert 'bicycle' not in owner.completed
+    return load
+
+
+@pytest.mark.parametrize('name, record', [('contest', {'phase': 'entered'}), ('tower', {'phase': 'challenge'}),
+                                          ('funding', 2), ('league_loop', 2)])
+def test_a_hold_restored_from_a_checkpoint_keeps_the_bicycle_waiting(loaded, name, record):
+    """A League run for prize money or a postgame League run, restored from a checkpoint, held the collection,
+    but the loan read the last decision's goal, which a load does not keep, and cut into the run. Every hold now
+    keeps the loan waiting from its own record."""
+    assert loaded({name: record}, rung='phones') == f'collection_{name}'
+
+
+def test_a_parked_hold_lets_the_bicycle_come(loaded):
+    """A hold a stall set aside holds nothing while its stand-down runs, so the loan comes before the rungs' errand."""
+    assert loaded({'funding': 2}, rung='phones', park='collection_funding') == 'bicycle'
+
+
+@pytest.mark.parametrize('rung, records', [
+    ('hunt', {'target': {'species': 201, 'map': 'RUINS_OF_ALPH_OUTSIDE'}}),
+    ('training', {'training': {'identity': [1, 2], 'species': 2, 'target': 3, 'item': None}}),
+    ('postgame', {'postgame': {'activity': {'kind': 'quality', 'species': 147}}}),
+    ('breed', {'breeding': {'target': 152, 'parents': [[1, 2], [3, 4]], 'species': 152}}),
+    ('champion_shop', {'champion_shop': {'item': 'MAX_ELIXER', 'started': 1}}),
+    ('store', {'store': {'item': 'ULTRA_BALL', 'started': 1, 'tries': 0, 'amount': 10}}),
+    ('npc_trades', {'npc_trade': 0}),
+    ('prizes', {'prize': [147, 2100, 'GOLDENROD_CITY']}),
+])
+def test_a_project_restored_from_a_checkpoint_keeps_the_bicycle_waiting(loaded, rung, records):
+    """On Gold post_game a Max Elixir errand walked into Goldenrod, the loan cut it there for 2,132 frames, and the
+    errand walked back to the store after it. The loan waited only while the last decision's goal was picked
+    again, which a checkpoint load forgets. It now waits while the collection's pick has a project under way,
+    read from the project's own record."""
+    assert loaded(records, rung=rung) == f'collection_{rung}'
+
+
+def test_the_bicycle_comes_when_the_collection_picks_no_project(loaded):
+    """The loan comes at a pick that keeps no record, and when nothing is picked. A project set aside for another
+    rung's errand holds nothing."""
+    assert loaded({}, rung='phones') == 'bicycle'
+    assert loaded({}, rung=None) == 'bicycle'
+    assert loaded({'training': {'identity': [1, 2], 'species': 2, 'target': 3, 'item': None}}, rung='gifts') == 'bicycle'
+
+
+def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
+    """On a Silver save at Mahogany Town the takeover Rockets at Goldenrod walled the bike shop door, and the loan
+    held the story for 717,604 frames, its walk failing every 57,600 frames. A story step whose walk found no route
+    lately now stands down where every walk's stand-down is read, and the story moves on to the next step it can
+    do. A step every later one needs is kept, and the walk looks around as before."""
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.policy.state import Goal
+    owner = Policy(real_data, starter='cyndaquil')
+    owner.completed['ice_path'] = 1
+    owner.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 0, 0)
+    gyarados = SimpleNamespace(moves=[57], species=130, level=50, hp=1, max_hp=1, status=0, egg=False)
+
+    def pick(*unset, badges=3, place='GOLDENROD_CITY', champion=0):
+        state = SimpleNamespace(frame=100, badges=badges, party=[gyarados], map=real_data.map_ids[place], x=0, y=0,
+                                farfetchd_position=None, hall_of_fame_count=champion, objects=(),
+                                event=lambda flag: flag not in unset)
+        owner.decisions += 1
+        return owner.story(state, SimpleNamespace(byte=lambda name: 2))
+
+    def no_route(goal):
+        owner.unreachable().record(goal.key, goal.map_name, [(goal.x, goal.y)], owner.clock, 'GOLDENROD_CITY')
+
+    bicycle = pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY')
+    assert bicycle.key == 'bicycle'
+    no_route(bicycle)
+    plain = pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY')
+    assert plain.key == 'plain'
+    # Whitney's badge opens every step after hers, so with both stood down the story keeps its own step.
+    no_route(plain)
+    assert pick('EVENT_GOT_BICYCLE', 'EVENT_MADE_WHITNEY_CRY').key == 'plain'
+    # Flash is for viewers, and Elm's egg does not need it.
+    flash = pick('EVENT_GOT_HM05_FLASH', 'EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE', badges=1, place='VIOLET_CITY')
+    assert flash.key == 'flash'
+    no_route(flash)
+    assert pick('EVENT_GOT_HM05_FLASH', 'EVENT_GOT_TOGEPI_EGG_FROM_ELMS_AIDE', badges=1, place='VIOLET_CITY').key == 'togepi'
+    # Kanto's first four gyms open in any order, and with all four stood down the story keeps the first.
+    kanto = lambda: pick('EVENT_RED_IN_MT_SILVER', badges=0xFF, place='VERMILION_CITY', champion=1).key
+    assert kanto() == 'surge'
+    for gym, after in [('surge', 'sabrina'), ('sabrina', 'erika'), ('erika', 'janine'), ('janine', 'surge')]:
+        no_route(owner.story_step(None, gym, gym))
+        assert kanto() == after
 
 
 def test_the_bicycle_waits_until_the_story_walks_through_goldenrod(real_data):
