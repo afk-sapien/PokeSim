@@ -495,19 +495,31 @@ def test_a_yellow_scenario_replays_with_yellow_game_data(tmp_path, monkeypatch):
 
 def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None):
     """Play a Gen II hunt for Mareep (179) through ``battles``, the wild species met in order, with
-    ``flees`` run attempts, and return the replay's result. ``under_way`` is the species of a battle the
-    checkpoint starts in."""
+    ``flees`` run attempts, and return the replay's result. Each battle is met under the hunt's goal, or
+    under the box goal when given as ``(species, 'box')``. ``under_way`` is the species of a battle the
+    checkpoint starts in, before the run has a goal."""
     import pokesim.scenarios as scenarios
+    from pokesim.planning.stance import HUNT, STORY
+    hunt, box = SimpleNamespace(key='collection_hunt', kind=HUNT), SimpleNamespace(key='collection_box', kind=STORY)
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
-    steps = [SimpleNamespace(in_battle=1, enemy_species=under_way)] if under_way else []
-    steps += [SimpleNamespace(in_battle=0, enemy_species=0)]
-    for species in battles:
-        steps += [SimpleNamespace(in_battle=1, enemy_species=species), SimpleNamespace(in_battle=0, enemy_species=0)]
+    steps = [SimpleNamespace(in_battle=1, enemy_species=under_way, goal=None)] if under_way else []
+    steps += [SimpleNamespace(in_battle=0, enemy_species=0, goal=hunt)]
+    for battle in battles:
+        species, goal = battle if isinstance(battle, tuple) else (battle, 'hunt')
+        steps += [SimpleNamespace(in_battle=1, enemy_species=species, goal=box if goal == 'box' else hunt),
+                  SimpleNamespace(in_battle=0, enemy_species=0, goal=hunt)]
     for step in steps:
         step.started, step.map_name, step.party = False, 'Route 42', []
-    run = fake_run(SimpleNamespace(flees={'attempts': flees}, recoveries=0, details=lambda: {}), None)
-    run.read = lambda: steps[min(run.frame, len(steps) - 1)]
+    policy = SimpleNamespace(flees={'attempts': flees}, recoveries=0, details=lambda: {}, goal=None)
+    run = fake_run(policy, None)
+
+    def read():
+        # The policy holds the goal the battle was met under when the battle's first frame is read.
+        snapshot = steps[min(run.frame, len(steps) - 1)]
+        policy.goal = snapshot.goal
+        return snapshot
+    run.read = read
 
     def step(snapshot):
         run.frame += 1
@@ -534,4 +546,13 @@ def test_a_battle_under_way_at_the_checkpoint_owes_no_run(tmp_path, monkeypatch)
     # Mareep first on Route 42, and min_flees failed it for the Graveler battle it never chose.
     assert _hunt(tmp_path, monkeypatch, [179], flees=0, under_way=75)['passed']
     assert _hunt(tmp_path, monkeypatch, [41, 179], flees=0, under_way=75)['failure'] == (
+        '0 run attempts, fewer than 1, in 1 other wild battles')
+
+
+def test_a_battle_met_under_another_goal_owes_no_run(tmp_path, monkeypatch):
+    # The Gold Mareep hunt's run fought a Silver Cave Ursaring under the box goal, before the hunt began,
+    # then met Mareep first on Route 42, and min_flees failed it for a battle the hunt never met.
+    assert _hunt(tmp_path, monkeypatch, [(217, 'box'), 179], flees=0)['passed']
+    # A Zubat the hunt itself met still fails it.
+    assert _hunt(tmp_path, monkeypatch, [(217, 'box'), 41, 179], flees=0)['failure'] == (
         '0 run attempts, fewer than 1, in 1 other wild battles')
