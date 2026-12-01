@@ -14,6 +14,8 @@ from tools.check_container import compose_command, compose_environment
 from tools.release import installed_version
 
 ROOT = Path(__file__).resolve().parents[1]
+# install.sh is the Linux and macOS installer, so its tests skip on Windows only.
+POSIX = pytest.mark.skipif(os.name == 'nt', reason='POSIX bootstrap tests run on Linux and macOS')
 
 
 def test_installers_select_the_current_release():
@@ -32,8 +34,6 @@ def test_installers_name_the_pinned_release_and_every_supported_game(name):
 
 @pytest.fixture
 def shell_environment(tmp_path):
-    if os.name == 'nt':
-        pytest.skip('POSIX bootstrap tests run on Linux and macOS')
     commands = tmp_path / 'commands'
     commands.mkdir()
     home = tmp_path / 'user with spaces'
@@ -56,6 +56,7 @@ def run_installer(env):
     return subprocess.run(['sh', str(ROOT / 'install.sh')], env=env, text=True, capture_output=True)
 
 
+@POSIX
 def test_failed_bootstrap_download_does_not_execute_partial_script(shell_environment):
     env, script = shell_environment
     script('curl', 'exit 22')
@@ -65,6 +66,7 @@ def test_failed_bootstrap_download_does_not_execute_partial_script(shell_environ
     assert 'PokeSim is installed' not in result.stdout
 
 
+@POSIX
 def test_reuse_uv_and_fail_without_reporting_success(shell_environment):
     env, script = shell_environment
     script('uv', 'exit 7')
@@ -74,6 +76,7 @@ def test_reuse_uv_and_fail_without_reporting_success(shell_environment):
     assert 'PokeSim is installed' not in result.stdout
 
 
+@POSIX
 def test_bootstrap_without_uv_and_launch_from_path_with_spaces(shell_environment, tmp_path):
     env, script = shell_environment
     fake_bin = tmp_path / 'tool commands'
@@ -119,6 +122,7 @@ cp "$BOOTSTRAP" "$destination"
     assert 'Installing uv for your user account' not in result.stdout
 
 
+@POSIX
 def test_root_install_explains_normal_user_requirement(shell_environment):
     env, script = shell_environment
     script('id', 'echo 0')
@@ -127,6 +131,7 @@ def test_root_install_explains_normal_user_requirement(shell_environment):
     assert 'without sudo' in result.stderr
 
 
+@POSIX
 def test_unsupported_platform_explains_windows_installer(shell_environment):
     env, script = shell_environment
     script('uname', 'echo MINGW64_NT')
@@ -180,6 +185,7 @@ def test_public_quickstart_uses_completed_release_assets():
 
 
 @pytest.mark.parametrize('system, machine', [('Linux', 'armv7l'), ('Linux', 'riscv64'), ('Darwin', 'ppc64'), ('FreeBSD', 'amd64')])
+@POSIX
 def test_unsupported_platforms_stop_before_any_download(shell_environment, system, machine):
     env, script = shell_environment
     script('curl', 'echo downloaded >> "$CALLS"; exit 1')
@@ -192,6 +198,7 @@ def test_unsupported_platforms_stop_before_any_download(shell_environment, syste
 
 
 @pytest.mark.parametrize('system, machine', [('Linux', 'x86_64'), ('Linux', 'aarch64'), ('Darwin', 'x86_64'), ('Darwin', 'arm64')])
+@POSIX
 def test_supported_platforms_pass_the_guard(shell_environment, system, machine):
     env, script = shell_environment
     script('uv', 'exit 7')
@@ -204,6 +211,7 @@ def test_supported_platforms_pass_the_guard(shell_environment, system, machine):
     ('musl libc (x86_64)\nVersion 1.2.5', True),
     ('ldd (Ubuntu GLIBC 2.39-0ubuntu8) 2.39', False),
 ])
+@POSIX
 def test_musl_is_detected_from_the_c_library_in_use(shell_environment, ldd, refused):
     """Regression: a glibc machine with the musl package installed has a musl loader file but runs glibc."""
     env, script = shell_environment

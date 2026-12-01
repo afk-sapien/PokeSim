@@ -16,6 +16,7 @@ def step(workflow, name):
     return next(step for job in jobs.values() for step in job.get('steps', []) if step.get('name') == name)
 
 
+@pytest.mark.linux_host
 @pytest.mark.parametrize('workflow', ['ci.yml', 'pokecore-release.yml'])
 def test_the_pokecore_suite_step_fails_when_a_test_fails(workflow, tmp_path):
     found = step(workflow, 'Run the pokecore suite without silent skips')
