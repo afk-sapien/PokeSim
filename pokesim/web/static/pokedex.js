@@ -168,6 +168,7 @@ function renderDetail(dex, refresh = false) {
   detailSignature = signature
   const partyCount = copies.filter(copy => copy.where.startsWith('Party slot ')).length
   const pcCount = copies.filter(copy => copy.where.startsWith('Box ')).length
+  const dayCareCount = copies.filter(copy => copy.box === 'daycare').length
   const moves = entry.moves.map((move) => `<tr><td>${move.level ? `Lv. ${move.level}` : 'Start'}</td><td>${esc(move.name)}</td>
     <td>${typeTags([move.type])}</td><td>${move.power || 'N/A'}</td><td>${move.accuracy ?? 'N/A'}%</td><td>${move.pp ?? 'N/A'}</td></tr>`).join('')
   $('#detail-body').innerHTML = `
@@ -180,7 +181,7 @@ function renderDetail(dex, refresh = false) {
     </div>
     <section class="detail-section" aria-label="Collection counts">
       <dl class="collection-counts"><div><dt>Caught</dt><dd${catchesAvailable() ? '' : ' class="count-unavailable"'}>${caughtCount(dex) ?? 'Unavailable'}</dd></div><div><dt>Have</dt><dd>${copies.length}</dd></div></dl>
-      <p class="detail-meta">Party ${partyCount}, PC ${pcCount}</p>
+      <p class="detail-meta">Party ${partyCount}, PC ${pcCount}${dayCareCount ? `, Day Care ${dayCareCount}` : ''}</p>
       <p class="detail-meta">${esc(trackingNote())}</p>
       <div class="link-row"><a class="key" href="${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc">View in PC</a></div>
     </section>
@@ -231,6 +232,12 @@ let copyOpen = null
 let copyRun = 0
 const pcLink = copy => `${PokeSim.base}/pc?box=${copy.box === 0 ? 'party' : copy.box}&slot=${copy.slot}`
 function findPartner(full, copy, dex) {
+  // The Day Care holds one copy, with no box or slot of its own.
+  if (copy.box === 'daycare') {
+    const found = full?.daycare
+    return found?.dex === dex && (found.nick || '') === (copy.nick || '')
+      ? PokemonTypes.asEgg({...found, box: copy.box, position: copy.slot, day_care: true}) : null
+  }
   const list = copy.box === 0 ? full?.party : full?.storage?.pokemon
   const found = (list || []).find(partner => partner?.dex === dex && (partner.nick || '') === (copy.nick || '')
     && (copy.box === 0 ? partner.slot === copy.slot : partner.box === copy.box && partner.position === copy.slot))
@@ -238,7 +245,7 @@ function findPartner(full, copy, dex) {
 }
 
 function showPartner(partner, copy, note = '') {
-  const where = copy.box === 0 ? `Party, slot ${copy.slot}` : `Box ${copy.box}, slot ${copy.slot}`
+  const where = copy.box === 'daycare' ? 'At the Day Care' : copy.box === 0 ? `Party, slot ${copy.slot}` : `Box ${copy.box}, slot ${copy.slot}`
   $('#mon-detail-body').innerHTML = partner ? MonGrid.detail(partner, {links: false})
     : `<div class="pc-detail-head"><div class="pc-detail-id"><p class="micro">${where}</p><h2 id="pc-detail-name">${esc(copy.nick || byDex.get(openDex)?.name || '')}</h2><p class="pc-detail-line">${esc(note)}</p></div></div>`
   $('#mon-detail-action').innerHTML = `${partner ? MonGrid.detailLinks(partner, {dex: false}) : ''}<a class="key pc-show-link" href="${pcLink(copy)}">Show in PC</a>`
@@ -315,6 +322,8 @@ function renderHolders(status) {
   }
   party.forEach((mon) => add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: `Party slot ${mon.slot}`, box: 0, slot: mon.slot}))
   stored.forEach((mon) => add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: `Box ${mon.box}`, box: mon.box, slot: mon.position}))
+  // The copy at the Day Care is still held. The PC opens it from its own place.
+  for (const mon of [status.daycare].filter(Boolean)) add(mon.dex, {nick: mon.nick, level: mon.level, stars: mon.dv_stars, shiny: mon.shiny, where: 'At the Day Care', box: 'daycare', slot: 1})
 
 }
 

@@ -482,7 +482,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         payload = pokedex_status(plan=view not in ('pc', 'party'), records=view not in ('party', 'dex'))
         if view == 'party':
             # The Live page's popup draws one party member as the PC does, lock included, never the boxes.
-            return fast_json({**{key: value for key, value in payload.items() if key not in ('plan', 'storage')},
+            return fast_json({**{key: value for key, value in payload.items() if key not in ('plan', 'storage', 'daycare')},
                               'viewer_only': view_only()})
         if view == 'pc':
             # The PC draws party and boxes in full but never the collection plan. It hides the lock for watchers.
@@ -494,7 +494,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             if isinstance(storage, dict):
                 storage = {**storage, 'pokemon': [pick(mon, HOLDER_FIELDS) for mon in storage.get('pokemon') or []]}
             return fast_json({**payload, 'party': [pick(mon, HOLDER_FIELDS) for mon in payload.get('party') or []],
-                              'storage': storage})
+                              'storage': storage, 'daycare': payload.get('daycare') and pick(payload['daycare'], HOLDER_FIELDS)})
         return fast_json(payload)
 
     def pc_values(payload, live=True):

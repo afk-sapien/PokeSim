@@ -3,10 +3,11 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
+from pokecore.formulas import experience_at
 from pokesim import config
-from pokesim.ram import PartyMon
+from pokesim.ram import PartyMon, StoredMon
 from pokesim.store import Store
-from pokesim.web.app import create_app
+from pokesim.web.app import HOLDER_FIELDS, create_app
 from pokesim.web.pokedex import DEFAULT_VERSION, live_status, reference
 from test_events import snap
 
@@ -145,6 +146,25 @@ def test_live_status_reports_records_party_and_boxes():
     assert list(status['storage']['box_counts']) == [1, 0]
     assert status['phase'] == 'Thorough adventure' and status['hunting'] == 0x54
     assert status['plan'] == [{'dex': 25, 'species': 0x54, 'status': 'available', 'reason': 'Available in the grass'}]
+
+
+def test_the_day_care_copy_is_drawn_on_the_pc_and_held_in_the_pokedex_but_never_in_the_live_popup(api):
+    walker = StoredMon(box=None, position=0, species=0x28, level=62, nick='WALKER', moves=(33, 0, 0, 0),
+                       experience=experience_at(62, 'FAST'), dvs=(10, 1, 2, 3, 4), stat_exp=(0,) * 5, trainer_id=100)
+    game = snap(daycare=walker, daycare_fee=6300).to_dict()
+    shown = live_status(game)['daycare']
+    assert (shown['dex'], shown['nick'], shown['level'], shown['fee']) == (113, 'WALKER', 62, 6300)
+    assert shown['type_names'] == ['Normal'] and shown['battle_power']
+    assert live_status(snap().to_dict())['daycare'] is None
+    client, emu = api
+    emu.status.return_value = {'game': game, 'strategy': {}}
+    emu.pc_values.return_value = ({}, False)
+    view = lambda name: client.get('/api/pokedex/status', params={'view': name}).json()
+    # It is never offered for trade or release while it is inside.
+    assert view('pc')['daycare']['nick'] == 'WALKER'
+    assert not {'pc_value', 'trade_key', 'release_requested'} & set(view('pc')['daycare'])
+    assert set(view('dex')['daycare']) <= set(HOLDER_FIELDS)
+    assert 'daycare' not in view('party')
 
 
 def test_pokedex_page_and_reference_are_served(api):
