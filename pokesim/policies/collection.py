@@ -900,7 +900,7 @@ class Collection:
 
     def state_dict(self):
         return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','last_repeat','last_hunt','quality_searches','capture_searches','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
-                'director': self.director.state_dict()}
+                'director': self.director.state_dict(self.clock)}
 
     def defer(self, s, species):
         """Leave ``species`` uncaught until the party or the balls held change (planning.throws)."""
@@ -1384,7 +1384,7 @@ class Collection:
 
     def details(self):
         return {**self.report,'hunt':self.project,'remaining_seconds':max(0,self.remaining//60),
-                'history':self.history, 'director': self.director.state_dict(),
+                'history':self.history, 'director': self.director.summary(),
                 'peer_requests': self.demand(),
                 'training': training.details(self.project, self.remaining),
                 'marathon': marathon.details(self.marathon_records, self.project),
