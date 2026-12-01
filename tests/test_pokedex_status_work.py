@@ -58,10 +58,11 @@ def test_the_live_popup_and_pokedex_build_no_boxed_record_and_answer_as_before(t
         built.clear()
         party = client.get('/api/pokedex/status', params={'view': 'party'}).json()
         dex = client.get('/api/pokedex/status', params={'view': 'dex'}).json()
-    # The popup sends no boxes and the Pokédex only who holds each species, so neither needs a full record.
+    # The popup sends no boxes and no Day Care, and the Pokédex only who holds each species, so neither
+    # needs a full record.
     assert built == []
     assert {key: value for key, value in party.items() if key != 'viewer_only'} == {
-        key: value for key, value in full.items() if key not in ('plan', 'storage')}
+        key: value for key, value in full.items() if key not in ('plan', 'storage', 'daycare')}
     assert dex['storage'] == {**full['storage'], 'pokemon': [pick(mon, HOLDER_FIELDS)
                                                              for mon in full['storage']['pokemon']]}
     assert dex['party'] == [pick(mon, HOLDER_FIELDS) for mon in full['party']]
