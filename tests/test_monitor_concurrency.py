@@ -94,14 +94,16 @@ def in_thread(target, *args):
     return thread, outcome
 
 
-def test_a_stuck_check_does_not_hold_up_another_workers_check(supervisor, gate, monkeypatch):
-    monkeypatch.setattr(supervisor_module, 'CHECK_SECONDS', 0.3)
+def test_a_stuck_check_does_not_hold_up_another_workers_check(supervisor, gate):
     (stuck_id, stuck), (live_id, live) = started(supervisor, gate), started(supervisor, gate)
     answering(live, 'Viridian City')
     hung, asked = threading.Event(), []
 
     def hangs(method, path, data=None, timeout=None):
         asked.append(path)
+        # Only this check reads as past its time. A shorter CHECK_SECONDS would hold the live worker's
+        # check to it too, and a loaded runner took longer than that.
+        supervisor.check_started[stuck_id] -= supervisor_module.CHECK_SECONDS
         assert hung.wait(60)
         return {}
     stuck.request = hangs

@@ -37,7 +37,7 @@ def test_each_workflow_reports_its_own_runs(monkeypatch, capsys):
             and '2 passed on the rerun (40.0%), 2 still failed' in lines['python-install.yml'])
 
 
-def test_the_rerun_workflow_watches_both_gated_workflows_and_reruns_only_once():
+def test_the_rerun_workflow_watches_failed_main_pushes_of_both_gated_workflows():
     workflow = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
     # PyYAML reads the bare `on` key as True.
     trigger = workflow[True]['workflow_run']
@@ -45,5 +45,6 @@ def test_the_rerun_workflow_watches_both_gated_workflows_and_reruns_only_once():
         encoding='utf-8'))['name'] for name in flake_rate.REQUIRED}
     assert set(trigger['workflows']) == names
     assert trigger['branches'] == ['main']
+    # How many times a run is tried again is the step's rule (tests/test_workflow_shell.py).
     condition = workflow['jobs']['rerun']['if']
-    assert "run_attempt == 1" in condition and "conclusion == 'failure'" in condition and "event == 'push'" in condition
+    assert "conclusion == 'failure'" in condition and "event == 'push'" in condition
