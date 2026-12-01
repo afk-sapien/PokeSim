@@ -66,17 +66,19 @@ def test_an_unset_or_failing_command_fails_the_night_and_keeps_the_test_new(tmp_
     script = (TOOLS / 'overnight_watch.sh').read_text(encoding='utf-8')
     start = script.index('        failures=$(python3')
     lines = script[start:script.index('          || failed+=(handover)', start)] + '          || failed+=(handover)\n'
-    out = '\n'.join(night('tests/test_a.py::test_x')) + '\n'
+    failing = '\n'.join(night('tests/test_a.py::test_x')) + '\n'
     logs, handed = tmp_path / 'logs', tmp_path / 'handed.txt'
     logs.mkdir()
 
-    def run(command):
+    def run(command, out=failing):
         body = ('failed=()\n' + lines.replace('$(git -C "$DEPLOYED" rev-parse --short HEAD)', 'c120ef6')
                 + 'echo "failed: ${failed[*]}"\n')
         env = {'PATH': os.environ['PATH'], 'HERE': str(TOOLS), 'LOGS': str(logs), 'COMMAND': command, 'out': out}
         done = subprocess.run(['bash', '-c', body], env=env, text=True, capture_output=True)
         return done.stdout.splitlines()[-1].split()[1:]
 
+    # A night with no failing test passes without a command, since there is nothing to hand over.
+    assert run('', '\n'.join(PASSING) + '\n') == []
     assert run('') == ['handover']
     assert run('exit 3') == ['handover']
     assert not handed.exists()
