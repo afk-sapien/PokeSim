@@ -204,3 +204,35 @@ def test_the_strategic_policy_passes_the_stored_partners_to_the_release():
     assert policy._release_target(s) == (0, 2)
     policy.trade_partners = lambda: frozenset({SILVER})
     assert policy._release_target(s) == (0, 1)
+
+
+def test_a_gen1_trade_rates_the_offer_as_the_copy_the_pc_will_hold():
+    # The trade score (trade.worth.gain) rated each offer as 'traded', 60 points up, while the arrival's
+    # trainer joins the partners, so once held the copy is the player's own catch. With Wartortle and
+    # Blastoise missing, the family needs two Squirtle. A commoner offer ranked first only by the 60
+    # points, so it had to be the best copy and gained less than the family copy it becomes.
+    from pokesim.trade.worth import gain
+    inventory = {'version': 'red', 'owned': sorted(set(range(1, 152)) - {8, 9}), 'party': [],
+                 'storage': {'pokemon': [{'dex': 7, 'name': 'Squirtle', 'level': 10, 'dvs': [0, 8, 8, 8, 8]}]}}
+    found = gain(inventory, {'dex': 7, 'name': 'Squirtle', 'level': 10, 'dvs': [0, 2, 2, 2, 2]})
+    assert (found.points, found.reason) == (10, 'Family')
+
+
+@pytest.mark.parametrize('recipient, gift', [({'cartridge_generation': 2, 'version': 'gold'}, True),
+                                             ({'cartridge_generation': 1, 'version': 'red'}, False)])
+@pytest.mark.parametrize('location', ['Gift', 'Event'])
+def test_the_coordinator_asks_about_a_gift_as_the_gift_it_stays(recipient, gift, location):
+    # Crystal's caught data marks a gift or an event, and a Gen II PC rates the copy by it once held
+    # (gen2/release.py gift). Red, Blue and Yellow read a gift from the player's own trainer id, so a
+    # Crystal gift arrives there as the player's catch.
+    from types import SimpleNamespace
+    from pokesim.app.coordinator import Coordinator
+    offer = {'dex': 133, 'name': 'Eevee', 'level': 20, 'cartridge_generation': 2, 'version': 'crystal',
+             'caught': {'level': 20, 'time': 'day', 'location': location}}
+    sent = []
+    coordinator = SimpleNamespace(_request=lambda aid, operation, payload: sent.append(payload) or {'keep': True})
+    assert Coordinator._would_keep(coordinator, 'x', Coordinator._offer_for(offer, recipient))
+    assert sent[0].get('gift', False) is gift
+    catch = {**offer, 'caught': {'level': 20, 'time': 'day', 'location': 'Route 29'}}
+    Coordinator._would_keep(coordinator, 'x', Coordinator._offer_for(catch, recipient))
+    assert sent[1].get('gift', False) is False
