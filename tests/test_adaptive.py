@@ -57,8 +57,8 @@ def test_cycle_detection_ignores_training_and_recognizes_movement_without_progre
 
 
 def test_cycle_detection_sees_a_walk_that_bounces_between_two_maps():
-    # Deep postgame Red, the plan placeholder: it took the stairs between Celadon Mart 4F and 5F 1,266
-    # times with nothing changing but the map. Each floor change cleared the samples, so the cycle was
+    # Deep postgame Red, the plan placeholder: it took the stairs between Celadon Mart 4F and 5F back and
+    # forth with nothing changing but the map. Each floor change cleared the samples, so the cycle was
     # never seen.
     s = snap(x=16, y=2)
     floors = (MAPS['CELADON_MART_4F'], MAPS['CELADON_MART_5F'])
