@@ -216,5 +216,7 @@ def live_status(game: dict | None, collection: dict | None = None, *, league_rew
         "party": [party_record(mon, slot + 1) for slot, mon in enumerate(game.get("party", []))],
         "storage": {**storage, "pokemon": [record(mon) for mon in storage.get("pokemon", [])]}
         if storage else None,
+        # The Gen I copy left at the Day Care, drawn as a boxed one. Gen II has no such field yet.
+        "daycare": record(game["daycare"]) if game.get("daycare") else None,
         **plan,
     }

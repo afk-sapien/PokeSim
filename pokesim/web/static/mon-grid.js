@@ -93,7 +93,8 @@
   // padlock and Tradeable. A press flips it. Options: busy (a change is saving), viewer, stale and
   // note (a refused change to show under it). Why it cannot be pressed goes in its title.
   function lockControl(mon, options = {}) {
-    if (!mon || mon.egg) return ''
+    // A copy at the Day Care is never traded, so it has no lock to set.
+    if (!mon || mon.egg || mon.day_care) return ''
     if (isProtected(mon)) return `<div class="pc-lock-row"><span class="tag trade-tag trade-tag--protected lock-stamp" title="${mon.shiny ? 'Shiny' : 'Perfect DV'} Pokémon are never traded automatically">${lockIcon(true)}Protected</span></div>`
     const locked = isLocked(mon)
     const blocked = lockBlocked(mon, options)
@@ -127,7 +128,8 @@
 
   const sprite = (mon, url) => mon.egg ? types().eggPlate
     : `<img loading="lazy" src="${esc(url || (globalThis.PokeSim?.sprite ? globalThis.PokeSim.sprite(mon.dex, Boolean(mon.shiny)) : `${base()}/sprites/${mon.shiny ? 'shiny/' : ''}${Number(mon.dex) || 0}.png?v=rom-portraits-1`))}" alt="">`
-  const place = (mon, index) => `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || index + 1}`
+  // A copy at the Day Care has no box or slot.
+  const place = (mon, index) => mon.day_care ? 'At the Day Care' : `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || index + 1}`
 
   // One card. Options: all (show the four metrics), sprite (a portrait address from another game),
   // attr (the data attribute naming the card), tags (extra stamps), blocked (why it cannot be picked),
@@ -137,7 +139,7 @@
     const blocked = options.blocked ? String(options.blocked) : ''
     const locked = options.locked ?? isLocked(mon)
     const level = Number.isFinite(mon.level) ? mon.level : null
-    const label = `${esc(mon.nick || mon.name)}${level === null ? '' : `, level ${level}`}${mon.type_names?.length ? ', ' + esc(mon.type_names.join(' / ')) : ''}, ${mon.box === 0 ? 'party' : `box ${mon.box}`}${', ' + ratingLabel(mon)}${mon.shiny ? ', shiny, protected from trading' : ''}${mon.perfect_dvs ? ', perfect DVs, preserved for the collection' : ''}${locked ? ', locked, never traded automatically' : ''}${options.label ? ', ' + esc(options.label) : ''}${blocked ? `, cannot be picked: ${esc(blocked)}` : ''}`
+    const label = `${esc(mon.nick || mon.name)}${level === null ? '' : `, level ${level}`}${mon.type_names?.length ? ', ' + esc(mon.type_names.join(' / ')) : ''}, ${mon.day_care ? 'at the Day Care' : mon.box === 0 ? 'party' : `box ${mon.box}`}${', ' + ratingLabel(mon)}${mon.shiny ? ', shiny, protected from trading' : ''}${mon.perfect_dvs ? ', perfect DVs, preserved for the collection' : ''}${locked ? ', locked, never traded automatically' : ''}${options.label ? ', ' + esc(options.label) : ''}${blocked ? `, cannot be picked: ${esc(blocked)}` : ''}`
     const classes = ['pc-mon', mon.perfect_dvs ? 'perfect-entry' : '', blocked ? 'is-blocked' : '', options.pressed ? 'is-chosen' : ''].filter(Boolean).join(' ')
     const state = [options.pressed !== undefined ? ` aria-pressed="${options.pressed ? 'true' : 'false'}"` : '', blocked ? ` aria-disabled="true" title="${esc(blocked)}"` : ''].join('')
     const metrics = options.all ? `<span class="pc-metrics"><span class="pc-power">Battle Power <b>${Number.isFinite(mon.battle_power) ? mon.battle_power.toLocaleString() : 'Unavailable'}</b></span><span>Stat Power <b>${Number.isFinite(mon.power) ? mon.power.toLocaleString() : 'Unavailable'}</b></span><span>Total DVs <b>${formatTotal(mon, 'dvs')}</b></span><span>Stat exp. <b>${formatTotal(mon, 'stat_exp')}</b></span></span>` : ''
@@ -260,7 +262,7 @@
     const pokerus = mon.pokerus === 'infected' ? '<span class="tag tag--warn">Pokérus</span>' : mon.pokerus === 'cured' ? '<span class="tag" title="Pokérus, cured">Pokérus cured</span>' : ''
     const tags = mon.egg ? tradeBadge(trade, mon) : `${types().shinyBadge(mon)}${ratingBadge(mon)}${statusTag}${pokerus}${tradeBadge(trade, mon)}`
     const line = mon.egg ? 'Not yet hatched' : [esc(mon.name), `Level ${mon.level}`, mon.gender ? esc(mon.gender) : '', mon.held_item_name ? `Holding ${esc(mon.held_item_name)}` : ''].filter(Boolean).join(', ')
-    const where = options.slot ? esc(options.slot) : `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || '?'}`
+    const where = options.slot ? esc(options.slot) : mon.day_care ? 'At the Day Care' : `${mon.box === 0 ? 'Party' : `Box ${mon.box}`}, slot ${mon.position || '?'}`
     const head = `<div class="pc-detail-head"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon, options.sprite).replace(' loading="lazy"', '')}</div>`
       + `<div class="pc-detail-id"><p class="micro">${where}${mon.dex ? `, No.${String(mon.dex).padStart(3, '0')}` : ''}</p><h2 id="pc-detail-name">${esc(mon.nick || mon.name)}</h2>`
       + `<p class="pc-detail-line">${line}</p></div><div class="pc-tags pc-detail-tags"><span class="type-tags">${types().badges(mon.type_names)}</span>${tags}</div></div>`

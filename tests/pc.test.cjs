@@ -27,7 +27,7 @@ function pc(pokemon, search = '?scope=all', party = [], base = '', refuse = '', 
       if (options?.method === 'POST') return refuse ? {ok: false, json: async () => ({detail: refuse})} : {ok: true, json: async () => ({ok: true})}
       if (server.offline) throw new Error('offline')
       const body = JSON.parse(JSON.stringify({started: true, version: 'blue', party,
-        storage: {active_box: 1, box_counts: Array(12).fill(20), pokemon}}))
+        storage: {active_box: 1, box_counts: Array(12).fill(20), pokemon}, daycare: server.daycare || null}))
       const quick = path.includes('values=0')
       if (quick) for (const each of body.storage.pokemon) delete each.pc_value
       if (server.gate) await server.gate
@@ -612,4 +612,37 @@ test('a party change on a poll leaves the open box drawn and a change in that bo
   party.push(mon(undefined, undefined, 5, {slot: 2}))
   await view.refresh()
   assert.match(view.element('#box-picker').innerHTML, /2 \/ 6/)
+})
+
+test('a copy at the Day Care stays on the page, in the all view and its own place, with no Trade or Release', async () => {
+  const daycare = mon(undefined, undefined, 62, {nick: 'WALKER', fee: 6300, trade_key: 'w'})
+  const all = pc([mon(1, 1, 20)], '?scope=all', [], '', '', {daycare})
+  await all.ready()
+  await all.settle()
+  assert.deepEqual(all.rows().map(p => p.nick).sort(), ['Partner', 'WALKER'])
+  assert.match(all.element('#pc-grid').innerHTML, /<span class="pc-slot">At the Day Care<\/span>/)
+  assert.match(all.element('#pc-grid').innerHTML, /aria-label="WALKER, level 62, at the Day Care/)
+  assert.match(all.element('#box-picker').innerHTML, /<span class="bp-name">Day Care<\/span><small>1 \/ 1<\/small>/)
+  assert.match(all.element('#mobile-box').innerHTML, /<option value="[^"]+">Day Care, 1 \/ 1<\/option>/)
+  const own = pc([mon(1, 1, 20)], '?box=daycare&slot=1', [], '', '', {daycare})
+  await own.ready()
+  assert.equal(own.element('#pc-heading').textContent, 'Day Care')
+  assert.match(own.url(), /box=daycare/)
+  const body = own.element('#pc-detail-body').innerHTML
+  assert.match(body, /<h2 id="pc-detail-name">WALKER<\/h2>/)
+  assert.match(body, /At the Day Care/)
+  assert.match(body, /₽6,300/)
+  assert.doesNotMatch(body, /pc-release-button/)
+  // It is never traded while it is there, so it has no lock to set either.
+  assert.doesNotMatch(body, /lock-toggle/)
+  assert.doesNotMatch(own.element('#pc-trade-action').innerHTML, /pc-trade-link/)
+  // Once it is taken back the place stays open and shows it empty.
+  const empty = pc([mon(1, 1, 20)], '?box=daycare')
+  await empty.ready()
+  assert.match(empty.element('#pc-grid').innerHTML, /pc-empty-slot"><span class="pc-slot">Empty</)
+  assert.match(empty.element('#box-picker').innerHTML, /Day Care<\/span><small>0 \/ 1/)
+  // With nothing inside and another box open, the picker has no Day Care.
+  const none = pc([mon(1, 1, 20)], '?box=1')
+  await none.ready()
+  assert.doesNotMatch(none.element('#box-picker').innerHTML, /Day Care/)
 })
