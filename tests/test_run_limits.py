@@ -57,6 +57,17 @@ def test_a_run_past_its_time_limit_ends_in_one_process_too(tmp_path):
     assert seconds < 100
 
 
+def test_a_test_that_fakes_the_clock_does_not_trip_the_limits(tmp_path):
+    # Some tests replace the time module's clock and sleep. In one process the limits share that module.
+    fakes = ('import threading, time\n\ndef test_fakes(monkeypatch):\n    clock = [1e9]\n'
+             "    monkeypatch.setattr(time, 'monotonic', lambda: clock[0])\n"
+             "    monkeypatch.setattr(time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))\n"
+             '    threading.Event().wait(3)\n')
+    code, output, _ = run(tmp_path, fakes, '-n', '0', '--stall-minutes', '1', '--wall-minutes', '1')
+    assert code == pytest.ExitCode.OK, output[-3000:]
+    assert 'run limits' not in output
+
+
 @pytest.mark.parametrize('dies, shows', (
     pytest.param('faulthandler._sigsegv()', 'Fatal Python error: Segmentation fault', id='segfault',
                  marks=pytest.mark.skipif(sys.platform == 'win32', reason='Windows reports an access violation')),

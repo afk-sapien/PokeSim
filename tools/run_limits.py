@@ -19,7 +19,8 @@ import os
 import signal
 import sys
 import threading
-import time
+# Taken once here, since a test may replace the time module's clock and sleep with fakes for the whole process.
+from time import monotonic, sleep
 
 import psutil
 import pytest
@@ -46,13 +47,14 @@ def pytest_configure(config):
     else:
         # The workers report every test to the main process, which keeps the clock for the whole run.
         config.pluginmanager.register(
-            Limits(config.option.stall_minutes, config.option.wall_minutes, open(err, 'w', buffering=1)), 'run limits')
+            Limits(config.option.stall_minutes, config.option.wall_minutes,
+                   open(err, 'w', buffering=1, encoding='utf-8')), 'run limits')
 
 
 class Limits:
     def __init__(self, stall, wall, err):
         self.stall, self.wall, self.err = stall * 60, wall * 60, err
-        self.start = self.progress = time.monotonic()
+        self.start = self.progress = monotonic()
         self.running = {}
         self.recent = {}
         self.workers = False
@@ -61,7 +63,7 @@ class Limits:
 
     def pytest_runtest_logstart(self, nodeid):
         with self.lock:
-            self.running[nodeid] = (time.monotonic(), 'main')
+            self.running[nodeid] = (monotonic(), 'main')
 
     def pytest_runtest_logreport(self, report):
         worker = getattr(report, 'worker_id', 'main')
@@ -74,7 +76,7 @@ class Limits:
     def pytest_runtest_logfinish(self, nodeid):
         with self.lock:
             self.running.pop(nodeid, None)
-            self.progress = time.monotonic()
+            self.progress = monotonic()
 
     def pytest_enter_pdb(self):
         self.stall = self.wall = 0
@@ -94,15 +96,15 @@ class Limits:
 
     def watch(self):
         while True:
-            time.sleep(1)
-            now = time.monotonic()
+            sleep(1)
+            now = monotonic()
             if self.stall and now - self.progress > self.stall:
                 return self.stop(f'no test finished in {self.stall / 60:g} minutes')
             if self.wall and now - self.start > self.wall:
                 return self.stop(f'the run passed its {self.wall / 60:g} minute limit')
 
     def stop(self, reason):
-        now = time.monotonic()
+        now = monotonic()
         with self.lock:
             running = sorted(self.running.items(), key=lambda entry: entry[1][0])
         self.write(f'run limits: {reason}, so the run ends here. Still running:',
@@ -118,14 +120,14 @@ class Limits:
             for worker in psutil.Process().children():
                 with contextlib.suppress(psutil.Error):
                     worker.send_signal(DUMP)
-                time.sleep(1)
+                sleep(1)
         # The main thread may be asleep in a test, so the interrupt goes to that thread where the platform can.
         if hasattr(signal, 'pthread_kill'):
             signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
         else:
             signal.raise_signal(signal.SIGINT)
         # A main thread stuck in native code never sees the interrupt.
-        time.sleep(120)
+        sleep(120)
         self.write('run limits: the run did not stop on the interrupt, so it exits with code 3')
         os._exit(3)
 
