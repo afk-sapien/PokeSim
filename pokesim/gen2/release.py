@@ -238,15 +238,15 @@ def refill_takes(policy, snapshot, box, position):
     return row is None or takes(row, headroom(snapshot))
 
 
-def keeps_another(policy, snapshot, dex, level=5, dvs=None):
+def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
     """Whether the PC would keep one more copy of ``dex`` (pcvalue.worth), with ``dvs`` when known.
 
     A walking return or a repeat gift is skipped when its Pokémon would be the next spare, as
     Sudowoodo, Eevee and Tyrogue were, received and released again every return. Its DVs are rolled
     in the encounter, so it is rated with none and only beats copies through a plan's demand or by
     being the first. With ``dvs`` it is kept by the same rule as a Gen I catch (collection.improves).
-    Crystal's caught data marks a gift, which Gold and Silver cannot tell from a catch. It is rated
-    as the next release rates the PC, and not kept when the PC visit it brings would release it or a
+    The copy is rated with the origin it will carry (_with_new): ``gift`` for a gift, otherwise a
+    catch. It is rated as the next release rates the PC, and not kept when the PC visit it brings would release it or a
     rarer copy for it (pcvalue.pushes_out). This is the Gen II catch rule for an owned species, the
     one every catch of an owned species asks with the wild DVs. A copy kept for an improve reason is
     noted on the policy's goal watch, so its catch writes an ``improve`` row. Before the Hall of Fame
@@ -256,7 +256,7 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None):
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
     # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
-    found = pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs), missing=owned is not None and dex not in owned,
+    found = pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
                           headroom=headroom(snapshot) if boxes else None,
                           active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
                           story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
@@ -332,11 +332,17 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(snapshot), missing=True)
 
 
-def _with_new(policy, snapshot, dex, level=5, dvs=None):
-    """The PC rated as the next release rates it, with one more copy of ``dex`` last."""
+def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
+    """The PC rated as the next release rates it, with one more copy of ``dex`` last.
+
+    The copy carries the origin release_rated will read once it is held. Crystal's caught data marks
+    a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
+    every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
+    ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
+    keeps once caught."""
     from ..pcvalue import Entry
     names = getattr(policy.data, 'species', {})
-    origin = 'gift' if getattr(policy.data, 'game', '') == 'crystal' else 'caught'
+    origin = 'gift' if gift and getattr(policy.data, 'game', '') == 'crystal' else 'caught'
     if dex in LEGENDARY_DEX:
         origin = 'legendary'
     phantom = Entry((-1, 0), (dex, 0), names.get(dex, {}).get('name', '?'), level, dvs=tuple(dvs or ()),
