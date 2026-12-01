@@ -335,7 +335,19 @@ def test_an_open_hunt_locks_its_best_candidate():
     rows = rate(held, hunt)
     assert rows[0].reason == pcvalue.HUNT_BEST and pcvalue.locked(rows[0]) and not pcvalue.locked(rows[1])
     found = judge(mon(16, (0, 2), dvs=RAREST), held, hunt)
-    assert found.keep and found.reason == 'Rarer' and found.locked
+    assert found.keep and found.reason == 'Rarer' and pcvalue.locked(rate([*held, mon(16, (0, 2), dvs=RAREST)], hunt)[-1])
+
+
+def test_the_last_slot_takes_a_copy_twice_as_rare_while_the_pc_still_needs_copies():
+    # The last free slot takes only an upgrade (reserve_allows): a shiny, or a copy twice as rare as the
+    # rarest held. A copy the PC still needs is kept whatever its rank, and its rarity still makes it one.
+    held = [mon(16, (0, 0), dvs=HELD)]
+    short = Inputs(rarity=lambda dex, dvs: {**TAILS, SHINY: 0.25}.get(tuple(dvs)), demand={16: 1})
+    assert judge(mon(16, (-1, 0), dvs=RAREST), held, short, room=1).keep
+    assert judge(mon(16, (-1, 0), dvs=SHINY), held, short, room=1).keep
+    # One only 1.5 times rarer is kept, but waits for a second free slot.
+    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=1).reason == 'Upgrade slot only'
+    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=2).keep
 
 
 def test_a_full_box_of_locked_mons_parks_the_producer():
