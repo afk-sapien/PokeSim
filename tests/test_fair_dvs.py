@@ -22,6 +22,18 @@ REROLL = fair_dvs.reroll
 CHECKPOINT = Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios' / 'mt-moon-side-project' / 'start.state'
 
 
+@pytest.fixture
+def fixed_key(monkeypatch):
+    """Make the adventure's new key 32 zero bytes, so no assertion rests on a fresh key's luck.
+
+    A fresh key rerolls wild_memory() to its own bytes once in 65,536 adventures and to a shiny once in
+    about 8,192. The zero key does neither, and the store still creates and keeps it.
+    """
+    key = bytes(32)
+    monkeypatch.setattr(fair_dvs, 'secrets', SimpleNamespace(token_hex=lambda nbytes: key.hex()))
+    return key
+
+
 def wild_memory(dvs=b'\x98\x88'):
     memory = bytearray(65536)
     memory[0xcfe5] = 153
@@ -105,7 +117,7 @@ def test_chosen_at_creation_and_changed_while_running_but_the_randomizer_stays_l
         assert manager.registry.adventure(red['id'])['settings']['randomizer'] == 'PSR1-RED-W-5'
 
 
-def test_a_live_change_takes_effect_on_the_next_encounter(tmp_path, monkeypatch):
+def test_a_live_change_takes_effect_on_the_next_encounter(tmp_path, monkeypatch, fixed_key):
     from pokesim.emulator import Emulator
     monkeypatch.setattr(config, 'FAIR_WILD_DVS', False, raising=False)
     with closing(Store(tmp_path)) as store:
@@ -131,10 +143,11 @@ def test_off_leaves_the_cartridge_dvs_alone(tmp_path, monkeypatch):
         assert store.get(fair_dvs.KEY) is None
 
 
-def test_on_replaces_wild_dvs_before_the_shiny_check(tmp_path, monkeypatch):
+def test_on_replaces_wild_dvs_before_the_shiny_check(tmp_path, monkeypatch, fixed_key):
     monkeypatch.setattr(config, 'FAIR_WILD_DVS', True, raising=False)
     with closing(Store(tmp_path)) as store:
         tracker = ShinyTracker(store, RED)
+        assert tracker.fair_key == fixed_key
         memory = wild_memory()
         before = bytes(memory)
         tracker.encounter(SimpleNamespace(memory=memory))

@@ -20,12 +20,14 @@ def store(tmp_path):
 
 def test_the_adventure_seed_is_created_once_and_kept(store, monkeypatch):
     monkeypatch.setattr(config, 'SEED', None)
+    draws = iter((5, 6))
+    monkeypatch.setattr(seeds, 'secrets', SimpleNamespace(randbits=lambda bits: next(draws)))
     first = seeds.adventure_seed(store)
-    assert isinstance(first, int) and store.get(seeds.KEY) == first
+    assert first == 5 and store.get(seeds.KEY) == first
     assert seeds.adventure_seed(store) == first
     # A restart clears the key, and the new game draws its own.
     store.set(seeds.KEY, None)
-    assert seeds.adventure_seed(store) != first
+    assert seeds.adventure_seed(store) == 6
 
 
 def test_seed_in_the_config_overrides_the_kept_one(store, monkeypatch):
