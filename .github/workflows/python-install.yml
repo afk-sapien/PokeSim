@@ -51,7 +51,7 @@ jobs:
           POKESIM_TEST_SHARD: ${{ matrix.shard }}
           # Windows is already split into four jobs, and starting test workers there cost more than they saved.
           PYTEST_ADDOPTS: ${{ startsWith(matrix.os, 'windows') && '-n 0' || '' }}
-        run: uv run --locked pytest --ignore=tests/test_rom.py -q -o faulthandler_timeout=120 --durations=10 --junitxml=build/junit.xml
+        run: uv run --locked pytest --ignore=tests/test_rom.py -q --durations=10 --junitxml=build/junit.xml
       - name: Keep the test times for tools/record_durations.py
         if: matrix.os == 'ubuntu-22.04' && (success() || failure())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
