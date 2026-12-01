@@ -716,6 +716,25 @@ def test_a_gen1_copy_the_pc_still_needs_is_caught_whatever_its_rank():
     assert not keeps(pc(held, worse, worse), better)
 
 
+def test_a_gen1_trade_gains_a_copy_the_family_still_needs_whatever_its_rank():
+    # A trade rates an offered copy by the rule a catch follows (trade.worth.gain). With Wartortle and
+    # Blastoise missing, one held Squirtle is short of the two its family needs, so an offered Squirtle
+    # is "Needed". Ranked first, it had to be twice as rare as the held one and gained nothing. With a
+    # full Pokédex the PC needs one, and the offer must be twice as rare again.
+    from pokesim.trade.worth import gain
+    # Rarer than the held copy of 8s, but not twice as rare (the test above).
+    held, better = [0, 8, 8, 8, 8], [0, 0, 0, 13, 15]
+
+    def offered(owned):
+        inventory = {'version': 'red', 'owned': sorted(owned), 'party': [],
+                     'storage': {'pokemon': [{'dex': 7, 'name': 'Squirtle', 'level': 10, 'dvs': held}]}}
+        found = gain(inventory, {'dex': 7, 'name': 'Squirtle', 'level': 10, 'dvs': better})
+        return found.points, found.reason
+
+    assert offered(set(range(1, 152)) - {8, 9}) == (5, 'Needed')
+    assert offered(set(range(1, 152))) == (0, 'Not rare enough')
+
+
 def test_a_gen1_visit_takes_every_owner_request_before_a_spare_or_a_catch():
     from pokesim.policies.collection import improves
     from pokesim.policies.team import release_rated, release_target
