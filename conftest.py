@@ -12,6 +12,9 @@ their recorded run time in tests/durations.json, so tests that share module stat
 shards finish close together. A module with no recorded time counts the recorded median per test for each
 of its tests. Without the variable every test runs. The shards together always cover exactly the full
 suite, and a shard that selects nothing is an error. `python tools/record_durations.py` rewrites the file.
+
+Every run has time limits (tools/run_limits.py): a run where no test finishes for 15 minutes, or that runs
+60, ends and prints what was still running.
 """
 import json
 import os
@@ -19,6 +22,8 @@ from pathlib import Path
 import sys
 
 import pytest
+
+pytest_plugins = ['tools.run_limits']
 
 DURATIONS = Path(__file__).resolve().parent / 'tests' / 'durations.json'
 SLOW_SKIP = pytest.mark.skip(reason='set POKESIM_SLOW_TESTS=1 to run the slow tests, as the local nightly run does')

@@ -1,0 +1,133 @@
+"""Ends a test run that stops making progress or runs too long, so a hang cannot sit for hours unseen.
+
+No test finishing for --stall-minutes (default 15), or the whole run passing --wall-minutes (default 60), ends
+the run. It prints each test still running with its worker and how long it has run, and the Python stacks of
+every thread in the main process and in each xdist worker, then interrupts the run as Ctrl-C would. 0 turns a
+limit off.
+
+When an xdist worker crashes, it also prints the last tests that worker finished, since the crash text shows
+only the test it was running.
+
+Two pyproject settings end the other ways a run hangs. A crashed worker is not replaced
+(--max-worker-restart=0), so a segfault ends the run with its crash text. A test that runs 10 minutes dumps
+its worker's stacks and ends that worker (faulthandler_timeout and faulthandler_exit_on_timeout).
+"""
+from collections import deque
+import contextlib
+import faulthandler
+import os
+import signal
+import sys
+import threading
+import time
+
+import psutil
+import pytest
+
+RECENT = 20
+# A worker writes its stacks when the main process sends it this signal. Windows has no such signal.
+DUMP = getattr(signal, 'SIGUSR1', None)
+
+
+def pytest_addoption(parser):
+    group = parser.getgroup('run limits')
+    group.addoption('--stall-minutes', type=float, default=15.0,
+                    help='end the run when no test finishes for this many minutes, 0 for no limit')
+    group.addoption('--wall-minutes', type=float, default=60.0,
+                    help='end the run after this many minutes, 0 for no limit')
+
+
+def pytest_configure(config):
+    # Output capture points stderr at a file while a test runs, so the stacks go to a copy of the real one.
+    err = os.dup(sys.stderr.fileno())
+    if hasattr(config, 'workerinput'):
+        if DUMP is not None:
+            faulthandler.register(DUMP, file=err, all_threads=True)
+    else:
+        # The workers report every test to the main process, which keeps the clock for the whole run.
+        config.pluginmanager.register(
+            Limits(config.option.stall_minutes, config.option.wall_minutes, open(err, 'w', buffering=1)), 'run limits')
+
+
+class Limits:
+    def __init__(self, stall, wall, err):
+        self.stall, self.wall, self.err = stall * 60, wall * 60, err
+        self.start = self.progress = time.monotonic()
+        self.running = {}
+        self.recent = {}
+        self.workers = False
+        self.lock = threading.Lock()
+        threading.Thread(target=self.watch, name='run limits', daemon=True).start()
+
+    def pytest_runtest_logstart(self, nodeid):
+        with self.lock:
+            self.running[nodeid] = (time.monotonic(), 'main')
+
+    def pytest_runtest_logreport(self, report):
+        worker = getattr(report, 'worker_id', 'main')
+        with self.lock:
+            if report.when == 'setup' and report.nodeid in self.running:
+                self.running[report.nodeid] = (self.running[report.nodeid][0], worker)
+            if report.when == 'teardown':
+                self.recent.setdefault(worker, deque(maxlen=RECENT)).append(report.nodeid)
+
+    def pytest_runtest_logfinish(self, nodeid):
+        with self.lock:
+            self.running.pop(nodeid, None)
+            self.progress = time.monotonic()
+
+    def pytest_enter_pdb(self):
+        self.stall = self.wall = 0
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodeready(self, node):
+        self.workers = True
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        if error:
+            worker = node.gateway.id
+            with self.lock:
+                recent = list(self.recent.get(worker, ()))
+            self.write(f'run limits: {worker} went down. The last {len(recent)} tests it finished, oldest first:',
+                       *recent)
+
+    def watch(self):
+        while True:
+            time.sleep(1)
+            now = time.monotonic()
+            if self.stall and now - self.progress > self.stall:
+                return self.stop(f'no test finished in {self.stall / 60:g} minutes')
+            if self.wall and now - self.start > self.wall:
+                return self.stop(f'the run passed its {self.wall / 60:g} minute limit')
+
+    def stop(self, reason):
+        now = time.monotonic()
+        with self.lock:
+            running = sorted(self.running.items(), key=lambda entry: entry[1][0])
+        self.write(f'run limits: {reason}, so the run ends here. Still running:',
+                   *(f'[{worker}] {nodeid} for {(now - began) / 60:.1f} minutes'
+                     for nodeid, (began, worker) in running),
+                   *([] if running else ['no test']))
+        self.write('run limits: the stacks of the main process:')
+        faulthandler.dump_traceback(self.err, all_threads=True)
+        # With xdist the main process runs no test, so its only children are the workers.
+        if self.workers and DUMP is not None:
+            self.write("run limits: each worker's stacks:")
+            # One worker at a time, since stacks written at once interleave line by line.
+            for worker in psutil.Process().children():
+                with contextlib.suppress(psutil.Error):
+                    worker.send_signal(DUMP)
+                time.sleep(1)
+        # The main thread may be asleep in a test, so the interrupt goes to that thread where the platform can.
+        if hasattr(signal, 'pthread_kill'):
+            signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+        else:
+            signal.raise_signal(signal.SIGINT)
+        # A main thread stuck in native code never sees the interrupt.
+        time.sleep(120)
+        self.write('run limits: the run did not stop on the interrupt, so it exits with code 3')
+        os._exit(3)
+
+    def write(self, *lines):
+        print('\n' + '\n  '.join(lines), file=self.err, flush=True)
