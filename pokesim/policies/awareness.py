@@ -3,7 +3,9 @@ from collections import deque
 
 
 def progress_token(s):
-    return (s.map, s.badges, s.items, s.event_flags,
+    # The map is not progress. Each sample holds its map, so travel across maps never repeats, and a walk
+    # that bounces between two maps is the same cycle as one that bounces between two tiles.
+    return (s.badges, s.items, s.event_flags,
             tuple((p.species, p.hp, p.status, p.level, p.moves, p.pp) for p in s.party))
 
 
