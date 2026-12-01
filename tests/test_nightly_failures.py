@@ -1,6 +1,8 @@
 """The overnight watch hands each test over on its first failing night, and keeps known failures quiet."""
 import io
 import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -57,3 +59,29 @@ def test_a_new_failure_is_handed_over_once_and_a_known_one_stays_quiet(tmp_path,
     # A test that passed a night is new again when it fails after that.
     assert hand_over(monkeypatch, tmp_path, night(known), 4.0) == []
     assert [new in line for line in hand_over(monkeypatch, tmp_path, night(known, new), 5.0)] == [True]
+
+
+def test_an_unset_or_failing_command_fails_the_night_and_keeps_the_test_new(tmp_path):
+    # The watch's own hand-off lines, run as the watch runs them, against a night with one failing test.
+    script = (TOOLS / 'overnight_watch.sh').read_text(encoding='utf-8')
+    start = script.index('        failures=$(python3')
+    lines = script[start:script.index('          || failed+=(handover)', start)] + '          || failed+=(handover)\n'
+    out = '\n'.join(night('tests/test_a.py::test_x')) + '\n'
+    logs, handed = tmp_path / 'logs', tmp_path / 'handed.txt'
+    logs.mkdir()
+
+    def run(command):
+        body = ('failed=()\n' + lines.replace('$(git -C "$DEPLOYED" rev-parse --short HEAD)', 'c120ef6')
+                + 'echo "failed: ${failed[*]}"\n')
+        env = {'PATH': os.environ['PATH'], 'HERE': str(TOOLS), 'LOGS': str(logs), 'COMMAND': command, 'out': out}
+        done = subprocess.run(['bash', '-c', body], env=env, text=True, capture_output=True)
+        return done.stdout.splitlines()[-1].split()[1:]
+
+    assert run('') == ['handover']
+    assert run('exit 3') == ['handover']
+    assert not handed.exists()
+    # Once a command takes it, the test is handed over that night, and quiet the next.
+    assert run(f'cat >> {handed}') == []
+    assert 'tests/test_a.py::test_x' in handed.read_text(encoding='utf-8')
+    assert run(f'cat >> {handed}') == []
+    assert handed.read_text(encoding='utf-8').count('tests/test_a.py::test_x') == 1

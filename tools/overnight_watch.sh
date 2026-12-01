@@ -31,8 +31,8 @@ CONTAINER=${POKESIM_WATCH_CONTAINER:-pokesim-app-pokesim-1}
 # the Python and the data folder, so the tests and the quality hunts follow it after each rebuild.
 DEV_UNIT=${POKESIM_WATCH_DEV_UNIT:-pokesim-local-sims}
 LOGS=${POKESIM_WATCH_LOGS:-$HOME/.local/state/pokesim-overnight}
-# The command the main-page alerts go to, which reads one alert on stdin. Without it new failures are
-# only logged.
+# The command the main-page alerts go to, which reads one alert on stdin. Without it a failing test
+# reaches no one, so each one fails the night as a hand-off that did not happen.
 COMMAND=${POKESIM_WATCH_ALERT_COMMAND:-}
 KEEP=${POKESIM_WATCH_KEEP:-14}
 # The tests wait for the heavy lock of tools/load_gate.sh, so they never overlap a replay batch.
@@ -150,11 +150,14 @@ else
       # A run that ended without its counts says nothing about which tests pass, so the record stays.
       if grep -q -E '[0-9]+ (passed|failed|errors?)\b' <<<"$out"; then
         failures=$(python3 "$HERE/nightly_failures.py" "$(git -C "$DEPLOYED" rev-parse --short HEAD)" <<<"$out")
-        if [ -n "$COMMAND" ]; then
-          python3 "$HERE/alert_watch.py" "$LOGS/nightly-failures.json" sh -c "$COMMAND" <<<"$failures"
-        else
-          python3 "$HERE/alert_watch.py" "$LOGS/nightly-failures.json" <<<"$failures"
+        # A hand-off that fails stays new for the next night and fails this one.
+        handover=(sh -c "$COMMAND")
+        if [ -z "$COMMAND" ]; then
+          echo "-- POKESIM_WATCH_ALERT_COMMAND is not set, so no failing test is handed to anyone"
+          handover=(false)
         fi
+        python3 "$HERE/alert_watch.py" "$LOGS/nightly-failures.json" "${handover[@]}" <<<"$failures" \
+          || failed+=(handover)
       fi
     fi
   else
