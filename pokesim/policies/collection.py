@@ -1134,7 +1134,8 @@ class Collection:
         trip['return'] += 0 if s.in_battle else delta
         return True
 
-    def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False):
+    def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
+                settling=False):
         delta = max(0,min(120,s.frame - self.last_frame)) if self.last_frame is not None else 0
         self.last_frame = s.frame
         self.completed_champion |= champion(s)
@@ -1233,7 +1234,12 @@ class Collection:
                     self.project_maps.append(s.map)
                 self.progress_token = token
                 self.was_in_battle = bool(s.in_battle)
-            finished = rules.finished(kinds.View(self, s, trainee, marathon_finished), project)
+            # A shortcut moves Pokémon between the party and the boxes, and pret writes a Pokémon's new
+            # place before it clears the old one, so for a frame the game holds it twice and that read is
+            # whole. A repeat of its species counted the second copy as a catch and finished. So no
+            # project is judged while a shortcut runs (``settling``). Every Core machine ends at its own
+            # step budget, so judging always comes back.
+            finished = False if settling else rules.finished(kinds.View(self, s, trainee, marathon_finished), project)
             if isinstance(finished, Abandon):
                 self.abandon(finished.reason)
                 return

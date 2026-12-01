@@ -10,6 +10,7 @@ the real cartridge. With one, the first boot must be handed the patched bytes.
 """
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import subprocess
@@ -53,7 +54,8 @@ def first_boot(rom):
     raise RuntimeError('the first replay boots here')
 
 randomized.rom_stream = first_boot
-multiprocessing.set_start_method('fork')
+if 'fork' in multiprocessing.get_all_start_methods():
+    multiprocessing.set_start_method('fork')
 try:
     importlib.import_module('pokesim.replay.' + tool).main(argv)
 except RuntimeError as error:
@@ -61,7 +63,11 @@ except RuntimeError as error:
         raise
 """
 
-TOOLS = ('stuck_scenarios', 'find_stalls', 'validate_progress')
+# stuck_scenarios boots in a pool worker. A spawned worker starts a fresh interpreter without the stop, so its
+# case needs fork. The tool itself runs on the platform's default start method.
+TOOLS = (pytest.param('stuck_scenarios', marks=pytest.mark.skipif(
+    'fork' not in multiprocessing.get_all_start_methods(), reason='no fork on this platform')),
+         'find_stalls', 'validate_progress')
 MODES = ('stand-in', pytest.param('cartridge', marks=pytest.mark.skipif(not HAS_RED, reason='private ROM unavailable')))
 
 

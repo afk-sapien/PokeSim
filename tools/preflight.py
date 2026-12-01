@@ -26,7 +26,7 @@ INDEX = ROOT / 'scenarios' / 'index.toml'
 CONTEXT = 'preflight'
 REPLAY = 'test_the_player_gets_going_again'
 GATE_TIMEOUT = '30m'
-REPLAY_TIMEOUT = '40m'
+REPLAY_MINUTES = 40
 
 
 def data_dir():
@@ -162,9 +162,12 @@ def run_gate(roms, env):
 def run_replays(env, junit):
     """Replays every private scenario in one pytest run under the heavy load gate and returns its exit code."""
     env = dict(env, POKESIM_SCENARIO_TESTS='1', POKESIM_SCENARIOS=str(scenarios_dir()))
-    command = ['timeout', REPLAY_TIMEOUT, 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, '-m',
-               'pytest', '-q', '-rfs', '-n', '0', '-p', 'no:cacheprovider', f'--junitxml={junit}',
-               f'tests/test_scenarios.py::{REPLAY}']
+    # One fixture plays every replay before the first test ends, about 11 minutes and longer with each replay
+    # added, so the run's stall limit sits 5 minutes under the timeout in place of its 15 minute default. A hang
+    # then prints its stacks before the timeout ends the run.
+    command = ['timeout', f'{REPLAY_MINUTES}m', 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable,
+               '-m', 'pytest', '-q', '-rfs', '-n', '0', '-p', 'no:cacheprovider', '--stall-minutes',
+               str(REPLAY_MINUTES - 5), f'--junitxml={junit}', f'tests/test_scenarios.py::{REPLAY}']
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
 
 

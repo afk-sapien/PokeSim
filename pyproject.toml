@@ -59,8 +59,10 @@ pythonpath = ["."]
 testpaths = ["tests"]
 # Tests run on twelve workers, the cores of the local tests slice, so a full run leaves the machine
 # usable. loadgroup spreads single tests and keeps each xdist_group on one worker. Pass -n 0 to run in
-# one process.
-addopts = "-n 12 --dist loadgroup"
+# one process. A worker that crashes is not replaced, so a segfault ends the run with its crash text
+# instead of a replacement worker that can leave the run waiting. tools/run_limits.py ends a run that stalls
+# or runs too long. One test has no time limit, since the private replays play in one fixture setup.
+addopts = "-n 12 --dist loadgroup --max-worker-restart=0"
 filterwarnings = ["ignore::UserWarning"]
 markers = [
     "slow: a long test that runs only when POKESIM_SLOW_TESTS=1, as the local nightly run sets",
