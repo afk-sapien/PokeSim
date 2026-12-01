@@ -87,6 +87,26 @@ class StorageController:
         boxes = [(box == snapshot.active_box, level, box) for box, _, level in field_partners(snapshot, goal_key)]
         return max(boxes)[2] if goal_key in FIELD_MOVE_GOALS and boxes else None
 
+    def withdraw_box(self, snapshot, goal_key, project):
+        """The box holding the Pokémon the running goal's next PC move withdraws, the open box included, or
+        None when that move withdraws nothing.
+
+        The goal owns the open box while this names one, and no make-room switch runs (strategic.py). A switch
+        would open a roomier box, the goal would open its own again, and the two would trade the open box.
+        """
+        if len(snapshot.party) >= 6:
+            return None
+        if day_care(goal_key, project):
+            move = Collection.day_care_move(snapshot, project)
+            return move[1]['box'] if isinstance(move, tuple) and move[0] == 'withdraw' else None
+        if goal_key in ('party_collection', 'party_league'):
+            return project.get('box') if project else None
+        if goal_key in FIELD_MOVE_GOALS:
+            return self.field_move_box(snapshot, goal_key)
+        if goal_key == 'party_upgrade' and any(species == self.species for species, _ in snapshot.boxed_pokemon):
+            return snapshot.active_box
+        return None
+
     def target(self, snapshot, goal_key, project, preferences, collection=None):
         if goal_key == 'party_release':
             release = self._release(snapshot, project, preferences, collection)

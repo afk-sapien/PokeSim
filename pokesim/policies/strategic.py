@@ -29,7 +29,6 @@ from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
 from .shopping import ShoppingController
-from .storage import FIELD_MOVE_GOALS
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
                          legendary_project, reserve_allows, snorlax_project)
@@ -646,20 +645,8 @@ class StrategicPolicy(Policy):
         self.goal = self.pick = choice.goal
         self.next_goal = self.goal.to_dict()
         league_rooms = {MAPS[n] for n in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM')}
-        withdrawing_partner = (
-            self.goal.key == 'party_collection' and len(s.party) < 6
-            and self.collection.project
-            and any(species == self.collection.project['parent'] for species, level in s.boxed_pokemon)
-        ) or (
-            self.goal.key == 'party_league' and len(s.party) < 6
-            and self.collection.project
-            and len(self.collection.partner_matches(s, self.collection.project)) == 1
-        ) or (
-            # The field-move partner may sit in a full box. Making room first would switch away from
-            # it again, and the two storage goals would trade boxes forever.
-            self.goal.key in FIELD_MOVE_GOALS and len(s.party) < 6
-            and self.pc.field_move_box(s, self.goal.key) is not None
-        )
+        # The goal whose next PC move withdraws from a box owns the open box, so neither make-room rule runs.
+        owned_box = self.pc.withdraw_box(s, self.goal.key, self.collection.project) is not None
         # A release visit under way keeps going to the refill mark, so the next catch does not send the
         # run back to the PC for one more slot. The full PC notice is worked out again on every check.
         self.pc_deadlock = False
@@ -668,14 +655,14 @@ class StrategicPolicy(Policy):
         if release is None:
             # With no spare to let go, no release visit is under way.
             self.release_spare = None
-        if release and not withdrawing_partner and s.map not in league_rooms and not self._room_parked('party_release'):
+        if release and not owned_box and s.map not in league_rooms and not self._room_parked('party_release'):
             # Room to catch is a precondition of every catch. Its spare and the swap it ends are written
             # only when the step ends with the release running (decide pipeline rule A).
             self.goal = choice.offer(Goal('party_release', 'Make room in storage',
                                           'Let a spare duplicate go so there is room for new catches',
                                           CENTERS, 'up', True), choice.errand_candidate('party_release', 'party'),
                                      site='release', commit=partial(self._commit_release, release))
-        elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None) and not withdrawing_partner
+        elif ((s.box_full and s.next_free_box is not None or s.switch_box is not None) and not owned_box
               and s.map not in league_rooms and not self._room_parked('party_box')):
             # A full party switches boxes before the active one runs out too (Snapshot.switch_box).
             self.goal = choice.offer(Goal('party_box', 'Make room for new catches',
