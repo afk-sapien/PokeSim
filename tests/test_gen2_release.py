@@ -119,6 +119,29 @@ def test_a_crystal_gift_or_event_copy_goes_after_a_caught_one(landmark):
     assert spares(snapshot([best, marked, caught])) == [caught, marked]
 
 
+@pytest.mark.parametrize('game', ['gold', 'crystal'])
+def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
+    # Crystal's caught data marks a gift (release.gift), while a catch or a hatch carries its map. The battle
+    # rated each wild Crystal copy as a gift, 80 points up, so it ranked above the best held copy and had to
+    # be twice as rare as it. Once caught it ranks by its DVs and replaces the commoner copy for trade, so
+    # the battle ran from a copy the PC would keep. Gold and Silver keep no caught data.
+    from pokesim.gen2.release import keeps_another, release_rated
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = SimpleNamespace(data=SimpleNamespace(species={147: {'name': 'Dratini'}}, game=game),
+                             demand={147: 1}, collection={}, trade_preferences=lambda: {})
+    # The best held copy is rarer than the wild one, by less than a gift's points, and the copy for trade commoner.
+    best, trade, wild = mon(147, dvs=(8, 9, 8, 8, 8)), mon(147, position=1, dvs=even(2)), (3, 8, 8, 9, 9)
+
+    def view(*stored):
+        held = snapshot(stored, boxes=(10,) * 14)
+        return SimpleNamespace(**vars(held), owned=frozenset({147}), hall_of_fame_count=1)
+
+    assert keeps_another(policy, view(best, trade), 147, dvs=wild)
+    # Caught, with the landmark its catch writes, it is kept for trade and the commoner copy may go.
+    caught = mon(147, position=2, dvs=wild, caught=0x4A00 | 0x12)
+    assert [row.status for row in release_rated(policy, view(best, trade, caught))] == ['floor', 'spare', 'kept']
+
+
 def test_a_pokemon_from_an_unlinked_trainer_goes_after_the_players_own():
     from pokesim.trade.partners import owners
     best = strong(16)
