@@ -11,6 +11,12 @@
 # Where the PokeSim slices are installed (sh tools/local_sims.sh install), every gated command runs as a
 # systemd scope in POKESIM_LOAD_GATE_SLICE, by default pokesim-tests.slice, so test runs and the sims
 # together stay inside the 12 core cap and test runs stay under 10G. An empty value runs without a scope.
+# When the command ends, for any reason, the gate stops its scope, so nothing the command started outlives
+# it, not even a process that left its session. The scope is $POKESIM_LOAD_GATE_SCOPE-<gate pid>.scope,
+# pokesim-gate-<pid>.scope by default. To end a gated run from outside, such as a memory guard, stop its
+# scope (systemctl --user stop 'PREFIX-*.scope'). A signal to a process group misses a command under
+# timeout, which starts a group of its own, and a signal to the gate alone waits for the command to end.
+# Without the slices (CI, or no user manager) there is no scope, and nothing stops what outlives the command.
 n=$(ps -o nice= -p $$ | tr -d ' ')
 if [ "${n:-0}" -lt 10 ]; then
   exec nice -n $((10 - ${n:-0})) sh "$0" "$@"
@@ -28,7 +34,15 @@ if [ -n "$SLICE" ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; } && comman
   # caps exist. No user manager (a CI container) runs the command without a scope or a warning.
   if unit=$(systemctl --user show -p FragmentPath --value "$SLICE" 2>/dev/null); then
     if [ -n "$unit" ]; then
-      set -- systemd-run --user --scope --quiet --collect --slice="$SLICE" "$@"
+      scope=${POKESIM_LOAD_GATE_SCOPE:-pokesim-gate}-$$.scope
+      # A trapped signal ends the gate through exit, so the stop runs on every way out but SIGKILL.
+      trap 'systemctl --user stop "$scope" >/dev/null 2>&1' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      # A process that ignores SIGTERM gets SIGKILL 10 s into the stop instead of systemd's 90.
+      set -- systemd-run --user --scope --quiet --collect --slice="$SLICE" --unit="$scope" \
+        --property=TimeoutStopSec=10s "$@"
     else
       echo "load gate: $SLICE is not installed, so this run is not capped. Install it with sh tools/local_sims.sh install" >&2
     fi
@@ -49,7 +63,9 @@ case $mode in
     flock -n "$D/heavy" true || echo "load gate: waiting for the heavy lock in $D" >&2
     POKESIM_LOAD_GATE_HEAVY=1
     export POKESIM_LOAD_GATE_HEAVY
-    exec flock "$D/heavy" flock "$D/slot1" flock "$D/slot2" flock "$D/slot3" flock "$D/slot4" flock "$D/slot5" "$@"
+    # No exec, so the gate is still here to stop the scope when the command ends.
+    flock "$D/heavy" flock "$D/slot1" flock "$D/slot2" flock "$D/slot3" flock "$D/slot4" flock "$D/slot5" "$@"
+    exit
     ;;
   *)
     echo "usage: sh load_gate.sh pytest|heavy <command...>" >&2

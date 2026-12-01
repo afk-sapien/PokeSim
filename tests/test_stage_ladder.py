@@ -3,7 +3,9 @@ import contextlib
 import gzip
 import json
 import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -657,13 +659,14 @@ def test_a_load_gate_runs_its_command_at_nice_10_or_lower_priority(tmp_path, mon
 
 
 def fake_systemd(tmp_path, fragment):
-    """Put a systemctl that reports the slice's unit file, or fails like a missing user manager when
-    `fragment` is None, and a systemd-run that logs and runs its command on PATH."""
+    """Put a systemctl that logs its arguments to systemctl.log and reports the slice's unit file, or fails
+    like a missing user manager when `fragment` is None, and a systemd-run that logs and runs its command on PATH."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     log = tmp_path / 'systemd-run.log'
     answer = 'exit 1' if fragment is None else f"echo '{fragment}'"
-    (bin_dir / 'systemctl').write_text(f'#!/bin/sh\n{answer}\n', encoding='utf-8')
+    calls = tmp_path / 'systemctl.log'
+    (bin_dir / 'systemctl').write_text(f'#!/bin/sh\necho "$*" >> \'{calls}\'\n{answer}\n', encoding='utf-8')
     (bin_dir / 'systemd-run').write_text(
         '#!/bin/sh\necho "$@" >> "$FAKE_SYSTEMD_RUN_LOG"\n'
         'while [ $# -gt 0 ]; do case $1 in --*) shift ;; *) break ;; esac; done\nexec "$@"\n',
@@ -683,14 +686,19 @@ def test_a_load_gate_runs_its_command_in_the_tests_slice_once(tmp_path, monkeypa
     monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
     monkeypatch.delenv('POKESIM_LOAD_GATE_SLICE', raising=False)
     monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)
+    monkeypatch.delenv('POKESIM_LOAD_GATE_SCOPE', raising=False)
     gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
     done = subprocess.run(['sh', gate, mode, 'sh', gate, 'pytest', 'echo', 'ran'],
                           capture_output=True, text=True, timeout=30, check=True)
     assert done.stdout == 'ran\n'
-    scopes = log.read_text(encoding='utf-8').splitlines()
+    runs = log.read_text(encoding='utf-8').splitlines()
     # A gate inside a heavy run runs at once, inside its parent's scope.
-    assert len(scopes) == (1 if mode == 'heavy' else 2)
-    assert scopes[0].startswith('--user --scope --quiet --collect --slice=pokesim-tests.slice sh ')
+    assert len(runs) == (1 if mode == 'heavy' else 2)
+    assert runs[0].startswith('--user --scope --quiet --collect --slice=pokesim-tests.slice --unit=pokesim-gate-')
+    # Each gate stops its own scope once its command ends, so nothing the command started outlives it.
+    scopes = [part.split('=', 1)[1] for run in runs for part in run.split() if part.startswith('--unit=')]
+    stops = [line for line in (tmp_path / 'systemctl.log').read_text(encoding='utf-8').splitlines() if ' stop ' in line]
+    assert len(set(scopes)) == len(runs) and sorted(stops) == sorted(f'--user stop {scope}' for scope in scopes)
 
 
 @pytest.mark.linux_host
@@ -710,3 +718,69 @@ def test_a_load_gate_without_the_slices_runs_uncapped(tmp_path, monkeypatch, fra
     warned = 'pokesim-tests.slice is not installed' in done.stderr and 'local_sims.sh install' in done.stderr
     assert warned is (fragment == '')
     assert not log.exists()
+
+
+def slices_installed():
+    """Whether a systemd user manager runs here with the PokeSim tests slice installed."""
+    try:
+        done = subprocess.run(['systemctl', '--user', 'show', '-p', 'FragmentPath', '--value', 'pokesim-tests.slice'],
+                              capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
+def ended(pid, seconds):
+    """Whether process `pid` ends, or is left only to be reaped, within `seconds`."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            state = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8').rsplit(')', 1)[1].split()[0]
+        except FileNotFoundError:
+            return True
+        if state == 'Z':
+            return True
+        time.sleep(0.1)
+    return False
+
+
+# Not linux_host, which may not skip: the scope needs a systemd user manager with the slices, and CI has none.
+@pytest.mark.skipif(not slices_installed(), reason='needs a systemd user manager with the PokeSim slices installed')
+@pytest.mark.parametrize('mode', ['pytest', 'heavy'])
+@pytest.mark.parametrize('ending', ['exits', 'is killed', 'times out', 'gets ctrl-c', 'has its scope stopped'])
+def test_nothing_a_gated_command_started_outlives_it(tmp_path, monkeypatch, mode, ending):
+    # On 2026-12-01 a replay run's process pool outlived the run by 27 minutes and held 2.5 GB.
+    monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
+    monkeypatch.delenv('POKESIM_LOAD_GATE_SLICE', raising=False)
+    monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)
+    prefix = f'pokesim-gate-test-{os.getpid()}'
+    monkeypatch.setenv('POKESIM_LOAD_GATE_SCOPE', prefix)
+    written = tmp_path / 'child.pid'
+    last = {'exits': 'true', 'is killed': 'kill -9 $$'}.get(ending, 'sleep 120')
+    # The child leaves the command's session, as a daemon does, so no signal to a process group reaches it.
+    command = ['sh', '-c', f'setsid sleep 600 & echo $! > {written}.new && mv {written}.new {written}; {last}']
+    gate = ['sh', str(stage_ladder.ROOT / 'tools' / 'load_gate.sh'), mode, *command]
+    if ending == 'times out':
+        gate = ['timeout', '2', *gate]
+    run = subprocess.Popen(gate, start_new_session=True)
+    child = None
+    try:
+        deadline = time.monotonic() + 30
+        while child is None and time.monotonic() < deadline:
+            with contextlib.suppress(FileNotFoundError):
+                child = int(written.read_text(encoding='utf-8'))
+            time.sleep(0.05)
+        assert child is not None
+        if ending == 'gets ctrl-c':
+            os.killpg(run.pid, signal.SIGINT)
+        elif ending == 'has its scope stopped':
+            # How a memory guard ends a gated run: by its scope, since timeout puts its command in a group of its own.
+            subprocess.run(['systemctl', '--user', 'stop', f'{prefix}-*.scope'], timeout=60, check=True)
+        run.wait(timeout=60)
+        assert ended(child, 10)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(run.pid, signal.SIGKILL)
+        if child is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(child, signal.SIGKILL)
