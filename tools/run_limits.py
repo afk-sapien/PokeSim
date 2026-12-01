@@ -8,9 +8,9 @@ limit off.
 When an xdist worker crashes, it also prints the last tests that worker finished, since the crash text shows
 only the test it was running.
 
-Two pyproject settings end the other ways a run hangs. A crashed worker is not replaced
-(--max-worker-restart=0), so a segfault ends the run with its crash text. A test that runs 10 minutes dumps
-its worker's stacks and ends that worker (faulthandler_timeout and faulthandler_exit_on_timeout).
+A crashed worker is not replaced (--max-worker-restart=0 in pyproject), so a segfault ends the run with its
+crash text. One test has no time limit of its own: the private replays play in one fixture setup of about 11
+minutes, so a run of only the replays, as preflight's, passes its own --stall-minutes.
 """
 from collections import deque
 import contextlib
