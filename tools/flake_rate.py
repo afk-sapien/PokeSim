@@ -1,7 +1,8 @@
 """Count how often a push run on main failed once and passed when its failed jobs ran again.
 
-The Rerun failed main workflow reruns a failed main push run once. A run whose first attempt failed and
-whose second attempt passed is a flake. One that failed twice is a real failure.
+The Rerun failed main workflow reruns a failed main push run once, or up to three times when its failed jobs
+never got a runner. A run whose first attempt failed and whose last attempt passed is a flake. One whose
+last attempt failed is a real failure.
 Usage: GH_TOKEN=... python tools/flake_rate.py [--repo owner/name] [--days 30]
 """
 import argparse
