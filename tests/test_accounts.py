@@ -100,6 +100,17 @@ def people(library):
                            red=library.adventure('Red', alice), blue=library.adventure('Blue', bob))
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """Holds the accounts clock still until a test moves ``clock.now``.
+
+    The fifth failure locks a key for one second, so on the wall clock a slow runner can reach the
+    next request after the lockout ended."""
+    held = SimpleNamespace(now=time.time())
+    monkeypatch.setattr('pokesim.app.auth.time', SimpleNamespace(time=lambda: held.now))
+    return held
+
+
 def test_every_library_route_declares_an_action(library):
     declared = set(policy.ROUTE_ACTIONS)
     served = {(method, route.path) for route in library.app.routes if isinstance(route, APIRoute)
@@ -216,7 +227,7 @@ def test_only_a_few_password_checks_run_at_once(library, people, monkeypatch):
         auth.checks.release()
 
 
-def test_login_refuses_wrong_passwords_and_then_slows_down(library, people):
+def test_login_refuses_wrong_passwords_and_then_slows_down(library, people, clock):
     client = library.browser()
     for _ in range(5):
         assert client.post('/api/v1/auth/login', json={'username': 'alice', 'password': 'wrong password'}).status_code == 401
@@ -251,7 +262,7 @@ def test_a_trusted_proxy_names_the_client_and_nobody_else_can():
         proxy_networks('0.0.0.0/0')
 
 
-def test_a_client_from_the_default_gateway_cannot_pick_its_address(library, people):
+def test_a_client_from_the_default_gateway_cannot_pick_its_address(library, people, clock):
     """Docker NATs direct clients to the gateway, which a wide trusted network may contain."""
     import ipaddress
     library.manager.trusted_proxies = proxy_networks('198.51.100.0/24')
@@ -268,7 +279,7 @@ def test_a_client_from_the_default_gateway_cannot_pick_its_address(library, peop
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '203.0.113.50'
 
 
-def test_failed_logins_behind_the_proxy_lock_out_only_the_client_that_made_them(library, people):
+def test_failed_logins_behind_the_proxy_lock_out_only_the_client_that_made_them(library, people, clock):
     library.manager.trusted_proxies = proxy_networks('198.51.100.5')
     guesser = browser_at(library, '198.51.100.5', **{'X-Forwarded-For': '203.0.113.9'})
     for _ in range(5):
@@ -277,16 +288,16 @@ def test_failed_logins_behind_the_proxy_lock_out_only_the_client_that_made_them(
     neighbour = browser_at(library, '198.51.100.5', **{'X-Forwarded-For': '203.0.113.10'})
     assert neighbour.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '203.0.113.10'
+    # Sessions list the one seen last first, so the next login comes a second later.
+    clock.now += 1
     # A peer that is not the proxy cannot pick its own address.
     spoofer = browser_at(library, '198.51.100.6', **{'X-Forwarded-For': '203.0.113.11'})
     assert spoofer.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     assert library.manager.auth.sessions(people.alice['id'])[0]['ip'] == '198.51.100.6'
 
 
-def test_guesses_from_everywhere_slow_an_account_by_a_minute_at_most(library, people, monkeypatch):
+def test_guesses_from_everywhere_slow_an_account_by_a_minute_at_most(library, people, clock):
     # Held still, since two dozen password checks on a slow runner can outlast the minute.
-    now = time.time()
-    monkeypatch.setattr('pokesim.app.auth.time', SimpleNamespace(time=lambda: now))
     own = browser_at(library, '198.51.100.20')
     first = own.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD})
     assert first.status_code == 200
@@ -361,7 +372,7 @@ def test_a_quiet_key_forgets_its_failures(monkeypatch):
     assert limiter.kinds['ip']['ip:203.0.113.1'][0] == 1 and limiter.wait('ip:203.0.113.1') == 0
 
 
-def test_a_flood_of_new_keys_keeps_the_counts_that_matter():
+def test_a_flood_of_new_keys_keeps_the_counts_that_matter(clock):
     limiter = Limiter()
     for _ in range(Limiter.FREE - 1):
         limiter.fail('user:alice')
