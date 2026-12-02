@@ -55,7 +55,7 @@ def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
                             locked=rng.random() < 0.2, role=rng.random() < 0.1, stock=rng.random() < 0.2))
         rated = rate(rows, Inputs(demand={rng.choice((1, 4)): rng.randrange(3)}))
         stuck = all(row.reason in ('Keep', 'In the party', 'Egg', 'Only copy', 'Best copy', 'Rarest copy',
-                                   'Trained', 'Plan role')
+                                   'Needed', 'Trained', 'Plan role')
                     for row in rated)
         assert pcvalue.deadlocked(rated, 0) == stuck
         # A PC with room is never full, however little may go.
@@ -329,13 +329,51 @@ def test_a_catch_before_the_champion_is_not_taken_for_its_family_alone():
     assert judge(mon(7, (0, 1), dvs=(0, 2, 10, 10, 10)), held, family, story=True).keep
 
 
+def test_a_catch_before_the_champion_is_not_taken_because_the_pc_still_needs_copies():
+    # A Cut partner hunt caught a Geodude that ranked first beside the one held but was not twice as
+    # rare, as 'Needed', where the story rule refuses a copy only its family would keep.
+    held = [mon(7, (0, 0), dvs=HELD)]
+    family = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7}))
+    found = judge(mon(7, (0, 1), dvs=RARER), held, family, story=True)
+    assert not found.keep and found.reason == pcvalue.STORY_FIRST and not pcvalue.improvement(found)
+    # After the Champion the PC keeps it, and during the story a copy twice as rare is still caught.
+    assert judge(mon(7, (0, 1), dvs=RARER), held, family).reason == 'Needed'
+    assert judge(mon(7, (0, 1), dvs=RAREST), held, family, story=True).keep
+
+
+def test_a_family_copy_before_the_champion_is_refused_when_no_held_copy_has_dvs():
+    # A Family row always has a held copy of its species ranked above it. When none of the held copies
+    # has DVs to rate, a new copy without DVs, as a gift before it arrives, is Family and still refused.
+    held = [mon(7, (0, 0), dvs=())]
+    family = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7}))
+    assert judge(mon(7, (0, 1), dvs=()), held, family).reason == pcvalue.FAMILY
+    found = judge(mon(7, (0, 1), dvs=()), held, family, story=True)
+    assert not found.keep and found.reason == pcvalue.STORY_FIRST
+    # With none of its species held, a wild Pidgey beside a Pidgeotto is the only copy, and kept.
+    pidgey = Inputs(rarity=TABLE.rarity, evolutions={16: (17,), 17: (18,), 18: ()}, owned=frozenset({16, 17}))
+    found = judge(mon(16, (0, 1), dvs=RARER), [mon(17, (0, 0), dvs=HELD)], pidgey, story=True)
+    assert found.keep and found.reason == 'Only copy'
+
+
 def test_an_open_hunt_locks_its_best_candidate():
     held = [mon(16, (0, 0), dvs=HELD), mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))]
     hunt = Inputs(rarity=TABLE.rarity, focus=frozenset({16}))
     rows = rate(held, hunt)
     assert rows[0].reason == pcvalue.HUNT_BEST and pcvalue.locked(rows[0]) and not pcvalue.locked(rows[1])
     found = judge(mon(16, (0, 2), dvs=RAREST), held, hunt)
-    assert found.keep and found.reason == 'Rarer' and found.locked
+    assert found.keep and found.reason == 'Rarer' and pcvalue.locked(rate([*held, mon(16, (0, 2), dvs=RAREST)], hunt)[-1])
+
+
+def test_the_last_slot_takes_a_copy_twice_as_rare_while_the_pc_still_needs_copies():
+    # The last free slot takes only an upgrade (reserve_allows): a shiny, or a copy twice as rare as the
+    # rarest held. A copy the PC still needs is kept whatever its rank, and its rarity still makes it one.
+    held = [mon(16, (0, 0), dvs=HELD)]
+    short = Inputs(rarity=lambda dex, dvs: {**TAILS, SHINY: 0.25}.get(tuple(dvs)), demand={16: 1})
+    assert judge(mon(16, (-1, 0), dvs=RAREST), held, short, room=1).keep
+    assert judge(mon(16, (-1, 0), dvs=SHINY), held, short, room=1).keep
+    # One only 1.5 times rarer is kept, but waits for a second free slot.
+    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=1).reason == 'Upgrade slot only'
+    assert judge(mon(16, (-1, 0), dvs=RARER), held, short, room=2).keep
 
 
 def test_a_full_box_of_locked_mons_parks_the_producer():

@@ -274,7 +274,11 @@ def trained(entry):
 def held_for_good(entry):
     """Whether a trained copy keeps its Trained floor beside a more trained one: a shiny, or a
     legendary or one-time event Pokémon."""
-    return entry.origin == 'legendary' or (len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)}))
+    return entry.origin == 'legendary' or shiny(entry)
+
+
+def shiny(entry):
+    return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
 
 
 def _rate(entries, inputs):
@@ -335,6 +339,12 @@ def _rate(entries, inputs):
                 if row.entry not in roles:
                     # A copy a later stage of its family still needs, then the copies for trade.
                     row.reason = FAMILY if index < own else SUPPLY
+            if len(rated) <= need and row.reason in BETTER:
+                # While the PC holds no more copies than it needs, each is kept whatever its rank, so a
+                # new copy need not be rarer to be kept (verdict). The battle then keeps every copy a hunt
+                # for a short species opens for. A Crystal hunt cast its Super Rod 65 times in an hour
+                # while each Dratini that ranked first was "Not rare enough".
+                row.reason = 'Needed'
             if row.entry.locked:
                 row.status, row.reason = 'floor', 'Keep'
             elif row.entry.slot is None:
@@ -352,14 +362,13 @@ def _rate(entries, inputs):
 @dataclass(frozen=True)
 class Worth:
     """What a new copy is worth: whether the PC keeps it if it is taken now, why, its rarity and the
-    rarest held copy's, its score, whether it is locked, the held Pokémon the PC visit it brings would
-    release, cheapest first, and the score parts for the journal."""
+    rarest held copy's, its score, the held Pokémon the PC visit it brings would release, cheapest
+    first, and the score parts for the journal."""
     keep: bool
     reason: str
     rarity: float | None = None
     best: float | None = None
     score: int = 0
-    locked: bool = False
     replaces: tuple = ()
     reasons: tuple = ()
 
@@ -400,18 +409,19 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     that may go, the PC is full of locked Pokémon and the answer is FULL_LOCKED, so the producer parks.
     Rarity has no level term, so a higher level copy is no better.
 
-    ``story`` is True for a catch before the Champion. A copy only its family would keep is not
-    caught then (STORY_FIRST), since the Pokédex waits for the story and each extra catch battle costs
-    the walk HP and PP. The PC still keeps a family copy it holds, so a gift or a return is unchanged."""
+    ``story`` is True for a catch before the Champion. A copy only its family would keep is not caught
+    then (STORY_FIRST), nor one kept only as 'Needed' unless it is rarer, as it would have to be if the
+    PC held what it needs. The Pokédex waits for the story and each extra catch battle costs the walk
+    HP and PP. The PC still keeps a family copy it holds, so a gift or a return is unchanged."""
     row = rows[-1]
     held = rows[:-1]
     reasons = tuple(label for label, points in row.parts if points) + ((row.reason,) if row.reason else ())
-    extra = dict(score=row.score, locked=locked(row), reasons=reasons)
+    extra = dict(score=row.score, reasons=reasons)
     if room is not None and deadlocked(held, room):
         return Worth(False, FULL_LOCKED, row.rarity, **extra)
     needed = 0 if headroom is None else catch_visit(headroom, len(requested(rows)))
     found = verdict(rows, missing=missing, needed=needed, active_box=active_box)
-    if story and found.keep and found.reason in (FAMILY, SUPPLY):
+    if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
     if found.keep and not reserve_allows(rows, room, missing=missing):
         found = Worth(False, 'Upgrade slot only', found.rarity, found.best)
@@ -478,12 +488,28 @@ UPGRADE_RESERVE = 1
 
 
 def upgrade(rows):
-    """Whether the new copy, the last of ``rows``, is a strictly better copy of its species: it takes
-    the best or rarest copy's place, and a copy it replaces may now go (may_go)."""
+    """Whether the new copy, the last of ``rows``, is a strictly better copy of its species: a kept shiny,
+    or one at least RARITY_STEP times rarer than the rarest copy held, and a copy it replaces may now go
+    (may_go). Its rarity decides and not its reason, since a copy the PC still needs is 'Needed'
+    whatever its rank (_rate)."""
+    same, _ = held_copies(rows)
+    return (shiny(rows[-1].entry) or rarer(rows)) and verdict(rows).keep and any(may_go(row) for row in same)
+
+
+def rarer(rows):
+    """Whether the new copy, the last of ``rows``, is at least RARITY_STEP times rarer than the rarest
+    held copy of its species, or the first with DVs to rate."""
     new = rows[-1]
-    if new.reason not in BETTER or not verdict(rows).keep:
-        return False
-    return any(may_go(row) for row in rows[:-1] if row.entry.group == new.entry.group and not row.entry.egg)
+    _, best = held_copies(rows)
+    return new.rarity is not None and (best is None or new.rarity * RARITY_STEP <= best)
+
+
+def held_copies(rows):
+    """The held copies of the new copy's species, the new copy being the last of ``rows``, and the
+    rarest one's rarity, or None when none has DVs to rate."""
+    candidate = rows[-1].entry
+    same = [other for other in rows[:-1] if other.entry.group == candidate.group and not other.entry.egg]
+    return same, min((other.rarity for other in same if other.rarity is not None), default=None)
 
 
 def reserve_allows(rows, room, *, missing=False):
@@ -510,18 +536,16 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     """Whether the PC keeps the new copy, the last of ``rows``, at a visit that releases ``needed``
     Pokémon (worth, before its reserve rule)."""
     row = rows[-1]
-    candidate = row.entry
     if missing:
         return Worth(True, 'New entry', row.rarity)
-    if len(candidate.dvs) == 5 and is_shiny({'dvs': list(candidate.dvs)}):
+    if shiny(row.entry):
         return Worth(True, 'Shiny', row.rarity)
     if row.entry.group == (UNOWN, 0):
         # An Unown without DVs names no letter (group), so it is neither a held letter's copy nor a new one.
         return Worth(False, 'DVs not known')
     if row.reason == UNRATED:
         return Worth(False, UNRATED)
-    same = [other for other in rows[:-1] if other.entry.group == candidate.group and not other.entry.egg]
-    best = min((other.rarity for other in same if other.rarity is not None), default=None)
+    _, best = held_copies(rows)
     if row.status == 'spare':
         return Worth(False, 'Spare', row.rarity, best)
     if row.reason in BETTER:

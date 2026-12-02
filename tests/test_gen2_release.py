@@ -327,6 +327,33 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
     assert supply_room(policy, roomy) and hunt_wanted(policy, roomy)(79)
 
 
+def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
+    # A Crystal hunt fished the Dark Cave for a second Dratini, which a linked adventure lacked, and its
+    # battle ran from each Dratini that ranked above the one held without being twice as rare: ranked
+    # first, it had to beat the held copy ("Not rare enough"). The Super Rod was cast 65 times in an hour.
+    # While the PC holds fewer copies than it needs, a copy is kept whatever its rank, so the hunt opens
+    # (collection.peer_wanted) only while its battle keeps what it meets (release.keeps_another).
+    from pokesim.gen2.collection import hunt_wanted
+    from pokesim.gen2.release import keeps_another
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = SimpleNamespace(data=SimpleNamespace(species={147: {'name': 'Dratini'}}, game='gold'),
+                             demand={147: 1}, collection={}, trade_preferences=lambda: {})
+    # Rarer than the held copy of 8s, but not twice as rare, and commoner than it.
+    better, worse = (3, 8, 8, 9, 9), even(2)
+
+    def view(*stored):
+        held = snapshot(stored, boxes=(10,) * 14)
+        return SimpleNamespace(**vars(held), owned=frozenset({147}), hall_of_fame_count=1)
+
+    one = view(mon(147))
+    assert hunt_wanted(policy, one)(147)
+    assert keeps_another(policy, one, 147, dvs=better) and keeps_another(policy, one, 147, dvs=worse)
+    # With the copy for trade held, the hunt closes, and a copy must be twice as rare as the best held.
+    two = view(mon(147), mon(147, position=1, dvs=worse))
+    assert not hunt_wanted(policy, two)(147)
+    assert not keeps_another(policy, two, 147, dvs=better)
+
+
 def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(monkeypatch):
     from pokesim.gen2.collection import peer_store_slots
     from pokesim.gen2.release import supply_room
