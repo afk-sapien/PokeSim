@@ -184,3 +184,11 @@ state_sha256 = "816e4bfc9434f1d55778e08c9963c97be5448c95cd72c906f9a6816bd87a2dc8
 frames = [2941221906, 2941221906]
 expect = "passes"
 issue = 859
+
+[[scenario]]
+name = "yellow-league-item17-20261202"
+rom_sha1 = "cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1"
+state_sha256 = "11c8966d39004d78e61e19b9609985b0bfdc9ac069778f6528faed98c72fe83c"
+frames = [1525422157, 1525422157]
+expect = "passes"
+issue = 863
