@@ -1,27 +1,58 @@
-"""Freeze never thaws in these games, so a frozen battler hands over or revives a partner."""
+"""A battler whose turn never comes hands over, revives a partner or leaves. Freeze never thaws in these
+games, and a sleeper whose pick byte holds CANNOT_MOVE never wakes."""
+import pytest
+from pokecore.gen1 import CANNOT_MOVE
+
 from pokesim.policies.battle import FROZEN, choose_battle
 from pokesim.strategy_data import ITEMS
 from test_events import snap
 from test_strategy import mon
+
+# The two states in which the game skips the battler's turn with no end: freeze, and sleep once a foe's
+# trapping move has left CANNOT_MOVE in the pick byte. The battle loop gives a sleeper no move pick, so
+# the byte stays, and the turn ends before the sleep count (pokered engine/battle/core.asm 310 to 321,
+# 3076 to 3079 and 3331).
+NEVER = pytest.mark.parametrize('status, pick', [(FROZEN, None), (7, CANNOT_MOVE)], ids=['frozen', 'asleep-held'])
 
 
 def frozen_party(*others):
     return (mon(status=FROZEN, hp=12),) + others
 
 
-def test_a_frozen_last_partner_revives_the_strongest_fainted_partner():
+@NEVER
+def test_a_last_partner_whose_turn_never_comes_revives_the_strongest_fainted_partner(status, pick):
     # Lance's Aerodactyl had only Normal attacks against a frozen Gengar: neither side could end it.
-    party = frozen_party(mon(hp=0, level=30), mon(hp=0, level=57))
+    party = (mon(status=status, hp=12), mon(hp=0, level=30), mon(hp=0, level=57))
     state = snap(party=party, in_battle=2, items=((ITEMS['POKE_BALL'], 8), (ITEMS['REVIVE'], 5)))
-    decision = choose_battle(state, party[0], mon(level=60), 0, can_switch=False)
+    decision = choose_battle(state, party[0], mon(level=60), 0, can_switch=False, pick=pick)
     assert (decision.kind, decision.index, decision.target) == ('item', 1, 2)
 
 
-def test_a_frozen_battler_hands_over_to_any_partner_who_can_act():
-    party = frozen_party(mon(hp=0), mon(hp=5, level=9), mon(hp=40, status=FROZEN))
+@NEVER
+def test_a_battler_whose_turn_never_comes_hands_over_to_any_partner_who_can_act(status, pick):
+    party = (mon(status=status, hp=12), mon(hp=0), mon(hp=5, level=9), mon(hp=40, status=FROZEN), mon(hp=40, status=3))
     state = snap(party=party, in_battle=2, items=((ITEMS['REVIVE'], 1),))
-    decision = choose_battle(state, party[0], mon(level=60), 0, can_switch=False)
+    decision = choose_battle(state, party[0], mon(level=60), 0, can_switch=False, pick=pick)
     assert (decision.kind, decision.index) == ('switch', 2)
+
+
+def test_a_sleeper_held_by_the_pick_byte_leaves_and_any_other_sleeper_fights():
+    # Blue on Route 7, training: a wild foe's Wrap left CANNOT_MOVE in the pick byte, then its Sleep Powder
+    # put the battler to sleep. Sleep stayed at 7 for about 200 turns, each losing 1 HP to Wrap, and the
+    # live timeout reloaded the battle three times. No switch writes the byte, so a sleeping partner
+    # would stay asleep too.
+    from pokesim.planning.stance import TRAIN
+    party = (mon(status=7, hp=40, max_hp=40), mon(hp=40, status=2), mon(hp=0))
+    state = snap(party=party, in_battle=1, items=((ITEMS['POKE_BALL'], 5),))
+    assert choose_battle(state, party[0], mon(level=5), 0, kind=TRAIN, pick=CANNOT_MOVE).kind == 'run'
+    # Any other pick lets the turn reach the sleep count, so the battler wakes within 7 turns.
+    for pick in (33, None):
+        assert choose_battle(state, party[0], mon(level=5), 0, kind=TRAIN, pick=pick).kind == 'fight'
+    # Awake, a held battler gets its pick back once the foe's trapping move ends.
+    awake = mon(hp=40, max_hp=40)
+    decision = choose_battle(snap(party=(awake,) + party[1:], in_battle=1), awake, mon(level=5), 0, kind=TRAIN,
+                             pick=CANNOT_MOVE)
+    assert decision.kind == 'fight'
 
 
 def test_an_ice_heal_is_preferred_and_a_wild_battle_is_left_without_options():
@@ -33,18 +64,19 @@ def test_an_ice_heal_is_preferred_and_a_wild_battle_is_left_without_options():
     assert choose_battle(snap(party=party, in_battle=2, items=()), party[0], mon(level=5), 0).kind == 'fight'
 
 
-def test_a_frozen_catcher_is_never_told_to_use_a_move():
+@NEVER
+def test_a_catcher_whose_turn_never_comes_is_never_told_to_use_a_move(status, pick):
     from pokesim.strategy_data import SPECIES
     from test_strategy import flags
     pidgey = next(i for i, row in SPECIES.items() if row['dex'] == 16)
-    # Only Growl, so neither side can end the battle while the catcher stays frozen.
+    # Only Growl, so neither side can end the battle while the catcher cannot act.
     foe = mon(species=pidgey, level=20, hp=60, max_hp=60, moves=(45,), pp=(40,))
     state = lambda me: snap(party=(me,), in_battle=1, battle_type=0, owned=frozenset({1}),  # noqa: E731
                             event_flags=flags('EVENT_GOT_POKEDEX'), items=((ITEMS['POKE_BALL'], 10),))
-    sleeper = mon(status=FROZEN, hp=200, max_hp=200, moves=(79, 33, 0, 0), pp=(15, 35, 0, 0))
-    gentle = mon(status=FROZEN, hp=200, max_hp=200, level=10, attack=10, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
+    sleeper = mon(status=status, hp=200, max_hp=200, moves=(79, 33, 0, 0), pp=(15, 35, 0, 0))
+    gentle = mon(status=status, hp=200, max_hp=200, level=10, attack=10, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
     for me in (sleeper, gentle):
-        decision = choose_battle(state(me), me, foe, 0, collect_missing=True)
+        decision = choose_battle(state(me), me, foe, 0, collect_missing=True, pick=pick)
         assert decision.kind != 'fight', decision.reason
 
 
@@ -110,16 +142,17 @@ def test_a_foe_that_favours_a_powerless_move_never_attacks():
     assert not foe_never_attacks(lorelei_dewgong(), lapras)        # nothing is favoured, so it attacks some turns
 
 
-def test_a_party_that_cannot_act_hands_over_to_someone_the_foe_will_knock_out():
+@NEVER
+def test_a_party_that_cannot_act_hands_over_to_someone_the_foe_will_knock_out(status, pick):
     from pokesim.policies.battle import HOPELESS
-    muk, graveler = mon(status=FROZEN, types=(3, 3)), mon(status=FROZEN, types=(5, 4), level=100)
+    muk, graveler = mon(status=status, types=(3, 3)), mon(status=FROZEN, types=(5, 4), level=100)
     state = snap(party=(muk, graveler, mon(hp=0)), in_battle=2, items=())
-    decision = choose_battle(state, muk, lorelei_dewgong(), 0, can_switch=False)
+    decision = choose_battle(state, muk, lorelei_dewgong(), 0, can_switch=False, pick=pick)
     assert (decision.kind, decision.index) == ('switch', 1)
     # The partner being attacked stays in, and a lone battler the foe ignores says the battle cannot end.
-    assert choose_battle(state, graveler, lorelei_dewgong(), 1, can_switch=False).kind == 'fight'
+    assert choose_battle(state, graveler, lorelei_dewgong(), 1, can_switch=False, pick=pick).kind == 'fight'
     alone = snap(party=(muk, mon(hp=0)), in_battle=2, items=())
-    assert choose_battle(alone, muk, lorelei_dewgong(), 0, can_switch=False).reason == HOPELESS
+    assert choose_battle(alone, muk, lorelei_dewgong(), 0, can_switch=False, pick=pick).reason == HOPELESS
 
 
 def test_a_hopeless_battle_still_says_so_once_its_move_is_under_way():

@@ -677,7 +677,6 @@ def league_loop(policy, snapshot, Goal):
         # A postgame League run, once started, finishes with its Hall of Fame entry before new work.
         if policy.in_league(snapshot):
             state['league_entered'] = True
-        state['phase'] = 'league'
         return league_funding(policy, snapshot, Goal, again=True)
     return None
 
@@ -1035,7 +1034,6 @@ def holds(policy, snapshot, mem, Goal):
     if state.get('funding') is not None:
         goal = funding_run(policy, snapshot, Goal)
         if state.get('funding') is not None:
-            state['phase'] = 'league'
             return goal
     return league_loop(policy, snapshot, Goal)
 
@@ -1092,7 +1090,6 @@ def start_funding(policy, snapshot, Goal):
     if funding_closed(policy, snapshot):
         return None
     state['funding'] = snapshot.hall_of_fame_count + 1
-    state['phase'] = 'league'
     return league_funding(policy, snapshot, Goal)
 
 
@@ -1115,7 +1112,9 @@ def journey(policy, snapshot, mem, Goal):
     them are progress. A repeat Tower challenge is filler and the postgame activities keep their own
     tiers. The clock wait and the Day Care walk accrue on any walk, so they are passive and never hold
     back active work. The rungs' offers go on the step's ballot (policy.journey), and the pick's writes
-    land now, since the step reads them next.
+    land now, since the step reads them next. The collection's phase names what this decision runs: the
+    picked rung, 'held', 'funding', 'hatching' or 'waiting'. Only these exits write it, since a rung that
+    offers nothing still lands what it wrote.
     """
     state = policy.collection
     # The decision that asked the collection, which tells the decide pipeline the story goal is its own.
@@ -1128,6 +1127,7 @@ def journey(policy, snapshot, mem, Goal):
     if goal:
         policy.ladder_rung, policy.ladder_offers, policy.ladder_pick = None, [], None
         policy.ladder_record = None
+        state['phase'] = 'held'
         return goal
     current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))] if hasattr(mem, 'byte') else 'day'
     rungs = Rungs(policy, snapshot)
@@ -1218,7 +1218,7 @@ def journey(policy, snapshot, mem, Goal):
         # Stone and the next one walks away from it. No rung's goal runs, so none of their writes land.
         policy.ladder_rung, policy.ladder_pick = 'funding', None
         policy.ladder_record = 'funding'
-        state['phase'] = 'league'
+        state['phase'] = 'funding'
         goal = league_funding(policy, snapshot, Goal)
         frames = LEAGUE_FRAMES + (rungs.travel(goal) if goal is not None else 0)
         return _alone(policy, goal, 'funding', Tier.UPKEEP, new, frames)
@@ -1228,6 +1228,7 @@ def journey(policy, snapshot, mem, Goal):
         policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
         if rungs.passive:
             name, passive = rungs.passive[0]
+            state['phase'] = name
             goal = labelled(passive, named)
             return _alone(policy, goal, name, Tier.FILLER, 0.0, ERRAND_FRAMES)
         eggs = any(mon.egg for mon in snapshot.party)
@@ -1242,6 +1243,7 @@ def journey(policy, snapshot, mem, Goal):
     pick.commit()
     policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
     policy.ladder_record = pick.source
+    state['phase'] = pick.source
     goal = pick.goal
     if pick.source in {'breed', 'hatching', 'training'}:
         goal = labelled(goal, named)
@@ -1588,7 +1590,6 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
     data, state = policy.data, policy.collection
     postgame = target is not None
     target = target or state['target']
-    state['phase'] = 'hunting'
     mid, method = target['map'], target['method']
     points = encounter_points(policy, snapshot, mid, method, rare=target['time'] == 'rare trees')
     if not points:

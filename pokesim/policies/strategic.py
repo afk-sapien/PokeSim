@@ -50,8 +50,8 @@ from ..pcvalue import VisitTeam
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
 from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, BIT_TRAINER_BATTLE, JOY_DPAD, W_FACING,
-                           W_JOY_IGNORE, W_MOVE_NUM, W_MOVEMENT_FLAGS, W_STATUS_FLAGS1, W_STATUS_FLAGS7,
-                           W_WALK_BIKE_SURF_STATE, W_WALK_COUNTER, W_WHICH_POKEMON)
+                           W_JOY_IGNORE, W_MOVE_NUM, W_MOVEMENT_FLAGS, W_PLAYER_SELECTED_MOVE, W_STATUS_FLAGS1,
+                           W_STATUS_FLAGS7, W_WALK_BIKE_SURF_STATE, W_WALK_COUNTER, W_WHICH_POKEMON)
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set
 from ..pc_list import guarded
 from ..shortcuts import ShortcutRunner, gen1_ui
@@ -849,7 +849,8 @@ class StrategicPolicy(Policy):
                                             if self.collection.project and self.collection.project['method'] == 'train' else None,
                                             kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
                                             keeps=self._keeps(s, enemy.species, mem),
-                                            reserve=self._reserve(s, enemy.species, mem))
+                                            reserve=self._reserve(s, enemy.species, mem),
+                                            pick=mem[W_PLAYER_SELECTED_MOVE])
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a

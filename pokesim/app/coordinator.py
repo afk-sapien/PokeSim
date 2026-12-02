@@ -275,9 +275,10 @@ class Coordinator:
         self.ineligible = {}
         # (adventure, species) the adventure said it would release if traded in, until when it is not asked again.
         self.refused_species = {}
-        # For the SUMMARY line: counts since summary_started, and the generations the current pass rated.
+        # For the SUMMARY line: counts since summary_started. pass_rated counts the offers the last pass
+        # rated by the receiver's generation, which the smoke's trade pass reads too.
         self.pass_counts = Counter()
-        self.pass_rated = set()
+        self.pass_rated = Counter()
         self.summary_started = time.monotonic()
         self.prepare_timeout = PREPARE_SECONDS
         self.prepare_poll = 1
@@ -1183,6 +1184,7 @@ class Coordinator:
         together(push, payloads)
 
     def schedule_once(self):
+        self.pass_rated = Counter()
         if self.closed.is_set() or self.manager.suspended or self.execution.locked():
             return None
         pending = self.registry.transactions(unresolved=True)
@@ -1298,7 +1300,7 @@ class Coordinator:
                 theirs_by_give = [receivers[right_id].gain(give).points for give in gives]
                 mine_by_take = [receivers[left_id].gain(take).points for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
-                                       ((right, gives), (left, takes)) if offers)
+                                       ((right, gives), (left, takes)) for _ in offers)
                 for give, theirs in zip(gives, theirs_by_give):
                     for take, mine in zip(takes, mine_by_take):
                         if not self._compatible_pair(left, right, give, take):
@@ -1740,7 +1742,6 @@ class Coordinator:
         self.scheduler = self.loop.start()
 
     def _schedule(self):
-        self.pass_rated = set()
         try:
             self.schedule_once()
         except Exception:
@@ -1749,7 +1750,7 @@ class Coordinator:
             raise
         else:
             self.pass_counts['passes'] += 1
-            self.pass_counts.update(self.pass_rated)
+            self.pass_counts.update(self.pass_rated.keys())
         finally:
             self._summarize()
 

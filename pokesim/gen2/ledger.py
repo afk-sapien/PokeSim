@@ -604,11 +604,13 @@ def supplies(policy, snapshot):
     data = policy.data
     collection = policy.collection
     unique = policy.goal is not None and policy.goal.key in {'sudowoodo', 'snorlax', 'collection_lapras'}
-    stocking = collection.get('phase') == 'legendary' or unique
+    # The collection's phase is the ladder rung this decision picked (collection.journey).
+    meeting = collection.get('phase') in {'legends', 'returned'}
+    stocking = meeting or unique
     # Roaming beasts and the other legendaries have catch rates of 3, so every throw counts: while one
     # is still wanted, an affordable Ultra Ball beats a nearer shop's Great Ball.
     legendary = snapshot.can_catch and bool(snapshot.badges & 64) and (unique
-        or collection.get('phase') == 'legendary'
+        or meeting
         and not {243, 244, 245, 249, 250} <= set(snapshot.owned) - policy.returned
         or static_wanted(policy, snapshot))
     rows = []

@@ -74,7 +74,6 @@ class Activity(Kind):
     kind = 'postgame'
     # Every activity is suspended while other work holds the plan (policy.story).
     run = frozenset({'suspended'})
-    phase = 'shiny hunting'
 
     def goal_key(self, record):
         return record['kind'], self.tier
@@ -119,7 +118,6 @@ class Activity(Kind):
         from .collection import hunt
         goal = hunt(policy, snapshot, Goal, target=activity['row'], label=self.label(policy, activity))
         if data['activity'] is activity:
-            policy.collection['phase'] = self.phase
             activity['suspended'] = goal is None
         return goal
 
@@ -137,7 +135,6 @@ class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
     run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
-    phase = 'upgrading'
 
     def search_row(self, activity):
         return activity['row']
@@ -267,7 +264,6 @@ class Marathon(Activity):
     def step(self, policy, snapshot, mem, Goal, data, activity):
         # A race goes straight to the next checkpoint. Clock-gated filler waits until it is over.
         from . import marathon
-        policy.collection['phase'] = 'racing'
         return marathon.goal(policy, activity, Goal)
 
 
@@ -283,7 +279,6 @@ class League(Activity):
         data['activity'] = None
         data['finished'] += 1
         policy.collection['league_loop'] = snapshot.hall_of_fame_count + 1
-        policy.collection['phase'] = 'league'
         from .collection import league_funding
         return league_funding(policy, snapshot, Goal, again=True)
 

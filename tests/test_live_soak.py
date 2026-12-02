@@ -622,69 +622,76 @@ def test_the_smoke_fails_an_error_or_a_refused_save_in_the_worker_log(tmp_path, 
 
 
 class TradeWorkers:
-    """A Manager with two Crystal adventures of one owner that each offer a Pikachu. Its coordinator rates
-    each offer for the other adventure and proposes a trade, as Coordinator.schedule_once does. `log` is
-    what a worker logs once it starts."""
+    """A Manager with two Crystal adventures of one owner, a and b, and the real Coordinator, whose pass
+    (Coordinator.schedule_once) rates each offer for the other adventure and proposes a trade. Both hold a
+    Pikachu. a offers it, so its rating reads b's PC, and b offers a Chikorita, a new entry for a, so the
+    pass has a trade to propose. A trade that starts asks the workers to prepare, which they refuse. `log`
+    is what a worker logs once it starts."""
 
     def __init__(self, root, log=''):
         import threading
         from pokecore.formulas import experience_progress
-        from pokesim.app import coordinator as cable
-        self.ids, self.log, self.frames, self.running = ['a' * 32, 'b' * 32], log, {}, set()
-        mon = {'dex': 25, 'species': 25, 'name': 'Pikachu', 'level': 20, 'dvs': [8] * 5, 'stat_exp': [0] * 5,
-               'experience': experience_progress(6400, 20, 'FAST')}
-        self.inventories = {aid: {'version': 'crystal', 'cartridge_generation': 2, 'owned': [25], 'party': [mon],
-                                  'storage': {'pokemon': [{**mon, 'box': 1, 'position': 1}]},
-                                  'offers': [{**mon, 'trade_key': aid}]} for aid in self.ids}
-        settings = {}
-        self.registry = SimpleNamespace(
-            root=root, lock=threading.Lock(), setting=lambda key, default=None: settings.get(key, default),
-            set_setting=settings.__setitem__, request_lifecycle=lambda aid, kind, who: None,
-            adventure=lambda aid: {'name': aid[:1], 'owner_id': 'owner',
-                                   'state': 'running' if aid in self.running else 'stopped'})
-        self.supervisor = SimpleNamespace(child=self.child, stop=self.running.discard)
-        workers = self
-
-        class Coordinator:
-            _offer_for = staticmethod(cable.Coordinator._offer_for)
-
-            def inventory(self, aid):
-                return workers.inventories[aid]
-
-            def schedule_once(self):
-                left, right = (workers.inventories[aid] for aid in workers.ids)
-                for give, recipient in ((left['offers'][0], right), (right['offers'][0], left)):
-                    cable.gain(recipient, self._offer_for(give, recipient))
-                try:
-                    self.propose({'left_id': workers.ids[0], 'right_id': workers.ids[1]})
-                except cable.Waiting:
-                    return None
-
-            def propose(self, data, **_):
-                raise AssertionError('the smoke started a trade')
-        self.coordinator = Coordinator()
+        from pokesim.app.coordinator import Coordinator
+        from pokesim.app.registry import Registry, identifier
+        self.root, self.log, self.frames, self.running = root, log, {}, set()
+        self.suspended, self.maintenance = False, threading.RLock()
+        self.assets, self.notifications = SimpleNamespace(game_data_dir=root), SimpleNamespace()
+        self.registry = Registry(root)
+        self.registry.add_rom('rom', 'sha', 'crystal')
+        self.ids = [self.registry.create(name, 'rom', {}, identifier())['id'] for name in 'ab']
+        pikachu = {'dex': 25, 'species': 25, 'name': 'Pikachu', 'level': 20, 'dvs': [8] * 5, 'stat_exp': [0] * 5,
+                   'experience': experience_progress(6400, 20, 'FAST')}
+        chikorita = {**pikachu, 'dex': 152, 'species': 152, 'name': 'Chikorita'}
+        self.inventories = {aid: {'version': 'crystal', 'cartridge_generation': 2, 'owned': [25], 'party': [pikachu],
+                                  'storage': {'pokemon': [{**pikachu, 'box': 1, 'position': 1}]},
+                                  'offers': [{**offer, 'trade_key': aid}]}
+                            for aid, offer in zip(self.ids, (pikachu, chikorita))}
+        self.supervisor = SimpleNamespace(child=self.child, stop=self.stop)
+        self.coordinator = Coordinator(self)
         for aid in self.ids:
-            (root / 'adventures' / aid / 'logs').mkdir(parents=True)
+            (root / 'adventures' / aid / 'logs').mkdir(parents=True, exist_ok=True)
             (root / 'adventures' / aid / 'logs' / 'worker.log').write_text('12:00:00 ERROR before the pass\n', encoding='utf-8')
 
     def start_adventure(self, aid):
         self.running.add(aid)
+        for state in ('starting', 'running'):
+            self.registry.transition(aid, state, 'the smoke started it')
         self.frames[aid] = 1000
-        with (self.registry.root / 'adventures' / aid / 'logs' / 'worker.log').open('a', encoding='utf-8') as log:
+        with (self.root / 'adventures' / aid / 'logs' / 'worker.log').open('a', encoding='utf-8') as log:
             log.write(self.log)
+
+    def stop(self, aid):
+        self.running.discard(aid)
+        self.registry.transition(aid, 'stopped', 'the smoke stopped it')
 
     def child(self, aid):
         if aid not in self.running:
             raise RuntimeError('not running')
-        frame = self.frames[aid]
-        self.frames[aid] += 10000
-        return SimpleNamespace(request=lambda method, path: {'frame': frame, 'game': {'party': []}})
+        return SimpleNamespace(request=lambda method, path, data=None, timeout=None: self.answer(aid, path))
+
+    def answer(self, aid, path):
+        operation = path.rsplit('/', 1)[-1]
+        if operation == 'state':
+            frame = self.frames[aid]
+            self.frames[aid] += 10000
+            return {'frame': frame, 'game': {'party': []}}
+        if operation == 'inventory':
+            return self.inventories[aid]
+        if operation == 'would_keep':
+            return {'keep': True}
+        if operation == 'collection_demand':
+            return {}
+        raise RuntimeError(f'the smoke asked a worker to {operation}')
 
 
 def pass_trades(tmp_path, monkeypatch, **changes):
     monkeypatch.setattr(live_soak, 'POLL_SECONDS', 0)
     workers = TradeWorkers(tmp_path, **changes)
-    return workers, live_soak.trade_pass(workers, workers.ids, lambda line: None)
+    try:
+        return workers, live_soak.trade_pass(workers, workers.ids, lambda line: None)
+    finally:
+        workers.coordinator.close()
+        workers.registry.close()
 
 
 def test_the_trade_pass_rates_every_offer_and_starts_no_trade(tmp_path, monkeypatch):

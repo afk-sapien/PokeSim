@@ -60,20 +60,22 @@ def sole_field_move(party, slot):
     return bool(FIELD_MOVES.intersection(party[slot].moves) - others)
 
 
-def spare_slots(snapshot, project):
+def spare_slots(policy, snapshot, project):
     """Party slots the breeding errands may send to the PC, best choice first.
 
     A parent still needed at the Day Care stays, and so does the only party member that knows a field
-    move. Storing that one would make the policy fetch it straight back for the next HM obstacle.
+    move. Storing that one would make the policy fetch it straight back for the next HM obstacle. A copy
+    another rung withdrew for its own work goes last (carried).
     """
     party, complete = snapshot.party, finished(project, snapshot)
     slots = [i for i, mon in enumerate(party) if i and not mon.egg and not sole_field_move(party, i)
              and (complete or not parent(mon, project))]
-    return sorted(slots, key=lambda i: (bool(FIELD_MOVES.intersection(party[i].moves)), party[i].level))
+    return sorted(slots, key=lambda i: (carried(policy, snapshot, party[i]),
+                                        bool(FIELD_MOVES.intersection(party[i].moves)), party[i].level))
 
 
 def make_room(policy, snapshot, Goal, label, project):
-    spare = spare_slots(snapshot, project)
+    spare = spare_slots(policy, snapshot, project)
     if not spare and any(mon.egg for mon in snapshot.party):
         # Every member is needed. Hatching an egg gives the party a Pokémon it can spare.
         return nursery(policy, snapshot, Goal)
@@ -186,7 +188,6 @@ def journey(policy, snapshot, Goal):
                 'existing': [identity(mon) for mon in snapshot.party + snapshot.stored if mon.species == target]}
     if project is None:
         return nursery(policy, snapshot, Goal) if walk else None
-    state['phase'] = 'breeding'
     unhatched = project['target'] in egg_lines(data, snapshot)
     complete = finished(project, snapshot) or unhatched
     # While an egg waits the Day Care man stands outside on Route 34, so his partner comes back only
@@ -256,13 +257,18 @@ def _hatches(policy, snapshot, mons):
 
 
 def carried(policy, snapshot, mon):
-    """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching.
+    """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching, or a
+    copy another rung withdrew for its own work (release.CLAIMS).
 
-    Every PC deposit ranks such an egg last of all, so an egg taken out to hatch never goes back. An
-    egg that adds nothing may go back to make room for a trainee.
+    Every PC deposit ranks such a member last of all, so an egg taken out to hatch never goes back and a
+    withdrawn copy stays until its work ends. An egg that adds nothing may go back to make room for a
+    trainee.
     """
-    return (bool(getattr(mon, 'egg', False)) and egg_key(mon) in brought_eggs(getattr(policy, 'collection', {}), snapshot)
-            and any(_hatches(policy, snapshot, (mon,))))
+    from .release import claimed
+    state = getattr(policy, 'collection', {})
+    if getattr(mon, 'egg', False):
+        return egg_key(mon) in brought_eggs(state, snapshot) and any(_hatches(policy, snapshot, (mon,)))
+    return claimed(state, mon)
 
 
 def hatch_spares(policy, snapshot, *, trainee=True):
@@ -331,7 +337,7 @@ def hatch_walk(policy, snapshot):
     walk is bounded, since every step counts the egg down and the hatched partner becomes a spare.
     """
     party = snapshot.party
-    return (len(party) >= 6 and any(carried(policy, snapshot, mon) for mon in party)
+    return (len(party) >= 6 and any(mon.egg and carried(policy, snapshot, mon) for mon in party)
             and not hatch_spares(policy, snapshot))
 
 
@@ -404,7 +410,7 @@ def arrive(policy, snapshot):
                     policy.menu = ChangeBox(box)
                     return 'a'
                 return 'b'
-            candidates = spare_slots(snapshot, project)
+            candidates = spare_slots(policy, snapshot, project)
             if not candidates:
                 return 'b'
             policy.menu = Storage('DEPOSIT', candidates[0], 6)

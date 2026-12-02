@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 
 from .facts import facts
 from .menus import ChangeBox, Storage, choose, tracked
+from .release import NPC_TRADE_CLAIM as CLAIM
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
@@ -21,11 +22,11 @@ def flags(memory, data):
 
 def kept(policy):
     """The identity keys no NPC trade hands over: the ones the owner set to Never trade and the ones a
-    running plan relies on (release.plan_partners)."""
+    running plan relies on (release.plan_partners), except the copy the trade itself withdrew."""
     from .release import plan_partners
     preferences = policy.trade_preferences() if hasattr(policy, 'trade_preferences') else {}
     keys = {key for key, value in preferences.items() if (value or {}).get('state') in (KEEP, 'withdrawn')}
-    return frozenset(keys | plan_partners(getattr(policy, 'collection', {})))
+    return frozenset(keys | plan_partners({**getattr(policy, 'collection', {}), CLAIM: None}))
 
 
 def guarded(mon, keys):
@@ -144,14 +145,16 @@ def journey(policy, snapshot, mem, Goal):
             # press B at the PC forever. The trade waits until there is room.
             continue
         request, give = data.species[trade.request]['name'], data.species[trade.give]['name']
+        if policy.collection.get('npc_trade') != trade.index:
+            policy.collection.pop(CLAIM, None)
         policy.collection['npc_trade'] = trade.index
-        policy.collection['phase'] = 'trading'
         if mon.box is not None:
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_npc_trade_pc', label=f'Bring {request} from storage for {trade.npc}’s trade')
         return policy.person(snapshot, 'collection_npc_trade', f'Trade {request} to {trade.npc} for {give}',
                              trade.map_name, trade.script)
     policy.collection.pop('npc_trade', None)
+    policy.collection.pop(CLAIM, None)
     return None
 
 
@@ -188,6 +191,8 @@ def arrive(policy, snapshot):
         else:
             policy.menu = Storage('DEPOSIT', slot, len(snapshot.party))
         return 'a'
+    from .training import identity
+    policy.collection[CLAIM] = identity(mon)
     policy.menu = ChangeBox(mon.box) if mon.box != snapshot.active_box else Storage('WITHDRAW', mon.position, len(snapshot.party))
     return 'a'
 

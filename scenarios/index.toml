@@ -176,3 +176,11 @@ rom_sha1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"
 state_sha256 = "ff7abec24bd0ede725e9451798f36a883dc5cadeacb07c2bda7243ee59bd76f8"
 frames = [2091198738, 2091198738]
 expect = "passes"
+
+[[scenario]]
+name = "blue-route7-battle-never-ends"
+rom_sha1 = "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2"
+state_sha256 = "816e4bfc9434f1d55778e08c9963c97be5448c95cd72c906f9a6816bd87a2dc8"
+frames = [2941221906, 2941221906]
+expect = "passes"
+issue = 859

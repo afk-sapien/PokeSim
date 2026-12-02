@@ -182,6 +182,10 @@ H_VENDING_MACHINE_ITEM = 0xFFDB
 # maximum HP, Attack, Defense, Speed and Special (2 each), then four PP bytes.
 BATTLE_STRUCT = 29
 W_PLAYER_MON_NUMBER = 0xCC2F    # wPlayerMonNumber: the party slot of the player's active mon, from 0
+# wPlayerSelectedMove: the move the player picked for this turn. While a foe's trapping move holds the
+# battler, the battle loop writes CANNOT_MOVE there, and the turn ends before any status check.
+W_PLAYER_SELECTED_MOVE = 0xCCDC
+CANNOT_MOVE = 0xFF
 W_TRANSFORMED_ENEMY_DVS = 0xCCEB    # wTransformedEnemyMonOriginalDVs, kept while the enemy is transformed
 # wPlayerDisabledMoveNumber and wEnemyDisabledMoveNumber: the move ID Disable holds, while it lasts.
 W_PLAYER_DISABLED_MOVE_NUMBER = 0xCCEE
