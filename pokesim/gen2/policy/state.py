@@ -21,6 +21,9 @@ class Goal:
     # The goal waits on the clock or the game and does no work, so the Bicycle loan may start while it waits
     # (policy/story.py, loan_waits).
     waits: bool = False
+    # The species a hunt searches for, which names its menu tasks (invariants.menu_task). None for any other
+    # goal and for a shiny session, which takes any species.
+    species: int | None = None
 
 
 # The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.
