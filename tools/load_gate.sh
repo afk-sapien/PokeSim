@@ -28,6 +28,12 @@ shift
 if [ "$POKESIM_LOAD_GATE_HEAVY" = 1 ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; }; then
   exec "$@"
 fi
+# /dev/shm is RAM, so scratch left there shows up only as low memory. Name it when memory is low.
+avail=$(free -m 2>/dev/null | awk '/^Mem:/ {print $7}')
+if [ -n "$avail" ] && [ "$avail" -lt 4096 ]; then
+  shm=$(df -m /dev/shm 2>/dev/null | awk 'NR == 2 {print $3}')
+  echo "load gate: only $avail MB of memory is available, and /dev/shm (RAM) holds ${shm:-no} MB. Remove finished scratch, see AGENTS.md" >&2
+fi
 SLICE=${POKESIM_LOAD_GATE_SLICE-pokesim-tests.slice}
 if [ -n "$SLICE" ] && { [ "$mode" = pytest ] || [ "$mode" = heavy ]; } && command -v systemd-run >/dev/null 2>&1; then
   # systemd makes up any slice it is asked about and calls it loaded, so only a unit file proves the
