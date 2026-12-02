@@ -391,8 +391,9 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     # A Dratini for each later stage the Pokédex lacks is kept too (pcvalue.family_need), and the hunt
     # counts them with the same function (pcvalue.copies_needed), so it stays open with two held.
     names = {147: ('Dratini', 148), 148: ('Dragonair', 149), 149: ('Dragonite', None)}
-    family = SimpleNamespace(**{**vars(policy), 'data': SimpleNamespace(game='gold', species={
-        dex: {'name': name, 'evolutions': [{'species': later}] if later else []} for dex, (name, later) in names.items()})})
+    family = SimpleNamespace(data=SimpleNamespace(game='gold', species={
+        dex: {'name': name, 'evolutions': [{'species': later}] if later else []} for dex, (name, later) in names.items()}),
+        demand={147: 1}, collection={}, trade_preferences=lambda: {})
     assert hunt_wanted(family, two)(147)
     assert keeps_another(family, two, 147, dvs=better) and keeps_another(family, two, 147, dvs=worse)
 
@@ -412,6 +413,52 @@ def test_trade_demand_collects_enough_spare_copies(monkeypatch):
     assert wanted(policy, view(), 179)
     assert not wanted(policy, view(mon(179)), 179)
     assert wanted(policy, view(mon(179)), 180)
+
+
+def test_a_peer_hunt_rates_the_pc_once_while_the_copies_the_pokedex_and_the_demand_hold(monkeypatch):
+    # The hunts ask for each species they weigh, so the shortfall is kept in the facts (peer_wanted).
+    from pokesim.gen2 import release
+    from pokesim.gen2.collection import peer_wanted
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = SimpleNamespace(data=SimpleNamespace(species={179: {'name': 'Mareep'}, 183: {'name': 'Marill'}}, game='gold'),
+                             demand={179: 1}, collection={}, trade_preferences=lambda: {})
+    asked, work = [], release.release_rated
+    monkeypatch.setattr(release, 'release_rated', lambda *args, **kwargs: asked.append(1) or work(*args, **kwargs))
+    held = snapshot((mon(179),), boxes=(10,) * 14)
+    one = SimpleNamespace(**vars(held), owned=frozenset({179, 183}), hall_of_fame_count=1)
+    assert peer_wanted(policy, one, 179) and not peer_wanted(policy, one, 183) and len(asked) == 1
+    assert peer_wanted(policy, SimpleNamespace(**vars(one)), 179) and len(asked) == 1
+    # The demand is a dict the policy edits in place, so the key holds a sorted copy and sees the edit.
+    policy.demand[183] = 1
+    assert peer_wanted(policy, one, 183) and len(asked) == 2
+
+
+def test_a_hunt_for_a_linked_adventure_s_unown_counts_each_letter_apart(monkeypatch):
+    # The release rates each Unown letter apart (pcvalue.group) and keeps the adventure's own copy of
+    # it plus one for each linked adventure that lacks Unown. One A and one B are each their letter's
+    # only copy, so a trade may give neither (pcvalue.gives). Counted over all letters they were the
+    # one more copy the peer needs, so the hunt never opened and the peer never got its Unown.
+    from pokesim.gen2.collection import hunt_wanted
+    from pokesim.gen2.release import keeps_another, release_rated
+    from pokesim.pcvalue import gives, group
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = SimpleNamespace(data=SimpleNamespace(species={201: {'name': 'Unown'}}, game='gold'),
+                             demand={201: 1}, collection={}, trade_preferences=lambda: {})
+    first_a, second_a, b = (14, 9, 9, 13, 10), (15, 9, 9, 13, 11), (14, 9, 11, 9, 14)
+    assert [group(201, dvs)[1] for dvs in (first_a, second_a, b)] == [1, 1, 2]
+
+    def view(*stored):
+        held = snapshot(stored, boxes=(10,) * 14)
+        return SimpleNamespace(**vars(held), owned=frozenset({201}), hall_of_fame_count=1)
+
+    letters = view(mon(201, dvs=first_a), mon(201, position=1, dvs=b))
+    assert not any(gives(row) for row in release_rated(policy, letters))
+    assert hunt_wanted(policy, letters)(201)
+    assert keeps_another(policy, letters, 201, dvs=second_a) and keeps_another(policy, letters, 201, dvs=b)
+    # A second A is the copy a trade may give, and the hunt closes.
+    spare = view(mon(201, dvs=first_a), mon(201, position=1, dvs=b), mon(201, position=2, dvs=second_a))
+    assert any(gives(row) for row in release_rated(policy, spare))
+    assert not hunt_wanted(policy, spare)(201)
 
 
 def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(monkeypatch):

@@ -223,17 +223,24 @@ def _rank(rated):
 
 class Rating(list):
     """Rated rows in the order given, and the ``inputs`` they were rated with, which a trade ships so
-    another adventure rates an offer as this PC would (trade/worth.py shipped). ``held`` counts the
-    copies by dex number, and ``needed`` gives how many of a species the PC keeps (copies_needed)."""
+    another adventure rates an offer as this PC would (trade/worth.py shipped). ``copies`` counts the
+    copies by group (an Unown by letter), and ``needed`` gives how many of a species the PC keeps
+    (copies_needed)."""
 
-    def __init__(self, rows, inputs, held, needed):
+    def __init__(self, rows, inputs, copies, needed):
         super().__init__(rows)
-        self.inputs, self.held, self.needed = inputs, held, needed
+        self.inputs, self.needed = inputs, needed
+        # Each Unown letter keeps its own copies, so a trade may give one only past its letter's own, and
+        # the letter holding the most counts. All letters together left a peer's hunt shut with one A and
+        # one B held. The hunts ask for each species they weigh, so this is counted once.
+        self.fullest = Counter()
+        for (dex, _), count in copies.items():
+            self.fullest[dex] = max(self.fullest[dex], count)
 
     def short(self, dex):
         """How many more copies of ``dex`` the PC keeps whatever their rank. A hunt for a copy a linked
         adventure lacks opens only while one is short, so its battle keeps each copy it meets."""
-        return max(0, self.needed(dex) - self.held[dex])
+        return max(0, self.needed(dex) - self.fullest[dex])
 
 
 def rate(entries, inputs=Inputs()):
@@ -242,15 +249,14 @@ def rate(entries, inputs=Inputs()):
     When ``inputs.rarity`` raises RatingUnavailable, every row is a floor marked UNRATED, so only an
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
     The only copy of a species keeps its reason, so a request still needs the last-copy confirm."""
-    held = Counter(entry.dex for entry in entries if not entry.egg)
-    needed = copies_needed(held, inputs)
+    copies = Counter(entry.group for entry in entries if not entry.egg)
+    needed = copies_needed(Counter(entry.dex for entry in entries if not entry.egg), inputs)
     try:
-        return Rating(_rate(entries, inputs, needed), inputs, held, needed)
+        return Rating(_rate(entries, inputs, needed), inputs, copies, needed)
     except RatingUnavailable:
-        copies = Counter(entry.group for entry in entries if not entry.egg)
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)
-        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, held, needed)
+        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, copies, needed)
 
 
 def copies_needed(held, inputs=Inputs()):
