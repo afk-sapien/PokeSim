@@ -354,7 +354,8 @@ class Participant:
         collection = getattr(policy, 'collection', None)
         demanded = collection.demand() if hasattr(collection, 'demand') else {}
         demanded = demanded if isinstance(demanded, dict) else {}
-        from ..trade.worth import given
+        from ..trade.worth import given, shipped
+        from ..investment import dex_forms
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
@@ -391,8 +392,9 @@ class Participant:
         # The coordinator passes this to the other linked adventures, whose releases may then let go of
         # copies this adventure traded them.
         player = getattr(getattr(self.emu, 'snapshot', None), 'player_id', None)
+        # The PC's own rating, which the trade score rates an offer to this adventure with.
         return {**payload, 'adventure_id': self.bootstrap.adventure_id, 'player_id': player,
-                'generation': self.bootstrap.generation, 'offers': candidates,
+                'generation': self.bootstrap.generation, 'offers': candidates, 'pc': shipped(rated, dex_forms),
                 'revision': digest(payload), 'trade_blocked': blocked, 'holding': bool(self.store.get('trade_hold'))}
 
     def manual_inventory(self):

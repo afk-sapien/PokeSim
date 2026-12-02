@@ -221,19 +221,28 @@ def _rank(rated):
     return (rated.score, -(rated.rarity or 1), sum(entry.dvs), entry.experience, entry.level)
 
 
+class Rating(list):
+    """Rated rows in the order given, and the ``inputs`` they were rated with, which a trade ships so
+    another adventure rates an offer as this PC would (trade/worth.py shipped)."""
+
+    def __init__(self, rows, inputs):
+        super().__init__(rows)
+        self.inputs = inputs
+
+
 def rate(entries, inputs=Inputs()):
-    """Score every Pokémon and mark which ones may go. Returns Rated rows in the order given.
+    """Score every Pokémon and mark which ones may go. Returns Rated rows in the order given, as a Rating.
 
     When ``inputs.rarity`` raises RatingUnavailable, every row is a floor marked UNRATED, so only an
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
     The only copy of a species keeps its reason, so a request still needs the last-copy confirm."""
     try:
-        return _rate(entries, inputs)
+        return Rating(_rate(entries, inputs), inputs)
     except RatingUnavailable:
         held = Counter(entry.group for entry in entries if not entry.egg)
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if held[entry.group] == 1 else UNRATED)
-        return [Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries]
+        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs)
 
 
 def family_need(held, inputs=Inputs()):

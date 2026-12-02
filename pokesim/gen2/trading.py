@@ -181,9 +181,15 @@ class Participant(BaseParticipant):
                         self.store.trade_preferences())
         memory = Memory(self.emu.pb.memory, self.emu.data)
         player = memory.word('wPlayerID') if getattr(self.emu.snapshot, 'started', False) else None
+        # The PC's own rating, which the trade score rates an offer to this adventure with.
+        from ..trade.worth import shipped
+        from .release import families
+        snapshot, policy = self.emu.snapshot, self.emu.policy
+        rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         return {**payload, 'adventure_id': self.bootstrap.adventure_id, 'player_id': player,
                 'generation': self.bootstrap.generation, 'cartridge_generation': 2,
-                'offers': offers(self.emu, payload), 'revision': digest(payload),
+                'offers': offers(self.emu, payload), 'pc': shipped(rated, families(self.emu.data).forms),
+                'revision': digest(payload),
                 'time_capsule_ready': unlocked(self.emu.snapshot, memory),
                 'trade_blocked': (SEALED if sealed(self.emu.snapshot, self.emu.policy) else
                                   CROWDED if crowded(self.emu.snapshot) else ''),
