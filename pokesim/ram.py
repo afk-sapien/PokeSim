@@ -56,6 +56,7 @@ from pokecore.formulas import day_care_fee, level_at
 from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records, read_daycare
 from pokecore.gen1 import (BIT_TRANSFORMED, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_ENEMY_BATTLE_STATUS3,
                            W_MAP_PAL_OFFSET, W_TOWN_VISITED, read_party)
+from pokecore.identity import GEN1_DEX
 from pokecore.regions import region
 from pokecore import repairs
 
@@ -107,6 +108,11 @@ class PartyMon:
         being named reads as species 0 for as long as the naming screen is up.
         """
         return self.species == 0
+
+    @property
+    def dex(self) -> int | None:
+        """The national Pokédex number of ``species``, which is the cartridge's own index."""
+        return GEN1_DEX.get(self.species)
 
     @property
     def name(self) -> str:

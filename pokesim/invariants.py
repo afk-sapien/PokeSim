@@ -31,6 +31,7 @@ from .events import league_wins
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
 from .runtime.ledger import LIMIT as QUIET_LIMIT
+from .runtime.ledger import pokemon_key
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from .stalls import GEN1_HELD_RISE, held
@@ -220,7 +221,7 @@ class Quiet:
             gained |= self.held is not None and count > self.held
             self.held = count if self.held is None else max(count, self.held)
         for mon in snapshot.party:
-            key = mon.trainer_id, tuple(mon.dvs)
+            key = pokemon_key(mon)
             if getattr(mon, 'egg', False):
                 self.eggs.add(key)
                 continue
@@ -256,14 +257,15 @@ def stand_downs(generation, policy, seen):
 
 
 def party_read(snapshot):
-    """The party as a count of each Pokémon's identity, its trainer ID and DVs, so an evolution or a hatch
-    moves nothing. None when the read is not one to trust: missing, in battle, glitched or mid join."""
+    """The party as a count of each Pokémon's identity, its trainer ID, DVs and evolution family, so an
+    evolution or a hatch moves nothing. None when the read is not one to trust: missing, in battle, glitched
+    or mid join."""
     if snapshot is None or getattr(snapshot, 'in_battle', 0) or not getattr(snapshot, 'valid', True):
         return None
     party = getattr(snapshot, 'party', None) or ()
     if any(getattr(mon, 'pending', False) for mon in party):
         return None
-    return Counter((mon.trainer_id, tuple(mon.dvs)) for mon in party)
+    return Counter(pokemon_key(mon) for mon in party)
 
 
 def menu_task(policy):
@@ -650,7 +652,7 @@ class Invariants:
         if not stable or read == self.party:
             return
         for mon in snapshot.party:
-            self.names[(mon.trainer_id, tuple(mon.dvs))] = getattr(mon, 'nick', None) or str(mon.species)
+            self.names[pokemon_key(mon)] = getattr(mon, 'nick', None) or str(mon.species)
         if self.party is not None:
             for who, moves in ((read - self.party) + (self.party - read)).items():
                 count = self.windows['pc_churn'].add(who, frame, moves)
