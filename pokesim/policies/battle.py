@@ -13,7 +13,8 @@ from ..planning.throws import THROW_BAR, gen1_throw
 from ..ram import PartyMon
 from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES
 
-from pokecore.gen1 import BIT_TRANSFORMED, W_BATTLE_MON, W_ENEMY_MON, W_ENEMY_SPECIES2, W_PLAYER_DISABLED_MOVE
+from pokecore.gen1 import (BIT_TRANSFORMED, CANNOT_MOVE, W_BATTLE_MON, W_ENEMY_MON, W_ENEMY_SPECIES2,
+                           W_PLAYER_DISABLED_MOVE)
 from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
@@ -101,6 +102,16 @@ def hurts(mon, enemy):
 def spent(mon):
     """Whether a move it knows is out of PP. A Kakuna that only ever had Harden is not spent."""
     return any(mid and not pp for mid, pp in zip(mon.moves, mon.pp))
+
+
+def turn_never_comes(me, pick):
+    """Whether the game skips this battler's turn with no end in sight. Sleep and freeze skip the turn, and
+    nothing counts freeze down. Sleep counts down on the battler's own turn, which ends before the count
+    while the pick byte holds CANNOT_MOVE. A foe's trapping move writes it there, and the battle loop gives
+    a sleeper no move pick that would replace it (pokered engine/battle/core.asm 310 to 321, 3076 to 3079
+    and 3331). ``pick`` is the player's pick byte, pokecore.gen1.W_PLAYER_SELECTED_MOVE."""
+    counts_down = me.status & 7 and pick != CANNOT_MOVE
+    return bool(me.status & ASLEEP_OR_FROZEN) and not counts_down
 
 
 def lose_attempt(snapshot, enemy, active, slot):
@@ -463,11 +474,12 @@ def useful_capture(snapshot, species, level, required_move=None, keeps=None):
 
 
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
-                  kind=STORY, flee_tries=0, keeps=None, reserve=None):
+                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
     """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
     ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
     ``reserve`` says whether a catch with its own rule may take the upgrade slot
-    (collection.reserve_allows). An owned species asks ``keeps``, which holds the slot already."""
+    (collection.reserve_allows). An owned species asks ``keeps``, which holds the slot already.
+    ``pick`` is the player's pick byte, as in turn_never_comes."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
@@ -501,8 +513,8 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     from .ledger import LEGENDARY_THROWS, battle_ledger, catch_spent, legendary_retreat
     capture_limit = float('inf') if shiny else LEGENDARY_THROWS if legendary else 5 if repeat_target else 20
     master = next((i for i,(item,qty) in enumerate(snapshot.items) if item==ITEMS['MASTER_BALL'] and qty),None)
-    # A frozen battler never acts, so the catch rules below give it no move to use.
-    frozen = me.status & FROZEN
+    # A battler whose turn never comes never acts, so the catch rules below give it no move to use.
+    stuck = turn_never_comes(me, pick)
     exhausted = catch_spent(snapshot, catch_attempts, capture_limit)
     if legendary and legendary_retreat(snapshot, catch_attempts, missing_species or repeat_target):
         return Decision('run', reason='Retreat and prepare another legendary attempt with balls and storage space')
@@ -526,7 +538,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             return Decision('item',healing,active,'Keep the catcher healthy while preserving the wild Pokémon')
         # What choose_battle tries here, leaves_wild predicts before a hunt travels.
         status_moves = [(MOVES[mid]['accuracy'],i) for i,(mid,pp) in enumerate(zip(me.moves,me.pp))
-                        if pp and calming(mid, enemy) and not frozen]
+                        if pp and calming(mid, enemy) and not stuck]
         if not enemy.status and status_moves and (me.hp > incoming or me.speed > enemy.speed):
             return Decision('fight',max(status_moves)[1],reason='Use sleep or paralysis to help the catch')
         if can_switch and not enemy.status and not status_moves:
@@ -535,7 +547,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                         and p.hp > max((damage(mid,enemy,p) for mid in enemy.moves),default=0)]
             if catchers:
                 return Decision('switch',max(catchers)[1],reason='Bring in a healthy catcher with sleep or paralysis')
-        weakening = [(score,i) for score,i in moves if gentle_hit(me.moves[i], me, enemy) and not frozen]
+        weakening = [(score,i) for score,i in moves if gentle_hit(me.moves[i], me, enemy) and not stuck]
         if not legendary and not shiny and enemy.hp > enemy.max_hp*0.4 and weakening and not enemy.status:
             return Decision('fight',max(weakening)[1],reason='Use a gentle attack with a margin for critical damage')
         one_time = known.get('dex') == 143 or known.get('dex') in (100, 101) and snapshot.map == MAPS['POWER_PLANT']
@@ -559,7 +571,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if enemy.hp <= enemy.max_hp * 0.35 or enemy.status or not moves:
             return Decision("item", ball_index, reason="Catch a missing species, a needed partner, or a stronger reserve")
         weakening = [(score, k) for score, k in moves
-                     if 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not frozen]
+                     if 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
         if weakening:
             return Decision("fight", max(weakening)[1], reason="Weaken the target without an expected knockout")
         if required:
@@ -571,7 +583,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             # experience, while throws at a copy of an owned species only lengthen the walk and spend balls.
             # A missing entry is a collection target, which throws as it stands on any goal (above).
             return Decision('item', ball_index, reason='Catch the capture as it stands, since every move would knock it out')
-    if snapshot.in_battle and not me.status & FROZEN and not hurts(me, enemy):
+    if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's
         # next hit. No switch brings back a battler that cannot hurt the foe, so this one skips the wait
@@ -593,20 +605,21 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     item_index = healing_item(snapshot.items, me, incoming)
     if item_index is not None:
         return Decision("item", item_index, active, "Recover HP or cure status before attacking")
-    if me.status & FROZEN:
-        # Freeze never thaws by itself in these games. Against a foe that cannot finish the
-        # battle either, such as Normal attacks into a Ghost, choosing FIGHT loops forever.
+    if stuck:
+        # Choosing FIGHT only passes the turn. Against a foe that cannot finish the battle either, such as
+        # Normal attacks into a Ghost, it loops forever, and a Blue Route 7 battle lost 1 HP a turn to Wrap
+        # for about 200 turns. A switch leaves the pick byte, so a sleeping partner is no way out either.
         partners = [(mon.level, i) for i, mon in enumerate(snapshot.party)
-                    if i != active and mon.hp > 0 and not mon.status & 39]
+                    if i != active and mon.hp > 0 and not mon.status & ASLEEP_OR_FROZEN]
         if partners:
-            return Decision("switch", max(partners)[1], reason="A frozen Pokémon cannot act, so bring in a partner")
+            return Decision("switch", max(partners)[1], reason="This Pokémon's turn never comes, so bring in a partner")
         fainted = [(mon.level, i) for i, mon in enumerate(snapshot.party) if i != active and mon.hp <= 0]
         revive = next((i for name in ("MAX_REVIVE", "REVIVE") for i, (item, qty) in enumerate(snapshot.items)
                        if item == ITEMS[name] and qty > 0), None)
         if fainted and revive is not None:
-            return Decision("item", revive, max(fainted)[1], "Revive a partner because a frozen Pokémon can never act")
+            return Decision("item", revive, max(fainted)[1], "Revive a partner because this Pokémon's turn never comes")
         if snapshot.in_battle == 1:
-            return Decision("run", reason="Leave a battle that a frozen Pokémon cannot finish")
+            return Decision("run", reason="Leave a battle that a Pokémon whose turn never comes cannot finish")
         if foe_never_attacks(enemy, me):
             return lose_attempt(snapshot, enemy, active, slot)
     revive = fighter_revive(snapshot, active) if snapshot.in_battle == 2 else None
