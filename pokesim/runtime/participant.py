@@ -426,11 +426,10 @@ class Participant:
 
         Live, two games traded the same species back and forth: each copy scored a small gain at the
         coordinator, and the receiver's PC let it go at the next visit. Rated here with the PC's own rules,
-        as the copy it is once held (pcvalue.held_origin): ``gift`` says it stays a gift here, and a
+        as the copy it is once held (pcvalue.incoming): ``gift`` says it stays a gift here, and a
         request from before the flag reads as no gift.
         """
         from .. import pcvalue
-        from ..pcvalue import Entry
         dex, level, gift = data.get('dex'), data.get('level', 5), data.get('gift', False)
         dvs, stat_exp = list(data.get('dvs') or ()), list(data.get('stat_exp') or ())
         if (type(dex) is not int or not 1 <= dex <= 251 or type(level) is not int or not 1 <= level <= 100
@@ -440,8 +439,8 @@ class Participant:
         policy, snapshot = getattr(self.emu, 'policy', None), getattr(self.emu, 'snapshot', None)
         if snapshot is None or not hasattr(policy, 'pc_rated'):
             return {'keep': True}
-        incoming = Entry((-1, 0), (dex, 0), str(data.get('name') or '?')[:20], level, dvs=tuple(dvs),
-                         stat_exp=tuple(stat_exp), origin=pcvalue.held_origin(dex, gift=gift))
+        incoming = pcvalue.incoming(dex, str(data.get('name') or '?')[:20], level, dvs=dvs, stat_exp=stat_exp,
+                                    gift=gift)
         owned = getattr(snapshot, 'owned', None)
         rows = policy.pc_rated(snapshot, extra=(incoming,))
         # The PC visit the trade brings must not release it or a rarer copy (pcvalue.pushes_out).

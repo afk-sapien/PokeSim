@@ -153,9 +153,8 @@ def _with_new(s, species, dvs, rated=None):
     number = dex(species)
     # Rated with the origin release_rated reads once it is held. A gift species is never wild
     # (gift_species), so a wild copy is a legendary or a catch.
-    candidate = pcvalue.Entry((-1, 0), (number, 0), SPECIES.get(species, {}).get('name', '?'), 5,
-                              dvs=tuple(dvs or ()), origin=pcvalue.held_origin(number),
-                              record={'species': species, 'dvs': dvs})
+    candidate = pcvalue.incoming(number, SPECIES.get(species, {}).get('name', '?'), 5, dvs=dvs,
+                                 record={'species': species, 'dvs': dvs})
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 
 

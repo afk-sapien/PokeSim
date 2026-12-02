@@ -15,7 +15,6 @@ from ..trade.preferences import identity, signature
 from .facts import facts
 
 BOX_CAPACITY = 20
-UNOWN = 201
 # The Exp. Share item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the
 # only one, so it comes off its holder before a release (ledger.py).
 EXP_SHARE = 0x39
@@ -57,17 +56,6 @@ def switch_box(snapshot):
         return None
     box = roomiest_box(snapshot)
     return box if box is not None and BOX_CAPACITY - counts[box] >= 2 else None
-
-
-def _letter(mon):
-    attack, defense, speed, special = mon.dvs[-4:]
-    first, second = attack << 4 | defense, speed << 4 | special
-    value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return value // 10 + 1
-
-
-def _group(mon):
-    return (UNOWN, _letter(mon)) if mon.species == UNOWN else (mon.species, 0)
 
 
 def _keys(mon):
@@ -333,15 +321,15 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
 def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
     """The PC rated as the next release rates it, with one more copy of ``dex`` last.
 
-    The copy carries the origin release_rated will read once it is held. Crystal's caught data marks
+    The copy carries the group and origin release_rated will read once it is held (pcvalue.incoming). Crystal's caught data marks
     a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
     every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
     ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
     keeps once caught."""
-    from ..pcvalue import Entry, held_origin
+    from ..pcvalue import incoming
     names = getattr(policy.data, 'species', {})
-    phantom = Entry((-1, 0), (dex, 0), names.get(dex, {}).get('name', '?'), level, dvs=tuple(dvs or ()),
-                    origin=held_origin(dex, gift=gift and getattr(policy.data, 'game', '') == 'crystal'))
+    phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
+                       gift=gift and getattr(policy.data, 'game', '') == 'crystal')
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 
@@ -386,7 +374,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     ``rewards`` the League reward marks (rewards.marks) and ``requested`` maps a trade key to an owner's
     release request, which goes to the one Pokémon it names (named_requests).
     """
-    from ..pcvalue import Entry, held_origin
+    from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
     preferences, requested = preferences or {}, requested or {}
     locked = {key for key, value in preferences.items() if value.get('state') in ('locked', 'withdrawn')}
@@ -399,7 +387,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
         origin = held_origin(mon.species, reward=mark(mon.trainer_id, mon.dvs) in rewards, gift=gift(mon),
                              stranger=owners is not None and mon.trainer_id not in owners)
         rows.append(Entry(
-            None if mon.box is None else (mon.box, mon.position), _group(mon), names.get(mon.species, '?'),
+            None if mon.box is None else (mon.box, mon.position), group(mon.species, mon.dvs), names.get(mon.species, '?'),
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), bool(set(partners) & keys), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
