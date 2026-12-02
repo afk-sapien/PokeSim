@@ -23,6 +23,7 @@ import warnings
 
 from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS, W_PLAYER_MON_NUMBER
 
+from . import config
 from .cartridges import rom_candidates
 from .checkpoints import read_manifest
 from .game_data import VARIANT_ENV, current_variant
@@ -32,6 +33,7 @@ from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, 
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
 from .runtime.headless import HeadlessRun
+from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, Supervisor
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, collected, held_rose
 from .strategy_data import EVENTS, ITEMS
@@ -355,7 +357,6 @@ class Scenario:
     edits: dict = field(default_factory=dict)
     budget_game_minutes: int = 240
     max_quiet_game_minutes: int = 90
-    battle_timeout_game_minutes: int = 30
     max_reloads: int = 2
     # An event type that must happen, such as badge or champion. Both generations also mark a new
     # Pokédex entry (owned) and a stand-down (stand_down). Gen II marks a timed hunt (timed_hunt), a
@@ -950,7 +951,9 @@ def play(scenario, rom=None, progress=None):
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
             hopeless = battle_frame is not None and watch.hopeless(snapshot)
-            if battle_frame and (run.frame - battle_frame >= scenario.battle_timeout_game_minutes * MINUTE or hopeless):
+            # A battle times out on the application's own limit, so a replay gives it no more time than the app.
+            if battle_frame and (run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
+                                 or hopeless):
                 # The application reloads a save from before a battle that never ends, and restarts
                 # the League attempt from its entry save when that did not help. Gen II restarts it at
                 # once when the battle inside the League cannot be won.

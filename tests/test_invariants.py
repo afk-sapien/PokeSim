@@ -133,6 +133,54 @@ def test_the_same_menu_task_started_again_and_again_trips_task_repeat():
     assert counters.tripped['task_repeat'] == 'the Storage deposit 2 menu task started 4 times in 60 game minutes, more than 3'
 
 
+def hunting(goal, species):
+    policy = gen2_policy()
+    policy.goal, policy.collection = SimpleNamespace(key=goal), {'target': {'species': species}}
+    return policy
+
+
+def cast(counters, policy, casts, frame):
+    """Cast the Super Rod ``casts`` times, one every half game minute from ``frame``. Returns what tripped
+    and the frame after the last cast."""
+    tripped = []
+    for _ in range(casts):
+        policy.menu = None
+        tripped += counters.observe(policy, read(LEAD), frame)
+        policy.menu = Task('Use', 61)
+        tripped += counters.observe(policy, read(LEAD), frame + MINUTE // 4)
+        frame += MINUTE // 2
+    return tripped, frame
+
+
+def test_casts_for_different_hunt_targets_count_apart():
+    # Each hunt target ends on its own budget near 50 casts (gen2/collection.py observe_search). A Crystal
+    # replay cast 65 times in one game hour across three targets, three healthy hunts, and tripped at 64.
+    counters, policy = Invariants(2), hunting('collection_fish', 129)
+    tripped, frame = cast(counters, policy, 22, 0)
+    for species in (118, 147):
+        policy.collection['target'] = {'species': species}
+        more, frame = cast(counters, policy, 22, frame)
+        tripped += more
+    assert frame < 60 * MINUTE and tripped == []
+    assert counters.report()['task_repeat'] == [22, 'Use 61 hunt:129']
+
+
+def test_one_hunt_target_cast_past_the_limit_still_trips_task_repeat():
+    counters, policy = Invariants(2), hunting('collection_fish', 148)
+    tripped, _ = cast(counters, policy, 65, 0)
+    assert tripped == ['task_repeat']
+    assert counters.tripped['task_repeat'] == ('the Use 61 hunt:148 menu task started 65 times in 60 game minutes, '
+                                               'more than 64')
+
+
+def test_a_menu_task_outside_a_hunt_goal_keeps_its_bare_key():
+    # A hunt's target stays kept while training or another errand runs first, and those tasks are no hunt's.
+    counters, policy = Invariants(2, limits={'task_repeat': 1}), hunting('collection_train', 148)
+    tripped, _ = cast(counters, policy, 2, 0)
+    assert tripped == ['task_repeat']
+    assert counters.tripped['task_repeat'] == 'the Use 61 menu task started 2 times in 60 game minutes, more than 1'
+
+
 def test_a_menu_task_begun_in_battle_is_the_battle_clocks_and_counts_nothing():
     # Each battle turn starts a move or ball task, and the battle timeout already judges a battle.
     counters, policy = Invariants(2, limits={'task_repeat': 3, 'task_minutes': 1}), gen2_policy()

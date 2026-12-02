@@ -171,6 +171,36 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
     assert play(scenario)['failure'] == failure
 
 
+@pytest.mark.parametrize('seconds', [None, 120])
+def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkeypatch, seconds):
+    # The hosted app reloads a battle that runs past config.BATTLE_TIMEOUT_SECONDS, so a replay that gave a
+    # battle longer would pass on time the app does not give. It reads the same value, as late as the app.
+    import pokesim.scenarios as scenarios
+    from pokesim import config
+    from pokesim.runtime.reload import FRAMES_PER_SECOND
+    if seconds is not None:
+        monkeypatch.setattr(config, 'BATTLE_TIMEOUT_SECONDS', seconds)
+    limit = config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    snapshot = SimpleNamespace(in_battle=1, enemy_species=0, started=False, map_name='Route 36', party=[])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    run.frame = begun = 1000
+
+    def step(_):
+        run.frame += 60
+    run.step = step
+    # The battle began at frame 1000 and never ends.
+    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
+                            battle_clock=lambda snapshot, since, frame: begun, hopeless=lambda snapshot: False)
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, max_reloads=0))
+    assert result['failure'] == 'a battle could not end after 0 reloads'
+    # As the app, a battle exactly at the limit runs on, and the first step past it times out.
+    assert run.frame == begun + limit + 60
+
+
 def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, monkeypatch):
     # A run that boxes a Kakuna and takes it out again every 10 game seconds still achieves something each
     # minute, so only the PC churn counter stops it.
