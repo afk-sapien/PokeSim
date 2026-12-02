@@ -397,6 +397,23 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     assert keeps_another(family, two, 147, dvs=better) and keeps_another(family, two, 147, dvs=worse)
 
 
+def test_trade_demand_collects_enough_spare_copies(monkeypatch):
+    # One linked adventure asking means one copy more than the adventure's own, counted by the PC's
+    # rating (pcvalue.copies_needed) as the hunt above counts it. A missing entry is wanted either way.
+    from pokesim.gen2.collection import wanted
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = SimpleNamespace(data=SimpleNamespace(species={179: {'name': 'Mareep'}}, game='gold'),
+                             demand={179: 1}, collection={}, trade_preferences=lambda: {})
+
+    def view(*stored):
+        held = snapshot(stored, party=(mon(179, box=None),), boxes=(10,) * 14)
+        return SimpleNamespace(**vars(held), owned=frozenset({179}), hall_of_fame_count=1)
+
+    assert wanted(policy, view(), 179)
+    assert not wanted(policy, view(mon(179)), 179)
+    assert wanted(policy, view(mon(179)), 180)
+
+
 def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(monkeypatch):
     from pokesim.gen2.collection import peer_store_slots
     from pokesim.gen2.release import supply_room
