@@ -187,8 +187,9 @@ decline, claims = return_claims.decline, return_claims.claims
 def observe_events(store, snapshot, memory, walking=None, keeps=None):
     """Reopen Sudowoodo, Snorlax, the one-time gifts and trades after walking, once the Champion has finished the story.
 
-    ``keeps(dex)`` says whether the PC would keep one more copy. A return or gift it would release is
-    skipped until the next walking milestone and journaled once, so it is not received to be released.
+    ``keeps(dex, gift=False)`` says whether the PC would keep one more copy, a gift's rated as a gift. A
+    return or gift it would release is skipped until the next walking milestone and journaled once, so
+    it is not received to be released.
     """
     data = snapshot.data
     steps = walking if walking is not None else store.get(STEPS) or {}
@@ -251,7 +252,8 @@ def observe_events(store, snapshot, memory, walking=None, keeps=None):
                 changed |= write_byte(memory, data, 'wVariableSprites', SPRITE_TWIN, WEIRD_TREE)
         for key, name, room, done, dexes in offers(data):
             changed |= _offer(db, found, clocks, events, snapshot, memory, ok, (key, name, room, done, dexes),
-                              total, every, now, keeps if key.startswith('gift_') else None)
+                              total, every, now,
+                              (lambda dex: keeps(dex, gift=True)) if keeps and key.startswith('gift_') else None)
         if ok and (sprite := weird_tree(snapshot)) is not None:
             changed |= write_byte(memory, data, 'wVariableSprites', sprite, WEIRD_TREE)
         if value != saved:

@@ -354,7 +354,8 @@ class Participant:
         collection = getattr(policy, 'collection', None)
         demanded = collection.demand() if hasattr(collection, 'demand') else {}
         demanded = demanded if isinstance(demanded, dict) else {}
-        from ..trade.worth import given
+        from ..trade.worth import given, shipped
+        from ..investment import dex_forms
         rated = policy.pc_rated(snapshot) if snapshot is not None and hasattr(policy, 'pc_rated') else None
         gives = given(rated) if isinstance(rated, (list, tuple)) else None
         inv = normalise(self.bootstrap.adventure_id, '', payload, demand=demanded, gives=gives)
@@ -391,8 +392,9 @@ class Participant:
         # The coordinator passes this to the other linked adventures, whose releases may then let go of
         # copies this adventure traded them.
         player = getattr(getattr(self.emu, 'snapshot', None), 'player_id', None)
+        # The PC's own rating, which the trade score rates an offer to this adventure with.
         return {**payload, 'adventure_id': self.bootstrap.adventure_id, 'player_id': player,
-                'generation': self.bootstrap.generation, 'offers': candidates,
+                'generation': self.bootstrap.generation, 'offers': candidates, 'pc': shipped(rated, dex_forms),
                 'revision': digest(payload), 'trade_blocked': blocked, 'holding': bool(self.store.get('trade_hold'))}
 
     def manual_inventory(self):
@@ -425,21 +427,22 @@ class Participant:
         """Whether the PC would keep an incoming trade rather than release it as the next spare.
 
         Live, two games traded the same species back and forth: each copy scored a small gain at the
-        coordinator, and the receiver's PC let it go at the next visit. Rated here with the PC's own rules.
+        coordinator, and the receiver's PC let it go at the next visit. Rated here with the PC's own rules,
+        as the copy it is once held (pcvalue.incoming): ``gift`` says it stays a gift here, and a
+        request from before the flag reads as no gift.
         """
         from .. import pcvalue
-        from ..pcvalue import Entry
-        dex, level = data.get('dex'), data.get('level', 5)
+        dex, level, gift = data.get('dex'), data.get('level', 5), data.get('gift', False)
         dvs, stat_exp = list(data.get('dvs') or ()), list(data.get('stat_exp') or ())
         if (type(dex) is not int or not 1 <= dex <= 251 or type(level) is not int or not 1 <= level <= 100
-                or any(len(values) not in (0, 5) or any(type(value) is not int or value < 0 for value in values)
+                or type(gift) is not bool or any(len(values) not in (0, 5) or any(type(value) is not int or value < 0 for value in values)
                        for values in (dvs, stat_exp))):
             raise ValueError('Invalid incoming Pokémon')
         policy, snapshot = getattr(self.emu, 'policy', None), getattr(self.emu, 'snapshot', None)
         if snapshot is None or not hasattr(policy, 'pc_rated'):
             return {'keep': True}
-        incoming = Entry((-1, 0), (dex, 0), str(data.get('name') or '?')[:20], level, dvs=tuple(dvs),
-                         stat_exp=tuple(stat_exp), origin='traded')
+        incoming = pcvalue.incoming(dex, str(data.get('name') or '?')[:20], level, dvs=dvs, stat_exp=stat_exp,
+                                    gift=gift)
         owned = getattr(snapshot, 'owned', None)
         rows = policy.pc_rated(snapshot, extra=(incoming,))
         # The PC visit the trade brings must not release it or a rarer copy (pcvalue.pushes_out).

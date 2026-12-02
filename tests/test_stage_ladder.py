@@ -720,6 +720,32 @@ def test_a_load_gate_without_the_slices_runs_uncapped(tmp_path, monkeypatch, fra
     assert not log.exists()
 
 
+@pytest.mark.linux_host
+@pytest.mark.parametrize('available', [1500, 9000])
+def test_a_load_gate_names_the_ram_disk_when_memory_is_low(tmp_path, monkeypatch, available):
+    # /dev/shm is RAM. Finished test scratch once filled 13 GB of it, and runs saw only low memory.
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'free').write_text(
+        '#!/bin/sh\necho "               total        used        free      shared  buff/cache   available"\n'
+        f'echo "Mem:           32009       28836         432        9576       12844        {available}"\n',
+        encoding='utf-8')
+    (bin_dir / 'df').write_text(
+        '#!/bin/sh\necho "Filesystem     1M-blocks  Used Available Use% Mounted on"\n'
+        'echo "tmpfs              16005 12686      3320  80% /dev/shm"\n', encoding='utf-8')
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    monkeypatch.setenv('PATH', f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
+    monkeypatch.setenv('POKESIM_LOAD_GATE_SLICE', '')
+    monkeypatch.delenv('POKESIM_LOAD_GATE_HEAVY', raising=False)
+    gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
+    done = subprocess.run(['sh', gate, 'heavy', 'echo', 'ran'], capture_output=True, text=True, timeout=30, check=True)
+    assert done.stdout == 'ran\n'
+    named = f'{available} MB' in done.stderr and '/dev/shm' in done.stderr and '12686 MB' in done.stderr
+    assert named is (available < 4096)
+
+
 def slices_installed():
     """Whether a systemd user manager runs here with the PokeSim tests slice installed."""
     try:

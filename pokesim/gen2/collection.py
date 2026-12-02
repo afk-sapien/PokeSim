@@ -391,11 +391,28 @@ def own_wanted(policy, snapshot, species):
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
 
 
-def peer_wanted(policy, snapshot, species):
-    """Whether the PC holds fewer copies of ``species`` than its own one and one more for each linked
-    adventure that misses it."""
-    demand = policy.demand.get(species, 0)
-    return bool(demand) and held_counts(policy, snapshot)[species] < demand + 1
+def peer_wanted(policy, snapshot, species, short=None):
+    """Whether a linked adventure misses ``species`` and the PC keeps one more copy of it whatever its
+    rank (copies_short), so the battle keeps every copy the hunt meets. ``short`` gives copies_short's
+    answer, for a caller that asks about each species of one snapshot (hunt_wanted)."""
+    if not policy.demand.get(species):
+        return False
+    return (short() if short else copies_short(policy, snapshot))(species) > 0
+
+
+def copies_short(policy, snapshot):
+    """How many more copies of a species the PC keeps whatever their rank (pcvalue.Rating.short).
+
+    It reads only the copies held, the Pokédex and the demand, so it is kept in the facts while those
+    hold, keyed as item_hunts keys its answer. The rating's own key also reads the trade settings, the
+    League marks, the owner's requests and the Favor setting from the store. On a deep Gold save the
+    Pokédex hunt and the contest ask for about 54 species in each decision that weighs a hunt, and
+    building that key on each ask took 13 of 47 seconds of decisions."""
+    from .release import release_rated
+    demand = policy.demand
+    inputs = (snapshot.party, snapshot.stored, getattr(snapshot, 'owned', ()), tuple(sorted(demand.items())))
+    rated = lambda: policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)  # noqa: E731
+    return facts(policy).answer('copies short', inputs, lambda: rated().short)
 
 
 def hunt_wanted(policy, snapshot):
@@ -412,8 +429,12 @@ def hunt_wanted(policy, snapshot):
         return supply_room(policy, snapshot)
 
     @cache
+    def short():
+        return copies_short(policy, snapshot)
+
+    @cache
     def hunted(species):
-        return own_wanted(policy, snapshot, species) or peer_wanted(policy, snapshot, species) and room()
+        return own_wanted(policy, snapshot, species) or peer_wanted(policy, snapshot, species, short) and room()
     return hunted
 
 

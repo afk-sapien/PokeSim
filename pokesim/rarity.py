@@ -145,6 +145,15 @@ class Families:
                 self.parent.setdefault(child, key)
         self._forms = {}
 
+    @classmethod
+    def known(cls, forms):
+        """Tables holding only final forms already worked out, as ``forms`` maps them by key, such as the
+        ones another adventure ships with its trade inventory (trade/worth.py). A key they leave out is an
+        unknown species, rated by the DV total."""
+        families = cls({}, {})
+        families._forms = {key: tuple(tuple(row) for row in rows) for key, rows in forms.items()}
+        return families
+
     def path_ids(self, path):
         """The move ids in a final form's pool, level-up moves on the way and its taught TMs and HMs."""
         return sorted({move for key in path for move in self.species[key][2]} | set(self.machines.get(path[-1], ())))
@@ -161,18 +170,19 @@ class Families:
     def forms(self, key):
         """The family's final forms reachable from ``key``, each scored with the moves learned on
         the way from the family's first stage, or None for an unknown species."""
+        if key in self._forms:
+            return self._forms[key]
         if key not in self.species:
             return None
-        if key not in self._forms:
-            root, chain = key, [key]
-            while root in self.parent and self.parent[root] not in chain:
-                root = self.parent[root]
-                chain.insert(0, root)
-            rows = []
-            for path in self.finals(key, chain):
-                stats, types = self.species[path[-1]][:2]
-                rows.append(form(stats, tuple(types), self.path_moves(path)))
-            self._forms[key] = tuple(rows)
+        root, chain = key, [key]
+        while root in self.parent and self.parent[root] not in chain:
+            root = self.parent[root]
+            chain.insert(0, root)
+        rows = []
+        for path in self.finals(key, chain):
+            stats, types = self.species[path[-1]][:2]
+            rows.append(form(stats, tuple(types), self.path_moves(path)))
+        self._forms[key] = tuple(rows)
         return self._forms[key]
 
     def score(self, key, dvs):

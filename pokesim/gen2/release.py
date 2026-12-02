@@ -15,12 +15,9 @@ from ..trade.preferences import identity, signature
 from .facts import facts
 
 BOX_CAPACITY = 20
-UNOWN = 201
 # The Exp. Share item number in all three games (pret constants/item_constants.asm). Mr. Pokémon gives the
 # only one, so it comes off its holder before a release (ledger.py).
 EXP_SHARE = 0x39
-# The legendary birds, Mewtwo and Mew, the legendary beasts, Lugia, Ho-Oh and Celebi, as the journal names them.
-LEGENDARY_DEX = frozenset({144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251})
 # Crystal's caught landmark for a gift and for an event Pokémon (pokecore gen2/ram.py caught_details).
 GIFT_LANDMARK, EVENT_LANDMARK = 0x7E, 0x7F
 
@@ -59,17 +56,6 @@ def switch_box(snapshot):
         return None
     box = roomiest_box(snapshot)
     return box if box is not None and BOX_CAPACITY - counts[box] >= 2 else None
-
-
-def _letter(mon):
-    attack, defense, speed, special = mon.dvs[-4:]
-    first, second = attack << 4 | defense, speed << 4 | special
-    value = ((first & 0x60) << 1) | ((first & 0x06) << 3) | ((second & 0x60) >> 3) | ((second & 0x06) >> 1)
-    return value // 10 + 1
-
-
-def _group(mon):
-    return (UNOWN, _letter(mon)) if mon.species == UNOWN else (mon.species, 0)
 
 
 def _keys(mon):
@@ -238,15 +224,15 @@ def refill_takes(policy, snapshot, box, position):
     return row is None or takes(row, headroom(snapshot))
 
 
-def keeps_another(policy, snapshot, dex, level=5, dvs=None):
+def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
     """Whether the PC would keep one more copy of ``dex`` (pcvalue.worth), with ``dvs`` when known.
 
     A walking return or a repeat gift is skipped when its Pokémon would be the next spare, as
     Sudowoodo, Eevee and Tyrogue were, received and released again every return. Its DVs are rolled
     in the encounter, so it is rated with none and only beats copies through a plan's demand or by
     being the first. With ``dvs`` it is kept by the same rule as a Gen I catch (collection.improves).
-    Crystal's caught data marks a gift, which Gold and Silver cannot tell from a catch. It is rated
-    as the next release rates the PC, and not kept when the PC visit it brings would release it or a
+    The copy is rated with the origin it will carry (_with_new): ``gift`` for a gift, otherwise a
+    catch. It is rated as the next release rates the PC, and not kept when the PC visit it brings would release it or a
     rarer copy for it (pcvalue.pushes_out). This is the Gen II catch rule for an owned species, the
     one every catch of an owned species asks with the wild DVs. A copy kept for an improve reason is
     noted on the policy's goal watch, so its catch writes an ``improve`` row. Before the Hall of Fame
@@ -256,7 +242,7 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None):
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
     # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
-    found = pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs), missing=owned is not None and dex not in owned,
+    found = pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
                           headroom=headroom(snapshot) if boxes else None,
                           active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
                           story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
@@ -332,15 +318,18 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(snapshot), missing=True)
 
 
-def _with_new(policy, snapshot, dex, level=5, dvs=None):
-    """The PC rated as the next release rates it, with one more copy of ``dex`` last."""
-    from ..pcvalue import Entry
+def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
+    """The PC rated as the next release rates it, with one more copy of ``dex`` last.
+
+    The copy carries the group and origin release_rated will read once it is held (pcvalue.incoming). Crystal's caught data marks
+    a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
+    every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
+    ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
+    keeps once caught."""
+    from ..pcvalue import incoming
     names = getattr(policy.data, 'species', {})
-    origin = 'gift' if getattr(policy.data, 'game', '') == 'crystal' else 'caught'
-    if dex in LEGENDARY_DEX:
-        origin = 'legendary'
-    phantom = Entry((-1, 0), (dex, 0), names.get(dex, {}).get('name', '?'), level, dvs=tuple(dvs or ()),
-                    origin=origin)
+    phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
+                       gift=gift and getattr(policy.data, 'game', '') == 'crystal')
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 
@@ -385,7 +374,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     ``rewards`` the League reward marks (rewards.marks) and ``requested`` maps a trade key to an owner's
     release request, which goes to the one Pokémon it names (named_requests).
     """
-    from ..pcvalue import Entry
+    from ..pcvalue import Entry, group, held_origin
     from ..rewards import mark
     preferences, requested = preferences or {}, requested or {}
     locked = {key for key, value in preferences.items() if value.get('state') in ('locked', 'withdrawn')}
@@ -395,18 +384,10 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
     named = named_requests(mons, requested)
     for index, mon in enumerate(mons):
         keys = set(_keys(mon))
-        if mark(mon.trainer_id, mon.dvs) in rewards:
-            origin = 'reward'
-        elif mon.species in LEGENDARY_DEX:
-            origin = 'legendary'
-        elif gift(mon):
-            origin = 'gift'
-        elif owners is not None and mon.trainer_id not in owners:
-            origin = 'traded'
-        else:
-            origin = 'caught'
+        origin = held_origin(mon.species, reward=mark(mon.trainer_id, mon.dvs) in rewards, gift=gift(mon),
+                             stranger=owners is not None and mon.trainer_id not in owners)
         rows.append(Entry(
-            None if mon.box is None else (mon.box, mon.position), _group(mon), names.get(mon.species, '?'),
+            None if mon.box is None else (mon.box, mon.position), group(mon.species, mon.dvs), names.get(mon.species, '?'),
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
             bool(locked & keys), bool(set(partners) & keys), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,

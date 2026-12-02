@@ -2,7 +2,6 @@
 from dataclasses import asdict
 
 from .battle import HEALING, damage, effectiveness, ranked_moves
-from ..events import LEGENDARY_DEX
 from ..game_data import current_variant
 from ..planning.readiness import hp_stat, matched, score as matchup, stat as trainer_stat
 from ..pokemon import experience_at_level
@@ -180,7 +179,7 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
     ``requested`` maps a trade key to an owner's release request, which goes to the one Pokémon it
     names (named_requests).
     """
-    from ..pcvalue import Entry
+    from ..pcvalue import Entry, held_origin
     from ..rewards import mark
     from ..trade.preferences import identity, legacy_lock
     preferences, requested = preferences or {}, requested or {}
@@ -193,16 +192,10 @@ def entries(s, preferences=None, roles=(), stock=(), partners=frozenset(), gifts
         dex, trainer, dvs = data.get('dex', 0), mon.get('trainer_id'), tuple(mon.get('dvs') or ())
         state = (preferences.get(identity(mon)) or {}).get('state') if preferences and trainer is not None else None
         kind = stock_kind(stock, mon['species'])
-        if trainer is not None and len(dvs) == 5 and mark(trainer, dvs) in rewards:
-            origin = 'reward'
-        elif dex in LEGENDARY_DEX:
-            origin = 'legendary'
-        elif trainer == player and mon['species'] in gifts:
-            origin = 'gift'
-        elif player is not None and trainer is not None and trainer != player and trainer not in partners:
-            origin = 'traded'
-        else:
-            origin = 'caught'
+        origin = held_origin(dex, reward=trainer is not None and len(dvs) == 5 and mark(trainer, dvs) in rewards,
+                             gift=trainer == player and mon['species'] in gifts,
+                             stranger=player is not None and trainer is not None and trainer != player
+                             and trainer not in partners)
         rows.append(Entry(
             None if mon['box'] is None else (mon['box'], mon['position']), (dex, 0),
             DEX_NAMES.get(dex, data.get('name', '?').replace('_', ' ').title()),

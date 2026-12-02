@@ -546,18 +546,23 @@ class Shortcut:
         yield 'a'
 
     def open_pause(self):
-        """From the overworld or a field menu, reach the start menu."""
-        for _ in range(30):
+        """From the overworld or a field menu, reach the start menu.
+
+        Text the game prints on the way, such as a Gen 2 phone call, is passed and uses none of the 30 tries.
+        It is the game talking, not the menu refusing. The step budget still ends text that never stops.
+        """
+        tries = 0
+        while tries < 30:
             screen = self.obs.screen
             if screen == 'pause':
                 return
+            if screen in ('dialogue', 'transition'):
+                yield from self.text_or_wait()
+                continue
+            tries += 1
             if screen == 'overworld':
                 yield 'start'
                 yield from self.until_screen('pause', 'overworld', limit=6, press_text=False)
-                if self.obs.screen == 'overworld':
-                    continue
-            elif screen in ('dialogue', 'transition'):
-                yield from self.text_or_wait()
             elif screen in BACKABLE:
                 yield 'b'
             else:

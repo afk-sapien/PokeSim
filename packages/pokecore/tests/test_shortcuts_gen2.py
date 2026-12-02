@@ -1022,6 +1022,26 @@ def test_field_heal_turns_to_the_pocket_and_finishes_at_the_overworld(version):
     assert game.screen == 'overworld' and 'left' in game.inputs
 
 
+def test_a_phone_call_on_the_way_to_the_start_menu_is_passed_and_the_item_still_used():
+    # Crystal seed 7 on the deep post-game rung: a call rang as the shortcut pressed START. Its 12 pages
+    # printed slowly and used up the start menu's 30 tries, so the stone use stopped as a menu that did not
+    # respond. This fake prints a page at once, one try a page, so 40 pages stand in for that call.
+    game = Game2(items=[(POTION, 1)])
+    call = [f'Page {page} of the call.' for page in range(1, 41)]
+    rang = []
+
+    def press_overworld(button):
+        if button == 'start' and not rang:
+            rang.append(button)
+            game.say(*call, then=game.go_overworld)
+        elif button == 'start':
+            game.go_pause()
+    game.press_overworld = press_overworld
+    result = use_item(game.port(), POTION, 1)
+    assert done(result) and result['shortcut']['item_consumed'], result
+    assert rang and game.count(POTION) == 0 and game.screen == 'overworld'
+
+
 def test_berry_and_battle_heal_rest_at_the_battle_menu():
     game = Game2(items=[(BERRY, 1)], battle=1, screen='battle_menu')
     result = use_item(game.port(), BERRY, 0)

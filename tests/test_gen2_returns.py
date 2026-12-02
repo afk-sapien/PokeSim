@@ -716,10 +716,10 @@ def test_a_gift_flag_without_a_new_copy_opens_again_away_from_the_room(world):
     assert not world.event('EVENT_GOT_TYROGUE_FROM_KIYO')
 
 
-@pytest.mark.parametrize('flag, dex, title', [
-    ('EVENT_GOT_EEVEE', 133, 'Skipped the Eevee gift'),
-    ('EVENT_FOUGHT_SUDOWOODO', 185, 'Skipped the returning Sudowoodo')])
-def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(world, flag, dex, title):
+@pytest.mark.parametrize('flag, dex, title, gift', [
+    ('EVENT_GOT_EEVEE', 133, 'Skipped the Eevee gift', True),
+    ('EVENT_FOUGHT_SUDOWOODO', 185, 'Skipped the returning Sudowoodo', False)])
+def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(world, flag, dex, title, gift):
     # Live, Gold released the returning Sudowoodo 11 seconds after catching it, and Eevee every 20 hours.
     from pokesim import return_claims
     from pokesim.gen2.returns import observe_events
@@ -728,19 +728,20 @@ def test_a_return_or_gift_the_pc_would_release_is_skipped_and_journaled_once(wor
     snap.party, snap.stored = [SimpleNamespace(species=dex)], []
     world.flag(flag)
     world.walk(10)
-    observe_events(world.store, snap, world.memory, keeps=lambda species: False)
+    observe_events(world.store, snap, world.memory, keeps=lambda species, gift=False: False)
     asked = []
     for total in (60, 110):
         world.walk(total)
         events, changed = observe_events(world.store, snap, world.memory,
-                                         keeps=lambda species: asked.append(species) or False)
+                                         keeps=lambda species, gift=False: asked.append((species, gift)) or False)
         assert [event.title for event in events] == ([title] if total == 60 else [])
         assert not changed and world.event(flag)
     rows = return_claims.events(world.store.db).values()
-    assert asked == [dex, dex] and any(row['state'] == ledger.DECLINED for row in rows)
+    # A gift is rated as the gift it arrives as, a returning encounter as the catch it becomes.
+    assert asked == [(dex, gift)] * 2 and any(row['state'] == ledger.DECLINED for row in rows)
     # Once the PC would keep it, the next milestone opens it as before.
     world.walk(160)
-    events, _ = observe_events(world.store, snap, world.memory, keeps=lambda species: True)
+    events, _ = observe_events(world.store, snap, world.memory, keeps=lambda species, gift=False: True)
     assert events[0].type == 'event_return' and events[0].title.endswith(('available', 'has returned!'))
     rows = return_claims.events(world.store.db).values()
     assert rows and all(row['state'] == ledger.DELIVERED for row in rows)

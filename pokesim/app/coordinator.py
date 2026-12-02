@@ -31,7 +31,7 @@ from .registry import digest, identifier, validate_id
 from pokecore.identity import legacy
 from ..trade import PREPARE_SECONDS
 from ..trade.preferences import FIRST, find
-from ..trade.worth import gain
+from ..trade.worth import Receiver, arrives_as_gift, gain
 
 log = logging.getLogger(__name__)
 TERMINAL = {'completed', 'aborted'}
@@ -643,6 +643,10 @@ class Coordinator:
 
     @staticmethod
     def _offer_for(offer, recipient):
+        """``offer`` as ``recipient`` holds it once traded: the species it evolves into on the cable, and
+        whether it stays a gift there (arrives_as_gift), which its accept check (_would_keep) asks with."""
+        if arrives_as_gift(offer, recipient):
+            offer = {**offer, 'gift': True}
         if offer.get('cartridge_generation') == 2 and recipient.get('cartridge_generation', 1) == 1:
             dex = offer.get('dex')
             return {**offer, 'arrived_dex': {64: 65, 67: 68, 75: 76, 93: 94}.get(dex, dex)}
@@ -1282,16 +1286,17 @@ class Coordinator:
                        if settings[aid]['enabled'] and time.time() - last.get(aid, 0) >= COOLDOWN_SECONDS
                        and aid not in waiting]
         candidates = []
+        # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
+        # score every offer once per pair rather than once per combination.
+        receivers = {aid: Receiver(inv) for aid, inv in inventories}
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
                 if not paired(left_id, right_id):
                     continue
-                # Each gain rates a whole PC (trade/worth.py), so score every offer once per pair
-                # rather than once per combination.
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]
-                theirs_by_give = [gain(right, give).points for give in gives]
-                mine_by_take = [gain(left, take).points for take in takes]
+                theirs_by_give = [receivers[right_id].gain(give).points for give in gives]
+                mine_by_take = [receivers[left_id].gain(take).points for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
                                        ((right, gives), (left, takes)) if offers)
                 for give, theirs in zip(gives, theirs_by_give):
@@ -1379,7 +1384,8 @@ class Coordinator:
 
     def _would_keep(self, aid, mon):
         payload = {'dex': arrived(mon), 'level': mon.get('level', 5),
-                   'dvs': list(mon.get('dvs') or ()), 'stat_exp': list(mon.get('stat_exp') or ()), 'name': mon.get('name')}
+                   'dvs': list(mon.get('dvs') or ()), 'stat_exp': list(mon.get('stat_exp') or ()), 'name': mon.get('name'),
+                   'gift': mon.get('gift') is True}
         try:
             return bool(self._request(aid, 'would_keep', payload).get('keep', True))
         except (RuntimeError, OSError, AttributeError):

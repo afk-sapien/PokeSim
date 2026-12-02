@@ -1201,17 +1201,6 @@ def test_grandfather_selects_the_requested_partner():
     assert menu.step(snapshot, None) == 'b'
 
 
-def test_trade_demand_collects_enough_spare_copies():
-    from pokesim.gen2.collection import wanted
-    policy = SimpleNamespace(demand={179: 1}, collection={})
-    mon = SimpleNamespace(species=179, egg=False)
-    snapshot = SimpleNamespace(owned={179}, party=(mon,), stored=())
-    assert wanted(policy, snapshot, 179)
-    snapshot.stored = (mon,)
-    assert not wanted(policy, snapshot, 179)
-    assert wanted(policy, snapshot, 180)
-
-
 def test_interrupted_preparation_aborts_instead_of_waiting_on_a_paused_worker():
     from pokesim.gen2.preparation import begin
     state = {'id': 'exchange', 'trade_key': 'partner', 'phase': 'travelling'}

@@ -156,6 +156,13 @@ def dex_rarity(dex, dvs):
     return families().rarity(_internal().get(dex), dvs)
 
 
+def dex_forms(dex):
+    """The family's final forms (rarity.Families.forms) by Pokédex number, which a trade inventory ships
+    so another adventure rates an offer with this PC's tables. It raises RatingUnavailable as dex_rarity
+    does."""
+    return families().forms(_internal().get(dex))
+
+
 def assessment(mon):
     odds = dv_probabilities(mon.get('dvs'))
     return {'dv_top_percent': odds['at_least_probability'] * 100 if odds else None,

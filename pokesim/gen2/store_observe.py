@@ -48,7 +48,7 @@ def observe(host, snapshot, now):
     store, policy, memory, walking = host.store, host.policy, host.pb.memory, host.steps.value
     events, changed = returns.observe(store, snapshot, memory, walking)
     activity, reopened = returns.observe_events(store, snapshot, memory, walking,
-                                                lambda dex: keeps_another(policy, snapshot, dex))
+                                                lambda dex, gift=False: keeps_another(policy, snapshot, dex, gift=gift))
     events = events + activity
     declined = getattr(policy, 'declined', None)
     if isinstance(declined, set):
