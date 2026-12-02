@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
+from .release import STONE_SHOW_CLAIM
 from .standdown import exhausted, stand_down, standing_down
 from . import kinds
 from ..planning.decide import NO_GIFT
@@ -580,6 +581,8 @@ def arrive(policy, snapshot):
                     # Bill's grandfather waits.
                     stand_down(policy, gift_key('collection_stone_show', 'BILLS_HOUSE'))
                     return 'b'
+                from .training import identity
+                policy.collection[STONE_SHOW_CLAIM] = identity(mon)
                 policy.menu = task
             return 'a'
     elif policy.goal.key != 'collection_gift_room':
@@ -609,8 +612,16 @@ def stones(policy, snapshot, Goal):
     if not snapshot.event('EVENT_TOHJO_FALLS_MOON_STONE') and answering(policy, 'collection_stone', 'TOHJO_FALLS'):
         return policy.person(snapshot, 'collection_stone', 'Collect the Moon Stone in Tohjo Falls',
                              'TOHJO_FALLS', 'TohjoFallsMoonStone')
-    if not answering(policy, 'collection_stone_show', 'BILLS_HOUSE'):
-        return None
+    goal = stone_show(policy, snapshot, Goal) if answering(policy, 'collection_stone_show', 'BILLS_HOUSE') else None
+    if goal is None:
+        # No show is under way, so a copy withdrawn for one may go back.
+        policy.collection.pop(STONE_SHOW_CLAIM, None)
+    return goal
+
+
+def stone_show(policy, snapshot, Goal):
+    """The next step of showing Bill's grandfather the Pokémon for a stone, or None when every stone is got
+    or the next one asks for a species not held."""
     requirements = [(108, 'EVERSTONE'), (43, 'LEAF_STONE'), (120, 'WATER_STONE'),
                     (37 if policy.data.game == 'silver' else 58, 'FIRE_STONE'), (172, 'THUNDERSTONE')]
     for species, item in requirements:
@@ -620,6 +631,8 @@ def stones(policy, snapshot, Goal):
         mon = next((mon for mon in snapshot.party + snapshot.stored if mon.species == species and not mon.egg), None)
         if mon is None:
             return None
+        if policy.collection.get('stone_show') != [species, flag]:
+            policy.collection.pop(STONE_SHOW_CLAIM, None)
         policy.collection['stone_show'] = [species, flag]
         if mon.box is not None:
             goal = policy.storage_goal(snapshot)

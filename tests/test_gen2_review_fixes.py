@@ -243,7 +243,7 @@ def test_a_quest_arrival_never_sets_a_task_the_game_refuses(key):
 
     def mon(species, moves=(33, 0, 0, 0), box=None, position=0, nick=b'\x80\x50'):
         return SimpleNamespace(species=species, moves=moves, egg=False, held_item=0, level=20, box=box,
-                               position=position, nick_bytes=nick)
+                               position=position, nick_bytes=nick, trainer_id=1, dvs=(species % 16,) * 5)
     run = menu_run(goal=SimpleNamespace(key=key), data=SimpleNamespace(items={'EXP_SHARE': 57}))
     run.collection['stone_show'] = [108, 'EVENT_GOT_EVERSTONE_FROM_BILLS_GRANDPA']
     snapshot = SimpleNamespace(party=[mon(74, (249, 0, 0, 0)), mon(16)], stored=[mon(108, box=0, position=3)],
