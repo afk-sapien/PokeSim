@@ -515,7 +515,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
         return Worth(True, 'New entry', row.rarity)
     if len(candidate.dvs) == 5 and is_shiny({'dvs': list(candidate.dvs)}):
         return Worth(True, 'Shiny', row.rarity)
-    if candidate.group == (UNOWN, 0):
+    if row.entry.group == (UNOWN, 0):
         # An Unown without DVs names no letter (group), so it is neither a held letter's copy nor a new one.
         return Worth(False, 'DVs not known')
     if row.reason == UNRATED:
