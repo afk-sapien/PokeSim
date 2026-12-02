@@ -391,10 +391,13 @@ def own_wanted(policy, snapshot, species):
 
 
 def peer_wanted(policy, snapshot, species):
-    """Whether the PC holds fewer copies of ``species`` than its own one and one more for each linked
-    adventure that misses it."""
-    demand = policy.demand.get(species, 0)
-    return bool(demand) and held_counts(policy, snapshot)[species] < demand + 1
+    """Whether a linked adventure misses ``species`` and the PC keeps one more copy of it whatever its
+    rank (pcvalue.Rating.short), so the battle keeps every copy the hunt meets."""
+    if not policy.demand.get(species):
+        return False
+    from .release import release_rated
+    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
+    return rated.short(species) > 0
 
 
 def hunt_wanted(policy, snapshot):

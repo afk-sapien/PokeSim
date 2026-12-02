@@ -223,11 +223,17 @@ def _rank(rated):
 
 class Rating(list):
     """Rated rows in the order given, and the ``inputs`` they were rated with, which a trade ships so
-    another adventure rates an offer as this PC would (trade/worth.py shipped)."""
+    another adventure rates an offer as this PC would (trade/worth.py shipped). ``held`` counts the
+    copies by dex number, and ``needed`` gives how many of a species the PC keeps (copies_needed)."""
 
-    def __init__(self, rows, inputs):
+    def __init__(self, rows, inputs, held, needed):
         super().__init__(rows)
-        self.inputs = inputs
+        self.inputs, self.held, self.needed = inputs, held, needed
+
+    def short(self, dex):
+        """How many more copies of ``dex`` the PC keeps whatever their rank. A hunt for a copy a linked
+        adventure lacks opens only while one is short, so its battle keeps each copy it meets."""
+        return max(0, self.needed(dex) - self.held[dex])
 
 
 def rate(entries, inputs=Inputs()):
@@ -236,13 +242,26 @@ def rate(entries, inputs=Inputs()):
     When ``inputs.rarity`` raises RatingUnavailable, every row is a floor marked UNRATED, so only an
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
     The only copy of a species keeps its reason, so a request still needs the last-copy confirm."""
+    held = Counter(entry.dex for entry in entries if not entry.egg)
+    needed = copies_needed(held, inputs)
     try:
-        return Rating(_rate(entries, inputs), inputs)
+        return Rating(_rate(entries, inputs, needed), inputs, held, needed)
     except RatingUnavailable:
-        held = Counter(entry.group for entry in entries if not entry.egg)
+        copies = Counter(entry.group for entry in entries if not entry.egg)
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
-                                else 'Only copy' if held[entry.group] == 1 else UNRATED)
-        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs)
+                                else 'Only copy' if copies[entry.group] == 1 else UNRATED)
+        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, held, needed)
+
+
+def copies_needed(held, inputs=Inputs()):
+    """How many copies of a species the PC keeps whatever their rank, as a function of its dex number: the
+    adventure's own one, or the copies its evolution family needs (family_need), plus one for each linked
+    adventure that lacks it (``inputs.demand``). ``held`` counts the held copies by dex number.
+
+    The release keeps them (rate), and the hunts for a copy a linked adventure lacks ask this too
+    (Rating.short), so a hunt opens only while its battle keeps what it meets."""
+    family = family_need(held, inputs)
+    return lambda dex: max(1, family[dex]) + inputs.demand.get(dex, 0)
 
 
 def family_need(held, inputs=Inputs()):
@@ -290,12 +309,11 @@ def shiny(entry):
     return len(entry.dvs) == 5 and is_shiny({'dvs': list(entry.dvs)})
 
 
-def _rate(entries, inputs):
+def _rate(entries, inputs, needed):
     groups = defaultdict(list)
     for entry in entries:
         if not entry.egg:
             groups[entry.group].append(entry)
-    family = family_need(Counter({group[0]: len(copies) for group, copies in groups.items() if not group[1]}), inputs)
     rows = {}
     for group, copies in groups.items():
         # Breeding stock and offered partners hold a role for their best ROLE_COPIES only.
@@ -314,12 +332,10 @@ def _rate(entries, inputs):
         # The species' one Trained floor: its most trained copy, the higher ranked on a tie.
         most_trained = max((row for row in rated if trained(row.entry)), default=None,
                            key=lambda row: (sum(row.entry.stat_exp), row.entry.experience))
-        planned = inputs.demand.get(group[0], 0)
-        kin = 0 if group[1] else family[group[0]]
         # The adventure's own copy, or the copies its family needs, plus one for each linked adventure
         # that lacks the species, so a copy is left to give.
-        own = max(1, kin)
-        need = own + planned
+        need = needed(group[0])
+        own = need - inputs.demand.get(group[0], 0)
         if group[0] in inputs.focus:
             # Only the hunt's best candidate. A plainer copy stays a spare, so a hunt for a better
             # one can make room by releasing it.

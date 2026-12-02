@@ -1616,17 +1616,23 @@ class Collection:
                 leaves[key] = leaves_wild(s.party, s.items, sid, source['level'], source['map'])
             return leaves[key]
 
-        room = {}
+        rated, room = {}, {}
+
+        def pc_rated():
+            # The PC as the next release rates it. Rated once a peer's copy comes up, and kept for the draw.
+            if not rated:
+                rated[True] = self.pc_rated(s)
+            return rated[True]
 
         def peer_room():
             # Whether one more copy for a linked adventure fits with no rated copy going for it
             # (pcvalue.supply_room). Otherwise the battle runs from nearly every copy the hunt meets
-            # (improves), as Gold's did. Rated once a peer's copy comes up, and kept for the draw.
+            # (improves), as Gold's did.
             if not room:
                 from .. import pcvalue
                 from .team import storage_headroom
                 room[True] = not hasattr(s, 'box_counts') or pcvalue.supply_room(
-                    self.pc_rated(s), storage_headroom(s), getattr(s, 'active_box', None))
+                    pc_rated(), storage_headroom(s), getattr(s, 'active_box', None))
             return room[True]
 
         held_individuals = [asdict(mon) for mon in s.party] + s.storage_entries()
@@ -1696,8 +1702,13 @@ class Collection:
                 elif mode == 'fossil' and dex(sid) in s.owned:
                     project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
                 if mode in REPEATABLE:
+                    # A copy a linked adventure lacks is hunted only while the PC keeps one more whatever its
+                    # rank (pcvalue.Rating.short), so the battle keeps every copy the hunt meets. Counting the
+                    # demand alone opened it with the adventure's own copy and the peer's both held, and the
+                    # battle then ran from each copy no rarer than the held ones.
                     project['needed_capture'] = (dex(sid) not in s.owned
-                                                 or held_count(s, sid) < self.demand().get(dex(sid), 0) and peer_room())
+                                                 or bool(self.demand().get(dex(sid)))
+                                                 and pc_rated().short(dex(sid)) > 0 and peer_room())
                 if mode in REPEATABLE and dex(sid) in s.owned:
                     project.update(repeat=True, initial_count=held_count(s, sid),
                                    catch_goal=1 if project['needed_capture'] else 3,

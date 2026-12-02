@@ -126,7 +126,7 @@ def collected(previous, snapshot, rarity, demand):
     than the rarest copy of its species held before. A species with no copy held before has no copy to
     beat, and a new Pokédex entry is a new best. ``rarity`` gives a Pokémon's rarity. A copy for a
     linked adventure is one more of a species in ``demand`` while the PC held fewer than its own
-    one and one for each adventure that misses it (collection.peer_wanted). A copy counts only by
+    one and one for each adventure that misses it. A copy counts only by
     a trainer and DVs not held before, so a box read twice in one look adds nothing.
     """
     if previous is None or not (previous.valid and previous.started and snapshot.valid and snapshot.started):
