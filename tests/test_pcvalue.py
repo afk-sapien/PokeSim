@@ -341,6 +341,20 @@ def test_a_catch_before_the_champion_is_not_taken_because_the_pc_still_needs_cop
     assert judge(mon(7, (0, 1), dvs=RAREST), held, family, story=True).keep
 
 
+def test_a_family_copy_before_the_champion_is_refused_when_no_held_copy_has_dvs():
+    # A Family row always has a held copy of its species ranked above it. When none of the held copies
+    # has DVs to rate, a new copy without DVs, as a gift before it arrives, is Family and still refused.
+    held = [mon(7, (0, 0), dvs=())]
+    family = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7}))
+    assert judge(mon(7, (0, 1), dvs=()), held, family).reason == pcvalue.FAMILY
+    found = judge(mon(7, (0, 1), dvs=()), held, family, story=True)
+    assert not found.keep and found.reason == pcvalue.STORY_FIRST
+    # With none of its species held, a wild Pidgey beside a Pidgeotto is the only copy, and kept.
+    pidgey = Inputs(rarity=TABLE.rarity, evolutions={16: (17,), 17: (18,), 18: ()}, owned=frozenset({16, 17}))
+    found = judge(mon(16, (0, 1), dvs=RARER), [mon(17, (0, 0), dvs=HELD)], pidgey, story=True)
+    assert found.keep and found.reason == 'Only copy'
+
+
 def test_an_open_hunt_locks_its_best_candidate():
     held = [mon(16, (0, 0), dvs=HELD), mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))]
     hunt = Inputs(rarity=TABLE.rarity, focus=frozenset({16}))

@@ -362,10 +362,10 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     that may go, the PC is full of locked Pokémon and the answer is FULL_LOCKED, so the producer parks.
     Rarity has no level term, so a higher level copy is no better.
 
-    ``story`` is True for a catch before the Champion. A copy only its family would keep, or only the
-    PC's need for more copies ('Needed'), is not caught then unless it is rarer (STORY_FIRST), since the
-    Pokédex waits for the story and each extra catch battle costs the walk HP and PP. The PC still keeps
-    a family copy it holds, so a gift or a return is unchanged."""
+    ``story`` is True for a catch before the Champion. A copy only its family would keep is not caught
+    then (STORY_FIRST), nor one kept only as 'Needed' unless it is rarer, as it would have to be if the
+    PC held what it needs. The Pokédex waits for the story and each extra catch battle costs the walk
+    HP and PP. The PC still keeps a family copy it holds, so a gift or a return is unchanged."""
     row = rows[-1]
     held = rows[:-1]
     reasons = tuple(label for label, points in row.parts if points) + ((row.reason,) if row.reason else ())
@@ -374,7 +374,7 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
         return Worth(False, FULL_LOCKED, row.rarity, **extra)
     needed = 0 if headroom is None else catch_visit(headroom, len(requested(rows)))
     found = verdict(rows, missing=missing, needed=needed, active_box=active_box)
-    if story and found.keep and found.reason in (FAMILY, SUPPLY, 'Needed') and not rarer(rows):
+    if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
     if found.keep and not reserve_allows(rows, room, missing=missing):
         found = Worth(False, 'Upgrade slot only', found.rarity, found.best)
