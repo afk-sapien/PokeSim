@@ -1,5 +1,6 @@
 """The invariant counters in pokesim/invariants.py, on fake policies and snapshots, and in both workers."""
 import queue
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
@@ -8,6 +9,7 @@ import pytest
 from pokesim import config, invariants
 from pokesim.emulator import Emulator as Gen1
 from pokesim.gen2.emulator import Emulator as Gen2
+from pokesim.gen2.policy import Goal
 from pokesim.invariants import (BACK_OUT, LAST_RUNG, LIMITS, MINUTE, QUIET_LIMIT, REPEATED, RUNG_INTERVAL,
                                 STAND_DOWN, WINDOW, Invariants, Quiet, count, help_request)
 from pokesim.runtime.policy import Action
@@ -134,8 +136,9 @@ def test_the_same_menu_task_started_again_and_again_trips_task_repeat():
 
 
 def hunting(goal, species):
+    """A policy whose goal ``goal`` searches for ``species``, or for nothing when None."""
     policy = gen2_policy()
-    policy.goal, policy.collection = SimpleNamespace(key=goal), {'target': {'species': species}}
+    policy.goal = Goal(goal, 'Search', 'ROUTE_12', 0, 0, species=species)
     return policy
 
 
@@ -158,7 +161,7 @@ def test_casts_for_different_hunt_targets_count_apart():
     counters, policy = Invariants(2), hunting('collection_fish', 129)
     tripped, frame = cast(counters, policy, 22, 0)
     for species in (118, 147):
-        policy.collection['target'] = {'species': species}
+        policy.goal = replace(policy.goal, species=species)
         more, frame = cast(counters, policy, 22, frame)
         tripped += more
     assert frame < 60 * MINUTE and tripped == []
@@ -175,7 +178,8 @@ def test_one_hunt_target_cast_past_the_limit_still_trips_task_repeat():
 
 def test_a_menu_task_outside_a_hunt_goal_keeps_its_bare_key():
     # A hunt's target stays kept while training or another errand runs first, and those tasks are no hunt's.
-    counters, policy = Invariants(2, limits={'task_repeat': 1}), hunting('collection_train', 148)
+    counters, policy = Invariants(2, limits={'task_repeat': 1}), hunting('collection_train', None)
+    policy.collection = {'target': {'species': 148}}
     tripped, _ = cast(counters, policy, 2, 0)
     assert tripped == ['task_repeat']
     assert counters.tripped['task_repeat'] == 'the Use 61 menu task started 2 times in 60 game minutes, more than 1'

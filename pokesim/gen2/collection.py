@@ -1652,7 +1652,8 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
         forget(policy, LOADING)
     # Every hunt runs from the battles it cannot catch from (planner design S5). This is the one place
     # that sets the hunt scope: Pokédex, carrier, better-copy and shiny searches alike.
-    return Goal(key, f'{label} in {data.maps[mid]["name"]}', data.maps[mid]['constant'], x, y, face, kind=HUNT)
+    return Goal(key, f'{label} in {data.maps[mid]["name"]}', data.maps[mid]['constant'], x, y, face, kind=HUNT,
+                species=target['species'])
 
 
 # Steps a postgame outing waits for its encounter map to finish loading before it is abandoned.

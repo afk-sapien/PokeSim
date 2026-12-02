@@ -266,15 +266,14 @@ def party_read(snapshot):
 
 def menu_task(policy):
     """The menu task in hand and its key: a Gold, Silver or Crystal menu task, or a Red, Blue or Yellow
-    shortcut. A Gold, Silver or Crystal hunt's task also names the hunt's target, since the hunt's own
-    budget ends each target (gen2/collection.py observe_search). Three healthy hunts in one game hour cast
-    more often between them than one target left past its budget."""
+    shortcut. A Gold, Silver or Crystal hunt's task also names the species its goal searches for, since the
+    hunt's own budget ends each target (gen2/collection.py observe_search). Three healthy hunts in one game
+    hour cast more often between them than one target left past its budget."""
     menu = getattr(policy, 'menu', None)
     if menu is not None:
-        from .gen2.collection import HUNT_GOALS, hunt_key
-        goal, target = getattr(policy, 'goal', None), (getattr(policy, 'collection', None) or {}).get('target')
-        hunt = (hunt_key(target['species']),) if goal is not None and goal.key in HUNT_GOALS and target else ()
-        return menu, policy.task_key(menu) + hunt
+        from .gen2.collection import hunt_key
+        species = getattr(getattr(policy, 'goal', None), 'species', None)
+        return menu, policy.task_key(menu) + ((hunt_key(species),) if species is not None else ())
     shortcut = getattr(policy, 'shortcut', None)
     machine = getattr(shortcut, 'machine', None)
     return (machine, shortcut.key) if machine is not None else (None, None)

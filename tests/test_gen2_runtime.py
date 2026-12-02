@@ -1894,6 +1894,28 @@ def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_
     assert sorted(asked) == [16, 19]
 
 
+@pytest.mark.parametrize('kept', [None, 129])
+@pytest.mark.parametrize('searched', [125, None])
+def test_a_postgame_searchs_menu_tasks_name_the_species_it_searches(real_data, monkeypatch, searched, kept):
+    # A better-copy search walks its own row and a shiny session takes any species. The Pokédex target
+    # kept in the collection is another hunt, or none, and names none of their menu tasks.
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Goal
+    from pokesim.invariants import menu_task
+    mid = real_data.map_ids['ROUTE_10_NORTH']
+    target = kept and {'map': mid, 'species': kept, 'method': 'old rod', 'time': 'any'}
+    regions = SimpleNamespace(route=lambda *args, **kwargs: [((mid, 0), (mid, 1), [], 'warp')],
+        memberships=lambda *args: {1}, between=lambda *args: False)
+    policy = SimpleNamespace(data=real_data, collection={'target': target}, memory=None, monitor_tables={}, clock=0,
+        nav=SimpleNamespace(local=lambda *args, **kwargs: None, regions=regions, visits={}),
+        menu='Use 61', task_key=lambda menu: (menu,))
+    monkeypatch.setattr(collection, 'encounter_points', lambda *args, **kwargs: [(1, 1, None)])
+    row = {'map': mid, 'species': searched, 'method': 'grass', 'time': 'day', 'started': 0}
+    policy.goal = collection.hunt(policy, SimpleNamespace(map=mid, x=11, y=2), Goal, target=row, label='Search')
+    assert policy.goal.key == 'collection_hunt'
+    assert menu_task(policy) == ('Use 61', ('Use 61', f'hunt:{searched}') if searched else ('Use 61',))
+
+
 def test_encounter_search_can_leave_and_reenter_a_disconnected_map(real_data, monkeypatch):
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
