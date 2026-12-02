@@ -15,8 +15,10 @@ The same walk lists every flag-gated swap in the scripts. Each one is a fact or 
 ALLOWED with the reason the facts leave it out, which is the coverage check of the map audit.
 
 Navigation reads the map files, and some draw a door open that the script shuts until its flag is
-set: the Rocket Hideout B1F door and the exits of Bruno's and Agatha's rooms. SHUT lists each square
-of a swap whose tile until the flag differs from the map file's, read from the block and blockset files.
+set: the Rocket Hideout B1F door and the exits of Bruno's and Agatha's rooms. Lance's room is the other
+way round: its file draws the hallway shut, and the script draws it open until the player walks in and
+the door shuts behind them. SHUT lists each square of a swap whose tile until the flag differs from the
+map file's, read from the block and blockset files, so a row shuts a square or opens one by its tile.
 """
 import itertools
 import re
@@ -31,7 +33,6 @@ from swap_flags import decide  # noqa: E402
 # The maps whose block swaps the facts leave out, with the reason.
 ALLOWED = {
     'GAME_CORNER': 'Reading the poster opens the hideout stairs. Progression reads the poster as a story step.',
-    'LANCES_ROOM': 'The entrance shuts behind the player. Nothing routes back out of the room.',
     'ROCKET_HIDEOUT_B4F': 'The door to Giovanni opens once both guards are beaten. Two flags decide it, and '
                           'navigation does not read it yet.',
     'VERMILION_GYM': 'The trash can locks open the door. The gym policy solves them before it walks in.',

@@ -9,11 +9,12 @@ from pokesim.data_tools.strategy import opened_blocks
 from pokesim.game_data import SOURCE_REVISION, YELLOW_REVISION
 from pokesim.mapfacts import gen1
 from pokesim.policies.navigation import HIDEOUT_DOOR, HIDEOUT_DOOR_FLAG, Navigator
+from pokesim.policies.progression import story_goal
 from pokesim.policies.travel import TravelNavigator
 from pokesim.strategy_data import MAPS, WORLD
 from test_events import snap
 from test_gen1_gates import checkout
-from test_strategy import flags
+from test_strategy import flags, mon
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / 'pokesim' / 'mapfacts' / 'gen1.py'
@@ -79,6 +80,24 @@ def test_an_elite_four_exit_is_shut_until_the_trainer_is_beaten(room, navigator)
     for beaten in (False, True):
         nav.update_story(snap(map=MAPS[room], event_flags=flags(*[flag][:beaten])))
         assert [nav.active_tile(world, x, y) in world['passable'] for x, y in exits] == [beaten, beaten]
+
+
+@pytest.mark.parametrize('navigator', [Navigator, TravelNavigator])
+def test_lances_hallway_is_open_until_the_door_shuts_behind_the_player(navigator):
+    # Lance's map file draws the hallway shut. The script draws it open until the player walks in and the door
+    # shuts behind them, which sets the lock flag.
+    room, lock = MAPS['LANCES_ROOM'], 'EVENT_LANCES_ROOM_LOCK_DOOR'
+    world, hallway, stairs = WORLD[room], [(5, 12), (6, 12)], (room, 24, 16)
+    beaten = [f'EVENT_BEAT_{name}_ROOM_TRAINER_0' for name in ('LORELEIS', 'BRUNOS', 'AGATHAS')]
+    for locked in (False, True):
+        s = snap(map=room, x=24, y=16, badges=255, party=(mon(level=80),),
+                 event_flags=flags('EVENT_GOT_POKEDEX', *beaten, *[lock][:locked]))
+        goal = story_goal(s)
+        assert goal.key == 'league_lance'
+        nav = navigator()
+        nav.update_story(s)
+        assert [nav.active_tile(world, x, y) in world['passable'] for x, y in hallway] == [not locked] * 2
+        assert (nav.route(stairs, goal.targets, 0) is not None) == (not locked)
 
 
 @pytest.mark.parametrize('name, env, revision', SOURCES)

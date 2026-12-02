@@ -61,7 +61,8 @@ def _hideout_door():
 
 
 HIDEOUT_DOOR_FLAG, HIDEOUT_DOOR = _hideout_door()
-# (flag, square, tile) for each square a map file draws open that its script shuts until the flag is set.
+# (flag, square, tile) for each square whose script draws another tile than its map file until the flag is set:
+# a door the file draws open and the script shuts, or Lance's hallway, which the file draws shut and the script opens.
 SHUT_TILES = tuple((flag, (MAPS[name], x, y), tile) for name, x, y, flag, tile in SHUT if MAPS.get(name) in WORLD)
 
 
@@ -332,7 +333,8 @@ class Navigator:
 
     def _rebuild_story(self, snapshot, *, allow_remote_puzzles=True):
         can_strength = any(70 in p.moves for p in snapshot.party)
-        # The Elite Four exits the map files draw open stay shut until the room's trainer is beaten.
+        # The Elite Four exits the map files draw open stay shut until the room's trainer is beaten, and Lance's
+        # hallway, drawn shut, stays open until the door shuts behind the player.
         self.tile_overrides = shut_tiles(snapshot.event_flags)
         self.tile_overrides.update(((m, x, y), tile) for m, w in WORLD.items() for flag, x, y, tile in w.get("opened_tiles", [])
                                    if event_set(snapshot.event_flags, flag)

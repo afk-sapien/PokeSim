@@ -13,10 +13,11 @@ DEBUG_BLOCK =re.compile(r"^IF DEF\(_DEBUG\)\n.*?^(?:ELSE\n(.*?)^)?ENDC\n", re.M 
 def opened_blocks(symbol):
     """(block x, block y, block, flag) for each block the map's script draws once the flag is set.
 
-    Navigation shuts the Rocket Hideout B1F door from the facts itself, so that swap opens nothing here.
+    Navigation shuts the Rocket Hideout B1F door from the facts itself, and Lance's room draws its hallway
+    shut once the flag is set, so neither swap opens anything here.
     """
     return [(bx, by, block, flag) for name, bx, by, flag, block, _ in SWAPS
-            if name == symbol and name != "ROCKET_HIDEOUT_B1F" and block is not None]
+            if name == symbol and name not in ("ROCKET_HIDEOUT_B1F", "LANCES_ROOM") and block is not None]
 
 
 def switched_blocks(symbol):
