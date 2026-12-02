@@ -203,6 +203,56 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
     assert hunted(roomy) == [True]
 
 
+def test_a_battle_keeps_every_copy_its_gen1_hunt_opened_for(monkeypatch):
+    # The Gen I twin of test_gen2_release's test_a_battle_keeps_every_copy_its_hunt_opened_for. A linked
+    # adventure lacks Bellsprout, so the PC keeps two whatever their rank: its own and one to give
+    # (pcvalue.rate). The hunt for a copy opened only while the PC held fewer than the one asked for, so
+    # with one held it never opened, though its battle would keep any copy it met. The hunt opens while
+    # the PC holds fewer copies than it keeps whatever their rank, and its battle keeps what it meets.
+    from pokesim.policies.collection import improves
+    from pokesim.policies.strategic import StrategicPolicy
+    from test_duplicates import stored
+    target = sid(69)
+    policy = StrategicPolicy(1)
+    c = policy.collection
+    c.completed_champion = True
+    c.set_demand({69: 1})
+    monkeypatch.setattr(c, 'sources', lambda: {target: [{'method': 'grass', 'map': MAPS['ROUTE_1'], 'level': 3}]})
+    monkeypatch.setattr(c, 'available', lambda s, source: True)
+    # Rarer than the held copy of 8s, but not twice as rare, and commoner than it (test_collection).
+    held, better, worse = (0, 8, 8, 8, 8), (0, 0, 0, 13, 15), (0, 2, 2, 2, 2)
+
+    def view(*dvs):
+        copies = [stored(position, species=target, dvs=each) for position, each in enumerate(dvs)]
+        return state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000, box_counts=(10,) * 12,
+                     hall_of_fame_count=1, stored_details=tuple(copies),
+                     stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in copies))
+
+    def hunted(s):
+        captured = []
+
+        def select(options, projects):
+            captured.extend(projects[option.key] for option in options if projects[option.key]['method'] == 'grass')
+            return None
+        monkeypatch.setattr(c.director, 'select', select)
+        nav = SimpleNamespace(distance_lookup=lambda *args: lambda points: 10, can_surf=True, visits={}, path=[],
+                              blocked={})
+        c.idle_token = None
+        c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
+        return [project['needed_capture'] for project in captured if project['species'] == target]
+
+    def keeps(s, dvs):
+        return improves(s, target, dvs, policy.catch_rating(s))
+
+    one = view(held)
+    assert hunted(one) == [True]
+    assert keeps(one, better) and keeps(one, worse)
+    # With the copy for trade held, the hunt closes, and a copy must be twice as rare as the best held.
+    two = view(held, worse)
+    assert hunted(two) == [False]
+    assert not keeps(two, better)
+
+
 def test_demand_keeps_needed_copies_without_blocking_all_duplicate_cleanup():
     from pokesim.policies.strategic import StrategicPolicy
     from test_duplicates import snapshot, stored

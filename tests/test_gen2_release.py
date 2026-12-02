@@ -388,6 +388,13 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     two = view(mon(147), mon(147, position=1, dvs=worse))
     assert not hunt_wanted(policy, two)(147)
     assert not keeps_another(policy, two, 147, dvs=better)
+    # A Dratini for each later stage the Pokédex lacks is kept too (pcvalue.family_need), and the hunt
+    # counts them with the same function (pcvalue.copies_needed), so it stays open with two held.
+    names = {147: ('Dratini', 148), 148: ('Dragonair', 149), 149: ('Dragonite', None)}
+    family = SimpleNamespace(**{**vars(policy), 'data': SimpleNamespace(game='gold', species={
+        dex: {'name': name, 'evolutions': [{'species': later}] if later else []} for dex, (name, later) in names.items()})})
+    assert hunt_wanted(family, two)(147)
+    assert keeps_another(family, two, 147, dvs=better) and keeps_another(family, two, 147, dvs=worse)
 
 
 def test_a_copy_for_trade_counts_the_room_left_once_the_hunt_boxes_the_trainee(monkeypatch):
