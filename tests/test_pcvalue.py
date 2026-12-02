@@ -329,6 +329,18 @@ def test_a_catch_before_the_champion_is_not_taken_for_its_family_alone():
     assert judge(mon(7, (0, 1), dvs=(0, 2, 10, 10, 10)), held, family, story=True).keep
 
 
+def test_a_catch_before_the_champion_is_not_taken_because_the_pc_still_needs_copies():
+    # A Cut partner hunt caught a Geodude that ranked first beside the one held but was not twice as
+    # rare, as 'Needed', where the story rule refuses a copy only its family would keep.
+    held = [mon(7, (0, 0), dvs=HELD)]
+    family = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7}))
+    found = judge(mon(7, (0, 1), dvs=RARER), held, family, story=True)
+    assert not found.keep and found.reason == pcvalue.STORY_FIRST and not pcvalue.improvement(found)
+    # After the Champion the PC keeps it, and during the story a copy twice as rare is still caught.
+    assert judge(mon(7, (0, 1), dvs=RARER), held, family).reason == 'Needed'
+    assert judge(mon(7, (0, 1), dvs=RAREST), held, family, story=True).keep
+
+
 def test_an_open_hunt_locks_its_best_candidate():
     held = [mon(16, (0, 0), dvs=HELD), mon(16, (0, 1), dvs=(0, 2, 2, 2, 2))]
     hunt = Inputs(rarity=TABLE.rarity, focus=frozenset({16}))
