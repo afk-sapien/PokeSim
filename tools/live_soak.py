@@ -943,14 +943,10 @@ def trade_pass(manager, ids, progress):
     deadline = began + TRADE_PASS_TIMEOUT
     folders = {aid: manager.registry.root / 'adventures' / aid for aid in ids}
     marks = {aid: _log_mark(folder) for aid, folder in folders.items()}
-    rate, rated, picked, running = cable.gain, [], [], []
+    picked, running = [], []
 
     def name(aid):
         return manager.registry.adventure(aid)['name']
-
-    def counted(inventory, mon):
-        rated.append(mon.get('dex'))
-        return rate(inventory, mon)
 
     def propose(data, **_):
         picked.append(data)
@@ -990,13 +986,13 @@ def trade_pass(manager, ids, progress):
         inventories = {aid: inventory(aid) for aid in ids}
         result.update(inventories=len(inventories),
                       offers=sum(len(inv.get('offers') or ()) for inv in inventories.values()))
-        cable.gain, coordinator.propose = counted, propose
+        coordinator.propose = propose
         try:
             coordinator.schedule_once()
         finally:
-            cable.gain = rate
             del coordinator.propose
-        result.update(rated=len(rated), picked=bool(picked))
+        # The pass counts the offers it rated itself, so the count follows however it rates them.
+        result.update(rated=sum(coordinator.pass_rated.values()), picked=bool(picked))
         # Then every offer for every other adventure of its owner, which the pass above leaves out for
         # an adventure that traded in the last few minutes or a Pokémon a hand-picked trade holds.
         owners = {aid: manager.registry.adventure(aid).get('owner_id') for aid in ids}
@@ -1005,10 +1001,10 @@ def trade_pass(manager, ids, progress):
             for right_id, right in inventories.items():
                 if left_id != right_id and owners[left_id] == owners[right_id]:
                     for offer in left.get('offers') or ():
-                        rate(right, coordinator._offer_for(offer, right))
+                        cable.gain(right, coordinator._offer_for(offer, right))
                         pairs += 1
         result['offers_rated'] = pairs
-        if pairs and not rated:
+        if pairs and not result['rated']:
             return f'the pass rated none of the {pairs} offers between adventures of one owner'
         for aid in ids:
             frames[aid], why = playing(aid, frames[aid])
