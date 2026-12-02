@@ -1875,7 +1875,11 @@ class StrategicPolicy(Policy):
 
     def _start_shortcut(self, s, machine, key, purpose, on_done=None):
         """Begin a Core shortcut. None when it refuses, failed here recently, or memory is unavailable."""
-        if self.mem is None:
+        if self.mem is None or self.mem[W_JOY_IGNORE] & JOY_DPAD:
+            # The game ignores the D-pad while it moves the player itself: the map reload after a battle or a
+            # warp, a fall through a hole, a pushed boulder, a ledge hop, a scene's walk. Gold, Silver and
+            # Crystal read the same from their running script. No menu opens until it ends. A Max Potion started
+            # as the new Champion was walked to the Hall of Fame held its bag use through the ceremony and credits.
             return None
 
         def finished(result, finished_machine):
