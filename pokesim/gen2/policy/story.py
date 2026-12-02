@@ -216,21 +216,23 @@ class StoryPart:
             walk = self.nav.walk(snapshot, self.data.map_ids['GOLDENROD_BIKE_SHOP'])
             if walk is not None and {self.travel_region(snapshot)} | {
                     self.data.maps[edge[1]]['region'] for edge in walk} == {'johto'}:
-                running = getattr(self, 'ladder_rung', None)
+                record = getattr(self, 'ladder_record', None)
                 goal = self.story_on(snapshot, mem)
-                if goal is not None and self.loan_waits(snapshot, goal, running):
+                if goal is not None and self.loan_waits(snapshot, goal, record):
                     return goal
                 loan = step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop')
                 if loan is None:
                     return goal
-                # The rung's pick did not run, so the next decision's pick is a hand-over again and the loan goes on.
-                self.ladder_rung = None
+                # The rung's pick did not run, so the ladder's record says no rung ran and the next decision
+                # is a hand-over again, so the loan goes on. The pick, ladder_rung, stays for the replay's rung
+                # marks and the stall give-up.
+                self.ladder_record = None
                 return loan
         return self.story_on(snapshot, mem)
 
-    def loan_waits(self, snapshot, goal, running):
-        """Whether the Bicycle loan waits for ``goal``, the goal the story picks now. ``running`` is the rung
-        the last decision picked, which a checkpoint keeps.
+    def loan_waits(self, snapshot, goal, record):
+        """Whether the Bicycle loan waits for ``goal``, the goal the story picks now. ``record`` is the
+        ladder's record from before this decision, the rung the last decision picked, which a checkpoint keeps.
 
         The loan comes when the story's own walk reaches Goldenrod City. Before that the story goal goes
         first. From a Champion save in New Bark Town the loan went before Elm's ticket, and the run walked
@@ -248,7 +250,7 @@ class StoryPart:
         if site == 'holds':
             return True
         rung = getattr(self, 'ladder_rung', None)
-        return rung is not None and rung == running and not goal.waits
+        return rung is not None and rung == record and not goal.waits
 
     def story_on(self, snapshot, mem):
         """The story chain from Whitney's badge on, then the Kanto journey and the collection."""

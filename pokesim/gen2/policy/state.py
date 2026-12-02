@@ -56,9 +56,10 @@ class Saved:
     objects: dict = field(default_factory=dict)
     progress: dict = field(default_factory=dict)
     progress_clock: int | None = None
-    # The rung the last decision picked, so the first decision after a load knows which rung is running:
-    # another rung still pays to cut into it, and the Bicycle loan sees no hand-over. Older saves read none.
-    ladder_rung: str | None = None
+    # The ladder's record, the rung the last decision picked, so the first decision after a load knows which
+    # rung is running: another rung still pays to cut into it, and the Bicycle loan sees no hand-over. The
+    # pick itself, ladder_rung, is not saved. Older saves read none.
+    ladder_record: str | None = None
 
     def to_dict(self):
         return {'version': SAVE_VERSION, **{entry.name: getattr(self, entry.name) for entry in fields(self)}}

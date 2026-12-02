@@ -164,7 +164,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                      for mid, objects in self.nav.objects.items()},
             progress={name: dict(table) for name, table in self.monitor_tables.items() if table},
             progress_clock=self.monitor_tables.now(self.clock),
-            ladder_rung=getattr(self, 'ladder_rung', None)).to_dict()
+            ladder_record=getattr(self, 'ladder_record', None)).to_dict()
 
     def load_state_dict(self, state):
         from ..gamecorner import Coins, Prize, Slots
@@ -193,7 +193,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         adopt(self.collection)
         self.demand = {int(key): value for key, value in saved.demand.items()}
         self.decisions = saved.decisions
-        self.ladder_rung = saved.ladder_rung
+        self.ladder_record = saved.ladder_record
         self.naming.load_state_dict(saved.naming)
         self.learning = saved.learning
         self.partner_move = saved.partner_move

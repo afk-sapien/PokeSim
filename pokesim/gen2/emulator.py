@@ -748,7 +748,7 @@ class Emulator(EmulatorBase):
         self._event(Event('stall', f'Gave up on “{label}” for now',
                           f'{why.capitalize()} at {snapshot.map_name} and {reloads} reloads did not '
                           'help, so it waits while other goals run.', priority=HIGH), snapshot)
-        policy.goal, policy.menu, policy.ladder_rung = None, None, None
+        policy.goal, policy.menu, policy.ladder_rung, policy.ladder_record = None, None, None, None
         self._reset_watch()
         return True
 
