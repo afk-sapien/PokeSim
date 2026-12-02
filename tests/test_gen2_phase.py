@@ -102,6 +102,34 @@ def test_an_empty_legends_rung_leaves_the_trade_phase_and_the_ball_floor(data, m
         policy.decisions += 1
 
 
+def test_a_legends_ball_trip_keeps_the_legends_phase_to_the_mart_and_back(data, monkeypatch):
+    """With Lugia to meet and 14 balls, the legends phase stocks the bag to 20, so a Mart trip starts. Each
+    decision of the trip runs the ladder first and the errand after it (gen2/policy/__init__.py, journey,
+    then shop.offer), and no errand writes the phase. From Route 41 to the Olivine Mart clerk and back, the
+    legends rung stays the pick and the phase 'legends', and the ball rows stand until the purchase."""
+    ladder(monkeypatch, writes=False, real={'legends'})
+    policy = expedition(data)
+    policy.returned = set()
+    policy.clerk_present = lambda snapshot, entry, shop: True
+    ultra, poke = data.items['ULTRA_BALL'], data.items['POKE_BALL']
+    short, full = [(ultra, 12), (poke, 2)], [(ultra, 20), (poke, 2)]
+    errand = Goal('buy_balls', 'Restock adventure supplies', 'OLIVINE_MART', 1, 3)
+    there = [('ROUTE_41', 14, 40), ('ROUTE_41', 14, 20), ('OLIVINE_CITY', 30, 20), ('OLIVINE_CITY', 10, 20),
+             ('OLIVINE_MART', 3, 7), ('OLIVINE_MART', 2, 3)]
+    back = [('OLIVINE_MART', 3, 7), ('OLIVINE_CITY', 10, 20), ('ROUTE_41', 14, 20)]
+    for where, x, y, bag in [(*spot, short) for spot in there] + [(*spot, full) for spot in back]:
+        state = snapshot(data, map=data.map_ids[where], x=x, y=y, badges=255, owned=set(range(1, 252)) - {249},
+                         items=((data.items['SILVER_WING'], 1),), pockets={'balls': bag},
+                         event=lambda name: name != 'EVENT_FOUGHT_LUGIA')
+        goal = journey(policy, state, MEM, Goal)
+        assert goal.key == 'legend_lugia' and policy.collection['phase'] == 'legends'
+        rows = {row[0] for row in ledger.supplies(policy, state)}
+        assert ({'ultras', 'balls'} <= rows) if bag is short else not ({'ultras', 'balls'} & rows)
+        # The errand decision comes after the ladder's: the trip runs while a row stands.
+        policy.goal = errand if bag is short else goal
+        policy.decisions += 1
+
+
 def test_a_save_with_an_old_phase_loads_and_one_decision_names_the_pick(data, monkeypatch):
     from pokesim.gen2.policy import Policy
     old = Policy(data)
