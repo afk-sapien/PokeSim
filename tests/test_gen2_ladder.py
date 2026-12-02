@@ -191,8 +191,9 @@ def test_a_hunt_with_no_tile_stands_down_instead_of_timing_a_retry(monkeypatch):
     owner.data.maps = {1: {'constant': 'HERE'}}
     owner.collection['target'] = {'species': 7, 'map': 1, 'method': 'grass', 'time': 'any'}
     monkeypatch.setattr(collection, 'encounter_points', lambda *args, **kwargs: [])
-    Goal = lambda *args: SimpleNamespace(key=args[0])  # noqa: E731
-    assert collection.hunt(owner, SimpleNamespace(map=1, x=1, y=1), Goal).key == 'collection_wait'
+    Goal = lambda *args, **kwargs: SimpleNamespace(key=args[0], **kwargs)  # noqa: E731
+    wait = collection.hunt(owner, SimpleNamespace(map=1, x=1, y=1), Goal)
+    assert wait.key == 'collection_wait' and wait.waits
     assert owner.collection['target'] is None and 'attempts' not in owner.collection
     from pokesim.gen2.standdown import hunt_key, standing_down
     assert standing_down(owner, hunt_key(7))

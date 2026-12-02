@@ -18,6 +18,9 @@ class Goal:
     face: str | None = None
     # The goal kind the battle stance follows (planning/stance.py): story, travel, train or hunt.
     kind: str = STORY
+    # The goal waits on the clock or the game and does no work, so the Bicycle loan may start while it waits
+    # (policy/story.py, loan_waits).
+    waits: bool = False
 
 
 # The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.
@@ -53,6 +56,9 @@ class Saved:
     objects: dict = field(default_factory=dict)
     progress: dict = field(default_factory=dict)
     progress_clock: int | None = None
+    # The rung the last decision picked, so the first decision after a load knows which rung is running:
+    # another rung still pays to cut into it, and the Bicycle loan sees no hand-over. Older saves read none.
+    ladder_rung: str | None = None
 
     def to_dict(self):
         return {'version': SAVE_VERSION, **{entry.name: getattr(self, entry.name) for entry in fields(self)}}

@@ -411,7 +411,9 @@ def test_unloaded_encounter_tiles_get_a_bounded_retry(data, monkeypatch):
     postgame.state(policy)['activity'] = activity
     monkeypatch.setattr(collection, 'encounter_points', lambda *args, **kwargs: [])
     for _ in range(20):
-        assert collection.hunt(policy, view, Goal, target=activity['row']).key == 'collection_wait'
+        wait = collection.hunt(policy, view, Goal, target=activity['row'])
+        # The wait says so, so the Bicycle loan may start while the map loads (policy/story.py).
+        assert wait.key == 'collection_wait' and wait.waits
         assert postgame.state(policy)['activity'] is activity
     assert collection.hunt(policy, view, Goal, target=activity['row']) is None
     assert postgame.state(policy)['activity'] is None

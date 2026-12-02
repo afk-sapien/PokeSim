@@ -19,7 +19,6 @@ from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, 
                         stand_down, standing_down, train_key)
 from .standdown import monitor as standdown_monitor
 from . import kinds
-from .champion_shop import PLAN as SHOP_PLAN
 from .facts import facts
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
@@ -1073,21 +1072,6 @@ def held(policy, snapshot, mem, Goal):
     return goal
 
 
-# The record each rung keeps in the collection while its project is under way. The postgame rung keeps its
-# outing's activity, and every rung not named keeps none.
-PROJECTS = {'hunt': 'target', 'training': 'training', 'breed': 'breeding', 'champion_shop': SHOP_PLAN,
-            'store': 'store', 'npc_trades': 'npc_trade', 'prizes': 'prize', 'contest': 'contest', 'tower': 'tower',
-            'funding': 'funding'}
-
-
-def project(policy, rung):
-    """The record of the project the rung ``rung`` has under way, or None. A checkpoint keeps it."""
-    state = policy.collection
-    if rung == 'postgame':
-        return (state.get('postgame') or {}).get('activity')
-    return state.get(PROJECTS[rung]) if rung in PROJECTS else None
-
-
 def start_funding(policy, snapshot, Goal):
     """Start a League run for prize money when the purse is short of what wanted work needs, or None."""
     state = policy.collection
@@ -1609,7 +1593,8 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
         # No tile of its map yields it, so the next pick looks elsewhere until the stand-down ends.
         stand_down(policy, hunt_key(target['species']))
         state['target'] = None
-        return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+        return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'], snapshot.x,
+                    snapshot.y, waits=True)
     if mid == snapshot.map:
         candidates = []
         ordered = sorted(points, key=lambda point: (abs(point[0] - snapshot.x) + abs(point[1] - snapshot.y),
@@ -1648,7 +1633,8 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
             # No reachable tile yields it, so the next pick looks elsewhere until the stand-down ends.
             stand_down(policy, hunt_key(target['species']))
             state['target'] = None
-            return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+            return Goal('collection_wait', 'Replan the Pokédex expedition', data.maps[snapshot.map]['constant'],
+                        snapshot.x, snapshot.y, waits=True)
         x, y, face = point
     if label is None:
         name = data.species[target['species']]['name']
@@ -1673,7 +1659,7 @@ def unavailable(policy, snapshot, Goal):
     if exhausted(policy, LOADING, LOADING_STEPS):
         return abandon(policy)
     return Goal('collection_wait', 'Wait for the encounter map to finish loading',
-                policy.data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+                policy.data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, waits=True)
 
 
 def abandon(policy):

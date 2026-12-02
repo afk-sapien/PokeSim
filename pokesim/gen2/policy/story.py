@@ -216,20 +216,28 @@ class StoryPart:
             walk = self.nav.walk(snapshot, self.data.map_ids['GOLDENROD_BIKE_SHOP'])
             if walk is not None and {self.travel_region(snapshot)} | {
                     self.data.maps[edge[1]]['region'] for edge in walk} == {'johto'}:
+                running = getattr(self, 'ladder_rung', None)
                 goal = self.story_on(snapshot, mem)
-                if goal is not None and self.loan_waits(snapshot, goal):
+                if goal is not None and self.loan_waits(snapshot, goal, running):
                     return goal
-                return step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop') or goal
+                loan = step('bicycle', 'Borrow a Bicycle from the Goldenrod bike shop')
+                if loan is None:
+                    return goal
+                # The rung's pick did not run, so the next decision's pick is a hand-over again and the loan goes on.
+                self.ladder_rung = None
+                return loan
         return self.story_on(snapshot, mem)
 
-    def loan_waits(self, snapshot, goal):
-        """Whether the Bicycle loan waits for ``goal``, the goal the story picks now.
+    def loan_waits(self, snapshot, goal, running):
+        """Whether the Bicycle loan waits for ``goal``, the goal the story picks now. ``running`` is the rung
+        the last decision picked, which a checkpoint keeps.
 
         The loan comes when the story's own walk reaches Goldenrod City. Before that the story goal goes
         first. From a Champion save in New Bark Town the loan went before Elm's ticket, and the run walked
         to Goldenrod and back for the ticket, then to Goldenrod again for the Radio Card. Past the story an
-        activity that holds the collection runs on, and so does a project the collection's pick has under
-        way, read from the project's own record, which a checkpoint keeps. On Gold post_game the loan cut a
+        activity that holds the collection runs on. A rung's goal runs on unless the ladder hands over: the
+        pick is another rung than the last decision's, so the ballot already made the cut and the new rung
+        has done no work, or nothing is picked, or the goal says it waits. On Gold post_game the loan cut a
         Max Elixir errand at Goldenrod, and the errand walked back to the store.
         """
         site = self.story_site(goal)
@@ -237,8 +245,10 @@ class StoryPart:
             city, target = self.data.map_ids['GOLDENROD_CITY'], self.data.map_ids.get(goal.map_name)
             walk = None if target is None else self.nav.walk(snapshot, target)
             return walk is None or city not in {snapshot.map, *(edge[1] for edge in walk)}
-        from ..collection import project
-        return site == 'holds' or project(self, getattr(self, 'ladder_rung', None)) is not None
+        if site == 'holds':
+            return True
+        rung = getattr(self, 'ladder_rung', None)
+        return rung is not None and rung == running and not goal.waits
 
     def story_on(self, snapshot, mem):
         """The story chain from Whitney's badge on, then the Kanto journey and the collection."""

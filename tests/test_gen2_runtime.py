@@ -3025,7 +3025,9 @@ def test_phone_waits_and_full_phone_lists_stand_down_instead_of_looping(real_dat
     policy = _item_policy(real_data, {103: 1})
     registered = _ItemMemory(real_data, wPhoneList=[1, 4, 21])
     while policy.decisions < item_sources.WAIT_DECISIONS:
-        assert item_sources.phones(policy, snapshot, registered, Goal).key == 'collection_phone_wait'
+        wait = item_sources.phones(policy, snapshot, registered, Goal)
+        # The wait says so, so the Bicycle loan may start while it waits (policy/story.py).
+        assert wait.key == 'collection_phone_wait' and wait.waits
         policy.decisions += 500
     assert item_sources.phones(policy, snapshot, registered, Goal) is None
     policy.clock += STAND_DOWN

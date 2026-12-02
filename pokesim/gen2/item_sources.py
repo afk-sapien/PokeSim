@@ -226,7 +226,8 @@ def phones(policy, snapshot, mem, Goal):
         # doorway. A Pokémon Center's ground floor has service, so wait there by the PC, a spot
         # every town has. The emulator takes standing there for the wait it is (policy.idle).
         spot = policy.storage_goal(snapshot)
-        return replace(spot, key='collection_phone_wait', label=f'Wait by the phone for {trainer} to find a {stone}')
+        return replace(spot, key='collection_phone_wait', label=f'Wait by the phone for {trainer} to find a {stone}',
+                       waits=True)
     return None
 
 
