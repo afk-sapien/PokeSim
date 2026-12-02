@@ -201,9 +201,12 @@ def test_a_gen2_give_up_keeps_a_bundle_before_the_rung_stands_down(tmp_path, mon
     monkeypatch.setattr(standdown, 'stand_down', lambda policy, key: stood.append(key))
     playing = gen2(tmp_path, [], supervisor=ladder(5), _reset_watch=lambda: None)
     playing.policy.ladder_rung, playing.policy.goal, playing.policy.menu = 'dex_10', None, None
+    playing.policy.ladder_record = 'dex_10'
     assert Gen2Emulator._give_up(playing, 'stuck')
     _, report = kept(playing.store)
     assert report['kind'] == 'give_up' and stood == ['dex_10'] and playing.policy.ladder_rung is None
+    # The rung no longer runs, so the next decision charges no rung INTERRUPT_FRAMES for cutting into it.
+    assert playing.policy.ladder_record is None
 
 
 def test_a_headless_run_keeps_the_same_bundle(tmp_path):

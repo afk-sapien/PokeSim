@@ -218,9 +218,10 @@ def loaded(real_data, monkeypatch):
         goal = collection.held(policy, snapshot, mem, Goal)
         policy.ladder_hold = goal or None
         if goal:
-            policy.ladder_rung = None
+            policy.ladder_rung = policy.ladder_record = None
             return goal
-        policy.ladder_rung, policy.collection_goal = pick['rung'], pick['goal']
+        policy.ladder_rung = policy.ladder_record = pick['rung']
+        policy.collection_goal = pick['goal']
         return pick['goal']
 
     monkeypatch.setattr(story, 'kanto_journey', collect)
@@ -235,8 +236,8 @@ def loaded(real_data, monkeypatch):
         # The chain notes the Ice Path on arrival in Blackthorn City, which this save did long ago.
         saved.completed['ice_path'] = 1
         saved.collection.update(records)
-        saved.ladder_rung = last
-        owner = owner_of(real_data)
+        saved.ladder_record = last
+        owner = load.owner = owner_of(real_data)
         owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
         assert owner.goal is None
         if park:
@@ -283,6 +284,14 @@ def test_the_bicycle_comes_at_a_hand_over(loaded):
     assert loaded({}, rung='gifts', last='training') == 'bicycle'
     assert loaded({}, rung='phones', last=None) == 'bicycle'
     assert loaded({}, rung=None, last='training') == 'bicycle'
+
+
+def test_the_bicycle_leaves_the_pick_to_the_rung_marks_and_the_stall_give_up(loaded):
+    """On the Crystal tower replay the loan cleared the ladder's pick at the hand-over to the Battle Tower, and
+    the tower's goals then ran with no pick, so the replay never saw the tower rung and a stall could not have
+    given it up. The loan now clears only the ladder's record, and the pick stays."""
+    assert loaded({}, rung='gifts', last='training') == 'bicycle'
+    assert loaded.owner.ladder_rung == 'gifts' and getattr(loaded.owner, 'ladder_record', 'unset') is None
 
 
 def test_the_bicycle_comes_at_a_stated_wait(loaded):

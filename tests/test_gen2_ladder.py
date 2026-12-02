@@ -139,7 +139,7 @@ def test_two_rungs_that_offer_one_goal_are_one_offer():
 
 
 def test_cutting_into_the_running_rung_pays_the_interrupt():
-    owner = policy(ladder_rung='hunt')
+    owner = policy(ladder_record='hunt')
     rungs = ladder(owner)
     rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 3 * ERRAND_FRAMES, lambda: goal('collection_hunt'))
     # Cheaper by less than the walk back to the hunt, so the hunt goes on.
@@ -209,21 +209,22 @@ def real_data(request):
 
 
 def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data):
-    """The rung the last decision picked is saved with the policy, so the first decision after a load still
-    charges INTERRUPT_FRAMES to a rung that cuts into it. A save from before the record reads as none."""
+    """The ladder's record, the rung the last decision picked, is saved with the policy, so the first decision
+    after a load still charges INTERRUPT_FRAMES to a rung that cuts into it. A save from before the record reads
+    as none. The pick itself is not saved."""
     import json
     from pokesim.gen2.policy import Policy
     saved = Policy(real_data, starter='cyndaquil')
-    saved.ladder_rung = 'hunt'
+    saved.ladder_record = 'hunt'
     owner = Policy(real_data, starter='cyndaquil')
     owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
-    assert owner.ladder_rung == 'hunt'
+    assert getattr(owner, 'ladder_record', None) == 'hunt' and getattr(owner, 'ladder_rung', None) is None
     rungs = Rungs(owner, SimpleNamespace(map=0))
     rungs.offer('gift', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('gift'))
     assert rungs.candidates[0].interrupt_frames == INTERRUPT_FRAMES
-    older = {key: value for key, value in saved.state_dict().items() if key != 'ladder_rung'}
+    older = {key: value for key, value in saved.state_dict().items() if key != 'ladder_record'}
     owner.load_state_dict(json.loads(json.dumps(older)))
-    assert owner.ladder_rung is None
+    assert owner.ladder_record is None
 
 
 def test_puzzle_maps_come_from_the_map_data(real_data):
