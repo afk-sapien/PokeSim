@@ -183,3 +183,4 @@ rom_sha1 = "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2"
 state_sha256 = "816e4bfc9434f1d55778e08c9963c97be5448c95cd72c906f9a6816bd87a2dc8"
 frames = [2941221906, 2941221906]
 expect = "passes"
+issue = 859
