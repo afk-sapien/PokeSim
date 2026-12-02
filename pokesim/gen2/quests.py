@@ -125,7 +125,6 @@ def legends(policy, snapshot, Goal, returned=frozenset()):
     if {243, 244, 245, 249, 250} <= owned:
         return None
     data = policy.data
-    policy.collection['phase'] = 'legendary'
     # Marks this decision as on the quest, so the sleeper static_lead picked keeps the lead
     # through steps such as making box room that do not ask for it again.
     policy.legend_decision = getattr(policy, 'decisions', None)

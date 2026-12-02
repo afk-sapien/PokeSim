@@ -485,7 +485,7 @@ def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monk
     policy.completed = {'tower': 1, 'champion': 1, 'red': 1}
     policy.person = lambda snapshot, key, label, *where: Goal(key, label, where[0], 0, 0)
     goal = journey(policy, state, clock(), Goal)
-    assert not patrols and goal.key == 'funds_will' and policy.collection['phase'] == 'league'
+    assert not patrols and goal.key == 'funds_will' and policy.collection['phase'] == 'postgame'
     assert goal.label == 'Challenge the Elite Four again for another Hall of Fame entry'
     assert 'Walk the grass' not in goal.label
     # The run continues until its Hall of Fame entry, then the next decision starts another.

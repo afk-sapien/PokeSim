@@ -441,7 +441,6 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         if mon.box is None:
             return tidy_goal(policy, snapshot, Goal, mon.held_item) or Goal(
                 'collection_take', 'Remove Everstone before evolution', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    state['phase'] = 'evolving'
     if mon.box is not None and sealed:
         state['training'] = None
         return None

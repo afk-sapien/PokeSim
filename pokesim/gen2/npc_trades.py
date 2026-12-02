@@ -148,7 +148,6 @@ def journey(policy, snapshot, mem, Goal):
         if policy.collection.get('npc_trade') != trade.index:
             policy.collection.pop(CLAIM, None)
         policy.collection['npc_trade'] = trade.index
-        policy.collection['phase'] = 'trading'
         if mon.box is not None:
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_npc_trade_pc', label=f'Bring {request} from storage for {trade.npc}’s trade')

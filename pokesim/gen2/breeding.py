@@ -188,7 +188,6 @@ def journey(policy, snapshot, Goal):
                 'existing': [identity(mon) for mon in snapshot.party + snapshot.stored if mon.species == target]}
     if project is None:
         return nursery(policy, snapshot, Goal) if walk else None
-    state['phase'] = 'breeding'
     unhatched = project['target'] in egg_lines(data, snapshot)
     complete = finished(project, snapshot) or unhatched
     # While an egg waits the Day Care man stands outside on Route 34, so his partner comes back only

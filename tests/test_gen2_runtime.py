@@ -918,7 +918,7 @@ def test_restock_prefers_ultra_balls_while_a_legendary_is_uncaught(real_data, ow
     from pokesim.gen2.policy import Policy, Goal
     policy = Policy(real_data)
     policy.completed.update(red=1, ice_path=1)
-    policy.collection['phase'] = 'legendary'
+    policy.collection['phase'] = 'legends'
     ids = real_data.map_ids
     near, far = ids['ECRUTEAK_MART'], ids['BLACKTHORN_MART']
     policy.travel_region = lambda snapshot: real_data.maps[near]['region']
