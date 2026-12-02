@@ -119,6 +119,42 @@ def test_a_crystal_gift_or_event_copy_goes_after_a_caught_one(landmark):
     assert spares(snapshot([best, marked, caught])) == [caught, marked]
 
 
+def test_a_crystal_gift_traded_to_gold_is_held_there_as_a_gift():
+    # trade.worth.arrives_as_gift rates a Crystal gift offered to any Gen II PC as a gift. Gold and Silver
+    # never write the caught word (bytes 29 and 30), so that holds only if the trade keeps the word and a
+    # Gold box read hands it to release.gift.
+    from pokecore.gen1_cable import CableError
+    from pokecore.gen2.ram import _box
+    from pokecore.timecapsule import TRADE_FRIENDSHIP
+    from pokecore.trade import verify_gen2_received
+
+    from pokesim.gen2.release import entries, gift
+    from pokesim.pcvalue import held_origin
+    from pokesim.trade.worth import arrives_as_gift
+    sent = bytearray(48)
+    sent[0], sent[6:8], sent[27], sent[31] = 16, (4321).to_bytes(2, 'big'), 120, 20
+    sent[29:31] = (0x4A, 0x80 | 0x7E)
+    names = {'nickname': b'\x80\x50' + bytes(9), 'trainer': b'\x81\x50' + bytes(9)}
+    received = bytearray(sent)
+    received[27] = TRADE_FRIENDSHIP
+    verify_gen2_received({**names, 'struct': bytes(sent)}, {**names, 'struct': bytes(received)})
+    cleared = bytearray(received)
+    cleared[29:31] = (0, 0)
+    with pytest.raises(CableError, match='caught data'):
+        verify_gen2_received({**names, 'struct': bytes(sent)}, {**names, 'struct': bytes(cleared)})
+    # Gold's PC box: the count, the species list, then 32-byte structs from byte 22.
+    box = bytearray(1102)
+    box[0], box[1], box[2] = 1, 16, 0xFF
+    box[22:54] = received[:32]
+    gold = SimpleNamespace(game='gold', text=lambda raw: '', moves={},
+                           species={16: {'stats': (40, 45, 40, 56, 35, 35)}})
+    _, (held,) = _box(bytes(box), 0, gold)
+    assert gift(held)
+    [row] = entries(SimpleNamespace(party=(), stored=(held,)), {16: 'Pidgey'})
+    assert row.origin == held_origin(16, gift=True)
+    assert arrives_as_gift({'dex': 16, 'caught': {'location': 'Gift'}}, {'version': 'gold'})
+
+
 @pytest.mark.parametrize('game', ['gold', 'crystal'])
 def test_a_wild_copy_is_rated_as_the_catch_it_becomes(monkeypatch, game):
     # Crystal's caught data marks a gift (release.gift), while a catch or a hatch carries its map. The battle

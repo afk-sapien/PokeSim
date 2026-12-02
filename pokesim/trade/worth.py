@@ -36,10 +36,11 @@ def _gen2(inventory):
 def arrives_as_gift(mon, inventory):
     """Whether the PC of ``inventory`` holds the offered ``mon`` as a gift (pcvalue.held_origin).
 
-    Crystal's caught data marks a gift or an event, and a Gen II PC reads it (gen2/release.py gift).
-    Red, Blue and Yellow read a gift from the player's own trainer id, so a gift from another adventure
-    arrives there as a catch. A Gold or Silver record carries no caught data, so a Crystal gift passed
-    on through one reads as a catch here."""
+    Crystal's caught data marks a gift or an event, a trade keeps it, and every Gen II PC reads it
+    (gen2/release.py gift), Gold and Silver too. Red, Blue and Yellow read a gift from the player's own
+    trainer id, so a gift from another adventure arrives there as a catch. A Gold or Silver payload
+    record leaves the caught data out, so a Crystal gift passed on through one is rated here as a catch
+    and held as a gift."""
     return _gen2(inventory) and (mon.get('caught') or {}).get('location') in ('Gift', 'Event')
 
 
