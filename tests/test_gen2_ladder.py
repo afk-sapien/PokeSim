@@ -207,6 +207,24 @@ def real_data(request):
     return GameData.load(directory, request.param)
 
 
+def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data):
+    """The rung the last decision picked is saved with the policy, so the first decision after a load still
+    charges INTERRUPT_FRAMES to a rung that cuts into it. A save from before the record reads as none."""
+    import json
+    from pokesim.gen2.policy import Policy
+    saved = Policy(real_data, starter='cyndaquil')
+    saved.ladder_rung = 'hunt'
+    owner = Policy(real_data, starter='cyndaquil')
+    owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
+    assert owner.ladder_rung == 'hunt'
+    rungs = Rungs(owner, SimpleNamespace(map=0))
+    rungs.offer('gift', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('gift'))
+    assert rungs.candidates[0].interrupt_frames == INTERRUPT_FRAMES
+    older = {key: value for key, value in saved.state_dict().items() if key != 'ladder_rung'}
+    owner.load_state_dict(json.loads(json.dumps(older)))
+    assert owner.ladder_rung is None
+
+
 def test_puzzle_maps_come_from_the_map_data(real_data):
     names = {real_data.maps[mid]['constant'] for mid in errands.puzzle_maps(real_data)}
     assert {'ICE_PATH_1F', 'ICE_PATH_B1F', 'ICE_PATH_B3F', 'MAHOGANY_GYM', 'BLACKTHORN_GYM_1F', 'BLACKTHORN_GYM_2F'} <= names

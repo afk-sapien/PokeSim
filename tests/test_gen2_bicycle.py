@@ -185,12 +185,15 @@ def test_a_save_past_the_bicycle_earns_none_of_its_milestones_when_the_step_fire
 @pytest.fixture
 def loaded(real_data, monkeypatch):
     """A Champion save with every badge and no Bicycle, in Goldenrod City, loaded from a checkpoint whose collection
-    keeps the records given. The load keeps no goal under way and none of the last decision's ladder state.
+    keeps the records given and whose last decision picked the rung ``last``. The load keeps no goal under way.
 
     Each hold's own journey is replaced by a goal that comes while its record is kept, and the real holds() reads
-    the records. The collection's pick past the holds is the rung and goal ``pick`` names, as journey commits it.
+    the records. The collection's pick past the holds is the rung and goal ``pick`` names, as journey commits it,
+    and ``decisions`` decisions in a row pick it.
     """
     import json
+    from dataclasses import replace
+
     import pokesim.gen2.collection as collection
     import pokesim.gen2.contest as contest
     import pokesim.gen2.policy.story as story
@@ -227,11 +230,12 @@ def loaded(real_data, monkeypatch):
                             y=0, farfetchd_position=None, hall_of_fame_count=1, can_catch=True,
                             event=lambda flag: flag != 'EVENT_GOT_BICYCLE')
 
-    def load(records, rung=None, park=None):
+    def load(records, rung=None, last=None, waits=False, park=None, decisions=1):
         saved = Policy(real_data, starter='cyndaquil')
         # The chain notes the Ice Path on arrival in Blackthorn City, which this save did long ago.
         saved.completed['ice_path'] = 1
         saved.collection.update(records)
+        saved.ladder_rung = last
         owner = owner_of(real_data)
         owner.load_state_dict(json.loads(json.dumps(saved.state_dict())))
         assert owner.goal is None
@@ -239,9 +243,13 @@ def loaded(real_data, monkeypatch):
             from pokesim.gen2.standdown import stand_down
             from pokesim.planning.monitor import hold_key
             stand_down(owner, hold_key(park))
-        pick.update(rung=rung, goal=Goal(f'collection_{rung}', str(rung), 'GOLDENROD_CITY', 0, 0))
-        owner.decisions += 1
-        return owner.story(state, None).key
+        goal = Goal(f'collection_{rung}', str(rung), 'GOLDENROD_CITY', 0, 0)
+        pick.update(rung=rung, goal=replace(goal, waits=True) if waits else goal)
+        keys = []
+        for _ in range(decisions):
+            owner.decisions += 1
+            keys.append(owner.story(state, None).key)
+        return keys if decisions > 1 else keys[0]
 
     return load
 
@@ -260,30 +268,32 @@ def test_a_parked_hold_lets_the_bicycle_come(loaded):
     assert loaded({'funding': 2}, rung='phones', park='collection_funding') == 'bicycle'
 
 
-@pytest.mark.parametrize('rung, records', [
-    ('hunt', {'target': {'species': 201, 'map': 'RUINS_OF_ALPH_OUTSIDE'}}),
-    ('training', {'training': {'identity': [1, 2], 'species': 2, 'target': 3, 'item': None}}),
-    ('postgame', {'postgame': {'activity': {'kind': 'quality', 'species': 147}}}),
-    ('breed', {'breeding': {'target': 152, 'parents': [[1, 2], [3, 4]], 'species': 152}}),
-    ('champion_shop', {'champion_shop': {'item': 'MAX_ELIXER', 'started': 1}}),
-    ('store', {'store': {'item': 'ULTRA_BALL', 'started': 1, 'tries': 0, 'amount': 10}}),
-    ('npc_trades', {'npc_trade': 0}),
-    ('prizes', {'prize': [147, 2100, 'GOLDENROD_CITY']}),
-])
-def test_a_project_restored_from_a_checkpoint_keeps_the_bicycle_waiting(loaded, rung, records):
+@pytest.mark.parametrize('rung', ['hunt', 'training', 'champion_shop', 'store', 'phones'])
+def test_the_rung_picked_again_keeps_the_bicycle_waiting(loaded, rung):
     """On Gold post_game a Max Elixir errand walked into Goldenrod, the loan cut it there for 2,132 frames, and the
-    errand walked back to the store after it. The loan waited only while the last decision's goal was picked
-    again, which a checkpoint load forgets. It now waits while the collection's pick has a project under way,
-    read from the project's own record."""
-    assert loaded(records, rung=rung) == f'collection_{rung}'
+    errand walked back to the store after it. The loan now starts only at a hand-over, so a rung the ladder picks
+    again keeps it waiting, and so does the record a checkpoint keeps: the first pick after a load is no
+    hand-over when the save's last decision picked the same rung."""
+    assert loaded({}, rung=rung, last=rung) == f'collection_{rung}'
 
 
-def test_the_bicycle_comes_when_the_collection_picks_no_project(loaded):
-    """The loan comes at a pick that keeps no record, and when nothing is picked. A project set aside for another
-    rung's errand holds nothing."""
-    assert loaded({}, rung='phones') == 'bicycle'
-    assert loaded({}, rung=None) == 'bicycle'
-    assert loaded({'training': {'identity': [1, 2], 'species': 2, 'target': 3, 'item': None}}, rung='gifts') == 'bicycle'
+def test_the_bicycle_comes_at_a_hand_over(loaded):
+    """The loan comes when the ladder hands over: the pick differs from the last decision's, so the ballot already
+    made the cut and the incoming rung has done no work, or nothing is picked."""
+    assert loaded({}, rung='gifts', last='training') == 'bicycle'
+    assert loaded({}, rung='phones', last=None) == 'bicycle'
+    assert loaded({}, rung=None, last='training') == 'bicycle'
+
+
+def test_the_bicycle_comes_at_a_stated_wait(loaded):
+    """A rung that waits on the clock says so on the goal it returns, so the loan comes while it waits."""
+    assert loaded({}, rung='phones', last='phones', waits=True) == 'bicycle'
+
+
+def test_the_bicycle_hands_the_rung_back_as_a_new_pick(loaded):
+    """The loan took the decision, so the rung's pick did not run. The pick after the loan's walk is a hand-over
+    again, and the loan goes on rather than taking turns with the rung."""
+    assert loaded({}, rung='gifts', last='training', decisions=3) == ['bicycle'] * 3
 
 
 def test_a_story_step_with_no_route_lately_lets_the_story_move_on(real_data):
