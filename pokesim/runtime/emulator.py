@@ -57,6 +57,8 @@ BEFORE_LOAD_CHECKPOINT = 'before-load.state'
 BEFORE_RESTART_CHECKPOINT = 'before-restart.state'
 NOT_KEPT = {BEFORE_LOAD_CHECKPOINT: 'The game could not be saved before the rewind, so it did not rewind.',
             BEFORE_RESTART_CHECKPOINT: 'The game could not be saved before the restart, so it did not restart.'}
+# The page's answer when the game refuses the save it was asked to load. The server log says why.
+LOAD_REFUSED = 'The game could not load this save, so it did not rewind.'
 # A manual press holds its button for 6 frames and then waits 2. Two presses can wait their turn,
 # so a held key on the page cannot queue up seconds of input.
 MANUAL_PRESS = (6, 2)
@@ -392,8 +394,8 @@ class EmulatorBase:
             except (ValueError, OSError, EOFError) as error:
                 # A refused rewind (a barrier, another cartridge, a damaged file) never ends the adventure.
                 log.warning('Rewind to %s refused: %s', path.name, error)
-            else:
-                log.info('loaded %s', path.name)
+                return LOAD_REFUSED
+            log.info('loaded %s', path.name)
         return None
 
     def _behind_barrier(self, metadata):

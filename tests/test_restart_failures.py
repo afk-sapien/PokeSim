@@ -131,17 +131,56 @@ def test_a_rewind_that_cannot_keep_the_present_first_does_not_load(emu, monkeypa
     emu._load_state_file.assert_not_called()
 
 
+def page_game(tmp_path, monkeypatch):
+    """A Gen I game whose page runs each control on the calling thread."""
+    monkeypatch.setattr(config, 'VIEWER_ONLY', False)
+    emu = old_game(tmp_path, 1)
+    emu.store.write_checkpoint(b'past', {'index': 'past', 'policy_state': {}, 'run_memory': {}}, 'chosen.state')
+    emu.commands = queue.Queue()
+    emu.call = lambda function, timeout=30: function()
+    return emu
+
+
+def test_a_rewind_the_game_refuses_is_not_reported_as_applied(tmp_path, monkeypatch):
+    """The load was refused and only logged, and the page was told the rewind had run."""
+    emu = page_game(tmp_path, monkeypatch)
+    try:
+        emu._load_state_file = Mock(side_effect=ValueError('Checkpoint was made by another cartridge'))
+        with TestClient(create_app(emu, emu.store)) as client:
+            reply = client.post('/api/control', json={'action': 'load_state', 'value': 'chosen.state'})
+        assert reply.status_code == 200
+        assert reply.json()['applied'] is False and 'did not rewind' in reply.json()['reason']
+        assert 'cartridge' not in reply.json()['reason']
+    finally:
+        emu.store.close()
+
+
+@pytest.mark.parametrize('barrier', [True, False], ids=['after a trade', 'no trade'])
+def test_a_damaged_save_is_refused_before_the_rewind_starts(tmp_path, monkeypatch, barrier):
+    """With a barrier set, reading the damaged manifest raised out of the route as a server error. Without
+    one, the game kept the present, wrote the owner's give-up and then refused the load."""
+    emu = page_game(tmp_path, monkeypatch)
+    try:
+        if barrier:
+            emu.store.set('trade_barrier', 't1')
+        emu.store.state_path('chosen.state').write_bytes(b'other bytes')
+        emu._load_state_file = Mock()
+        with TestClient(create_app(emu, emu.store), raise_server_exceptions=False) as client:
+            reply = client.post('/api/control', json={'action': 'load_state', 'value': 'chosen.state'})
+        assert reply.status_code == 409 and 'damaged' in reply.json()['detail']
+        emu._load_state_file.assert_not_called()
+        assert stall_truth.rows(emu.store.db, 'restart') == []
+    finally:
+        emu.store.close()
+
+
 @pytest.mark.parametrize('action', ['restart', 'load_state'])
 def test_the_page_hears_why_a_restart_or_rewind_did_not_run(tmp_path, monkeypatch, action):
     """The route is the same for both generations, and both share replace_game."""
-    monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    emu = old_game(tmp_path, 1)
+    emu = page_game(tmp_path, monkeypatch)
     try:
-        emu.store.write_checkpoint(b'past', {'index': 'past'}, 'chosen.state')
         keeping_fails(emu, monkeypatch)
         emu._load_state_file = Mock()
-        emu.commands = queue.Queue()
-        emu.call = lambda function, timeout=30: function()
         with TestClient(create_app(emu, emu.store)) as client:
             reply = client.post('/api/control', json={'action': action, 'value': 'chosen.state'})
         assert reply.status_code == 200

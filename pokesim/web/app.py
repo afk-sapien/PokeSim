@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import threading
+import zlib
 
 from fastapi import FastAPI, HTTPException, Query, Header
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -106,15 +107,19 @@ REWIND_BARRIERS = (('trade_barrier', 'trade_id', 'This save predates the latest 
 
 
 def rewind_refusal(store, state_name):
-    """Why this save cannot be loaded, or None. The emulator enforces the same barriers."""
-    metadata = None
+    """Why this save cannot be loaded, or None. The emulator enforces the same barriers.
+
+    A damaged save is refused here too, before the game keeps the present and records the owner's
+    give-up for a rewind that cannot run.
+    """
+    try:
+        metadata = store.checkpoint_metadata(store.state_path(state_name)) or {}
+    except (ValueError, OSError, EOFError, zlib.error):
+        return 'This save is damaged and cannot be loaded'
     for key, field, message in REWIND_BARRIERS:
         barrier = store.get(key)
-        if barrier:
-            if metadata is None:
-                metadata = store.checkpoint_metadata(store.state_path(state_name)) or {}
-            if metadata.get(field) != barrier:
-                return message
+        if barrier and metadata.get(field) != barrier:
+            return message
     return None
 
 
