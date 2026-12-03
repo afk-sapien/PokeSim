@@ -19,7 +19,8 @@ def test_either_barrier_hides_rewind_and_refuses_the_load(tmp_path, monkeypatch,
     store = Store(tmp_path)
     emu = Mock()
     try:
-        eid = store.add_event(Event('catch', 'A partner', priority=4), snap(), None, b'state')
+        eid = store.add_event(Event('catch', 'A partner', priority=4), snap(), None, b'state',
+                              {'policy_state': {}, 'run_memory': {}})
         with TestClient(create_app(emu, store)) as client:
             assert 'id="rewind"' in client.get(f'/events/{eid}').text
             store.set(barrier, 'b1')

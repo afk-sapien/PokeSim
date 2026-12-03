@@ -65,7 +65,7 @@ def test_event_route_preserves_rewind_restrictions(tmp_path, monkeypatch, viewer
     emu.replace_game.return_value = None
     try:
         eid = store.add_event(Event('catch', 'A partner', priority=4), snap(), None,
-                              b'state' if saved else None)
+                              b'state' if saved else None, {'policy_state': {}, 'run_memory': {}})
         if barrier:
             store.set('trade_barrier', barrier)
         with TestClient(create_app(emu, store)) as client:

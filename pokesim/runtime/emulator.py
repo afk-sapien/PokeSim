@@ -444,11 +444,8 @@ class EmulatorBase:
     def _journal(self, event, snapshot, shot, state=None, push=True) -> int:
         """Write one journal entry with its screenshot, and its save state when given, then push it
         unless ``push`` is False. Returns the entry's id."""
-        eid = self.store.add_event(event, snapshot, shot, state)
-        if state:
-            # Rewinding needs the cartridge identity and the Gen II clock lock in the manifest. The save is
-            # compressed like the one add_event wrote, about 13 KB instead of 200 KB.
-            self.store.write_checkpoint(state, self._manifest(), name=f'event-{eid}.state', compress=True)
+        # Rewinding needs the cartridge identity and the Gen II clock lock in the save's manifest.
+        eid = self.store.add_event(event, snapshot, shot, state, self._manifest() if state else None)
         self._note_achievement(event, eid)
         if push:
             self._push(eid, event, shot)

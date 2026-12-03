@@ -24,9 +24,7 @@ def store(tmp_path):
 
 
 def routine(store, title='Arrived at Route 29'):
-    eid = store.add_event(Event('map', title, priority=2), snap(), b'png', b'state')
-    store.write_checkpoint(b'state', MANIFEST, name=f'event-{eid}.state', compress=True)
-    return eid
+    return store.add_event(Event('map', title, priority=2), snap(), b'png', b'state', MANIFEST)
 
 
 def files(store, eid):
@@ -70,8 +68,7 @@ def test_zero_keeps_every_attachment(store):
 
 
 def test_milestones_keep_their_attachments_and_do_not_count_toward_the_cap(store):
-    badge = store.add_event(Event('badge', 'Earned the Zephyr Badge', priority=5), snap(), b'png', b'state')
-    store.write_checkpoint(b'state', MANIFEST, name=f'event-{badge}.state', compress=True)
+    badge = store.add_event(Event('badge', 'Earned the Zephyr Badge', priority=5), snap(), b'png', b'state', MANIFEST)
     catch = store.add_event(Event('catch', 'Caught Sentret', priority=4), snap(), b'png', None)
     ids = [routine(store) for _ in range(3)]
     assert store.prune_attachments(1) == 2
@@ -87,9 +84,7 @@ def test_entries_with_only_a_screenshot_count_as_routine(store):
 
 
 def milestone(store, kind, title, priority=5):
-    eid = store.add_event(Event(kind, title, priority=priority), snap(), b'png', b'state')
-    store.write_checkpoint(b'state', MANIFEST, name=f'event-{eid}.state', compress=True)
-    return eid
+    return store.add_event(Event(kind, title, priority=priority), snap(), b'png', b'state', MANIFEST)
 
 
 def save_kept(store, eid):
@@ -205,6 +200,23 @@ def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
     monkeypatch.setattr(emulator.capture, 'prune_trace', lambda *a: None)
     emulator.EmulatorBase._write_autosave(playing)
     assert calls == [7]
+
+
+def test_a_journal_save_is_compressed_and_written_once_with_its_manifest(store, monkeypatch):
+    """add_event wrote the gzipped save, then the emulator compressed it again and wrote it over that file
+    with its manifest."""
+    import gzip
+    compressed, written = [], []
+    real_compress, real_write = gzip.compress, type(store.dir).write_bytes
+    monkeypatch.setattr(gzip, 'compress', lambda data, *a, **k: compressed.append(data) or real_compress(data, *a, **k))
+    monkeypatch.setattr(type(store.dir), 'write_bytes', lambda path, data: written.append(path.name) or real_write(path, data))
+    playing = SimpleNamespace(store=store, _manifest=lambda: dict(MANIFEST, frame=7), _note_achievement=lambda *a: None)
+    eid = emulator.EmulatorBase._journal(playing, Event('badge', 'Earned the Zephyr Badge', priority=5), snap(),
+                                         b'png', b'state', push=False)
+    assert compressed.count(b'state') == 1
+    assert store.event(eid)['state'] == f'event-{eid}.state'
+    assert store.checkpoint_metadata(store.states / f'event-{eid}.state')['frame'] == 7
+    assert f'event-{eid}.state' not in written
 
 
 def test_finished_custom_reward_saves_are_removed_and_the_pending_one_stays(store):

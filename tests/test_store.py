@@ -4,6 +4,8 @@ from pokesim.events import Event
 from pokesim.store import Store
 from test_events import snap
 
+MEMORY = {'policy_state': {}, 'run_memory': {}}
+
 
 @pytest.fixture
 def store(tmp_path):
@@ -25,18 +27,25 @@ def test_failed_event_write_rolls_back_and_allows_retry(store, monkeypatch, atta
             raise OSError('disk full')
         return write_bytes(path, data)
 
+    def fail_sync(fd):
+        raise OSError('disk full')
+
     event = Event('catch', 'Caught a partner')
     with monkeypatch.context() as patch:
-        patch.setattr(Path, 'write_bytes', fail_write)
+        # The save is staged and synced beside its manifest, the screenshot is written directly.
+        if attachment == 'shots':
+            patch.setattr(Path, 'write_bytes', fail_write)
+        else:
+            patch.setattr('pokesim.checkpoints.os.fsync', fail_sync)
         with pytest.raises(OSError, match='disk full'):
-            store.add_event(event, snap(), b'image', b'state')
+            store.add_event(event, snap(), b'image', b'state', MEMORY)
 
     store.set('unrelated', {'saved': True})
     assert store.events() == []
     assert not store.db.in_transaction
     assert list(store.shots.iterdir()) == []
     assert list(store.states.iterdir()) == []
-    eid = store.add_event(event, snap(), b'image', b'state')
+    eid = store.add_event(event, snap(), b'image', b'state', MEMORY)
     assert len(store.events()) == 1
     assert (store.shots / store.event(eid)['shot']).read_bytes() == b'image'
     # The state is stored compressed, so read it the way the emulator does.
@@ -53,7 +62,7 @@ def test_failed_event_update_rolls_back_attachments(store):
         if action == sqlite3.SQLITE_UPDATE and table == 'events' else sqlite3.SQLITE_OK
     )
     with pytest.raises(sqlite3.DatabaseError, match='not authorized'):
-        store.add_event(Event('catch', 'Caught a partner'), snap(), b'image', b'state')
+        store.add_event(Event('catch', 'Caught a partner'), snap(), b'image', b'state', MEMORY)
     store.set('unrelated', True)
     assert store.events() == []
     assert list(store.shots.iterdir()) == []
@@ -71,7 +80,7 @@ def test_event_save_states_are_stored_compressed(store):
 
     raw = bytes(256) * 655
     event = Event('badge', 'Beat Brock!', priority=4)
-    eid = store.add_event(event, snap(), b'png-bytes', raw)
+    eid = store.add_event(event, snap(), b'png-bytes', raw, MEMORY)
 
     written = store.states / f'event-{eid}.state'
     assert written.read_bytes()[:2] == GZIP_MAGIC

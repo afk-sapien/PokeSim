@@ -101,7 +101,8 @@ def journal(store, snapshot):
             ('level', 'MOONLIGHTS grew to level 100'), ('trade', 'Traded PARTNER019 to Second Red Living Dex'),
             ('item', 'Found a Rare Candy hidden in the Power Plant'), ('blackout', 'Blacked out against the Elite Four')]
     ids = [store.add_event(Event(kind, title, f'{title}. The adventure continued with 9,297 hours on the clock.',
-                                 priority=5 if i % 3 == 0 else 3), snapshot, image.getvalue() if i % 2 else None, b'checkpoint')
+                                 priority=5 if i % 3 == 0 else 3), snapshot, image.getvalue() if i % 2 else None, b'checkpoint',
+                           {'policy_state': {}, 'run_memory': {}})
            for i, (kind, title) in enumerate(rows * 3)]
     return ids[0]
 
