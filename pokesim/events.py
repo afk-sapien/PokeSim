@@ -9,6 +9,7 @@ from .strategy_data import DATA as STRATEGY_DATA, SPECIES, WORLD
 from typing import Callable
 
 from .progress_events import mon_identity
+from .runtime.ledger import pokemon_key
 from .ram import (BADGES, DEX_NAMES, HALL_OF_FAME_MAP, ITEM_NAMES, KEY_ITEM_IDS, LEADERS, NOTABLE_TRAINERS,
                   SPECIES_NAMES, TRAINER_NAMES, Snapshot)
 
@@ -97,25 +98,26 @@ def _mon_label(p) -> str:
 
 def _earlier_copies(prev, cur):
     """(copy in ``prev``, Pokémon) for each party Pokémon of ``cur`` that ``prev`` held exactly once, paired
-    by trainer ID and DVs, which stay with a Pokémon through a reorder or a trip to the PC. A reorder then
+    by runtime.ledger.pokemon_key, which stays with a Pokémon through a reorder or a trip to the PC. A reorder then
     pairs each Pokémon with itself, and one taken out of the PC is compared with its box copy, whose level
     byte the box record kept. A Pokémon whose DVs were not read is left unpaired.
 
     The previous read's boxes are searched only when the party holds a Pokémon its previous party did not,
     so a read with the same party looks at the two parties alone. A Pokémon the previous read never held,
     such as one received in a trade, has no copy and gains nothing here."""
-    keys = [(mon.trainer_id, mon.dvs) for mon in cur.party]
+    keys = [pokemon_key(mon) for mon in cur.party]
     pool = prev.party
-    if not set(keys) <= {(mon.trainer_id, mon.dvs) for mon in pool}:
+    held = [pokemon_key(mon) for mon in pool]
+    if not set(keys) <= set(held):
         pool = pool + prev.stored_details
+        held += [pokemon_key(mon) for mon in prev.stored_details]
     copies = {}
-    for mon in pool:
-        key = (mon.trainer_id, mon.dvs)
+    for key, mon in zip(held, pool):
         copies[key] = None if key in copies else mon
     if len(set(keys)) < len(keys):
         keys = [key if keys.count(key) == 1 else None for key in keys]
     return [(copies[key], mon) for key, mon in zip(keys, cur.party)
-            if key is not None and key[1] and copies.get(key) is not None]
+            if key is not None and mon.dvs and copies.get(key) is not None]
 
 
 def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
