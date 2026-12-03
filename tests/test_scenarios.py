@@ -118,6 +118,20 @@ def fake_run(policy, snapshot):
                            invariants=Invariants(2))
 
 
+def fake_watch(run, earns=True, **kw):
+    """A watch that achieves something at every look, or at none, and starts its stall clock with each."""
+    from pokesim.stalls import StallWatch
+    clock = StallWatch()
+
+    def observe(snapshot):
+        if earns:
+            clock.progress(run.frame, 0)
+        return [], earns
+    return SimpleNamespace(**{'observe': observe, 'clock': clock, 'marks': lambda snapshot: [], 'loop': None,
+                              'battle_clock': lambda snapshot, since, frame: None,
+                              'hopeless': lambda snapshot: False, 'reset': lambda: None, **kw})
+
+
 def test_a_scenario_checks_goal_churn_unless_it_turns_the_check_off(tmp_path):
     (tmp_path / 'scenario.json').write_text('{}', encoding='utf-8')
     assert Scenario.load(tmp_path).max_goal_switches_per_hour == 120
@@ -140,8 +154,7 @@ def test_a_run_that_trades_goals_back_and_forth_fails_its_replay(tmp_path, monke
         run.frame += seconds * MINUTE // 60
         policy.goal.key = 'peer_store' if policy.goal.key == 'train_pc' else 'train_pc'
     run.step = step
-    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
-                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    watch = fake_watch(run)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     # The fake run's achievements are no durable progress, so it ends before quiet_unclimbed could count.
     scenario = Scenario(name='pc', folder=tmp_path, checkpoint=checkpoint, budget_game_minutes=120)
@@ -164,8 +177,7 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
         if every and run.frame // MINUTE % every == 0:
             policy.goal.key = 'train_league' if policy.goal.key == 'restock' else 'restock'
     run.step = step
-    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
-                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    watch = fake_watch(run)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     scenario = Scenario(name='walk', folder=tmp_path, checkpoint=checkpoint, budget_game_minutes=60,
                         max_goal_game_minutes={'restock': 20})
@@ -193,8 +205,7 @@ def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkey
         run.frame += 60
     run.step = step
     # The battle began at frame 1000 and never ends.
-    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
-                            battle_clock=lambda snapshot, since, frame: begun, hopeless=lambda snapshot: False)
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: begun)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, max_reloads=0))
     assert result['failure'] == 'a battle could not end after 0 reloads'
@@ -224,8 +235,7 @@ def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, m
         if run.frame % (10 * MINUTE // 60) == 0:
             snapshot.party = [lead] if len(snapshot.party) == 2 else [lead, kakuna]
     run.step = step
-    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
-                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    watch = fake_watch(run)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     result = play(Scenario(name='pc', folder=tmp_path, checkpoint=checkpoint))
     limit = LIMITS[2]['pc_churn']
@@ -254,8 +264,7 @@ def test_a_scenario_idles_its_frames_before_the_first_decision(tmp_path, monkeyp
         seen.append(('step', run.frame))
         run.frame += MINUTE
     run.tick, run.step = tick, step
-    watch = SimpleNamespace(observe=lambda snapshot: ([], True), marks=lambda snapshot: [], loop=None,
-                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    watch = fake_watch(run)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     assert play(scenario)['passed'] and seen == [('idle', 5), ('step', 5)]
 
@@ -633,8 +642,7 @@ def _hunt(tmp_path, monkeypatch, battles, flees, under_way=None, policy=None, hu
         run.frame += 1
     run.step = step
     caught = lambda snapshot: [('owned', str(target), 'Target')] if run.frame == len(steps) - 1 else []
-    watch = SimpleNamespace(observe=lambda snapshot: ([], False), marks=caught, loop=None,
-                            battle_clock=lambda snapshot, since, frame: None, hopeless=lambda snapshot: False)
+    watch = fake_watch(run, earns=False, marks=caught)
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
     return play(Scenario(name='hunt', folder=tmp_path, checkpoint=checkpoint, until=f'owned:{target}', min_flees=1))
 

@@ -4,12 +4,10 @@ Step 2 of the note runs it in shadow, in both workers. It changes nothing the ru
 would climb writes one ``ledger`` row to stall_truth, with what today's guards did in the same stretch,
 so the store copies replay of step 3 can hold the two side by side.
 
-Only durable progress ends a stretch: a new best in badges, event flags, Pokédex entries owned, areas
-or League wins (Supervisor.progressed), a Pokémon past its own best level, a hatch, a new most Pokémon
-held in Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives, a better copy kept in Gold, Silver and
-Crystal (``collected``), and the net ``checkpoint`` and ``improve`` rows of progress_events that no
-snapshot shows. Each best is kept under ``KEY``, so a reload that replays it moves nothing and a worker
-restart keeps the stretch and its rung. An owner restart empties it with the old game.
+Only durable progress ends a stretch: a durable achievement (runtime/achievement.py), a better copy kept
+in Gold, Silver and Crystal (``collected``), and the net ``checkpoint`` and ``improve`` rows of
+progress_events that no snapshot shows. The stretch is kept under ``KEY``, so a worker restart keeps it
+and its rung. An owner restart empties it with the old game.
 
 Experience, position, a battle and an egg's steps are activity. They end nothing, and they tell a
 stretch that circles (``CIRCLING``) from one that is frozen (``FROZEN``).
@@ -41,7 +39,7 @@ KEY = 'progress-ledger-v1'
 LIMIT = 120 * MINUTE
 INTERVAL = 84 * MINUTE
 LAST_RUNG = 5
-# Pokémon whose own best levels are kept, and net rows whose keys are kept so that a replay of one ends nothing.
+# Pokémon whose own bests are kept (runtime/achievement.py), and net rows whose keys are kept so that a replay of one ends nothing.
 KEEP_MONS = 64
 KEEP_ROWS = 256
 # Why the first stretch of a run began, and the two tiers of a stretch.
@@ -110,8 +108,6 @@ class ProgressLedger:
         self.activity = saved.get('activity', self.since)
         self.actions = dict(saved.get('acted') or {})
         self.hiding = {str(kind): list(kept) for kind, kept in (saved.get('hidden') or {}).items()}
-        self.levels = {str(key): int(level) for key, level in (saved.get('levels') or {}).items()}
-        self.held = saved.get('held')
         self.after = saved.get('after')
         self.rows = dict.fromkeys(saved.get('rows') or ())
 
@@ -137,9 +133,8 @@ class ProgressLedger:
         return now
 
     @shadow
-    def look(self, snapshot, gains=(), hatched=False, held=None):
-        """Read one decision's ``snapshot``. ``gains`` names the Supervisor's new bests, ``hatched`` says
-        an egg hatched, and ``held`` is the Pokémon held in Red, Blue and Yellow while the rise counts."""
+    def look(self, snapshot, durable=()):
+        """Read one decision's ``snapshot``, with the ``durable`` achievements it holds."""
         now = self._ready()
         if now is None:
             return
@@ -150,10 +145,8 @@ class ProgressLedger:
         if self.motion is not None and motion != self.motion:
             self.activity = now
         self.motion = motion
-        level, most = self._levels(party), self._held(held)
-        why = next((name for name in (*gains, 'hatch' if hatched else None, level, most) if name), None)
-        if why:
-            self._end(why, now)
+        if durable:
+            self._end(durable[0], now)
         due = self.rung < LAST_RUNG and now >= self.due
         if due or self.read_at is None or now - self.read_at >= MINUTE:
             self._read_rows(now)
@@ -161,33 +154,6 @@ class ProgressLedger:
             self._climb(now, 'quiet', '')
         if self.dirty and (self.saved_at is None or now - self.saved_at >= MINUTE):
             self._save(now)
-
-    def _levels(self, party):
-        """'level' when a Pokémon passed its own best level. The first sight of each only sets it."""
-        rose = changed = False
-        keys = set()
-        for mon in party:
-            if getattr(mon, 'egg', False):
-                continue
-            key = pokemon_key(mon)
-            keys.add(key)
-            level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
-            if best is None or level > best:
-                rose |= best is not None
-                self.levels[key], changed = level, True
-        if changed:
-            trim(self.levels, keys)
-            self.dirty = True
-        return 'level' if rose else None
-
-    def _held(self, count):
-        """'held' when the run holds more Pokémon than it ever held. The first count only sets it."""
-        if count is None:
-            return None
-        rose = self.held is not None and count > self.held
-        if self.held is None or count > self.held:
-            self.held, self.dirty = count, True
-        return 'held' if rose else None
 
     @shadow
     def durable(self, why, frame=None):
@@ -287,8 +253,7 @@ class ProgressLedger:
     def state(self):
         return {'since': self.since, 'began': self.began, 'rung': self.rung, 'due': self.due,
                 'last': list(self.last) if self.last else None, 'activity': self.activity, 'acted': self.actions,
-                'hidden': self.hiding, 'levels': self.levels, 'held': self.held, 'after': self.after,
-                'rows': list(self.rows)}
+                'hidden': self.hiding, 'after': self.after, 'rows': list(self.rows)}
 
     def _save(self, now):
         self.saved_at = now

@@ -1,0 +1,170 @@
+"""One answer to "did the run achieve something" for every watch (docs/design/achievement-credit.md).
+
+Live supervision, the scenario and gate watches, quiet_unclimbed and the progress ledger each kept a
+copy of this rule, and the copies disagreed. Each now asks ``Achievements.observe``, which names what
+a reading achieved, in this order:
+
+- ``badges``, ``owned``, ``areas`` and ``wins``: a new high in badges, Pokédex entries owned, areas
+  visited or League wins.
+- ``flags``: a story flag set that the run never saw set before, so one flag set as another clears
+  counts. The count of flags set does not.
+- ``experience``: a new high in the party's total experience.
+- ``trained``: a Pokémon past its own most experience, as when a trainee replaced a trained one.
+- ``egg``: an egg one cycle nearer hatching than its fewest seen, and ``hatch``: an egg hatched.
+- ``level``: a Pokémon past its own best level.
+- ``held``: more Pokémon held than ever, and ``rise``: more than at the last reading. Only Red, Blue
+  and Yellow pass the count, while stalls.GEN1_HELD_RISE lives.
+
+``ACTIVITY`` restarts a stall clock but is no durable progress, so it ends no quiet stretch. A held
+count leaves the reload ladder alone (``KEEPS_LADDER``).
+
+The first reading only sets each best, so a start or a restart counts nothing. A reload that replays a
+best counts nothing either. With a store, the bests are kept under ``BEST_KEY`` and the flags under
+progress_events.FLAGS_KEY, so a worker restart keeps them, and each new flag writes its ``event`` net
+row under the running goal in the same transaction.
+"""
+from __future__ import annotations
+
+import logging
+
+from .. import progress_events
+from ..state.schema import busy
+from .ledger import pokemon_key, trim
+
+log = logging.getLogger(__name__)
+
+BEST_KEY = 'supervisor-best-v1'
+# The new highs a reading is scored on, and every reason, in the order observe names them.
+SCORE = ('badges', 'owned', 'areas', 'experience', 'wins')
+REASONS = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins', 'trained', 'egg', 'hatch', 'level', 'held',
+           'rise')
+# Reasons that restart a stall clock but end no quiet stretch, and reasons that leave the reload ladder alone.
+ACTIVITY = frozenset({'experience', 'trained', 'egg', 'rise'})
+KEEPS_LADDER = frozenset({'held', 'rise'})
+
+
+def mon_key(mon):
+    """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species."""
+    dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
+    return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
+
+
+def durable(reasons):
+    """The reasons that are durable progress."""
+    return [reason for reason in reasons if reason not in ACTIVITY]
+
+
+class Achievements:
+    """The bests of one run. ``store`` is the adventure store. Without one, as in a scenario, a gate or a
+    unit test, the bests live in memory."""
+
+    def __init__(self, store=None):
+        self.store = store
+        saved = (store.get(BEST_KEY) if store is not None else None) or {}
+        bests = saved.get('bests')
+        self.bests = {str(name): int(value) for name, value in bests.items()} if isinstance(bests, dict) else None
+        # Each Pokémon's most experience and best level, and each egg's fewest cycles left, or -1 once it hatched.
+        self.trained = {str(key): int(value) for key, value in (saved.get('trained') or {}).items()}
+        self.eggs = {str(key): int(value) for key, value in (saved.get('eggs') or {}).items()}
+        self.levels = {str(key): int(value) for key, value in (saved.get('levels') or {}).items()}
+        self.held = saved.get('held')
+        # The story flags ever set, read from the store at the first reading, and the last reading's count held.
+        self.flags, self.last_held = b'', None
+
+    def observe(self, snapshot, areas, wins, held=None):
+        """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
+        visited and League wins, and ``held`` the Pokémon held, or None where they do not count."""
+        party = snapshot.party
+        score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
+                 'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
+                 'experience': sum(getattr(mon, 'experience', 0) or 0 for mon in party), 'wins': wins}
+        first, bests = self.bests is None, self.bests or {}
+        changed = first
+        found = {name for name in SCORE if score[name] > bests.get(name, score[name])}
+        if found or first:
+            self.bests = {name: max(score[name], bests.get(name, score[name])) for name in SCORE}
+            changed = True
+        if self.flagged(getattr(snapshot, 'event_flags', None)):
+            found.add('flags')
+        keys, kept = set(), set()
+        for mon in party:
+            key = mon_key(mon)
+            keys.add(key)
+            experience = getattr(mon, 'experience', 0) or 0
+            most = self.trained.get(key)
+            if most is None or experience > most:
+                if most is not None:
+                    found.add('trained')
+                self.trained[key], changed = experience, True
+            egg = getattr(mon, 'egg', False)
+            # A hatched egg stays on record below any cycle count, so its hatching counts only once.
+            cycles = (getattr(mon, 'friendship', 0) or 0) if egg else -1
+            fewest = self.eggs.get(key)
+            if fewest is None and cycles >= 0 or fewest is not None and cycles < fewest:
+                if fewest is not None:
+                    found.add('egg' if cycles >= 0 else 'hatch')
+                self.eggs[key], changed = cycles, True
+            if egg:
+                continue
+            key = pokemon_key(mon)
+            kept.add(key)
+            level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
+            if best is None or level > best:
+                if best is not None:
+                    found.add('level')
+                self.levels[key], changed = level, True
+        if held is not None:
+            if self.held is not None and held > self.held:
+                found.add('held')
+            if self.last_held is not None and held > self.last_held:
+                found.add('rise')
+            if self.held is None or held > self.held:
+                self.held, changed = held, True
+            self.last_held = held
+        if changed:
+            trim(self.trained, keys)
+            trim(self.eggs, keys)
+            trim(self.levels, kept)
+            self._save()
+        return [] if first else [reason for reason in REASONS if reason in found]
+
+    def flagged(self, flags):
+        """Whether ``flags`` sets a story flag the run never saw set. The first reading only takes the
+        flags already set, with those the store kept, so a start or a worker restart counts none of them.
+        A Gold League run restarted from its entry save beat Will, Koga and Bruno again after each worker
+        start, and each win was counted though the reload had taken it back. While the database is busy no
+        flag is taken as seen, so the next reading tries them again."""
+        flags = bytes(flags or b'')
+        if not flags:
+            return False
+        try:
+            if not self.flags:
+                kept = progress_events.stored_flags(self.store) if self.store is not None else b''
+                seen = progress_events.union(kept, flags) if kept else flags
+                if self.store is not None and seen != kept:
+                    progress_events.save_flags(self.store, seen)
+                self.flags = seen
+                return False
+            seen = self.flags.ljust(len(flags), b'\0')
+            if not any(now & ~old for old, now in zip(seen, flags)):
+                return False
+            seen = progress_events.union(seen, flags)
+            if self.store is not None:
+                watch = getattr(self.store, 'goal_watch', None)
+                with self.store.transaction() as db:
+                    progress_events.save_flags(self.store, seen)
+                    progress_events.record(db, 'event', frame=progress_events.frame(self.store),
+                                           goal=getattr(watch, 'key', None), tier=getattr(watch, 'tier', ''),
+                                           score=sum(byte.bit_count() for byte in seen))
+            self.flags = seen
+            return True
+        except Exception as error:
+            if not busy(error):
+                raise
+            log.warning('The story flags wait for the next reading, the database was busy: %s', error)
+            return False
+
+    def _save(self):
+        if self.store is not None:
+            self.store.set(BEST_KEY, {'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs,
+                                      'levels': self.levels, 'held': self.held})

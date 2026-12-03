@@ -107,12 +107,6 @@ def held(snapshot):
             + (getattr(snapshot, 'daycare', None) is not None))
 
 
-def held_rose(previous, snapshot):
-    """True when a Red, Blue or Yellow run holds more Pokémon than at the previous snapshot (GEN1_HELD_RISE)."""
-    return (GEN1_HELD_RISE and previous is not None and previous.valid and snapshot.valid
-            and held(snapshot) > held(previous))
-
-
 def collected(previous, snapshot, rarity, demand):
     """True when a Gold, Silver or Crystal run hatched an egg, caught a better copy, caught a copy
     for a linked adventure or evolved one for it (evolved_for_peer) since the ``previous`` snapshot.

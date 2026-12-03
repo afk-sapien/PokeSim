@@ -27,7 +27,7 @@ from pokesim.policies.strategic import StrategicPolicy
 from pokesim.progress_events import mon_identity
 from pokesim.ram import PartyMon, Snapshot, StoredMon, read_day_care
 from pokesim.screen import Screen
-from pokesim.stalls import held, held_rose
+from pokesim.stalls import held
 from pokesim.state import journal
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS, SPECIES, WORLD
@@ -191,9 +191,8 @@ def test_the_copy_inside_is_held_so_a_catch_while_it_walks_is_a_rise():
     assert held(boxed) == held(deposited) == held(caught) - 1
     quiet = Quiet(1)
     assert [quiet.durable(reading) for reading in (boxed, deposited, caught)] == [False, False, True]
-    assert held_rose(deposited, caught)
     # The return is no rise. It counts by the level row it writes.
-    assert not held_rose(snap(inside(100)), snap(box_counts=one_boxed))
+    assert held(snap(inside(100))) == held(snap(box_counts=one_boxed))
 
 
 def test_the_copy_is_counted_and_shown_but_never_offered_from_the_boxes():

@@ -20,8 +20,8 @@ The rungs, in order:
    up, or the loop guard sees the run repeating itself, stop reloading and stay flagged as stalled
    until the run makes progress again.
 
-Progress is one rule in both generations: a new high, kept under ``BEST_KEY``. A reload rewinds the
-game, and the replay journals the same maps, trainers and levels again, which is not progress. A boss
+Progress is one rule in both generations and every watch: a new best (runtime/achievement.py). A reload
+rewinds the game, and the replay journals the same maps, trainers and levels again, which is not progress. A boss
 attempt holds the ladder until it ends, and a blackout or a reload out of it is a loss whose progress
 does not count.
 
@@ -37,13 +37,11 @@ from dataclasses import dataclass
 from ..pcvalue import BOXES_FULL
 from ..planning.monitor import LEGENDARY_RETRY, STOOD_DOWN
 from ..stalls import LossLoop
-from .ledger import KEEP_MONS, ProgressLedger, trim  # noqa: F401
+from .achievement import KEEPS_LADDER, Achievements, durable
+from .ledger import ProgressLedger
 
 KEY = 'supervisor-ladder-v1'
-BEST_KEY = 'supervisor-best-v1'
 MONITOR_KEY = 'supervisor-monitor-v1'
-# The names of the bests in the progress score, in order. A new one other than experience is durable progress.
-SCORE = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins')
 # Reloads in a row without new progress before the run is reported as stalled, and the report's title.
 STALL_RELOADS = 3
 STALL_TITLE = 'Stuck? The adventure had to reload three times'
@@ -213,12 +211,6 @@ def report(why, place):
     return STALL_TITLE, f'{why.capitalize()} at {place} and {STALL_RELOADS - 1} reloads did not help.'
 
 
-def mon_key(mon):
-    """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species."""
-    dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
-    return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
-
-
 class Supervisor:
     """The reload ladder of one adventure, the same in Red, Blue and Yellow and in Gold, Silver and Crystal.
 
@@ -233,11 +225,7 @@ class Supervisor:
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
         seen, restarts = saved.get('league', (0, 0))
         self.league = (int(seen), int(restarts))
-        best = (store.get(BEST_KEY) if store is not None else None) or {}
-        self.best = tuple(int(count) for count in best.get('score', ()))
-        # Each Pokémon's most experience, and each egg's fewest cycles left, or -1 once it hatched.
-        self.trained = {str(key): int(value) for key, value in (best.get('trained') or {}).items()}
-        self.eggs = {str(key): int(value) for key, value in (best.get('eggs') or {}).items()}
+        self.achievements = Achievements(store)
         # The ladder's counts as a boss attempt under way began. Kept in memory only, like the clocks it holds with.
         self.held = None
         # The boss the attempt under way takes on, by the key its losses are kept under, or None.
@@ -333,55 +321,17 @@ class Supervisor:
         return True
 
     def progressed(self, snapshot, areas, wins, held=None):
-        """Whether the run beat its own best, which starts the ladder again.
+        """What the run achieved in ``snapshot`` (Achievements.observe), as a list of reasons. Any but
+        more Pokémon held starts the ladder again, and the durable ones end the progress ledger's stretch.
 
-        Wandering to new tiles is not progress, so only a new high counts: badges, event flags, Pokédex
-        entries, ``areas`` visited, party experience or ``wins`` in the League. A finished run with a
-        full Pokédex and a level 100 team still wins the League. The party total drops when a trained
-        Pokémon is swapped for a trainee, so each Pokémon also counts against its own best experience.
-        A level 100 party walking eggs to hatching earns no experience, so each egg counts once per
-        cycle below its fewest seen and once on hatching. A reload back to a fuller egg replays steps
-        that already counted.
-
-        The progress ledger reads the same snapshot in shadow, with the new bests other than experience
-        and a hatch as durable progress. ``held`` is the Pokémon held, for Red, Blue and Yellow.
+        ``areas`` and ``wins`` are the run's areas visited and League wins, and ``held`` the Pokémon held,
+        for Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives.
         """
-        party = snapshot.party
-        score = (snapshot.badges.bit_count(), sum(byte.bit_count() for byte in snapshot.event_flags),
-                 len(snapshot.owned), areas, sum(getattr(mon, 'experience', 0) or 0 for mon in party), wins)
-        best = self.best if len(self.best) == len(score) else (0,) * len(score)
-        gained = any(new > old for new, old in zip(score, best))
-        # The first score only sets the bests, as each Pokémon's first sight does.
-        gains = [name for name, new, old in zip(SCORE, score, best)
-                 if new > old and name != 'experience'] if best is self.best else []
-        changed = gained or best is not self.best
-        trained = hatched = False
-        keys = set()
-        for mon in party:
-            key = mon_key(mon)
-            keys.add(key)
-            experience = getattr(mon, 'experience', 0) or 0
-            most = self.trained.get(key)
-            if most is None or experience > most:
-                trained |= most is not None
-                self.trained[key], changed = experience, True
-            # A hatched egg stays on record below any cycle count, so its hatching counts only once.
-            cycles = mon.friendship if getattr(mon, 'egg', False) else -1
-            fewest = self.eggs.get(key)
-            if fewest is None and cycles >= 0 or fewest is not None and cycles < fewest:
-                trained |= fewest is not None
-                hatched |= fewest is not None and fewest >= 0 and cycles < 0
-                self.eggs[key], changed = cycles, True
-        if changed:
-            self.best = tuple(max(new, old) for new, old in zip(score, best))
-            trim(self.trained, keys)
-            trim(self.eggs, keys)
-            if self.store is not None:
-                self.store.set(BEST_KEY, {'score': list(self.best), 'trained': self.trained, 'eggs': self.eggs})
-        self.ledger.look(snapshot, gains, hatched, held)
-        if gained or trained:
+        reasons = self.achievements.observe(snapshot, areas, wins, held)
+        self.ledger.look(snapshot, durable(reasons))
+        if any(reason not in KEEPS_LADDER for reason in reasons):
             self.reset()
-        return gained or trained
+        return reasons
 
     def watch_boss(self, boss, blackout, stall=None, guard=None):
         """Hold back the progress of a boss attempt until it ends, and drop it when the attempt is lost.

@@ -133,7 +133,7 @@ Rows per 100 game hours, and the live alerts that fired in the 500 hours:
 | Silver, 7,947 h | 2.0 | 4.2 | 0.6 | 74.0 | 430.4 | 0 |
 | Yellow, 7,125 h | 0.4 | 0 | 29.0 | 34.4 | 723.6 | 0 |
 
-Every first-ever row is a story flag. No dex, badge or area row came in any of the eight spans. The flag rows are an upper bound, since the store's flag set empties on a worker restart (`progress_events.py:39`).
+Every first-ever row is a story flag. No dex, badge or area row came in any of the eight spans. The store keeps its flag set through a reload and a worker restart, and empties it only when the game restarts (`progress_events.FLAGS_KEY`).
 
 The longest gap in game hours under each rule, with the alerts a 120 game minute and 15 real minute watch would fire:
 
@@ -159,6 +159,6 @@ The rule for a run whose first-ever credits have run out:
 1. **A new best level is the durable credit.** A Pokémon earns when it passes its own best level, kept in the store per Pokémon (progress-and-recovery section 4.2, item 2). It cannot loop: a reload replays a level already counted, and each Pokémon earns at most 99 times. Section 4.2.3's move of experience to activity is safe only with it, since experience is what credits these runs today. It costs about 9 more alerts per 4,000 game hours, on Blue and Yellow, the runs with the longest gaps between trainees.
 2. **A long-term goal's own work is not a credit.** A hunt's encounters and a goal's steps repeat without end, as errands do (section 4). A hunt that runs long is judged by its kind's limit and the hard ceiling (progress-and-recovery section 4.3). What it is for earns when it lands: the catch is a dex entry or a level gained on the copy.
 3. **A finished run earns nothing and is not stalled.** When the finished test of finished-adventures.md section e holds (151 owned, every level 100 credit held, nothing above `SMALL`, nothing a peer asks for), no credit is left. The watch then reports "finished" once, through the f check, in place of a stall alert, and holds its clock. A first-ever credit, a new best level, a peer's demand or a project worth more than `SMALL` ends the finished state and starts the clock again from that frame. So the watch neither alerts forever on a finished run nor goes silent on an unfinished one.
-4. Until the owner rules on option e, item 3 changes only the alert. The worker keeps playing as finished-adventures.md section e says.
+4. Item 3 changes only the alert. The owner ruled section e of finished-adventures.md: a finished adventure gets new goals and never pauses, so the worker keeps playing.
 
 None of the eight runs is finished by that test: each one still levels a trainee every 6 to 13 game minutes on average.

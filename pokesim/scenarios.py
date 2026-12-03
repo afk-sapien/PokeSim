@@ -37,7 +37,7 @@ from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, Supervisor
-from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, collected, held_rose
+from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
 from .yellow import YELLOW_SHA1
@@ -508,9 +508,10 @@ class PlannerMarks:
 
 
 class Gen1Watch(PlannerMarks):
-    """Progress as the Red, Blue and Yellow application counts it for its stall watch: a new best
-    (Supervisor.progressed) or more Pokémon held (stalls.GEN1_HELD_RISE). The journal entries are the
-    report's achievements, and an entry alone restarts nothing.
+    """Progress as the Red, Blue and Yellow application counts it for its stall watch: any achievement
+    (Supervisor.progressed), held back through a boss attempt and given back when the attempt is lost
+    (Supervisor.watch_boss). ``clock`` is that stall watch. The journal entries are the report's
+    achievements, and an entry alone restarts nothing.
 
     A Kanto Marathon checkpoint counts too, as a Johto one does for Gen II. The race runs longer than
     a scenario's quiet window and earns nothing else, so a Red dojo return failed while it ran well.
@@ -518,11 +519,15 @@ class Gen1Watch(PlannerMarks):
 
     def __init__(self, run):
         self.run = run
-        # The best so far, kept across a reload as the application keeps it, so a replay is not progress.
+        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress.
         self.supervisor = Supervisor()
+        self.clock = StallWatch()
+        self.clock.progress(getattr(run, 'frame', 0), 0)
         self.reset()
 
     def reset(self):
+        """After a reload, which loses a boss attempt under way, as in the application."""
+        self.supervisor.lost(self.clock)
         self.previous, self.checkpoint = None, None
         self.throws = ThrowClock()
         self.counts, self.rising = None, {}
@@ -607,14 +612,18 @@ class Gen1Watch(PlannerMarks):
     def observe(self, snapshot):
         # The journal entries the run's read confirmed and wrote, taken once.
         events, self.run.events = self.run.events, []
-        # The first look only sets the best, as in the Gen II watch.
-        memory, first = self.run.memory, not self.supervisor.best
-        earned = bool(snapshot.valid and snapshot.started
-                      and (self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships)
-                           and not first or held_rose(self.previous, snapshot)))
+        if snapshot.valid:
+            from .emulator import boss_attempt
+            boss, blackout = boss_attempt(getattr(self.run, 'policy', None), self.previous, snapshot)
+            self.supervisor.watch_boss(boss, blackout, self.clock)
+        memory = self.run.memory
+        earned = bool(snapshot.valid and snapshot.started and self.supervisor.progressed(
+            snapshot, len(memory.seen_maps), memory.championships, held(snapshot) if GEN1_HELD_RISE else None))
         reached = self.race_checkpoint()
         if reached is not None and self.checkpoint is not None and reached > self.checkpoint:
             earned = True
+        if earned:
+            self.clock.progress(getattr(self.run, 'frame', 0), 0)
         self.checkpoint = reached
         self.previous = snapshot
         return [(event.type, event.title) for event in events if event.type in PROGRESS_EVENTS], earned
@@ -633,21 +642,26 @@ class Gen1Watch(PlannerMarks):
 
 
 class Gen2Watch(PlannerMarks):
-    """Achievements as the Gen II runtime counts them: a new best for badges, story events, the
-    Pokédex, areas, experience or League wins restarts its stall watch. So do an egg cycle walked, a
-    hatch, a better copy caught and a catch for a linked adventure (stalls.collected), and a Johto
-    Marathon checkpoint, since a race runs longer than the scenario's quiet window and earns nothing
-    else."""
+    """Achievements as the Gen II runtime counts them for its stall watch, ``clock``: any achievement
+    (Supervisor.progressed), a better copy caught and a catch for a linked adventure (stalls.collected),
+    and a Johto Marathon checkpoint, since a race runs longer than the scenario's quiet window and earns
+    nothing else. A boss attempt holds them back and a lost one gives them back (Supervisor.watch_boss).
+    The entries it names (``gained``) are the report's, and an entry alone restarts nothing."""
 
     def __init__(self, run):
         self.run = run
         history = run.history
         self.maps, self.owned = set(history.get('maps', ())), set(history.get('owned', ()))
         self.badges, self.league = history.get('badges', 0), history.get('league', 0)
-        self.flags, self.experience, self.eggs = 0, {}, {}
+        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress.
+        self.supervisor = Supervisor()
+        self.clock = StallWatch()
+        self.clock.progress(getattr(run, 'frame', 0), 0)
         self.reset()
 
     def reset(self):
+        """After a reload, which loses a boss attempt under way, as in the application."""
+        self.supervisor.lost(self.clock)
         self.previous, self.opponents, self.checkpoint = None, set(), None
         self.throws = ThrowClock()
         policy = getattr(self.run, 'policy', None)
@@ -714,7 +728,11 @@ class Gen2Watch(PlannerMarks):
     def observe(self, snapshot):
         if not snapshot.valid or not snapshot.started:
             return [], False
-        data, gained, earned = self.run.data, [], False
+        data, gained, policy = self.run.data, [], getattr(self.run, 'policy', None)
+        if hasattr(policy, 'in_league'):
+            from .gen2.emulator import boss_attempt
+            boss, blackout = boss_attempt(policy, data, self.previous, snapshot)
+            self.supervisor.watch_boss(boss, blackout, self.clock)
         if snapshot.map not in self.maps:
             self.maps.add(snapshot.map)
             gained.append(('map', f'Arrived at {snapshot.map_name}'))
@@ -727,26 +745,12 @@ class Gen2Watch(PlannerMarks):
         if snapshot.hall_of_fame_count > self.league:
             self.league = snapshot.hall_of_fame_count
             gained.append(('champion', f'Champion! League victory #{snapshot.hall_of_fame_count}'))
-        flags = sum(byte.bit_count() for byte in snapshot.event_flags)
-        if flags > self.flags:
-            earned, self.flags = bool(self.previous), flags
-        for mon in snapshot.party:
-            key = (mon.trainer_id, tuple(mon.dvs or ()), mon.species)
-            if mon.experience > self.experience.get(key, mon.experience):
-                earned = True
-            self.experience[key] = max(mon.experience, self.experience.get(key, 0))
-            if getattr(mon, 'egg', False):
-                # An egg one cycle nearer hatching, as Supervisor.progressed counts it. A reload back to a
-                # fuller egg replays cycles that already counted.
-                if mon.friendship < self.eggs.get(key, mon.friendship):
-                    earned = True
-                self.eggs[key] = min(mon.friendship, self.eggs.get(key, mon.friendship))
         previous = {pokemon_key(mon): mon for mon in (self.previous.party if self.previous else ())}
         for mon in snapshot.party:
             old = previous.get(pokemon_key(mon))
             if old and mon.level > old.level and not mon.egg:
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
-        policy = getattr(self.run, 'policy', None)
+        earned = bool(self.supervisor.progressed(snapshot, len(self.maps), self.league))
         from .gen2.postgame import tail
         if collected(self.previous, snapshot, lambda mon: tail(data, mon), getattr(policy, 'demand', None) or {}):
             earned = True
@@ -756,8 +760,10 @@ class Gen2Watch(PlannerMarks):
             if reached is not None and self.checkpoint is not None and reached > self.checkpoint:
                 earned = True
             self.checkpoint = reached
+        if earned:
+            self.clock.progress(getattr(self.run, 'frame', 0), 0)
         self.previous = snapshot
-        return gained, earned or bool(gained)
+        return gained, earned
 
     def battle_clock(self, snapshot, since, frame):
         """The runtime restarts its hung-battle clock each time a new opposing Pokémon enters, and each
@@ -885,7 +891,10 @@ def play(scenario, rom=None, progress=None):
     try:
         if scenario.idle_frames:
             run.tick(scenario.idle_frames)
-        start = progress_frame = run.frame
+        start = run.frame
+        # The stall watch's last progress, which a won boss attempt keeps and a lost one gives back.
+        clock = watch.clock
+        clock.progress(start, 0)
         budget = scenario.budget_game_minutes * MINUTE
         battle_frame = None
         worst, reloads, achieved, failure, reached = 0, 0, [], None, scenario.until is None
@@ -913,9 +922,9 @@ def play(scenario, rom=None, progress=None):
             else:
                 others += bool(hunted) and foe != target
                 foe, hunted = None, None
-            gained, earned = watch.observe(snapshot)
-            if earned or run.generation == 2 and snapshot.started and run.waiting(snapshot):
-                progress_frame = run.frame
+            gained, _ = watch.observe(snapshot)
+            if run.generation == 2 and snapshot.started and run.waiting(snapshot):
+                clock.progress(run.frame, 0)
             for kind, title in gained:
                 achieved.append({'minute': (run.frame - start) // MINUTE, 'type': kind, 'title': title})
                 if progress:
@@ -948,8 +957,8 @@ def play(scenario, rom=None, progress=None):
                 failure = f'{kind}: {invariants.tripped[kind]}'
                 break
             battle_frame = watch.battle_clock(snapshot, battle_frame, run.frame)
-            worst = max(worst, run.frame - progress_frame)
-            if run.frame - progress_frame >= scenario.max_quiet_game_minutes * MINUTE:
+            worst = max(worst, run.frame - clock.frame)
+            if run.frame - clock.frame >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
             hopeless = battle_frame is not None and watch.hopeless(snapshot)

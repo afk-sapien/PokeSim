@@ -1,7 +1,7 @@
 """Play an isolated adventure at full speed and keep a replayable bundle for every stall.
 
 Starts from a fresh cartridge or a copied checkpoint, never from live data. A stall is a
-stretch of game time with no new best. Each one leaves stall-NN/ in the output folder:
+stretch of game time with no achievement. Each one leaves stall-NN/ in the output folder:
 the moment it was noticed, the rolling checkpoint from before it began, a screenshot and
 a report. Both checkpoints replay with python -m pokesim.replay validate-progress. Outputs
 contain private game data and must remain outside the checkout.
@@ -16,7 +16,7 @@ import time
 
 from pokesim.runtime.capture import keep_run
 from pokesim.runtime.supervision import CANNOT_END, Supervisor
-from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, held_rose
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, held
 
 LEAGUE_ROOMS = ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')
 
@@ -96,16 +96,16 @@ def main(argv=None, prog=None):
             if (previous is not None and snapshot.valid and snapshot.map == MAPS['LORELEIS_ROOM']
                     and previous.map not in league and not snapshot.in_battle):
                 run.save(league_entry)          # the application keeps the same save to restart a lost attempt
-            # Progress as the application counts it: a new best, or more Pokémon held (GEN1_HELD_RISE).
-            best = bool(snapshot.valid and snapshot.started
-                        and supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships))
-            rose = snapshot.started and held_rose(previous, snapshot)
+            # Progress as the application counts it: any achievement (runtime/achievement.py).
+            reasons = (supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
+                                             held(snapshot) if GEN1_HELD_RISE else None)
+                       if snapshot.valid and snapshot.started else [])
             previous = snapshot
             gained = [event for event in events if event.type in PROGRESS_EVENTS]
-            if best or rose:
+            if reasons:
                 progress_frame, escapes = run.frame, 0
                 if open_stall:
-                    ended_by = gained[0].title if gained else 'A new best' if best else 'More Pokémon held'
+                    ended_by = gained[0].title if gained else f'More {reasons[0]}'
                     open_stall['ended_after_minutes'] = (run.frame - open_stall['noticed_frame']) // MINUTE
                     open_stall['ended_by'] = ended_by
                     print(f'  recovered after {open_stall["ended_after_minutes"]} more minutes: {ended_by}', flush=True)

@@ -254,7 +254,7 @@ def test_a_held_rise_in_red_ends_the_ledgers_stretch_only_past_the_most_held(sto
     for minute, boxed in enumerate((3, 3, 2, 3, 4)):
         clock.frames = minute * MINUTE
         snapshot = SimpleNamespace(**vars(read()), valid=True, box_counts=(boxed,))
-        Gen1._note_progress(game, None, snapshot)
+        Gen1._note_progress(game, snapshot)
     # A release and a catch back to the count held before end nothing, and a new most does.
     assert (game.supervisor.ledger.since, game.supervisor.ledger.began) == (4 * MINUTE, 'held')
 

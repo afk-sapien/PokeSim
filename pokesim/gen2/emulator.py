@@ -130,6 +130,26 @@ class Event:
 
 
 
+def boss_attempt(policy, data, before, snapshot):
+    """The boss a Gold, Silver or Crystal run is attempting in ``snapshot``, by the key its losses are
+    kept under, or None, and whether the party blacked out since ``before`` (Supervisor.watch_boss).
+
+    An attempt runs while the party is inside the League or in the room of the boss its goal names.
+    """
+    from ..planning import league
+    from .readiness import BOSS_TABLE
+    goal = getattr(policy, 'goal', None)
+    boss = None
+    if not (snapshot.valid and snapshot.started):
+        pass
+    elif policy.in_league(snapshot) and policy.constant(snapshot) != 'HALL_OF_FAME':
+        boss = league.LEAGUE
+    elif league.challenges(BOSS_TABLE, goal) and data.map_ids.get(goal.map_name) == snapshot.map:
+        boss = league.boss_key(goal.key)
+    blackout = before is not None and snapshot.all_fainted and not before.all_fainted
+    return boss, blackout
+
+
 def progress_key(tiles, maps, snapshot):
     """What must change within the no-progress limit for a run to count as getting somewhere.
 
@@ -565,8 +585,6 @@ class Emulator(EmulatorBase):
             if snapshot.badges & (1 << i) and not self.history['badges'] & (1 << i):
                 self.history['badges'] |= 1 << i
                 self._event(Event('badge', f'Earned the {badge} Badge', priority=5, progress='badge'), snapshot)
-        if watch := getattr(self, 'goal_watch', None):
-            watch.story(self.store, snapshot.event_flags)
         if snapshot.hall_of_fame_count > self.history['league']:
             from .. import rewards
             rewards.earn(self.store, snapshot.hall_of_fame_count, enabled=getattr(config, 'LEAGUE_REWARDS', False))
@@ -643,40 +661,26 @@ class Emulator(EmulatorBase):
         self.battle_opponents = opponents
 
     def _watch_boss(self, before, snapshot):
-        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss).
-
-        An attempt runs while the party is inside the League or in the room of the boss its goal names.
-        """
-        from ..planning import league
-        from .readiness import BOSS_TABLE
-        policy, stall = self.policy, getattr(self, 'stall', None)
-        if stall is None or not hasattr(policy, 'in_league'):
+        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
+        stall = getattr(self, 'stall', None)
+        if stall is None or not hasattr(self.policy, 'in_league'):
             return
-        goal = getattr(policy, 'goal', None)
-        # The boss is named by the key its losses are kept under, for the loss loop check.
-        boss = None
-        if not (snapshot.valid and snapshot.started):
-            pass
-        elif policy.in_league(snapshot) and policy.constant(snapshot) != 'HALL_OF_FAME':
-            boss = league.LEAGUE
-        elif league.challenges(BOSS_TABLE, goal) and self.data.map_ids.get(goal.map_name) == snapshot.map:
-            boss = league.boss_key(goal.key)
-        blackout = before is not None and snapshot.all_fainted and not before.all_fainted
+        boss, blackout = boss_attempt(self.policy, self.data, before, snapshot)
         self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
     def _note_progress(self, snapshot, now):
-        """Restart the stall clocks on a new high (Supervisor.progressed), which also starts the ladder
-        again. A hatch, a better copy caught and a catch for a linked adventure restart the stall clock
-        and leave the ladder alone (stalls.collected), as a held rise does in Red, Blue and Yellow."""
+        """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
+        ladder again. A hatch, a better copy caught and a catch for a linked adventure restart the stall
+        clock and leave the ladder alone (stalls.collected)."""
         from .postgame import tail
-        gained = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
+        reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         kept = collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
                          getattr(self.policy, 'demand', None) or {})
         if kept:
             # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
             invariants.note_progress(self)
             progress_ledger.of(self).durable('collected')
-        if gained or kept:
+        if reasons or kept:
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):

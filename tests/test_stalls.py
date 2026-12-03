@@ -75,13 +75,16 @@ def test_catching_a_species_the_pokedex_already_has_is_still_progress():
     assert held(SimpleNamespace(party=(1,), box_counts=(), boxed_pokemon=((1, 5), (2, 6)))) == 3
 
 
-def test_holding_more_pokemon_is_a_rise_only_between_two_valid_snapshots():
-    from pokesim.stalls import GEN1_HELD_RISE, held_rose
-    hunting = SimpleNamespace(party=(1, 2, 3), box_counts=(20, 4), boxed_pokemon=(), valid=True)
-    caught = SimpleNamespace(party=(1, 2, 3), box_counts=(20, 5), boxed_pokemon=(), valid=True)
-    assert GEN1_HELD_RISE and held_rose(hunting, caught)
-    assert not held_rose(caught, hunting) and not held_rose(hunting, hunting) and not held_rose(None, caught)
-    assert not held_rose(hunting, SimpleNamespace(**{**vars(caught), 'valid': False}))
+def test_holding_more_pokemon_than_at_the_last_reading_is_a_rise():
+    from test_events import snap
+    from pokesim.runtime.achievement import Achievements
+    from pokesim.stalls import GEN1_HELD_RISE
+    achievements, reading = Achievements(), snap()
+    assert GEN1_HELD_RISE and achievements.observe(reading, 1, 0, 27) == []
+    assert achievements.observe(reading, 1, 0, 28) == ['held', 'rise']
+    # A release and a catch back are a rise but no more than ever held, and no change is neither.
+    assert achievements.observe(reading, 1, 0, 27) == [] and achievements.observe(reading, 1, 0, 28) == ['rise']
+    assert achievements.observe(reading, 1, 0, 28) == []
 
 
 def test_red_blue_and_yellow_restart_the_stall_on_a_new_best_or_more_pokemon_held_and_never_on_a_replay():
@@ -89,28 +92,31 @@ def test_red_blue_and_yellow_restart_the_stall_on_a_new_best_or_more_pokemon_hel
     from test_events import snap
     from test_strategy import mon
     stall = StallWatch()
+    stall.progress(0, 0)
     game = SimpleNamespace(stall=stall, supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0),
                            mem=SimpleNamespace(seen_maps={1, 2}, championships=0))
 
-    def note(before, after, frame):
+    def note(snapshot, frame):
         game.play_clock.frames = frame
-        Emulator._note_progress(game, before, after)
+        Emulator._note_progress(game, snapshot)
         return stall.frame
 
     first = snap(party=(mon(experience=1000), mon(experience=500, species=0x99, dvs=(1, 2, 3, 4))))
-    assert note(None, first, 10) == 10
-    assert note(first, first, 20) == 10
+    # The first reading only sets the bests.
+    assert note(first, 10) == 0
+    assert note(first, 20) == 0
     trained = replace(first, party=(mon(experience=1040), first.party[1]))
-    assert note(first, trained, 30) == 30 and game.supervisor.reloads == 0
+    game.supervisor.reloads = 1
+    assert note(trained, 30) == 30 and game.supervisor.reloads == 0
     # A reload back to before the training replays experience that already counted.
     game.supervisor.reloads = 1
-    assert note(trained, first, 40) == 30 and note(first, trained, 50) == 30 and game.supervisor.reloads == 1
+    assert note(first, 40) == 30 and note(trained, 50) == 30 and game.supervisor.reloads == 1
     # A catch of a species the Pokédex already has is not a new best, but it is more Pokémon held.
     boxed = replace(trained, box_counts=(1,))
-    assert note(trained, boxed, 60) == 60 and game.supervisor.reloads == 1
+    assert note(boxed, 60) == 60 and game.supervisor.reloads == 1
     # A new area is a new best, which also starts the ladder again.
     game.mem.seen_maps.add(3)
-    assert note(boxed, boxed, 70) == 70 and game.supervisor.reloads == 0
+    assert note(boxed, 70) == 70 and game.supervisor.reloads == 0
 
 
 def test_a_stalled_red_blue_or_yellow_run_asks_for_help():

@@ -158,9 +158,9 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
         emu.supervisor.reloads = 3
         Emulator._note_progress(emu, snapshot, float(now))
         emu.previous = snapshot
-        # Only the first look, the run's first best, starts the ladder again.
-        assert emu.supervisor.reloads == (0 if now == 0 else 3)
-    assert restarts == [0.0, 2.0]
+        # The first look only sets the bests, and the catch leaves the ladder where it was.
+        assert emu.supervisor.reloads == 3
+    assert restarts == [2.0]
 
 
 def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_adventure(monkeypatch):
@@ -178,11 +178,13 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
     assert watch.observe(gen2_look([TEAM, hatched], held)) == ([], False)
     rare = mon(PIKACHU, RARE, trainer=2)
     assert watch.observe(gen2_look([TEAM, hatched, rare], held)) == ([], True)
+    # A common copy no one asked for goes to the PC and counts nothing. In the party its experience would
+    # be a new party high, which restarts the clock live too.
     churn = mon(PIKACHU, COMMON, trainer=3)
-    assert watch.observe(gen2_look([TEAM, hatched, rare, churn], held)) == ([], False)
+    assert watch.observe(gen2_look([TEAM, hatched, rare], [*held, churn])) == ([], False)
     policy.demand = {PIKACHU: 4}
     wanted = mon(PIKACHU, COMMON, trainer=4)
-    assert watch.observe(gen2_look([TEAM, hatched, rare, churn], [*held, wanted])) == ([], True)
+    assert watch.observe(gen2_look([TEAM, hatched, rare], [*held, churn, wanted])) == ([], True)
 
 
 def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):

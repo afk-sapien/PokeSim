@@ -27,6 +27,7 @@ from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
+from .runtime.achievement import ACTIVITY, Achievements
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
 from .runtime.ledger import LIMIT as QUIET_LIMIT
@@ -148,18 +149,16 @@ class Quiet:
     """The quiet stretch of quiet_unclimbed: the frames since the run's last durable progress, and the
     rungs the stretch climbed.
 
-    Durable progress is a new high in badges, event flags, Pokédex entries owned or Hall of Fame entries,
-    a map seen for the first time, a Pokémon past its own best level, a hatch, a rise in Pokémon held in
-    Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives, and what only the worker can judge
-    (``progress``). Each is a best kept here, so a reload that replays it moves nothing. Experience,
-    position and catches are activity and end nothing. A climb is any of today's recovery actions
-    (``climbed``). The stretch lives in memory, so a new counter starts a new one.
+    Durable progress is a durable achievement (runtime/achievement.py), with a map seen for the first
+    time as a new area and the Hall of Fame entries as League wins, and what only the worker can judge
+    (``progress``). Experience, position and catches are activity and end nothing. A climb is any of
+    today's recovery actions (``climbed``). The stretch lives in memory, so a new counter starts a new one.
     """
 
     def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL):
         self.generation, self.limit, self.interval = generation, limit, interval
-        self.score = self.held = self.since = None
-        self.levels, self.eggs, self.hatched, self.maps = {}, set(), set(), set()
+        self.since = None
+        self.achievements, self.maps = Achievements(), set()
         self.count = self.longest = 0
         # The most frames from a stretch's last climb to the progress that ended it, and that climb's kind.
         self.climbs = [0, None]
@@ -207,34 +206,13 @@ class Quiet:
     def durable(self, snapshot, wins=None):
         """Whether ``snapshot`` holds new durable progress. The first read of each best only sets it.
         ``wins`` are the run's League wins, read in place of the snapshot's Hall of Fame count."""
-        flags = getattr(snapshot, 'event_flags', None) or b''
         if wins is None:
             wins = getattr(snapshot, 'hall_of_fame_count', 0) or 0
-        score = ((getattr(snapshot, 'badges', 0) or 0).bit_count(), int.from_bytes(flags, 'little').bit_count(),
-                 len(getattr(snapshot, 'owned', None) or ()), wins)
-        gained = self.score is not None and any(new > old for new, old in zip(score, self.score))
-        self.score = score if self.score is None else tuple(map(max, score, self.score))
         where = getattr(snapshot, 'map', None)
-        if where is not None and where not in self.maps:
-            gained |= bool(self.maps)
+        if where is not None:
             self.maps.add(where)
-        if self.generation == 1 and GEN1_HELD_RISE and hasattr(snapshot, 'box_counts'):
-            count = held(snapshot)
-            gained |= self.held is not None and count > self.held
-            self.held = count if self.held is None else max(count, self.held)
-        for mon in snapshot.party:
-            key = pokemon_key(mon)
-            if getattr(mon, 'egg', False):
-                self.eggs.add(key)
-                continue
-            if key in self.eggs and key not in self.hatched:
-                self.hatched.add(key)
-                gained = True
-            level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
-            if best is None or level > best:
-                gained |= best is not None
-                self.levels[key] = level
-        return gained
+        count = held(snapshot) if self.generation == 1 and GEN1_HELD_RISE and hasattr(snapshot, 'box_counts') else None
+        return any(reason not in ACTIVITY for reason in self.achievements.observe(snapshot, len(self.maps), wins, count))
 
 
 def stand_downs(generation, policy, seen):

@@ -225,6 +225,8 @@ def snapshot(args):
     began = time.monotonic()
     end = args.game_hours * 60 * MINUTE
     progress_frame, last_rolling = run.frame, None
+    # The watch's stall clock holds the last progress, which a lost boss attempt gives back.
+    watch.clock.progress(run.frame, 0)
     battle_frame = None
     stall_count = reloads = 0
     try:
@@ -243,11 +245,12 @@ def snapshot(args):
                     rolling.append((run.frame, path))
                     last_rolling = run.frame
                     _prune(rolling, progress_frame)
-            gained, earned = watch.observe(snap)
-            if gained or earned or cartridge.generation == 2 and snap.started and run.waiting(snap):
-                progress_frame = run.frame
-                if gained or earned:
-                    reloads = 0
+            _, earned = watch.observe(snap)
+            if earned:
+                reloads = 0
+            if cartridge.generation == 2 and snap.started and run.waiting(snap):
+                watch.clock.progress(run.frame, 0)
+            progress_frame = watch.clock.frame
             marks = watch.marks(snap)
             battle_frame = watch.battle_clock(snap, battle_frame, run.frame)
             quiet = run.frame - progress_frame >= args.quiet * MINUTE
@@ -275,6 +278,7 @@ def snapshot(args):
                     break
                 run.reload(before[1], NO_PROGRESS if quiet or watch.loop else CANNOT_END)
                 watch.reset()
+                watch.clock.progress(run.frame, 0)
                 battle_frame = None
                 progress_frame = last_rolling = run.frame
                 snap = read()

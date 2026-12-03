@@ -7,6 +7,7 @@ import pytest
 
 from pokesim import progress_events
 from pokesim.events import Event
+from pokesim.runtime.achievement import Achievements
 from pokesim.state import schema
 from pokesim.store import Store
 from test_behavior_parity import PAIRS, gen1_catches, gen1_checkpoint, gen2_catches, gen2_checkpoint
@@ -228,16 +229,16 @@ def test_a_tagged_entry_writes_its_row_under_the_running_goal(tmp_path):
 
 def test_story_flags_write_an_event_row_only_for_a_flag_this_run_has_not_seen(tmp_path):
     store = watched(tmp_path)
-    watch = store.goal_watch
     try:
-        watch.observe(store, 'marathon', 'RACE')
+        store.goal_watch.observe(store, 'marathon', 'RACE')
+        achievements = Achievements(store)
         # The first reading takes the flags already set, and an empty one is no reading.
         for flags in (b'', b'\x01\x00', b'\x01\x00', b'\x03\x00', b'\x01\x00', b'\x03\x00', b'\x03\x80'):
-            watch.story(store, flags)
+            achievements.flagged(flags)
         assert [(goal, tier, score, net) for _, _, goal, tier, _, _, score, net in rows(store, 'event')] == [
             ('marathon', 'RACE', 2, 1), ('marathon', 'RACE', 3, 1)]
-        watch.restart()
-        watch.story(store, b'\x07\x80')
+        # A worker started again takes the flags set as its first reading.
+        Achievements(store).flagged(b'\x07\x80')
         assert len(rows(store, 'event')) == 2
     finally:
         store.close()
@@ -248,25 +249,26 @@ def test_a_league_win_a_reload_took_back_is_no_event_after_the_worker_starts_aga
     replay. The Elite Four flags it set again wrote net rows each time. Only a flag never seen counts."""
     store = watched(tmp_path)
     try:
-        watch = store.goal_watch
-        watch.observe(store, 'funds_will', 'UPKEEP')
-        watch.story(store, b'\x01\x00')
-        watch.story(store, b'\x07\x00')     # Will and Koga beaten
+        store.goal_watch.observe(store, 'funds_will', 'UPKEEP')
+        achievements = Achievements(store)
+        achievements.flagged(b'\x01\x00')
+        achievements.flagged(b'\x07\x00')     # Will and Koga beaten
         assert len(rows(store, 'event')) == 1
         # The reload clears the two wins and a new worker reads the store again.
         watch = store.goal_watch = progress_events.GoalWatch()
         watch.observe(store, 'funds_will', 'UPKEEP')
+        achievements = Achievements(store)
         for flags in (b'\x01\x00', b'\x03\x00', b'\x07\x00'):
-            watch.story(store, flags)
+            achievements.flagged(flags)
         assert len(rows(store, 'event')) == 1
-        watch.story(store, b'\x0f\x00')     # Bruno, never beaten before
+        achievements.flagged(b'\x0f\x00')     # Bruno, never beaten before
         assert [score for *_, score, net in rows(store, 'event')] == [3, 4]
         # A new game starts with no flags seen, and its rows start empty.
         store.restart(2, {})
         assert progress_events.stored_flags(store) == b''
-        watch.restart()
-        watch.story(store, b'\x01\x00')
-        watch.story(store, b'\x03\x00')
+        achievements = Achievements(store)
+        achievements.flagged(b'\x01\x00')
+        achievements.flagged(b'\x03\x00')
         assert [score for *_, score, net in rows(store, 'event')] == [2]
     finally:
         store.close()
@@ -323,20 +325,21 @@ def test_a_busy_database_keeps_the_shadow_rows_for_the_next_decision(tmp_path, c
     watch = store.goal_watch
     try:
         watch.observe(store, 'race', 'RACE')
-        watch.story(store, b'\x01\x00')
+        achievements = Achievements(store)
+        achievements.flagged(b'\x01\x00')
         for _ in range(3):
             progress_events.encounter(store, 16, b'\x10\x00')
-        with held(store), caplog.at_level('WARNING', logger='pokesim.progress_events'):
+        with held(store), caplog.at_level('WARNING'):
             watch.observe(store, 'hunt:16', hunt=(16, None))
-            watch.story(store, b'\x03\x00')
+            achievements.flagged(b'\x03\x00')
         # Nothing was written and nothing failed the pass.
         assert counts(store) == [] and rows(store, 'goal', 'event') == []
         assert not [record for record in caplog.records if record.levelname == 'ERROR']
         assert any('3 encounters wait' in record.getMessage() for record in caplog.records)
-        assert len(watch.pending) == 3 and (watch.key, watch.hunt, watch.flags) == ('race', None, b'\x01\x00')
+        assert len(watch.pending) == 3 and (watch.key, watch.hunt, achievements.flags) == ('race', None, b'\x01\x00')
         # The failed transactions rolled back, so the next decision writes each row once.
         watch.observe(store, 'hunt:16', hunt=(16, None))
-        watch.story(store, b'\x03\x00')
+        achievements.flagged(b'\x03\x00')
         watch.observe(store, 'hunt:16', hunt=(16, None))
         assert counts(store) == [('race', 0, 3, 0, 0)] and watch.pending == []
         assert [(kind, goal, score) for kind, _, goal, _, _, _, score, _ in rows(store, 'goal', 'event')] == [
