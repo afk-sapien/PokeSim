@@ -432,11 +432,13 @@ class EmulatorBase:
                     if (metadata := readable_metadata(self, path)) is not DAMAGED]
         # With no save to go back to the run power-cycles onto the cartridge's own save, which can
         # predate a completed trade or reward. A damaged save then still counts, so the run keeps
-        # playing instead.
-        barrier = any(self.store.get(key) for key, _ in BARRIERS)
-        all_saves = list(paths) if barrier else [path for path, _ in readable]
-        saves = [path for path, metadata in readable if not self._behind_barrier(metadata)]
-        target = reload_target(dict(readable), saves, since_frame)
+        # playing instead. With every save readable there is nothing damaged to keep.
+        all_saves = [path for path, _ in readable]
+        if len(all_saves) < len(paths) and any(self.store.get(key) for key, _ in BARRIERS):
+            all_saves = list(paths)
+        kept = [(path, metadata) for path, metadata in readable if not self._behind_barrier(metadata)]
+        saves = [path for path, _ in kept]
+        target = reload_target(kept, since_frame)
         entry = None
         if league:
             # A save part way through the League keeps the PP already spent and can already be

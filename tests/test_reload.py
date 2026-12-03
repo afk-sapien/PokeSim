@@ -23,15 +23,15 @@ def test_the_autosave_cadence_counts_game_frames_and_restarts_after_a_rewind():
 def test_a_reload_goes_to_the_newest_settled_save_old_enough_in_game_time():
     meta = {'a': {'frame': 0}, 'b': {'frame': 5000}, 'c': {'frame': 9000, 'settled': False},
             'd': {'frame': 20000}, 'e': {}}
-    saves = ['a', 'b', 'c', 'd', 'e']
+    saves = list(meta.items())
     # A save inside a menu is passed over while a settled one is old enough.
-    assert reload_target(meta, saves, 9000 + LOOKBACK_FRAMES + 1) == 'b'
-    assert reload_target(meta, saves, 20000 + LOOKBACK_FRAMES + 1) == 'd'
+    assert reload_target(saves, 9000 + LOOKBACK_FRAMES + 1) == 'b'
+    assert reload_target(saves, 20000 + LOOKBACK_FRAMES + 1) == 'd'
     # It is used when it is the only save old enough. A save with no frame is never picked by frame.
-    assert reload_target(meta, ['c', 'd', 'e'], 9000 + LOOKBACK_FRAMES + 1) == 'c'
+    assert reload_target(saves[2:], 9000 + LOOKBACK_FRAMES + 1) == 'c'
     # With nothing old enough the oldest save is the fallback.
-    assert reload_target(meta, saves, 1000) == 'a'
-    assert reload_target(meta, [], 1000) is None
+    assert reload_target(saves, 1000) == 'a'
+    assert reload_target([], 1000) is None
 
 
 def damage(path, how):

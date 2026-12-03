@@ -21,22 +21,22 @@ def settled(metadata):
     return not (metadata.get('policy_state') or {}).get('menu')
 
 
-def reload_target(manifests, saves, since_frame):
+def reload_target(saves, since_frame):
     """The newest settled autosave made at least LOOKBACK_FRAMES of game time before ``since_frame``.
 
-    ``manifests`` maps each save to the manifest already read for it, or None. Autosaves record the
-    game frame, the clock the stuck guards count in. A save taken inside a menu is used only when no
-    settled save is old enough. The oldest save is the fallback.
+    ``saves`` pairs each save, oldest first, with the manifest already read for it, or None. Autosaves
+    record the game frame, the clock the stuck guards count in. A save taken inside a menu is used only
+    when no settled save is old enough. The oldest save is the fallback.
     """
     early = []
-    for path in reversed(saves):
-        metadata = manifests[path] or {}
+    for path, metadata in reversed(saves):
+        metadata = metadata or {}
         frame = metadata.get('frame')
         if isinstance(frame, int) and frame < since_frame - LOOKBACK_FRAMES:
             if settled(metadata):
                 return path
             early.append(path)
-    return early[0] if early else saves[0] if saves else None
+    return early[0] if early else saves[0][0] if saves else None
 
 
 class Cadence:
