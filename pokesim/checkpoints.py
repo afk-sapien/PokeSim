@@ -268,33 +268,47 @@ class CheckpointStore:
         try:
             pending.append(self.staged(path, state))
             pending.append(self.staged(manifest_path, manifest_bytes))
-            replace_file(pending[0], path)
-            try:
-                replace_file(pending[1], manifest_path)
-            except OSError:
-                # The new state does not match the old manifest, so neither may stay.
-                for output in (path, manifest_path):
-                    try:
-                        output.unlink(missing_ok=True)
-                    except OSError:
-                        log.exception("Cannot remove incomplete checkpoint file %s", output)
-                raise
-            sync_directory(path.parent)
+            self._publish(path, *pending)
         finally:
             for temporary in pending:
                 temporary.unlink(missing_ok=True)
         return path
 
+    def _publish(self, path: Path, state: Path, manifest: Path):
+        """Rename ``state`` and then ``manifest`` in as the save at ``path``. The caller removes both.
+
+        When the second rename fails, the state the first one replaced is put back from a second link, so the
+        save that was there stays whole. Under a new name the new state is removed.
+        """
+        old = None
+        if path.exists():
+            old = self.states / f'.pending-old-{secrets.token_hex(4)}.state'
+            _link_or_copy(path, old)
+        try:
+            replace_file(state, path)
+            try:
+                replace_file(manifest, path.with_suffix('.json'))
+            except OSError:
+                if old:
+                    replace_file(old, path)
+                else:
+                    path.unlink(missing_ok=True)
+                raise
+        finally:
+            if old:
+                old.unlink(missing_ok=True)
+        sync_directory(path.parent)
+
     def keep_as(self, path: Path, name: str):
         """Keep an autosave under a name that pruning leaves alone. A link costs no second write."""
-        for suffix in ('.state', '.json'):
-            source, pending = path.with_suffix(suffix), self.states / f'.pending-{name}{suffix}'
-            pending.unlink(missing_ok=True)
-            try:
-                os.link(source, pending)
-            except OSError:
-                shutil.copyfile(source, pending)
-            os.replace(pending, (self.states / name).with_suffix(suffix))
+        pending = [self.states / f'.pending-{secrets.token_hex(4)}{suffix}' for suffix in ('.state', '.json')]
+        try:
+            for link in pending:
+                _link_or_copy(path.with_suffix(link.suffix), link)
+            self._publish((self.states / name).with_suffix('.state'), *pending)
+        finally:
+            for link in pending:
+                link.unlink(missing_ok=True)
 
     @contextmanager
     def held(self, path: Path, replaced: str):

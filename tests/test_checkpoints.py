@@ -56,6 +56,45 @@ def test_a_full_disk_keeps_the_previous_save_under_that_name(checkpoints, monkey
     assert checkpoints.checkpoint_metadata(previous)['policy_state'] == {'kept': 1}
 
 
+def failing_rename(monkeypatch, at):
+    """The ``at``-th rename fails: for a checkpoint 1 publishes its state and 2 its manifest."""
+    real, renames = os.replace, []
+
+    def replace(source, destination):
+        renames.append(destination)
+        if len(renames) == at:
+            raise OSError(errno.EIO, 'Input/output error')
+        real(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+
+
+@pytest.mark.parametrize('name', ['kept.state', None], ids=['named', 'autosave'])
+@pytest.mark.parametrize('at', [1, 2], ids=['state', 'manifest'])
+def test_a_failed_rename_keeps_the_save_that_was_there(checkpoints, monkeypatch, at, name):
+    """The state was renamed in, the manifest rename failed, and the cleanup removed both, so the save
+    that was under the name was gone and its undo with it."""
+    previous = checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name=name)
+    failing_rename(monkeypatch, at)
+    with pytest.raises(OSError, match='Input/output'):
+        checkpoints.write_checkpoint(b'new', {'policy_state': {}, 'run_memory': {}}, name=name)
+    assert set(checkpoints.states.iterdir()) == {previous, previous.with_suffix('.json')}
+    assert previous.read_bytes() == b'previous'
+    assert checkpoints.checkpoint_metadata(previous)['policy_state'] == {'kept': 1}
+
+
+def test_keeping_a_save_under_a_name_never_half_replaces_the_one_there(checkpoints, monkeypatch):
+    older = checkpoints.write_checkpoint(b'older', {'policy_state': {'kept': 1}, 'run_memory': {}},
+                                         name='before-stall.state')
+    newer = checkpoints.write_checkpoint(b'newer', MEMORY)
+    failing_rename(monkeypatch, at=2)
+    with pytest.raises(OSError, match='Input/output'):
+        checkpoints.keep_as(newer, 'before-stall.state')
+    assert set(checkpoints.states.iterdir()) == {older, older.with_suffix('.json'), newer, newer.with_suffix('.json')}
+    assert older.read_bytes() == b'older'
+    assert checkpoints.checkpoint_metadata(older)['policy_state'] == {'kept': 1}
+
+
 def test_unserializable_metadata_does_not_publish_state(checkpoints):
     with pytest.raises(TypeError):
         checkpoints.write_checkpoint(b'new', {'policy_state': object()})
