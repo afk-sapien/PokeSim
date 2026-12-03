@@ -144,6 +144,11 @@ class StoredMon:
     types: tuple[int, ...] = ()
 
     @property
+    def dex(self) -> int | None:
+        """The national Pokédex number of ``species``, as PartyMon.dex."""
+        return GEN1_DEX.get(self.species)
+
+    @property
     def name(self) -> str:
         return SPECIES_NAMES.get(self.species, f"#{self.species}")
 

@@ -153,6 +153,29 @@ def test_unchanged_party_does_not_look_through_the_boxes():
     assert types(evs) == ["level"] and evs[0].score == 41
 
 
+def test_two_families_with_one_trainer_and_dvs_each_get_their_own_lines():
+    """One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key)."""
+    mem = RunMemory(seen_maps={1})
+    dvs = (1, 2, 3, 4)
+    bulbasaur, pikachu = _mon(0x99, 40, dvs), _mon(0x54, 30, dvs)
+    evs = diff(snap(party=(bulbasaur, pikachu)), snap(party=(bulbasaur, _mon(0x54, 31, dvs))), mem)
+    assert types(evs) == ["level"] and evs[0].score == 31 and evs[0].identity == mon_identity(1, dvs, 25)
+    assert types(diff(snap(party=(bulbasaur, pikachu)), snap(party=(bulbasaur, _mon(0x54, 30, dvs, hp=0))), mem)) == [
+        "faint"]
+    # A withdrawn copy is compared with its own box copy.
+    prev = snap(party=(bulbasaur,), stored_details=(_boxed(0x54, 30, dvs),))
+    evs = diff(prev, snap(party=(bulbasaur, _mon(0x54, 35, dvs))), mem)
+    assert types(evs) == ["level"] and evs[0].score == 35
+
+
+def test_two_pokemon_that_share_the_whole_key_gain_nothing():
+    """Same trainer, DVs and family: which one grew is a guess."""
+    mem = RunMemory(seen_maps={1})
+    dvs = (1, 2, 3, 4)
+    raichu = _mon(0x55, 40, dvs)    # 0x55 = Raichu internal id
+    assert diff(snap(party=(raichu, _mon(0x54, 30, dvs))), snap(party=(raichu, _mon(0x54, 31, dvs))), mem) == []
+
+
 def test_trainer_and_rival():
     mem = RunMemory(seen_maps={1})
     prev = snap(in_battle=2, opponent=200 + 0x19)      # RIVAL1

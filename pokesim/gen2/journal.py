@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from ..events import HIGH, LOW, MINIMAL, MONEY_MILESTONES, NORMAL, PLAYTIME_MILESTONE_HOURS, URGENT, release_title
+from ..progress_events import mon_identity
+from ..runtime.ledger import pokemon_key
 
 # The legendary birds, Mewtwo and Mew, then Raikou, Entei, Suicune, Lugia, Ho-Oh and Celebi.
 LEGENDARY_DEX = frozenset({144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251})
@@ -108,6 +110,34 @@ def events(before, snapshot, history, data, event):
         out.append(event('playtime', f'{hours} hours of play time',
                          f'{len(snapshot.owned)} owned, {bin(snapshot.badges).count("1")} badges, on {snapshot.map_name}.',
                          priority=LOW))
+    return out
+
+
+def party_events(before, snapshot, data, event):
+    """A hatch, an evolution or a level gain of each party Pokémon since ``before``, matched by
+    runtime.ledger.pokemon_key. A Pokémon whose key matches more than one in ``before`` is skipped, since
+    which one it was is a guess."""
+    if not before:
+        return []
+    earlier = {}
+    for old in before.party:
+        key = pokemon_key(old)
+        earlier[key] = None if key in earlier else old
+    out = []
+    for mon in snapshot.party:
+        old = earlier.get(pokemon_key(mon))
+        if old is None:
+            continue
+        if old.egg and not mon.egg:
+            out.append(event('hatch', f'{mon.name} hatched from its Egg', priority=4, species=mon.species))
+        elif old.species != mon.species and any(row['species'] == mon.species
+                                               for row in data.species[old.species]['evolutions']):
+            out.append(event('evolve', f'{old.name} evolved into {mon.name}', priority=4))
+        elif mon.level > old.level and not mon.egg:
+            out.append(event('level', f'{mon.nick} grew to level {mon.level}',
+                             priority=4 if mon.level in (50, 100) else 2, notable=mon.level % 10 == 0,
+                             species=mon.species, identity=mon_identity(mon.trainer_id, mon.dvs, mon.species),
+                             score=mon.level))
     return out
 
 

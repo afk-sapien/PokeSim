@@ -17,6 +17,7 @@ from pokecore.state import read_registered_item
 
 from pokecore.textmatch import has_word
 from ..planning.ledger import FIELD_MOVES
+from ..runtime.ledger import pokemon_key
 
 # A menu task that needs more steps than this is lost. It ends and the stuck path takes over.
 MAX_STEPS = 600
@@ -53,16 +54,16 @@ def tracked(task, snapshot):
     """Return the party member a slot task works on, or None once that member has left its slot.
 
     A task keeps its slot index across checkpoints and handoffs to trade preparation. The first
-    step records who holds the slot, so a later deposit, trade or reorder ends the task instead
-    of indexing past the party or acting on a different Pokémon.
+    step records who holds the slot (runtime.ledger.pokemon_key), so a later deposit, trade or
+    reorder ends the task instead of indexing past the party or acting on a different Pokémon.
     """
     if not 0 <= task.slot < len(snapshot.party):
         return None
     mon = snapshot.party[task.slot]
-    key = [getattr(mon, 'trainer_id', None), list(getattr(mon, 'dvs', ()))]
+    key = pokemon_key(mon)
     if task.member is None:
         task.member = key
-    return mon if [task.member[0], list(task.member[1])] == key else None
+    return mon if task.member == key else None
 
 
 def choose(rows, label, *, exact=False):
@@ -126,7 +127,7 @@ class DayCare:
     slot: int | None = None
     steps: int = 0
     exit_steps: int = 0
-    member: list | None = None
+    member: str | None = None
 
     def step(self, snapshot, mem):
         self.steps += 1
@@ -147,7 +148,7 @@ class ShowPartner:
     event: str
     steps: int = 0
     exit_steps: int = 0
-    member: list | None = None
+    member: str | None = None
 
     def step(self, snapshot, mem):
         self.steps += 1
@@ -274,7 +275,7 @@ class Teach(CoreTask):
     move: int
     slot: int
     replace_move: int | None = None
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         mon = tracked(self, snapshot)
@@ -398,7 +399,7 @@ class UseOn(CoreTask):
     slot: int
     initial: int
     move: int | None = None
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         return dict(snapshot.items).get(self.item, 0) < self.initial or tracked(self, snapshot) is None
@@ -436,7 +437,7 @@ class Remedy(CoreTask):
     item: int
     slot: int
     initial: int
-    member: list | None = None
+    member: str | None = None
 
     battle = True
 
@@ -475,7 +476,7 @@ class Lead(CoreTask):
 class FieldMove(CoreTask):
     slot: int
     label: str
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         return tracked(self, snapshot) is None
@@ -490,7 +491,7 @@ class Fly(CoreTask):
     target: int
     origin: int
     destination: int
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         return snapshot.map == self.destination or tracked(self, snapshot) is None
@@ -503,7 +504,7 @@ class Fly(CoreTask):
 class Give(CoreTask):
     item: int
     slot: int
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         mon = tracked(self, snapshot)
@@ -516,7 +517,7 @@ class Give(CoreTask):
 @dataclass
 class Take(CoreTask):
     slot: int
-    member: list | None = None
+    member: str | None = None
 
     def finished(self, snapshot):
         mon = tracked(self, snapshot)
@@ -592,7 +593,7 @@ class Forget(CoreTask):
     """Have the Move Deleter remove ``move`` from the party member in ``slot``. Start at its greeting."""
     slot: int
     move: int
-    member: list | None = None
+    member: str | None = None
 
     start = ('dialogue', 'yes_no')
 

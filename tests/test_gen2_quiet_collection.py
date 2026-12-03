@@ -14,8 +14,9 @@ def rarity(mon):
 
 
 def mon(species, dvs, trainer=1, egg=False, stat_exp=(0,) * 5):
-    return SimpleNamespace(species=species, trainer_id=trainer, dvs=dvs, egg=egg, experience=1000, level=50,
-                           nick='MON', friendship=0 if egg else 70, shiny=False, stat_exp=stat_exp)
+    # Gold, Silver and Crystal store the Pokédex number as the species.
+    return SimpleNamespace(species=species, dex=species, trainer_id=trainer, dvs=dvs, egg=egg, experience=1000,
+                           level=50, nick='MON', friendship=0 if egg else 70, shiny=False, stat_exp=stat_exp)
 
 
 def look(party=(), stored=(), **fields):
@@ -37,6 +38,16 @@ def test_a_hatch_counts_once():
     assert collected(look([TEAM, egg]), look([TEAM, hatched]))
     assert not collected(look([TEAM, hatched]), look([TEAM, hatched]))
     assert not collected(look([TEAM, egg]), look([TEAM, egg]))  # walking an egg is Supervisor.progressed's count
+
+
+def test_a_hatch_counts_though_a_held_pokemon_of_another_family_has_its_trainer_and_dvs():
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a held
+    # Vaporeon and a Pikachu egg here.
+    egg, hatched, held = mon(PIKACHU, FAIR, egg=True), mon(PIKACHU, FAIR), [mon(VAPOREON, FAIR)]
+    assert collected(look([TEAM, egg], held), look([TEAM, hatched], held))
+    # A held Pokémon of the egg's own family with its trainer and DVs is the same Pokémon, so nothing hatched.
+    held = [mon(PIKACHU, FAIR)]
+    assert not collected(look([TEAM, egg], held), look([TEAM, hatched], held))
 
 
 def test_a_better_copy_counts():
@@ -92,6 +103,17 @@ def test_a_repeat_evolution_or_a_veterans_gives_a_linked_adventure_nothing():
     # A trained copy keeps its stat experience when it evolves, so it still stays.
     assert not collected(look([TEAM, mon(NIDORINA, FAIR, trainer=2, stat_exp=VETERAN)], kept),
                          look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2, stat_exp=VETERAN)], kept), demand)
+
+
+def test_a_pokemon_of_another_family_with_the_trainer_and_dvs_in_the_same_slot_did_not_evolve():
+    from pokesim.stalls import evolved_for_peer
+    demand = {NIDOQUEEN: 1}
+    kept = [mon(NIDOQUEEN, RARE, trainer=7, stat_exp=VETERAN)]
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key).
+    before = look([TEAM, mon(PIKACHU, FAIR, trainer=2)], kept)
+    assert not evolved_for_peer(before, look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept), demand)
+    assert evolved_for_peer(look([TEAM, mon(NIDORINA, FAIR, trainer=2)], kept),
+                            look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept), demand)
 
 
 def test_a_box_read_twice_or_a_moved_pokemon_adds_nothing():
@@ -161,6 +183,27 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
     policy.demand = {PIKACHU: 4}
     wanted = mon(PIKACHU, COMMON, trainer=4)
     assert watch.observe(gen2_look([TEAM, hatched, rare, churn], [*held, wanted])) == ([], True)
+
+
+def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as this
+    # Vaporeon and Pikachu.
+    from pokesim.scenarios import Gen2Watch
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
+                                              'league': 3}, policy=SimpleNamespace(collection={}, demand={}))
+    watch = Gen2Watch(run)
+
+    def at(species, level, nick):
+        return SimpleNamespace(**{**vars(mon(species, FAIR)), 'level': level, 'nick': nick,
+                                  'experience': level ** 3})
+
+    assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
+    # Nothing grew, so no level line.
+    assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
+    gained, earned = watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 41, 'PIKA')]))
+    assert gained == [('level', 'PIKA grew to level 41')] and earned
 
 
 def test_the_replay_judge_counts_each_egg_cycle_once(monkeypatch):

@@ -145,3 +145,47 @@ def test_timeline_entries_keep_no_save_and_are_not_pushed_or_progress():
 def replace_owned(s, owned):
     return SimpleNamespace(**{**vars(s), 'owned': frozenset(owned)})
 
+
+PIKACHU, RAICHU, VAPOREON = 25, 26, 134
+FAMILIES = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu', 'evolutions': [{'species': RAICHU}]},
+                                    RAICHU: {'name': 'Raichu', 'evolutions': []},
+                                    VAPOREON: {'name': 'Vaporeon', 'evolutions': []}})
+
+
+def member(species, level, egg=False):
+    # One trainer and one set of DVs for every member. Gold, Silver and Crystal store the Pokédex
+    # number as the species.
+    name = FAMILIES.species[species]['name']
+    return SimpleNamespace(species=species, dex=species, name=name, nick=name.upper(), trainer_id=1,
+                           dvs=(1, 2, 3, 4), egg=egg, level=level, hp=20)
+
+
+def party_lines(before, after):
+    return [(event.type, event.title) for event in
+            journal.party_events(snap(party=tuple(before)), snap(party=tuple(after)), FAMILIES, Event)]
+
+
+def test_party_events_name_a_hatch_an_evolution_and_a_level_gain():
+    assert party_lines([member(PIKACHU, 5, egg=True)], [member(PIKACHU, 5)]) == [
+        ('hatch', 'Pikachu hatched from its Egg')]
+    assert party_lines([member(PIKACHU, 30)], [member(RAICHU, 30)]) == [('evolve', 'Pikachu evolved into Raichu')]
+    assert party_lines([member(PIKACHU, 30)], [member(PIKACHU, 31)]) == [('level', 'PIKACHU grew to level 31')]
+    assert party_lines([member(PIKACHU, 30)], [member(PIKACHU, 30)]) == []
+
+
+def test_party_events_tell_apart_two_families_with_one_trainer_and_dvs():
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key).
+    vaporeon = member(VAPOREON, 60)
+    assert party_lines([vaporeon, member(PIKACHU, 40)], [vaporeon, member(PIKACHU, 41)]) == [
+        ('level', 'PIKACHU grew to level 41')]
+    assert party_lines([vaporeon, member(PIKACHU, 5, egg=True)], [vaporeon, member(PIKACHU, 5)]) == [
+        ('hatch', 'Pikachu hatched from its Egg')]
+    assert party_lines([vaporeon, member(PIKACHU, 30)], [vaporeon, member(RAICHU, 30)]) == [
+        ('evolve', 'Pikachu evolved into Raichu')]
+
+
+def test_party_events_skip_two_pokemon_that_share_the_whole_key():
+    # Same trainer, DVs and family: which one grew is a guess.
+    raichu = member(RAICHU, 40)
+    assert party_lines([raichu, member(PIKACHU, 40)], [raichu, member(PIKACHU, 41)]) == []
+

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, STORY, Encounter, stance
+from ...runtime.ledger import pokemon_key
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
@@ -750,8 +751,7 @@ class BattlePart:
         questing = (quest is not None and quest == getattr(self, 'decisions', None) or storage) and not training
         if (self.collection.get('roam_lead') and not training or holds_lead(self)
                 or self.goal and self.goal.key in {'legend_lugia', 'legend_ho_oh', 'legend_suicune', 'collection_static_lead'}
-                or questing and sleeper and snapshot.party
-                and (snapshot.party[0].trainer_id, tuple(snapshot.party[0].dvs)) == sleeper):
+                or questing and sleeper and snapshot.party and pokemon_key(snapshot.party[0]) == sleeper):
             return None
         if trainee is not None:
             mon = snapshot.party[trainee]

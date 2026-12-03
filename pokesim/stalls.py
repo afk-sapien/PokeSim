@@ -126,16 +126,14 @@ def collected(previous, snapshot, rarity, demand):
     than the rarest copy of its species held before. A species with no copy held before has no copy to
     beat, and a new Pokédex entry is a new best. ``rarity`` gives a Pokémon's rarity. A copy for a
     linked adventure is one more of a species in ``demand`` while the PC held fewer than its own
-    one and one for each adventure that misses it. A copy counts only by
-    a trainer and DVs not held before, so a box read twice in one look adds nothing.
+    one and one for each adventure that misses it. A copy counts only by a species and a Pokémon
+    (runtime.ledger.pokemon_key) not held before, so a box read twice in one look adds nothing.
     """
     if previous is None or not (previous.valid and previous.started and snapshot.valid and snapshot.started):
         return False
     from collections import Counter
     from .pcvalue import RARITY_STEP
-
-    def key(mon):
-        return mon.trainer_id, tuple(mon.dvs or ())
+    from .runtime.ledger import pokemon_key as key
 
     # The egg keeps its species, trainer and DVs when it hatches.
     hatched = {key(mon) for mon in previous.party if mon.egg} & {key(mon) for mon in snapshot.party if not mon.egg}
@@ -171,13 +169,14 @@ def evolved_for_peer(previous, snapshot, demand):
     as stalled after 20 game minutes. A second copy of a species that could already travel gives a
     peer nothing, and nor does a veteran, which automatic trading keeps. With stones for any copy, the
     same run evolved a level 100 Pikachu, and Nidorino and Poliwhirl twice each. An evolution keeps
-    the party slot, the trainer and the DVs.
+    the party slot and runtime.ledger.pokemon_key.
     """
     if not demand:
         return False
+    from .runtime.ledger import pokemon_key
     evolved = [after for before, after in zip(previous.party, snapshot.party)
                if after.species != before.species and demand.get(after.species) and not after.egg and not before.egg
-               and before.trainer_id == after.trainer_id and tuple(before.dvs or ()) == tuple(after.dvs or ())]
+               and pokemon_key(before) == pokemon_key(after)]
     if not evolved:
         return False
     from .gen2.training import could_travel

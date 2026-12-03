@@ -1,5 +1,6 @@
 """Party slot menus must survive a party that changed under them."""
 from dataclasses import asdict
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -57,12 +58,23 @@ def test_give_stops_when_another_pokemon_takes_its_slot():
     assert menu.finished(screen([second, mon(3, (3, 3, 3, 3, 3))]))
 
 
+def test_give_stops_when_a_pokemon_of_another_family_with_its_trainer_and_dvs_takes_its_slot():
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a Day Care
+    # offspring and its Ditto parent. The item must not go to the Ditto.
+    def twin(dex):
+        return SimpleNamespace(trainer_id=7, dvs=(8, 15, 10, 10, 10), species=dex, dex=dex, held_item=0, moves=(33,))
+
+    menu = Give(EXP_SHARE, 1)
+    assert not menu.finished(screen([twin(16), twin(25)]))
+    assert not menu.finished(screen([twin(16), twin(26)]))  # the same Pokémon, evolved
+    assert menu.finished(screen([twin(16), twin(132)]))
+
+
 def test_slot_target_survives_a_checkpoint_round_trip():
     first, second = mon(1, (1, 1, 1, 1, 1)), mon(2, (2, 2, 2, 2, 2))
     menu = Take(1)
     assert not menu.finished(screen([first, mon(2, (2, 2, 2, 2, 2), EXP_SHARE)]))
-    restored = Take(**{key: value for key, value in asdict(menu).items()})
-    restored.member = [restored.member[0], list(restored.member[1])]
+    restored = Take(**json.loads(json.dumps(asdict(menu))))
     assert restored.finished(screen([second, first]))
 
 
