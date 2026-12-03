@@ -14,7 +14,6 @@ from ..audio import AudioFeed
 from ..cartridges import check_bytes
 from ..checkpoints import open_state
 from ..events import HIGH, LOW
-from ..progress_events import mon_identity
 from ..experimental.gen2 import identify
 from ..loop_errors import loop_failed
 from ..play_clock import PlayClock
@@ -592,22 +591,8 @@ class Emulator(EmulatorBase):
             text = full_alert(getattr(snapshot, 'box_counts', ()), [getattr(goal, 'label', None)])
             self._event(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
                               priority=HIGH), snapshot)
-        if before:
-            for mon in snapshot.party:
-                matches = [old for old in before.party if (old.trainer_id, old.dvs) == (mon.trainer_id, mon.dvs)]
-                if len(matches) != 1:
-                    continue
-                old = matches[0]
-                if old.egg and not mon.egg:
-                    self._event(Event('hatch', f'{mon.name} hatched from its Egg', priority=4, species=mon.species), snapshot)
-                elif old.species != mon.species and any(row['species'] == mon.species
-                                                       for row in self.data.species[old.species]['evolutions']):
-                    self._event(Event('evolve', f'{old.name} evolved into {mon.name}', priority=4), snapshot)
-                elif mon.level > old.level and not mon.egg:
-                    self._event(Event('level', f'{mon.nick} grew to level {mon.level}',
-                                      priority=4 if mon.level in (50, 100) else 2, notable=mon.level % 10 == 0,
-                                      species=mon.species, identity=mon_identity(mon.trainer_id, mon.dvs, mon.species),
-                                      score=mon.level), snapshot)
+        for event in journal.party_events(before, snapshot, self.data, Event):
+            self._event(event, snapshot)
         now = time.time()
         self._watch_boss(before, snapshot)
         self._watch_progress(snapshot)
