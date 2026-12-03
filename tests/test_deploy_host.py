@@ -271,6 +271,52 @@ def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
 
 
+def archives(host, *names):
+    """Writes each archive in ``backups``, the first oldest, a day apart, with a json beside each pre-* one."""
+    for age, name in enumerate(reversed(names), start=1):
+        path = host / 'backups' / name
+        path.write_bytes(b'archive')
+        if name.startswith('pre-'):
+            path.with_name(name.replace('.tar.gz', '.json')).write_text('{}\n', encoding='utf-8')
+        os.utime(path, (time.time() - age * 86400,) * 2)
+
+
+def test_a_deploy_keeps_the_5_newest_archives_of_every_kind_and_the_rewind_undo_copy(tmp_path, repo):
+    """Only pre-* archives were pruned, so cold backups and rollback copies piled up and were pruned by hand."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, 'rewind-undo-abcdef01-20261001T000000Z.tar.gz', 'pre-local-1111111-20261101T000000Z.tar.gz',
+             'cold-20261102T000000Z.tar.gz', 'rollback-from-2222222-20261103T000000Z.tar.gz',
+             'pre-local-3333333-20261104T000000Z.tar.gz', 'cold-20261105T000000Z.tar.gz',
+             'pre-local-4444444-20261106T000000Z.tar.gz')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    kept = sorted(path.name for path in (host / 'backups').iterdir())
+    new = [name for name in kept if name.startswith(f'pre-local-{shas["main"][:7]}-')]
+    assert len(new) == 2
+    assert kept == sorted(new + ['cold-20261105T000000Z.tar.gz', 'pre-local-3333333-20261104T000000Z.json',
+                                 'pre-local-3333333-20261104T000000Z.tar.gz', 'pre-local-4444444-20261106T000000Z.json',
+                                 'pre-local-4444444-20261106T000000Z.tar.gz',
+                                 'rewind-undo-abcdef01-20261001T000000Z.tar.gz',
+                                 'rollback-from-2222222-20261103T000000Z.tar.gz'])
+
+
+def test_the_space_check_sizes_the_backup_from_the_newest_archive_of_any_kind(tmp_path, repo):
+    """With a cold backup newest and no pre-* archive, the check counted nothing and a full disk passed."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, 'rewind-undo-abcdef01-20261001T000000Z.tar.gz')
+    (host / 'backups' / 'cold-20261105T000000Z.tar.gz').write_bytes(os.urandom(2 * 2**20))
+    # 100 KB free, under twice the 2 MB the cold backup holds.
+    (tmp_path / 'bin' / 'df').write_text('#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+                                         'echo "fake 1000 900 100 90% /"\n', encoding='utf-8')
+    (tmp_path / 'bin' / 'df').chmod(0o755)
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'refused: 0 GB free' in result.stdout + result.stderr
+    assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+
+
 def test_a_failed_backup_starts_the_old_image_again(tmp_path, repo):
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas, FAIL_BACKUP=True)
