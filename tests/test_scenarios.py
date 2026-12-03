@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -346,6 +347,44 @@ def test_a_replay_that_dies_twice_is_named_and_one_that_raises_is_not_retried(tm
     assert len(retried) == 1
     (folder, error), = replay_all(_raises, [tmp_path / 'red'], 1, retried.append)
     assert isinstance(error, ValueError) and len(retried) == 1
+
+
+def _hangs(folder):
+    if Path(folder).name == 'stuck':
+        time.sleep(120)
+    return Path(folder).name
+
+
+def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch):
+    # The pool waited for every replay with no deadline, so one hung replay held the whole replay run.
+    import pokesim.scenarios as scenarios
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    started = time.monotonic()
+    results = dict(replay_all(_hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 2))
+    assert results[tmp_path / 'fine'] == 'fine'
+    assert isinstance(results[tmp_path / 'stuck'], TimeoutError) and 'stuck' in str(results[tmp_path / 'stuck'])
+    assert time.monotonic() - started < 30, 'the hung replay held the pool'
+
+
+def test_a_pool_that_breaks_while_replays_are_handed_to_it_plays_the_rest_once_more(tmp_path, monkeypatch):
+    # A worker that died before every replay was handed over broke submit itself, which ended the whole replay run.
+    import concurrent.futures
+    from concurrent.futures.process import BrokenProcessPool
+    broke = []
+
+    class BreaksOnce(concurrent.futures.ProcessPoolExecutor):
+        def submit(self, *args, **kwargs):
+            if broke == [] and getattr(self, 'handed', 0):
+                broke.append(True)
+                raise BrokenProcessPool('A child process terminated abruptly')
+            self.handed = getattr(self, 'handed', 0) + 1
+            return super().submit(*args, **kwargs)
+
+    monkeypatch.setattr(concurrent.futures, 'ProcessPoolExecutor', BreaksOnce)
+    folders = [tmp_path / 'red', tmp_path / 'blue', tmp_path / 'yellow']
+    retried = []
+    assert dict(replay_all(_hangs, folders, 1, retried.append)) == {folder: folder.name for folder in folders}
+    assert retried == [folders[1:]]
 
 
 def test_a_replay_interpreter_killed_by_a_signal_counts_as_a_dead_worker(tmp_path, monkeypatch):
