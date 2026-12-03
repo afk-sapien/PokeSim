@@ -76,21 +76,30 @@ def _pair(value):
 # Collection keys holding the copy a rung withdrew from the PC for its own work (training.identity), until
 # that work ends or the rung gives up. plan_partners lists it, so hatch_spares leaves it, and every other
 # PC deposit takes it last (breeding.carried).
-NPC_TRADE_CLAIM, STONE_SHOW_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw')
+NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
+
+
+def claims(collection):
+    """The copies rungs withdrew for their own work (CLAIMS), as (trainer, DVs) pairs. A Day Care partner's
+    claim holds while the breeding project still names it a parent, so an ended project or an older save
+    claims nothing."""
+    parents = [_pair(pair) for pair in (collection.get('breeding') or {}).get('parents', ())]
+    pairs = [(key, _pair(collection.get(key))) for key in CLAIMS]
+    return [pair for key, pair in pairs if pair and (key != BREED_CLAIM or pair in parents)]
 
 
 def claimed(collection, mon):
     """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS)."""
-    pairs = [pair for pair in map(_pair, map(collection.get, CLAIMS)) if pair]
+    pairs = claims(collection)
     return bool(pairs) and (mon.trainer_id, tuple(mon.dvs)) in pairs
 
 
 def plan_partners(collection):
     """Identities a running plan relies on: breeding parents, trainees, copies a rung withdrew for its own
     work (CLAIMS) and assembled teams."""
-    keys = set()
+    keys = set(claims(collection))
     breeding = collection.get('breeding') or {}
-    pairs = [*breeding.get('parents', ()), collection.get('breed_withdraw'), *map(collection.get, CLAIMS)]
+    pairs = list(breeding.get('parents', ()))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training')):
         if project:
             pairs.append(project.get('identity'))

@@ -6,10 +6,11 @@ trade fetched it back, 8 times in 20,000 frames.
 """
 from types import SimpleNamespace
 
-from pokesim.gen2 import npc_trades, quests
+from pokesim.gen2 import breeding, npc_trades, quests
 from pokesim.gen2.breeding import carried, hatch_spares
 from pokesim.gen2.menus import Storage
 from pokesim.gen2.npc_trades import TRADES, candidate, kept
+from pokesim.gen2.training import identity
 
 TIM = TRADES['gold'][2]
 CUT, TACKLE = 15, 33
@@ -99,3 +100,41 @@ def test_a_copy_withdrawn_to_show_bills_grandfather_stays_until_the_show():
     assert quests.stones(run, party, None) is None
     assert hatch_spares(run, party) == [1]
     assert not carried(run, party, copy)
+
+
+DITTO, EEVEE = 132, 133
+
+
+def breeding_partner(**changes):
+    """A Ditto the breeding errand withdrew for its Day Care project, beside the lead and a higher level spare."""
+    parent = mon(DITTO, 10, dvs(5, 6, 7, 8))
+    spare = mon(EEVEE, 30, dvs(9, 6, 7, 8))
+    project = {'target': EEVEE, 'parents': [identity(parent), [1, list(dvs(1, 1, 1, 1))]], 'species': [DITTO, EEVEE]}
+    collection = {'breeding': project, 'breed_withdraw': identity(parent), 'breed_withdraw_species': DITTO}
+    run = policy('collection_gift_room', **{**collection, **changes})
+    return run, view((LEAD, parent, spare)), parent
+
+
+def test_a_parent_withdrawn_for_the_day_care_stays_through_a_gift_room_deposit():
+    run, party, parent = breeding_partner()
+    assert carried(run, party, parent)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 2, 3)
+
+
+def test_the_withdrawn_parent_is_a_spare_again_once_the_project_ends():
+    # The project ended, here when the errand found nothing the PC could take, so the parent may go back.
+    run, party, parent = breeding_partner()
+    assert breeding.make_room(run, view((LEAD, parent)), None, 'Make room', run.collection['breeding']) is None
+    assert run.collection['breeding'] is None
+    assert not carried(run, party, parent)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 1, 3)
+
+
+def test_a_saved_withdrawal_from_an_older_project_claims_nothing():
+    stale = {'target': EEVEE, 'parents': [[1, list(dvs(2, 2, 2, 2))], [1, list(dvs(1, 1, 1, 1))]],
+             'species': [DITTO, EEVEE]}
+    run, party, parent = breeding_partner(breeding=stale)
+    assert not carried(run, party, parent)
+    assert 1 in hatch_spares(run, party)
