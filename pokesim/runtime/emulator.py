@@ -416,9 +416,14 @@ class EmulatorBase:
         A save from before a barrier is refused on load. Choosing it anyway spent a reload on an
         error and fell back to whatever came next.
         """
-        readable = [(path, metadata) for path in self.store.autosaves()
+        paths = self.store.autosaves()
+        readable = [(path, metadata) for path in paths
                     if (metadata := readable_metadata(self, path)) is not DAMAGED]
-        all_saves = [path for path, _ in readable]
+        # With no save to go back to the run power-cycles onto the cartridge's own save, which can
+        # predate a completed trade or reward. A damaged save then still counts, so the run keeps
+        # playing instead.
+        barrier = any(self.store.get(key) for key, _ in BARRIERS)
+        all_saves = list(paths) if barrier else [path for path, _ in readable]
         saves = [path for path, metadata in readable if not self._behind_barrier(metadata)]
         target = reload_target(self.store, saves, since_frame)
         entry = None

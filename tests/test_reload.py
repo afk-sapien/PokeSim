@@ -71,6 +71,29 @@ def test_a_reload_skips_a_damaged_save_and_logs_it_once(tmp_path, caplog, how):
         store.close()
 
 
+@pytest.mark.parametrize('barrier', [True, False], ids=['after a trade', 'no trade'])
+def test_every_save_damaged_after_a_trade_keeps_the_run_off_the_cartridge_save(tmp_path, barrier):
+    """With a completed trade and every autosave damaged, both lists came back empty, so the run power-cycled onto
+    the cartridge's own save, which can predate the trade."""
+    from pokesim.runtime.emulator import EmulatorBase
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    try:
+        emu = EmulatorBase.__new__(EmulatorBase)
+        emu.store = store
+        if barrier:
+            store.set('trade_barrier', 't1')
+        bad = store.write_checkpoint(b'new', {'policy_state': {}, 'run_memory': {}, 'frame': 2000, 'trade_id': 't1'})
+        damage(bad, 'checksum')
+        all_saves, saves, target, entry = EmulatorBase._reload_saves(emu, 2000 + LOOKBACK_FRAMES + 1, False, 'stuck')
+        assert saves == [] and target is None and entry is None
+        # Both generations keep playing when all_saves holds a save and saves none. With no trade or reward
+        # the cartridge save takes nothing back, so the run power-cycles as before.
+        assert all_saves == ([bad] if barrier else [])
+    finally:
+        store.close()
+
+
 def test_a_save_inside_a_menu_is_not_settled():
     assert settled({'settled': True}) and not settled({'settled': False})
     assert not settled({'policy_state': {'menu': {'task': 'pc'}}})
