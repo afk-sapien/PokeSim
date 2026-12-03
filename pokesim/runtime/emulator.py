@@ -425,7 +425,7 @@ class EmulatorBase:
         barrier = any(self.store.get(key) for key, _ in BARRIERS)
         all_saves = list(paths) if barrier else [path for path, _ in readable]
         saves = [path for path, metadata in readable if not self._behind_barrier(metadata)]
-        target = reload_target(self.store, saves, since_frame)
+        target = reload_target(dict(readable), saves, since_frame)
         entry = None
         if league:
             # A save part way through the League keeps the PP already spent and can already be

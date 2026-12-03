@@ -21,15 +21,16 @@ def settled(metadata):
     return not (metadata.get('policy_state') or {}).get('menu')
 
 
-def reload_target(store, saves, since_frame):
+def reload_target(manifests, saves, since_frame):
     """The newest settled autosave made at least LOOKBACK_FRAMES of game time before ``since_frame``.
 
-    Autosaves record the game frame, the clock the stuck guards count in. A save taken inside a menu
-    is used only when no settled save is old enough. The oldest save is the fallback.
+    ``manifests`` maps each save to the manifest already read for it, or None. Autosaves record the
+    game frame, the clock the stuck guards count in. A save taken inside a menu is used only when no
+    settled save is old enough. The oldest save is the fallback.
     """
     early = []
     for path in reversed(saves):
-        metadata = store.checkpoint_metadata(path) or {}
+        metadata = manifests[path] or {}
         frame = metadata.get('frame')
         if isinstance(frame, int) and frame < since_frame - LOOKBACK_FRAMES:
             if settled(metadata):

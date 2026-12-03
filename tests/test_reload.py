@@ -23,16 +23,15 @@ def test_the_autosave_cadence_counts_game_frames_and_restarts_after_a_rewind():
 def test_a_reload_goes_to_the_newest_settled_save_old_enough_in_game_time():
     meta = {'a': {'frame': 0}, 'b': {'frame': 5000}, 'c': {'frame': 9000, 'settled': False},
             'd': {'frame': 20000}, 'e': {}}
-    store = SimpleNamespace(checkpoint_metadata=meta.get)
     saves = ['a', 'b', 'c', 'd', 'e']
     # A save inside a menu is passed over while a settled one is old enough.
-    assert reload_target(store, saves, 9000 + LOOKBACK_FRAMES + 1) == 'b'
-    assert reload_target(store, saves, 20000 + LOOKBACK_FRAMES + 1) == 'd'
+    assert reload_target(meta, saves, 9000 + LOOKBACK_FRAMES + 1) == 'b'
+    assert reload_target(meta, saves, 20000 + LOOKBACK_FRAMES + 1) == 'd'
     # It is used when it is the only save old enough. A save with no frame is never picked by frame.
-    assert reload_target(store, ['c', 'd', 'e'], 9000 + LOOKBACK_FRAMES + 1) == 'c'
+    assert reload_target(meta, ['c', 'd', 'e'], 9000 + LOOKBACK_FRAMES + 1) == 'c'
     # With nothing old enough the oldest save is the fallback.
-    assert reload_target(store, saves, 1000) == 'a'
-    assert reload_target(store, [], 1000) is None
+    assert reload_target(meta, saves, 1000) == 'a'
+    assert reload_target(meta, [], 1000) is None
 
 
 def damage(path, how):
@@ -67,6 +66,31 @@ def test_a_reload_skips_a_damaged_save_and_logs_it_once(tmp_path, caplog, how):
                 assert all_saves == saves == [good] and target == good and entry is None
         skipped = sorted(record.args[0] for record in caplog.records if 'damaged' in record.msg)
         assert skipped == sorted([bad.name, LEAGUE_CHECKPOINT])
+    finally:
+        store.close()
+
+
+def test_a_reload_reads_each_manifest_once(tmp_path, monkeypatch):
+    """The target was picked by reading every manifest a second time with no guard, so a save pruned between
+    the two reads raised out of the reload, and each save was hashed twice."""
+    from collections import Counter
+    from pokesim.runtime.emulator import EmulatorBase
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    try:
+        emu = EmulatorBase.__new__(EmulatorBase)
+        emu.store = store
+        good = store.write_checkpoint(b'old', {'policy_state': {}, 'run_memory': {}, 'frame': 1000})
+        read, reads = store.checkpoint_metadata, Counter()
+
+        def once(path):
+            reads[path] += 1
+            if reads[path] > 1:
+                raise FileNotFoundError(path)
+            return read(path)
+        monkeypatch.setattr(store, 'checkpoint_metadata', once)
+        all_saves, saves, target, entry = EmulatorBase._reload_saves(emu, 1000 + LOOKBACK_FRAMES + 1, False, 'stuck')
+        assert target == good and reads[good] == 1
     finally:
         store.close()
 

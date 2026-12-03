@@ -275,12 +275,11 @@ def test_a_stuck_reload_counts_from_the_game_frame_it_began():
 def test_reload_target_uses_the_saved_game_frame_not_file_times(tmp_path):
     from pokesim.gen2.emulator import SCREEN_FRAMES, reload_target
     saves = [tmp_path / f'auto-{index}.state' for index in range(3)]
-    frames = {saves[0]: 1000, saves[1]: 50000, saves[2]: 90000}
-    store = SimpleNamespace(checkpoint_metadata=lambda path: {'frame': frames[path]})
-    assert reload_target(store, saves, 90000 + SCREEN_FRAMES) is saves[1]
-    assert reload_target(store, saves, 50000) is saves[0]
-    assert reload_target(store, saves, 10) is saves[0]
-    assert reload_target(store, [], 10) is None
+    manifests = {saves[0]: {'frame': 1000}, saves[1]: {'frame': 50000}, saves[2]: {'frame': 90000}}
+    assert reload_target(manifests, saves, 90000 + SCREEN_FRAMES) is saves[1]
+    assert reload_target(manifests, saves, 50000) is saves[0]
+    assert reload_target(manifests, saves, 10) is saves[0]
+    assert reload_target(manifests, [], 10) is None
 
 
 def test_exhausted_reloads_are_reported_once(caplog):

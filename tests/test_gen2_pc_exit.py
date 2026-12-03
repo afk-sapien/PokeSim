@@ -83,15 +83,14 @@ def test_reload_prefers_a_save_taken_outside_any_menu(tmp_path):
                 saves[1]: {'frame': 2000, 'policy_state': {'menu': None}},
                 saves[2]: {'frame': 3000, 'policy_state': {'menu': {'kind': 'Storage'}}},
                 saves[3]: {'frame': 4000, 'settled': False}}
-    store = SimpleNamespace(checkpoint_metadata=lambda path: metadata[path])
     since = 4000 + SCREEN_FRAMES + 1
     # Older saves without the flag count as settled when no menu task was saved.
-    assert reload_target(store, saves, since) is saves[1]
+    assert reload_target(metadata, saves, since) is saves[1]
     metadata[saves[1]] = {'frame': 2000, 'settled': False}
-    assert reload_target(store, saves, since) is saves[0]
+    assert reload_target(metadata, saves, since) is saves[0]
     metadata[saves[0]] = {'frame': 1000, 'settled': False}
     # With nothing settled, the newest old enough save is still better than none.
-    assert reload_target(store, saves, since) is saves[3]
+    assert reload_target(metadata, saves, since) is saves[3]
 
 
 def test_no_autosave_while_backing_out_of_an_ownerless_screen():
