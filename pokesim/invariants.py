@@ -21,7 +21,6 @@ past a limit has tripped that class, and the ladder gate and the stuck replays f
 baseline says. A live adventure counts the same way and asks for help, named by the class, for 60 game
 minutes after it trips.
 """
-import dataclasses
 import functools
 import logging
 from collections import Counter, deque
@@ -191,12 +190,12 @@ class Quiet:
         elif self.rung < LAST_RUNG and frame >= self.since + self.limit:
             self.rung, self.due = self.rung + 1, frame + self.interval
 
-    def look(self, snapshot, trusted, frame):
+    def look(self, snapshot, trusted, frame, wins=None):
         """Read ``snapshot`` at ``frame``, when the read is ``trusted``, and return the new counts. A rung
         overdue by one interval counts once and passes the stretch on to the next rung."""
         if self.since is None:
             self.start(frame)
-        if trusted and self.durable(snapshot):
+        if trusted and self.durable(snapshot, wins):
             self.progress(frame)
         counted = 0
         while self.rung < LAST_RUNG and frame > self.due + self.interval:
@@ -205,11 +204,14 @@ class Quiet:
         self.longest = max(self.longest, frame - self.since)
         return counted
 
-    def durable(self, snapshot):
-        """Whether ``snapshot`` holds new durable progress. The first read of each best only sets it."""
+    def durable(self, snapshot, wins=None):
+        """Whether ``snapshot`` holds new durable progress. The first read of each best only sets it.
+        ``wins`` are the run's League wins, read in place of the snapshot's Hall of Fame count."""
         flags = getattr(snapshot, 'event_flags', None) or b''
+        if wins is None:
+            wins = getattr(snapshot, 'hall_of_fame_count', 0) or 0
         score = ((getattr(snapshot, 'badges', 0) or 0).bit_count(), int.from_bytes(flags, 'little').bit_count(),
-                 len(getattr(snapshot, 'owned', None) or ()), getattr(snapshot, 'hall_of_fame_count', 0) or 0)
+                 len(getattr(snapshot, 'owned', None) or ()), wins)
         gained = self.score is not None and any(new > old for new, old in zip(score, self.score))
         self.score = score if self.score is None else tuple(map(max, score, self.score))
         where = getattr(snapshot, 'map', None)
@@ -475,15 +477,16 @@ def stored_repeats(db):
     return list(repeats.worst)
 
 
-def count(host, snapshot, trade=None):
+def count(host, snapshot, trade=None, wins=None):
     """Count one decision of a live worker, the step the ladder gate counts. ``host`` keeps its counters
-    in ``invariants``, ``trade`` is its trade preparation's state. The worker's frame goes back on every
-    reload, so its counts go by the PlayClock, which never does. A class that trips is logged once."""
+    in ``invariants``, ``trade`` is its trade preparation's state, ``wins`` the run's League wins in place
+    of the snapshot's Hall of Fame count. The worker's frame goes back on every reload, so its counts go
+    by the PlayClock, which never does. A class that trips is logged once."""
     counters = getattr(host, 'invariants', None)
     if counters is None:
         return
     look_picks(host, snapshot, counters.repeats)
-    for kind in counters.observe(host.policy, snapshot, host.play_clock.frames, trade):
+    for kind in counters.observe(host.policy, snapshot, host.play_clock.frames, trade, wins):
         log.warning('%s tripped: %s', kind, counters.tripped[kind])
 
 
@@ -506,10 +509,7 @@ def decided(host, snapshot, memory, preparation=None):
     goal watch take the running project. Returns the journal entries the queue held, for the host to
     journal. The count reads the run's League wins (events.league_wins, from the run's ``memory``) in
     place of the cartridge's Hall of Fame count, which stops at 255."""
-    counted = snapshot
-    if (wins := league_wins(snapshot, memory)) != getattr(snapshot, 'hall_of_fame_count', 0):
-        counted = dataclasses.replace(snapshot, hall_of_fame_count=wins)
-    count(host, counted, preparation.state if preparation else None)
+    count(host, snapshot, preparation.state if preparation else None, league_wins(snapshot, memory))
     collection = getattr(host.policy, 'collection', None)
     if preparation or collection is None:
         return []
@@ -590,9 +590,9 @@ class Invariants:
             return None
         return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind}
 
-    def observe(self, policy, snapshot, frame, trade=None):
+    def observe(self, policy, snapshot, frame, trade=None, wins=None):
         """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is
-        under way."""
+        under way, ``wins`` the run's League wins (count)."""
         found, self.frame = [], frame
         read = party_read(snapshot)
         self.look_party(snapshot, read, frame, found)
@@ -624,7 +624,7 @@ class Invariants:
                 # A Red, Blue or Yellow back-out is a B press, a Gold, Silver or Crystal one leaves a screen.
                 self.quiet.climbed(frame, BACK_OUT)
         self.backouts = backouts
-        self.look_quiet(snapshot, read is not None and getattr(snapshot, 'started', True), frame, found)
+        self.look_quiet(snapshot, read is not None and getattr(snapshot, 'started', True), frame, found, wins)
         self.look_repeats(policy, found)
         return found
 
@@ -640,9 +640,9 @@ class Invariants:
         self.trip('pick_repeat', f'one {key} project was picked {picks} times since the last progress, more than '
                   f'{self.limits["pick_repeat"]}', found)
 
-    def look_quiet(self, snapshot, trusted, frame, found):
+    def look_quiet(self, snapshot, trusted, frame, found, wins):
         quiet = self.quiet
-        if quiet.look(snapshot, trusted, frame) and self.over('quiet_unclimbed', quiet.count):
+        if quiet.look(snapshot, trusted, frame, wins) and self.over('quiet_unclimbed', quiet.count):
             self.trip('quiet_unclimbed', f'no durable progress for {(frame - quiet.since) // MINUTE} game minutes, '
                       f'and rung {quiet.rung} was not climbed within {quiet.interval // MINUTE} game minutes of '
                       'coming due', found)
