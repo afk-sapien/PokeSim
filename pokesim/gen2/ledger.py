@@ -15,6 +15,7 @@ import math
 
 from ..planning import boss, throws
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
+from ..runtime.ledger import pokemon_key
 from . import champion_shop
 from .champion_shop import SUPPLIES
 from .menus import Release
@@ -390,7 +391,7 @@ def unequip_step(policy, snapshot):
             # It joins the party only to give up its item, so the visit does not make it a team member.
             policy.visit_team.errand((mon.species, tuple(mon.dvs)))
     elif mon.box is None and mon.held_item:
-        task = Take(snapshot.party.index(mon), wanted[1:])
+        task = Take(snapshot.party.index(mon), pokemon_key(mon))
     elif mon.box is None:
         task = Storage('DEPOSIT', snapshot.party.index(mon), len(snapshot.party))
     else:

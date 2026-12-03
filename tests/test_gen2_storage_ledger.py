@@ -6,6 +6,7 @@ import pytest
 from pokesim.gen2 import ledger
 from pokesim.gen2.menus import ChangeBox, Release, Storage, Take
 from pokesim.gen2.release import BOX_CAPACITY
+from pokesim.runtime.ledger import pokemon_key
 
 BERRY, EVERSTONE = 83, 112
 
@@ -187,7 +188,7 @@ def test_unequip_walks_the_spare_through_the_party_and_back():
     assert policy.visit_team.observe(7, {(16, berry.dvs)}) == frozenset()
     party = mon(None, box=None, held_item=BERRY)
     assert ledger.unequip_step(policy, snapshot([], PARTY + [party], active_box=2)) == 'a'
-    assert policy.menu == Take(5, identity[1:])
+    assert policy.menu == Take(5, pokemon_key(party))
     bare = mon(None, box=None)
     assert ledger.unequip_step(policy, snapshot([], PARTY + [bare], active_box=2)) == 'a'
     assert policy.menu == Storage('DEPOSIT', 5, 6)
@@ -256,7 +257,7 @@ def test_a_visit_takes_a_spare_in_another_box_before_a_copy_kept_in_the_open_one
 
 
 def test_taking_an_item_closes_the_pc_text_left_by_the_withdrawal():
-    take = Take(5, ledger.member(mon(3))[1:])
+    take = Take(5, pokemon_key(mon(3)))
     assert take.approach('dialogue') == 'b'
     assert take.approach('pc') == 'b'
 
@@ -271,7 +272,7 @@ def test_a_refused_step_stands_the_spare_down():
     assert standing_down(policy, ledger.unequip_key(berry))
     # A spare refused once it is in the party goes back to its box before the route ends.
     party = mon(None, box=None, held_item=BERRY)
-    policy = Policy(refused=[Take(5, ledger.member(berry)[1:])])
+    policy = Policy(refused=[Take(5, pokemon_key(berry))])
     policy.collection['unequip'] = ledger.member(berry)
     assert ledger.unequip_step(policy, snapshot([], PARTY + [party])) == 'a'
     assert policy.menu == Storage('DEPOSIT', 5, 6)

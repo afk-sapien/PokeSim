@@ -209,7 +209,7 @@ class Trade:
     index: int
     steps: int = 0
     exit_steps: int = 0
-    member: list | None = None
+    member: str | None = None
 
     def step(self, snapshot, mem):
         self.steps += 1
