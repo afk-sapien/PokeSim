@@ -1772,7 +1772,9 @@ class Collection:
                 if (dex(sid) == 133 and self.eevee_choice not in s.owned
                         and dex(evo['species']) != self.eevee_choice):
                     continue
-                if evo['method'] == 'item' and not bag.get(ITEMS[evo['requirement']]) and evo['requirement'] == 'MOON_STONE':
+                # The counter sells no Moon Stone, and another stone only to a purse and bag it accepts.
+                if (evo['method'] == 'item' and not bag.get(ITEMS[evo['requirement']])
+                        and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
                     continue
                 if evo['method'] == 'level' and level >= 100:
                     continue
