@@ -115,6 +115,24 @@ def test_trade_items_wait_for_a_linked_peer(real_data, on):
     assert rock not in store_stock.needs(policy, snapshot)
 
 
+def test_the_funding_and_store_rungs_share_one_scan_of_the_partners(real_data, on, monkeypatch):
+    from pokesim.gen2 import training
+    asked = []
+    original = training.requested
+    monkeypatch.setattr(training, 'requested', lambda *args, **kwargs: asked.append(args[3]) or original(*args, **kwargs))
+    leaf = real_data.items['LEAF_STONE']
+    policy, snapshot = case(real_data, party=[mon(102, shiny=False, stat_exp=(0,) * 5)], owned={102, 103}, money=1190)
+    # Both rungs ask in one decision, so the second asks the partners nothing.
+    assert not store_stock.shortfall(policy, snapshot)
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert asked == [103]
+    # A change to what the scan reads asks again: a peer now wants an Exeggutor.
+    policy.demand = {103: 1}
+    assert store_stock.needs(policy, snapshot) == {leaf: 1}
+    assert store_stock.shortfall(policy, snapshot)
+    assert asked == [103, 103]
+
+
 def test_short_money_funds_a_league_run_instead_of_walking(real_data, on):
     policy, snapshot = case(real_data, party=[mon(102)], owned={102}, money=1190)
     assert store_stock.journey(policy, snapshot, None) is None
