@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from . import adventure_counters, progress, progress_events, stall_truth
-from .checkpoints import CheckpointStore
+from .checkpoints import CheckpointStore, compress_state
 from .state import domains, schema
 
 log = logging.getLogger(__name__)
@@ -141,8 +141,14 @@ class Store:
                         # One is kept for every notable entry and they are only ever added to, so uncompressed
                         # they dominate an adventure's disk. It is written once, with the manifest a rewind reads.
                         path = self.states / state
-                        attachments += [path, path.with_suffix('.json')]
-                        self.checkpoints.write_checkpoint(state_bytes, manifest, state, compress=True)
+                        if manifest is None:
+                            # A caller with no manifest gets the state alone, as before manifests. A rewind
+                            # loads it unchecked, and refuses it while a trade or reward barrier stands.
+                            attachments.append(path)
+                            path.write_bytes(compress_state(state_bytes))
+                        else:
+                            attachments += [path, path.with_suffix('.json')]
+                            self.checkpoints.write_checkpoint(state_bytes, manifest, state, compress=True)
                     self.db.execute("UPDATE events SET shot=?, state=? WHERE id=?", (shot, state, eid))
             except Exception:
                 for path in attachments:

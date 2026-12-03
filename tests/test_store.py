@@ -89,6 +89,19 @@ def test_event_save_states_are_stored_compressed(store):
         assert handle.read() == raw
 
 
+def test_an_event_save_without_a_manifest_is_written_as_before_manifests(store):
+    """The four-argument call with a save raised TypeError from dict(None, format=1), so the event was lost."""
+    from pokesim.checkpoints import open_state
+
+    eid = store.add_event(Event('badge', 'Beat Brock!', priority=4), snap(), b'png-bytes', b'state')
+    written = store.states / f'event-{eid}.state'
+    assert store.event(eid)['state'] == written.name
+    with open_state(written) as handle:
+        assert handle.read() == b'state'
+    # With no manifest a rewind loads the state unchecked, as for a save from before manifests.
+    assert store.checkpoint_metadata(written) is None
+
+
 def test_save_states_written_before_compression_still_load(tmp_path):
     """An existing library must keep resuming and every old journal entry keep its rewind."""
     from pokesim.checkpoints import open_state
