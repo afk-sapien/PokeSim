@@ -619,9 +619,10 @@ class Navigator:
         for warp in world['warps']:
             warps.setdefault(tuple(warp[:2]), warp)
         positions = self.live_positions if self.live_map == m else []
+        # A person who walks is a wall where the loaded map shows them now. Elsewhere, where they are is unknown.
         objects = {positions[i] if i < len(positions) else (o[0], o[1])
                    for i, o in enumerate(world['objects'])
-                   if o[3] == 'STAY' and o[2] not in ('SPRITE_POKE_BALL', 'SPRITE_OAK', 'SPRITE_BLUE')
+                   if (o[3] == 'STAY' or i < len(positions)) and o[2] not in ('SPRITE_POKE_BALL', 'SPRITE_OAK', 'SPRITE_BLUE')
                    and (m, o[0], o[1]) not in self.cleared_objects}
         return warps, objects, frozenset(world['passable'])
 
