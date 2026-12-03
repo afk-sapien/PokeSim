@@ -722,8 +722,6 @@ CONTEST_FRAMES = 30000
 # every 25 game minutes, after the 20 minute timer and its retries, and it rings on any walk with
 # service too.
 PHONE_WAIT_FRAMES = 25 * 3600
-# Training toward an evolution, as Gen I prices it (policies/collection.py EXPECTED_FRAMES).
-EVOLVE_FRAMES = 60000
 # A League run of five rooms, about thirty battles.
 LEAGUE_FRAMES = 30 * FRAMES_PER_BATTLE
 # A Battle Tower challenge with its preparation: seven battles, the trip to Olivine and the team swap.
@@ -1160,7 +1158,7 @@ def journey(policy, snapshot, mem, Goal):
     from .gamecorner import journey as prizes
     from .store_stock import journey as store
     from .champion_shop import journey as champion_shop
-    from .training import journey as training
+    from .training import journey as training, price as training_price
     from . import postgame
     offer('super_rod', UPKEEP, new, ERRAND_FRAMES, super_rod)
     offer('headbutt_tutor', UPKEEP, new, ERRAND_FRAMES, tutor('EVENT_GOT_TM02_HEADBUTT', 'ILEX_FOREST',
@@ -1191,7 +1189,9 @@ def journey(policy, snapshot, mem, Goal):
     offer('champion_shop', PROGRESS, new, ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     offer('hatching', PROGRESS, new, ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
     offer('peer_store', PROGRESS, new, ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
-    offer('training', PROGRESS, new, EVOLVE_FRAMES, lambda: training(policy, snapshot, mem, Goal))
+    # Training is priced by its own row, a stone's errand or the experience still needed, as Gen I prices it.
+    offer('training', PROGRESS, new, 0, lambda: training(policy, snapshot, mem, Goal),
+          price=lambda goal: (PROGRESS, new, training_price(policy, snapshot)))
     offer('legends', PROGRESS, new, LEGEND_FRAMES, lambda: legends(policy, snapshot, Goal))
     offer('hunt', PROGRESS, new, 0, lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
           price=lambda goal: hunt_price(policy, snapshot), blocked=lambda goal: hunt_blocked(policy, snapshot))

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from pokesim.policies.battle import choose_battle
 from pokesim.planning import values
 from pokesim.planning.stance import TRAIN
-from pokesim.policies.collection import EVOS, Collection, candidate
+from pokesim.policies.collection import EVOS, FRAMES_PER_EXPERIENCE, Collection, candidate, evolution_experience
 from pokesim.policies.director import AdventureDirector
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
@@ -141,13 +141,21 @@ def test_a_new_pokedex_entry_comes_before_the_level_100_grind():
     # could have had, most of them one evolution away, went missing.
     victreebel = {'method': 'evolve', 'key': 'victreebel'}
     tauros = {'method': 'safari', 'key': 'tauros', 'species': sid(128), 'map': 220}
-    assert pick(train('grind', 59), victreebel, tauros, MONEY) == 'tauros'
+    # Its stone in the bag makes the evolution one errand, so it comes before a Safari hunt, and a long
+    # climb to an evolution's level comes after it.
+    climb = {'method': 'evolve', 'key': 'climb', 'experience_needed': 100000}
+    assert pick(train('grind', 59), victreebel, tauros, MONEY) == 'victreebel'
+    assert pick(train('grind', 59), climb, tauros, MONEY) == 'tauros'
     assert pick(train('grind', 59), victreebel, MONEY) == 'victreebel'
+    assert pick(train('grind', 59), climb, MONEY) == 'climb'
     # An evolution that only improves a registered species is no new entry, so the last level to a
-    # level 100 credit leads again.
-    better = {'method': 'evolve', 'key': 'better', 'upgrade_evolution': True}
+    # level 100 credit leads again over a long climb to it. With its stone in the bag it is one errand,
+    # which still comes first.
+    better = {'method': 'evolve', 'key': 'better', 'upgrade_evolution': True, 'experience_needed': 100000}
     assert candidate(better, 0, {}, False, set()).value == values.SMALL
     assert pick(train('grind', 99), better, REPEAT) == 'grind'
+    stone = {'method': 'evolve', 'key': 'stone', 'upgrade_evolution': True}
+    assert pick(train('grind', 99), stone, REPEAT) == 'stone'
 
 
 def test_a_partner_with_too_few_attacks_between_heals_is_not_trained():
@@ -164,7 +172,7 @@ def test_a_partner_with_too_few_attacks_between_heals_is_not_trained():
 
 
 def test_a_step_is_priced_by_the_experience_it_needs():
-    from pokesim.policies.collection import FRAMES_PER_EXPERIENCE, training_frames
+    from pokesim.policies.collection import training_frames
     # Red trained a level 50 Dragonair on Route 23 ahead of level 25 partners, since a flat price per
     # level made its step look as cheap, and it walked to the Pokémon Center every few battles.
     dragonair = {**train('dragonair', 50), 'parent': sid(148)}
@@ -219,8 +227,9 @@ def test_a_level_evolution_turn_that_gains_experience_is_progress_not_a_failure(
     dragonair = individual(44, 1, 148)
     c = Collection()
     c.completed_champion = True
+    needed = evolution_experience(asdict(dragonair), EVOS[dragonair.species][0])
     project = {'species': sid(149), 'parent': dragonair.species, 'method': 'evolve',
-               'evolution': EVOS[dragonair.species][0], 'box': None,
+               'evolution': EVOS[dragonair.species][0], 'experience_needed': needed, 'box': None,
                'trainee_key': identity(asdict(dragonair)), 'family': [dragonair.species, sid(149)],
                'scoped_partner': True, 'key': 'dragonite'}
     c.project, c.remaining = project, 120
@@ -228,8 +237,9 @@ def test_a_level_evolution_turn_that_gains_experience_is_progress_not_a_failure(
     c.observe(replace(snapshot, frame=0))
     stronger = replace(dragonair, experience=dragonair.experience + 5000)
     c.observe(replace(snapshot, frame=120, party=(stronger,)))
-    # The experience is progress, so the budget is whole again. It runs out once no more comes.
-    assert c.project and c.remaining == 180000
+    # The experience is progress, so the budget, three times the climb's price, is whole again. It runs
+    # out once no more comes.
+    assert c.project and c.remaining == 3 * needed * FRAMES_PER_EXPERIENCE
     c.remaining = 120
     c.observe(replace(snapshot, frame=240, party=(stronger,)))
     assert c.project is None

@@ -136,7 +136,12 @@ def test_the_day_care_errands_still_go_ahead_of_other_work(data, monkeypatch):
     egg = Goal('collection_breed_egg', 'Receive the Day Care egg', 'ROUTE_34', 15, 15)
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
     stub_activities(monkeypatch, **{'breeding.journey': egg, 'training.journey': train})
-    assert journey(expedition(data), snapshot([lead()]), clock(), Goal).key == 'collection_breed_egg'
+    # Training is priced by its trainee's climb, here level 40 to 100, and the egg is one errand.
+    from pokesim.gen2.training import identity
+    trainee = mon(160, box=None, level=40, dvs=(2,) * 5)
+    policy = expedition(data)
+    policy.collection['training'] = {'identity': identity(trainee), 'species': 160, 'terminal': True, 'level_goal': 100}
+    assert journey(policy, snapshot([lead(), trainee]), clock(), Goal).key == 'collection_breed_egg'
 
 
 def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):

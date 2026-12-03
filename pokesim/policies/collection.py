@@ -20,6 +20,8 @@ REFUSES_EVOLUTION = {25} if YELLOW else set()
 from .battle import leaves_wild
 from .navigation import DIRS
 from .director import AdventureDirector, category, new_entry
+from .pipeline import ERRAND_FRAMES
+from .move_development import evolution_wait
 from ..planning import values
 from ..planning import arbiter, catalogue, decide, pin, throws
 from ..planning.arbiter import Candidate, Tier
@@ -45,10 +47,10 @@ EVOS = {int(sid): rows for sid, rows in DATA['evolutions'].items()}
 # a new map or another sign of progress before it stands down. Two minutes of play.
 IDLE_BUDGET = 7200
 # Frames a project that meets no wild Pokémon is expected to take once there, by kind. A catch is
-# priced from the cartridge's encounter odds in planning/cost.py instead. A project stands down once
-# it spent three times its expected frames, travel included, without progress. Training keeps its own
-# clock and a marathon its race clock.
-EXPECTED_FRAMES = {'rematch': 100000, 'special': 60000, 'evolve': 60000, 'other': 12000}
+# priced from the cartridge's encounter odds in planning/cost.py instead, and an evolution from its own
+# row in evolve_frames. A project stands down once it spent three times its expected frames, travel
+# included, without progress. Training keeps its own clock and a marathon its race clock.
+EXPECTED_FRAMES = {'rematch': 100000, 'special': 60000, 'other': 12000}
 # Frames a training step is expected to take per point of experience, heals included. A flat price per
 # level made a level 50 Dragonair's step look as cheap as a level 25 partner's, though it needs four
 # times the experience, and Red's heal share rose from 1% to 9% while it trained on Route 23. Postgame
@@ -84,7 +86,7 @@ def kind_frames(project, wild=None):
     if legendary_project(project) or project.get('event_return') or method in ('trade', 'fossil'):
         return EXPECTED_FRAMES['special']
     if method == 'evolve':
-        return EXPECTED_FRAMES['evolve']
+        return evolve_frames(project)
     return EXPECTED_FRAMES['other']
 
 
@@ -179,6 +181,34 @@ def training_frames(project):
     needed = (experience_at_level(project['target_level'], growth)
               - experience_at_level(project['initial_level'], growth))
     return max(0, needed) * FRAMES_PER_EXPERIENCE
+
+
+def evolution_experience(mon, evo):
+    """The experience ``mon``, a party or box row, still needs before it evolves by ``evo``: to the
+    evolution's level, or to the next one when it is already past it, or for a stone to the level of a
+    move worth learning first (Evolve.work). None for a stone used straight away. A box row from an
+    older snapshot, without its experience or moves, counts from the start of its level and waits for
+    no move."""
+    if evo['method'] == 'level':
+        level = max(mon['level'] + 1, int(evo['requirement']))
+    else:
+        wait = evolution_wait(mon, evo) if 'moves' in mon else None
+        if wait is None:
+            return None
+        level = wait[0]
+    growth = SPECIES.get(mon['species'], {}).get('growth')
+    level = min(100, level)
+    have = max(mon.get('experience') or 0, experience_at_level(mon['level'], growth))
+    return max(0, experience_at_level(level, growth) - have)
+
+
+def evolve_frames(project):
+    """The frames an evolution project is expected to take once there: one errand for a stone, or the
+    experience its trainee still needed when it was offered, at FRAMES_PER_EXPERIENCE frames each. A
+    project from an older save, offered before it kept that experience, is priced at its errand, and
+    one chosen since keeps the price it was chosen at (expected_frames)."""
+    needed = project.get('experience_needed')
+    return ERRAND_FRAMES if needed is None else needed * FRAMES_PER_EXPERIENCE
 
 
 def level_after(level, growth, gain):
@@ -1779,7 +1809,8 @@ class Collection:
                 if box is not None and not partner_exchange_possible(s):
                     continue
                 project = {'species': evo['species'], 'parent': sid, 'method': 'evolve',
-                           'evolution': evo, 'box': box, 'trainee_key': key,
+                           'evolution': evo, 'experience_needed': evolution_experience(mon, evo),
+                           'box': box, 'trainee_key': key,
                            'family': [sid, evo['species']], 'trainee_nick': mon.get('nick', ''),
                            'scoped_partner': True, 'upgrade_evolution': bool(registered),
                            'perfect_partner': is_perfect(mon)}

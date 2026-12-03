@@ -6,6 +6,7 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
+from ..policies.collection import FRAMES_PER_EXPERIENCE
 from .facts import facts
 from .ledger import fight_room, fits, members_room, tidy_goal
 from .standdown import TRAINING_DECISIONS, exhausted, site_key, spend, stand_down, standing_down, train_key
@@ -242,6 +243,36 @@ def happiness_levels(friendship):
     return levels
 
 
+def evolution_level(mon, evo):
+    """The level ``mon`` evolves at by ``evo``, not a stone: the evolution's own level or the next one
+    when it is past it, or the level ups its friendship still needs."""
+    if evo['method'] == 'happiness':
+        return mon.level + max(1, happiness_levels(mon.friendship))
+    if evo['method'] in {'level', 'stat'}:
+        return max(mon.level + 1, int(evo['requirements'][0]))
+    return mon.level + 1
+
+
+def price(policy, snapshot):
+    """The frames the training project the rung just wrote is expected to take: one errand to use its
+    stone, or the experience its trainee still needs at FRAMES_PER_EXPERIENCE frames each, as the row
+    that chose it counted. A goal that comes before any project, such as a hatch or the Exp. Share, is
+    one errand."""
+    from .collection import ERRAND_FRAMES
+    project = policy.collection.get('training')
+    mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species')) if project else None
+    if mon is None or project.get('item'):
+        return ERRAND_FRAMES
+    if project.get('terminal'):
+        level = project.get('level_goal', 100)
+    else:
+        evo = next((evo for evo in policy.data.species[mon.species]['evolutions'] if evo['species'] == project['target']),
+                   None)
+        level = mon.level + 1 if evo is None else evolution_level(mon, evo)
+    growth = policy.data.species[mon.species]['growth']
+    return max(0, experience_at(min(level, 100), growth) - mon.experience) * FRAMES_PER_EXPERIENCE
+
+
 def requested(policy, snapshot, demand, species, *, source=None):
     """Whether cable demand wants another evolved copy of a family with no wild source.
 
@@ -320,16 +351,14 @@ def projects(policy, snapshot, current_time, demand=None):
                 cost, level = 0, mon.level
             else:
                 item = None
-                level = max(mon.level + 1, int(requirements[0])) if evo['method'] in {'level', 'stat'} else mon.level + 1
+                level = evolution_level(mon, evo)
                 if evo['method'] == 'stat':
                     stats = calculated_stats(data.species[mon.species]['stats'], level, mon.dvs, mon.stat_exp)
                     condition = 'ATK_LT_DEF' if stats[1] < stats[2] else 'ATK_GT_DEF' if stats[1] > stats[2] else 'ATK_EQ_DEF'
                     if requirements[1] != condition:
                         continue
-                if evo['method'] == 'happiness':
-                    if wrong_time(evo, current_time):
-                        continue
-                    level = mon.level + max(1, happiness_levels(mon.friendship))
+                if evo['method'] == 'happiness' and wrong_time(evo, current_time):
+                    continue
                 if level > 100:
                     continue
                 cost = experience_at(level, data.species[mon.species]['growth']) - mon.experience
