@@ -174,6 +174,27 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
     assert watch.observe(gen2_look([TEAM, hatched, rare, churn], [*held, wanted])) == ([], True)
 
 
+def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as this
+    # Vaporeon and Pikachu.
+    from pokesim.scenarios import Gen2Watch
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
+                                              'league': 3}, policy=SimpleNamespace(collection={}, demand={}))
+    watch = Gen2Watch(run)
+
+    def at(species, level, nick):
+        return SimpleNamespace(**{**vars(mon(species, FAIR)), 'level': level, 'nick': nick,
+                                  'experience': level ** 3})
+
+    assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
+    # Nothing grew, so no level line.
+    assert watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 40, 'PIKA')])) == ([], False)
+    gained, earned = watch.observe(gen2_look([TEAM, at(VAPOREON, 60, 'VAPOR'), at(PIKACHU, 41, 'PIKA')]))
+    assert gained == [('level', 'PIKA grew to level 41')] and earned
+
+
 def test_the_replay_judge_counts_each_egg_cycle_once(monkeypatch):
     from pokesim.scenarios import Gen2Watch
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))

@@ -33,6 +33,7 @@ from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, 
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
 from .runtime.battle_clock import ThrowClock, gen1_balls
 from .runtime.headless import HeadlessRun
+from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, Supervisor
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, PROGRESS_EVENTS, collected, held_rose
@@ -739,9 +740,9 @@ class Gen2Watch(PlannerMarks):
                 if mon.friendship < self.eggs.get(key, mon.friendship):
                     earned = True
                 self.eggs[key] = min(mon.friendship, self.eggs.get(key, mon.friendship))
-        previous = {(mon.trainer_id, tuple(mon.dvs or ())): mon for mon in (self.previous.party if self.previous else ())}
+        previous = {pokemon_key(mon): mon for mon in (self.previous.party if self.previous else ())}
         for mon in snapshot.party:
-            old = previous.get((mon.trainer_id, tuple(mon.dvs or ())))
+            old = previous.get(pokemon_key(mon))
             if old and mon.level > old.level and not mon.egg:
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
         policy = getattr(self.run, 'policy', None)
