@@ -788,11 +788,26 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                 raise HTTPException(503, "The adventure is busy. It runs the control once it answers.") from error
             if isinstance(reason, str):
                 return {"ok": True, "applied": False, "reason": reason, "boot": boot}
-        elif c.action in ("pause", "resume", "take_control", "save", "restart"):
-            if c.action == "restart":
-                # Written before the new game starts, so the frame is where the owner gave up on the run.
-                stall_truth.write(store, "restart", source="owner", action="new_game")
+        elif c.action in ("pause", "resume", "take_control", "save"):
             emu.command(c.action)
+        elif c.action in ("restart", "load_state"):
+            if c.action == "load_state":
+                if not isinstance(c.value, str) or not store.state_path(c.value):
+                    raise HTTPException(400, "Save state does not exist")
+                refusal = rewind_refusal(store, c.value)
+                if refusal:
+                    raise HTTPException(409, refusal)
+            detail = {"action": "new_game"} if c.action == "restart" else {"action": "rewind", "state": str(c.value)}
+
+            def gave_up():
+                # Written once the game is kept and before it is replaced, so the frame is where the owner gave up on the run.
+                stall_truth.write(store, "restart", source="owner", **detail)
+            try:
+                reason = emu.call(lambda: emu.replace_game(c.action, c.value, before=gave_up), timeout=20)
+            except (TimeoutError, RuntimeError) as error:
+                raise HTTPException(503, "The adventure is busy. It runs the control once it answers.") from error
+            if isinstance(reason, str):
+                return {"ok": True, "applied": False, "reason": reason, "boot": boot}
         elif c.action == "speed":
             if base_path:
                 raise HTTPException(409, "Set the pace for all adventures in Library Settings")
@@ -803,14 +818,6 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             if not math.isfinite(value) or not (value == 0 or 0.1 <= value <= 16):
                 raise HTTPException(400, "Speed must be 0 for unlimited, or between 0.1 and 16")
             emu.command("speed", value)
-        elif c.action == "load_state":
-            if not isinstance(c.value, str) or not store.state_path(c.value):
-                raise HTTPException(400, "Save state does not exist")
-            refusal = rewind_refusal(store, c.value)
-            if refusal:
-                raise HTTPException(409, refusal)
-            stall_truth.write(store, "restart", source="owner", action="rewind", state=str(c.value))
-            emu.command("load_state", str(c.value))
         elif c.action == "pin_goal":
             if not isinstance(c.value, str) or not c.value.strip():
                 raise HTTPException(400, "Choose a goal from the list")

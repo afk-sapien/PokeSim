@@ -67,6 +67,9 @@ def test_restart_resets_the_adventure_and_input_but_keeps_event_history(emu):
     emu.store.set('policy_state', {'old': True})
     path = emu.store.states / 'auto-old.state'
     path.write_bytes(b'old')
+    # A restart keeps the old game first, and without that save it does not run.
+    emu._state_bytes = Mock(return_value=b'now')
+    emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
     emu._handle_command('restart', None)
     assert emu.frame == 0 and emu.snapshot is None and emu.prev_snapshot is None
     assert emu.pending == [] and emu.manual.empty() and emu.input_epoch == 8

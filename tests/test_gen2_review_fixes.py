@@ -47,6 +47,9 @@ def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
     emu.stall = StallWatch()
     emu.stall.progress(400000, 0.0)
     emu.stall.alerted = 1.0
+    # A restart keeps the old game first, and without that save it does not run.
+    emu._state_bytes = Mock(return_value=b'now')
+    emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
     emu._handle_command('restart', None)
     assert emu.frame == 0 and emu.last_reload_frame == 0
     assert emu._reward_check_frame == 0 and emu.guard_frame == 0

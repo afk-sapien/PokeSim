@@ -188,6 +188,9 @@ def test_a_new_game_and_a_rewind_from_the_page_are_owner_restarts(tmp_path, monk
     store = Store(tmp_path)
     store.clock = lambda: 7
     emu = Mock()
+    emu.call.side_effect = lambda function, timeout=30: function()
+    # The game kept the one it replaces, so it writes the row before it replaces it.
+    emu.replace_game.side_effect = lambda name, value=None, before=None: before()
     try:
         state = store.write_checkpoint(b'state', MANIFEST).name
         with TestClient(create_app(emu, store)) as client:

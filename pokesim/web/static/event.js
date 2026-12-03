@@ -45,10 +45,11 @@ async function rewindNowConfirmed() {
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({action: 'load_state', value: rewind.dataset.state}),
     })
+    const result = await response.json().catch(() => ({}))
     if (!response.ok) {
-      const result = await response.json().catch(() => ({}))
       throw new Error(typeof result.detail === 'string' ? result.detail : 'Could not rewind the game. Please try again.')
     }
+    if (result.applied === false) throw new Error(result.reason || 'The game did not rewind. Please try again.')
     location.href = PokeSim.url('/')
   } catch (error) {
     rewindError.textContent = error.message || 'Could not reach the game. Please try again.'

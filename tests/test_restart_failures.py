@@ -1,14 +1,19 @@
 """A restart that fails keeps one whole game: the old one before the commit, the new one after it."""
 import logging
+import queue
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
 
+from pokesim import config, stall_truth
 from pokesim.loop_errors import loop_failed
+from pokesim.runtime.emulator import BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
 from pokesim.runtime.restart import UNFINISHED
 from pokesim.state import domains
 from pokesim.store import Store
+from pokesim.web.app import create_app
 from test_rewind_barriers import restartable
 
 OLD_GOAL = {'goal': 'old'}
@@ -19,14 +24,20 @@ def emu(request, tmp_path, monkeypatch):
     if request.param == 2:
         from pokesim.gen2 import emulator as module
         monkeypatch.setattr(module, 'Policy', lambda *args, **kwargs: SimpleNamespace(trade_preferences=None))
-    emu = restartable(tmp_path, request.param)
+    emu = old_game(tmp_path, request.param)
+    yield emu
+    emu.store.close()
+
+
+def old_game(tmp_path, generation):
+    """A run with a goal and two autosaves, all of which a restart replaces."""
+    emu = restartable(tmp_path, generation)
     emu.fatal_error = None
     emu.store.set('policy_state', OLD_GOAL)
     for index in range(2):
         emu.store.write_checkpoint(b'state', {'index': index})
     emu.old_pb = emu.pb
-    yield emu
-    emu.store.close()
+    return emu
 
 
 def stops_the_run(emu):
@@ -74,3 +85,57 @@ def test_a_failure_to_boot_the_new_game_stops_the_run(emu):
     assert emu.fatal_error == UNFINISHED and stops_the_run(emu)
     assert emu.store.get('policy_state') is None and emu.store.get(domains.RESTART_PENDING) is None
     assert emu.store.autosaves() == []
+
+
+def keeping_fails(emu, monkeypatch):
+    """The save of the game a rewind or restart replaces fails, as on a full disk. Other saves still write."""
+    write = emu.store.write_checkpoint
+
+    def full(state, metadata, name=None, **kwargs):
+        if name in (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT):
+            raise OSError(28, 'No space left on device')
+        return write(state, metadata, name, **kwargs)
+    monkeypatch.setattr(emu.store, 'write_checkpoint', full)
+
+
+def test_a_restart_that_cannot_keep_the_old_game_first_does_not_start(emu, monkeypatch):
+    """The failed save was only logged, and the restart then dropped every autosave, so the player was left
+    with an older undo save or none."""
+    keeping_fails(emu, monkeypatch)
+    emu._handle_command('restart', None)
+    assert emu.fatal_error is None and emu.pb is emu.old_pb
+    emu.old_pb.stop.assert_not_called()
+    assert emu.store.get('policy_state') == OLD_GOAL and len(emu.store.autosaves()) == 2
+
+
+def test_a_rewind_that_cannot_keep_the_present_first_does_not_load(emu, monkeypatch):
+    """The undo of this rewind would load the older game an earlier rewind kept, not the present."""
+    emu.store.write_checkpoint(b'past', {'index': 'past'}, 'chosen.state')
+    emu.store.write_checkpoint(b'older', {'index': 'older'}, BEFORE_LOAD_CHECKPOINT)
+    keeping_fails(emu, monkeypatch)
+    emu._load_state_file = Mock()
+    emu._handle_command('load_state', 'chosen.state')
+    emu._load_state_file.assert_not_called()
+
+
+@pytest.mark.parametrize('action', ['restart', 'load_state'])
+def test_the_page_hears_why_a_restart_or_rewind_did_not_run(tmp_path, monkeypatch, action):
+    """The route is the same for both generations, and both share replace_game."""
+    monkeypatch.setattr(config, 'VIEWER_ONLY', False)
+    emu = old_game(tmp_path, 1)
+    try:
+        emu.store.write_checkpoint(b'past', {'index': 'past'}, 'chosen.state')
+        keeping_fails(emu, monkeypatch)
+        emu._load_state_file = Mock()
+        emu.commands = queue.Queue()
+        emu.call = lambda function, timeout=30: function()
+        with TestClient(create_app(emu, emu.store)) as client:
+            reply = client.post('/api/control', json={'action': action, 'value': 'chosen.state'})
+        assert reply.status_code == 200
+        assert reply.json()['applied'] is False and 'could not be saved' in reply.json()['reason']
+        # The owner gave nothing up, so the progress replay has no restart to read.
+        assert stall_truth.rows(emu.store.db, 'restart') == []
+        emu._load_state_file.assert_not_called()
+        assert emu.store.get('policy_state') == OLD_GOAL and len(emu.store.autosaves()) == 2
+    finally:
+        emu.store.close()

@@ -26,7 +26,7 @@ def test_either_barrier_hides_rewind_and_refuses_the_load(tmp_path, monkeypatch,
             assert 'id="rewind"' not in client.get(f'/events/{eid}').text
             result = client.post('/api/control', json={'action': 'load_state', 'value': f'event-{eid}.state'})
             assert result.status_code == 409
-            emu.command.assert_not_called()
+            emu.call.assert_not_called()
     finally:
         store.close()
 
@@ -113,6 +113,9 @@ def test_a_rewind_to_a_damaged_save_is_refused_and_not_fatal(tmp_path, generatio
         store.write_checkpoint(b'x', {}, 'old.state')
         emu = object.__new__(Emulator)
         emu.store, emu.pb, emu.fatal_error = store, Mock(), None
+        # A rewind keeps the present first, and without that save it does not load.
+        emu._state_bytes = Mock(return_value=b'now')
+        emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
         emu._load_state_file = Mock(side_effect=EOFError('truncated'))
         assert emu._handle_command('load_state', 'old.state') is True
         emu._load_state_file.assert_called_once()

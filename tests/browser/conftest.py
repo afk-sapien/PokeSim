@@ -227,6 +227,12 @@ class SyntheticEmulator:
     def command(self, name, value=None):
         self.commands.append((name, value))
 
+    def replace_game(self, name, value=None, before=None):
+        """The real one answers why it did not rewind or restart. This one always runs it."""
+        if before:
+            before()
+        self.commands.append((name, value))
+
     def set_trade_preference(self, key, state):
         preferences.update(self.store, live_status(self.snapshot.to_dict()), key, state)
 

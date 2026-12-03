@@ -35,6 +35,8 @@ LEAGUE_CHECKPOINT = 'league-entry.state'
 # Kept by name, so a wrong rewind or restart can be undone from the saves list.
 BEFORE_LOAD_CHECKPOINT = 'before-load.state'
 BEFORE_RESTART_CHECKPOINT = 'before-restart.state'
+NOT_KEPT = {BEFORE_LOAD_CHECKPOINT: 'The game could not be saved before the rewind, so it did not rewind.',
+            BEFORE_RESTART_CHECKPOINT: 'The game could not be saved before the restart, so it did not restart.'}
 # A manual press holds its button for 6 frames and then waits 2. Two presses can wait their turn,
 # so a held key on the page cannot queue up seconds of input.
 MANUAL_PRESS = (6, 2)
@@ -329,14 +331,50 @@ class EmulatorBase:
         return path
 
     def _checkpoint_before(self, name: str):
-        """Keep the game as it is now under `name` before a rewind or restart replaces it."""
-        if self.store.get('trade_hold'):
-            return
+        """Keep the game as it is now under `name` before a rewind or restart replaces it. Returns why it
+        could not, or None."""
         try:
             # A named checkpoint, not an autosave: as the newest autosave it would undo the rewind on the next start.
             self.store.write_checkpoint(self._state_bytes(), self._manifest(), name)
         except Exception:
             log.exception('cannot keep the save from before %s', name)
+            return NOT_KEPT[name]
+        return None
+
+    def replace_game(self, name, arg=None, before=None):
+        """Rewind to the checkpoint `arg` ('load_state') or start a new game ('restart'). Returns why the game
+        did not, or None. The game it replaces is kept first, and nothing is replaced without that copy.
+        `before` runs once it is kept, before the game is replaced."""
+        if reason := self.held_back(name):
+            return reason
+        if name == 'restart':
+            log.warning('restarting run from power-on')
+            # The restart removes every autosave, so the game from before it stays as a named checkpoint.
+            if reason := self._checkpoint_before(BEFORE_RESTART_CHECKPOINT):
+                return reason
+            if before:
+                before()
+            self._flush_before_restart()
+            restart(self, self.generation, self._new_game(), self._start_new_game)
+            return None
+        path = self.store.state_path(arg)
+        if not path:
+            return 'Save state does not exist'
+        # Undoing a rewind loads before-load itself, so it is held while the checkpoint replaces it.
+        with self.store.held(path, BEFORE_LOAD_CHECKPOINT) as source:
+            if reason := self._checkpoint_before(BEFORE_LOAD_CHECKPOINT):
+                return reason
+            if before:
+                before()
+            try:
+                with trace.reason(self, 'rewind'):
+                    self._load_state_file(source)
+            except (ValueError, OSError, EOFError) as error:
+                # A refused rewind (a barrier, another cartridge, a damaged file) never ends the adventure.
+                log.warning('Rewind to %s refused: %s', path.name, error)
+            else:
+                log.info('loaded %s', path.name)
+        return None
 
     def _behind_barrier(self, metadata):
         """Whether a checkpoint predates the latest completed trade or custom reward.
@@ -527,24 +565,7 @@ class EmulatorBase:
             self.speed = max(0.0, min(float(arg), MAX_SPEED))
         elif name == 'save':
             self._autosave()
-        elif name == 'load_state':
-            path = self.store.state_path(arg)
-            if path:
-                # Undoing a rewind loads before-load itself, so it is held while the checkpoint replaces it.
-                with self.store.held(path, BEFORE_LOAD_CHECKPOINT) as source:
-                    self._checkpoint_before(BEFORE_LOAD_CHECKPOINT)
-                    try:
-                        with trace.reason(self, 'rewind'):
-                            self._load_state_file(source)
-                    except (ValueError, OSError, EOFError) as error:
-                        # A refused rewind (a barrier, another cartridge, a damaged file) never ends the adventure.
-                        log.warning('Rewind to %s refused: %s', path.name, error)
-                    else:
-                        log.info('loaded %s', path.name)
-        elif name == 'restart':
-            log.warning('restarting run from power-on')
-            # The restart removes every autosave, so the game from before it stays as a named checkpoint.
-            self._checkpoint_before(BEFORE_RESTART_CHECKPOINT)
-            self._flush_before_restart()
-            restart(self, self.generation, self._new_game(), self._start_new_game)
+        elif name in ('load_state', 'restart'):
+            if reason := self.replace_game(name, arg):
+                log.warning('%s did not run: %s', name, reason)
         return True
