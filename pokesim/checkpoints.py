@@ -290,7 +290,8 @@ class CheckpointStore:
         """Rename ``state`` and then ``manifest`` in as the save at ``path``. The caller removes both.
 
         When the second rename fails, the state the first one replaced is put back from a second link, so the
-        save that was there stays whole. Under a new name the new state is removed.
+        save that was there stays whole. Under a new name the new state is removed. When putting it back fails
+        too, the second link is the only copy of that state, so it stays and the log names it.
         """
         old = None
         if path.exists():
@@ -302,7 +303,13 @@ class CheckpointStore:
                 replace_file(manifest, path.with_suffix('.json'))
             except OSError:
                 if old:
-                    replace_file(old, path)
+                    try:
+                        replace_file(old, path)
+                    except OSError:
+                        log.error('Could not put back the save under %s, its state is kept as %s',
+                                  path.name, old.name)
+                        old = None
+                        raise
                 else:
                     path.unlink(missing_ok=True)
                 raise

@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import json
+import logging
 import os
 import stat
 import threading
@@ -81,6 +82,31 @@ def test_a_failed_rename_keeps_the_save_that_was_there(checkpoints, monkeypatch,
     assert set(checkpoints.states.iterdir()) == {previous, previous.with_suffix('.json')}
     assert previous.read_bytes() == b'previous'
     assert checkpoints.checkpoint_metadata(previous)['policy_state'] == {'kept': 1}
+
+
+def failing_renames_from(monkeypatch, first):
+    """Every rename from the ``first``-th on fails, as on a disk that went bad part way."""
+    real, renames = os.replace, []
+
+    def replace(source, destination):
+        renames.append(destination)
+        if len(renames) >= first:
+            raise OSError(errno.EIO, 'Input/output error')
+        real(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+
+
+def test_a_failed_put_back_keeps_the_only_copy_of_the_save_that_was_there(checkpoints, monkeypatch, caplog):
+    """The manifest rename failed and so did putting the old state back, and the cleanup then removed the
+    second link, the only copy of the save that was under the name."""
+    checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name='kept.state')
+    failing_renames_from(monkeypatch, 2)
+    with caplog.at_level(logging.ERROR), pytest.raises(OSError, match='Input/output'):
+        checkpoints.write_checkpoint(b'new', {'policy_state': {}, 'run_memory': {}}, name='kept.state')
+    kept = [path for path in checkpoints.states.iterdir() if path.read_bytes() == b'previous']
+    assert len(kept) == 1
+    assert any(kept[0].name in record.getMessage() for record in caplog.records)
 
 
 def test_keeping_a_save_under_a_name_never_half_replaces_the_one_there(checkpoints, monkeypatch):
