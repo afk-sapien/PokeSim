@@ -17,6 +17,7 @@ import logging
 import queue
 import threading
 import time
+import zlib
 
 from .. import __version__, audio, config, invariants
 from ..build_info import build_info
@@ -32,6 +33,25 @@ log = logging.getLogger(__name__)
 
 # Written on the way into the League, the last place before an Elite Four attempt.
 LEAGUE_CHECKPOINT = 'league-entry.state'
+# What readable_metadata gives for a save whose manifest cannot be read or checked.
+DAMAGED = object()
+
+
+def readable_metadata(emu, path):
+    """A save's metadata, or DAMAGED when its manifest is missing, unreadable or does not match it.
+
+    A kill between a save's two renames can leave the state without its manifest. That raised out of
+    every stuck reload, and 10 errors in a row stopped the adventure. A reload passes over such a save
+    and logs it the first time.
+    """
+    try:
+        return emu.store.checkpoint_metadata(path)
+    except (ValueError, OSError, EOFError, zlib.error) as error:
+        logged = vars(emu).setdefault('damaged_saves', set())
+        if path.name not in logged:
+            logged.add(path.name)
+            log.warning('Passing over damaged save %s: %s', path.name, error)
+        return DAMAGED
 # Kept by name, so a wrong rewind or restart can be undone from the saves list.
 BEFORE_LOAD_CHECKPOINT = 'before-load.state'
 BEFORE_RESTART_CHECKPOINT = 'before-restart.state'
@@ -396,15 +416,18 @@ class EmulatorBase:
         A save from before a barrier is refused on load. Choosing it anyway spent a reload on an
         error and fell back to whatever came next.
         """
-        all_saves = self.store.autosaves()
-        saves = [path for path in all_saves if not self._behind_barrier(self.store.checkpoint_metadata(path))]
+        readable = [(path, metadata) for path in self.store.autosaves()
+                    if (metadata := readable_metadata(self, path)) is not DAMAGED]
+        all_saves = [path for path, _ in readable]
+        saves = [path for path, metadata in readable if not self._behind_barrier(metadata)]
         target = reload_target(self.store, saves, since_frame)
         entry = None
         if league:
             # A save part way through the League keeps the PP already spent and can already be
             # lost, so going back a little replays the same battle. Restart the attempt instead.
             entry = self.store.state_path(LEAGUE_CHECKPOINT)
-            if entry and not self._behind_barrier(self.store.checkpoint_metadata(entry)):
+            read = readable_metadata(self, entry) if entry else DAMAGED
+            if read is not DAMAGED and not self._behind_barrier(read):
                 log.warning('%s inside the League, restarting the attempt', why)
                 target, saves = entry, [entry] + saves
             else:

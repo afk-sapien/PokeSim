@@ -2,6 +2,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from pokesim import config
 from pokesim.emulator import Emulator
 from pokesim.runtime.reload import FRAMES_PER_SECOND, LOOKBACK_FRAMES, Cadence, reload_target, settled
@@ -31,6 +33,42 @@ def test_a_reload_goes_to_the_newest_settled_save_old_enough_in_game_time():
     # With nothing old enough the oldest save is the fallback.
     assert reload_target(store, saves, 1000) == 'a'
     assert reload_target(store, [], 1000) is None
+
+
+def damage(path, how):
+    """Leaves the save at ``path`` as a kill between its two renames or a bad disk does."""
+    if how == 'no manifest':
+        path.with_suffix('.json').unlink()
+    else:
+        path.write_bytes(b'other bytes')
+
+
+@pytest.mark.parametrize('how', ['no manifest', 'checksum'])
+def test_a_reload_skips_a_damaged_save_and_logs_it_once(tmp_path, caplog, how):
+    """A state left without its manifest raised out of every stuck reload, and 10 errors in a row stopped the
+    adventure."""
+    import logging
+    from pokesim.runtime.emulator import LEAGUE_CHECKPOINT, EmulatorBase
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    try:
+        emu = EmulatorBase.__new__(EmulatorBase)
+        emu.store = store
+        memory = {'policy_state': {}, 'run_memory': {}}
+        good = store.write_checkpoint(b'old', {**memory, 'frame': 1000})
+        bad = store.write_checkpoint(b'new', {**memory, 'frame': 2000})
+        damage(bad, how)
+        # A named save with no manifest is one from before manifests, so only its checksum can fail.
+        damage(store.write_checkpoint(b'entry', {**memory, 'frame': 1500}, LEAGUE_CHECKPOINT), 'checksum')
+        with caplog.at_level(logging.WARNING):
+            for _ in range(2):
+                all_saves, saves, target, entry = EmulatorBase._reload_saves(emu, 2000 + LOOKBACK_FRAMES + 1, True,
+                                                                             'stuck')
+                assert all_saves == saves == [good] and target == good and entry is None
+        skipped = sorted(record.args[0] for record in caplog.records if 'damaged' in record.msg)
+        assert skipped == sorted([bad.name, LEAGUE_CHECKPOINT])
+    finally:
+        store.close()
 
 
 def test_a_save_inside_a_menu_is_not_settled():
