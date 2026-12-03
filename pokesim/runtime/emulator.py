@@ -76,6 +76,9 @@ class EmulatorBase:
 
     generation = 0
     stopping = False
+    # How many restarts and rewinds have replaced the game. The page passes the count it saw, so a
+    # retry queued behind one that ran never replaces the game a second time.
+    replacements = 0
     _audio_enabled = False
     # Encoding a frame costs far more than emulating one, so only encode while something is
     # actually asking for frames, and no faster than the stream can show them. Class defaults so
@@ -363,12 +366,16 @@ class EmulatorBase:
             return NOT_KEPT[name]
         return None
 
-    def replace_game(self, name, arg=None, before=None):
+    def replace_game(self, name, arg=None, before=None, since=None):
         """Rewind to the checkpoint `arg` ('load_state') or start a new game ('restart'). Returns why the game
         did not, or None. The game it replaces is kept first, and nothing is replaced without that copy.
-        `before` runs once it is kept, before the game is replaced."""
+        `before` runs once it is kept, before the game is replaced. `since` is the count of replacements
+        the asker saw. When another ran after that, this one does not, since keeping the game first would
+        write over the undo save of the one that ran."""
         if reason := self.held_back(name):
             return reason
+        if since is not None and since != self.replacements:
+            return 'Another restart or rewind ran first, so this one did not run.'
         if name == 'restart':
             log.warning('restarting run from power-on')
             # The restart removes every autosave, so the game from before it stays as a named checkpoint.
@@ -378,6 +385,7 @@ class EmulatorBase:
                 before()
             self._flush_before_restart()
             restart(self, self.generation, self._new_game(), self._start_new_game)
+            self.replacements += 1
             return None
         path = self.store.state_path(arg)
         if not path:
@@ -396,6 +404,7 @@ class EmulatorBase:
                 log.warning('Rewind to %s refused: %s', path.name, error)
                 return LOAD_REFUSED
             log.info('loaded %s', path.name)
+            self.replacements += 1
         return None
 
     def _behind_barrier(self, metadata):

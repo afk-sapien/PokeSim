@@ -80,7 +80,8 @@ def test_event_route_preserves_rewind_restrictions(tmp_path, monkeypatch, viewer
                     'action': 'load_state', 'value': f'event-{eid}.state'})
                 assert result.status_code == (403 if viewer else 409 if barrier else 200)
                 if visible:
-                    emu.replace_game.assert_called_once_with('load_state', f'event-{eid}.state', before=ANY)
+                    emu.replace_game.assert_called_once_with('load_state', f'event-{eid}.state', before=ANY,
+                                                             since=ANY)
                 else:
                     emu.replace_game.assert_not_called()
             assert client.get('/static/event.js').status_code == 200

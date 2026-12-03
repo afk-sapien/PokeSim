@@ -186,6 +186,8 @@ def serve(factory):
 
 
 class SyntheticEmulator:
+    replacements = 0
+
     def __init__(self, store):
         self.store = store
         self.commands = []
@@ -227,7 +229,7 @@ class SyntheticEmulator:
     def command(self, name, value=None):
         self.commands.append((name, value))
 
-    def replace_game(self, name, value=None, before=None):
+    def replace_game(self, name, value=None, before=None, since=None):
         """The real one answers why it did not rewind or restart. This one always runs it."""
         if before:
             before()

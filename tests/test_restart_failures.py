@@ -174,6 +174,29 @@ def test_a_damaged_save_is_refused_before_the_rewind_starts(tmp_path, monkeypatc
         emu.store.close()
 
 
+def test_a_restart_retried_after_the_page_timed_out_runs_once(tmp_path, monkeypatch):
+    """The page gives up after 20 s and the restart stays queued. A retry queued a second one, which kept the
+    brand-new game as the undo save, over the game the owner gave up."""
+    emu = page_game(tmp_path, monkeypatch)
+    try:
+        queued = []
+
+        def busy(function, timeout=30):
+            queued.append(function)
+            raise TimeoutError
+        emu.call = busy
+        with TestClient(create_app(emu, emu.store)) as client:
+            for _ in range(2):
+                assert client.post('/api/control', json={'action': 'restart'}).status_code == 503
+        assert queued[0]() is None
+        undo = emu.store.state_path(BEFORE_RESTART_CHECKPOINT).read_bytes()
+        emu._state_bytes.return_value = b'new game'
+        assert 'ran first' in queued[1]()
+        assert emu.store.state_path(BEFORE_RESTART_CHECKPOINT).read_bytes() == undo
+    finally:
+        emu.store.close()
+
+
 @pytest.mark.parametrize('action', ['restart', 'load_state'])
 def test_the_page_hears_why_a_restart_or_rewind_did_not_run(tmp_path, monkeypatch, action):
     """The route is the same for both generations, and both share replace_game."""

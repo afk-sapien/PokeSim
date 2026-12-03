@@ -807,8 +807,11 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             def gave_up():
                 # Written once the game is kept and before it is replaced, so the frame is where the owner gave up on the run.
                 stall_truth.write(store, "restart", source="owner", **detail)
+            # A retry after a timeout queues behind the first. Passing the count seen now stops it from
+            # replacing the game a second time once the first has run.
+            seen = emu.replacements
             try:
-                reason = emu.call(lambda: emu.replace_game(c.action, c.value, before=gave_up), timeout=20)
+                reason = emu.call(lambda: emu.replace_game(c.action, c.value, before=gave_up, since=seen), timeout=20)
             except (TimeoutError, RuntimeError) as error:
                 raise HTTPException(503, "The adventure is busy. It runs the control once it answers.") from error
             if isinstance(reason, str):
