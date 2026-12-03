@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2.data import GameData
+from pokesim.runtime.ledger import pokemon_key
 
 SITE = 'ROUTE_29'
 
@@ -19,7 +20,7 @@ def data(request):
 
 def mon(data, trainer_id, level, hp=100, held=0):
     tackle = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'TACKLE')
-    return SimpleNamespace(egg=False, species=16, level=level, hp=hp, max_hp=100, status=0, moves=(tackle,),
+    return SimpleNamespace(egg=False, species=16, dex=16, level=level, hp=hp, max_hp=100, status=0, moves=(tackle,),
                            pp=(data.moves[tackle]['pp'],), held_item=held, trainer_id=trainer_id,
                            dvs=(trainer_id, 0, 0, 0), stats=(100, 50, 50, 50, 50, 50), name=str(trainer_id))
 
@@ -180,7 +181,7 @@ def test_the_training_walk_keeps_each_deliberate_lead(data, lead):
     party = [mon(data, 9, 3), mon(data, 1, top + 30), mon(data, 2, top + 6)]
     snapshot = train(policy, party, 2)
     assert policy.level_lead(snapshot) is not None
-    sleeper = (party[0].trainer_id, tuple(party[0].dvs))
+    sleeper = pokemon_key(party[0])
     if lead == 'roam':
         policy.collection['roam_lead'] = True
         snapshot.roamers = ({'species': 243, 'map': snapshot.map},)

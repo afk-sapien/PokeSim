@@ -8,6 +8,7 @@ from . import kinds
 from ..planning.decide import NO_GIFT
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
+from ..runtime.ledger import pokemon_key
 
 
 # The Burned Tower rock stands down for a while when no party member can smash it.
@@ -451,7 +452,7 @@ def static_lead(policy, snapshot, species, Goal):
         return None
     mon = max(options, key=lambda row: row[:3])[3]
     # The level reorder leaves this sleeper in front while the legendary quest goes on (Policy.level_lead).
-    policy.static_sleeper = (mon.trainer_id, tuple(mon.dvs))
+    policy.static_sleeper = pokemon_key(mon)
     # False Swipe chips a sleeping legendary to 1 HP with no risk, so a Pokémon that knows it comes too.
     swipers = [row for row in snapshot.party + snapshot.stored if not row.egg and row is not mon
                and any(pp and data.moves.get(move, {}).get('effect') == 'EFFECT_FALSE_SWIPE' for move, pp in zip(row.moves, row.pp))]

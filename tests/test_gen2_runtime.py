@@ -2810,6 +2810,35 @@ def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monk
     assert policy.level_lead(snapshot) == Lead(1, (100, (100, 0, 0, 0)))
 
 
+def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_the_sleeper(real_data, monkeypatch):
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a Day Care
+    # offspring and its Ditto parent.
+    from pokesim.gen2 import teams, tower  # noqa: F401
+    from pokesim.gen2.menus import Lead
+    from pokesim.gen2.policy import Goal, Policy
+    from pokesim.gen2.quests import static_lead
+    monkeypatch.setattr(teams, 'key', lambda mon: mon.name)
+    policy = Policy(real_data)
+
+    def mon(species, level, moves, stats):
+        return SimpleNamespace(species=species, dex=species, level=level, moves=moves,
+                               pp=tuple(10 if m else 0 for m in moves), egg=False, box=None, stats=stats,
+                               trainer_id=54, dvs=(54, 0, 0, 0), name=real_data.species[species]['name'],
+                               held_item=0, hp=stats[0])
+    leader = mon(160, 100, (57, 250, 15, 70), (363, 284, 272, 234, 238, 246))
+    leader.trainer_id, leader.dvs = 100, (100, 0, 0, 0)
+    sleeper = mon(40, 54, (47, 50, 111, 3), (219, 95, 54, 62, 94, 67))
+    snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
+                               x=1, y=1, active_box=0)
+    assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
+    policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
+    snapshot.party = [sleeper, leader]
+    assert policy.level_lead(snapshot) is None
+    # The sleeper left in the release and a Ditto with its trainer and DVs leads, so the level reorder goes on.
+    snapshot.party = [mon(132, 54, (144, 0, 0, 0), (169, 100, 100, 100, 100, 100)), leader]
+    assert policy.level_lead(snapshot) == Lead(1, (100, (100, 0, 0, 0)))
+
+
 @pytest.mark.parametrize('quest', ['static', 'roam'])
 def test_a_refused_lead_reorder_hands_the_quest_on(real_data, quest):
     """The legendary and roamer quests set a Lead the game had just refused, so it was refused again each
