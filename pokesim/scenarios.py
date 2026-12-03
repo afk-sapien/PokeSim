@@ -19,6 +19,7 @@ from pathlib import Path
 import random
 import subprocess
 import sys
+import time
 import warnings
 
 from pokecore.gen1 import W_BATTLE_MON_HP, W_BATTLE_MON_PP, W_BATTLE_MON_STATUS, W_PLAYER_MON_NUMBER
@@ -1037,32 +1038,74 @@ def replay_all(work, folders, jobs, retrying=None):
     """Run work(folder) for every scenario folder in a process pool, yielding (folder, result or exception).
 
     A pool worker that dies breaks the whole pool. Every replay still in it then fails with
-    BrokenProcessPool, which names neither the scenario nor the cause. Those replays, and any whose
-    own interpreter ended on a signal, run once more in a fresh pool, and retrying(folders) hears
-    about them first. A replay that dies again is yielded as WorkerDied naming its scenario.
+    BrokenProcessPool, which names neither the scenario nor the cause. Those replays, any whose
+    own interpreter ended on a signal, any the broken pool was never handed, and any cut short when
+    a hung replay's pool was ended run once more in a fresh pool, and retrying(folders) hears about
+    them first. A replay that dies again is yielded as WorkerDied naming its scenario.
     """
-    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
     pending, last = list(folders), False
     while pending:
         died = []
         with ProcessPoolExecutor(max_workers=jobs) as pool:
-            futures = {pool.submit(work, folder): folder for folder in pending}
-            for future in as_completed(futures):
-                folder = futures[future]
-                try:
-                    yield folder, future.result()
-                except (BrokenProcessPool, WorkerDied) as error:
-                    if last:
-                        yield folder, WorkerDied(f'{Path(folder).name}: the replay process died on both tries '
-                                                 f'({type(error).__name__}: {error})')
-                    else:
-                        died.append(folder)
-                except Exception as error:  # noqa: BLE001  a scenario that raises fails alone
-                    yield folder, error
+            for folder, outcome in _outcomes(pool, work, pending, jobs):
+                if not isinstance(outcome, (BrokenProcessPool, WorkerDied)):
+                    yield folder, outcome
+                elif last:
+                    yield folder, WorkerDied(f'{Path(folder).name}: the replay process died on both tries '
+                                             f'({type(outcome).__name__}: {outcome})')
+                else:
+                    died.append(folder)
         if died and retrying is not None:
             retrying(died)
         pending, last = died, True
+
+
+def _outcomes(pool, work, folders, jobs):
+    """Yield (folder, result or exception) for each replay in pool as it ends.
+
+    The pool is handed one replay per process, so each one starts when it is handed over. A replay
+    handed to its own interpreter is ended at HANDOFF_SECONDS. One that runs in the pool has no limit
+    of its own, so once one has run twice that, the pool's processes are ended. That replay fails
+    with TimeoutError, and the others it cut short or that never started yield BrokenProcessPool,
+    so they play again in a fresh pool.
+    """
+    from concurrent.futures import FIRST_COMPLETED, wait
+    from concurrent.futures.process import BrokenProcessPool
+    limit = 2 * HANDOFF_SECONDS
+    left, running = list(folders), {}
+    while left or running:
+        try:
+            while left and len(running) < jobs:
+                running[pool.submit(work, left[0])] = left[0], time.monotonic()
+                del left[0]
+        except BrokenProcessPool as error:
+            for folder in left:
+                yield folder, error
+            left = []
+        if not running:
+            return
+        oldest = min(handed for _, handed in running.values())
+        done, _ = wait(running, timeout=max(0, oldest + limit - time.monotonic()), return_when=FIRST_COMPLETED)
+        now = time.monotonic()
+        if not done and now - oldest >= limit:
+            for process in list(pool._processes.values()):
+                process.kill()
+            for folder, handed in running.values():
+                if now - handed >= limit:
+                    yield folder, TimeoutError(f'{Path(folder).name}: still running {limit} s after it started, '
+                                               f'so the pool was ended')
+                else:
+                    yield folder, BrokenProcessPool(f'{Path(folder).name} was cut short when a hung replay '
+                                                    f'ended the pool')
+            for folder in left:
+                yield folder, BrokenProcessPool(f'{Path(folder).name} had not started when a hung replay ended the pool')
+            return
+        for future in done:
+            folder, _ = running.pop(future)
+            error = future.exception()
+            yield folder, future.result() if error is None else error
 
 
 if __name__ == '__main__':

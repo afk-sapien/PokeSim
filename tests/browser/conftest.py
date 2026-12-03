@@ -186,6 +186,8 @@ def serve(factory):
 
 
 class SyntheticEmulator:
+    replacements = 0
+
     def __init__(self, store):
         self.store = store
         self.commands = []
@@ -227,6 +229,12 @@ class SyntheticEmulator:
     def command(self, name, value=None):
         self.commands.append((name, value))
 
+    def replace_game(self, name, value=None, before=None, since=None):
+        """The real one answers why it did not rewind or restart. This one always runs it."""
+        if before:
+            before()
+        self.commands.append((name, value))
+
     def set_trade_preference(self, key, state):
         preferences.update(self.store, live_status(self.snapshot.to_dict()), key, state)
 
@@ -253,7 +261,8 @@ def game(tmp_path, monkeypatch):
     store = Store(tmp_path / 'game')
     emu = SyntheticEmulator(store)
     monkeypatch.setattr(trading, 'board', emu.board)
-    eid = store.add_event(Event('catch', 'Caught a partner', priority=4), emu.snapshot, None, b'checkpoint')
+    eid = store.add_event(Event('catch', 'Caught a partner', priority=4), emu.snapshot, None, b'checkpoint',
+                          {'policy_state': {}, 'run_memory': {}})
     try:
         with serve(lambda url: create_app(emu, store, browser_origin=url)) as url:
             yield url, store, emu, eid

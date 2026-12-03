@@ -719,9 +719,9 @@ class Emulator(EmulatorBase):
             # numbers along, the same way in a replay.
             self._tick(seeds.reload_idle(self.adventure_seed, clock))
         elif all_saves and not saves:
-            # Every save predates the trade or reward. Power-cycling falls back on the cartridge's own
-            # save, which can predate it too, so keep playing from here instead.
-            log.warning('%s and every save predates a completed trade or reward, not reloading', why)
+            # Every save predates the trade or reward or is damaged. Power-cycling falls back on the
+            # cartridge's own save, which can predate it too, so keep playing from here instead.
+            log.warning('%s and every save predates a completed trade or reward or is damaged, not reloading', why)
             Emulator._reset_watch(self)
             return
         else:

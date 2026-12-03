@@ -47,6 +47,9 @@ def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
     emu.stall = StallWatch()
     emu.stall.progress(400000, 0.0)
     emu.stall.alerted = 1.0
+    # A restart keeps the old game first, and without that save it does not run.
+    emu._state_bytes = Mock(return_value=b'now')
+    emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
     emu._handle_command('restart', None)
     assert emu.frame == 0 and emu.last_reload_frame == 0
     assert emu._reward_check_frame == 0 and emu.guard_frame == 0
@@ -60,14 +63,14 @@ def test_journal_saves_are_compressed_and_keep_their_manifest(gen2_emu):
     """Uncompressed, these were about 200 KB each and filled 8.6 GB of a live library."""
     from pokesim.checkpoints import GZIP_MAGIC, open_state
     from pokesim.events import Event
+    from test_events import snap
     emu = gen2_emu
     raw = b'\x01' + bytes(200_000)
     emu._shot_png, emu._state_bytes = Mock(return_value=None), Mock(return_value=raw)
     emu._manifest = Mock(return_value={'generation': 2, 'policy_state': {}, 'run_memory': {}})
-    emu.store.add_event, emu.store.event = Mock(return_value=5), Mock()
     emu.ntfy = None
-    emu._event(Event('catch', 'Caught Sentret', ''), SimpleNamespace())
-    path = emu.store.states / 'event-5.state'
+    emu._event(Event('catch', 'Caught Sentret', ''), snap())
+    path = emu.store.states / emu.store.events()[0]['state']
     assert path.read_bytes()[:2] == GZIP_MAGIC and path.stat().st_size < 2_000
     assert emu.store.checkpoint_metadata(path)['generation'] == 2
     with open_state(path) as source:

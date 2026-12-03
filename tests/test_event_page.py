@@ -1,6 +1,6 @@
 import re
 from html.parser import HTMLParser
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,9 +61,11 @@ def test_event_route_preserves_rewind_restrictions(tmp_path, monkeypatch, viewer
     monkeypatch.setattr(config, 'VIEWER_ONLY', viewer)
     store = Store(tmp_path)
     emu = Mock()
+    emu.call.side_effect = lambda function, timeout=30: function()
+    emu.replace_game.return_value = None
     try:
         eid = store.add_event(Event('catch', 'A partner', priority=4), snap(), None,
-                              b'state' if saved else None)
+                              b'state' if saved else None, {'policy_state': {}, 'run_memory': {}})
         if barrier:
             store.set('trade_barrier', barrier)
         with TestClient(create_app(emu, store)) as client:
@@ -78,9 +80,10 @@ def test_event_route_preserves_rewind_restrictions(tmp_path, monkeypatch, viewer
                     'action': 'load_state', 'value': f'event-{eid}.state'})
                 assert result.status_code == (403 if viewer else 409 if barrier else 200)
                 if visible:
-                    emu.command.assert_called_once_with('load_state', f'event-{eid}.state')
+                    emu.replace_game.assert_called_once_with('load_state', f'event-{eid}.state', before=ANY,
+                                                             since=ANY)
                 else:
-                    emu.command.assert_not_called()
+                    emu.replace_game.assert_not_called()
             assert client.get('/static/event.js').status_code == 200
     finally:
         store.close()

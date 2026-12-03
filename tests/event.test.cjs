@@ -63,7 +63,8 @@ test('confirming sends the saved state and navigates only after acceptance', asy
     assert.equal(url, '/api/control')
     assert.equal(options.method, 'POST')
     assert.deepEqual(JSON.parse(options.body), {action: 'load_state', value: 'event-42.state'})
-    return {ok: true}
+    // The control route answers an applied rewind with a body, which the page reads for a refusal.
+    return {ok: true, json: async () => ({ok: true})}
   })
   await view.click()
   await view.close('rewind')
@@ -79,6 +80,17 @@ test('rejected rewinds stay on the event and permit retry', async () => {
   await view.close('rewind')
   assert.equal(view.location.href, '/events/42')
   assert.equal(view.error.textContent, 'This save predates the latest completed trade')
+  assert.equal(view.error.hidden, false)
+  assert.equal(view.button.disabled, false)
+})
+
+test('a rewind the game refuses stays on the event and says why', async () => {
+  const reason = 'The present game could not be saved first, so the rewind did not start'
+  const view = page(async () => ({ok: true, json: async () => ({ok: true, applied: false, reason})}))
+  await view.click()
+  await view.close('rewind')
+  assert.equal(view.location.href, '/events/42')
+  assert.equal(view.error.textContent, reason)
   assert.equal(view.error.hidden, false)
   assert.equal(view.button.disabled, false)
 })

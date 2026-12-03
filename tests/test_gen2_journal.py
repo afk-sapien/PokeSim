@@ -116,13 +116,11 @@ class Recorder:
     def __init__(self):
         self.checkpoints, self.pushed, self.rows = [], [], []
 
-    def add_event(self, event, snapshot, shot, state):
+    def add_event(self, event, snapshot, shot, state, manifest=None):
         self.rows.append((event.type, state))
+        if state:
+            self.checkpoints.append(manifest)
         return len(self.rows)
-
-    def write_checkpoint(self, state, manifest, name=None, compress=False):
-        assert compress
-        self.checkpoints.append(name)
 
     def event(self, eid):
         return {'id': eid}
@@ -134,11 +132,11 @@ def test_timeline_entries_keep_no_save_and_are_not_pushed_or_progress():
     ntfy = SimpleNamespace(wants=lambda event: True, send=lambda *a, **k: store.pushed.append(a[0]))
     emu = Emulator.__new__(Emulator)
     vars(emu).update(store=store, ntfy=ntfy, last_achievement=None, _shot_png=lambda: b'png',
-                     _state_bytes=lambda: b'state', _manifest=lambda: {})
+                     _state_bytes=lambda: b'state', _manifest=lambda: {'frame': 1})
     Emulator._event(emu, Event('badge', 'Earned the Zephyr Badge', priority=5), snap())
     Emulator._event(emu, Event('faint', 'Chikorita fainted', priority=1, notable=False), snap())
     assert store.rows == [('badge', b'state'), ('faint', None)]
-    assert store.checkpoints == ['event-1.state'] and store.pushed == ['Earned the Zephyr Badge']
+    assert store.checkpoints == [{'frame': 1}] and store.pushed == ['Earned the Zephyr Badge']
     assert emu.last_achievement == {'id': 1}
 
 

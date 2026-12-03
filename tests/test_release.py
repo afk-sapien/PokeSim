@@ -181,8 +181,8 @@ def test_a_failed_restore_names_each_reason_and_the_save_it_refused(store):
 def test_event_retention_removes_only_expired_event_attachments(store):
     from pokesim.events import Event
     event = Event('map', 'test', notable=True)
-    old_id = store.add_event(event, snap(), b'image', b'state')
-    recent_id = store.add_event(event, snap(), b'image', b'state')
+    old_id, recent_id = (store.add_event(event, snap(), b'image', b'state', {'policy_state': {}, 'run_memory': {}})
+                         for _ in range(2))
     store.db.execute('UPDATE events SET ts = ? WHERE id = ?', (time.time() - 3 * 86400, old_id))
     store.db.commit()
     # The emulator writes each entry's save again with its manifest, so rewinding can check the cartridge.

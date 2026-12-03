@@ -27,8 +27,9 @@
 # image may have moved the data to a schema the old one refuses.
 # Beside each backup, a json file names the image that wrote its data, the one running before the
 # deploy, since only that image or a newer one can open it.
-# It keeps the 5 newest pre-*.tar.gz backups and the json files beside them, keeps the images that wrote
-# those backups and the running one, and removes every other pokesim, pokesim-local and
+# It keeps the 5 newest .tar.gz archives of any kind in backups, the json files beside them and every
+# rewind-undo copy, keeps the images that wrote the pre-* backups among them and the running one, and
+# removes every other pokesim, pokesim-local and
 # ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the json files
 # keeps the image it is named after and the one the backup before it is named after.
 # The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. Under it, a
@@ -195,8 +196,9 @@ if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$C
   exit 1
 fi
 
-# A backup needs room for itself beside the newest one, and the host keeps its floor after that.
-newest=$(ls -t backups/pre-*.tar.gz 2>/dev/null | head -1)
+# A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after
+# that. A rewind-undo copy holds one adventure, not the folder, so it says nothing about a backup's size.
+newest=$(ls -t backups/*.tar.gz 2>/dev/null | grep -v '^backups/rewind-undo-' | head -1)
 need_kb=$((MIN_FREE_GB * 1048576))
 [ -n "$newest" ] && need_kb=$((need_kb + $(du -k "$newest" | cut -f1) * 2))
 free_kb=$(df -Pk . | awk 'NR == 2 { print $4 }')
@@ -242,8 +244,11 @@ docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
   || restore "the smoke check failed, backup $BACKUP" "$BACKUP"
 log "deployed, backup $BACKUP"
 
-# Keep the 5 newest backups, the json files beside them and the images that wrote them.
-ls -t backups/pre-*.tar.gz | tail -n +6 | while read -r old; do rm -f "$old" "${old%.tar.gz}.json"; done
+# Keep the 5 newest archives of every kind, the json files beside them, every rewind-undo copy and the images
+# that wrote the pre-* backups.
+ls -t backups/*.tar.gz | grep -v '^backups/rewind-undo-' | tail -n +6 | while read -r old; do
+  rm -f "$old" "${old%.tar.gz}.json"
+done
 # Under set -e, a loop whose last command fails would stop the script after a good deploy, so no loop
 # here ends on an and-list.
 writers=$(for backup in backups/pre-*.tar.gz; do

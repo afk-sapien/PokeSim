@@ -42,7 +42,7 @@ Repository = "https://github.com/afk-sapien/PokeSim"
 Issues = "https://github.com/afk-sapien/PokeSim/issues"
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-xdist"]
+dev = ["pytest", "pytest-timeout", "pytest-xdist"]
 browser-test = [
     "playwright>=1.50",
 ]
@@ -63,6 +63,9 @@ testpaths = ["tests"]
 # instead of a replacement worker that can leave the run waiting. tools/run_limits.py ends a run that stalls
 # or runs too long. One test has no time limit, since the private replays play in one fixture setup.
 addopts = "-n 12 --dist loadgroup --max-worker-restart=0"
+# A test whose setup, call and teardown run past this many seconds fails alone, so one hung test cannot hold the
+# whole run. The private replays opt out with timeout(0) and have their own deadline in the replay pool.
+timeout = 300
 filterwarnings = ["ignore::UserWarning"]
 markers = [
     "slow: a long test that runs only when POKESIM_SLOW_TESTS=1, as the local nightly run sets",

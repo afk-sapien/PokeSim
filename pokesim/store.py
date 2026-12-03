@@ -110,7 +110,8 @@ class Store:
             adventure_counters.initialize(self.db)
 
     # --- events ---
-    def add_event(self, ev, snapshot, shot_png: bytes | None, state_bytes: bytes | None) -> int:
+    def add_event(self, ev, snapshot, shot_png: bytes | None, state_bytes: bytes | None,
+                  manifest: dict | None = None) -> int:
         ts = time.time()
         with self.lock:
             attachments = []
@@ -132,17 +133,22 @@ class Store:
                     progress_events.entry(self, self.db, ev, snapshot)
                     shot = f"{eid}.png" if shot_png else None
                     state = f"event-{eid}.state" if state_bytes else None
-                    # A save state is about 167 KB of mostly zeroed RAM and compresses
-                    # roughly thirteen to one. One is kept for every notable entry and they
-                    # are only ever added to, so uncompressed they dominate an adventure's disk.
-                    for directory, name, data in (
-                        (self.shots, shot, shot_png),
-                        (self.states, state, compress_state(state_bytes) if state_bytes else None),
-                    ):
-                        if name:
-                            path = directory / name
+                    if shot:
+                        attachments.append(self.shots / shot)
+                        attachments[-1].write_bytes(shot_png)
+                    if state:
+                        # A save state is about 167 KB of mostly zeroed RAM and compresses roughly thirteen to one.
+                        # One is kept for every notable entry and they are only ever added to, so uncompressed
+                        # they dominate an adventure's disk. It is written once, with the manifest a rewind reads.
+                        path = self.states / state
+                        if manifest is None:
+                            # A caller with no manifest gets the state alone, as before manifests. A rewind
+                            # loads it unchecked, and refuses it while a trade or reward barrier stands.
                             attachments.append(path)
-                            path.write_bytes(data)
+                            path.write_bytes(compress_state(state_bytes))
+                        else:
+                            attachments += [path, path.with_suffix('.json')]
+                            self.checkpoints.write_checkpoint(state_bytes, manifest, state, compress=True)
                     self.db.execute("UPDATE events SET shot=?, state=? WHERE id=?", (shot, state, eid))
             except Exception:
                 for path in attachments:

@@ -93,6 +93,13 @@ def test_rewind_rejection_keeps_event_page_and_retry_navigates(page, game):
     expect(page.get_by_role('alert')).to_contain_text('holding this adventure')
     assert page.url == f'{url}/events/{eid}' and emu.commands == []
     store.set('trade_hold', None)
+    # The game could not keep the present first, so it did not rewind, and the page stays to say so.
+    emu.replace_game = lambda name, value=None, before=None, since=None: 'The game could not be saved first.'
+    button.click()
+    dialog.get_by_role('button', name='Rewind and lose progress').click()
+    expect(page.get_by_role('alert')).to_contain_text('could not be saved')
+    assert page.url == f'{url}/events/{eid}' and emu.commands == []
+    del emu.replace_game
     button.click()
     dialog.get_by_role('button', name='Rewind and lose progress').click()
     page.wait_for_url(url + '/')

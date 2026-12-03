@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import json
+import logging
 import os
 import stat
 import threading
@@ -54,6 +55,70 @@ def test_a_full_disk_keeps_the_previous_save_under_that_name(checkpoints, monkey
     assert sorted(path.name for path in checkpoints.states.iterdir()) == ['kept.json', 'kept.state']
     assert previous.read_bytes() == b'previous'
     assert checkpoints.checkpoint_metadata(previous)['policy_state'] == {'kept': 1}
+
+
+def failing_rename(monkeypatch, at):
+    """The ``at``-th rename fails: for a checkpoint 1 publishes its state and 2 its manifest."""
+    real, renames = os.replace, []
+
+    def replace(source, destination):
+        renames.append(destination)
+        if len(renames) == at:
+            raise OSError(errno.EIO, 'Input/output error')
+        real(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+
+
+@pytest.mark.parametrize('name', ['kept.state', None], ids=['named', 'autosave'])
+@pytest.mark.parametrize('at', [1, 2], ids=['state', 'manifest'])
+def test_a_failed_rename_keeps_the_save_that_was_there(checkpoints, monkeypatch, at, name):
+    """The state was renamed in, the manifest rename failed, and the cleanup removed both, so the save
+    that was under the name was gone and its undo with it."""
+    previous = checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name=name)
+    failing_rename(monkeypatch, at)
+    with pytest.raises(OSError, match='Input/output'):
+        checkpoints.write_checkpoint(b'new', {'policy_state': {}, 'run_memory': {}}, name=name)
+    assert set(checkpoints.states.iterdir()) == {previous, previous.with_suffix('.json')}
+    assert previous.read_bytes() == b'previous'
+    assert checkpoints.checkpoint_metadata(previous)['policy_state'] == {'kept': 1}
+
+
+def failing_renames_from(monkeypatch, first):
+    """Every rename from the ``first``-th on fails, as on a disk that went bad part way."""
+    real, renames = os.replace, []
+
+    def replace(source, destination):
+        renames.append(destination)
+        if len(renames) >= first:
+            raise OSError(errno.EIO, 'Input/output error')
+        real(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+
+
+def test_a_failed_put_back_keeps_the_only_copy_of_the_save_that_was_there(checkpoints, monkeypatch, caplog):
+    """The manifest rename failed and so did putting the old state back, and the cleanup then removed the
+    second link, the only copy of the save that was under the name."""
+    checkpoints.write_checkpoint(b'previous', {'policy_state': {'kept': 1}, 'run_memory': {}}, name='kept.state')
+    failing_renames_from(monkeypatch, 2)
+    with caplog.at_level(logging.ERROR), pytest.raises(OSError, match='Input/output'):
+        checkpoints.write_checkpoint(b'new', {'policy_state': {}, 'run_memory': {}}, name='kept.state')
+    kept = [path for path in checkpoints.states.iterdir() if path.read_bytes() == b'previous']
+    assert len(kept) == 1
+    assert any(kept[0].name in record.getMessage() for record in caplog.records)
+
+
+def test_keeping_a_save_under_a_name_never_half_replaces_the_one_there(checkpoints, monkeypatch):
+    older = checkpoints.write_checkpoint(b'older', {'policy_state': {'kept': 1}, 'run_memory': {}},
+                                         name='before-stall.state')
+    newer = checkpoints.write_checkpoint(b'newer', MEMORY)
+    failing_rename(monkeypatch, at=2)
+    with pytest.raises(OSError, match='Input/output'):
+        checkpoints.keep_as(newer, 'before-stall.state')
+    assert set(checkpoints.states.iterdir()) == {older, older.with_suffix('.json'), newer, newer.with_suffix('.json')}
+    assert older.read_bytes() == b'older'
+    assert checkpoints.checkpoint_metadata(older)['policy_state'] == {'kept': 1}
 
 
 def test_unserializable_metadata_does_not_publish_state(checkpoints):
@@ -165,3 +230,37 @@ def test_plain_sidecars_of_compressed_saves_are_compressed_in_place(tmp_path):
     assert path.with_suffix('.json').read_bytes()[:2] == GZIP_MAGIC
     assert checkpoints.checkpoint_metadata(path)['policy_state'] == POLICY['policy_state']
     assert compress_event_states(tmp_path, threading.Lock()) == 0
+
+
+def test_a_compressed_save_with_a_packed_or_no_sidecar_costs_two_small_reads(tmp_path, monkeypatch):
+    """Every start read each compressed journal save whole and unpacked it to compare a checksum, though a packed
+    sidecar is only ever written with the checksum of the bytes on disk."""
+    import builtins
+    from pokesim import checkpoints as module
+    store = CheckpointStore(tmp_path / 'a' / 'states')
+    store.write_checkpoint(RAW, POLICY, name='event-1.state', compress=True)
+    bare = store.write_checkpoint(RAW, POLICY, name='event-2.state', compress=True)
+    bare.with_suffix('.json').unlink()
+    read = []
+    real_open = builtins.open
+
+    class Counted:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+        def read(self, size=-1):
+            data = self.handle.read(size)
+            read.append(len(data))
+            return data
+
+    monkeypatch.setattr(builtins, 'open', lambda *a, **k: Counted(real_open(*a, **k)))
+    monkeypatch.setattr(module.Path, 'read_bytes', lambda path: pytest.fail(f'{path.name} was read whole'))
+    monkeypatch.setattr(module.gzip, 'decompress', lambda data: pytest.fail('a save was unpacked'))
+    assert compress_event_states(tmp_path, threading.Lock()) == 0
+    assert sum(read) == 6, 'two bytes of each save and of the one sidecar'

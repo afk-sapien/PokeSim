@@ -114,6 +114,9 @@ def test_restart_resets_clock_for_a_new_adventure(tmp_path):
     emu._audio_enabled = False
     emu.play_clock = PlayClock()
     emu.play_clock.seed(900000)
+    # A restart keeps the old game first, and without that save it does not run.
+    emu._state_bytes = Mock(return_value=b'now')
+    emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
     emu._handle_command('restart', None)
     assert emu.play_clock.status()['seconds'] == 0
     assert not emu.play_clock.initialized
