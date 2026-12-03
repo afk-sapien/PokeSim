@@ -1,0 +1,95 @@
+"""A postgame search whose own goal holds the plan is the search the run walks, even while a Pokédex hunt
+target stays kept, as when a manager's pin asks the postgame rung though the hunt rung is ahead."""
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim.gen2 import collection, postgame
+from pokesim.gen2.collection import Rungs
+from pokesim.gen2.standdown import hunt_key, monitor, search_expected
+from pokesim.planning import values
+from pokesim.planning.arbiter import Tier
+from pokesim.planning.pin import Pin
+from pokesim.runtime.supervision import Tables
+
+# The Pokédex hunt keeps a Dratini target on map 50.
+KEPT = {'species': 147, 'map': 50, 'method': 'grass', 'chance': 10, 'time': 'any', 'expected': search_expected(10)}
+SEARCH_KEYS = [('quality', hunt_key(16)), ('shiny', 'shiny:5')]
+
+
+def policy():
+    owner = SimpleNamespace(collection={'target': dict(KEPT)}, decisions=1000, clock=1000, menu=None, completed={},
+                            goal=SimpleNamespace(key='collection_hunt'), data=SimpleNamespace(map_ids={}))
+    owner.monitor_tables = Tables(clock=lambda: owner.clock)
+    return owner
+
+
+def search(kind, **run):
+    """A better-DV search for Pidgey, or a shiny search, on map 5."""
+    return {'kind': kind, 'species': 16, 'row': {'map': 5, 'method': 'grass', 'species': 16, 'chance': 30, 'time': 'any'},
+            'started': 0, 'shinies': 0, 'caught': 0, 'encounters': 0, 'maps': 0, 'expected': search_expected(30), **run}
+
+
+def goal(label):
+    return SimpleNamespace(key='collection_hunt', label=label, map_name='HERE', x=1, y=1, face=None)
+
+
+@pytest.mark.parametrize('kind, key', SEARCH_KEYS)
+def test_a_running_search_spends_its_own_budget_while_a_hunt_target_is_kept(kind, key):
+    owner = policy()
+    owner.collection['postgame'] = {'activity': search(kind)}
+    for _ in range(10):
+        collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
+    assert monitor(owner).spent(key) == 10
+    assert monitor(owner).spent(hunt_key(147)) == 0
+
+
+@pytest.mark.parametrize('kind, key', SEARCH_KEYS)
+def test_a_battle_on_the_running_search_map_spends_it_while_a_hunt_target_is_kept(kind, key):
+    # A Rattata on the search's own map is the search, though it is away from the kept target's map.
+    owner = policy()
+    owner.collection['postgame'] = {'activity': search(kind)}
+    for _ in range(10):
+        collection.observe_search(owner, SimpleNamespace(map=5, in_battle=1, enemy_species=19))
+    assert monitor(owner).spent(key) == 10
+
+
+def test_the_readers_follow_the_search_that_holds_the_plan():
+    owner = policy()
+    here = SimpleNamespace(map=5)
+    for kind in ('quality', 'shiny'):
+        owner.collection['postgame'] = {'activity': search(kind)}
+        row = owner.collection['postgame']['activity']['row']
+        assert collection.active_target(owner) is row
+        assert postgame.quality_species(owner) == (16 if kind == 'quality' else None)
+        assert postgame.shiny_session(owner, here) == (kind == 'shiny')
+        # Once other work holds the plan, policy.story suspends the search and the kept target is the hunt.
+        owner.collection['postgame']['activity']['suspended'] = True
+        assert collection.active_target(owner) is owner.collection['target']
+        assert postgame.quality_species(owner) is None
+        assert not postgame.shiny_session(owner, here)
+
+
+def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
+    owner = policy()
+    owner.pin = Pin('postgame:collection_hunt', 'Search for better Pidgey')
+    # policy.story suspends the search at the start of each decision.
+    owner.collection['postgame'] = {'activity': search('quality', suspended=True)}
+
+    def resume():
+        # As postgame.own and kinds.Activity.goal do: the build's own copy, and its goal resumes the search.
+        owner.collection['postgame'] = {'activity': {**owner.collection['postgame']['activity'], 'suspended': False}}
+        return goal('Search for better Pidgey')
+
+    rungs = Rungs(owner, SimpleNamespace(map=5))
+    rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 0, lambda: goal('Catch Dratini'))
+    # The hunt is a tier ahead, but the pinned rung is asked anyway and ranks first.
+    rungs.offer('postgame', Tier.RACE, values.SMALL, 0, resume)
+    pick = rungs.decision().pick
+    assert pick.source == 'postgame'
+    pick.commit()
+    assert owner.collection['target'] == KEPT
+    assert not owner.collection['postgame']['activity']['suspended']
+    collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
+    assert monitor(owner).spent(hunt_key(16)) == 1
+    assert monitor(owner).spent(hunt_key(147)) == 0
