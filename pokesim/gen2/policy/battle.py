@@ -35,6 +35,9 @@ PARALYZED = 64
 ASLEEP = 7
 # The friendship every opponent's Pokémon battles with, as the cartridge's LoadEnemyMon sets it.
 ENEMY_FRIENDSHIP = 70
+# The plain hits a catch weakens its target with: one hit, no recoil and no status. Quick Attack and the
+# other priority hits differ from a plain hit only in moving first.
+PLAIN_HITS = frozenset({'EFFECT_NORMAL_HIT', 'EFFECT_PRIORITY_HIT', 'EFFECT_FALSE_SWIPE'})
 
 
 def transformed(player, mon):
@@ -366,7 +369,7 @@ class BattlePart:
                 if guarded and sleeper and ('_UP' in (effect or '') or effect == 'EFFECT_DEFENSE_CURL'):
                     options.append((0, 0, index))  # A harmless stall beats a 3/256 throw.
                 continue
-            hits = {'EFFECT_NORMAL_HIT': 1, 'EFFECT_FALSE_SWIPE': 1, 'EFFECT_DOUBLE_HIT': 2, 'EFFECT_MULTI_HIT': 5}.get(effect)
+            hits = 1 if effect in PLAIN_HITS else {'EFFECT_DOUBLE_HIT': 2, 'EFFECT_MULTI_HIT': 5}.get(effect)
             if not hits:
                 continue
             special = entry['type'] >= 20
@@ -665,7 +668,7 @@ class BattlePart:
         options = []
         for index, move in enumerate(mon.moves):
             entry = self.data.moves.get(move, {})
-            if not pp[index] or not entry.get('power') or entry.get('effect') not in {'EFFECT_NORMAL_HIT', 'EFFECT_FALSE_SWIPE'}:
+            if not pp[index] or not entry.get('power') or entry.get('effect') not in PLAIN_HITS:
                 continue
             special = entry['type'] >= 20
             defense = foe.stats[5 if special else 2]
