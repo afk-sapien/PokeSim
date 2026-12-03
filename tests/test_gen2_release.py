@@ -610,7 +610,7 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
 def test_a_better_dv_hunt_catches_only_a_copy_the_pc_keeps(monkeypatch):
     from pokesim.gen2.postgame import hunt_catch, wild_dvs
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
-    hunt = {'postgame': {'activity': {'kind': 'quality', 'species': 16}}}
+    hunt = {'postgame': {'activity': {'kind': 'quality', 'species': 16, 'row': {'chance': 50}}}}
     policy = SimpleNamespace(data=SimpleNamespace(species={16: {'name': 'Pidgey'}}, game='gold'), demand={},
                              collection=hunt, trade_preferences=lambda: {})
     assert wild_dvs(bytes([0xC9, 0xEF])) == (5, 12, 9, 14, 15)
