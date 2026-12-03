@@ -553,6 +553,14 @@ class EmulatorBase:
         """Write what the trackers hold before a restart empties them."""
 
     def _handle_command(self, name, arg) -> bool:
+        """Run one queued command. False stops the run loop.
+
+        A command can leave a fatal error without raising out of here: a restart run for the page hands
+        its error back to the page. Only a restart is safe then, so the loop stops as for any fatal error.
+        """
+        return self._run_command(name, arg) and not getattr(self, 'fatal_error', None)
+
+    def _run_command(self, name, arg) -> bool:
         if name == 'runtime_call':
             function, done, response = arg
             try:

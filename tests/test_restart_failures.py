@@ -1,6 +1,7 @@
 """A restart that fails keeps one whole game: the old one before the commit, the new one after it."""
 import logging
 import queue
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -76,6 +77,18 @@ def test_a_failure_after_the_commit_stops_the_run_and_the_store_opens_on_the_new
     finally:
         reopened.close()
         emu.store = Store(tmp_path)
+
+
+def test_a_failure_after_the_commit_from_the_page_stops_the_run(emu, monkeypatch):
+    """The page runs a restart inside a runtime call, which handed the error back to the page and told the
+    loop to go on, so the old game kept playing over a store that held the new one."""
+    def crash():
+        raise OSError('power lost')
+    monkeypatch.setattr(emu.store.checkpoints, 'drop_autosaves', crash)
+    done, response = threading.Event(), {}
+    running = emu._handle_command('runtime_call', (lambda: emu.replace_game('restart'), done, response))
+    assert isinstance(response['error'], OSError) and done.is_set()
+    assert emu.fatal_error == UNFINISHED and running is False
 
 
 def test_a_failure_to_boot_the_new_game_stops_the_run(emu):
