@@ -362,8 +362,9 @@ def test_headless_run_sells_at_the_counter_as_the_application_does(purchase_fixt
     # The same bytes as the application's sale, past the position the fixture stands on.
     memory[W_CUR_MAP] = memory[W_X] = memory[W_Y] = 0
     assert memory == sold
-    # The policy takes back its own state through JSON, as from the sale's save.
-    assert resumed == [json.loads(json.dumps(run.manifest()))]
+    # The policy takes back its own state through JSON, as from the sale's save, and then the trip is over.
+    emu.policy.tm_plan, after = plan, emu.policy.tm_plan
+    assert resumed == [json.loads(json.dumps(run.manifest()))] and after is None
 
 
 def test_headless_run_leaves_the_counter_alone_without_a_trip_or_a_sale(purchase_fixture, monkeypatch):
@@ -602,3 +603,96 @@ def test_a_better_tm_for_another_partner_does_not_hold_a_purchase():
     assert tm_shop.projected_upgrade(gengar, THUNDERBOLT, ELECTRIC, compatible)
     plan = tm_shop.choose(s, ELECTRIC, compatible, owned=False)
     assert (plan['item'], plan['target']) == (THUNDER, 0)
+
+
+PLAN = Goal('collect_plan', 'Plan', 'Choose a project')
+
+
+def on_trip(shop_data):
+    """A policy two steps into a TM trip, with the frames the second step counted."""
+    policy = StrategicPolicy(1)
+    policy.tm_moves, policy.tm_compatible = shop_data
+    s = shopper()
+    policy._tm_development(s, PLAN, False)
+    policy._tm_development(replace(s, frame=s.frame + 120), PLAN, False)
+    assert policy.collection.director.monitor.spent(f"tm:{policy.tm_plan['item']}") == 120
+    return policy
+
+
+def application_load(tmp_path, monkeypatch, shop_data, policy_state):
+    """A new application emulator after its checkpoint loader read ``policy_state`` from a saved manifest."""
+    import json
+    from unittest.mock import Mock
+    from pokesim import config
+    from pokesim.emulator import Emulator
+    from pokesim.play_clock import PlayClock
+    from test_events import snap
+    path = tmp_path / 'checkpoint.state'
+    path.write_bytes(b'checkpoint')
+    emu = Emulator.__new__(Emulator)
+    emu.pb, emu.store, emu.rom_sha1 = Mock(), Store(tmp_path), 'test-rom'
+    emu.play_clock, emu.input_epoch, emu.frame = PlayClock(), 0, 0
+    emu.policy = StrategicPolicy(1)
+    emu.policy.tm_moves, emu.policy.tm_compatible = shop_data
+    metadata = {'rom_sha1': emu.rom_sha1, 'pyboy_version': '2.7.0', 'policy': config.POLICY,
+                'policy_state': json.loads(json.dumps(policy_state)), 'run_memory': {}}
+    monkeypatch.setattr(emu.store, 'checkpoint_metadata', lambda _: metadata)
+    monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *_: snap())
+    with closing(emu.store):
+        emu._load_state_file(path)
+    return emu.policy
+
+
+def test_a_trip_under_way_goes_on_after_the_application_loads_its_save(tmp_path, monkeypatch, shop_data):
+    policy = on_trip(shop_data)
+    plan = policy.tm_plan
+    loaded = application_load(tmp_path, monkeypatch, shop_data, policy.state_dict())
+    # The same item for the same partner, whose signature compares as the cartridge reads it.
+    assert loaded.tm_plan == plan
+    assert loaded.tm_plan['signature'] == tm_shop.signature(shopper().party[plan['target']])
+    # The save keeps the 120 frames spent, and the first step after the load adds none, since the time
+    # before the save is not this run's.
+    monitor, key = loaded.collection.director.monitor, f"tm:{plan['item']}"
+    s = replace(shopper(), frame=shopper().frame + 5000)
+    assert loaded._tm_development(s, PLAN, False)[0].key == 'buy_tm'
+    assert loaded.tm_plan == plan and monitor.spent(key) == 120
+    loaded._tm_development(replace(s, frame=s.frame + 60), PLAN, False)
+    assert monitor.spent(key) == 180
+
+
+def test_a_trip_under_way_goes_on_after_a_headless_resume(shop_data):
+    import json
+    from unittest.mock import Mock
+    from pokesim.runtime.headless import HeadlessRun
+    policy = on_trip(shop_data)
+    run = HeadlessRun.__new__(HeadlessRun)
+    run.pb, run.adapter, run.policy = Mock(), Mock(), StrategicPolicy(1)
+    run.resume(json.loads(json.dumps({'policy_state': policy.state_dict()})))
+    run.policy.on_restore()
+    assert run.policy.tm_plan == policy.tm_plan and run.policy.tm_frame is None
+
+
+def test_an_older_save_without_a_trip_starts_none(shop_data):
+    policy = on_trip(shop_data)
+    older = {key: value for key, value in policy.state_dict().items() if key != 'tm_plan'}
+    policy.load_state_dict(older)
+    assert policy.tm_plan is None
+    unreadable = on_trip(shop_data)
+    unreadable.load_state_dict({})
+    assert unreadable.tm_plan is None
+
+
+def test_a_paid_trip_never_starts_again_from_its_result(purchase_fixture, tmp_path, monkeypatch, shop_data):
+    emu, before, item, _, _ = purchase_fixture
+    # The save the sale starts from carries the trip under way.
+    emu.store.write_checkpoint(b'source', {'frame': before.frame, 'policy_state': emu.policy.state_dict(),
+                                           'run_memory': {}})
+    assert emu.store.checkpoint_metadata(emu.store.latest_state())['policy_state']['tm_plan']
+    tm_purchase.purchase(emu)
+    assert emu.policy.tm_plan is None
+    # The paid result is a save too, so loading it later must not start the trip again.
+    result = emu.store.checkpoint_metadata(emu.store.latest_state())['policy_state']
+    assert result['tm_plan'] is None
+    later = tmp_path / 'later'
+    later.mkdir()
+    assert application_load(later, monkeypatch, shop_data, result).tm_plan is None

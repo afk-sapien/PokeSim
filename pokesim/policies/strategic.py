@@ -251,6 +251,9 @@ class StrategicPolicy(Policy):
         # reload neither restarts nor stretches them.
         self.clock = 0
         self.detour = Detour()
+        # The TM trip under way (_commit_purchase), which a save keeps, and the frame of its last step.
+        self.tm_plan = None
+        self.tm_frame = None
         self.on_restore()
 
     def reset(self):
@@ -362,8 +365,6 @@ class StrategicPolicy(Policy):
         # The HM teach last scored, and the party and HMs it was scored for.
         self.hm_token = None
         self.hm_option = None
-        self.tm_plan = None
-        self.tm_frame = None
         # The TM and supply options last scored, and the party, bag and purse they were scored for.
         self.tm_token = None
         self.tm_options = None
@@ -458,11 +459,14 @@ class StrategicPolicy(Policy):
                 "personality": self.personality, "history": self.history[-8:], "failures": self.failures,
                 "starter": self.starter, "starter_confirmed": self.starter_confirmed,
                 "fossil": self.fossil,
-                "pickups": self.pickups.state_dict(), "escape_attempted": self.escape_attempted}
+                "pickups": self.pickups.state_dict(), "escape_attempted": self.escape_attempted,
+                "tm_plan": self.tm_plan}
 
     def load_state_dict(self, data):
         # A pin belongs to the moment it was set, so it never outlives a load, even of a save it cannot read.
         self.collection.clear_pin()
+        # The frames before the save are not this run's, so the trip's count starts again at its next step.
+        self.tm_plan, self.tm_frame = None, None
         if data.get("version") != 1:
             self.on_restore()
             return
@@ -488,6 +492,10 @@ class StrategicPolicy(Policy):
             return tuple(tuples(v) for v in value) if isinstance(value, (list, tuple)) else value
         if "rng" in data:
             self.rng.setstate(tuples(data["rng"]))
+        # The trip under way goes on, its partner's signature and ball place as tuples again (tm_shop.valid_plan).
+        plan = data.get('tm_plan')
+        if plan:
+            self.tm_plan = {**plan, **{key: tuples(plan[key]) for key in ('signature', 'ground') if plan.get(key)}}
         self.recoveries = data.get("recoveries", 0)
         self.decisions = data.get("decisions", 0)
         self.on_restore()

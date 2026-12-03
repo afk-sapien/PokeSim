@@ -201,6 +201,8 @@ class Gen1Adapter:
         # The application loads the sale from a save whose manifest it wrote as JSON a moment before.
         run.resume(json.loads(json.dumps(run.manifest())))
         run.policy.on_restore()
+        # The bag holds the item, so the trip is over, as after the application's sale.
+        run.policy.tm_plan = None
 
     def waiting(self, run, snapshot):
         return False
