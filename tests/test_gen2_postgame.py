@@ -253,6 +253,8 @@ def test_shiny_outings_ignore_trainers_and_unrelated_wild_battles(data):
     for map_id, battle, target in [(5, 2, None), (6, 1, None), (5, 0, None), (5, 1, row(5))]:
         view.map, view.in_battle = map_id, battle
         policy.collection['target'] = target
+        # A Pokédex hunt that holds the plan finds the outing suspended (policy.story).
+        session['suspended'] = target is not None
         postgame.observe(policy, view)
     assert session.get('encounters', 0) == 0
 
@@ -361,6 +363,8 @@ def test_postgame_work_steps_aside_for_a_pokedex_hunt(data, monkeypatch):
     state = snapshot([lead()], [mon(16)])
     assert postgame.shiny_session(policy, state)
     policy.collection['target'] = row(7, 251)
+    # The hunt's goal holds the plan, so policy.story suspends the search.
+    postgame.state(policy)['activity']['suspended'] = True
     assert not postgame.shiny_session(policy, state) and postgame.quality_species(policy) is None
     # A postgame trainee waits behind collection work instead of pulling the run to Mt. Silver.
     monkeypatch.setattr(breeding, 'hatching', lambda *args: None)

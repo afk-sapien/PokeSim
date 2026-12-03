@@ -291,7 +291,8 @@ def gen2_hunt(game, monkeypatch):
     from test_gen2_release import mon as stored, snapshot
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = SimpleNamespace(data=SimpleNamespace(species={16: {'name': 'Pidgey'}}, game=game), demand={},
-                             collection={'postgame': {'activity': {'kind': 'quality', 'species': 16}}},
+                             collection={'postgame': {'activity': {'kind': 'quality', 'species': 16,
+                                                                   'row': {'chance': 50}}}},
                              trade_preferences=lambda: {})
     view = snapshot([stored(16, dvs=even(6))], boxes=(10,) * 14)
     return [bool(hunt_catch(policy, view, 16, bytes([value << 4 | value] * 2))) for value in FOUND]

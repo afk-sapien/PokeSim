@@ -261,7 +261,9 @@ def travelling(snapshot, row):
 def observe_search(policy, snapshot):
     """Count each decision a hunt spends searching against its species, across target restarts.
 
-    A target kept while training, storage or another errand runs first costs nothing. A better-DV hunt
+    The search counted is the running one (postgame.running_search): a postgame search whose goal holds
+    the plan, else the Pokédex hunt's target. A target kept while training, storage or another errand
+    runs first costs nothing. A better-DV hunt
     makes progress with each new copy it catches. The species stands down once its budget runs out.
     The battle with the species itself is the catch, not the search, so it costs nothing either: a
     strong Pokémon at full health can take a dozen balls, more than the whole search was expected to
@@ -273,25 +275,28 @@ def observe_search(policy, snapshot):
     goal = getattr(policy, 'goal', None)
     if goal is None or goal.key not in HUNT_GOALS:
         return
-    target = policy.collection.get('target')
-    if target:
-        if 'expected' not in target:
-            target['expected'] = target_expected(policy, snapshot, target)
-        if travelling(snapshot, target) or (catching(snapshot, target['species'])
-                                            and target['species'] not in item_hunts(policy, snapshot)):
-            return
-        spend(policy, hunt_key(target['species']), target['expected'])
+    from .postgame import running_search
+    row, activity = running_search(policy)
+    if not row:
         return
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    if (activity and activity['kind'] == 'quality' and not activity.get('suspended')
-            and not catching(snapshot, activity['species']) and not travelling(snapshot, activity['row'])):
+    if activity is None:
+        # The Pokédex hunt's target.
+        if 'expected' not in row:
+            row['expected'] = target_expected(policy, snapshot, row)
+        if travelling(snapshot, row) or (catching(snapshot, row['species'])
+                                         and row['species'] not in item_hunts(policy, snapshot)):
+            return
+        spend(policy, hunt_key(row['species']), row['expected'])
+        return
+    if travelling(snapshot, row):
+        return
+    if activity['kind'] == 'quality' and not catching(snapshot, activity['species']):
         caught = activity.get('caught', 0)
         events = ('catch',) if caught > activity.get('counted', 0) else ()
         activity['counted'] = caught
-        expected = activity.get('expected') or search_expected(activity['row'].get('chance', 10))
+        expected = activity.get('expected') or search_expected(row.get('chance', 10))
         spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0)
-    elif (activity and activity['kind'] == 'shiny' and not activity.get('suspended')
-          and not travelling(snapshot, activity['row'])):
+    elif activity['kind'] == 'shiny':
         # A shiny search is for any wild battle on its map, so each one met is its progress. It stands
         # down only when its map stops giving battles, as when its grass cannot be reached.
         from ..planning.progress import encounters
@@ -1547,9 +1552,10 @@ def usable(policy, snapshot, row, items):
 
 
 def active_target(policy):
-    """The encounter row being searched: a Pokédex hunt, or else a postgame search."""
-    from .postgame import searching
-    return policy.collection.get('target') or searching(policy)
+    """The encounter row being searched: a running postgame search, the Pokédex hunt's target, or else a
+    suspended postgame search."""
+    from .postgame import running_search, searching
+    return running_search(policy)[0] or searching(policy)
 
 
 # Where the run passes time when nothing else is useful, the last resort of the plan.
