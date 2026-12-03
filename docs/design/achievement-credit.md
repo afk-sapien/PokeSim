@@ -1,6 +1,6 @@
 # Achievement credit for the stall watches
 
-Status: proposal, 2026-12-03. No code until the lead's OK. Every `file:line` is on main at e2edfb59.
+Status: proposal, 2026-12-03. The lead accepted step 1, the flag rule and section 4. Every `file:line` is on main at e2edfb59.
 
 The numbers come from one measured window per rung: main e7b27820, seed 7, the `post_game` stage of gold-deep, crystal-deep and red-deep, 1,296,000 frames (6 game hours) each, with no stop on quiet. A gap is the frames between two credits. The gate calls a gap of 72,000 frames a stall (`GATE_QUIET`, 20 game minutes, `replay/rung.py:41`).
 
@@ -115,3 +115,50 @@ The 17,985-frame wild battle on Victory Road (gold, frames 62,517 to 80,502, dur
 1. The function, its callers and tests 1, 4 and 5, live's rule kept except for flags. About 3 hours of agent time.
 2. The League rule of section 2 with tests 2, 3, 6 and the farm guard. About 2 hours, plus one Gen I lap measured on the red `post_game` rung, about 45 minutes of run time.
 3. Section 4.2.3's experience move then lands in progress-and-recovery step 4, for every caller at once.
+
+## 8. Very old runs
+
+Sections 2 to 4 measure 6 game hours near the first Champion. Real runs go on for 10,000 game hours and more. Measured read only on the eight running hosted adventures, 7,125 to 30,543 game hours deep, over each one's latest 500 game hours, counts only. The rows are the store's `progress_events`. A live stall alert is a `stall` row in the journal (`runtime/emulator.py:523`). It fires after 120 game minutes and 15 real minutes with no credit (`config.py:45-46`).
+
+Rows per 100 game hours, and the live alerts that fired in the 500 hours:
+
+| Run | First-ever (flag, dex, badge, area) | Hatch | League win | Improve | Level | Live alerts |
+|---|---|---|---|---|---|---|
+| Red, 30,543 h | 0 | 0 | 18.4 | 36.8 | 566.2 | 0 |
+| Red, 18,073 h | 0 | 0 | 52.8 | 188.2 | 865.8 | 0 |
+| Blue, 13,757 h | 0.6 | 0 | 14.6 | 54.2 | 755.0 | 2 |
+| Red, 10,578 h | 0 | 0 | 44.6 | 64.4 | 758.8 | 0 |
+| Gold, 8,619 h | 1.0 | 1.2 | 0.4 | 65.4 | 391.0 | 1 |
+| Crystal, 8,597 h | 1.2 | 2.0 | 0.4 | 69.2 | 473.8 | 1 |
+| Silver, 7,947 h | 2.0 | 4.2 | 0.6 | 74.0 | 430.4 | 0 |
+| Yellow, 7,125 h | 0.4 | 0 | 29.0 | 34.4 | 723.6 | 0 |
+
+Every first-ever row is a story flag. No dex, badge or area row came in any of the eight spans. The flag rows are an upper bound, since the store's flag set empties on a worker restart (`progress_events.py:39`).
+
+The longest gap in game hours under each rule, with the alerts a 120 game minute and 15 real minute watch would fire:
+
+| Run | First-ever only | First-ever and one League lap per epoch | That and a new best level | Alerts under the last rule |
+|---|---|---|---|---|
+| Red, 30,543 h | 500 | 465.1 | 4.9 | 0 |
+| Red, 18,073 h | 500 | 493.6 | 2.0 | 0 |
+| Blue, 13,757 h | 496.3 | 388.0 | 6.7 | 5 |
+| Red, 10,578 h | 500 | 499.2 | 4.2 | 0 |
+| Gold, 8,619 h | 214.1 | 172.2 | 2.2 | 1 |
+| Crystal, 8,597 h | 394.1 | 326.6 | 2.2 | 1 |
+| Silver, 7,947 h | 306.0 | 272.8 | 1.6 | 0 |
+| Yellow, 7,125 h | 305.3 | 294.0 | 4.5 | 6 |
+
+A new best level is read from the `level` and `improve` rows, which come only from level gains. The Reds play about 26 to 32 game hours per real hour, the others about 3.4 to 3.9, so the 15 real minutes hold back every Red gap.
+
+1. First-ever credits have run out on the three deep Reds: none in 500 game hours. The others earn 0.4 to 2 per 100 game hours.
+2. Under the epoch rule alone the longest gap is 172 to 499 game hours. A watch that read only that would alert on every run nearly all the time.
+3. What keeps old runs quiet is training. Today live counts each Pokémon's own best experience (copy 1) and fired 4 alerts in 4,000 game hours. A new best level, the durable tier of progress-and-recovery section 4.2, would fire about 13.
+
+The rule for a run whose first-ever credits have run out:
+
+1. **A new best level is the durable credit.** A Pokémon earns when it passes its own best level, kept in the store per Pokémon (progress-and-recovery section 4.2, item 2). It cannot loop: a reload replays a level already counted, and each Pokémon earns at most 99 times. Section 4.2.3's move of experience to activity is safe only with it, since experience is what credits these runs today. It costs about 9 more alerts per 4,000 game hours, on Blue and Yellow, the runs with the longest gaps between trainees.
+2. **A long-term goal's own work is not a credit.** A hunt's encounters and a goal's steps repeat without end, as errands do (section 4). A hunt that runs long is judged by its kind's limit and the hard ceiling (progress-and-recovery section 4.3). What it is for earns when it lands: the catch is a dex entry or a level gained on the copy.
+3. **A finished run earns nothing and is not stalled.** When the finished test of finished-adventures.md section e holds (151 owned, every level 100 credit held, nothing above `SMALL`, nothing a peer asks for), no credit is left. The watch then reports "finished" once, through the f check, in place of a stall alert, and holds its clock. A first-ever credit, a new best level, a peer's demand or a project worth more than `SMALL` ends the finished state and starts the clock again from that frame. So the watch neither alerts forever on a finished run nor goes silent on an unfinished one.
+4. Until the owner rules on option e, item 3 changes only the alert. The worker keeps playing as finished-adventures.md section e says.
+
+None of the eight runs is finished by that test: each one still levels a trainee every 6 to 13 game minutes on average.
