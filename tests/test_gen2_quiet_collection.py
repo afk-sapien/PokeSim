@@ -14,8 +14,9 @@ def rarity(mon):
 
 
 def mon(species, dvs, trainer=1, egg=False, stat_exp=(0,) * 5):
-    return SimpleNamespace(species=species, trainer_id=trainer, dvs=dvs, egg=egg, experience=1000, level=50,
-                           nick='MON', friendship=0 if egg else 70, shiny=False, stat_exp=stat_exp)
+    # Gold, Silver and Crystal store the Pokédex number as the species.
+    return SimpleNamespace(species=species, dex=species, trainer_id=trainer, dvs=dvs, egg=egg, experience=1000,
+                           level=50, nick='MON', friendship=0 if egg else 70, shiny=False, stat_exp=stat_exp)
 
 
 def look(party=(), stored=(), **fields):
@@ -37,6 +38,16 @@ def test_a_hatch_counts_once():
     assert collected(look([TEAM, egg]), look([TEAM, hatched]))
     assert not collected(look([TEAM, hatched]), look([TEAM, hatched]))
     assert not collected(look([TEAM, egg]), look([TEAM, egg]))  # walking an egg is Supervisor.progressed's count
+
+
+def test_a_hatch_counts_though_a_held_pokemon_of_another_family_has_its_trainer_and_dvs():
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a held
+    # Vaporeon and a Pikachu egg here.
+    egg, hatched, held = mon(PIKACHU, FAIR, egg=True), mon(PIKACHU, FAIR), [mon(VAPOREON, FAIR)]
+    assert collected(look([TEAM, egg], held), look([TEAM, hatched], held))
+    # A held Pokémon of the egg's own family with its trainer and DVs is the same Pokémon, so nothing hatched.
+    held = [mon(PIKACHU, FAIR)]
+    assert not collected(look([TEAM, egg], held), look([TEAM, hatched], held))
 
 
 def test_a_better_copy_counts():
