@@ -24,6 +24,8 @@ import functools
 import json
 import logging
 
+from pokecore.identity import family
+
 from .. import progress_events, stall_truth
 from ..stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from ..state import journal
@@ -73,10 +75,11 @@ def trim(table, party):
             del table[key]
 
 
-def level_key(mon):
-    """One key per Pokémon that a reload, a swap or an evolution does not change: its trainer and DVs."""
+def pokemon_key(mon):
+    """One key per Pokémon that a reload, a swap, an evolution or a hatch does not change: its trainer, DVs and
+    evolution family. The family tells apart two Pokémon of one trainer whose DVs match (pokecore.identity)."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
-    return f"{getattr(mon, 'trainer_id', None)}/{dvs}"
+    return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{family(getattr(mon, 'dex', None))}"
 
 
 class ProgressLedger:
@@ -166,7 +169,7 @@ class ProgressLedger:
         for mon in party:
             if getattr(mon, 'egg', False):
                 continue
-            key = level_key(mon)
+            key = pokemon_key(mon)
             keys.add(key)
             level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
             if best is None or level > best:

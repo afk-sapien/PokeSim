@@ -131,6 +131,11 @@ class Mon:
     def shiny(self):
         return self.dvs[2:] == (10, 10, 10) and bool(self.dvs[1] & 2)
 
+    @property
+    def dex(self):
+        """The national Pokédex number, which Gold, Silver and Crystal store as the species."""
+        return self.species
+
     def to_dict(self, egg_view=False):
         """The view of this Pokémon. ``egg_view`` hides the species of an unhatched egg, as the game does."""
         species = self.data.species.get(self.species, {})
