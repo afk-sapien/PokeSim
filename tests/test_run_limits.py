@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 
 import pytest
 
@@ -55,6 +56,19 @@ def test_a_run_past_its_time_limit_ends_in_one_process_too(tmp_path):
     assert 'run limits: the run passed its 0.1 minute limit, so the run ends here' in output
     assert re.search(r'\[main\] ::test_waits for 0\.\d minutes', output), output[-3000:]
     assert re.search(r'test_probe\.py", line 7 in test_waits', output), output[-3000:]
+    assert seconds < 100
+
+
+def test_a_hung_test_fails_alone_at_its_own_time_limit(tmp_path):
+    # One hung test held the whole run until the stall limit ended it. Each test now has a time limit of its own,
+    # shrunk here to 2 seconds, and the tests after it on the same worker still run.
+    settings = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
+    assert settings['tool']['pytest']['ini_options']['timeout'] > 0
+    hangs = f'import time\n{BEFORE}def test_hangs():\n    time.sleep(300)\n{AFTER}'
+    code, output, seconds = run(tmp_path, hangs, '-n', '1', '-o', 'timeout=2')
+    assert code == pytest.ExitCode.TESTS_FAILED, output[-3000:]
+    assert re.search(r'\b1 failed, 6 passed in ', output), output[-3000:]
+    assert 'Timeout (>2.0s) from pytest-timeout' in output, output[-3000:]
     assert seconds < 100
 
 

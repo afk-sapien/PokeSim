@@ -296,7 +296,9 @@ def replays():
 
 @pytest.mark.skipif(os.environ.get('POKESIM_SCENARIO_TESTS') != '1', reason='set POKESIM_SCENARIO_TESTS=1 to replay private scenarios')
 # The replays fixture plays every scenario at once in its own process pool, so all of them run on one test worker.
+# That setup takes about 11 minutes, so these tests have no time limit of their own. The pool has its own deadline.
 @pytest.mark.xdist_group('scenario-replays')
+@pytest.mark.timeout(0)
 @pytest.mark.parametrize('scenario', SCENARIOS, ids=[scenario.name for scenario in SCENARIOS])
 def test_the_player_gets_going_again(scenario, replays):
     results, skipped = replays
