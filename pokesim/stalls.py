@@ -169,13 +169,14 @@ def evolved_for_peer(previous, snapshot, demand):
     as stalled after 20 game minutes. A second copy of a species that could already travel gives a
     peer nothing, and nor does a veteran, which automatic trading keeps. With stones for any copy, the
     same run evolved a level 100 Pikachu, and Nidorino and Poliwhirl twice each. An evolution keeps
-    the party slot, the trainer and the DVs.
+    the party slot and runtime.ledger.pokemon_key.
     """
     if not demand:
         return False
+    from .runtime.ledger import pokemon_key
     evolved = [after for before, after in zip(previous.party, snapshot.party)
                if after.species != before.species and demand.get(after.species) and not after.egg and not before.egg
-               and before.trainer_id == after.trainer_id and tuple(before.dvs or ()) == tuple(after.dvs or ())]
+               and pokemon_key(before) == pokemon_key(after)]
     if not evolved:
         return False
     from .gen2.training import could_travel

@@ -105,6 +105,17 @@ def test_a_repeat_evolution_or_a_veterans_gives_a_linked_adventure_nothing():
                          look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2, stat_exp=VETERAN)], kept), demand)
 
 
+def test_a_pokemon_of_another_family_with_the_trainer_and_dvs_in_the_same_slot_did_not_evolve():
+    from pokesim.stalls import evolved_for_peer
+    demand = {NIDOQUEEN: 1}
+    kept = [mon(NIDOQUEEN, RARE, trainer=7, stat_exp=VETERAN)]
+    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key).
+    before = look([TEAM, mon(PIKACHU, FAIR, trainer=2)], kept)
+    assert not evolved_for_peer(before, look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept), demand)
+    assert evolved_for_peer(look([TEAM, mon(NIDORINA, FAIR, trainer=2)], kept),
+                            look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept), demand)
+
+
 def test_a_box_read_twice_or_a_moved_pokemon_adds_nothing():
     rare = mon(PIKACHU, RARE)
     held = look([TEAM, rare], [mon(PIKACHU, COMMON)])
