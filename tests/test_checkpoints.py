@@ -204,3 +204,37 @@ def test_plain_sidecars_of_compressed_saves_are_compressed_in_place(tmp_path):
     assert path.with_suffix('.json').read_bytes()[:2] == GZIP_MAGIC
     assert checkpoints.checkpoint_metadata(path)['policy_state'] == POLICY['policy_state']
     assert compress_event_states(tmp_path, threading.Lock()) == 0
+
+
+def test_a_compressed_save_with_a_packed_or_no_sidecar_costs_two_small_reads(tmp_path, monkeypatch):
+    """Every start read each compressed journal save whole and unpacked it to compare a checksum, though a packed
+    sidecar is only ever written with the checksum of the bytes on disk."""
+    import builtins
+    from pokesim import checkpoints as module
+    store = CheckpointStore(tmp_path / 'a' / 'states')
+    store.write_checkpoint(RAW, POLICY, name='event-1.state', compress=True)
+    bare = store.write_checkpoint(RAW, POLICY, name='event-2.state', compress=True)
+    bare.with_suffix('.json').unlink()
+    read = []
+    real_open = builtins.open
+
+    class Counted:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+        def read(self, size=-1):
+            data = self.handle.read(size)
+            read.append(len(data))
+            return data
+
+    monkeypatch.setattr(builtins, 'open', lambda *a, **k: Counted(real_open(*a, **k)))
+    monkeypatch.setattr(module.Path, 'read_bytes', lambda path: pytest.fail(f'{path.name} was read whole'))
+    monkeypatch.setattr(module.gzip, 'decompress', lambda data: pytest.fail('a save was unpacked'))
+    assert compress_event_states(tmp_path, threading.Lock()) == 0
+    assert sum(read) == 6, 'two bytes of each save and of the one sidecar'

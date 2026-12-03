@@ -65,6 +65,14 @@ def pack_manifest(manifest: dict) -> bytes:
     return compress_state(json.dumps(manifest).encode())
 
 
+def _packed_or_missing(path: Path) -> bool:
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(2) == GZIP_MAGIC
+    except FileNotFoundError:
+        return True
+
+
 def compress_event_state(path: Path) -> int:
     """Compress one journal entry's save and its sidecar in place and return the bytes saved.
 
@@ -72,9 +80,13 @@ def compress_event_state(path: Path) -> int:
     compressed copy replaces the original only after it decompresses to the same bytes, and its
     manifest checksum is moved to the new bytes. A compressed save whose manifest still names the
     raw bytes, left by an interrupted run, has its manifest repaired. A plain sidecar is compressed.
+    A packed sidecar is only ever written with the checksum of the bytes on disk, so a compressed save
+    whose sidecar is packed or missing is left after reading two bytes of each.
     """
-    raw = path.read_bytes()
     manifest_path = path.with_suffix('.json')
+    if _packed_or_missing(path) and _packed_or_missing(manifest_path):
+        return 0
+    raw = path.read_bytes()
     try:
         stored = manifest_path.read_bytes()
     except FileNotFoundError:
