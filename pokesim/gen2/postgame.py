@@ -159,12 +159,24 @@ def searching(policy):
     return kinds.activity(activity).search_row(activity) if activity else None
 
 
+def running_search(policy):
+    """The encounter row the run searches and the postgame activity it belongs to, as (row, activity).
+
+    A better-DV or shiny search runs while its own goal holds the plan: policy.story suspends it at the
+    start of each decision and only that goal resumes it. The Pokédex hunt keeps its target meanwhile,
+    as when a manager's pin asks the postgame rung though the hunt rung is a tier ahead (collection.Rungs),
+    so a running search comes first. Else the kept target, with no activity, or (None, None).
+    """
+    activity = (policy.collection.get('postgame') or {}).get('activity')
+    if activity and not activity.get('suspended') and (row := kinds.activity(activity).search_row(activity)):
+        return row, activity
+    return policy.collection.get('target'), None
+
+
 def quality_species(policy):
     """The species a better-DV hunt catches, or None."""
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    if policy.collection.get('target'):
-        return None
-    return activity['species'] if activity and activity['kind'] == 'quality' and not activity.get('suspended') else None
+    _, activity = running_search(policy)
+    return activity['species'] if activity and activity['kind'] == 'quality' else None
 
 
 def hunt_catch(policy, snapshot, species, raw):
@@ -181,9 +193,8 @@ def shiny_session(policy, snapshot):
 
     Running from the plain ones is the battle stance's work, since the session walks a hunt goal.
     """
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    return bool(activity and activity['kind'] == 'shiny' and not activity.get('suspended') and not policy.collection.get('target')
-                and snapshot.map == activity['row']['map'])
+    row, activity = running_search(policy)
+    return bool(activity and activity['kind'] == 'shiny' and snapshot.map == row['map'])
 
 
 def observe(policy, snapshot):
