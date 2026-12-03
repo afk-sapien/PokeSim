@@ -354,6 +354,8 @@ def test_a_replay_that_dies_twice_is_named_and_one_that_raises_is_not_retried(tm
 def _hangs(folder):
     if Path(folder).name == 'stuck':
         time.sleep(120)
+    if Path(folder).name.startswith('quick'):
+        time.sleep(0.3)
     return Path(folder).name
 
 
@@ -366,6 +368,31 @@ def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch
     assert results[tmp_path / 'fine'] == 'fine'
     assert isinstance(results[tmp_path / 'stuck'], TimeoutError) and 'stuck' in str(results[tmp_path / 'stuck'])
     assert time.monotonic() - started < 30, 'the hung replay held the pool'
+
+
+def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
+    # Every replay was handed to the pool at once, so one still waiting when the pool was ended failed as hung.
+    import pokesim.scenarios as scenarios
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    results = dict(replay_all(_hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 1))
+    assert results[tmp_path / 'fine'] == 'fine'
+    assert isinstance(results[tmp_path / 'stuck'], TimeoutError)
+
+
+def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, monkeypatch):
+    # The limit counted from the last replay to finish, so others finishing kept a hung one running.
+    import pokesim.scenarios as scenarios
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    folders = [tmp_path / 'stuck'] + [tmp_path / f'quick-{index}' for index in range(20)]
+    started, ended = time.monotonic(), None
+    for folder, outcome in replay_all(_hangs, folders, 2):
+        if folder.name == 'stuck':
+            ended = time.monotonic() - started
+            assert isinstance(outcome, TimeoutError)
+        else:
+            assert outcome == folder.name
+    # The quick replays take 6 s on the other process, and the old limit ran 2 s past the last of them.
+    assert ended < 6
 
 
 def test_a_pool_that_breaks_while_replays_are_handed_to_it_plays_the_rest_once_more(tmp_path, monkeypatch):
