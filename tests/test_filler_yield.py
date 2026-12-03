@@ -16,7 +16,7 @@ import pytest
 
 from pokesim import progress_events, tm_shop
 from pokesim.adapter import Gen1Adapter
-from pokesim.events import ELITE_FOUR
+from pokesim.events import ELITE_FOUR, RunMemory
 from pokesim.invariants import PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, attach, decided
 from pokesim.planning import arbiter, cost, values
 from pokesim.planning.arbiter import Candidate, Tier
@@ -70,7 +70,7 @@ def worker(tmp_path):
 
     def ahead(frames):
         host.play_clock.frames += frames
-    return host, lambda snapshot: decided(host, snapshot), ahead
+    return host, lambda snapshot: decided(host, snapshot, RunMemory()), ahead
 
 
 class Run(SimpleNamespace):
@@ -87,7 +87,7 @@ def headless(tmp_path, monkeypatch):
     monkeypatch.setattr(tm_shop, 'cartridge_data', lambda raw: ((), ()))
     adapter = Gen1Adapter(b'', '')
     adapter.rom = SimpleNamespace(read_bytes=bytes)
-    run = Run(store=Store(tmp_path), frame=0, invariants=Invariants(1))
+    run = Run(store=Store(tmp_path), frame=0, invariants=Invariants(1), memory=RunMemory())
     run.policy = adapter.new_policy(run, 7)
 
     def ahead(frames):

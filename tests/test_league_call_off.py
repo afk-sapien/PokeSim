@@ -33,9 +33,12 @@ def restore(steps, path):
     steps.append('restart' if path.name == LEAGUE_CHECKPOINT else 'reload')
 
 
-def red_league(why=NEVER_ENDED, project=True, wins=1):
-    """Each stall of a Red run that loses the same League attempt, until it gives up or stops reloading."""
+def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2):
+    """Each stall of a Red run that loses the same League attempt, until it gives up, stops reloading or
+    reaches ``stalls``. ``wins`` is the cartridge's Hall of Fame count and ``championships`` the run's
+    own, the same by default. The run wins the League once more before stall number ``win_before``."""
     from pokesim.emulator import Emulator
+    from pokesim.events import RunMemory
     steps, abandoned = [], []
     collection = SimpleNamespace(project={'method': 'league'} if project else None, abandon=abandoned.append)
     policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(title='Challenge Agatha'), on_restore=lambda: None)
@@ -43,10 +46,12 @@ def red_league(why=NEVER_ENDED, project=True, wins=1):
                           play_clock=PlayClock(), adventure_seed=7, store=saves(Path(LEAGUE_CHECKPOINT)),
                           snapshot=SimpleNamespace(started=True, valid=True, map_name="Agatha's Room", map=MAPS['AGATHAS_ROOM'],
                                                    in_battle=2, hall_of_fame_count=wins),
+                          mem=RunMemory(championships=wins if championships is None else championships),
                           _restore_first_valid=lambda candidates: restore(steps, candidates[0]), _tick=lambda frames: None,
                           _behind_barrier=lambda metadata: False,
                           _handle_events=lambda events, snap: steps.extend(step(event.title) for event in events))
-    for _ in range(MAX_RELOADS + 2):
+    for stall in range(stalls):
+        emu.mem.championships += stall == win_before
         Emulator._unstick(emu, emu.frame, why)
         if 'give up' in steps or emu.supervisor.exhausted:
             break
@@ -93,6 +98,17 @@ def test_a_red_league_attempt_restarted_again_and_again_is_called_off_before_the
 def test_a_battle_that_cannot_end_is_called_off_at_its_third_restart():
     steps, supervisor, _ = red_league(CANNOT_END)
     assert steps == ['restart', 'restart', 'give up'] and not supervisor.stalled
+
+
+def test_a_red_league_win_past_the_cartridge_cap_starts_the_restart_count_again():
+    # pokered stops counting Hall of Fame entries at 255, so a win there left the cartridge's count as it
+    # was, and the restart count went on across it, (255, 2) after two restarts. The run's own count
+    # goes on, so the count starts again at the win.
+    assert red_league(CANNOT_END, wins=255, championships=255, win_before=1, stalls=2)[1].league == (256, 1)
+    assert red_league(CANNOT_END, wins=255, championships=8805, win_before=1, stalls=2)[1].league == (8806, 1)
+    # A run count below the cartridge's, as in a save from before the run counted, reads the cartridge's,
+    # so a win there is not a new one until the run's count passes 255.
+    assert red_league(CANNOT_END, wins=255, championships=3, win_before=1, stalls=2)[1].league == (255, 2)
 
 
 def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():

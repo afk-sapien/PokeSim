@@ -21,7 +21,7 @@ from . import config
 from .audio import AudioFeed, enable_checkpoint_sound
 from .cartridges import check_bytes
 from .checkpoints import open_state
-from .events import HIGH, Event, RunMemory, diff
+from .events import HIGH, Event, RunMemory, diff, league_wins
 from . import invariants, progress_events, rewards, seeds, stall_truth
 from .legendary import LegendaryRecovery
 from .loop_errors import loop_failed
@@ -697,7 +697,7 @@ class Emulator(EmulatorBase):
             return
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
         if entry is not None and self.supervisor.call_off_league(
-                getattr(snapshot, 'hall_of_fame_count', 0), lambda: Emulator._give_up(self, why, rung.reloads - 1)):
+                league_wins(snapshot, self.mem), lambda: Emulator._give_up(self, why, rung.reloads - 1)):
             # The entry save is in Lorelei's room and nobody leaves the League part way, so a restart
             # would only begin the same attempt again. A live Red run did that twelve times. The run
             # gives up where it stands, and the battle ends in a black out that sends the team to train.
@@ -1041,7 +1041,7 @@ class Emulator(EmulatorBase):
                     self._report_missed_shiny(snap)
                     preparation = getattr(self, 'preparation', None)
                     loop.decide(snap, preparation)
-                    if activity_events := invariants.decided(self, snap, preparation):
+                    if activity_events := invariants.decided(self, snap, self.mem, preparation):
                         self._handle_events(activity_events, snap)
                     if self.paused:
                         continue

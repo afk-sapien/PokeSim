@@ -21,11 +21,13 @@ past a limit has tripped that class, and the ladder gate and the stuck replays f
 baseline says. A live adventure counts the same way and asks for help, named by the class, for 60 game
 minutes after it trips.
 """
+import dataclasses
 import functools
 import logging
 from collections import Counter, deque
 
 from . import progress_events
+from .events import league_wins
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
 from .runtime.ledger import LIMIT as QUIET_LIMIT
@@ -496,12 +498,16 @@ def attach(host, policy):
         policy.collection.repeats = host.invariants.repeats
 
 
-def decided(host, snapshot, preparation=None):
+def decided(host, snapshot, memory, preparation=None):
     """What follows a Red, Blue or Yellow decision on ``host``, the live worker or a headless run: count it
     (count), then, outside a trade preparation, write the activity rows the decision queued and let the
     goal watch take the running project. Returns the journal entries the queue held, for the host to
-    journal."""
-    count(host, snapshot, preparation.state if preparation else None)
+    journal. The count reads the run's League wins (events.league_wins, from the run's ``memory``) in
+    place of the cartridge's Hall of Fame count, which stops at 255."""
+    counted = snapshot
+    if (wins := league_wins(snapshot, memory)) != getattr(snapshot, 'hall_of_fame_count', 0):
+        counted = dataclasses.replace(snapshot, hall_of_fame_count=wins)
+    count(host, counted, preparation.state if preparation else None)
     collection = getattr(host.policy, 'collection', None)
     if preparation or collection is None:
         return []

@@ -301,7 +301,9 @@ class Supervisor:
 
         A live Crystal run reloaded its League entry fourteen times in half an hour, as the same team
         met the same trouble at Koga each time. The entry save forgets every attempt, so the count
-        lives here and starts again only with a new Hall of Fame entry. ``wins`` is the cartridge's count.
+        lives here and starts again only with a new Hall of Fame entry. ``wins`` is the run's League wins:
+        events.league_wins in Red, Blue and Yellow, whose cartridge stops counting at 255, and the
+        cartridge's count, read through gen2.emulator.count_league, in Gold, Silver and Crystal.
         """
         seen, count = self.league
         count = count + 1 if wins <= seen else 1

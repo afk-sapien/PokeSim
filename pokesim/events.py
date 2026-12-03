@@ -83,6 +83,14 @@ class RunMemory:
                    [list(row) for row in d.get("party_arrivals", [])][-12:])
 
 
+def league_wins(snapshot, memory):
+    """The League wins of a Red, Blue or Yellow run: the run's own count or the cartridge's Hall of Fame
+    count, whichever is higher. The cartridge stops counting at 255 (pokered hall_of_fame.asm), and the
+    run's count has no cap. A save from before the run counted carries a lower count, or none, so the
+    cartridge's is the floor."""
+    return max(getattr(snapshot, 'hall_of_fame_count', 0) or 0, memory.championships)
+
+
 def _mon_label(p) -> str:
     return p.nick if p.nick and p.nick.upper() != p.name.upper() else p.name
 

@@ -133,7 +133,7 @@ class Gen1Adapter:
     def decided(self, run, snapshot):
         """Count the decision and journal the entries it queued, as the application's worker does."""
         from . import invariants
-        for event in invariants.decided(run, snapshot):
+        for event in invariants.decided(run, snapshot, run.memory):
             run.store.add_event(event, snapshot, None, None)
 
     def options(self, pb):
@@ -156,7 +156,10 @@ class Gen1Adapter:
         from . import store_observe
         from .events import RunMemory
         from .legendary import LegendaryRecovery
+        before = run.memory.championships
         run.memory = RunMemory.from_dict(metadata['run_memory'])
+        # A rewind keeps the run's League wins, as the application's load keeps its ledger's (rewards).
+        run.memory.championships = max(run.memory.championships, before)
         run.legendary_recovery = LegendaryRecovery.loaded(metadata, run.frame)
         # The run's store starts with the rows its first save carries. An application reload keeps
         # its adventure's rows, so a later load keeps the run's.

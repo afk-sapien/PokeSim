@@ -107,6 +107,7 @@ def test_a_league_attempt_is_checkpointed_on_entry_and_restarted_when_a_battle_r
     from types import SimpleNamespace
     from pokesim import emulator
     from pokesim.checkpoints import CheckpointStore
+    from pokesim.events import RunMemory
     from pokesim.play_clock import PlayClock
     from pokesim.runtime.supervision import Supervisor
     store = CheckpointStore(tmp_path)
@@ -118,7 +119,7 @@ def test_a_league_attempt_is_checkpointed_on_entry_and_restarted_when_a_battle_r
     game = SimpleNamespace(store=SimpleNamespace(autosaves=store.autosaves, state_path=store.state_path,
                                                  checkpoint_metadata=store.checkpoint_metadata),
                            snapshot=SimpleNamespace(map=emulator.MAPS['LANCES_ROOM']), reloads=0, frame=10 ** 6,
-                           play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor(),
+                           play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor(), mem=RunMemory(),
                            _restore_first_valid=lambda paths: restored.append(paths[0].name), _tick=lambda n: None,
                            _behind_barrier=lambda metadata: False)
     emulator.Emulator._unstick(game, game.frame, 'battle never ended')

@@ -8,6 +8,7 @@ import pytest
 
 from pokesim import config, invariants
 from pokesim.emulator import Emulator as Gen1
+from pokesim.events import RunMemory
 from pokesim.gen2.emulator import Emulator as Gen2
 from pokesim.gen2.policy import Goal
 from pokesim.invariants import (BACK_OUT, LAST_RUNG, LIMITS, MINUTE, QUIET_LIMIT, REPEATED, RUNG_INTERVAL,
@@ -458,7 +459,7 @@ def worker(cls, monkeypatch, stop=None):
     emu.preparation, emu.paused, emu.manual_mode = None, False, False
     emu.fatal_error, emu.stopping = None, False
     emu.pb, emu.steps, emu.policy = MagicMock(), Mock(), BackingOut(emu)
-    emu.play_clock = SimpleNamespace(frames=0)
+    emu.play_clock, emu.mem = SimpleNamespace(frames=0), RunMemory()
     emu._read = Mock(return_value=read(LEAD))
     emu._check_guards, emu._autosave = Mock(), Mock()
     emu._report_missed_shiny = emu._report_marathon = emu._report_pin = Mock()
