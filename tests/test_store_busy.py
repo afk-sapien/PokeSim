@@ -2,13 +2,14 @@
 from contextlib import closing
 import sqlite3
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from pokesim import stall_truth
 from pokesim.app.auth import AuthStore
 from pokesim.app.registry import Registry
-from pokesim.state import schema
+from pokesim.state import schema, tracking
 from pokesim.store import Store
 
 
@@ -80,6 +81,131 @@ def busy_store(tmp_path, monkeypatch):
     store = Store(tmp_path)
     yield store
     store.close()
+
+
+# The nine hooks of section 4. Each builds its tracker and gives back the hook to fire and what it has
+# written so far: the receipts and the count they stand behind.
+
+def rows(store, table):
+    return store.db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+
+
+def tally(store, kind):
+    return store.db.execute('SELECT COALESCE(SUM(total), 0) FROM activity_counts WHERE kind=?', (kind,)).fetchone()[0]
+
+
+def gen1_activity(store):
+    from test_activity_ledger import action
+    from pokesim.activity_ledger import KEY, ActivityLedger
+    from pokesim.catches import SUPPORTED
+    tracker = ActivityLedger(store, sorted(SUPPORTED)[0])
+    store.set(KEY, {'started_at': 123, 'available': True})
+    return lambda: action(tracker, 'wild'), lambda: (rows(store, 'activity_receipts'), tally(store, 'wild'))
+
+
+def gen2_activity(store):
+    from test_gen2_activity import Emulator, fake_data
+    from pokesim.gen2 import activity
+    pb = Emulator()
+    activity.Ledger(store, fake_data(), fresh=True).attach(pb)
+    pb.memory.put('wBattleMode', 1)
+    pb.memory.put('wTempEnemyMonSpecies', 16)
+    return lambda: pb.run('InitEnemyWildmon'), lambda: (rows(store, 'activity_receipts'), tally(store, 'wild'))
+
+
+def gen1_shiny(store):
+    from pokesim.shiny import ShinyTracker, status
+    tracker = ShinyTracker(store, 'ea9bcae617fdf159b045185467ae58b2e4a48b9a')
+    memory = bytearray(65536)
+    memory[0xcfe5] = 153
+    memory[0xcff1:0xcff3] = b'\x2a\xaa'
+    memory[0xd057] = 1
+    pb = SimpleNamespace(memory=memory)
+    return lambda: tracker.encounter(pb), lambda: (rows(store, tracking.SHINY_RECEIPTS[1]), status(store)['seen'])
+
+
+def gen1_catch(store):
+    from test_catches import capture
+    from pokesim.catches import SUPPORTED, CatchTracker, status
+    tracker = CatchTracker(store, sorted(SUPPORTED)[0], fresh=True)
+    return lambda: tracker.completed(capture()), lambda: (rows(store, 'capture_receipts'), status(store)['total'])
+
+
+GEN2 = {'wBattleMode': 0xD22D, 'wBattleType': 0xD230, 'wWildMon': 0xD20C, 'wEnemyMonDVs': 0xD206,
+        'wEnemyMonSpecies': 0xD1F0, 'wContestMonSpecies': 0xDCE7, 'wPartySpecies': 0xDA00, 'wPartyMons': 0xDA10}
+
+
+def gen2_tracker(store, **values):
+    """A Gold tracker over a flat bus that holds ``values`` at the symbols above."""
+    from test_gen2_shiny import Ram
+    from pokesim.gen2.tracking import Tracker
+    data = SimpleNamespace(game='gold', symbols={name: (1, address) for name, address in GEN2.items()})
+    ram = Ram(data)
+    for name, value in values.items():
+        ram.put(name, value)
+    return Tracker(store, data, fresh=True), SimpleNamespace(memory=ram)
+
+
+def shinies(store, kind):
+    from pokesim import shiny
+    return rows(store, tracking.SHINY_RECEIPTS[2]), shiny.status(store, 2)[kind]
+
+
+def captures(store):
+    from pokesim.gen2.tracking import CAPTURES
+    return rows(store, 'capture_receipts'), store.get(CAPTURES)['total']
+
+
+def gen2_hatch(store):
+    egg = bytearray(48)
+    egg[0] = 25
+    egg[21:23] = b'\x2a\xaa'
+    tracker, pb = gen2_tracker(store, wPartySpecies=bytes((0xFD, 0xFF)), wPartyMons=bytes(egg))
+    return lambda: tracker.hatching(pb), lambda: shinies(store, 'acquired')
+
+
+def gen2_shiny(store):
+    tracker, pb = gen2_tracker(store, wEnemyMonSpecies=130, wBattleMode=1, wEnemyMonDVs=b'\x2a\xaa')
+    return lambda: tracker.encountered(pb), lambda: shinies(store, 'seen')
+
+
+def gen2_contest_shiny(store):
+    tracker, pb = gen2_tracker(store, wEnemyMonSpecies=123, wBattleMode=1, wBattleType=6, wEnemyMonDVs=b'\x2a\xaa')
+    return lambda: tracker.contest_caught(pb), lambda: shinies(store, 'acquired')
+
+
+def gen2_contest_keep(store):
+    tracker, pb = gen2_tracker(store, wContestMonSpecies=123)
+    return lambda: tracker.contest_kept(pb), lambda: captures(store)
+
+
+def gen2_catch(store):
+    tracker, pb = gen2_tracker(store, wWildMon=19, wBattleMode=1)
+    return lambda: tracker.captured(pb), lambda: captures(store)
+
+
+HOOKS = {'Gen I activity': gen1_activity, 'Gen II activity': gen2_activity, 'Gen I shiny': gen1_shiny,
+         'Gen I catch': gen1_catch, 'Gen II hatch': gen2_hatch, 'Gen II shiny': gen2_shiny,
+         'Gen II contest shiny': gen2_contest_shiny, 'Gen II contest keep': gen2_contest_keep, 'Gen II catch': gen2_catch}
+
+
+@pytest.mark.parametrize('name', HOOKS, ids=[name.replace(' ', '-') for name in HOOKS])
+def test_a_busy_hook_write_is_dropped_and_counted_without_raising(busy_store, name, caplog):
+    """A busy write raised out of the hook and the tick, and lost the receipt and its count anyway. Nothing
+    keeps it for later, so nothing can land out of order (docs/design/store-busy-writes.md section 4)."""
+    fire, written = HOOKS[name](busy_store)
+    other = holder(busy_store.dir / 'pokesim.sqlite')
+    try:
+        with caplog.at_level('WARNING'):
+            fire()
+    finally:
+        other.close()
+    assert written() == (0, 0) and busy_store.dropped_writes == 1
+    assert [record.getMessage() for record in caplog.records if record.name == 'pokesim.store'] == [
+        f'The {name} hook dropped its write to {busy_store.dir.name}, since the database stayed busy. '
+        f'1 dropped in this store']
+    fire()
+    assert written() == (1, 1) and busy_store.dropped_writes == 1
 
 
 def journal(connection):

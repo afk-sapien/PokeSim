@@ -143,5 +143,5 @@ class ShinyTracker:
         if not shiny_bytes(dvs):
             return
         fingerprint = hashlib.sha256(bytes(mem[WRAM_START:WRAM_END])).hexdigest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen I shiny') as db:
             record(db, 'seen', fingerprint, SPECIES[species]['dex'])

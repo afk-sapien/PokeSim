@@ -164,7 +164,7 @@ class ActivityLedger:
             if subject not in ITEMS or not 1 <= amount <= 99:
                 return
         fingerprint = hashlib.sha256(bytes(mem[WRAM_START:WRAM_END])).digest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen I activity') as db:
             if tracking.add_activity_receipt(db, kind, fingerprint):
                 increment(db, kind, subject, amount)
 

@@ -65,6 +65,8 @@ class Store:
         # Whole-table reads reused until the database changes (_kept).
         self._kept_reads = {}
         self._cache_reads = os.environ.get('POKESIM_EXPERIMENT_READ_CACHE', '1') != '0'
+        # Game hook writes a busy database turned away since this store opened (hook_transaction).
+        self.dropped_writes = 0
         if read_only:
             database = self.dir / "pokesim.sqlite"
             if not all(path.exists() for path in (database, self.shots, self.states)):
@@ -271,6 +273,24 @@ class Store:
                     yield self.db
             finally:
                 self._depth = 0
+
+    @contextmanager
+    def hook_transaction(self, hook):
+        """``transaction`` for what a game hook saw. A busy database drops the write instead of raising.
+
+        Raised out of the hook, the busy error failed the tick and lost the write anyway. Dropped, it is
+        logged with the hook's name and counted in ``dropped_writes``, which the line prints. Nothing
+        keeps it to write later (docs/design/store-busy-writes.md section 4).
+        """
+        try:
+            with self.transaction() as db:
+                yield db
+        except sqlite3.OperationalError as error:
+            if not schema.busy(error):
+                raise
+            self.dropped_writes += 1
+            log.warning('The %s hook dropped its write to %s, since the database stayed busy. %d dropped in this store',
+                        hook, self.dir.name, self.dropped_writes)
 
     @contextmanager
     def reading(self):
