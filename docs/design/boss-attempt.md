@@ -108,24 +108,25 @@ A participant gives two functions: its committed state for the record, and how i
 
 Measured on 2026-12-04:
 
-1. A synthetic store of 577 MB, made with the real `schema.connect` and the `Store` write paths copied from `store.py:93-94` and `:248-305`. Its rows are a deep Red store's (265 MB) scaled 2.3 times: 4.9 million activity receipts, 362,000 journal events, 54,000 progress rows, 12,400 kv keys and three kv values of 1.3 to 2.8 MB.
+1. A copy of the largest adventure store in the newest host backup, from 2026-12-03: 588 MB. It was opened with the real `schema.connect` and written through the `Store` paths copied from `store.py:93-94` and `:248-305`.
 2. journal_mode DELETE, synchronous FULL, page size 4096, on the NVMe data disk.
-3. Run at `nice -n 15` and idle IO priority while a heavy test gate held the load average near 15.6. A live worker sees less contention than this.
+3. Run at `nice -n 15` and idle IO priority while a deploy smoke held the load average near 6. A live worker sees about this much contention.
 4. The four shapes interleaved, 50 ms apart, in two batches of 60 and 100 runs.
 
 The begin writes the record alone (2.4 KB). The settle writes the record, the ladder (139 bytes), the ledger (2.5 KB) and the loss row in one transaction. Round three's loss writes the ladder, the ledger, the loss row and the ladder again, in four commits.
 
 | Shape | Batch 1: median, p90, worst (ms) | Batch 2: median, p90, worst (ms) |
 |---|---|---|
-| Begin, `transaction()` | 14.7, 27.5, 37.3 | 24.7, 47.1, 61.5 |
-| Settle, `durable()` | 16.6, 27.2, 38.1 | 31.7, 49.2, 55.2 |
-| Settle, `transaction()` | 18.0, 34.2, 53.0 | 33.8, 47.7, 60.0 |
-| Round three loss, 4 commits | 67.8, 99.6, 107.1 | 131.4, 167.3, 197.0 |
+| Begin, `transaction()` | 9.0, 11.8, 111.1 | 15.4, 28.3, 53.0 |
+| Settle, `durable()` | 9.0, 13.2, 60.5 | 15.5, 26.2, 48.5 |
+| Settle, `transaction()` | 9.5, 11.8, 48.0 | 13.9, 27.1, 68.4 |
+| Round three loss, 4 commits | 35.0, 43.2, 217.7 | 65.1, 117.4, 158.8 |
 
 1. One settle costs about a quarter of round three's loss, since a DELETE journal pays its syncs once per commit.
 2. `durable()` costs no more than `transaction()`, since the connection already runs at synchronous FULL. The settle uses `durable()`.
-3. An attempt is one boss room: a gym leader or a League member. Postgame time is mostly League runs. A run is about 25 game minutes and holds at most five rooms, so at most ten attempt writes.
-4. That is under 0.3 s of writes per League run at the batch 2 median, and about 0.6 s if every write hit the worst.
+3. An attempt is one boss room: a gym leader or a League member. Postgame time is mostly League runs. A run is about 25 game minutes and holds at most five rooms, so at most ten attempt writes: five begins and five settles.
+4. That is under 0.2 s of writes per League run at the batch 2 median, and under 0.9 s if every write hit the worst.
+5. A first run on a 577 MB synthetic store under a heavy gate (load near 15.6) gave a settle median of 16.6 to 31.7 ms, the same quarter of round three's loss.
 
 ## 7. The generated test
 
