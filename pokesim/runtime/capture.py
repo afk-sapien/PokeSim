@@ -28,12 +28,10 @@ def keep_before(host, path, snapshot):
     """Keep the autosave at ``path`` as the save from before any stall, when it is the first since progress.
 
     Autosaves rotate out long before a stall is noticed, so it is kept under its own name. A save inside
-    a battle is never the one kept, since a reload would bring the battle back, nor one inside a boss attempt,
-    whose progress a loss takes back (StallWatch.attempt).
+    a battle is never the one kept, since a reload would bring the battle back.
     """
     stall = getattr(host, 'stall', None)
-    if (not (stall and stall.fresh and config.KEEP_STALL_BUNDLES) or getattr(stall, 'held', None) is not None
-            or snapshot is not None and snapshot.in_battle):
+    if not (stall and stall.fresh and config.KEEP_STALL_BUNDLES) or snapshot is not None and snapshot.in_battle:
         return
     try:
         host.store.keep_as(path, BEFORE_STALL_CHECKPOINT)

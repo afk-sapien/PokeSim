@@ -50,7 +50,7 @@ def mon_key(mon):
     """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species. A level or
     experience would tell apart two catches of one species whose four DVs match, 1 in 65,536 for a pair of wild
     catches, but not a copy evolved again after a reload to before its last level. That one counts once and the
-    rare second catch counts nothing (docs/design/achievement-credit.md section 10)."""
+    rare second catch counts nothing (docs/design/achievement-credit.md section 9)."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
 

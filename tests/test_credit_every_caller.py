@@ -1,16 +1,12 @@
-"""A boss loss gives back what the attempt earned and starts the quiet window again without credit, the
-same way on every caller (docs/design/achievement-credit.md section 9).
-
-One lost League run is not a stall. A second loss with nothing achieved since the first is. The loss loop
-check (stalls.LossLoop) stays in shadow, so LOSS_LIMIT short losses with training between them change no
-window. Each caller plays the same game minutes: live Red and Gold, the gate, a scenario replay, the stage
-ladder and find_stalls.
+"""One run's achievements, a reload out of a battle that cannot end and the same achievements again, through
+every caller of the one Achievements function, each with its own reload (docs/design/achievement-credit.md
+section 5, test 5). Each caller plays the same game minutes: live Red and Gold, the gate, a Gold and a Red
+scenario replay, the stage ladder and find_stalls. A boss attempt is handled as before the function.
 """
 import hashlib
 import io
 import json
 import threading
-import time
 from contextlib import closing, nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -21,12 +17,11 @@ from pokecore.emulator_state import checkpoint_metadata
 from pokesim import scenarios
 from pokesim.emulator import Emulator
 from pokesim.events import RunMemory
-from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.invariants import Invariants
 from pokesim.replay import rung
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch, Scenario
-from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, LOSS_GAME_MINUTES, LOSS_LIMIT, LossLoop, StallWatch
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
 from test_events import snap
@@ -37,58 +32,13 @@ QUIET = 20
 QUIET_REASON = f'nothing achieved for {QUIET} game minutes'
 
 
-def schedule(*legs):
-    """(where, experience, fields) for each game minute, from (minutes, where, earning) legs, an optional
-    count of levels the leg's first minute gains and optional fields each of its minutes reads, such as the
-    Pokémon ``boxed`` or a ``battle`` that cannot end (Tape). ``where`` is 'out', 'league' or 'lost', a League
-    room where the party blacks out. Earning minutes gain experience."""
-    minutes, experience, level = [], 100000, 0
-    for length, where, earning, *extra in legs:
-        level += extra[0] if extra else 0
-        changes = extra[1] if len(extra) > 1 else {}
-        for _ in range(length):
-            experience += 100 if earning else 0
-            minutes.append((where, experience, {'level_up': level, **changes}))
-    return minutes
-
-
-LOST_RUN = [(24, 'league', True), (1, 'lost', False)]
-# One lost 25 minute League run: the window starts again at the loss, minute 25.
-ONE_LOSS = schedule((1, 'out', False), *LOST_RUN, (34, 'out', False))
-# Two lost runs with nothing earned between them: the second loss, minute 52, trips.
-TWO_LOSSES = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), *LOST_RUN, (7, 'out', False))
-# The same with experience between them, which is activity and no durable credit: the second loss still
-# trips, as the window runs on from the last experience before the second run, minute 27.
-TRAINED_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True), *LOST_RUN, (7, 'out', False))
-# The same with a level past the best between them, which is durable: the second loss starts the window again.
-LEVEL_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True, 1), *LOST_RUN, (7, 'out', False))
-# Two lost runs with nothing earned between them, where the reading that opens the second run's attempt
-# also gains a level past the best. The level is the attempt's, so its loss gives it back and the second
-# loss, minute 52, trips. Crediting the level before the attempt opens makes it durable credit between
-# the losses, so the second loss starts the window again and nothing trips.
-LEVEL_AT_ENTRY = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), (24, 'league', True, 1), (1, 'lost', False),
-                          (7, 'out', False))
-# A lost League run, a release of a Pokémon a linked adventure asks for (WANTED) and a second run whose first
-# battle cannot end. A caller that reloads out of it, at minute 34, loses that attempt with nothing durable
-# earned since the first loss, and the save it loads holds the Pokémon again, which is no catch. So the window
-# runs on from the first loss and trips at 45, as on a caller still in the battle. A Gen II load that kept the
-# reading from before it counts the Pokémon as a catch for that adventure and trips at 54.
-BOX5, BOX4 = {'boxed': 5}, {'boxed': 4}
-HUNG_IN_LEAGUE = schedule((1, 'out', False, 0, BOX5), (24, 'league', True, 0, BOX5), (1, 'lost', False, 0, BOX5),
-                          (2, 'out', False, 0, BOX4), (2, 'league', False, 0, BOX4),
-                          (1, 'league', False, 0, {**BOX4, 'battle': True}), (30, 'out', False, 0, BOX5))
-# Short lost runs with training between each. The LOSS_LIMIT-th loss, minute 89, is a loss loop, which the
-# shadow check only logs, and each run is shorter than the window, so nothing trips.
-LOOP = schedule(*[(5, 'out', True), (9, 'league', True), (1, 'lost', False)] * LOSS_LIMIT, (5, 'out', True))
-
-
 def legs(*parts):
-    """(where, experience, fields) for each game minute out of the League, from (minutes, changes) legs. Each
-    leg's changes add to the last leg's fields, except a ``battle``, which is its own leg's."""
+    """(experience, fields) for each game minute, from (minutes, changes) legs. Each leg's changes add to the
+    last leg's fields, except a ``battle``, which is its own leg's."""
     minutes, fields = [], {}
     for length, changes in parts:
         fields = {**{key: value for key, value in fields.items() if key != 'battle'}, **changes}
-        minutes += [('out', fields['experience'], fields)] * length
+        minutes += [(fields['experience'], fields)] * length
     return minutes
 
 
@@ -98,8 +48,8 @@ HUNG = 4
 # own code does, to the save from before the release, and plays the release and the level again. The last
 # credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
 # experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the
-# replay trips later (docs/design/achievement-credit.md section 5, test 5). The gate never reloads and the
-# stage ladder not before its own 30 minute limit, so each is still in the battle when it trips.
+# replay trips later. The gate never reloads and the stage ladder not before its own 30 minute limit, so
+# each is still in the battle when it trips.
 CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'boxed': 5}),
               (15, {'badges': 0xFF}),                                     # 15 a badge
               (10, {'flags': b'\x02'}),                                   # 30 a flag set while another clears
@@ -108,83 +58,52 @@ CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'box
               (1, {'battle': True}),                                      # 46 a battle that cannot end
               (5, {'experience': 100000, 'level_up': 0, 'boxed': 5}),     # the reload: the save from minute 35
               (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
-CASES = {'one loss': (ONE_LOSS, (45, QUIET_REASON)), 'two losses': (TWO_LOSSES, (52, QUIET_REASON)),
-         'trained between': (TRAINED_BETWEEN, (52, QUIET_REASON)), 'level between': (LEVEL_BETWEEN, None),
-         'level at entry': (LEVEL_AT_ENTRY, (52, QUIET_REASON)), 'hung in league': (HUNG_IN_LEAGUE, (45, QUIET_REASON)),
-         'loss loop in shadow': (LOOP, None), 'credit': (CREDIT, (65, QUIET_REASON))}
-# A Red run that loses a League run every 25 game minutes, 30 times, and releases a Pokémon and catches one
-# again halfway between losses. Each catch is a rise in Pokémon held, which restarts the stall clock but is
-# no durable credit, so the second loss, minute 49, keeps the window from the catch at 37, and it trips at 57.
-# When the catch let the next loss start the window again, the run never tripped in 750 game minutes.
-def boxed(length, where, count):
-    return [(where, 100000, {'boxed': count})] * length
-
-
-RECATCH = (boxed(6, 'out', 5) + boxed(6, 'out', 4) + boxed(1, 'out', 5) + boxed(11, 'league', 5) + boxed(1, 'lost', 5)) * 30
 
 
 class Tape:
-    """What a run reads at each game minute of ``plan``. A battle leg never ends by itself: the run reads it
+    """What a run reads at each game minute of ``plan``. The battle leg never ends by itself: the run reads it
     until its caller reloads, and from the reload on reads the legs after it."""
 
     def __init__(self, plan):
         self.plan, self.reloaded = plan, None
-        self.battle = next((index for index, minute in enumerate(plan) if minute[2:] and minute[2].get('battle')), None)
+        self.battle = next(index for index, (_, fields) in enumerate(plan) if fields.get('battle'))
 
     def at(self, minute):
-        if self.reloaded is not None:
-            index = self.battle + 1 + minute - self.reloaded
-        else:
-            index = minute if self.battle is None else min(minute, self.battle)
-        where, experience, *rest = self.plan[min(index, len(self.plan) - 1)]
-        return where, experience, rest[0] if rest else {}
+        index = self.battle + 1 + minute - self.reloaded if self.reloaded is not None else min(minute, self.battle)
+        return self.plan[min(index, len(self.plan) - 1)]
 
     def hung(self, minute):
-        """Whether a battle has run long enough that the application reloads out of it."""
-        return self.reloaded is None and self.battle is not None and minute - self.battle >= HUNG
+        """Whether the battle has run long enough that the application reloads out of it."""
+        return self.reloaded is None and minute - self.battle >= HUNG
 
     def reload(self, minute):
         self.reloaded = minute
 
 
 def gen1(minute, tape):
-    where, experience, changes = tape.at(minute)
-    room = 'INDIGO_PLATEAU_LOBBY' if where == 'out' else 'LORELEIS_ROOM'
-    party = (mon(level=56 + changes.get('level_up', 0), hp=0 if where == 'lost' else 100, max_hp=100,
-                 experience=experience),)
+    experience, changes = tape.at(minute)
+    party = (mon(level=56 + changes.get('level_up', 0), hp=100, max_hp=100, experience=experience),)
     battle = dict(in_battle=1, enemy_species=0x99, enemy_level=50) if changes.get('battle') else {}
-    return snap(frame=minute * MINUTE, map=MAPS[room], party=party, badges=changes.get('badges', 255),
-                event_flags=changes.get('flags', b''), box_counts=(changes['boxed'],) if 'boxed' in changes else (),
-                **battle)
-
-
-# The species a Gen II box holds when a plan says how many are ``boxed``, one Pokémon each. The last is one a
-# linked adventure asks for (gen2_policy), so it is boxed only at 5.
-BOXED = (16, 19, 21, 23, 147)
-WANTED = BOXED[-1]
+    return snap(frame=minute * MINUTE, map=MAPS['INDIGO_PLATEAU_LOBBY'], party=party, badges=changes['badges'],
+                event_flags=changes['flags'], box_counts=(changes['boxed'],), **battle)
 
 
 def gen2(minute, tape):
-    """A Gen II reading. Map 9 is a League room."""
-    where, experience, changes = tape.at(minute)
-    stored = tuple(SimpleNamespace(trainer_id=1, dvs=(slot, 0, 0, 0), species=species, dex=species, level=5, experience=135,
-                                   egg=False, friendship=0, nick='BOXED', name='BOXED', hp=20, status=0)
-                   for slot, species in enumerate(BOXED[:changes.get('boxed', 0)]))
+    experience, changes = tape.at(minute)
     vaporeon = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=134, dex=134, level=60 + changes.get('level_up', 0),
                                experience=experience, egg=False, friendship=0, nick='VAPOREON', name='VAPOREON',
-                               hp=0 if where == 'lost' else 100, status=0)
-    return SimpleNamespace(valid=True, started=True, map=1 if where == 'out' else 9, map_name='Route 1', x=5, y=5,
-                           owned=frozenset({134}), badges=changes.get('badges', 0x00FF), hall_of_fame_count=3,
-                           event_flags=changes.get('flags', b'\x01'), party=(vaporeon,), stored=stored,
+                               hp=100, status=0)
+    return SimpleNamespace(valid=True, started=True, map=1, map_name='Route 1', x=5, y=5,
+                           owned=frozenset({134}), badges=changes['badges'] | 0x0100, hall_of_fame_count=3,
+                           event_flags=changes['flags'], party=(vaporeon,), stored=(),
                            in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50,
-                           all_fainted=where == 'lost', pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(), step_count=0,
-                           breeding_compatible=False)
+                           all_fainted=False, pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(),
+                           step_count=0, breeding_compatible=False)
 
 
 def gen2_policy(**fields):
-    return SimpleNamespace(in_league=lambda snapshot: snapshot.map == 9, goal=None, collection={}, demand={WANTED: 1},
-                           constant=lambda snapshot: 'LANCES_ROOM' if snapshot.map == 9 else 'ROUTE_1',
-                           hopeless_battle=lambda snapshot: False, **fields)
+    return SimpleNamespace(in_league=lambda snapshot: False, goal=None, collection={}, demand={},
+                           constant=lambda snapshot: 'ROUTE_1', hopeless_battle=lambda snapshot: False, **fields)
 
 
 def live_red(plan, tmp_path, monkeypatch):
@@ -202,16 +121,14 @@ def live_red(plan, tmp_path, monkeypatch):
     for minute in range(len(plan)):
         emu.play_clock.frames = emu.frame = minute * MINUTE
         if tape.hung(minute):
-            # Emulator._unstick loses a boss attempt under way and loads a save from before the battle, and the
-            # load resets the run's reads this way.
+            # Emulator._unstick loads a save from before the battle, and the load resets the run's reads this way.
             tape.reload(minute)
-            emu.supervisor.lost(stall, None, emu.play_clock.frames, time.time())
             Emulator._reset_transient(emu, clear_observation=True)
         reading = gen1(minute, tape)
         monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: reading)
         emu._observe()
         if stall.stalled(minute * MINUTE):
-            return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
+            return minute, QUIET_REASON
     return None
 
 
@@ -249,14 +166,13 @@ def live_gold(plan, tmp_path, monkeypatch):
         for minute in range(len(plan)):
             emu.play_clock.frames = emu.frame = minute * MINUTE
             if tape.hung(minute):
-                # Emulator._unstick loses a boss attempt under way and loads a save from before the battle.
+                # Emulator._unstick loads a save from before the battle.
                 tape.reload(minute)
-                emu.supervisor.lost(stall, None, emu.play_clock.frames, time.time())
                 emu._load_state_file(save)
                 emu.play_clock.frames = emu.frame = minute * MINUTE
             emu._observe()
             if stall.stalled(minute * MINUTE):
-                return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
+                return minute, QUIET_REASON
     return None
 
 
@@ -303,7 +219,7 @@ def play(run, watch, tmp_path, monkeypatch, length):
     return None if result['passed'] else (result['game_minutes'], result['failure'])
 
 
-def scenario_replay(plan, tmp_path, monkeypatch):
+def scenario_gold(plan, tmp_path, monkeypatch):
     run = gold_run(plan)
     return play(run, Gen2Watch(run), tmp_path, monkeypatch, len(plan))
 
@@ -377,25 +293,19 @@ def find_stalls(plan, tmp_path, monkeypatch, every=False):
     out = tmp_path / 'out'
     module.main(['--rom', 'red.gb', '--output', str(out), '--hours', str(len(plan) / 60), '--stall-minutes', str(QUIET),
                  '--give-up-minutes', '0'])
-    stalls = [(stall['noticed_frame'] // MINUTE, stall['stall_reason'])
+    # find_stalls has one kind of stall: a quiet stretch of --stall-minutes.
+    stalls = [(stall['noticed_frame'] // MINUTE, QUIET_REASON if stall['kind'] == 'quiet' else stall['kind'])
               for stall in json.loads((out / 'summary.json').read_text(encoding='utf-8'))['stalls']]
     return stalls if every else stalls[0] if stalls else None
 
 
-CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario': scenario_replay,
+CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario gold': scenario_gold,
            'scenario red': scenario_red, 'stage ladder': stage_ladder, 'find_stalls': find_stalls}
 
 
-@pytest.mark.parametrize('case', CASES)
 @pytest.mark.parametrize('caller', CALLERS)
-def test_a_boss_loss_starts_the_quiet_window_again_once_on_every_caller(caller, case, tmp_path, monkeypatch):
-    plan, trips = CASES[case]
-    assert CALLERS[caller](plan, tmp_path, monkeypatch) == trips
-
-
-@pytest.mark.parametrize('caller', ['live red', 'scenario red', 'stage ladder', 'find_stalls'])
-def test_a_release_and_catch_between_losses_does_not_start_the_window_again(caller, tmp_path, monkeypatch):
-    assert CALLERS[caller](RECATCH, tmp_path, monkeypatch) == (57, QUIET_REASON)
+def test_every_caller_credits_a_run_and_its_reload_the_same(caller, tmp_path, monkeypatch):
+    assert CALLERS[caller](CREDIT, tmp_path, monkeypatch) == (65, QUIET_REASON)
 
 
 def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(tmp_path, monkeypatch):
@@ -404,40 +314,3 @@ def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(t
     so the next stall is 20 game minutes later. Counting the save's extra Pokémon held would put it at 86,
     and the replayed level at 90."""
     assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
-
-
-# A stall noticed at minute 20, then a League run from minute 26 whose first minute gains a level, lost at 31 or won.
-STALL_THEN_RUN = [(1, 'out', False), (25, 'out', False), (5, 'league', True, 1)]
-
-
-@pytest.mark.parametrize('won, stalls, ended', [(False, [20], [None]), (True, [20, 50], [6, None])])
-def test_find_stalls_ends_a_stall_on_an_attempts_progress_only_once_the_attempt_is_won(won, stalls, ended, tmp_path,
-                                                                                        monkeypatch):
-    """The level ends the stall only if the run is won, 6 minutes after the stall at 20, and the window then runs
-    from the run's last experience at 30. A lost run gives the level back, so the stall it took back stays open
-    and no second stall is opened for the same quiet stretch."""
-    plan = schedule(*STALL_THEN_RUN, *([] if won else [(1, 'lost', False)]), (25, 'out', False))
-    assert find_stalls(plan, tmp_path, monkeypatch, every=True) == [(minute, QUIET_REASON) for minute in stalls]
-    kept = json.loads((tmp_path / 'out' / 'summary.json').read_text(encoding='utf-8'))['stalls']
-    assert [stall.get('ended_after_minutes') for stall in kept] == ended
-
-
-@pytest.mark.parametrize('apart, loop', [(24, 'Lost to league 6 times in 120 game minutes.'), (25, None)])
-def test_the_loss_loop_counts_only_losses_inside_its_window(apart, loop):
-    assert LOSS_LIMIT == 6 and LOSS_GAME_MINUTES == 120
-    # Six losses have five gaps between them. Losses 24 game minutes apart span 120 game minutes and make
-    # the shadow loop, 25 apart span 125 and do not.
-    losses = LossLoop()
-    found = [losses.note('league', (loss + 1) * apart * MINUTE) for loss in range(LOSS_LIMIT)]
-    assert found == [None] * (LOSS_LIMIT - 1) + [loop]
-
-
-def test_each_loss_with_durable_credit_before_it_starts_the_window_again():
-    stall, supervisor = StallWatch(game_minutes=QUIET), Supervisor()
-    stall.progress(0, 0.0)
-    for loss in range(LOSS_LIMIT):
-        frame = (loss + 1) * 25 * MINUTE
-        stall.progress(frame - MINUTE, 0.0, durable=True)
-        supervisor.watch_boss('league', False, stall, frame=frame - MINUTE, now=0.0)
-        supervisor.watch_boss('league', True, stall, frame=frame, now=0.0)
-        assert stall.quiet_reason(frame, stall.game_frames) is None

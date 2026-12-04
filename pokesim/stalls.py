@@ -27,11 +27,7 @@ class StallWatch:
     repeat, so Max pace does not send one every few minutes.
 
     The frames are PlayClock frames, which a reload never takes back. A reload is not progress, so the
-    quiet stretch goes on through every reload that tries to escape it.
-
-    Every caller keeps its quiet window here: the live run, the gate, a scenario replay, the stage
-    ladder and find_stalls. A boss loss gives back what the attempt achieved and starts the window
-    again, once per achievement (``lost``, docs/design/achievement-credit.md section 9)."""
+    quiet stretch goes on through every reload that tries to escape it."""
 
     def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
@@ -44,50 +40,26 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
-        # Whether durable credit came since the last boss loss, which the next loss may spend to start the
-        # window again.
-        self.earned = True
 
-    def progress(self, frame, now, durable=False):
-        """Start the quiet window again at ``frame``. Only ``durable`` credit (runtime.achievement.durable)
-        lets the next boss loss start it again too, so experience or a Pokémon released and caught again
-        between losses does not."""
+    def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
-        if durable:
-            self.earned = True
 
     def attempt(self):
-        """Start holding the clocks for a boss attempt, with every field ``progress`` sets, so a loss puts back
-        the capture and the kept save the quiet stretch already had. True when this starts a new attempt."""
+        """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
         if self.held is not None:
             return False
-        self.held = (self.frame, self.since, self.alerted, self.earned, self.fresh, self.captured)
+        self.held = (self.frame, self.since, self.alerted)
         return True
 
     def settle(self):
         """End a boss attempt that did not black out, so the progress it made stands."""
         self.held = None
 
-    def lost(self, frame=None, now=None):
-        """Put back the clocks from before a boss attempt that blacked out, so its progress does not count.
-
-        A League run takes about 25 game minutes, longer than the gate's quiet window, so a loss at
-        ``frame`` also starts the window again there, without an achievement. A second loss with no
-        durable credit between keeps the window it found, so it trips. A caller that passes no frame
-        only gets the clocks back."""
-        if self.held is None:
-            return
-        self.frame, self.since, self.alerted, self.earned, self.fresh, self.captured = self.held
-        self.held = None
-        if self.earned and frame is not None:
-            self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
-            self.earned = False
-
-    def quiet_reason(self, frame, frames):
-        """Why the window of ``frames`` game frames ending at ``frame`` is a stall, or None. It changes nothing."""
-        if frame is not None and self.frame is not None and frame - self.frame >= frames:
-            return f'nothing achieved for {frames // FRAMES_PER_GAME_MINUTE} game minutes'
-        return None
+    def lost(self):
+        """Put back the clocks from before a boss attempt that blacked out, so its progress does not count."""
+        if self.held is not None:
+            self.frame, self.since, self.alerted = self.held
+            self.held = None
 
     def quiet(self, frame, now):
         """Game minutes and real minutes since the last progress, starting the clocks on first use."""
@@ -107,7 +79,8 @@ class StallWatch:
         It changes nothing, so the web status thread can ask at any time without moving the clocks
         the emulator thread keeps.
         """
-        return bool(self.game_frames) and self.quiet_reason(frame, self.game_frames) is not None
+        return (bool(self.game_frames) and frame is not None and self.frame is not None
+                and frame - self.frame >= self.game_frames)
 
     def check(self, frame, now):
         """Return the quiet minutes when an alert is due, otherwise None."""
@@ -297,9 +270,9 @@ class LoopGuard:
             self.held = self.since
 
     def settle(self):
-        """Keep the progress of a boss attempt that ended without a blackout, which the next scan reads."""
+        """Keep the progress of a boss attempt that ended without a blackout."""
         with self.lock:
-            self.held, self.checked = None, None
+            self.held = None
 
     def lost(self, store):
         """Drop the progress of a boss attempt that was lost. Its entries are scanned past, and
@@ -314,9 +287,7 @@ class LoopGuard:
     def looping(self, store):
         """Why the run is in a loop, or None. Reads the journal at most once every ``every`` frames.
 
-        A clock that went back, as on a new game, scans again at once. During a boss attempt the scan reads
-        from where real progress stood as it began, since a loss takes back what the attempt achieved and the
-        reload ladder picks its rung before the loss is counted (Supervisor.climb).
+        A clock that went back, as on a new game, scans again at once.
         """
         with self.lock:
             now = self.clock()
@@ -325,7 +296,7 @@ class LoopGuard:
             self.checked = now
             with store.reading() as db:
                 self._advance(db)
-                rows = journal.turnover(db, (self.since if self.held is None else self.held) or 0, LOOP_EVENTS)
+                rows = journal.turnover(db, self.since or 0, LOOP_EVENTS)
             received, released, names = {}, {}, {}
             for kind, title in rows:
                 match = (_RECEIVED if kind == 'obtain' else _RELEASED).match(title)

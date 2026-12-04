@@ -40,7 +40,7 @@ def test_repeated_gen2_league_blackouts_trip_the_stall_while_experience_keeps_ri
         party = (SimpleNamespace(species=TYPHLOSION, trainer_id=1, dvs=(9,), experience=experience, egg=False),)
         snapshot = SimpleNamespace(valid=True, started=True, where=where, all_fainted=fainted, badges=255,
                                    event_flags=b'\x01', owned={1}, party=party)
-        Gen2Emulator._watch_boss(emu, before, snapshot, 0.0)
+        Gen2Emulator._watch_boss(emu, before, snapshot)
         Gen2Emulator._note_progress(emu, snapshot, 0.0)
         before = snapshot
         alerts.append(stall.check(emu.play_clock.frames, 1e9))
@@ -137,16 +137,11 @@ def test_a_loss_to_a_named_boss_writes_a_loss_row_and_counts_toward_the_loss_loo
         assert [tuple(row) for row in rows] == [('league', 0)] * 5
         assert supervisor.loss_loop.reason is None
         # The count outlives a restart, and the sixth loss within two game hours is a loop.
-        supervisor, stall = Supervisor(store), StallWatch(game_minutes=120, real_minutes=0)
-        stall.progress(0, 0.0)
-        supervisor.watch_boss('league', False, stall, frame=clock.now, now=0.0)
+        supervisor = Supervisor(store)
+        supervisor.watch_boss('league', False, stall)
         clock.now += 3600
-        supervisor.lost(stall, frame=clock.now, now=0.0)
+        supervisor.lost(stall)
         assert supervisor.loss_loop.reason == 'Lost to league 6 times in 5 game minutes.'
-        # The loop stays in shadow: the live quiet check, its alert and its capture see only the window this
-        # loss started again, with the credit the run began with.
-        assert stall.quiet_reason(clock.now, stall.game_frames) is None and stall.game_minutes(clock.now) == 0
-        assert stall.check(clock.now, 0.0) is None and not stall.capture_due(clock.now)
     finally:
         store.close()
 
@@ -167,24 +162,6 @@ def test_trainer_wins_before_a_blackout_do_not_end_a_loop(tmp_path):
         # A won battle outside any boss attempt is real progress again.
         add(store, 'badge', 'Earned the Rising Badge')
         clock.now += SCAN_FRAMES
-        assert guard.looping(store) is None
-    finally:
-        store.close()
-
-
-def test_a_won_attempt_ends_a_loop_from_before_it_at_the_next_scan(tmp_path):
-    """The attempt's wins end no loop while it may still be lost, and stand as soon as it is won."""
-    store, clock = Store(tmp_path), Clock()
-    try:
-        guard, stall, supervisor = LoopGuard(clock=clock), StallWatch(), Supervisor(store)
-        for _ in range(LOOP_LIMIT):
-            add(store, 'obtain', 'Received Totodile from a custom PokeSim gift')
-            add(store, 'release', 'Said goodbye to a spare Totodile')
-        supervisor.watch_boss(True, False, stall, guard)
-        add(store, 'trainer', 'Defeated Elite Four Will')
-        clock.now += SCAN_FRAMES
-        assert 'received and released Totodile 6 times' in guard.looping(store)
-        supervisor.watch_boss(False, False, stall, guard)
         assert guard.looping(store) is None
     finally:
         store.close()

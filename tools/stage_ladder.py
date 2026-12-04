@@ -225,7 +225,7 @@ def snapshot(args):
     began = time.monotonic()
     end = args.game_hours * 60 * MINUTE
     progress_frame, last_rolling = run.frame, None
-    # The watch's stall clock holds the last progress, which a lost boss attempt gives back.
+    # The watch's stall clock holds the last progress.
     watch.clock.progress(run.frame, 0)
     battle_frame = None
     stall_count = reloads = 0
@@ -244,9 +244,7 @@ def snapshot(args):
                     run.save(path, compress=True)
                     rolling.append((run.frame, path))
                     last_rolling = run.frame
-                    # A boss attempt under way can still give its progress back (StallWatch.lost), so the
-                    # saves from before it stay until it ends.
-                    _prune(rolling, progress_frame if watch.clock.held is None else watch.clock.held[0])
+                    _prune(rolling, progress_frame)
             _, earned = watch.observe(snap)
             if earned:
                 reloads = 0
@@ -255,7 +253,7 @@ def snapshot(args):
             progress_frame = watch.clock.frame
             marks = watch.marks(snap)
             battle_frame = watch.battle_clock(snap, battle_frame, run.frame)
-            quiet = watch.clock.quiet_reason(run.frame, args.quiet * MINUTE)
+            quiet = run.frame - progress_frame >= args.quiet * MINUTE
             hung = battle_frame is not None and run.frame - battle_frame >= args.battle_minutes * MINUTE
             if quiet or hung or watch.loop:
                 before = _before(rolling, progress_frame)
@@ -267,7 +265,8 @@ def snapshot(args):
                     hung = reloads > args.max_battle_reloads
                 if quiet or hung or watch.loop:
                     reason = (f'a retry loop: {watch.loop}' if watch.loop else
-                              quiet or f'a battle could not end after {args.max_battle_reloads} reloads')
+                              f'nothing achieved for {args.quiet} game minutes' if quiet else
+                              f'a battle could not end after {args.max_battle_reloads} reloads')
                     stall_count += 1
                     report['stalls'].append(_bundle(run, snap, folder, before, reason, missing, run.frame // MINUTE,
                                                     marks))

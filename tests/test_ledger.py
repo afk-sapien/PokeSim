@@ -195,37 +195,6 @@ def test_each_row_says_what_todays_guards_did_in_the_stretch(store, clock):
     assert (row['since'], row['began'], row['quiet_game_minutes']) == (5 * MINUTE, 'badges', 25.0)
 
 
-def test_a_lost_boss_attempt_gives_back_the_stretch_its_progress_ended_and_a_won_one_keeps_the_end(store, clock):
-    supervisor = Supervisor(store)
-    ledger = supervisor.ledger
-    play(supervisor, clock, 0)
-    ledger.acted(5 * MINUTE, STAND_DOWN)
-    supervisor.watch_boss('league', False)
-    assert play(supervisor, clock, 12, read(mon(level=51))) == 12      # a level in the attempt ends the stretch for now
-    ledger.acted(14 * MINUTE, invariants.RELOAD_IN_PLACE)
-    clock.frames = 15 * MINUTE
-    supervisor.watch_boss('league', True)                               # then the party blacks out
-    assert (ledger.since, ledger.began, ledger.rung, ledger.due) == (0, 'start', 0, LIMIT)
-    assert ledger.actions == {STAND_DOWN: 1, invariants.RELOAD_IN_PLACE: 1}
-    assert Supervisor(store).ledger.since == 0
-    for minute in range(16, LIMIT // MINUTE + 1):
-        play(supervisor, clock, minute, read(mon(level=51)))
-    assert [(row['rung'], row['since']) for row in rows(store)] == [(1, 0)]
-    # A rung the attempt's own stretch climbed stays climbed, on top of the stretch that comes back.
-    supervisor.watch_boss('league', False)
-    assert play(supervisor, clock, 130, read(mon(level=52))) == 130
-    clock.frames = 131 * MINUTE
-    supervisor.climb('stuck', never)
-    supervisor.watch_boss('league', True)
-    assert (ledger.since, ledger.rung, ledger.due) == (0, 2, 131 * MINUTE + INTERVAL)
-    # A won attempt keeps the end.
-    supervisor.watch_boss('league', False)
-    assert play(supervisor, clock, 140, read(mon(level=53))) == 140
-    supervisor.watch_boss(False, False)
-    assert play(supervisor, clock, 141, read(mon(level=53))) == 140
-    assert (ledger.attempting, ledger.ended) == (False, None)
-
-
 def test_gen2_idle_and_waiting_resets_are_recorded_as_episodes_not_obeyed(store, clock):
     supervisor = Supervisor(store)
     for minute in range(0, LIMIT // MINUTE + 1):

@@ -25,7 +25,6 @@ from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
-from ..runtime.achievement import durable
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NO_PROGRESS, PARK, Supervisor
 from ..runtime.supervision import report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
@@ -614,7 +613,7 @@ class Emulator(EmulatorBase):
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()
-        self._watch_boss(before, snapshot, now)
+        self._watch_boss(before, snapshot)
         self._watch_progress(snapshot)
         self._note_progress(snapshot, now)
         screen = hash((snapshot.tiles, snapshot.map, snapshot.x, snapshot.y, snapshot.in_battle))
@@ -662,14 +661,13 @@ class Emulator(EmulatorBase):
             opponents.add(opponent)
         self.battle_opponents = opponents
 
-    def _watch_boss(self, before, snapshot, now):
+    def _watch_boss(self, before, snapshot):
         """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
         stall = getattr(self, 'stall', None)
         if stall is None or not hasattr(self.policy, 'in_league'):
             return
         boss, blackout = boss_attempt(self.policy, self.data, before, snapshot)
-        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None),
-                                   frame=self.play_clock.frames, now=now)
+        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
@@ -685,7 +683,7 @@ class Emulator(EmulatorBase):
             invariants.note_progress(self)
             progress_ledger.of(self).durable('collected')
         if reasons or kept:
-            self.stall.progress(self.play_clock.frames, now, durable=bool(kept or durable(reasons)))
+            self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
         """Restart the progress clocks and the failure streak when the run achieves something new.
@@ -805,6 +803,8 @@ class Emulator(EmulatorBase):
         started, or power-cycle when there is none."""
         from ..planning.pin import STUCK
         Emulator._drop_pin(self, STUCK)
+        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
+        self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
@@ -839,11 +839,6 @@ class Emulator(EmulatorBase):
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
         progress_events.reload(self.store, why)
-        if target or not (all_saves and not saves):
-            # A load or a power cycle out of a boss attempt loses it. A hold, a give up, a park or a run that
-            # keeps playing here leaves the fight going, and it is lost once, when it ends.
-            self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None),
-                                 self.play_clock.frames, time.time())
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
             for path in [target] + [path for path in reversed(saves) if path != target]:

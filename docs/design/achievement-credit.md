@@ -30,7 +30,7 @@ The proposal:
 
 1. One `Achievements` in `pokesim/runtime/achievement.py`. `observe(snapshot, rows)` returns the credits one reading earns, each with its reason. Its bests and the flags it has seen live in the store, so a reload or a worker restart keeps them.
 2. Copies 1 to 9 call it, so live supervision, the gate, `stage_ladder`, the scenarios, `find_stalls`, `Quiet`, the ledger, the watchdog and the sweep all read one answer.
-3. The boss rule moves into it. Live gives back what a lost boss attempt earned (`StallWatch.attempt` and `lost`, `stalls.py:47-59`, `Supervisor.watch_boss`, `runtime/supervision.py:386`). `Gen2Watch` has no such rule, so today the gate keeps credit from a lost room fight that live drops.
+3. The boss rule moves into it. Live gives back what a lost boss attempt earned (`StallWatch.attempt` and `lost`, `stalls.py:47-59`, `Supervisor.watch_boss`, `runtime/supervision.py:386`). `Gen2Watch` has no such rule, so today the gate keeps credit from a lost room fight that live drops. This move is its own step, after step 1, with its own note (`boss-attempt.md`).
 4. The first PR keeps live's rule (copy 1) for everything but flags, so the gate and the scenarios move only where they disagree with live, each with a failing test. Section 4.2.3's move of experience to activity then lands for every caller at once.
 
 ## 2. Flags the game clears
@@ -112,7 +112,7 @@ The 17,985-frame wild battle on Victory Road (gold, frames 62,517 to 80,502, dur
 
 ## 7. Steps, for the lead to order
 
-1. The function, its callers and tests 1, 4 and 5, live's rule kept except for flags. About 3 hours of agent time.
+1. The function, its callers and tests 1 and 5, live's rule kept except for flags, and a boss attempt handled as before. About 3 hours of agent time. Test 4 needs the gate to hold a boss attempt as live does, so it comes with that change, in its own note.
 2. The League rule of section 2 with tests 2, 3, 6 and the farm guard. About 2 hours, plus one Gen I lap measured on the red `post_game` rung, about 45 minutes of run time.
 3. Section 4.2.3's experience move then lands in progress-and-recovery step 4, for every caller at once.
 
@@ -156,65 +156,40 @@ A new best level is read from the `level` and `improve` rows, which come only fr
 
 The rule for a run whose first-ever credits have run out:
 
-1. **A new best level is the durable credit.** A Pokémon earns when it passes its own best level, kept in the store per Pokémon (progress-and-recovery section 4.2, item 2). It cannot loop: a reload replays a level already counted while the table still holds the Pokémon, which section 10 bounds, and each Pokémon earns at most 99 times. Section 4.2.3's move of experience to activity is safe only with it, since experience is what credits these runs today. It costs about 9 more alerts per 4,000 game hours, on Blue and Yellow, the runs with the longest gaps between trainees.
+1. **A new best level is the durable credit.** A Pokémon earns when it passes its own best level, kept in the store per Pokémon (progress-and-recovery section 4.2, item 2). It cannot loop: a reload replays a level already counted while the table still holds the Pokémon, which section 9 bounds, and each Pokémon earns at most 99 times. Section 4.2.3's move of experience to activity is safe only with it, since experience is what credits these runs today. It costs about 9 more alerts per 4,000 game hours, on Blue and Yellow, the runs with the longest gaps between trainees.
 2. **A long-term goal's own work is not a credit.** A hunt's encounters and a goal's steps repeat without end, as errands do (section 4). A hunt that runs long is judged by its kind's limit and the hard ceiling (progress-and-recovery section 4.3). What it is for earns when it lands: the catch is a dex entry or a level gained on the copy.
 3. **A finished run earns nothing and is not stalled.** When the finished test of finished-adventures.md section e holds (151 owned, every level 100 credit held, nothing above `SMALL`, nothing a peer asks for), no credit is left. The watch then reports "finished" once, through the f check, in place of a stall alert, and holds its clock. A first-ever credit, a new best level, a peer's demand or a project worth more than `SMALL` ends the finished state and starts the clock again from that frame. So the watch neither alerts forever on a finished run nor goes silent on an unfinished one.
 4. Item 3 changes only the alert. The owner ruled section e of finished-adventures.md: a finished adventure gets new goals and never pauses, so the worker keeps playing.
 
 None of the eight runs is finished by that test: each one still levels a trainee every 6 to 13 game minutes on average.
 
-## 9. A boss loss and the quiet window
-
-A League run takes about 25 game minutes. Every caller holds what a boss attempt earns and gives it back on a loss (`Supervisor.watch_boss`). Before this rule the loss only put the clocks back to where they stood as the attempt began (`StallWatch.lost`, then `stalls.py:58-62`). Live's 120 game minute window hid one such loss and never started again after it. The gate's 20 game minute window tripped on the first loss, since the attempt began more than 20 game minutes before it. Eight boss-room stalls in one preflight were that.
-
-The rule, in the shared clock (`stalls.py`), the same for live, the gate, a scenario replay, the stage ladder and find_stalls:
-
-1. **A loss starts the window again, without credit.** `StallWatch.lost` (`stalls.py:70-83`) gives back the attempt's credit, then starts the quiet window at the loss frame. The window it starts has no achievement behind it (`earned` is false).
-2. **A second loss with no durable credit between does not.** It finds a window with no achievement behind it and keeps it, so the window runs on and trips. Only durable reasons (`runtime/achievement.py` `durable`, every reason outside `ACTIVITY`) let the next loss start the window again (`StallWatch.progress(..., durable=)`). Experience, a Pokémon trained, an egg cycle and a Gen I rise in Pokémon held still restart the stall clock but do not. Before this, a Red run that released a Pokémon and caught one again halfway between League losses 25 game minutes apart never tripped in 750 game minutes.
-3. **The loss loop stays in shadow.** `LossLoop` (`stalls.py:208`) counts losses to one boss with a store and only logs a loop, as before this rule. Six losses have five gaps, so six losses 24 game minutes apart span its 120 game minutes and make a loop, and 25 apart do not. Making a loop a live trigger is its own design note, not this change.
-4. **One function decides.** `StallWatch.quiet_reason` (`stalls.py:85-89`) answers for every caller: a window past the caller's game minutes. `Supervisor.lost` (`runtime/supervision.py:384-405`) passes the loss frame to the clock.
-5. **A loss is counted once, when the attempt ends.** It ends at its blackout, or when live loads a save or power-cycles out of it (`emulator.py:716-719`, `gen2/emulator.py:841-845`). A hold, a give up, a park or a League call off loads nothing, so the fight goes on and is lost once, at its end. The rung is still chosen on the ladder from before the attempt (`Supervisor.climb`, `_keep_ladder`), and a give up or call off starts that ladder again for the fight's loss too (`_start_over`). Before this, each hold in one fight was a loss of its own.
-
-| Caller | Loss | Quiet check |
-|---|---|---|
-| Live Red, Blue, Yellow | `emulator.py:468-475`, `:719` | `stalled`, `runtime/emulator.py:503` |
-| Live Gold, Silver, Crystal | `gen2/emulator.py:663-670`, `:844` | as live Red |
-| The gate | `scenarios.py:530`, `:618`, `:664`, `:735` | `replay/rung.py:531` |
-| A scenario replay | as the gate | `scenarios.py:961` |
-| The stage ladder | as the gate | `tools/stage_ladder.py:256` |
-| find_stalls | `replay/find_stalls.py:105`, `:159` | `replay/find_stalls.py:129` |
-
-Live keeps its capture and reloads in place as soon as game time says the window ended (`capture_due`). The alert keeps its 15 real minute wait.
-
-Tests: `tests/test_loss_window.py` plays one lost 25 minute League run (no trip), a second loss with nothing earned between (trips at the second loss), the same with experience between (still trips), the same with a level between (no trip) and `LOSS_LIMIT` short losses with training between (no trip, the loop is shadow only), on every caller. It plays 30 Red losses 25 game minutes apart with a release and a catch between each (trips at the third run, minute 57) on every Gen I caller, and the loop's boundary at 24 and 25 game minutes apart. `tests/test_held_fight.py` holds one fight six times in Red and in Crystal (one loss, at the blackout) and gives up during a Red fight (one loss, the ladder stays started again). Test 4 of section 5 (`tests/test_achievement.py`) reads the clock after the gain in the room and after the loss.
-
-## 10. The Pokémon tables and how far a reload reaches
+## 9. The Pokémon tables and how far a reload reaches
 
 `Achievements` keeps four tables of Pokémon: each one's most experience, each egg's fewest cycles, each one's best level, and the Gold, Silver and Crystal copies `stalls.collected` credited. Each keeps `KEEP_MONS`, 64 (`runtime/ledger.py:43`), which stays.
 
-**The key.** Copies, experience and eggs use `mon_key` (`runtime/achievement.py:49`): trainer, DVs and species. Levels use `pokemon_key`, with the evolution family in place of the species. A level or experience in the key would tell apart two catches of one species whose four DVs match, but not a copy evolved again after a reload to before its last level, which is the replay the table is for. A pair of wild catches matches 1 time in 65,536. Two Day Care siblings share the Defense DV and half the time the Special DV, so a pair matches 1 time in 512, and a hatch reaches the copies only as an evolution for a linked adventure (`stalls.py:179`). A match costs one copy's credit, so the stall clock runs on.
+**The key.** Copies, experience and eggs use `mon_key` (`runtime/achievement.py:49`): trainer, DVs and species. Levels use `pokemon_key`, with the evolution family in place of the species. A level or experience in the key would tell apart two catches of one species whose four DVs match, but not a copy evolved again after a reload to before its last level, which is the replay the table is for. A pair of wild catches matches 1 time in 65,536. Two Day Care siblings share the Defense DV and half the time the Special DV, so a pair matches 1 time in 512, and a hatch reaches the copies only as an evolution for a linked adventure (`stalls.py:153`). A match costs one copy's credit, so the stall clock runs on.
 
 **The eviction.** The Pokémon seen longest ago goes first (`ledger.trim`, `runtime/ledger.py:68`). Every reading puts its party last, changed or not (`runtime/achievement.py:178-180`), and every look at the copies puts the copies it presented last, credited or not (`runtime/achievement.py:119`). Before this, a reading that changed nothing left its party where it was, and the copies kept the order of their first credit. The store keeps the order of its last save.
 
 **Why 64 is enough.** A forgotten key matters only while a save from before it can still be loaded. The one bound the code enforces is the 64 keys each table keeps. How far back a reload reaches is not bounded in game time. Live makes an autosave every 300 game seconds of play and keeps 20 (`config.py:40-41`, the cadence counts game frames, `runtime/reload.py`), so a reload usually goes back at most 100 game minutes of play. It can go further:
 
-- The store keeps the newest 20 saves by count, not by age (`checkpoints.py:226-227`), and a worker writes no autosave in a battle past a third of its timeout or one it judges hopeless (`emulator.py:632-638`), nor through a long battle or a wedged screen in Gold, Silver and Crystal (`gen2/emulator.py:438-442`). The 20 saves then span more than 100 minutes.
+- The store keeps the newest 20 saves by count, not by age (`checkpoints.py:226-227`), and a worker writes no autosave in a battle past a third of its timeout or one it judges hopeless (`emulator.py:630-636`), nor through a long battle or a wedged screen in Gold, Silver and Crystal (`gen2/emulator.py:437-441`). The 20 saves then span more than 100 minutes.
 - With no save old enough, the reload takes the oldest one there is (`runtime/reload.py:39`).
 - A named rewind loads any kept save, however old (`runtime/emulator.py:390-405`).
 - A run with no autosave at all power-cycles onto the cartridge's own save, which can be older (`runtime/emulator.py:433-435`).
 
 The League entry save goes back only to its own attempt, inside the League, where no wild Pokémon is caught. A key is lost while it can be replayed only if 64 other Pokémon are seen between it and the save loaded, which in the usual case is 100 game minutes. In the latest 500 game hours of the eight hosted adventures, the most Pokémon that joined one in any 100 game minutes (catch, improve and receive rows, a receive being a hatch, gift or trade) was 28, on a Red, and 11 in Gold, Silver and Crystal, with at most 3 catches there. Copies are Gold, Silver and Crystal only. Pokémon brought out of the PC write no row, so the party tables have no such count.
 
-**A busy database.** A copy enters the table only once the store has kept it (`credit`). A busy database fails the save and the worker's pass, which keeps its previous snapshot (`gen2/emulator.py:626`), so the next look presents the same copy and credits it.
+**A busy database.** A copy enters the table only once the store has kept it (`credit`). A busy database fails the save and the worker's pass, which keeps its previous snapshot (`gen2/emulator.py:625`), so the next look presents the same copy and credits it.
 
 Tests: `tests/test_achievement.py` brings a trainee out at its unchanged level and puts it back for one new Pokémon, then reloads to before its level (no credit), presents a copy again before a 65th copy comes (no credit after), credits a Raichu evolved again at a lower level once, and credits a copy whose first save found the database busy at the next look.
 
-## 11. The first reading
+## 10. The first reading
 
-At a run's first reading, when the store kept no bests, `observe` only sets each one (`runtime/achievement.py:180`). Two first readings still change something.
+At a run's first reading, when the store kept no bests, `observe` only sets each one (`runtime/achievement.py:188`). Two first readings still change something.
 
-**A rung climbed before the first reading.** Each generation calls a reading invalid only for an impossible value, such as a minute past 59 or a map past the last (`ram.py:257`, `pokecore/centers.py:65`). Invalid readings past a short grace reload (`emulator.py:775-776`, `gen2/emulator.py:927-928`), and the reload keeps its rung (`runtime/supervision.py:280-281`). If that happens before any reading set the bests, as in a new adventure or with a kept score of another length (`upgraded`), the first valid reading counts nothing and the rung stands. Main started the ladder again there only because it compared its first reading against zeros. A valid reading is no achievement, so the rung stands until the first one, which starts the ladder again (`runtime/supervision.py:354-355`). A new game earns a new area on its first walk out of the house, and a deep run a new best level every 6 to 13 game minutes on average (section 8). Until then the ladder is one rung shorter: a stall reports after two reloads, not three, and gives up after eleven, not twelve (`STALL_RELOADS`, `MAX_RELOADS`). The bound is the first achievement, not a reload's reach, and it takes a glitch.
+**A rung climbed before the first reading.** Each generation calls a reading invalid only for an impossible value, such as a minute past 59 or a map past the last (`ram.py:257`, `pokecore/centers.py:65`). Invalid readings past a short grace reload (`emulator.py:771-772`, `gen2/emulator.py:922-923`), and the reload keeps its rung (`runtime/supervision.py:282-283`). If that happens before any reading set the bests, as in a new adventure or with a kept score of another length (`upgraded`), the first valid reading counts nothing and the rung stands. Main started the ladder again there only because it compared its first reading against zeros. A valid reading is no achievement, so the rung stands until the first one, which starts the ladder again (`runtime/supervision.py:344-346`). A new game earns a new area on its first walk out of the house, and a deep run a new best level every 6 to 13 game minutes on average (section 8). Until then the ladder is one rung shorter: a stall reports after two reloads, not three, and gives up after eleven, not twelve (`STALL_RELOADS`, `MAX_RELOADS`). The bound is the first achievement, not a reload's reach, and it takes a glitch.
 
-**The first reading after the deploy.** Main kept each Pokémon's best level and the most held in its shadow ledger, saved at most once a game minute (main's `runtime/ledger.py:162`). A deploy can restore a game a level or a catch past them, and its first reading then counts `level` or `held` (`runtime/achievement.py:168,172`). It saves the new highs at once (line 182), so the second reading and a later worker restart count nothing. The `level` starts the ladder again, and the alert clock is new at a deploy anyway (`stalls.py:40`). That is one credit per adventure, at the deploy. The other bests compare as main's did.
+**The first reading after the deploy.** Main kept each Pokémon's best level and the most held in its shadow ledger, saved at most once a game minute (main's `runtime/ledger.py:162`). A deploy can restore a game a level or a catch past them, and its first reading then counts `level` or `held` (`runtime/achievement.py:168,172`). It saves the new highs at once (line 182), so the second reading and a later worker restart count nothing. The `level` starts the ladder again, and the alert clock is new at a deploy anyway (`stalls.py:36`). That is one credit per adventure, at the deploy. The other bests compare as main's did.
 
 Tests: `tests/test_gen2_quiet_collection.py` climbs a rung before the first reading, which stands through the first valid reading and goes at the first new area. `tests/test_achievement.py` reads main's store one level and one Pokémon held past its highs: `level` and `held` once, the ladder started again, then nothing, after a worker restart too.

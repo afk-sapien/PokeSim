@@ -74,8 +74,7 @@ def test_exhausted_reloads_block_the_stuck_rung_and_start_over():
     emu = SimpleNamespace(policy=run, snapshot=SimpleNamespace(started=True, map_name='Cherrygrove Pokémon Center 1F'),
                           supervisor=ladder(MAX_RELOADS, exhausted=True), _reset_watch=lambda: resets.append(1),
                           _event=lambda event, snap: journal.append(event.title),
-                          store=SimpleNamespace(autosaves=lambda: journal.append('reloaded') or []),
-                          play_clock=SimpleNamespace(frames=0))
+                          store=SimpleNamespace(autosaves=lambda: journal.append('reloaded') or []))
     Emulator._unstick(emu, 0, 'stuck')
     assert standing_down(run, rung_key('gifts'))
     assert journal == ['Gave up on “Make room for a new partner” for now']

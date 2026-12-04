@@ -38,7 +38,6 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
-from .runtime.achievement import durable
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
@@ -475,8 +474,7 @@ class Emulator(EmulatorBase):
         if stall is None or not snap.valid:
             return
         boss, blackout = boss_attempt(self.policy, before, snap)
-        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None),
-                                   frame=self.play_clock.frames, now=time.time())
+        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
     def _note_progress(self, snap):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
@@ -487,7 +485,7 @@ class Emulator(EmulatorBase):
         invariants.achieved(self, reasons)
         stall = getattr(self, 'stall', None)
         if stall is not None and reasons:
-            stall.progress(self.play_clock.frames, time.time(), durable=bool(durable(reasons)))
+            stall.progress(self.play_clock.frames, time.time())
 
     def _observe_snapshot(self):
         snap = read_snapshot(self.pb.memory, self.frame)
@@ -689,6 +687,8 @@ class Emulator(EmulatorBase):
             # before it goes back in. note_boss_loss ignores trainers outside a boss gym.
             note(snapshot)
         guard = getattr(self, 'loop_guard', None)
+        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
+        self.supervisor.lost(getattr(self, 'stall', None), guard)
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)
@@ -714,10 +714,6 @@ class Emulator(EmulatorBase):
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
         progress_events.reload(self.store, why)
-        if target or not (all_saves and not saves):
-            # A load or a power cycle out of a boss attempt loses it. A hold, a give up, a call off or a run
-            # that keeps playing here leaves the fight going, and it is lost once, when it ends.
-            self.supervisor.lost(getattr(self, 'stall', None), guard, self.play_clock.frames, time.time())
         if target:
             log.warning("%s for %.1f game minutes, reloading %s", why,
                         max(0, self.frame - since_frame) / FRAMES_PER_SECOND / 60, target.name)

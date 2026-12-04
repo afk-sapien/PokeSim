@@ -110,15 +110,6 @@ def test_a_league_restart_the_ladder_would_report_calls_the_run_off_first():
     assert called == [False] * (LEAGUE_RESTARTS - 1) + [True]
 
 
-def test_a_fight_under_way_when_the_league_is_called_off_loses_to_the_new_ladder():
-    """The fight's loss puts back the ladder the call-off started again, not the spent one from before the fight."""
-    supervisor = ladder(STALL_RELOADS, exhausted=True)
-    supervisor.watch_boss(True, False)
-    assert supervisor.call_off_league(0, lambda: True)
-    supervisor.lost()
-    assert (supervisor.reloads, supervisor.exhausted, supervisor.held) == (0, False, None)
-
-
 def test_the_counts_survive_a_worker_restart():
     store = Kv()
     first = Supervisor(store)

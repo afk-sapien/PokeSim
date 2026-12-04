@@ -265,14 +265,10 @@ class Supervisor:
         ``looping`` gives the loop guard's reason, if any, and ``in_league`` whether the party is inside
         the League. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
-
-        A boss attempt under way stays open, since only a load ends the fight (lost), but its progress does
-        not start the ladder again, so the rung is chosen on the ladder from before the attempt.
         """
-        self._keep_ladder()
         if self.reloads >= MAX_RELOADS and give_up():
             reloads = self.reloads
-            self._start_over()
+            self.reset()
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if self.reloads >= MAX_RELOADS or looping():
             first, self.exhausted = not self.exhausted, True
@@ -326,27 +322,9 @@ class Supervisor:
         if not due or not call_off():
             return False
         self.league = (self.league[0], 0)
-        self._start_over()
-        return True
-
-    def _start_over(self):
-        """Start the ladder again after giving up or calling the League off. A boss fight still under way
-        ends later, at its blackout or a load, and its loss then puts back this ladder, not the spent one
-        from before the fight."""
-        if self.held is not None:
-            self.held = (0, False)
         self.reloads, self.exhausted = 0, False
         self._save()
-
-    def _keep_ladder(self):
-        """Put the ladder back where it stood as the boss attempt under way began, if the attempt's progress
-        started it again since."""
-        if self.held is None:
-            return
-        reloads, exhausted = self.held
-        if reloads > self.reloads or exhausted and not self.exhausted:
-            self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
-            self._save()
+        return True
 
     def progressed(self, snapshot, areas, wins, held=None):
         """What the run achieved in ``snapshot`` (Achievements.observe), as a list of reasons. Any but
@@ -373,50 +351,48 @@ class Supervisor:
                 self.unkept = True
         return reasons
 
-    def watch_boss(self, boss, blackout, stall=None, guard=None, frame=None, now=None):
+    def watch_boss(self, boss, blackout, stall=None, guard=None):
         """Hold back the progress of a boss attempt until it ends, and drop it when the attempt is lost.
 
         A team too weak for the Elite Four lost to Lance for 12 hours, and each run earned experience,
         levels and trainer wins on the way, so the stall alert never fired. A loss to a boss is never
         progress. ``boss`` says an attempt is under way, and names the boss when it is the key its
         losses are kept under (planning/league.boss_key). ``blackout`` says the party just fainted. The
-        stall watch, the loop guard and the progress ledger hold their own clocks with the ladder's counts. ``frame`` and
-        ``now`` are the PlayClock frame and the time of a loss (lost).
+        stall watch and the loop guard hold their own clocks with the ladder's counts.
         """
         if blackout and self.held is not None:
-            self.lost(stall, guard, frame, now)
+            self.lost(stall, guard)
         elif boss and self.held is None:
             self.held = (self.reloads, self.exhausted)
             self.boss = boss if isinstance(boss, str) else None
-            self.ledger.attempt()
             if stall is not None:
                 stall.attempt()
             if guard is not None:
                 guard.hold(self.store)
         elif not boss and self.held is not None:
             self.held = self.boss = None
-            self.ledger.settle()
             if stall is not None:
                 stall.settle()
             if guard is not None:
                 guard.settle()
 
-    def lost(self, stall=None, guard=None, frame=None, now=None):
+    def lost(self, stall=None, guard=None):
         """End a boss attempt as a loss, by a blackout or by a reload out of it.
 
-        Its progress does not count, so the ladder, the stall clocks, the loop guard and the progress
-        ledger's stretch go back to where they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
+        Its progress does not count, so the ladder, the stall clocks and the loop guard go back to where
+        they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
         started the ladder again, and the run reloaded six times without a report.
 
-        The stall watch starts its quiet window again at PlayClock ``frame``, once per achievement
-        (StallWatch.lost). A loss to a named boss also writes a ``loss`` row and counts toward the loss
-        loop check (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
+        A loss to a named boss also writes a ``loss`` row and counts toward the loss loop check
+        (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
         """
         if self.held is None:
             return
-        self._keep_ladder()
-        self.ledger.lost()
+        reloads, exhausted = self.held
         boss, self.held, self.boss = self.boss, None, None
+        if reloads > self.reloads or exhausted and not self.exhausted:
+            self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
+            self._save()
         if boss is not None and self.store is not None:
             from .. import progress_events
             progress_events.loss(self.store, boss)
@@ -425,7 +401,7 @@ class Supervisor:
                 self.loss_loop.note(boss, at)
                 self._save()
         if stall is not None:
-            stall.lost(frame, now)
+            stall.lost()
         if guard is not None:
             guard.lost(self.store)
 

@@ -71,7 +71,7 @@ def emulator(streak, frame=1000):
     from test_supervision import ladder
     events = []
     emu = SimpleNamespace(supervisor=ladder(streak), play_clock=SimpleNamespace(frames=frame), history={'maps': []},
-                          stall=SimpleNamespace(progress=lambda frame, now, durable=False: None), previous=None, policy=None)
+                          stall=SimpleNamespace(progress=lambda frame, now: None), previous=None, policy=None)
     emu._note_progress = lambda snapshot, now: Emulator._note_progress(emu, snapshot, now)
     return emu, events
 
@@ -97,7 +97,7 @@ def test_reloading_stops_after_the_cap():
     reloaded = []
     emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None,
                           store=SimpleNamespace(autosaves=lambda: reloaded.append(1) or []),
-                          _reset_watch=lambda: reloaded.append('reset'), play_clock=SimpleNamespace(frames=0))
+                          _reset_watch=lambda: reloaded.append('reset'))
     module.Emulator._unstick(emu, 0.0, 'stuck')
     assert reloaded == ['reset']
     assert STALL_RELOADS <= MAX_RELOADS

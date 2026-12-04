@@ -129,7 +129,7 @@ def emulator(demand):
     from test_supervision import ladder
     restarts = []
     emu = SimpleNamespace(supervisor=ladder(3), play_clock=SimpleNamespace(frames=1000), history={'maps': [1]},
-                          stall=SimpleNamespace(progress=lambda frame, now, durable=False: restarts.append(now)), previous=None,
+                          stall=SimpleNamespace(progress=lambda frame, now: restarts.append(now)), previous=None,
                           data=None, policy=SimpleNamespace(demand=demand))
     return emu, restarts
 
@@ -138,13 +138,8 @@ def emulator(demand):
                                             (mon(PIKACHU, COMMON, trainer=2), {PIKACHU: 1})])
 def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypatch, caught, demand):
     from pokesim.gen2.emulator import Emulator
-    from pokesim.stalls import StallWatch
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
-    emu, _ = emulator(demand)
-    stall = emu.stall = StallWatch(game_minutes=120, real_minutes=0)
-    # An earlier loss spent the credit the run began with.
-    stall.attempt()
-    stall.lost(500, 0.5)
+    emu, restarts = emulator(demand)
     held = [mon(PIKACHU, COMMON)]
     # The catch goes to the PC, so the party's experience stays as it was.
     looks = [gen2_look([TEAM], held), gen2_look([TEAM], held), gen2_look([TEAM], [*held, caught]),
@@ -153,18 +148,15 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
         emu.supervisor.reloads = 3
         Emulator._note_progress(emu, snapshot, float(now))
         emu.previous = snapshot
-        # The first look only sets the bests, the catch alone starts the window again, and it leaves the ladder.
-        assert emu.supervisor.reloads == 3 and stall.since == (2.0 if now >= 2 else 0.5)
-    # The copy is durable credit, so a boss lost after it starts the window again at the loss.
-    emu.supervisor.watch_boss(True, False, stall, frame=2000, now=4.0)
-    emu.supervisor.lost(stall, frame=5000, now=5.0)
-    assert (stall.frame, stall.since) == (5000, 5.0)
+        # The first look only sets the bests, and the catch leaves the ladder where it was.
+        assert emu.supervisor.reloads == 3
+    assert restarts == [2.0]
 
 
 def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
-    """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:927-928 calls _unstick, which
+    """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:922-923 calls _unstick, which
     climbs at 808-810) before any reading set the bests. The first valid reading is no achievement, so the rung
-    stands, and the first new area starts the ladder again (docs/design/achievement-credit.md section 11)."""
+    stands, and the first new area starts the ladder again (docs/design/achievement-credit.md section 10)."""
     from test_supervision import never
 
     from pokesim.gen2.emulator import Emulator

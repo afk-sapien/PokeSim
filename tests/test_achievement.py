@@ -1,7 +1,7 @@
 """One answer to "did the run achieve something" for every watch (docs/design/achievement-credit.md, step 1).
 
 Live supervision, the gate, the scenarios, quiet_unclimbed and the progress ledger each kept a copy.
-These are section 5's tests 1, 4 and 5.
+These are section 5's tests 1 and 5.
 """
 from contextlib import closing
 import sqlite3
@@ -57,35 +57,6 @@ def test_a_flag_set_while_another_clears_is_credit(tmp_path):
             live.progressed(reading(flags=flags), 1, 3)
         found = store.db.execute("SELECT goal, tier, score FROM progress_events WHERE kind = 'event'").fetchall()
         assert [tuple(row) for row in found] == [('funds_will', 'UPKEEP', 2)]
-
-
-def test_a_lost_room_fight_earns_the_gate_nothing(tmp_path, monkeypatch):
-    """Test 4: live gives back what a lost boss attempt earned (Supervisor.watch_boss), and the gate kept it.
-
-    The clock is read after each step, so a gate that never credits the gain, or never gives it back,
-    fails here (docs/design/achievement-credit.md section 9)."""
-    monkeypatch.setattr(rung, '_bundle', lambda *args, **fields: {'kind': 'gate'})
-    run = replay(in_league=lambda snapshot: snapshot.map == 9, constant=lambda snapshot: 'LANCES_ROOM')
-    gate = rung.GateWatch(tmp_path, None, 20, 1000)
-
-    def look(minute, **fields):
-        run.frame = minute * MINUTE
-        return gate(run, reading(**fields))
-
-    def window():
-        return gate.watch.clock.frame // MINUTE
-
-    assert not look(0)
-    assert not look(5, map=9)
-    assert not look(10, map=9, in_battle=2, experience=1500)
-    # The gain in the room counts while the attempt runs.
-    assert window() == 10 and gate.watch.clock.held is not None
-    assert not look(12, map=9, in_battle=2, experience=1500, fainted=True)
-    # The loss gives it back and starts the window again at the loss, without credit.
-    assert window() == 12 and gate.watch.clock.held is None and not gate.watch.clock.earned
-    assert not look(13, experience=1500)
-    assert not look(31, experience=1500)
-    assert look(32, experience=1500)
 
 
 # What main's Supervisor and progress ledger (8b37ab43) kept for a run with 9 badges, 2 owned, 4 areas,
@@ -354,7 +325,7 @@ def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_pat
 
 def test_every_watch_credits_the_same_readings(tmp_path):
     """Test 5: one sequence through live, the gate, quiet_unclimbed and the progress ledger. Its reloads are plain
-    readings, so each caller's own reload, through the code it runs, is test_loss_window's credit case."""
+    readings, so each caller's own reload, through the code it runs, is test_credit_every_caller."""
     best = dict(badges=0x01FF, flags=b'\x02')
     sequence = [
         reading(),                                        # 1 the first reading only sets the bests

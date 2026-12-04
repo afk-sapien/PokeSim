@@ -5,7 +5,6 @@ the watchdog reloaded it. That experience started the ladder again, since the bo
 only on a blackout, and each reload restarted the quiet clock. The run reloaded six times and never
 said it was stuck.
 """
-import time
 from types import SimpleNamespace
 
 from pokesim.gen2.emulator import Emulator
@@ -55,15 +54,15 @@ def crystal(tmp_path):
     return emu
 
 
-def observe(emu, where, minutes=10, fainted=False):
+def observe(emu, where, minutes=10):
     """One observation in ``where``, as Emulator._observe runs the boss watch and then the progress watch."""
     emu.play_clock.advance(minutes * MINUTE)
     emu.frame += minutes * MINUTE
     party = (SimpleNamespace(species=TYPHLOSION, trainer_id=1, dvs=(9, 9), experience=emu.experience, egg=False),)
-    snapshot = SimpleNamespace(valid=True, started=True, map=where, map_name=str(where), all_fainted=fainted,
+    snapshot = SimpleNamespace(valid=True, started=True, map=where, map_name=str(where), all_fainted=False,
                                in_battle=2 if where == GYM else 0, hall_of_fame_count=0, badges=0x1F,
                                event_flags=b'\x07', owned={1, 2, 3}, party=party, stored=())
-    Emulator._watch_boss(emu, emu.previous, snapshot, 0.0)
+    Emulator._watch_boss(emu, emu.previous, snapshot)
     Emulator._note_progress(emu, snapshot, 0.0)
     emu.snapshot = emu.previous = snapshot
 
@@ -72,6 +71,7 @@ def test_reloads_out_of_chucks_gym_climb_the_ladder_and_the_third_reports(tmp_pa
     emu = crystal(tmp_path)
     try:
         observe(emu, CITY)
+        quiet_since = emu.stall.frame
         quiet = []
         for attempt in range(1, 8):
             observe(emu, CITY)
@@ -86,17 +86,13 @@ def test_reloads_out_of_chucks_gym_climb_the_ladder_and_the_third_reports(tmp_pa
             Emulator._unstick(emu, emu.frame, 'no progress')
             assert emu.reloaded == attempt and emu.supervisor.reloads == attempt
             assert emu.reports.count('Stuck? The adventure had to reload three times') == (attempt >= STALL_RELOADS)
-            # A reload out of the attempt is a loss. The first starts the quiet stretch again, once, and
-            # the later ones find nothing achieved since, so it runs on from the first loss.
-            if attempt == 1:
-                quiet_since = emu.play_clock.frames
+            # A reload is not progress, so the quiet stretch runs on from before the first attempt.
             assert emu.stall.frame == quiet_since and emu.stall.held is None
             quiet.append(emu.stall.game_minutes(emu.play_clock.frames))
         assert quiet == sorted(quiet) and len(set(quiet)) == 7
         assert emu.loop_guard.reason is None
         assert emu.supervisor.stalled and emu.stall.stalled(emu.play_clock.frames)
-        # The loss started the real-time clock as well, at the time it happened.
-        assert emu.stall.check(emu.play_clock.frames, time.time() + 1e9)[0] == quiet[-1]
+        assert emu.stall.check(emu.play_clock.frames, 1e9)[0] == quiet[-1]
         # A worker restart keeps the count, so the eighth reload climbs from seven.
         assert Supervisor(emu.store).reloads == 7
     finally:
