@@ -1,6 +1,22 @@
 # A boss attempt as one transaction
 
-Status: parked, superseded by measurement, 2026-12-04. The outside review of this note (appendix) found its rule cannot be met as written. The lead first measures how often a lost boss attempt does anything wrong on real runs, then picks a design. Nothing here is built.
+Status: closed, measured 2026-12-04, reopen only on a real case. Nothing here is built, and this branch stays unmerged. The outside review of this note (appendix) found its rule cannot be met as written. The lead then had the six weak spots that PR #877 lists under "Boss attempts: unchanged from main, known weak" measured on real runs. None did harm, so main keeps its attempt code as it is.
+
+## Measured, 2026-12-04
+
+The measurement read the eight running hosted adventures, read-only, and the ladder gate run of the heal loop PR (215 runs). It found 19 lost boss attempts, all in the League: 6, 1 and 12 in three adventures, and none in the other five. 18 blacked out and 1 reloaded.
+
+| #877 weak spot | Count | How it was read |
+|---|---|---|
+| 1. A lost run trips the stall alert at once | 0 of 19 | no stall alert and no capture in the 15 real minutes after a loss row |
+| 2. A stretch captured again after a loss | 0 | no capture after a loss starts at the same quiet frame as an earlier one |
+| 2. The kept save is from inside the lost fight | not countable | only the 1 reload loss loaded a save, and the store does not say which |
+| 3. A lost room fight keeps its credit outside live | 2 of 215 ladder runs | a League goal followed by `train_league`, both Gen I, no reload in either |
+| 4. Holds that load nothing write loss rows | 0 of 19 | every loss row has a blackout or a reload row within 30 seconds |
+| 5. A busy database skips the stall watch's loss | 0 | no "database is locked" inside `lost` in the kept logs, which cover one of the 19 losses. No capture came right after a loss |
+| 6. A restart during an attempt forgets it | 0 of 19 | no restart row in the hour before a loss |
+
+Reopen on a real case: a loss row followed by a wrong alert, a second capture of one stretch, a reload into the lost fight, or loss rows with no load between them.
 
 Earlier status: proposal, 2026-12-04, no behaviour change. Every `file:line` is on main at c3d01630. A line marked "ref" is on `ref/boss-attempt-round3` at 07523d9d, round three of PR #877. The outside review read 0177940d, so its line numbers differ.
 
@@ -159,6 +175,8 @@ The state each caller exposes for the comparison:
 | `find_stalls` | the open stall, its recovered line, and the escape and give-up counts |
 
 ## 8. Order of work
+
+Closed with the note on 2026-12-04, kept as it was planned.
 
 1. The test PR: the generator, the model, the seven callers' step functions and the pinned seeds. Each failing caller is marked xfail with its bug number.
 2. The Attempt PR: `runtime/attempt.py`, the `boss-attempt-v1` record, begin, the one-write settle and the restart. The ladder and the loss row move onto it first, since they are the settle write. Bug 3's marks come off.
