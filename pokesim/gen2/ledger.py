@@ -547,9 +547,9 @@ def hunt_balls(data, snapshot):
 
 
 def ball_affordable(data, snapshot):
-    """Whether the shop's ball errand can buy a ball: the cheapest it looks for costs no more than the
-    money past what the reservations hold, the check the errand makes before a trip."""
-    return min(price(data, name) for name in ball_names(snapshot)) <= snapshot.money - held_money(data, snapshot, 'balls')
+    """Whether the shop's ball errand can buy a ball: a Poké Ball, the cheapest it looks for, costs no
+    more than the money past what the reservations hold, as ball_sale counts it."""
+    return price(data, 'POKE_BALL') <= snapshot.money - held_money(data, snapshot, 'balls')
 
 
 def money_needs(data, snapshot):
