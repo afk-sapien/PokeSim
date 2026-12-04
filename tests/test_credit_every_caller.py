@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import pytest
 
 from pokecore.emulator_state import checkpoint_metadata
-from pokesim import scenarios
+from pokesim import config, scenarios
 from pokesim.emulator import Emulator
 from pokesim.events import RunMemory
 from pokesim.invariants import Invariants
@@ -121,21 +121,35 @@ def red_worker(stall):
     return emu
 
 
+def reload_on_load(emu, tape):
+    """The cartridge goes back to before the battle only when the worker's loader loads the save into it."""
+    emu.pb.load_state.side_effect = lambda state: tape.reload(emu.play_clock.frames // MINUTE)
+
+
 def live_red(plan, tmp_path, monkeypatch):
-    """Red's worker: each reading goes through Emulator._observe, and a reload resets what a load resets."""
+    """Red's worker: each reading goes through Emulator._observe, and a reload through its _load_state_file."""
     stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
     emu = red_worker(stall)
-    for minute in range(len(plan)):
-        emu.play_clock.frames = emu.frame = minute * MINUTE
-        if tape.hung(minute):
-            # Emulator._unstick loads a save from before the battle, and the load resets the run's reads this way.
-            tape.reload(minute)
-            Emulator._reset_transient(emu, clear_observation=True)
-        reading = gen1(minute, tape)
-        monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: reading)
-        emu._observe()
-        if stall.stalled(minute * MINUTE):
-            return minute, QUIET_REASON
+    emu.store = Store(tmp_path / 'red')
+    emu.store.upgrade_trade_preferences = lambda party: None
+    emu.policy.load_state_dict = lambda state: None
+    monkeypatch.setattr('pokesim.emulator.open_state', lambda path: io.BytesIO(b'state'))
+    monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: gen1(emu.play_clock.frames // MINUTE, tape))
+    reload_on_load(emu, tape)
+    save = emu.store.write_checkpoint(b'state', {**checkpoint_metadata(), 'rom_sha1': 'unverified-test-rom',
+                                                 'policy': config.POLICY, 'frame': 0, 'policy_state': {},
+                                                 'run_memory': {}})
+    with closing(emu.store):
+        for minute in range(len(plan)):
+            emu.play_clock.frames = emu.frame = minute * MINUTE
+            if tape.hung(minute):
+                # Emulator._unstick loads a save from before the battle.
+                emu._load_state_file(save)
+                assert tape.reloaded == minute
+                emu.play_clock.frames = emu.frame = minute * MINUTE
+            emu._observe()
+            if stall.stalled(minute * MINUTE):
+                return minute, QUIET_REASON
     return None
 
 
@@ -168,14 +182,15 @@ def live_gold(plan, tmp_path, monkeypatch):
     emu._read = lambda observe=False: gen2(emu.frame // MINUTE, tape)
     save = emu.store.write_checkpoint(b'state', {**checkpoint_metadata(), 'generation': 2, 'rom_sha1': 'rom', 'frame': 0,
                                                  'policy_state': {}, 'run_memory': {}, 'gen2_history': emu.history})
+    reload_on_load(emu, tape)
     stall.progress(0, 0.0)
     with closing(emu.store):
         for minute in range(len(plan)):
             emu.play_clock.frames = emu.frame = minute * MINUTE
             if tape.hung(minute):
                 # Emulator._unstick loads a save from before the battle.
-                tape.reload(minute)
                 emu._load_state_file(save)
+                assert tape.reloaded == minute
                 emu.play_clock.frames = emu.frame = minute * MINUTE
             emu._observe()
             if stall.stalled(minute * MINUTE):
