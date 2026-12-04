@@ -70,7 +70,7 @@ def test_repeated_gen1_league_blackouts_trip_the_stall_while_experience_keeps_ri
         s = snap(map=MAPS[room], party=party, badges=255)
         # As Emulator._observe_snapshot does.
         Emulator._watch_boss(emu, before, s)
-        Emulator._note_progress(emu, before, s)
+        Emulator._note_progress(emu, s)
         before = s
         alerts.append(stall.check(frame, time.time() + 60))
 
