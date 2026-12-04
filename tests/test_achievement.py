@@ -226,6 +226,16 @@ def test_a_copy_is_its_trainer_dvs_and_species():
     assert copies.credit([SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 5), species=26, level=30)]) != []
 
 
+def test_copies_given_once_through_are_credited_and_kept():
+    """credit read its Pokémon twice, so a generator gave its keys and then no copy, and the table kept them as
+    credited with nothing returned or saved."""
+    store = {}
+    copies = Achievements(SimpleNamespace(set=store.__setitem__, get=store.get))
+    copy = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
+    assert copies.credit(mon for mon in [copy]) == [copy] and store
+    assert copies.credit(iter([copy])) == []
+
+
 class BusyOnce(dict):
     """A store whose first write finds the database held by another connection."""
 

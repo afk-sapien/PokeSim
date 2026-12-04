@@ -110,6 +110,7 @@ class Achievements:
 
         The table changes only once the store kept it. A busy database fails the save and the worker's pass, which
         keeps its previous snapshot, so the next look presents the same copy and credits it."""
+        mons = list(mons)
         keys = [mon_key(mon) for mon in mons]
         new = [mon for mon, key in zip(mons, keys) if key not in self.copies]
         copies = dict(self.copies)
