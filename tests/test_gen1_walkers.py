@@ -3,6 +3,8 @@
 The route index kept only people who stand still, so a walker in a corridor was routed through and
 the walk bumped into it, on the learned steps and the drawn ones, ordinary and open routes alike.
 """
+from types import SimpleNamespace
+
 import pytest
 
 from pokesim.policies import navigation
@@ -68,6 +70,25 @@ def test_a_walker_closes_the_corridor_only_for_now(hall):
     hall[HALL]['objects'][0][3] = 'STAY'
     still = at(navigation.Navigator(), (2, 1))
     assert routes(still) == (None, None) and not still.closed_for_now(START, {END}, 100)
+
+
+@pytest.mark.parametrize('move', ['WALK', 'STAY'])
+def test_a_project_stands_down_only_when_more_than_a_walker_closes_its_way(hall, move):
+    # The whole no-route turn (StrategicPolicy._no_route): a walker in the corridor leaves the project to
+    # its short wait, and a person who stands there for good stands the project down as before.
+    from pokesim.policies.progression import Goal
+    from pokesim.policies.strategic import StrategicPolicy
+    hall[HALL]['objects'][0][3] = move
+    policy = StrategicPolicy(42)
+    policy.nav = at(navigation.Navigator(), (2, 1))
+    assert routes(policy.nav) == (None, None)
+    abandoned = []
+    # A project under way, with the director's record the failed attempt goes to.
+    policy.collection = SimpleNamespace(director=policy.collection.director, project=True, abandon=abandoned.append)
+    goal = Goal('collect_dex', 'Catch a Pokémon', 'Reach the grass', (END,))
+    policy._no_route(snap(map=HALL, x=START[1], y=START[2], frame=100), goal)
+    assert policy.mode == 'no route' and policy.no_route_waiting(goal)
+    assert abandoned == ([] if move == 'WALK' else ['No route to Catch a Pokémon']), abandoned
 
 
 def test_a_still_person_in_the_corridor_blocks_as_before(hall):

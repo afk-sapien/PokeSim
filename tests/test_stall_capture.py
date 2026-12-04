@@ -20,7 +20,7 @@ from pokesim.stalls import BEFORE_STALL_CHECKPOINT, FRAMES_PER_GAME_MINUTE as MI
 from pokesim.store import Store
 
 from test_loop_guard import add
-from test_stall_bundles import MANIFEST, game
+from test_stall_bundles import MANIFEST, game, stalled
 from test_supervision import ladder
 
 LOOP = 'It received and released Totodile 6 times without other progress'
@@ -236,6 +236,21 @@ def cli(tmp_path):
         return main(['capture', str(source), '--name', name, '--root', str(root), '--index', str(index), *more])
     run.root, run.index = root, index
     return run
+
+
+def test_a_repeat_bundle_is_kept_whole_and_captures_as_its_own_kind(tmp_path, cli):
+    # The bundle a reload that would repeat one that changed nothing keeps (test_battle_reload_repeat.py).
+    playing = game(tmp_path, supervisor=ladder(5), input_epoch=0, _handle_events=lambda events, snap: None)
+    Emulator._autosave(playing)
+    capture.keep_before(stalled(playing), playing.store.autosaves()[-1], playing.snapshot)
+    folder = capture.keep(playing, 'repeat', 'battle never ended')
+    found, report = kept(playing.store)
+    assert found == folder
+    assert (report['kind'], report['why'], report['has_before']) == ('repeat', 'battle never ended', True)
+    assert (folder / 'noticed.state').read_bytes() == b'state'
+    cli(folder, 'tower-repeat')
+    row, = tomllib.loads(cli.index.read_text(encoding='utf-8'))['scenario']
+    assert row['kind'] == 'repeat' and row['kind'] in capture.KINDS
 
 
 def test_capture_keeps_the_scenario_and_writes_its_row(tmp_path, cli):
