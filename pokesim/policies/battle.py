@@ -33,7 +33,19 @@ WEARING = 8 | 16
 ASLEEP_OR_FROZEN = 7 | FROZEN
 # The game's attack once every move is out of PP: Normal, so it cannot touch a Ghost.
 STRUGGLE = 165
-HOPELESS = 'Nobody here can act and this foe never attacks, so only an earlier save ends the battle'
+# Damage that skips the type matchup. pokered engine/battle/core.asm: the SetDamageEffects (Seismic Toss,
+# Night Shade, Sonic Boom, Dragon Rage, Psywave, Super Fang) jump past AdjustDamageForMoveType, and so do
+# Counter and Bide. Counter is the one move among them with no effect of its own.
+UNCHECKED = ('SPECIAL_DAMAGE_EFFECT', 'SUPER_FANG_EFFECT', 'BIDE_EFFECT')
+COUNTER = 68
+# Moves that bring another move, and confusion, in which the foe may hit itself.
+BORROWED = ('METRONOME_EFFECT', 'MIRROR_MOVE_EFFECT', 'MIMIC_EFFECT', 'TRANSFORM_EFFECT', 'CONFUSION_EFFECT')
+# A foe's own moves that cost it HP: recoil, a crash on a miss, Explosion, Substitute, and the confusion
+# that follows Thrash or Petal Dance.
+SELF_HARM = ('RECOIL_EFFECT', 'JUMP_KICK_EFFECT', 'EXPLODE_EFFECT', 'SUBSTITUTE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT')
+PP_RESTORES = (ITEMS['ETHER'], ITEMS['MAX_ETHER'], ITEMS['ELIXER'], ITEMS['MAX_ELIXER'])
+REVIVES = (ITEMS['REVIVE'], ITEMS['MAX_REVIVE'])
+HOPELESS ='Nobody here can act and this foe never attacks, so only an earlier save ends the battle'
 HEALING = {ITEMS["POTION"]: 20, ITEMS["SUPER_POTION"]: 50, ITEMS["HYPER_POTION"]: 200,
            ITEMS["MAX_POTION"]: 999, ITEMS["FULL_RESTORE"]: 999,
            ITEMS["FRESH_WATER"]: 50, ITEMS["SODA_POP"]: 60, ITEMS["LEMONADE"]: 80}
@@ -99,6 +111,52 @@ def hurts(mon, enemy):
     return False
 
 
+def can_hurt(mid, enemy):
+    """Whether move ``mid`` can take HP from ``enemy`` in some turn. Unlike the move scorer this asks only
+    what the game rules out: a type immunity, poison into a Poison type, Leech Seed into a Grass type."""
+    if not mid:
+        return False
+    move = MOVES.get(mid)
+    if move is None or mid == COUNTER or move['effect'] in UNCHECKED + BORROWED:
+        return True
+    if move['effect'] == 'POISON_EFFECT':
+        return 3 not in enemy.types
+    if move['effect'] == 'LEECH_SEED_EFFECT':
+        return 22 not in enemy.types
+    return bool(move['power']) and effectiveness(move['type'], enemy.types) > 0
+
+
+def hurting_impossible(snapshot, me, enemy, active, worn=False):
+    """Whether nothing in reach can ever take HP from the trainer's foe out, so the battle ends in a loss.
+
+    Every standing member counts, a fainted one too while a Revive is in the bag, and the battler out
+    with both its own moves and those of its party copy. Each move with PP counts, a spent one too while
+    an Ether or Elixir is in the bag, and Struggle comes to anyone once the PP runs out. Struggle is
+    Normal, so this holds only against a Ghost. A foe poisoned, burned, seeded (``worn``) or confused, or
+    one that knows a move that costs it HP, can lose its HP whatever the team does.
+    """
+    if snapshot.in_battle != 2 or worn or enemy.status & WEARING:
+        return False
+    if any(MOVES.get(mid, {}).get('effect') in SELF_HARM for mid in enemy.moves if mid):
+        return False
+    if effectiveness(MOVES[STRUGGLE]['type'], enemy.types):
+        return False
+    bag = {item for item, qty in snapshot.items if qty > 0}
+    restores, revives = bag.intersection(PP_RESTORES), bag.intersection(REVIVES)
+    for i, mon in enumerate(snapshot.party):
+        if i != active and mon.hp <= 0 and not revives:
+            continue
+        for battler in (mon, me) if i == active else (mon,):
+            if any((pp or restores) and can_hurt(mid, enemy) for mid, pp in zip(battler.moves, battler.pp)):
+                return False
+    return True
+
+
+def spent(mon):
+    """Whether a move it knows is out of PP. A Kakuna that only ever had Harden is not spent."""
+    return any(mid and not pp for mid, pp in zip(mon.moves, mon.pp))
+
+
 def turn_never_comes(me, pick):
     """Whether the game skips this battler's turn with no end in sight. Sleep and freeze skip the turn, and
     nothing counts freeze down. Sleep counts down on the battler's own turn, which ends before the count
@@ -109,10 +167,21 @@ def turn_never_comes(me, pick):
     return bool(me.status & ASLEEP_OR_FROZEN) and not counts_down
 
 
-def lose_attempt(snapshot, me, enemy, active, slot):
-    """Nobody can end the battle, so the member the foe hurts most, by its best hit as a share of HP, goes
-    in or stays in. The loss comes soon and the blackout heals everyone at a Pokémon Center. A foe that
-    hurts nobody cannot end the battle either."""
+def lose_attempt(snapshot, enemy, active, slot):
+    """Nobody can end the battle and this foe never knocks the battler out. A partner it does attack
+    loses the attempt instead, and the blackout heals everyone at a Pokémon Center."""
+    targets = [(max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / mon.hp, i)
+               for i, mon in enumerate(snapshot.party)
+               if i != active and mon.hp > 0 and not foe_never_attacks(enemy, mon)]
+    if targets:
+        return Decision("switch", max(targets)[1], reason="Nobody can act, so let the foe end an attempt that cannot be won")
+    return Decision("fight", slot, reason=HOPELESS, hopeless=True)
+
+
+def accept_loss(snapshot, me, enemy, active, slot):
+    """Hurting the foe is impossible (hurting_impossible), so the member the foe hurts most, by its best
+    hit as a share of HP, goes in or stays in. The loss comes soon and the blackout heals everyone at a
+    Pokémon Center. A foe that hurts nobody cannot end the battle either."""
     targets = []
     for i, mon in enumerate(snapshot.party):
         mon = me if i == active else mon
@@ -477,12 +546,13 @@ def useful_capture(snapshot, species, level, required_move=None, keeps=None):
 
 
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
-                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
+                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, worn=False):
     """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
     ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
     ``reserve`` says whether a catch with its own rule may take the upgrade slot
     (collection.reserve_allows). An owned species asks ``keeps``, which holds the slot already.
-    ``pick`` is the player's pick byte, as in turn_never_comes."""
+    ``pick`` is the player's pick byte, as in turn_never_comes. ``worn`` says the foe is seeded or
+    confused, as in hurting_impossible."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
@@ -599,12 +669,17 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             partners.append((offense[0][0] if offense else 0, mon.hp, i))
         if partners:
             return Decision("switch", max(partners)[2], reason="Nothing here can hurt the foe, so bring in the partner who hurts it most")
-        if snapshot.in_battle == 2 and not any(i != active and mon.hp > 0 and hurts(mon, enemy)
-                                               for i, mon in enumerate(snapshot.party)):
-            # Nobody standing can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
+        if hurting_impossible(snapshot, me, enemy, active, worn):
+            # Nothing in reach can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
             # In red/badges_4 a Ghost's fixed-damage move wore a Pokémon Tower team down for 10,965
             # frames while a member its attack cannot touch stayed in.
-            return lose_attempt(snapshot, me, enemy, active, slot)
+            return accept_loss(snapshot, me, enemy, active, slot)
+        if snapshot.in_battle == 2 and spent(me):
+            # Items spent on a spent battler only lengthen a battle it cannot win. A battler that never
+            # had an attack, such as an early Kakuna, keeps the usual path.
+            if foe_never_attacks(enemy, me):
+                return lose_attempt(snapshot, enemy, active, slot)
+            return Decision("fight", slot, reason="Nothing left here can hurt the foe, so spend no items keeping it in")
     item_index = healing_item(snapshot.items, me, incoming)
     if item_index is not None:
         return Decision("item", item_index, active, "Recover HP or cure status before attacking")
@@ -624,7 +699,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if snapshot.in_battle == 1:
             return Decision("run", reason="Leave a battle that a Pokémon whose turn never comes cannot finish")
         if foe_never_attacks(enemy, me):
-            return lose_attempt(snapshot, me, enemy, active, slot)
+            return lose_attempt(snapshot, enemy, active, slot)
     revive = fighter_revive(snapshot, active) if snapshot.in_battle == 2 else None
     if revive is not None and me.hp <= incoming * 2 and not (moves and damage(me.moves[slot], me, enemy) >= enemy.hp):
         # Only when this battler falls within two of the foe's hits, and its attack would not end the foe.
