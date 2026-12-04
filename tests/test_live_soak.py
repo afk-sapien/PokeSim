@@ -6,9 +6,11 @@ only the gate.
 import json
 import sqlite3
 import subprocess
+import tarfile
 from types import SimpleNamespace
 
 import pytest
+from test_store_busy import wal_only_rows
 
 from pokesim.events import release_title
 from pokesim.gen2.rewards import gift_title as gen2_gift_title
@@ -755,6 +757,19 @@ def test_the_copy_keeps_running_adventures_and_drops_private_files():
                  'app/auth.sqlite', 'app/cli.token', 'app/adventures/aid/states/event-3.state',
                  'app/adventures/aid/shots/a.png'):
         assert not keep(name), name
+
+
+def test_a_running_adventure_only_in_the_registry_wal_is_read_and_kept(tmp_path):
+    live = tmp_path / 'live'
+    live.mkdir()
+    db = wal_only_rows(live / 'app.sqlite', 'adventures', ('id', 'desired_state', 'archived'), [('aid', 'running', 0)])
+    backup = tmp_path / 'backup.tar.gz'
+    with tarfile.open(backup, 'w:gz') as archive:
+        for name in ('app.sqlite', 'app.sqlite-wal'):
+            archive.add(live / name, f'./app/{name}')
+    db.close()
+    assert live_soak.registry_running(backup, tmp_path / 'scratch') == (['aid'], 0)
+    assert live_soak._keep(SimpleNamespace(name='./app/app.sqlite-wal'), {'aid'})
 
 
 def test_the_copied_registry_loses_notifications_trades_and_stopped_adventures(tmp_path):
