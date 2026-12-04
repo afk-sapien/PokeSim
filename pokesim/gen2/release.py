@@ -11,6 +11,8 @@ counts in what the release costs, as it does for a release straight from the box
 item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
 the bag or another Pokémon keeps a copy, so the last copy never leaves.
 """
+from pokecore.identity import family
+
 from ..trade.preferences import identity, signature
 from .facts import facts
 
@@ -74,42 +76,64 @@ def _pair(value):
 
 
 # Collection keys holding the copy a rung withdrew from the PC for its own work (training.identity), until
-# that work ends or the rung gives up. plan_partners lists it, so hatch_spares leaves it, and every other
-# PC deposit takes it last (breeding.carried).
+# that work ends or the rung gives up, with its species under the key plus SPECIES (claim). plan_partners
+# lists it, so hatch_spares leaves it, and every other PC deposit takes it last (breeding.carried).
 NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
+SPECIES = '_species'
+
+
+def claim(collection, key, mon):
+    """Record ``mon`` as the copy the rung behind ``key`` (CLAIMS) withdrew for its own work."""
+    collection[key], collection[key + SPECIES] = [mon.trainer_id, list(mon.dvs)], mon.species
+
+
+def unclaim(collection, key):
+    collection.pop(key, None)
+    collection.pop(key + SPECIES, None)
+
+
+def partner(pair, species=None):
+    """A copy a plan relies on, as (trainer, DVs, evolution family). Trainer ID and DVs alone are not unique
+    (breeding.member), so the family tells a lookalike of another species apart, and holds the copy through
+    an evolution as training.find does. A plan that recorded no species keeps None, which holds any copy."""
+    pair = _pair(pair)
+    return pair and (*pair, None if species is None else family(species))
+
+
+def holds(partners, mon):
+    """Whether ``mon`` is one of ``partners`` (plan_partners): by a string key, or by trainer, DVs and family."""
+    trainer, dvs = mon.trainer_id, tuple(mon.dvs)
+    return ((trainer, dvs, None) in partners or (trainer, dvs, family(mon.species)) in partners
+            or any(key in partners for key in _keys(mon)[:2]))
 
 
 def _claims(collection):
     parents = [_pair(pair) for pair in (collection.get('breeding') or {}).get('parents', ())]
-    pairs = [(key, _pair(collection.get(key))) for key in CLAIMS]
-    return [(key, pair) for key, pair in pairs if pair and (key != BREED_CLAIM or pair in parents)]
+    found = [(key, partner(collection.get(key), collection.get(key + SPECIES))) for key in CLAIMS]
+    return [(key, copy) for key, copy in found if copy and (key != BREED_CLAIM or copy[:2] in parents)]
 
 
 def claims(collection):
-    """The copies rungs withdrew for their own work (CLAIMS), as (trainer, DVs) pairs. A Day Care partner's
-    claim holds while the breeding project still names it a parent, so an ended project or an older save
-    claims nothing."""
-    return [pair for _, pair in _claims(collection)]
+    """The copies rungs withdrew for their own work (CLAIMS), as partners. A Day Care partner's claim holds
+    while the breeding project still names it a parent, so an ended project or an older save claims nothing."""
+    return [copy for _, copy in _claims(collection)]
 
 
 def claimed(collection, mon):
-    """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS). Trainer ID and DVs alone are not
-    unique, so the Day Care partner's claim also needs the species the errand withdrew (breeding.member)."""
-    pair, species = (mon.trainer_id, tuple(mon.dvs)), collection.get('breed_withdraw_species')
-    return any(claim == pair and (key != BREED_CLAIM or species in (None, mon.species))
-               for key, claim in _claims(collection))
+    """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS)."""
+    return holds(claims(collection), mon)
 
 
 def plan_partners(collection):
     """Identities a running plan relies on: breeding parents, trainees, copies a rung withdrew for its own
-    work (CLAIMS) and assembled teams."""
+    work (CLAIMS) and assembled teams. Each copy is a partner, with the species where the plan recorded it."""
     keys = set(claims(collection))
     breeding = collection.get('breeding') or {}
-    pairs = list(breeding.get('parents', ()))
+    keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training')):
         if project:
-            pairs.append(project.get('identity'))
-    keys.update(pair for pair in map(_pair, pairs) if pair)
+            keys.add(partner(project.get('identity'), project.get('species')))
+    keys.discard(None)
     tower = collection.get('tower') or {}
     keys.update(key for key in [*collection.get('activity_team', ()), *tower.get('team', ()), *tower.get('original', ())]
                 if isinstance(key, str))
@@ -417,7 +441,7 @@ def entries(snapshot, names, preferences=None, partners=(), stock=(), owners=Non
         rows.append(Entry(
             None if mon.box is None else (mon.box, mon.position), group(mon.species, mon.dvs), names.get(mon.species, '?'),
             mon.level, mon.experience, tuple(mon.dvs), tuple(mon.stat_exp), bool(mon.egg), origin,
-            bool(locked & keys), bool(set(partners) & keys), bool(offered & keys) or mon.species in stock,
+            bool(locked & keys), holds(partners, mon), bool(offered & keys) or mon.species in stock,
             requested[named[index]] if index in named else '', mon,
             bool(offered & keys) and mon.species not in stock))
     return rows

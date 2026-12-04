@@ -82,6 +82,18 @@ def test_valuable_copies_go_last_and_eggs_keep_and_partners_stay():
     assert order == [plain, trained]
 
 
+def test_a_lookalike_of_a_partner_from_another_family_is_a_spare():
+    # Trainer ID and DVs alone are not unique, so a partner the plan recorded with its species holds only
+    # copies of that species' family. One recorded without it holds any, as older saves did.
+    ditto, eevee = 132, 133
+    twin = mon(eevee, position=1, trainer_id=777, dvs=(5, 5, 5, 5, 5))
+    stored = snapshot([strong(eevee), twin])
+    recorded = {'breeding': {'parents': [[777, [5, 5, 5, 5, 5]], [1, [1, 1, 1, 1, 1]]], 'species': [ditto, eevee]}}
+    assert spares(stored, partners=plan_partners(recorded)) == [twin]
+    older = {'breeding': {'parents': recorded['breeding']['parents']}}
+    assert spares(stored, partners=plan_partners(older)) == []
+
+
 def test_perfect_and_rare_dv_copies_go_after_plain_ones():
     perfect = [mon(16, position=index, dvs=(15, 15, 15, 15, 15)) for index in range(2)]
     rare = mon(16, position=2, dvs=(13, 15, 15, 14, 15))

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from pokesim.gen2 import breeding, npc_trades, quests
 from pokesim.gen2.breeding import carried, hatch_spares
 from pokesim.gen2.menus import Storage
-from pokesim.gen2.npc_trades import TRADES, candidate, kept
+from pokesim.gen2.npc_trades import TRADES, candidate, guarded, kept
 from pokesim.gen2.training import identity
 
 TIM = TRADES['gold'][2]
@@ -148,3 +148,38 @@ def test_a_saved_withdrawal_from_an_older_project_claims_nothing():
     run, party, parent = breeding_partner(breeding=stale)
     assert not carried(run, party, parent)
     assert 1 in hatch_spares(run, party)
+
+
+def test_a_lookalike_of_a_day_care_parent_from_another_family_is_no_partner_in_any_pc_decision():
+    # The plan's partners carry the species, so the hatching trip and the NPC trades see the same copy
+    # the claim does (breeding.carried).
+    run, party, parent = breeding_partner()
+    twin = mon(EEVEE, 10, parent.dvs)
+    party = view((LEAD, twin, party.party[2]))
+    assert hatch_spares(run, party) == [1, 2]
+    assert not guarded(twin, kept(run))
+    assert guarded(parent, kept(run))
+
+
+def test_the_trainee_stays_through_its_evolution_but_a_lookalike_of_another_family_does_not():
+    KRABBY, KINGLER = 98, 99
+    values = dvs(5, 6, 7, 8)
+    run = policy('collection_hatch', training={'identity': [1, list(values)], 'species': KRABBY})
+    evolved, twin = mon(KINGLER, 30, values), mon(EEVEE, 10, values)
+    assert hatch_spares(run, view((LEAD, evolved, twin))) == [2]
+
+
+def test_a_withdrawn_copy_claims_no_lookalike_of_another_family(monkeypatch):
+    run, party, cutter, copy = trade_copy(monkeypatch)
+    twin = mon(EEVEE, 12, copy.dvs)
+    assert not carried(run, view((LEAD, cutter, twin)), twin)
+    assert carried(run, party, copy)
+    # A claim saved before claims named the species holds any copy with its trainer and DVs.
+    run.collection.pop('npc_trade_withdraw_species')
+    assert carried(run, view((LEAD, cutter, twin)), twin)
+    boxed = mon(43, 10, dvs(5, 6, 7, 8), box=0, position=0)
+    run = policy('collection_stone_pc', stone_show=list(LEAF_SHOW))
+    assert quests.arrive(run, view((LEAD,), (boxed,))) == 'a'
+    twin = mon(EEVEE, 10, boxed.dvs)
+    assert not carried(run, view((LEAD, twin)), twin)
+    assert carried(run, view((LEAD, withdrawn(boxed))), withdrawn(boxed))
