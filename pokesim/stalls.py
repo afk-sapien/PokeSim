@@ -297,9 +297,9 @@ class LoopGuard:
             self.held = self.since
 
     def settle(self):
-        """Keep the progress of a boss attempt that ended without a blackout."""
+        """Keep the progress of a boss attempt that ended without a blackout, which the next scan reads."""
         with self.lock:
-            self.held = None
+            self.held, self.checked = None, None
 
     def lost(self, store):
         """Drop the progress of a boss attempt that was lost. Its entries are scanned past, and
@@ -314,7 +314,9 @@ class LoopGuard:
     def looping(self, store):
         """Why the run is in a loop, or None. Reads the journal at most once every ``every`` frames.
 
-        A clock that went back, as on a new game, scans again at once.
+        A clock that went back, as on a new game, scans again at once. During a boss attempt the scan reads
+        from where real progress stood as it began, since a loss takes back what the attempt achieved and the
+        reload ladder picks its rung before the loss is counted (Supervisor.climb).
         """
         with self.lock:
             now = self.clock()
@@ -323,7 +325,7 @@ class LoopGuard:
             self.checked = now
             with store.reading() as db:
                 self._advance(db)
-                rows = journal.turnover(db, self.since or 0, LOOP_EVENTS)
+                rows = journal.turnover(db, (self.since if self.held is None else self.held) or 0, LOOP_EVENTS)
             received, released, names = {}, {}, {}
             for kind, title in rows:
                 match = (_RECEIVED if kind == 'obtain' else _RELEASED).match(title)

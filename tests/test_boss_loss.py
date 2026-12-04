@@ -165,3 +165,21 @@ def test_trainer_wins_before_a_blackout_do_not_end_a_loop(tmp_path):
         assert guard.looping(store) is None
     finally:
         store.close()
+
+
+def test_a_won_attempt_ends_a_loop_from_before_it_at_the_next_scan(tmp_path):
+    """The attempt's wins end no loop while it may still be lost, and stand as soon as it is won."""
+    store, clock = Store(tmp_path), Clock()
+    try:
+        guard, stall, supervisor = LoopGuard(clock=clock), StallWatch(), Supervisor(store)
+        for _ in range(LOOP_LIMIT):
+            add(store, 'obtain', 'Received Totodile from a custom PokeSim gift')
+            add(store, 'release', 'Said goodbye to a spare Totodile')
+        supervisor.watch_boss(True, False, stall, guard)
+        add(store, 'trainer', 'Defeated Elite Four Will')
+        clock.now += SCAN_FRAMES
+        assert 'received and released Totodile 6 times' in guard.looping(store)
+        supervisor.watch_boss(False, False, stall, guard)
+        assert guard.looping(store) is None
+    finally:
+        store.close()

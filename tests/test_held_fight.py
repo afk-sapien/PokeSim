@@ -5,16 +5,18 @@ on, the next reading in the boss's room opened the attempt again, and six holds 
 Chuck wrote six losses without a single load. A loss is counted when the attempt ends: at its blackout,
 or when the run loads a save or power-cycles out of it.
 """
+from pathlib import Path
 from types import SimpleNamespace
 
 from pokesim.emulator import Emulator
 from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.supervision import MAX_RELOADS, Supervisor
-from pokesim.stalls import StallWatch
+from pokesim.stalls import LOOP_LIMIT, SCAN_FRAMES, LoopGuard, StallWatch
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
 from test_chuck_stall import CITY, GYM, crystal, observe
+from test_loop_guard import Clock, add
 
 HOLDS = 6
 NEVER_ENDED = 'battle never ended'
@@ -68,6 +70,49 @@ def test_a_red_give_up_during_a_fight_starts_the_ladder_again_and_the_fight_is_o
         reading(emu)
         reading(emu, blackout=True)
         assert losses(emu.store) == 1 and (emu.supervisor.reloads, emu.supervisor.exhausted) == (0, False)
+    finally:
+        emu.store.close()
+
+
+def gift_loop(store):
+    for _ in range(LOOP_LIMIT):
+        add(store, 'obtain', 'Received Totodile from a custom PokeSim gift')
+        add(store, 'release', 'Said goodbye to a spare Totodile')
+
+
+def test_a_red_league_win_ends_no_loop_from_before_the_fight_so_a_hang_there_holds(tmp_path, monkeypatch):
+    """Six gifts and releases before the League are a loop. A trainer win inside it is the attempt's own
+    progress, which its loss takes back, so a battle that hangs there holds on the loop and loads nothing."""
+    emu = red(tmp_path)
+    emu.supervisor.reloads, clock, loads, entry = 0, Clock(), [], Path('auto-1.state')
+    emu.loop_guard = guard = LoopGuard(clock=clock)
+    emu._restore_first_valid, emu._tick, emu.adventure_seed = loads.append, lambda frames: None, 7
+    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: ([entry], [entry], entry, None))
+    try:
+        gift_loop(emu.store)
+        assert 'received and released Totodile 6 times' in guard.looping(emu.store)
+        emu.supervisor.watch_boss('league', False, emu.stall, guard, frame=0, now=0.0)
+        add(emu.store, 'trainer', 'Defeated Elite Four Lorelei')
+        clock.now += SCAN_FRAMES
+        assert 'received and released Totodile 6 times' in guard.looping(emu.store)
+        Emulator._unstick(emu, emu.frame, NEVER_ENDED)
+        assert loads == [] and emu.supervisor.reloads == 0 and emu.supervisor.exhausted
+    finally:
+        emu.store.close()
+
+
+def test_a_crystal_gym_win_ends_no_loop_from_before_the_fight_so_a_stall_there_holds(tmp_path):
+    emu = crystal(tmp_path)
+    try:
+        gift_loop(emu.store)
+        observe(emu, CITY)
+        assert 'received and released Totodile 6 times' in emu.loop_guard.looping(emu.store)
+        observe(emu, GYM)
+        add(emu.store, 'trainer', 'Defeated Blackbelt Yoshi')
+        emu.play_clock.advance(SCAN_FRAMES)
+        assert 'received and released Totodile 6 times' in emu.loop_guard.looping(emu.store)
+        Gen2Emulator._unstick(emu, emu.frame, 'no progress')
+        assert emu.reloaded == 0 and emu.supervisor.reloads == 0 and emu.supervisor.exhausted
     finally:
         emu.store.close()
 
