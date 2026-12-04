@@ -1,12 +1,20 @@
 # Ending every hold
 
-Status: proposal, 2026-12-04. No code. Every `file:line` is on main at bb578a83.
+Status: proposal, 2026-12-04, revised after review. No code. Every `file:line` is on main at bb578a83.
 
-A hold is the ladder's last rung for a battle that cannot end: the run stops reloading and waits, logged once as "not reloading again" (`emulator.py:701-711`, `gen2/emulator.py:818-828`). Today nothing ends a hold but progress or a person.
+A hold is the ladder's last rung for a stretch that reloads cannot end: the run stops reloading and waits, logged once as "not reloading again" (`emulator.py:701-711`, `gen2/emulator.py:818-828`). Today nothing ends a hold but progress or a person. This note gives every hold one fixed grace period of played frames, after which the existing ladder tries once more.
 
 ## 1. The count
 
-Read only, all hosted stores, up to 2026-12-04: 4 holds. 3 ended by progress within 17 minutes. 1 lasted days:
+Read only, all hosted stores, up to 2026-12-04: 4 holds. 3 ended by themselves. Their played frames, from the last reload before the hold to the progress that ended it, so each hold itself was shorter:
+
+| Hold | Goal | Played frames | Game minutes |
+|---|---|---|---|
+| 1 | train | 195,446 | 54.3 |
+| 2 | rematch | 198,341 | 55.1 |
+| 3 | rematch | 170,936 | 47.5 |
+
+The fourth lasted days:
 
 | | |
 |---|---|
@@ -17,26 +25,87 @@ Read only, all hosted stores, up to 2026-12-04: 4 holds. 3 ended by progress wit
 | Worker restarts | 4, and none released it, since the ladder keeps its state through a restart |
 | Released by | an owner restart. Progress came back 4 seconds later |
 
-## 2. Why a battle cannot end
+## 2. Why a battle does not end
 
-A battle goes on only when the player chooses. The game's exits (a blackout to the last Center, running, the foe out of PP) come only while turns go on.
+A battle ends only through turns: a blackout to the last Center, a win, a run from a wild battle, a catch. A held battle is one where no turn leads to any of them.
 
-| Class | Blackout | Run | Foe out of PP | Reachable from a hold |
-|---|---|---|---|---|
-| True stalemate. Gen I only: a team with nothing that touches the Gastly line, against a foe that hurts nobody (`battle-never-ends.md` section 2.2). Gen II has none, since its Struggle hurts any foe | no | wild only | never in Gen I, where a foe spends no PP | a wild battle can run. A trainer battle has no exit |
-| Wrong read. The driver presses for a screen that is not up, so the presses do nothing | no, turns stop | no | no | none |
-| A menu the driver cannot leave | no, turns stop | no | no | none |
-| Frozen game | no | no | no | none |
+| Class | Turns | Example |
+|---|---|---|
+| Turns that hurt nobody | go on | Gen I: a team with nothing that touches the Gastly line, against a foe that hurts nobody (`battle-never-ends.md` section 2.2). A lone frozen member against Lorelei's Dewgong, which only rests against Poison (`policies/battle.py:73-80`), and freeze never counts down (`policies/battle.py:107-114`) |
+| Healing that outpaces damage | go on | Gen II: two level 100 Shuckle with Leftovers. A critical Struggle and its recoil take less than the 12 HP each regains a turn, so Struggle ends nothing (review finding 6) |
+| Wrong read | stop | the driver presses for a screen that is not up |
+| A menu the driver cannot leave | stop | |
+| Frozen game | stop | Route 22 |
 
 Route 22 was a frozen game, not a wrong read. A patched cartridge's rival table gave the rival an empty party, and the game hung in its own party lookup before any move menu: an empty foe party, a level 147 foe and a blank text box. The driver read that right, and no press could move it. #591 fixed the table.
 
-A hold keeps the game running, since the hold only resets the watch. So a battle whose turns go on and whose foe hurts someone ends by itself in a blackout, as Tower 4F did on main 17,160 frames in. What holds for days is a battle whose turns stopped.
+So a hold whose turns go on does not always end in a blackout. The first two classes go on for as long as the game runs. Tower 4F is no evidence either way: it blacked out 17,160 frames in, under the 900 second battle timeout, so it never reached a hold.
 
-## 3. Rule A as a last step
+## 3. The rule: one grace period per hold
+
+1. **Start.** At a HOLD rung with no deadline running, the ladder sets one: the PlayClock's frames plus 216,000 played frames (one game hour). All 3 holds that ended by themselves ended inside it. It is kept with the ladder's record in the adventure's database (`runtime/supervision.py:520-524`), outside any save, and the PlayClock never goes back with a save (`play_clock.py:1`). So a reload, a rewind or a worker restart neither moves it nor clears it.
+2. **Cancel.** The deadline goes on progress (`runtime/supervision.py:404-405`), on a give-up (`runtime/supervision.py:274-278`), on a League call-off (`runtime/supervision.py:386`), and when the held battle ends. The battle clock already clears at the battle's end in both games (`emulator.py:553-556`, `gen2/emulator.py:651-653`), and the deadline clears there too. A hold outside a battle, a cap or a loop, needs no battle and keeps only the first three.
+3. **Expiry.** The ladder reads the deadline when a guard next asks it, which a hold does at every guard timeout, since it restarts the guard clocks (`emulator.py:709`): 54,000 frames for a battle (`config.py:43`). Past the deadline, and still in the held battle, it clears the deadline and gives one reload rung in place of the HOLD. The rung goes through today's reload path: the same save pick (`_reload_saves`), the League call-off first, the same barrier checks and the same loads. Nothing new is loaded. The rung does not raise the reload count, so no third-reload report fires again.
+4. **After.** If a save loaded and the battle comes back, the repeat rule holds again (`runtime/supervision.py:314`) and a full new grace period starts. If no save loaded, the live game plays on (the claim 1 fix, section 7) and the next HOLD starts a full new grace period too.
+5. **One actor per pass.** The stall watch's in-place reload (`runtime/emulator.py:529-530`) runs at the end of the same guard pass (`emulator.py:804`, `gen2/emulator.py:954`). In a pass where the expiry gave its reload, the in-place reload stays due and runs on the next pass.
+
+What a wrong firing costs, on a hold that would have ended by itself after more than one game hour: the activity since the save the ladder picks, through the barrier checks that today's reloads already apply. A fight that is still spending PP, throwing balls or meeting new foes when the deadline passes is reloaded once.
+
+## 4. What it guarantees
+
+- No hold lasts past one grace period without another attempt. Counted in played frames, the bound is 216,000 plus one guard timeout, 270,000 frames (75 game minutes) for a battle. It holds across worker restarts, since the deadline and the PlayClock live outside every save.
+- A paused game, a manual game or a trade spends none of it: the guards stand aside then (`emulator.py:1016-1019`), and no frames are played.
+
+What it does not guarantee:
+
+- That the battle ends. A frozen game, or any cause that lives in the cartridge or the save, comes back after every attempt. Each round costs the walk back, one battle timeout and one grace period. Only a fix gets past it, as #591 got past Route 22.
+- That the two stalemates in section 2 end. Each attempt replays them.
+- That nothing is lost. Each attempt is an ordinary reload, with today's barrier checks.
+
+## 5. What the owner sees
+
+Two additions, nothing else:
+
+1. **The stalled status names the battle.** The ladder's record keeps the held battle's kind (trainer or wild) and place with the deadline. The worker's status (`runtime/supervision.py:500-518`) carries them, and the watchdog's stalled message (`app/watchdog.py:551-553`) adds "held in a trainer battle at Route 22". Today neither names the battle.
+2. **One journal row per held battle.** At the HOLD that starts a deadline, a `stall` row: the kind, the place, and that the run tries again after one game hour. The record keeps the last battle that got a row, so the rounds of one battle add no more rows. Progress clears it.
+
+The rows and alerts a hold or its rounds can repeat, checked against review finding 7:
+
+| Row or alert | Where | Today | With the grace period |
+|---|---|---|---|
+| "Gave up on" `stall` row | `emulator.py:669-671`, `gen2/emulator.py:739-741` | at a give-up, which ends a stretch before any hold | same |
+| "not reloading again" log, `repeat` capture | `emulator.py:701-708`, `gen2/emulator.py:818-828` | once per stretch. `first` is true only while `exhausted` was false (`runtime/supervision.py:326`) | same. An expiry keeps `exhausted`, so later holds log nothing |
+| Third-reload "Stuck?" row | `emulator.py:719-721`, `gen2/emulator.py:834-839,877-878` | once per stretch, at reload 3 (`runtime/supervision.py:336`) | same. The expiry rung does not count |
+| Quiet "Stuck?" row and push | `runtime/emulator.py:518-528`, `stalls.py:85-92` | after 120 game minutes and 15 real minutes, then every 6 real hours until progress. A restart starts the clock again | same. A replay after a reload is no progress (`emulator.py:481-490`) |
+| Quiet capture and in-place reload | `runtime/emulator.py:514-517,529-530`, `stalls.py:94-100` | once per quiet stretch | same, and never in an expiry's pass |
+| `plan` row `reload:<why>` | `emulator.py:722`, `gen2/emulator.py:853`, `progress_events.py:130-135` | one per reload, none while held | one per round, at most one per 270,000 played frames |
+| Stall bundle folders | `config.py:49`, `checkpoints.py:362` | newest 5 kept, each one's row stays (`store.py:525-529`) | same |
+| Watchdog "stalled" alert | `app/watchdog.py:545-553,621-645` | once per open problem, and a recovery notice | names the battle |
+| Same-place alarm | `app/progress_sweep.py:43-46,107` | two `stall` rows at one place in 3,600 real seconds | the new row counts, once per held battle. A hold is the recovery failing there, which this alarm is for |
+
+What bounds them: the quiet row runs at 4 a real day for the life of the fault, the `plan` row at one per round, and the rest once per stretch or once per held battle. Journal rows are never pruned by default (`config.py:66`, `store.py:531-533`), so a fault left for days grows the journal by those rates.
+
+One effect to watch: a round whose reload goes back before an area's first entry writes that area's row again, since Red, Blue and Yellow restore the areas seen from the save (`emulator.py:364`, `events.py:267-271`). Before the League, the sweep reads the newest area row as progress (`app/progress_sweep.py:104-107`), so rounds can keep the watchdog's stalled alert quiet. The quiet "Stuck?" row does not move, so the owner still hears every 6 hours.
+
+The report button (`goal-system.md` section 9) is not built. When it is, it attaches the filtered report, never the raw capture's `.state` files.
+
+## 6. Not built
+
+### The rewind to the save from before the stretch, with a doubling backoff
+
+The first version of this note ended every hold after a backoff of 60,000 frames, doubling per hold up to 480,000, by loading `before-stall.state`. Cut, for these reasons:
+
+1. That save has no age bound, no check that it is the same game and no check that it is out of a battle (review findings 1 and 2).
+2. A rewind to it can drop a catch of a species already owned, a purchase or a League win, which nothing in the ladder resets (finding 3).
+3. Measured benefit zero. The one long hold was a frozen game that no reload gets past, and the other 3 ended by themselves.
+
+This is rule A again: a step that acts where holds end anyway and cannot act where they last.
+
+### Rule A as a last step
 
 Rule A steers a loss when nobody can hurt the foe and the foe can hurt someone. After a confirmed repeat hold:
 
-- Where it can act, the hold already ends in a blackout. Rule A only brings it sooner, by minutes.
+- Where it can act, the hold already ends in a blackout. Rule A only brings it sooner.
 - Where holds last days, it cannot act. A stalemate has no loss to steer, and a wrong read, a stuck menu or a frozen game has no move choice. The one long hold had no move menu.
 
 Astra's five cases (`battle-never-ends.md` section 2.4) at that step:
@@ -49,28 +118,11 @@ Astra's five cases (`battle-never-ends.md` section 2.4) at that step:
 | 4. The foe's Metronome or Conversion | a slow win becomes a blackout |
 | 5. A ranking that reads status | a loop that rule A makes itself |
 
-Verdict: keep rule A cut. As a last step it ends no long hold and keeps two loops and three wrong steers.
+Kept cut. As a last step it ends no long hold and keeps two loops and three wrong steers.
 
-## 4. The rule: a hold lasts one backoff, then rewinds
+## 7. Two claims about main
 
-Every hold, the repeat's and the cap's, ends after one backoff by loading `before-stall.state`, the first autosave after the last progress. The backoff is the existing `RETRY` (`policies/director.py:34`, `Backoff` at `planning/monitor.py:50`), in both games: 60,000 frames (16.7 game minutes), doubling for each hold of the same battle with no progress between, up to 480,000 (133.3 game minutes). Progress starts it again.
+The review made two claims about main beyond this note.
 
-- That save is never inside a battle (`runtime/capture.py:27`), so the run meets the battle again from outside it, with a new roll.
-- A refused rewind (a trade or a custom reward completed after the save, `runtime/emulator.py:410`) or no kept save (`KEEP_STALL_BUNDLES` 0) loads the ladder's reload save instead, from before the battle (`runtime/reload.py:24`). The hold still ends.
-- The adventure never pauses. For this class the rule replaces rung 5's park in `progress-and-recovery.md` section 4.4.
-
-What a wrong firing costs, on a hold that would have ended by itself:
-
-1. The activity since that save: experience, catches, items and money. The stretch made no net progress, or the ladder would have started again.
-2. That stretch's PlayClock time, which never goes back.
-3. The battle comes later. In Gen I a story goal sets nothing aside (`policies/strategic.py:2141`), so the story waits that long.
-
-A cause that lives in the cartridge or the save, as Route 22's did, comes back after every rewind. The rule then ends each hold but does not get past the battle. Each round costs the walk back, two battle timeouts and the backoff, about 2.7 game hours at the cap. Only a fix gets past it.
-
-## 5. What the owner sees
-
-- One journal row per held battle, at its first hold, from the `stall` event that a give-up already writes (`emulator.py:669`, `gen2/emulator.py:739`): the place, the foe's trainer class or species, and that the run went back to its last save. A repeat of the same battle with no progress between adds no row.
-- The stalled status (`app/watchdog.py:551`) names the battle and the place, not only the time without progress.
-- The report button (`goal-system.md` section 9, not built) needs nothing new. The hold's `repeat` capture is the bundle it attaches, and its allowlist already carries the place, the alert type, the goal tree, progress events, journal titles and log lines.
-
-Nothing else is built: one backoff on the existing ladder, the existing save and the existing event.
+1. **A Gen II reload with every save refused boots the cartridge.** Real (`gen2/emulator.py:852-894`). The class is wider: a reload that restored nothing must never wipe a game in progress. A power-cycle boots blank battery RAM in both games, which is a new game. Fixed in #888 with a failing test: the live game is kept and plays on, the outcome is logged as an error, and only a game still in its intro power-cycles. Neither log line has appeared in any hosted adventure's logs.
+2. **A Red, Blue or Yellow named load accepts raw bytes with no sidecar.** Kept by design. It would matter only if an adventure kept its saves while its cartridge changed. An owner restart powers on the same cartridge (`runtime/emulator.py:379-389`), so the named saves it keeps are that cartridge's. Refusing them would refuse 2,110 rewind targets to guard a case with no known way in.
