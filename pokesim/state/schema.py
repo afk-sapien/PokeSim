@@ -23,6 +23,9 @@ from ..app.errors import Conflict
 NEWER = 'This adventure was saved by a newer PokeSim version'
 # SQLite's primary codes for a database another connection held past the busy timeout.
 BUSY = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+# How long a write waits for another connection's lock before it fails busy. The adventure stores, the
+# registry and the accounts all wait this long. Only the manager's two readers pass a shorter wait.
+BUSY_SECONDS = 5.0
 
 TABLES = (
     """CREATE TABLE IF NOT EXISTS events (
@@ -234,13 +237,15 @@ def busy(error):
     return isinstance(error, sqlite3.OperationalError) and (getattr(error, 'sqlite_errorcode', 0) & 0xFF) in BUSY
 
 
-def connect(path, *, read_only=False, timeout=5.0, **options):
+def connect(path, *, read_only=False, timeout=None, **options):
     """Open an adventure's pokesim.sqlite, the only way to outside ``pokesim.store.Store``.
 
     A writable connection migrates the database first. A read-only one leaves the file as it is and
     reads an older version in its older shape. Either refuses a database from a newer PokeSim.
+    ``timeout`` is ``BUSY_SECONDS`` unless given.
     """
     path = Path(path)
+    timeout = BUSY_SECONDS if timeout is None else timeout
     if read_only:
         db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=timeout, **options)
     else:

@@ -13,6 +13,7 @@ import time
 import uuid
 
 from ..checkpoints import CheckpointStore
+from ..state import schema
 from . import lifecycle
 from .errors import Conflict, NotFound
 
@@ -52,7 +53,7 @@ class Registry:
         self.leaving = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
         self._trade_visits = None
-        self.db = sqlite3.connect(self.root / 'app.sqlite', check_same_thread=False)
+        self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
             # Library settings can hold an ntfy access token.
             (self.root / 'app.sqlite').chmod(0o600)

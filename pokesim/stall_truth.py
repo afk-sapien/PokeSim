@@ -104,7 +104,7 @@ def lifecycle(folder, action, source, **detail):
     if not path.is_file():
         return
     try:
-        with closing(connect(path, timeout=5)) as db, db:
+        with closing(connect(path)) as db, db:
             clock = kv.get(db, 'play_clock')
             frame = clock.get('frames') if isinstance(clock, dict) else None
             record(db, 'restart', frame=frame, source=source, action=action, **detail)
