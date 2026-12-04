@@ -120,7 +120,9 @@ def fake_run(policy, snapshot):
 
 
 def fake_watch(run, earns=True, **kw):
-    """A watch that achieves something at every look, or at none, and starts its stall clock with each."""
+    """A watch that achieves something at every look, or at none, and starts its stall clock with each. Its
+    reload ladder is told of no achievement."""
+    from pokesim.runtime.supervision import Supervisor
     from pokesim.stalls import StallWatch
     clock = StallWatch()
 
@@ -129,7 +131,7 @@ def fake_watch(run, earns=True, **kw):
             clock.progress(run.frame, 0)
         return [], earns
     return SimpleNamespace(**{'observe': observe, 'clock': clock, 'marks': lambda snapshot: [], 'loop': None,
-                              'battle_clock': lambda snapshot, since, frame: None,
+                              'battle_clock': lambda snapshot, since, frame: None, 'supervisor': Supervisor(),
                               'hopeless': lambda snapshot: False, 'reset': lambda: None, **kw})
 
 
@@ -197,7 +199,7 @@ def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkey
     limit = config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
-    snapshot = SimpleNamespace(in_battle=1, enemy_species=0, started=False, map_name='Route 36', party=[])
+    snapshot = SimpleNamespace(in_battle=1, enemy_species=0, started=False, map=1, map_name='Route 36', party=[])
     policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
     run = fake_run(policy, snapshot)
     run.frame = begun = 1000
@@ -212,6 +214,36 @@ def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkey
     assert result['failure'] == 'a battle could not end after 0 reloads'
     # As the app, a battle exactly at the limit runs on, and the first step past it times out.
     assert run.frame == begun + limit + 60
+
+
+@pytest.mark.parametrize('until', [None, 'repeat'])
+def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, monkeypatch, until):
+    # The application does not reload again when a battle reload brought the same battle back with no
+    # progress since (Supervisor.climb). It holds with one capture, and a battle nobody can end does not
+    # end on its own, so the replay ends there too. A scenario that expects it names the mark, repeat.
+    import pokesim.scenarios as scenarios
+    from pokesim.runtime.supervision import CANNOT_END
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    snapshot = SimpleNamespace(in_battle=2, trainer_class=27, enemy_species=0, started=True, map=0x1A01,
+                               map_name='Route 32', party=[])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    reloads = []
+    run.reload = lambda path, why: reloads.append(why)
+    run.step = lambda snapshot: setattr(run, 'frame', run.frame + 60)
+    run.waiting = lambda snapshot: False
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: frame, hopeless=lambda snapshot: True)
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, until=until))
+    assert reloads == [CANNOT_END]
+    assert result['failure'] == (None if until else 'battle cannot end after a reload that brought the same battle back')
+    # Another trainer after each reload is another battle, so the replay reloads up to its limit as before.
+    reloads.clear()
+    run.reload = lambda path, why: reloads.append(why) or setattr(snapshot, 'trainer_class', snapshot.trainer_class + 1)
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: frame, hopeless=lambda snapshot: True)
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, until=until))
+    assert reloads == [CANNOT_END] * 2 and result['failure'] == 'a battle could not end after 2 reloads'
 
 
 def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, monkeypatch):
