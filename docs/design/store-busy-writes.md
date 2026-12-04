@@ -146,4 +146,7 @@ One commit per fix, failing test first, in this order so no commit runs WAL besi
 2. The copy fixes of section 3: deploy recovery, live soak, the doc, the fixtures.
 3. The deploy gate check of section 7.
 4. The hook queue of section 4.
-5. WAL on, set and read back in `schema.connect` and the registry. Its tests: a worker commit goes through while another connection reads, the stopped viewer opens a cleanly closed WAL store, and the busy test at `tests/test_progress_events.py:308-315` takes a competing writer in place of its reader, since a reader no longer blocks.
+5. The startup VACUUM checkpoints with TRUNCATE after it. In WAL the rebuilt file goes to the `-wal` first, so without the checkpoint the file kept its size and the `-wal` grew to match. Found by the reclaim test once WAL was on.
+6. WAL on, set and read back in `schema.connect` and the registry, with `synchronous=FULL` set on the connection whatever the build's WAL default. Its tests: a worker commit goes through while another connection reads, the stopped viewer opens a cleanly closed WAL store, a store held at its open keeps its old mode and switches at the next, and the busy test at `tests/test_progress_events.py:308-315` takes a competing writer in place of its reader, since a reader no longer blocks.
+
+A read-only open of a cleanly closed WAL store leaves an empty `-wal` and a `-shm` beside it, since a read-only connection cannot remove them. They hold nothing, and the copy rules of section 3 already carry both.
