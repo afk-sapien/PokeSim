@@ -16,6 +16,7 @@ from pokesim.scenarios import (MINUTE, W_BATTLE_MON_HP, W_BATTLE_MON_STATUS, W_P
                                WorkerDied, apply_edits, discover, find_rom, gen2_data_root, play, replay_all)
 from pokesim.scenarios import cartridge as checkpoint_cartridge, gen1_variant
 from pokesim.strategy_data import ITEMS
+from replay_fakes import hangs
 
 ROOT = Path(__file__).resolve().parents[1]
 # Private scenarios live under the data folder, which a worktree finds through DATA_DIR.
@@ -351,20 +352,12 @@ def test_a_replay_that_dies_twice_is_named_and_one_that_raises_is_not_retried(tm
     assert isinstance(error, ValueError) and len(retried) == 1
 
 
-def _hangs(folder):
-    if Path(folder).name == 'stuck':
-        time.sleep(120)
-    if Path(folder).name.startswith('quick'):
-        time.sleep(0.3)
-    return Path(folder).name
-
-
 def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch):
     # The pool waited for every replay with no deadline, so one hung replay held the whole replay run.
     import pokesim.scenarios as scenarios
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
     started = time.monotonic()
-    results = dict(replay_all(_hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 2))
+    results = dict(replay_all(hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 2))
     assert results[tmp_path / 'fine'] == 'fine'
     assert isinstance(results[tmp_path / 'stuck'], TimeoutError) and 'stuck' in str(results[tmp_path / 'stuck'])
     assert time.monotonic() - started < 30, 'the hung replay held the pool'
@@ -374,7 +367,7 @@ def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
     # Every replay was handed to the pool at once, so one still waiting when the pool was ended failed as hung.
     import pokesim.scenarios as scenarios
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
-    results = dict(replay_all(_hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 1))
+    results = dict(replay_all(hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 1))
     assert results[tmp_path / 'fine'] == 'fine'
     assert isinstance(results[tmp_path / 'stuck'], TimeoutError)
 
@@ -385,7 +378,7 @@ def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, mo
     monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
     folders = [tmp_path / 'stuck'] + [tmp_path / f'quick-{index}' for index in range(20)]
     started, ended = time.monotonic(), None
-    for folder, outcome in replay_all(_hangs, folders, 2):
+    for folder, outcome in replay_all(hangs, folders, 2):
         if folder.name == 'stuck':
             ended = time.monotonic() - started
             assert isinstance(outcome, TimeoutError)
@@ -412,7 +405,7 @@ def test_a_pool_that_breaks_while_replays_are_handed_to_it_plays_the_rest_once_m
     monkeypatch.setattr(concurrent.futures, 'ProcessPoolExecutor', BreaksOnce)
     folders = [tmp_path / 'red', tmp_path / 'blue', tmp_path / 'yellow']
     retried = []
-    assert dict(replay_all(_hangs, folders, 1, retried.append)) == {folder: folder.name for folder in folders}
+    assert dict(replay_all(hangs, folders, 1, retried.append)) == {folder: folder.name for folder in folders}
     assert retried == [folders[1:]]
 
 

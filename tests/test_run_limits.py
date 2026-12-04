@@ -67,8 +67,13 @@ def test_a_hung_test_fails_alone_at_its_own_time_limit(tmp_path):
     hangs = f'import time\n{BEFORE}def test_hangs():\n    time.sleep(300)\n{AFTER}'
     code, output, seconds = run(tmp_path, hangs, '-n', '1', '-o', 'timeout=2')
     assert code == pytest.ExitCode.TESTS_FAILED, output[-3000:]
-    assert re.search(r'\b1 failed, 6 passed in ', output), output[-3000:]
-    assert 'Timeout (>2.0s) from pytest-timeout' in output, output[-3000:]
+    if hasattr(signal, 'SIGALRM'):
+        assert re.search(r'\b1 failed, 6 passed in ', output), output[-3000:]
+        assert 'Timeout (>2.0s) from pytest-timeout' in output, output[-3000:]
+    else:
+        # Windows has no SIGALRM, so pytest-timeout ends the worker, and a worker that crashes is not replaced.
+        # The run still ends at the hung test's own limit and names it.
+        assert "crashed while running '::test_hangs'" in output, output[-3000:]
     assert seconds < 100
 
 
