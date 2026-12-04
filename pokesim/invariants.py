@@ -27,7 +27,7 @@ from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
-from .runtime.achievement import ACTIVITY, Achievements
+from .runtime.achievement import ACTIVITY, Achievements, durable
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
 from .runtime.ledger import LIMIT as QUIET_LIMIT
@@ -153,12 +153,17 @@ class Quiet:
     time as a new area and the Hall of Fame entries as League wins, and what only the worker can judge
     (``progress``). Experience, position and catches are activity and end nothing. A climb is any of
     today's recovery actions (``climbed``). The stretch lives in memory, so a new counter starts a new one.
+
+    A ``supervised`` stretch judges no reading itself. Its worker's Supervisor reads the bests and flags the
+    store keeps, and the worker tells the stretch of each durable achievement (achieved), so the counters a
+    worker restart builds earn nothing the run already had. A headless run has no Supervisor and judges each
+    reading here.
     """
 
-    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL):
+    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL, supervised=False):
         self.generation, self.limit, self.interval = generation, limit, interval
         self.since = None
-        self.achievements, self.maps = Achievements(), set()
+        self.achievements, self.maps = None if supervised else Achievements(), set()
         self.count = self.longest = 0
         # The most frames from a stretch's last climb to the progress that ended it, and that climb's kind.
         self.climbs = [0, None]
@@ -194,7 +199,7 @@ class Quiet:
         overdue by one interval counts once and passes the stretch on to the next rung."""
         if self.since is None:
             self.start(frame)
-        if trusted and self.durable(snapshot, wins):
+        if trusted and self.achievements is not None and self.durable(snapshot, wins):
             self.progress(frame)
         counted = 0
         while self.rung < LAST_RUNG and frame > self.due + self.interval:
@@ -518,18 +523,25 @@ def note_progress(host):
         counters.quiet.progress(host.play_clock.frames)
 
 
+def achieved(host, reasons):
+    """Note the ``reasons`` its Supervisor found in a reading of ``host`` (Supervisor.progressed). The
+    durable ones end the quiet stretch, as they end the progress ledger's."""
+    if durable(reasons):
+        note_progress(host)
+
+
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
     once a run. ``tripped`` maps each tripped class to what tripped it. ``acted`` is told of each
-    recovery action (Quiet.climbed)."""
+    recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
 
-    def __init__(self, generation, limits=None, acted=None):
+    def __init__(self, generation, limits=None, acted=None, supervised=False):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
         self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat')}
         self.windows['back_outs'] = Window(back_out_classes)
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
-        self.quiet = Quiet(generation)
+        self.quiet = Quiet(generation, supervised=supervised)
         self.quiet.acted = acted
         # Fed by the live worker (count), and kept over a reload, which is no progress.
         self.repeats = Repeats()

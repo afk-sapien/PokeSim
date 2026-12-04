@@ -6,8 +6,8 @@ These are section 5's tests 1, 4 and 5.
 from contextlib import closing
 from types import SimpleNamespace
 
-from pokesim import progress_events
-from pokesim.invariants import Quiet
+from pokesim import invariants, progress_events
+from pokesim.invariants import Invariants, Quiet
 from pokesim.replay import rung
 from pokesim.runtime.achievement import BEST_KEY
 from pokesim.runtime.supervision import Supervisor
@@ -131,6 +131,35 @@ def test_a_store_main_wrote_keeps_every_best(tmp_path):
         assert look(61, 1700, 0x01FF, 9, 4, 2, 6) == ['rise']
         assert look(62, 1800, 0x03FF, 8, 5, 3, 7) == ['badges', 'areas', 'experience', 'wins', 'trained', 'egg',
                                                        'level', 'held', 'rise']
+
+
+def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):
+    """A worker's quiet stretch ends on what its Supervisor credits, from the bests and flags the store keeps.
+    The counters a worker restart builds judged each reading themselves before, from bests set at the
+    restart's first reading, so playing back to the kept badge, flag and level ended the stretch."""
+    best = dict(level=61, experience=1500, flags=b'\x03', badges=0x01FF)
+    with closing(Store(tmp_path)) as store:
+        clock = SimpleNamespace(frames=0)
+        store.clock = lambda: clock.frames
+
+        def worker():
+            return SimpleNamespace(supervisor=Supervisor(store), invariants=Invariants(2, supervised=True),
+                                   play_clock=clock)
+
+        def since(host, minute, snapshot):
+            # As a worker reads: the Supervisor at each observation, then the counters at the decision.
+            clock.frames = minute * MINUTE
+            invariants.achieved(host, host.supervisor.progressed(snapshot, 1, 3))
+            host.invariants.quiet.look(snapshot, True, clock.frames)
+            return host.invariants.quiet.since // MINUTE
+
+        host = worker()
+        assert since(host, 0, reading()) == 0
+        assert since(host, 10, reading(**best)) == 10
+        host = worker()
+        assert since(host, 20, reading()) == 20
+        assert since(host, 30, reading(**best)) == 20
+        assert since(host, 40, reading(**dict(best, level=62))) == 40
 
 
 def test_every_watch_credits_the_same_readings(tmp_path):

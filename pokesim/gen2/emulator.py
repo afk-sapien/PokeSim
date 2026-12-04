@@ -220,7 +220,8 @@ class Emulator(EmulatorBase):
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         self.reloads = 0
         self.last_reload = 0.0
         self.supervisor = Supervisor(store)
@@ -675,6 +676,7 @@ class Emulator(EmulatorBase):
         clock and leave the ladder alone (stalls.collected)."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
+        invariants.achieved(self, reasons)
         kept = collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
                          getattr(self.policy, 'demand', None) or {})
         if kept:
@@ -988,7 +990,8 @@ class Emulator(EmulatorBase):
         # watch clocks still pointed at its frames, which kept the guards and reward checks off.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self._reset_watch()

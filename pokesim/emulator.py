@@ -133,7 +133,8 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get("play_clock", {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
@@ -480,6 +481,7 @@ class Emulator(EmulatorBase):
         loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes."""
         reasons = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
                                              held(snap) if GEN1_HELD_RISE else None)
+        invariants.achieved(self, reasons)
         stall = getattr(self, 'stall', None)
         if stall is not None and reasons:
             stall.progress(self.play_clock.frames, time.time())
@@ -962,7 +964,8 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):
