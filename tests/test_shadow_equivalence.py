@@ -60,11 +60,12 @@ def replay(loaded, enabled, frames=FRAMES, until=None):
         run.stop()
 
 
-# Each case, the shadow points it reaches, the most frames it may take, and the point it plays until, if any.
+# Each case, the shadow points it reaches, the frames after which it starts no step, and the point it plays
+# until, if any. The last step can end past the ceiling, and the shadow-off replay plays the same frames.
 # The Silver run frees box slots, rides, hatches, fetches a TM from the ground, heals, buys balls and trains
-# before its postgame rotation first decides, at 60,062 frames after #871. It plays until that decision,
-# 66,000 frames at most, so it costs only the frames it needs and an errand added before the rotation moves
-# the stop with it, until the errands pass the ceiling.
+# before its postgame rotation first decides, at 60,062 frames after #871. It plays until that decision and
+# starts no step past 66,000 frames, so it costs only the frames it needs and an errand added before the
+# rotation moves the stop with it, until the errands pass the ceiling.
 CASES = [('red-partial-training-20260915', 1, {'pipeline'}, FRAMES, None),
          ('red-cerulean-cave-hunt-20261008', 1, {'pipeline'}, FRAMES, None),
          ('gold-expshare-full-bag-20261027', 2, {'pipeline'}, FRAMES, None),
