@@ -99,11 +99,6 @@ def hurts(mon, enemy):
     return False
 
 
-def spent(mon):
-    """Whether a move it knows is out of PP. A Kakuna that only ever had Harden is not spent."""
-    return any(mid and not pp for mid, pp in zip(mon.moves, mon.pp))
-
-
 def turn_never_comes(me, pick):
     """Whether the game skips this battler's turn with no end in sight. Sleep and freeze skip the turn, and
     nothing counts freeze down. Sleep counts down on the battler's own turn, which ends before the count
@@ -114,15 +109,23 @@ def turn_never_comes(me, pick):
     return bool(me.status & ASLEEP_OR_FROZEN) and not counts_down
 
 
-def lose_attempt(snapshot, enemy, active, slot):
-    """Nobody can end the battle and this foe never knocks the battler out. A partner it does attack
-    loses the attempt instead, and the blackout heals everyone at a Pokémon Center."""
-    targets = [(max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / mon.hp, i)
-               for i, mon in enumerate(snapshot.party)
-               if i != active and mon.hp > 0 and not foe_never_attacks(enemy, mon)]
-    if targets:
-        return Decision("switch", max(targets)[1], reason="Nobody can act, so let the foe end an attempt that cannot be won")
-    return Decision("fight", slot, reason=HOPELESS, hopeless=True)
+def lose_attempt(snapshot, me, enemy, active, slot):
+    """Nobody can end the battle, so the member the foe hurts most, by its best hit as a share of HP, goes
+    in or stays in. The loss comes soon and the blackout heals everyone at a Pokémon Center. A foe that
+    hurts nobody cannot end the battle either."""
+    targets = []
+    for i, mon in enumerate(snapshot.party):
+        mon = me if i == active else mon
+        if mon.hp > 0 and not foe_never_attacks(enemy, mon):
+            share = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / mon.hp
+            if share > 0:
+                targets.append((share, i == active, i))
+    if not targets:
+        return Decision("fight", slot, reason=HOPELESS, hopeless=True)
+    best = max(targets)[2]
+    if best == active:
+        return Decision("fight", slot, reason="Nobody standing can hurt the foe, so spend no items and let the blackout heal the team")
+    return Decision("switch", best, reason="Nobody standing can hurt the foe, so send in the one it hurts most and let the blackout heal the team")
 
 
 def damage_division_safe(move_id, attacker, defender):
@@ -596,12 +599,12 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             partners.append((offense[0][0] if offense else 0, mon.hp, i))
         if partners:
             return Decision("switch", max(partners)[2], reason="Nothing here can hurt the foe, so bring in the partner who hurts it most")
-        if snapshot.in_battle == 2 and spent(me):
-            # Items spent on a spent battler only lengthen a battle it cannot win. A battler that never
-            # had an attack, such as an early Kakuna, keeps the usual path.
-            if foe_never_attacks(enemy, me):
-                return lose_attempt(snapshot, enemy, active, slot)
-            return Decision("fight", slot, reason="Nothing left here can hurt the foe, so spend no items keeping it in")
+        if snapshot.in_battle == 2 and not any(i != active and mon.hp > 0 and hurts(mon, enemy)
+                                               for i, mon in enumerate(snapshot.party)):
+            # Nobody standing can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
+            # In red/badges_4 a Ghost's fixed-damage move wore a Pokémon Tower team down for 10,965
+            # frames while a member its attack cannot touch stayed in.
+            return lose_attempt(snapshot, me, enemy, active, slot)
     item_index = healing_item(snapshot.items, me, incoming)
     if item_index is not None:
         return Decision("item", item_index, active, "Recover HP or cure status before attacking")
@@ -621,7 +624,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if snapshot.in_battle == 1:
             return Decision("run", reason="Leave a battle that a Pokémon whose turn never comes cannot finish")
         if foe_never_attacks(enemy, me):
-            return lose_attempt(snapshot, enemy, active, slot)
+            return lose_attempt(snapshot, me, enemy, active, slot)
     revive = fighter_revive(snapshot, active) if snapshot.in_battle == 2 else None
     if revive is not None and me.hp <= incoming * 2 and not (moves and damage(me.moves[slot], me, enemy) >= enemy.hp):
         # Only when this battler falls within two of the foe's hits, and its attack would not end the foe.
