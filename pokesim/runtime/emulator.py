@@ -430,9 +430,9 @@ class EmulatorBase:
         paths = self.store.autosaves()
         readable = [(path, metadata) for path in paths
                     if (metadata := readable_metadata(self, path)) is not DAMAGED]
-        # With no save to go back to the run power-cycles onto the cartridge's own save, which can
-        # predate a completed trade or reward. A damaged save then still counts, so the run keeps
-        # playing instead. With every save readable there is nothing damaged to keep.
+        # With no save to go back to, a power-cycle would start a new game on blank battery RAM. A
+        # damaged save still counts after a completed trade or reward, so the run keeps playing and says
+        # why. With every save readable there is nothing damaged to keep.
         all_saves = [path for path, _ in readable]
         if len(all_saves) < len(paths) and any(self.store.get(key) for key, _ in BARRIERS):
             all_saves = list(paths)

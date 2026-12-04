@@ -43,6 +43,7 @@ def hunting(**extra):
                   stuck_frame=100000 - STUCK_FRAMES - 1, screen_frame=100000, progress_frame=100000,
                   supervisor=Supervisor(), play_clock=PlayClock(), adventure_seed=7, reloads=0, last_reload=0,
                   _behind_barrier=lambda metadata: False, _load_state_file=loaded.append, _tick=lambda frames: None,
+                  _state_bytes=lambda: b'', _clock_reading=lambda: None,
                   _event=lambda event, snapshot: events.append(event), _check_stall=lambda: None)
     values.update(extra)
     emu = SimpleNamespace(**values)

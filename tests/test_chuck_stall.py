@@ -39,7 +39,8 @@ def crystal(tmp_path):
                           adventure_seed=7, data=SimpleNamespace(map_ids={'CIANWOOD_GYM': GYM}),
                           history={'maps': {CITY, GYM}, 'league': 0}, snapshot=None, previous=None,
                           experience=START, reports=[], reloaded=0,
-                          _behind_barrier=lambda metadata: False, _reset_watch=lambda: None, _tick=lambda frames: None)
+                          _behind_barrier=lambda metadata: False, _reset_watch=lambda: None, _tick=lambda frames: None,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None)
     emu._event = lambda event, snapshot: emu.reports.append(event.title)
     # The live check starts the stall clock on its first use.
     emu.stall.quiet(0, 0.0)

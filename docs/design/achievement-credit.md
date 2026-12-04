@@ -176,7 +176,7 @@ None of the eight runs is finished by that test: each one still levels a trainee
 - The store keeps the newest 20 saves by count, not by age (`checkpoints.py:226-227`), and a worker writes no autosave in a battle past a third of its timeout or one it judges hopeless (`emulator.py:630-636`), nor through a long battle or a wedged screen in Gold, Silver and Crystal (`gen2/emulator.py:437-441`). The 20 saves then span more than 100 minutes.
 - With no save old enough, the reload takes the oldest one there is (`runtime/reload.py:39`).
 - A named rewind loads any kept save, however old (`runtime/emulator.py:390-405`).
-- A run with no autosave at all power-cycles onto the cartridge's own save, which can be older (`runtime/emulator.py:433-435`).
+- A run with no autosave at all keeps playing from where it is. Only a game still in its intro power-cycles, onto blank battery RAM (`_unstick` in `emulator.py` and `gen2/emulator.py`).
 
 The League entry save goes back only to its own attempt, inside the League, where no wild Pokémon is caught. A key is lost while it can be replayed only if 64 other Pokémon are seen between it and the save loaded, which in the usual case is 100 game minutes. In the latest 500 game hours of the eight hosted adventures, the most Pokémon that joined one in any 100 game minutes (catch, improve and receive rows, a receive being a hatch, gift or trade) was 28, on a Red, and 11 in Gold, Silver and Crystal, with at most 3 catches there. Copies are Gold, Silver and Crystal only. Pokémon brought out of the PC write no row, so the party tables have no such count.
 

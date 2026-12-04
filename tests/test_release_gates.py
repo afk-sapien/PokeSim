@@ -42,10 +42,12 @@ def test_unfinished_runs_are_waited_for_not_passed():
 
 
 # A matrix axis that is the full list on a push to main, a tag, the nightly run or a manual run, and a short
-# list otherwise.
-SWITCH = re.compile(r"^\$\{\{ fromJSON\(\((?P<when>.+?)\) && '(?P<full>.+?)' \|\| '(?P<fast>.+?)'\) \}\}$")
+# list otherwise. An axis may add a middle list for a pull request out of draft.
+SWITCH = re.compile(r"^\$\{\{ fromJSON\(\((?P<when>.+?)\) && '(?P<full>[^']+)'"
+                    r"(?: \|\| \((?P<ready_when>[^)]+)\) && '(?P<ready>[^']+)')? \|\| '(?P<fast>[^']+)'\) \}\}$")
 FULL_RUN = ("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
             " || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')")
+READY_PR = "github.event_name == 'pull_request' && !github.event.pull_request.draft"
 CLAUSE = re.compile(r"^github\.(?P<key>\w+) == '(?P<value>[^']*)'$|^startsWith\(github\.ref, '(?P<prefix>[^']*)'\)$")
 
 
@@ -78,23 +80,26 @@ def matrix_switches(workflow):
     return found
 
 
-def axis(value, fast):
+def axis(value, run):
     if not isinstance(value, str):
         return value
     match = SWITCH.match(value)
     assert match, value
-    return json.loads(match['fast' if fast else 'full'])
+    if run == 'ready' and match['ready'] is not None:
+        return json.loads(match['ready'])
+    return json.loads(match['full' if run == 'full' else 'fast'])
 
 
-def workflow_job_names(workflow, fast=False):
+def workflow_job_names(workflow, run='full'):
     """The job names GitHub reports for a workflow file, with every matrix combination expanded.
 
-    fast picks the pull request and feature branch push matrix, otherwise the full one main and a tag run.
+    run is 'full' for main, a tag, the nightly run and a manual run, 'ready' for a pull request out of draft,
+    and 'fast' for a draft pull request and a feature branch push.
     """
     import itertools
     names = []
     for key, job in load_workflow(workflow)['jobs'].items():
-        matrix = {name: axis(value, fast) for name, value in ((job.get('strategy') or {}).get('matrix') or {}).items()}
+        matrix = {name: axis(value, run) for name, value in ((job.get('strategy') or {}).get('matrix') or {}).items()}
         axes = {name: values for name, values in matrix.items() if name not in ('include', 'exclude')}
         combos = [dict(zip(axes, values)) for values in itertools.product(*axes.values())] if axes else []
         combos = [combo for combo in combos if not any(all(combo.get(k) == v for k, v in out.items())
@@ -122,14 +127,33 @@ FAST = {
                'browser (4/4)', 'container (amd64)', 'ci gate'],
     'python-install.yml': ['native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
 }
+# Out of draft, a pull request also runs the native tests on Intel macOS, the runner that failed on every
+# macOS or Windows break main found in December 2026.
+READY = {**FAST, 'python-install.yml': FAST['python-install.yml'] + ['native tests (macos-15-intel, 1/1)']}
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
-def test_pull_requests_run_one_platform_and_keep_the_required_gate(workflow):
-    """A pull request runs Linux x86 and Python 3.12 only, and still reports the gate the ruleset requires."""
-    fast = workflow_job_names(workflow, fast=True)
+def test_drafts_and_feature_pushes_run_one_platform_and_keep_the_required_gate(workflow):
+    """A draft pull request or a feature branch push runs Linux x86 and Python 3.12 only, and still reports the
+    gate the ruleset requires."""
+    fast = workflow_job_names(workflow, run='fast')
     assert sorted(fast) == sorted(FAST[workflow])
     assert set(fast) <= set(release.REQUIRED[workflow])
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_a_pull_request_out_of_draft_adds_only_the_intel_macos_native_tests(workflow):
+    ready = workflow_job_names(workflow, run='ready')
+    assert sorted(ready) == sorted(READY[workflow])
+    assert set(ready) <= set(release.REQUIRED[workflow])
+    assert {match['ready_when'] for match in matrix_switches(workflow) if match['ready']} <= {READY_PR}
+
+
+def test_a_draft_leaving_draft_starts_the_intel_macos_job():
+    """The default pull_request types skip ready_for_review, so without it a draft that leaves draft keeps its
+    Linux only run until the next push."""
+    on = load_workflow('python-install.yml').get('on', load_workflow('python-install.yml').get(True))
+    assert set(on['pull_request']['types']) == {'opened', 'synchronize', 'reopened', 'ready_for_review'}
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
