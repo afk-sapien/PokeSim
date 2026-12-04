@@ -316,6 +316,9 @@ class Emulator(EmulatorBase):
                            "Restore a backup or use a new data directory.")
 
     def _load_state_file(self, path: Path):
+        # Written before the load, as it would have been without the wait. Still busy, it lands after,
+        # since no load restores a row the hooks write.
+        self.store.flush_hook_writes()
         metadata = self.store.checkpoint_metadata(path)
         if Emulator._behind_barrier(self, metadata):
             raise ValueError('Checkpoint predates a completed trade or custom reward')
@@ -1012,6 +1015,7 @@ class Emulator(EmulatorBase):
         tracer = getattr(self, 'tracer', None)
         while running and not getattr(self, "stopping", False):
             try:
+                self.store.flush_hook_writes()
                 if tracer is not None:
                     tracer.ensure(self._manifest, self.policy)
                 while running and not self.commands.empty():
@@ -1073,6 +1077,7 @@ class Emulator(EmulatorBase):
                     break
         try:
             if not getattr(self, "fatal_error", None):
+                self.store.flush_hook_writes(last=True)
                 self._autosave()
         except Exception:
             self.fatal_error = 'The final save failed. Check disk space and the logs before relaunching.'

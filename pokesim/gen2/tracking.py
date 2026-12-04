@@ -93,9 +93,11 @@ class Tracker:
         if not hatching:
             return
         ram = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
+
+        def write(db):
             for slot, dex in hatching:
                 shiny.record(db, 'acquired', f'hatch:{slot}:{ram}', dex, generation=2)
+        self.store.hook_write(write)
 
     def encountered(self, pb):
         """A wild battle opens. Count it for the running goal, and once more when the opponent is shiny."""
@@ -109,8 +111,7 @@ class Tracker:
         if not shiny.shiny_bytes(dvs):
             return
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
-            shiny.record(db, 'seen', fingerprint, species, generation=2)
+        self.store.hook_write(lambda db: shiny.record(db, 'seen', fingerprint, species, generation=2))
 
     def contest_caught(self, pb):
         """A Bug-Catching Contest catch is kept. Count a shiny one as acquired, once."""
@@ -120,8 +121,7 @@ class Tracker:
                 or not shiny.shiny_bytes(mem.read('wEnemyMonDVs', 2))):
             return
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
-            shiny.record(db, 'acquired', fingerprint, species, generation=2)
+        self.store.hook_write(lambda db: shiny.record(db, 'acquired', fingerprint, species, generation=2))
 
     def contest_kept(self, pb):
         """The contest is over and the Pokémon the player held at the end goes to the party or box.
@@ -133,13 +133,16 @@ class Tracker:
         if not 1 <= species <= 251:
             return
         fingerprint = 'contest:' + hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
-            if not tracking.add_capture(db, fingerprint, species, time.time()):
+        now, at = time.time(), progress_events.frame(self.store)
+
+        def write(db):
+            if not tracking.add_capture(db, fingerprint, species, now):
                 return
-            progress_events.record(db, 'catch', frame=progress_events.frame(self.store), species=species)
+            progress_events.record(db, 'catch', frame=at, species=species)
             from ..activity_ledger import increment
             increment(db, 'caught', species)
             count_capture(db, species)
+        self.store.hook_write(write)
 
     def captured(self, pb):
         mem = Memory(pb.memory, self.data)
@@ -150,14 +153,15 @@ class Tracker:
         # The capture routine has already restored a transformed Ditto's own DVs here.
         dvs = mem.read('wEnemyMonDVs', 2)
         perfect = dvs == b'\xff\xff'
-        with self.store.transaction() as db:
-            if not tracking.add_capture(db, fingerprint, species, time.time()):
+        trainer = mem.word('wPlayerID') if 'wPlayerID' in self.data.symbols else None
+        identity = progress_events.identity(trainer, dvs, species)
+        now, at = time.time(), progress_events.frame(self.store)
+
+        def write(db):
+            if not tracking.add_capture(db, fingerprint, species, now):
                 return
-            trainer = mem.word('wPlayerID') if 'wPlayerID' in self.data.symbols else None
-            identity = progress_events.identity(trainer, dvs, species)
-            progress_events.record(db, 'catch', frame=progress_events.frame(self.store), species=species,
-                                   identity=identity)
-            progress_events.improved(self.store, db, species, dvs, identity)
+            progress_events.record(db, 'catch', frame=at, species=species, identity=identity)
+            progress_events.improved(self.store, db, species, dvs, identity, at)
             from ..activity_ledger import increment
             increment(db, 'caught', species)
             from .returns import consume
@@ -170,6 +174,7 @@ class Tracker:
                 goals['perfect_catches'] += 1
                 goals['perfect_species'] = sorted(set(goals['perfect_species']) | {species})
                 kv.put(db, MILESTONES, goals)
+        self.store.hook_write(write)
 
     def observe(self, snapshot):
         if not snapshot.valid or not snapshot.started or self.store.get('trade_hold'):

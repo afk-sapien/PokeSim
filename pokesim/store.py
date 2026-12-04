@@ -1,6 +1,7 @@
 """SQLite event log + key/value run state + screenshot files."""
 from __future__ import annotations
 
+from collections import deque
 from contextlib import contextmanager
 import functools
 import json
@@ -27,6 +28,8 @@ TRADE_KEY_RETRY_SECONDS = 30
 MILESTONE_PRIORITY = 4
 # The most entries one prune clears, so a long backlog clears over several autosaves (Store._clear_oldest).
 ATTACHMENT_ROUND = 500
+# Seconds between the warnings that hook writes still wait for a busy database (Store.flush_hook_writes).
+HOOK_LOG_SECONDS = 60
 
 
 def kept(read):
@@ -65,6 +68,10 @@ class Store:
         # Whole-table reads reused until the database changes (_kept).
         self._kept_reads = {}
         self._cache_reads = os.environ.get('POKESIM_EXPERIMENT_READ_CACHE', '1') != '0'
+        # The game hooks' writes a busy database turned away, oldest first (hook_write), and when
+        # their count was last logged.
+        self._hook_writes = deque()
+        self._hook_logged = None
         if read_only:
             database = self.dir / "pokesim.sqlite"
             if not all(path.exists() for path in (database, self.shots, self.states)):
@@ -303,6 +310,48 @@ class Store:
             finally:
                 self._depth = 0
                 self.db.execute(f'PRAGMA synchronous={int(previous)}')
+
+    def hook_write(self, write):
+        """Write what a game hook saw, now or once the database is free.
+
+        ``write(db)`` holds every value the hook read, so it writes the same rows whenever it runs, and
+        it checks its receipt first, so a second run counts nothing. With nothing queued it runs at once
+        in its own transaction, and a busy database queues it. One that comes while others wait goes
+        behind them, so they land in order. The emulator's loop flushes the queue once a pass
+        (docs/design/store-busy-writes.md section 4).
+        """
+        self._hook_writes.append(write)
+        if len(self._hook_writes) == 1:
+            self.flush_hook_writes()
+
+    def flush_hook_writes(self, last=False):
+        """Write the queued hook writes oldest first, each in its own transaction. True when none is left.
+
+        A write leaves the queue after its commit. The first busy one stops the flush and waits for the
+        next. Any other error drops that write and raises, as the hook itself raised before. ``last`` is
+        a clean stop's flush, which logs what nothing will write.
+        """
+        queue = self._hook_writes
+        while queue:
+            try:
+                with self.transaction() as db:
+                    queue[0](db)
+            except Exception as error:
+                if not schema.busy(error):
+                    queue.popleft()
+                    raise
+                break
+            queue.popleft()
+        if not queue:
+            self._hook_logged = None
+            return True
+        now = time.monotonic()
+        if last:
+            log.warning('%d hook writes still waited for the database at the stop and are lost', len(queue))
+        elif self._hook_logged is None or now - self._hook_logged >= HOOK_LOG_SECONDS:
+            self._hook_logged = now
+            log.warning('%d hook writes wait for the database', len(queue))
+        return False
 
     def restart(self, generation, values):
         """Start the adventure's next game, all of it or none of it.

@@ -161,13 +161,14 @@ def packed(dvs):
     return bytes(dvs)
 
 
-def improved(store, db, species, dvs, identity=None):
+def improved(store, db, species, dvs, identity, at):
     """The ``improve`` row for a caught or received copy the worth oracle kept for an improve reason
-    (pcvalue.improvement), in the catch's own transaction, under the goal that noted it."""
+    (pcvalue.improvement), in the catch's own transaction, under the goal that noted it. ``at`` is the
+    catch's frame, read at its hook, since a busy database can write the catch a pass later."""
     watch = getattr(store, 'goal_watch', None)
     noted = watch.expected.pop((species, packed(dvs)), None) if watch is not None else None
     if noted:
-        record(db, 'improve', frame=frame(store), goal=noted[0], tier=noted[1], species=species, identity=identity)
+        record(db, 'improve', frame=at, goal=noted[0], tier=noted[1], species=species, identity=identity)
 
 
 def queued(kind, **fields):
