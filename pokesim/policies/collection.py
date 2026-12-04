@@ -549,9 +549,22 @@ def champion(s):
     return s.hall_of_fame_count > 0 or event_set(s.event_flags, 'EVENT_BEAT_CHAMPION_RIVAL') or s.map == MAPS['HALL_OF_FAME']
 
 
+# Each map's encounter tiles by method, kept with the map they were read from. A draw prices a hunt at
+# every place a species is found, and each walked its map's whole grid again on every draw. A map
+# swapped for another, as tests do, is read afresh.
+_TILES = {}
+
+
 def tiles(source):
     w = WORLD[source['map']]
-    mode = source['method']
+    key = source['map'], source['method']
+    held = _TILES.get(key)
+    if held is None or held[0] is not w:
+        held = _TILES[key] = w, _walk(source['map'], w, source['method'])
+    return held[1]
+
+
+def _walk(map_id, w, mode):
     if mode == 'fish':
         points = []
         for y, row in enumerate(w['tiles']):
@@ -560,11 +573,11 @@ def tiles(source):
                     continue
                 for direction, (dx,dy) in DIRS.items():
                     if 0 <= y+dy < w['height'] and 0 <= x+dx < w['width'] and w['tiles'][y+dy][x+dx] in (0x14,0x32,0x48):
-                        points.append((source['map'], x, y, direction))
+                        points.append((map_id, x, y, direction))
         return tuple(points)
     water = (0x14,0x32,0x48)
     grass = GRASS_TILES.get(w['tileset'])
-    return tuple((source['map'],x,y,None) for y,row in enumerate(w['tiles']) for x,tile in enumerate(row)
+    return tuple((map_id,x,y,None) for y,row in enumerate(w['tiles']) for x,tile in enumerate(row)
                  if (tile in water if mode == 'surf'
                      else tile == grass if grass is not None
                      else tile in w['passable'] and tile not in water)

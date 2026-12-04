@@ -30,7 +30,8 @@ It passes when, over at least 30 minutes:
   reads the live log with, and no adventure restart or unhealthy line,
 - the cable coordinator's summary lines show no failed pass, at least 3 passes that rated offers for Red,
   Blue or Yellow and at least 3 that rated offers for Gold, Silver or Crystal.
-The report goes to LIVE_SOAK_REPORTS/image-trial/<sha>.json, by default data/live-soak/reports. The
+The report goes to LIVE_SOAK_REPORTS/image-trial/<sha>.json, by default reports in tools/live_soak.py's
+soak root. The
 container is removed at the end, and its log stays in the work folder beside the copied data.
 
 `check` exits 0 and prints the sha256 of the trial's compose.yaml when a passing report under a day old
@@ -52,6 +53,10 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, ''):
+    sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
+from tools.live_soak import soak_root  # noqa: E402
+
 PROJECT = 'pokesim-trial'
 MIN_SECONDS = 30 * 60
 BOOT_SECONDS = 5 * 60
@@ -142,10 +147,6 @@ health = subprocess.run([sys.executable, '-m', 'pokesim.healthcheck', '--manager
 print(json.dumps({'wanted': sum(d == 'running' for d, s in rows),
                   'running': sum(d == 'running' and s == 'running' for d, s in rows), 'health': health}))
 '''
-
-
-def soak_root():
-    return Path(os.environ.get('LIVE_SOAK_ROOT') or ROOT / 'data' / 'live-soak')
 
 
 def reports_dir():

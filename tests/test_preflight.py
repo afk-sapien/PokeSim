@@ -1,5 +1,6 @@
-"""tools/preflight.py judges the ladder gate and the private replays against the known failures."""
+"""tools/preflight.py judges the ladder gate, the private replays and the slow set, and merges only a head it passed."""
 import json
+import re
 import subprocess
 
 import pytest
@@ -17,6 +18,17 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 <testcase classname="tests.test_scenarios" name="test_scenarios_are_found_with_their_settings"/>
 </testsuite></testsuites>
 """
+SLOW_JUNIT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest">
+<testcase classname="tests.test_fair_dvs" name="test_draws_are_fair"/>
+<testcase classname="tests.test_shadow_equivalence" name="test_the_goal_is_the_same[silver]"/>
+<testcase classname="tests.test_nightly_soak" name="test_the_soak_plays"><skipped message="no fixtures"/></testcase>
+</testsuite></testsuites>
+"""
+SLOW_OUTCOMES = {'tests.test_fair_dvs::test_draws_are_fair': 'passed',
+                 'tests.test_shadow_equivalence::test_the_goal_is_the_same[silver]': 'passed',
+                 'tests.test_nightly_soak::test_the_soak_plays': 'skipped'}
+SLOW = {'exit': 0, 'tests': {'tests.test_fair_dvs::test_draws_are_fair': 'passed'}}
 
 
 def test_the_known_failures_file_skips_blank_lines_and_comments(tmp_path):
@@ -44,10 +56,10 @@ def test_each_replay_outcome_is_read_from_the_junit_report(tmp_path):
 
 def test_only_failures_outside_the_baseline_fail_it():
     outcomes = {'red-a': 'passed', 'gold-b': 'failed', 'silver-c': 'failed'}
-    problems, fixed, summary = preflight.judge(0, 1, outcomes, {'gold-b', 'silver-c', 'crystal-e'})
+    problems, fixed, summary = preflight.judge(0, 1, outcomes, {'gold-b', 'silver-c', 'crystal-e'}, SLOW)
     assert problems == [] and fixed == []
-    assert summary == 'gate passed, 1 replays passed, 2 known failures'
-    problems, _, summary = preflight.judge(0, 1, outcomes, {'gold-b'})
+    assert summary == 'gate passed, 1 replays passed, 2 known failures, 1 slow tests passed'
+    problems, _, summary = preflight.judge(0, 1, outcomes, {'gold-b'}, SLOW)
     assert problems == ['1 new replay failures: silver-c'] and summary == problems[0]
 
 
@@ -60,13 +72,48 @@ def test_a_passing_summary_says_how_many_replays_have_an_until(tmp_path):
     (tmp_path / 'broken' / 'scenario.json').write_text('{', encoding='utf-8')
     outcomes = {'red-a': 'passed', 'gold-b': 'passed', 'silver-c': 'passed', 'blue-d': 'passed'}
     assert preflight.with_until(tmp_path, outcomes) == 1
-    _, _, summary = preflight.judge(0, 0, outcomes, set(), 1)
-    assert summary == 'gate passed, 4 replays passed, 0 known failures, 1 of 4 have an until'
+    _, _, summary = preflight.judge(0, 0, outcomes, set(), SLOW, 1)
+    assert summary == 'gate passed, 4 replays passed, 0 known failures, 1 slow tests passed, 1 of 4 have an until'
 
 
 def test_a_known_failure_that_passes_is_named_and_does_not_fail_it():
-    problems, fixed, _ = preflight.judge(0, 0, {'red-a': 'passed'}, {'red-a'})
+    problems, fixed, _ = preflight.judge(0, 0, {'red-a': 'passed'}, {'red-a'}, SLOW)
     assert problems == [] and fixed == ['red-a']
+
+
+def test_each_slow_test_outcome_is_read_from_the_junit_report(tmp_path):
+    junit = tmp_path / 'slow.xml'
+    junit.write_text(SLOW_JUNIT, encoding='utf-8')
+    assert preflight.slow_outcomes(junit) == SLOW_OUTCOMES
+    assert preflight.slow_outcomes(tmp_path / 'missing.xml') == {}
+
+
+@pytest.mark.parametrize('slow, problem', [
+    # CI never runs the slow set, so a preflight that left it out let three merges turn it red.
+    (None, 'the slow set did not run'),
+    ({'exit': 1, 'tests': {'tests.a::test_b': 'passed', 'tests.a::test_c': 'failed'}}, '1 slow tests failed: tests.a::test_c'),
+    ({'exit': 5, 'tests': {}}, 'no slow tests passed, pytest exit 5'),
+    # A run without the cartridges skips every case, which proves nothing.
+    ({'exit': 0, 'tests': {'tests.a::test_b': 'skipped'}}, 'no slow tests passed, pytest exit 0'),
+    ({'exit': 2, 'tests': {'tests.a::test_b': 'passed'}}, 'the slow set stopped with exit 2'),
+])
+def test_a_missing_failed_or_broken_slow_set_fails_it(slow, problem):
+    problems, _, summary = preflight.judge(0, 0, {'red-a': 'passed'}, set(), slow)
+    assert problems == [problem] and summary == problem
+
+
+def test_the_slow_set_runs_with_every_cartridge_under_the_heavy_gate(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda command, env, **_: calls.append((command, env)) or
+                        subprocess.CompletedProcess(command, 0))
+    assert preflight.run_slow(tmp_path, {'DATA_DIR': 'data'}, tmp_path / 'slow.xml') == 0
+    (command, env), = calls
+    assert command[2:4] == ['sh', str(preflight.ROOT / 'tools' / 'load_gate.sh')] and command[4] == 'heavy'
+    assert [command[i + 1] for i, part in enumerate(command) if part == '-m'] == ['pytest', 'slow']
+    assert f'--junitxml={tmp_path / "slow.xml"}' in command
+    assert env['POKESIM_SLOW_TESTS'] == '1' and env['DATA_DIR'] == 'data'
+    assert [env[name] for name in ('ROM_PATH', 'BLUE_ROM_PATH', 'YELLOW_ROM_PATH')] == [
+        str(tmp_path / 'red.gb'), str(tmp_path / 'blue.gb'), str(tmp_path / 'yellow.gb')]
 
 
 @pytest.mark.parametrize('gate, code, outcomes, problem', [
@@ -76,7 +123,7 @@ def test_a_known_failure_that_passes_is_named_and_does_not_fail_it():
     (0, 2, {'red-a': 'passed'}, 'pytest stopped with exit 2'),
 ])
 def test_a_gate_failure_a_skipped_replay_or_a_broken_run_fails_it(gate, code, outcomes, problem):
-    problems, _, summary = preflight.judge(gate, code, outcomes, set())
+    problems, _, summary = preflight.judge(gate, code, outcomes, set(), SLOW)
     assert problems == [problem] and summary == problem
 
 
@@ -133,13 +180,18 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, 'environment', lambda roms: {})
     monkeypatch.setattr(preflight, 'post', lambda sha, state, description: posted.append((state, description)))
 
-    def start(gate=0, junit=JUNIT):
+    def start(gate=0, junit=JUNIT, slow=SLOW_JUNIT, *flags):
         def replays(env, path):
             path.write_text(junit, encoding='utf-8')
             return 1
+
+        def slow_set(roms, env, path):
+            path.write_text(slow, encoding='utf-8')
+            return 0
         monkeypatch.setattr(preflight, 'run_gate', lambda roms, env: gate)
         monkeypatch.setattr(preflight, 'run_replays', replays)
-        return preflight.main([str(tmp_path / 'roms')]), posted, json.loads(
+        monkeypatch.setattr(preflight, 'run_slow', slow_set)
+        return preflight.main([str(tmp_path / 'roms'), *flags]), posted, json.loads(
             (data / 'preflight' / f'{"a" * 40}.json').read_text(encoding='utf-8'))
     start.posted = posted
     return start
@@ -149,9 +201,34 @@ def test_a_passing_run_posts_pending_then_success(fake_run):
     junit = JUNIT.replace('<error message="raised"/>', '').replace('<skipped message="no cartridge"/>', '')
     code, posted, report = fake_run(junit=junit)
     assert code == 0
-    assert posted == [('pending', 'playing the ladder gate and the private replays'),
-                      ('success', 'gate passed, 3 replays passed, 1 known failures, 0 of 4 have an until')]
+    assert posted == [('pending', 'playing the ladder gate, the private replays and the slow set'),
+                      ('success', 'gate passed, 3 replays passed, 1 known failures, 2 slow tests passed, '
+                                  '0 of 4 have an until')]
     assert report['passed'] and report['replays']['gold-b'] == 'failed' and report['with_until'] == 0
+    assert report['slow'] == {'exit': 0, 'tests': SLOW_OUTCOMES}
+
+
+def test_a_failed_slow_test_fails_the_run_and_is_in_the_report(fake_run):
+    junit = JUNIT.replace('<error message="raised"/>', '').replace('<skipped message="no cartridge"/>', '')
+    slow = SLOW_JUNIT.replace('[silver]"/>', '[silver]"><failure message="ceiling"/></testcase>')
+    code, posted, report = fake_run(0, junit, slow)
+    problem = '1 slow tests failed: tests.test_shadow_equivalence::test_the_goal_is_the_same[silver]'
+    assert code == 1 and posted[-1] == ('failure', problem) and report['problems'] == [problem]
+    assert not report['passed'] and report['slow']['tests'][problem.split(': ')[1]] == 'failed'
+
+
+def test_a_slow_only_run_plays_neither_the_gate_nor_the_replays(fake_run, monkeypatch):
+    # A storage, UI, tooling or docs pull request skips the gate and the replays but not the slow set, since
+    # the merge step refuses a head without a passing slow result.
+    def never(*_):
+        raise AssertionError('a slow only run played the gate or the replays')
+    code, posted, report = fake_run(0, JUNIT, SLOW_JUNIT, '--slow-only')
+    assert code == 0
+    assert posted == [('pending', 'playing the slow set'), ('success', 'slow set only, 2 slow tests passed')]
+    assert report['passed'] and report['gate_exit'] is None and report['replays'] == {}
+    monkeypatch.setattr(preflight, 'run_gate', never)
+    monkeypatch.setattr(preflight, 'run_replays', never)
+    assert preflight.main(['roms', '--slow-only']) == 0
 
 
 def test_an_index_row_that_expects_stuck_is_a_known_failure(fake_run, monkeypatch, capsys):
@@ -176,7 +253,7 @@ def test_a_run_that_raises_posts_an_error(fake_run, monkeypatch):
     monkeypatch.setattr(preflight, 'run_gate', broken)
     with pytest.raises(KeyboardInterrupt):
         preflight.main(['roms'])
-    assert fake_run.posted == [('pending', 'playing the ladder gate and the private replays'),
+    assert fake_run.posted == [('pending', 'playing the ladder gate, the private replays and the slow set'),
                                ('error', 'the preflight stopped before it finished')]
 
 
@@ -184,3 +261,49 @@ def test_an_unpushed_commit_is_refused_before_anything_runs(fake_run, monkeypatc
     monkeypatch.setattr(preflight, 'pushed', lambda sha: False)
     with pytest.raises(SystemExit, match='is not on GitHub'):
         preflight.main(['roms'])
+
+
+HEAD = 'b' * 40
+PASSED = {'commit': HEAD, 'passed': True, 'problems': [], 'slow': SLOW}
+
+
+@pytest.fixture
+def merging(tmp_path, monkeypatch):
+    """Runs the merge step on pull request 885 with gh replaced, and records the commands it ran."""
+    data = tmp_path / 'data'
+    monkeypatch.setenv('DATA_DIR', str(data))
+    monkeypatch.setattr(preflight, 'pull_request', lambda number: {
+        'headRefOid': HEAD, 'title': 'Fix a thing', 'body': 'What it does.\n\nNo baseline moved.'})
+    calls = []
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda command, **_: calls.append(command) or
+                        subprocess.CompletedProcess(command, 0))
+
+    def merge(report, *flags):
+        if report is not None:
+            (data / 'preflight').mkdir(parents=True)
+            (data / 'preflight' / f'{HEAD}.json').write_text(json.dumps(report), encoding='utf-8')
+        return preflight.main(['merge', '885', *flags])
+    merge.calls = calls
+    return merge
+
+
+def test_the_merge_squashes_the_head_it_checked_with_the_pull_requests_title_and_body(merging):
+    # The body replaces the commit list gh would write, and with it the Co-authored-by line.
+    assert merging(PASSED) == 0
+    assert merging.calls == [['gh', 'pr', 'merge', '885', '--squash', '--match-head-commit', HEAD,
+                              '--subject', 'Fix a thing (#885)', '--body', 'What it does.\n\nNo baseline moved.']]
+
+
+@pytest.mark.parametrize('report, refusal', [
+    (None, 'no preflight report for bbbbbbb'),
+    (dict(PASSED, passed=False, problems=['the ladder gate failed with exit 1']),
+     'the preflight on bbbbbbb failed: the ladder gate failed with exit 1'),
+    # A report written before the preflight ran the slow set.
+    ({'commit': HEAD, 'passed': True, 'problems': []}, 'bbbbbbb has no passing slow set: the slow set did not run'),
+    (dict(PASSED, slow={'exit': 1, 'tests': {'tests.a::test_c': 'failed'}}),
+     'bbbbbbb has no passing slow set: 1 slow tests failed: tests.a::test_c'),
+])
+def test_the_merge_refuses_a_head_without_a_passing_slow_result(merging, report, refusal):
+    with pytest.raises(SystemExit, match=re.escape(refusal)):
+        merging(report)
+    assert merging.calls == []
