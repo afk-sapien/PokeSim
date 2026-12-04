@@ -1,6 +1,6 @@
 # A battle our move choice cannot end
 
-Status: proposal, 2026-12-04. No code before the lead's OK. Every `file:line` is on main at 52d1607a.
+Status: accepted, 2026-12-04, with the lead's rulings in sections 2 to 4. Every `file:line` is on main at 52d1607a.
 
 The class has two halves:
 
@@ -81,22 +81,44 @@ The proposal, the same rule in both games:
 - One test, "nobody standing can hurt the foe": Gen I `hurts` (`:83-99`) for every member standing, Gen II a score above 0 for every member standing, and no Struggle within reach in Gen II.
 - When it holds in a trainer battle, spend no item on anyone, spent or not.
 - Put in the member the foe hurts most by its best hit as a share of HP, the target rule `lose_attempt` uses today. Stay in when the battler out is already that member, so the rule does not switch every turn.
-- When the foe hurts nobody, the battle cannot end. That stays the reload it is today, and the recovery half decides what the reload does.
+- When the foe hurts nobody, the battle cannot end. That stays the reload it is today, and section 3 decides what the next one does.
+
+What an accepted loss costs, the blackout the rule lets come:
+
+- Gen I: the purse halves within a few seconds of the last faint (`money_flow.py:14`), and the team wakes healed at the last Pokémon Center it used.
+- Gen II: the purse halves the same way, and the team wakes healed at the last Pokémon Center it used.
+
+No goal treats the blackout itself as a stall:
+
+- No reload guard reads it. The guards read a glitched game state, a player who has not moved, the battle clock and a battle that cannot end, and in Gen II also a failing menu task, no progress and an unchanged screen (`emulator.py:772-796`, `gen2/emulator.py:922-938`).
+- The goals that see a blackout only replan. A boss loss raises the training bar (`planning/losses.py:1-9`). A Gen II League loss makes the next attempt wait for the team to grow (`gen2/collection.py:674-677`). A Gen I project starts its route again from where the team healed, so the walk back is not read as a route with nothing new (`policies/collection.py:1161-1168`).
+- A blackout in a boss attempt is a loss. Its progress does not count and the ladder goes back to where it stood (`runtime/supervision.py:354-406`). It is not a reload, so the ladder does not climb.
+- The loss loop check counts losses to one boss and only logs while the progress model is in shadow (`stalls.py:182-210`). A Tower 4F trainer is no boss class (`planning/losses.py:24-34`).
+- Gen II lists the blackout as no progress (`gen2/journal.py:25`), so it neither starts nor ends a quiet stretch.
 
 Not in this change: a team entering Tower 4F with one Ghost answer at 43% HP. That is a planner question, what it knows about types before it enters an area, and it stays out unless the lead asks.
 
 ## 3. Recovery
 
-Open, as ruled. What the count shows:
+What the count shows:
 
 - A reload for a battle that cannot end goes to the battle's own save (`_unstick(self.battle_frame, ...)`, `emulator.py:793` and `:796`, `gen2/emulator.py:927` and `:930`). The same fight follows, so 65 of 101 reloads repeated inside one stretch.
-- The stretch ends only at the reload cap (`runtime/supervision.py:269` and `:273`).
+- The stretch ends only at the reload cap (`runtime/supervision.py:269-277`).
 
-The question for the lead: when the previous reload for the same battle changed nothing, what does the next one do? Three shapes, none chosen:
+### 3.1 A trainer battle the foe can win
 
-1. Go further back, to a save from before the area or the last Pokémon Center.
-2. Set the battle aside, the way a capture is set aside, and let the planner train or reroute first.
-3. Accept the loss: in a trainer battle the chooser lets the blackout come, and the reload is kept for a foe that hurts nobody.
+The blackout is the recovery. It heals the team and costs no reload. This is section 2's rule: with nobody standing who can hurt the foe, no item goes in and the member the foe hurts most does.
+
+### 3.2 A battle that cannot end
+
+The foe hurts nobody, or a cause not met yet keeps the battle going. One rule: a reload that changed nothing is not repeated.
+
+- The first reload stays as today.
+- If the same battle comes back with no net progress since that reload, the stretch ends at once, the way the cap of 12 ends it today (`runtime/supervision.py:269-277`): give up when there is a goal to give up, hold otherwise, with one capture.
+- "Same battle" is read from the snapshot at each reload: the map, the battle kind, and the trainer class in a trainer battle or the foe's species in a wild one. The key is kept with the ladder in the store, so a restart keeps it.
+- "No net progress" is read from the ladder: its reload count has not started again since that reload. `Supervisor.progressed` starts it again on any progress (`runtime/supervision.py:343-344`), and the key goes with it.
+- The cap of 12 stays for every other reload.
+- No going further back and no set-aside. The hosted count shows 0 such reloads since Dec 2, so those wait for a real case.
 
 Two named causes are not this class:
 
@@ -105,7 +127,14 @@ Two named causes are not this class:
 
 ## 4. Done when
 
+The two bars that can fail:
+
 1. The red/badges_4 ladder rung passes with the walker change back in, on the same PR. The rung's limit and baseline do not move.
-2. A recovery scenario: a save before a battle the chooser cannot end, with the recovery rule the lead picks in section 3.
+2. A recovery scenario: a save before a battle that cannot end. The first reload happens, and the second time the same battle comes back with no progress the stretch ends with one capture (section 3.2).
+
+Also:
+
 3. Unit tests for the rule in section 2, in Gen I and Gen II: no item and the member the foe hurts most, a spent and a not spent battler, and a battler already the best target that stays in.
-4. After the deploy, the same count script reruns on the hosted stores. Repeats inside one stretch go to about zero over a week.
+4. After the deploy, the same count script reruns on the hosted stores. Hosted is already at zero repeats since Dec 2, so it must stay at zero for a week.
+
+If red/badges_4 still fails after the chooser change because the team walks back into Tower 4F and loses again, stop and report the entry state (who could hurt the foe, at what HP) before any more code. That evidence opens the planner question.
