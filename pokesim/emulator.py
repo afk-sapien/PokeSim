@@ -404,6 +404,8 @@ class Emulator(EmulatorBase):
         if clear_observation:
             self.prev_snapshot = None
             self.pending = []
+            if supervisor := getattr(self, 'supervisor', None):
+                supervisor.achievements.restored()
 
     def _color_cartridge(self):
         from .game_data import current_variant
@@ -736,6 +738,8 @@ class Emulator(EmulatorBase):
             self.pb = self._boot(tracer=getattr(self, 'tracer', None))
             self._audio_enabled = False
             self.prev_snapshot = None
+            if supervisor := getattr(self, 'supervisor', None):
+                supervisor.achievements.restored()
             self.policy.on_restore()
             if hasattr(self, 'statistics'):
                 self.statistics.reset_baseline()

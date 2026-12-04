@@ -528,6 +528,7 @@ class Gen1Watch(PlannerMarks):
     def reset(self):
         """After a reload, which loses a boss attempt under way, as in the application."""
         self.supervisor.lost(self.clock, frame=getattr(self.run, 'frame', 0), now=0)
+        self.supervisor.achievements.restored()
         self.previous, self.checkpoint = None, None
         self.throws = ThrowClock()
         self.counts, self.rising = None, {}

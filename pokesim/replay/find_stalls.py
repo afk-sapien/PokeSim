@@ -157,6 +157,7 @@ def main(argv=None, prog=None):
                     # Watch again from here, so a second dead end is noticed instead of waited out. The
                     # reload loses a boss attempt under way, as in the application.
                     supervisor.lost(window, frame=run.frame, now=0)
+                    supervisor.achievements.restored()
                     window.progress(run.frame, 0)
                     previous, open_stall = None, None
                     recent.clear()

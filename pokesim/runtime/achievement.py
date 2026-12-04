@@ -92,6 +92,11 @@ class Achievements:
             # next save.
             self._save()
 
+    def restored(self):
+        """A load or a power cycle brought back the party and boxes of an older game, so the rise in Pokémon
+        held counts from the next reading, as main's previous snapshot did."""
+        self.last_held = None
+
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
         visited and League wins, and ``held`` the Pokémon held, or None where they do not count."""

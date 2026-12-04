@@ -119,6 +119,38 @@ def test_red_blue_and_yellow_restart_the_stall_on_a_new_best_or_more_pokemon_hel
     assert note(boxed, 70) == 70 and game.supervisor.reloads == 0
 
 
+def test_a_load_that_gives_back_a_released_pokemon_is_no_rise():
+    """A Red, Blue or Yellow load restores the party and boxes the save holds. The rise in Pokémon held counts
+    from the first reading after it, as main's previous snapshot did, so a load from before a release is no
+    progress. Live, the gate's watch and the stage ladder each restarted their stall clock on it."""
+    from dataclasses import replace
+    from pokesim.events import RunMemory
+    from pokesim.scenarios import Gen1Watch
+    from test_events import snap
+    three = snap(box_counts=(2,))
+    two = replace(three, box_counts=(1,))
+    stall = StallWatch()
+    stall.progress(0, 0)
+    game = SimpleNamespace(stall=stall, supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0), frame=0,
+                           mem=SimpleNamespace(seen_maps={1}, championships=0),
+                           policy=SimpleNamespace(on_restore=lambda: None))
+
+    def note(snapshot, frame):
+        game.play_clock.frames = frame
+        Emulator._note_progress(game, snapshot)
+        return stall.frame
+
+    assert note(three, 10) == 0 and note(two, 20) == 0
+    Emulator._reset_transient(game, clear_observation=True)
+    assert note(three, 30) == 0
+    # A catch after it is still a rise.
+    assert note(replace(three, box_counts=(3,)), 40) == 40
+    watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection={}), events=[]))
+    assert not watch.observe(three)[1] and not watch.observe(two)[1]
+    watch.reset()
+    assert not watch.observe(three)[1]
+
+
 def test_a_stalled_red_blue_or_yellow_run_asks_for_help():
     game = SimpleNamespace(stall=StallWatch(game_minutes=120, real_minutes=0), supervisor=Supervisor(),
                            play_clock=SimpleNamespace(frames=130 * MINUTE), paused=False, manual_mode=False)
