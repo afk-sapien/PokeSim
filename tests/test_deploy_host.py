@@ -196,7 +196,7 @@ def fake_host(tmp_path, shas, running=None):
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
     for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. The new
     image moves app/app.sqlite to schema 2, which the old one refuses to start on, and leaves a rollback
-    journal, as a stop in the middle of a write does."""
+    journal, a -wal and a -shm, as a stop in the middle of a write does."""
     import json
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
@@ -216,7 +216,8 @@ def fake_host(tmp_path, shas, running=None):
         '  "rmi "*) [ -z "${FAIL_RMI:-}" ]; exit ;;\n'
         '  "compose up") [ -z "${FAIL_UP:-}" ] || exit 1\n'
         '    if grep -qx POKESIM_IMAGE=pokesim:old .env; then [ "$(cat app/app.sqlite)" = 1 ]; exit; fi\n'
-        '    echo 2 > app/app.sqlite; echo 2 > app/app.sqlite-journal; [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
+        '    echo 2 > app/app.sqlite; for end in journal wal shm; do echo 2 > app/app.sqlite-$end; done\n'
+        '    [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " alpine "; then\n'
         '  [ -z "${FAIL_BACKUP:-}" ] || exit 1\n  while [ "$1" != alpine ]; do shift; done\n'
@@ -338,14 +339,23 @@ def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
 
 
 @pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
-def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault):
+@pytest.mark.parametrize('old_wal', [False, True], ids=['clean-stop', 'backup-has-wal'])
+def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault, old_wal):
+    """SQLite would play the new image's journal or -wal back into the restored database, so neither
+    stays, and a -wal the backup holds comes back with its database."""
     repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas, **{fault: True})
+    env, host = fake_host(tmp_path, shas)
+    if old_wal:
+        (host / 'app' / 'app.sqlite-wal').write_text('1\n', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, fault: '1'},
+                            capture_output=True, text=True)
     assert result.returncode == 1
     assert 'pokesim:old runs again' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert (host / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'
-    # SQLite would play the new image's journal back into the old database.
     assert not (host / 'app' / 'app.sqlite-journal').exists()
+    assert not (host / 'app' / 'app.sqlite-shm').exists()
+    wal = host / 'app' / 'app.sqlite-wal'
+    assert (wal.read_text(encoding='utf-8') if wal.exists() else None) == ('1\n' if old_wal else None)
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 

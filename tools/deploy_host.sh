@@ -213,13 +213,14 @@ cp .env ".env.bak-$TS-pre-local-$SHORT"
 # From the stop on, a failed step puts .env back and starts the old image again, so a failed deploy
 # never leaves the app stopped without saying so. Once the new image has started, it may have moved the
 # data to a schema the old image refuses, so a failure from then on names the backup as the second
-# argument, and the folder comes back from it before the old image starts. A rollback journal the new
-# image left would be played back into the restored database, so those go first and the backup brings
-# back its own.
+# argument, and the folder comes back from it before the old image starts. A rollback journal or -wal
+# the new image left would be played back into the restored database, so those and the -shm go first and
+# the backup brings back its own.
 restore() {
   cp ".env.bak-$TS-pre-local-$SHORT" .env
   if [ -n "${2:-}" ] && ! { docker compose stop -t 120 \
-      && docker run --rm -v "$DIR":/w -w /w alpine find app -name '*.sqlite-journal' -delete \
+      && docker run --rm -v "$DIR":/w -w /w alpine find app \( -name '*.sqlite-journal' -o -name '*.sqlite-wal' \
+        -o -name '*.sqlite-shm' \) -delete \
       && docker run --rm -v "$DIR":/w -w /w alpine tar xzf "$2"; }; then
     log "failed: $1, and the folder could not be put back from $2, so $OLD was not started"
     exit 1
