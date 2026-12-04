@@ -304,15 +304,16 @@ class Supervisor:
         ends there the restart goes ahead once more and calls the run off (Rung.call_off).
         """
         battle = battle() if why in BATTLE_REASONS else None
-        spent = self.reloads >= MAX_RELOADS
-        inside = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
+        capped = self.reloads >= MAX_RELOADS
+        inside = not capped and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         league = inside and bool(entry())
         reload = [battle, league if save is None else save]
         # Inside the League only a restart from the entry save calls the run off, so with no entry save
         # that can load, a hold would wait for new progress. The ladder climbs to its cap there instead.
-        repeat = battle is not None and reload == self.battle and (league or not inside)
+        # A stretch at the cap ends there, as the cap, whatever the last reload left.
+        repeat = not capped and battle is not None and reload == self.battle and (league or not inside)
         calls_off = repeat and league and bool(call_off())
-        spent = spent or repeat and not calls_off
+        spent = capped or repeat and not calls_off
         if spent and give_up():
             reloads = self.reloads
             if repeat and inside:

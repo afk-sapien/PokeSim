@@ -192,6 +192,32 @@ def test_a_league_run_whose_entry_save_cannot_load_reloads_to_the_cap_as_before(
     assert 'restart' not in steps and steps.count('reload') == MAX_RELOADS and not supervisor.exhausted
 
 
+def test_the_cap_with_an_entry_save_that_fails_to_load_holds_as_the_cap(monkeypatch, caplog):
+    # An entry save whose metadata reads but whose body fails sends every League reload to a recent save, the
+    # save the ladder asks for at the cap of 12 too. The hold there is the cap, logged as on main and kept
+    # with no repeat capture. It was kept and logged as a repeat.
+    bundles = kept(monkeypatch)
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=lambda stall: 'fails')
+    assert steps.count('reload') == MAX_RELOADS and supervisor.exhausted and bundles == []
+    assert f'{MAX_RELOADS} reloads did not help' in caplog.text
+    supervisor = Supervisor()
+    for _ in range(MAX_RELOADS):
+        supervisor.loaded(supervisor.climb(CANNOT_END, never, battle=battle(), in_league=lambda: True), entry=False)
+    rung = supervisor.climb(CANNOT_END, lambda: False, battle=battle(), in_league=lambda: True)
+    assert (rung.kind, rung.reloads, rung.first, rung.repeat) == (HOLD, MAX_RELOADS, True, False)
+
+
+@pytest.mark.parametrize('held', ['league_loop', 'story'])
+def test_a_crystal_league_repeat_keeps_one_capture_whether_it_is_called_off_or_holds(monkeypatch, held):
+    # A postgame League run that meets the same battle goes back to its entry save once more and is called
+    # off there, and a first League run holds. Either way the repeat keeps exactly one capture. The call-off
+    # kept none.
+    bundles = kept(monkeypatch)
+    steps, _ = crystal_league(CANNOT_END, same=True, held=held)
+    assert steps[-1] == ('called off' if held == 'league_loop' else 'restart')
+    assert bundles == [('repeat', CANNOT_END)]
+
+
 def test_a_league_attempt_given_up_for_the_same_battle_starts_the_restart_count_again():
     # A Red rematch given up because the same battle came back ends that League attempt, as a call-off
     # does, so the next rematch counts its restarts from the start. The count was kept instead, and the

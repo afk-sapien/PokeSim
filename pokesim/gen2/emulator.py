@@ -825,6 +825,11 @@ class Emulator(EmulatorBase):
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             self._reset_watch()
             return
+        if rung.call_off:
+            # The same battle came back, so this restart from the entry save only calls the run off. It is
+            # a repeat all the same, and keeps the one capture, of the battle, before the restart leaves it.
+            log.error('%s in the battle the last reload left, restarting once more to call the League run off', why)
+            capture.keep(self, 'repeat', why)
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
         stuck = self.snapshot
         # A restart from the League entry save reports after the call-off, so a League run the call-off
