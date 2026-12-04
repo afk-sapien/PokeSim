@@ -43,16 +43,20 @@ def repo(tmp_path):
     return repo, shas
 
 
-def deploy(tmp_path, repo, revision, schema, *args):
-    """Runs the script against a fake host that runs `revision` on data of `schema`, with no green gates."""
+def deploy(tmp_path, repo, revision, schema, *args, mode='delete', wal_safe_from=None):
+    """Runs the script against a fake host that runs `revision` on data of `schema` in journal `mode`, with no
+    green gates."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n', encoding='utf-8')
+    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n%s\\n" {revision} {schema} {mode}\n',
+                                 encoding='utf-8')
     (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n', encoding='utf-8')
     for tool in ('ssh', 'gh'):
         (bin_dir / tool).chmod(0o755)
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
            'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app'}
+    if wal_safe_from:
+        env['WAL_SAFE_FROM'] = wal_safe_from
     return subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -85,6 +89,26 @@ def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
         result = deploy(tmp_path, repo, shas['feature'], 2, *args)
         assert result.returncode == 1
         assert "data schema 1, older than the live data's 2" in result.stderr
+
+
+def test_wal_data_refuses_a_commit_older_than_the_wal_safe_one_even_as_a_rollback(tmp_path, repo):
+    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one."""
+    repo, shas = repo
+    refused = 'the live data is in WAL mode and {} does not contain ' + shas['main'][:7]
+    for revision, args in ((shas['base'], [shas['feature']]), (shas['main'], ['--rollback-to', shas['base']])):
+        result = deploy(tmp_path, repo, revision, 1, *args, mode='wal', wal_safe_from=shas['main'])
+        assert result.returncode == 1
+        assert refused.format(args[-1][:7]) in result.stderr
+        # The same commit on rollback-journal data goes on to the gate checks.
+        result = deploy(tmp_path, repo, revision, 1, *args, wal_safe_from=shas['main'])
+        assert "no green 'ci gate' check" in result.stderr
+    # The WAL-safe commit itself deploys on WAL data.
+    result = deploy(tmp_path, repo, shas['base'], 1, shas['main'], mode='wal', wal_safe_from=shas['main'])
+    assert "no green 'ci gate' check" in result.stderr
+
+
+def test_the_wal_safe_commit_is_the_one_whose_copies_were_audited():
+    assert 'WAL_SAFE_FROM=${WAL_SAFE_FROM:-b555ea75' in SCRIPT.read_text(encoding='utf-8')
 
 
 def passing_trial(sha, **fields):
