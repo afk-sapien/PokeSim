@@ -276,3 +276,21 @@ def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatc
     young = gen2_look([TEAM, mon(NIDORINA, FAIR, trainer=2)], kept)
     grown = gen2_look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept)
     assert judged([young, grown, None, young, grown], {NIDOQUEEN: 1}) == [False, True, False, False]
+
+
+def test_a_johto_marathon_checkpoint_replayed_after_a_reload_counts_nothing():
+    # A reload restores the race the save held, so the run passes checkpoints it already passed, which the
+    # progress ledger counts once (ledger._read_rows).
+    from pokesim.scenarios import Gen2Watch
+    race = {'kind': 'marathon', 'checkpoint': 1}
+    data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF, 'league': 3},
+                          policy=SimpleNamespace(collection={'postgame': {'activity': race}}, demand={}))
+    watch, earned = Gen2Watch(run), []
+    for point in (1, 2, 3, None, 1, 2, 3, 4):
+        if point is None:
+            watch.reset()
+            continue
+        race['checkpoint'] = point
+        earned.append(watch.observe(gen2_look([TEAM]))[1])
+    assert earned == [False, True, True, False, False, False, True]

@@ -453,6 +453,17 @@ class PlannerMarks:
     ``loop`` names.
     """
 
+    def passed(self, reached):
+        """Whether the race passed a checkpoint, ``reached``, that no race of the run passed before. A reload
+        restores the race the save held, so the run passes some checkpoints again, and they count once, as
+        the progress ledger counts each (ledger._read_rows). The first look only sets the mark, as does the
+        first after a reload."""
+        passed = reached is not None and self.checkpoint is not None and reached > self.raced
+        self.checkpoint = reached
+        if reached is not None:
+            self.raced = max(self.raced, reached)
+        return passed
+
     def reset_marks(self):
         self.entries, self.unconfirmed = None, frozenset()
         self.stood = dict(self.stand_downs())
@@ -523,6 +534,8 @@ class Gen1Watch(PlannerMarks):
         self.supervisor = Supervisor()
         self.clock = StallWatch()
         self.clock.progress(getattr(run, 'frame', 0), 0)
+        # The most checkpoints a race reached, kept across a reload (passed).
+        self.raced = 0
         self.reset()
 
     def reset(self):
@@ -620,12 +633,10 @@ class Gen1Watch(PlannerMarks):
         memory = self.run.memory
         earned = bool(snapshot.valid and snapshot.started and self.supervisor.progressed(
             snapshot, len(memory.seen_maps), memory.championships, held(snapshot) if GEN1_HELD_RISE else None))
-        reached = self.race_checkpoint()
-        if reached is not None and self.checkpoint is not None and reached > self.checkpoint:
+        if self.passed(self.race_checkpoint()):
             earned = True
         if earned:
             self.clock.progress(getattr(self.run, 'frame', 0), 0)
-        self.checkpoint = reached
         self.previous = snapshot
         return [(event.type, event.title) for event in events if event.type in PROGRESS_EVENTS], earned
 
@@ -658,6 +669,8 @@ class Gen2Watch(PlannerMarks):
         self.supervisor = Supervisor()
         self.clock = StallWatch()
         self.clock.progress(getattr(run, 'frame', 0), 0)
+        # The most checkpoints a race reached, kept across a reload (passed).
+        self.raced = 0
         self.reset()
 
     def reset(self):
@@ -758,10 +771,8 @@ class Gen2Watch(PlannerMarks):
             earned = True
         if policy is not None:
             from .gen2 import marathon
-            reached = marathon.checkpoint(policy)
-            if reached is not None and self.checkpoint is not None and reached > self.checkpoint:
+            if self.passed(marathon.checkpoint(policy)):
                 earned = True
-            self.checkpoint = reached
         if earned:
             self.clock.progress(getattr(self.run, 'frame', 0), 0)
         self.previous = snapshot
