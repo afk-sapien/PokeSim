@@ -246,6 +246,30 @@ def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, mon
     assert reloads == [CANNOT_END] * 2 and result['failure'] == 'a battle could not end after 2 reloads'
 
 
+def test_a_replay_with_a_fallback_tries_each_save_once_before_it_ends_at_the_same_battle(tmp_path, monkeypatch):
+    # The same reload is not repeated: the second reload goes to the fallback, as the application's goes to
+    # the League entry save, and only the next one, to the same fallback, would repeat a reload.
+    import pokesim.gen2.collection as collection
+    import pokesim.scenarios as scenarios
+    checkpoint, fallback = tmp_path / 'start.state', tmp_path / 'entry.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    snapshot = SimpleNamespace(in_battle=2, trainer_class=27, enemy_species=0, started=True, map=0x1A01,
+                               map_name='Route 32', party=[])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    reloads = []
+    run.reload = lambda path, why: reloads.append(path)
+    run.step = lambda snapshot: setattr(run, 'frame', run.frame + 60)
+    run.waiting = lambda snapshot: False
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: frame, hopeless=lambda snapshot: True,
+                       in_league=lambda snapshot: False)
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    monkeypatch.setattr(collection, 'league_restarted', lambda policy, snapshot: False)
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, fallback=fallback, until='repeat',
+                           max_reloads=5))
+    assert reloads == [checkpoint, fallback] and result['failure'] is None
+
+
 def test_a_replay_that_trips_an_invariant_counter_fails_and_names_it(tmp_path, monkeypatch):
     # A run that boxes a Kakuna and takes it out again every 10 game seconds still achieves something each
     # minute, so only the PC churn counter stops it.

@@ -1,15 +1,17 @@
-"""A battle reload that changed nothing is not repeated.
+"""The same reload is not repeated.
 
-The first reload out of a battle that cannot end stays as it was. When the same battle comes back with no
-progress since that reload, the stretch ends at once, the way the reload cap ends it: the goal is given
-up when there is one to give up, and the run holds otherwise, with one capture. A Red run reloaded the
-same League battle 40 times in one stretch this way, and a Blue run the same Route 7 battle 9 times.
+The first reload out of a battle that cannot end stays as it was, and so does the ladder of saves: a recent
+save, then inside the League its entry save, each tried once. When the same battle comes back with no
+progress since a reload, and the next reload would go to the same save, the stretch ends at once, the way
+the reload cap ends it: the goal is given up when there is one to give up, and the run holds otherwise,
+with one capture. A Red run reloaded the same League battle 40 times in one stretch this way, and a Blue
+run the same Route 7 battle 9 times.
 """
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from pokesim.emulator import Emulator
+from pokesim.emulator import MAPS, Emulator
 from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
@@ -17,6 +19,8 @@ from pokesim.runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, 
 from test_supervision import never, pokemon, seen
 
 SAVE = Path('auto-v1-1.state')
+# A room inside the League, and a map outside it.
+LORELEI, TOWER_4F = MAPS['LORELEIS_ROOM'], MAPS['POKEMON_TOWER_4F']
 
 
 def battle(map=0xF7, kind=2, foe=7, species=14):
@@ -81,24 +85,46 @@ def kept(monkeypatch):
     return bundles
 
 
-def test_red_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+def red(monkeypatch, map):
+    """A Red run in a trainer battle on ``map``, the saves its reloads go to (True for the League entry
+    save, False for a recent one) and the bundles it keeps."""
     from pokesim.policies.strategic import StrategicPolicy
     from test_events import snap
-    loaded, bundles = [], kept(monkeypatch)
+    saves, bundles = [], kept(monkeypatch)
     emu = Emulator.__new__(Emulator)
     emu.policy, emu.supervisor, emu.play_clock, emu.store = StrategicPolicy(7), Supervisor(), PlayClock(), Mock()
-    emu.snapshot = snap(frame=1000, map=0xF7, in_battle=2, opponent=200 + 7, enemy_species=14)
+    emu.snapshot = snap(frame=1000, map=map, in_battle=2, opponent=200 + 7, enemy_species=14)
     emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch = 1000, 0, 7, 0
     emu._handle_events = lambda events, snapshot: None
-    emu._restore_first_valid = lambda candidates: loaded.append(candidates[0])
+    emu._restore_first_valid = lambda candidates: None
     emu._tick = lambda frames: None
-    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: ([SAVE], [SAVE], SAVE, None))
+    monkeypatch.setattr(Emulator, '_reload_saves',
+                        lambda self, since, league, why: saves.append(league) or ([SAVE], [SAVE], SAVE, None))
+    return emu, saves, bundles
+
+
+def test_red_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, LORELEI)
     Emulator._unstick(emu, 0, CANNOT_END)
-    assert loaded == [SAVE] and emu.reloads == 1
-    # The reload brought the same battle back, so the next guard trips hold.
+    assert saves == [True] and emu.reloads == 1
+    # The reload went to the League entry save and brought the same battle back, so the next guard trips hold.
     for _ in range(3):
         Emulator._unstick(emu, 0, NEVER_ENDED)
-    assert loaded == [SAVE] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+    assert saves == [True] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_red_outside_the_league_has_one_save_and_ends_at_the_second_reload(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, TOWER_4F)
+    for _ in range(3):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_red_in_the_league_tries_a_recent_save_then_the_entry_save_once_each(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, LORELEI)
+    for _ in range(4):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False, True] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
 
 
 def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):

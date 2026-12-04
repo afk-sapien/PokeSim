@@ -111,14 +111,15 @@ The blackout is the recovery. It heals the team and costs no reload. This is sec
 
 ### 3.2 A battle that cannot end
 
-The foe hurts nobody, or a cause not met yet keeps the battle going. One rule: a reload that changed nothing is not repeated.
+The foe hurts nobody, or a cause not met yet keeps the battle going. One rule: the same reload is not repeated. A stretch ends when the next reload would go to the same save as the one that just changed nothing.
 
-- The first reload stays as today.
-- If the same battle comes back with no net progress since that reload, the stretch ends at once, the way the cap of 12 ends it today (`runtime/supervision.py:269-277`): give up when there is a goal to give up, hold otherwise, with one capture.
-- "Same battle" is read from the snapshot at each reload: the map, the battle kind, and the trainer class in a trainer battle or the foe's species in a wild one. The key is kept with the ladder in the store, so a restart keeps it.
-- "No net progress" is read from the ladder: its reload count has not started again since that reload. `Supervisor.progressed` starts it again on any progress (`runtime/supervision.py:343-344`), and the key goes with it.
+- The ladder of saves stays as it is on main: a recent save, then inside the League its entry save, each rung tried once. Outside the League there is one rung, so the stretch ends at the second reload.
+- When the same battle comes back with no net progress since a reload, and the next reload would go to the save that reload went to, the stretch ends at once, the way the cap of 12 ends it today (`runtime/supervision.py:269-277`): give up when there is a goal to give up, hold otherwise, with one capture.
+- The check is keyed on the save the reload goes to, the rung (a recent save or the League entry save), not on the League. A replay's ladder picks its own save, its checkpoint and then its fallback, and keys on that.
+- "Same battle" is read from the snapshot at each reload: the map, the battle kind, and the trainer class in a trainer battle or the foe's species in a wild one. The battle and its save are kept with the ladder in the store, so a restart keeps them.
+- "No net progress" is read from the ladder: its reload count has not started again since that reload. `Supervisor.progressed` starts it again on any progress (`runtime/supervision.py:343-344`), and the battle goes with it.
 - The cap of 12 stays for every other reload.
-- No going further back and no set-aside. The hosted count shows 0 such reloads since Dec 2, so those wait for a real case.
+- No new rungs and no set-aside. The hosted count shows 0 such reloads since Dec 2, so those wait for a real case.
 
 Two named causes are not this class:
 

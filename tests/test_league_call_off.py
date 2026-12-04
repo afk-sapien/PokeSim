@@ -5,8 +5,9 @@ Lorelei and Bruno, then Agatha's battle never ended, and each reload went back t
 in Lorelei's room. Red, Blue and Yellow had no call-off, so the run asked for help at the third reload
 and gave up by itself at the twelfth, when the battle ended in a black out.
 
-That run met the same battle after every reload, which now ends the stretch at the second
-(test_battle_reload_repeat.py). The call-off counts restarts that each meet another foe.
+That run met the same battle after every reload, which now ends the stretch once the next reload
+would go to the entry save again (test_battle_reload_repeat.py). The call-off counts restarts that
+each meet another foe.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,13 +127,14 @@ def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():
     assert supervisor.exhausted and not abandoned
 
 
-def test_the_same_league_battle_after_a_reload_ends_the_stretch_before_the_call_off():
-    # The live Red run met Agatha again after each reload. The second time gives the attempt up where it
-    # stands, and a first League run, with nothing to give up, holds.
+def test_the_same_league_battle_tries_each_save_once_then_ends_the_stretch():
+    # The live Red run met Agatha again after each reload. The ladder still tries a recent save and then
+    # the entry save, once each. The next reload would go to the entry save again, so the stretch ends:
+    # the attempt is given up where it stands, and a first League run, with nothing to give up, holds.
     steps, supervisor, abandoned = red_league(same=True)
-    assert steps == ['reload', 'give up'] and len(abandoned) == 1 and not supervisor.stalled
+    assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1 and not supervisor.stalled
     steps, supervisor, abandoned = red_league(project=False, wins=0, same=True)
-    assert steps == ['reload'] and supervisor.exhausted and not abandoned
+    assert steps == ['reload', 'restart'] and supervisor.exhausted and not abandoned
 
 
 @pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])

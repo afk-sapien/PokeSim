@@ -976,11 +976,14 @@ def play(scenario, rom=None, progress=None):
                                  or hopeless):
                 # The application reloads a save from before a battle that never ends, and restarts
                 # the League attempt from its entry save when that did not help. Gen II restarts it at
-                # once when the battle inside the League cannot be won. When the last reload brought the
-                # same battle back with no progress since, it does not reload again (Supervisor.climb):
-                # it holds with one capture, so the replay ends there and marks it as repeat.
+                # once when the battle inside the League cannot be won. The same reload is not repeated:
+                # when the last reload brought the same battle back with no progress since and this one
+                # would go to the same save, it holds with one capture (Supervisor.climb), so the replay
+                # ends there and marks it as repeat.
                 why = CANNOT_END if hopeless else NEVER_ENDED
-                if watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot)).repeat:
+                fallback = scenario.fallback and (reloads >= 1 or hopeless and watch.in_league(snapshot))
+                save = scenario.fallback if fallback else scenario.checkpoint
+                if watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save)).repeat:
                     if matches(scenario.until, 'repeat', why):
                         reached, reached_frame = True, run.frame - start
                     else:
@@ -990,7 +993,7 @@ def play(scenario, rom=None, progress=None):
                 if reloads > scenario.max_reloads:
                     failure = f'a battle could not end after {scenario.max_reloads} reloads'
                     break
-                if scenario.fallback and (reloads >= 2 or hopeless and watch.in_league(snapshot)):
+                if fallback:
                     run.reload(scenario.fallback, why)
                     if run.generation == 2:
                         # As the application does after a League attempt restarts from its entry save, a

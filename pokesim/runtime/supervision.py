@@ -242,7 +242,8 @@ class Supervisor:
         saved = (store.get(KEY) if store is not None else None) or {}
         self.reloads = int(saved.get('reloads', 0))
         self.exhausted = bool(saved.get('exhausted', False))
-        # The battle the last battle reload left (battle_key), until new progress starts the ladder again.
+        # The battle the last battle reload left (battle_key) and the save it went to, until new progress
+        # starts the ladder again.
         self.battle = saved.get('battle')
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
         seen, restarts = saved.get('league', (0, 0))
@@ -276,20 +277,26 @@ class Supervisor:
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
-              reload_after_park=True, battle=lambda: None):
+              reload_after_park=True, battle=lambda: None, save=None):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
         ``looping`` gives the loop guard's reason, if any, and ``in_league`` whether the party is inside
         the League. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
-        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason. A battle
-        reload whose battle is the one the last battle reload left, with no progress since, changed
-        nothing, so the stretch ends at once the way the cap ends it.
+        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason.
+
+        The same reload is not repeated: when the last battle reload left this battle, with no progress
+        since, and this reload would go to the same save, it changed nothing, so the stretch ends at once
+        the way the cap ends it. The save is the ladder's own, a recent one or the League entry save, or
+        ``save`` when the caller's ladder picks it, as a replay's does.
         """
         battle = battle() if why in BATTLE_REASONS else None
-        repeat = battle is not None and battle == self.battle
-        spent = self.reloads >= MAX_RELOADS or repeat
+        spent = self.reloads >= MAX_RELOADS
+        league = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
+        reload = [battle, league if save is None else save]
+        repeat = battle is not None and reload == self.battle
+        spent = spent or repeat
         if spent and give_up():
             reloads = self.reloads
             self.reset()
@@ -304,9 +311,9 @@ class Supervisor:
             self._save()
             return self._tripped(why, Rung(PARK, self.reloads))
         self.reloads += 1
-        self.battle = battle or self.battle
+        if battle is not None:
+            self.battle = reload
         self._save()
-        league = (self.reloads >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS))
 
     def _tripped(self, why, rung, loop=False):
