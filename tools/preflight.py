@@ -1,14 +1,20 @@
-"""Run the local checks a bot behaviour pull request needs before it merges, and post the result on its commit.
+"""Run the local checks a pull request needs before it merges, post the result on its commit, and merge it.
 
-CI cannot run them, since the ladder gate and the private stuck-scenario replays need the cartridges and
-private saves on this machine. Push the branch first, then from its clean checkout run
-  uv run --locked --extra dev python tools/preflight.py <cartridge folder> [--no-post]
-It plays `tools/stage_ladder.py gate` (about 10 minutes) and then every replay under the heavy load gate
-(about 7 minutes), and posts the `preflight` commit status on HEAD. A replay named in the scenarios folder's
-known-failures.txt, or in a scenarios/index.toml row that expects stuck, that fails is the known baseline.
-A gate failure, or any other failed, raised or skipped
-replay, fails the preflight. The result also goes to the data folder's preflight/<commit>.json.
-Gold, Silver and Crystal need GEN2_DATA_DIR, or the script prepares that data in .release-local/gen2-data.
+CI cannot run them, since the ladder gate, the private stuck-scenario replays and the slow set need the
+cartridges and private saves on this machine. Push the branch first, then from its clean checkout run
+  uv run --locked --extra dev python tools/preflight.py <cartridge folder> [--slow-only] [--no-post]
+It plays `tools/stage_ladder.py gate` (about 10 minutes), every replay under the heavy load gate (about 7
+minutes) and the tests marked slow under the same lock (about a minute), and posts the `preflight` commit
+status on HEAD. A replay named in the scenarios folder's known-failures.txt, or in a scenarios/index.toml row
+that expects stuck, that fails is the known baseline. A gate failure, any other failed, raised or skipped
+replay, or a slow set with a failure or no test passed, fails the preflight. `--slow-only` plays only the
+slow set, for a storage, UI, tooling or docs change. The result also goes to the data folder's
+preflight/<commit>.json. Gold, Silver and Crystal need GEN2_DATA_DIR, or the script prepares that data in
+.release-local/gen2-data.
+
+  uv run --locked --extra dev python tools/preflight.py merge <pull request> [--body TEXT]
+squash-merges the pull request's head only when that head's report passed with a passing slow set. The
+subject is the pull request's title and number, and the body is its description unless --body replaces it.
 """
 import argparse
 import json
@@ -27,6 +33,8 @@ CONTEXT = 'preflight'
 REPLAY = 'test_the_player_gets_going_again'
 GATE_TIMEOUT = '30m'
 REPLAY_MINUTES = 40
+SLOW_TIMEOUT = '20m'
+CARTRIDGES = {'ROM_PATH': 'red.gb', 'BLUE_ROM_PATH': 'blue.gb', 'YELLOW_ROM_PATH': 'yellow.gb'}
 
 
 def data_dir():
@@ -68,23 +76,44 @@ def known_replays():
     return known_failures(scenarios_dir() / 'known-failures.txt') | expected_stuck()
 
 
-def replay_outcomes(junit):
-    """Each replay's scenario and whether it passed, failed or was skipped, from a pytest JUnit report."""
-    outcomes = {}
+def junit_cases(junit):
+    """Each test case in a pytest JUnit report with whether it passed, failed or was skipped."""
     if not Path(junit).exists():
-        return outcomes
+        return
     for case in ET.parse(junit).getroot().iter('testcase'):
-        name = case.get('name', '')
-        if not name.startswith(f'{REPLAY}[') or not name.endswith(']'):
-            continue
         if case.find('failure') is not None or case.find('error') is not None:
             outcome = 'failed'
         elif case.find('skipped') is not None:
             outcome = 'skipped'
         else:
             outcome = 'passed'
-        outcomes[name[len(REPLAY) + 1:-1]] = outcome
-    return outcomes
+        yield case, outcome
+
+
+def replay_outcomes(junit):
+    """Each replay's scenario and whether it passed, failed or was skipped, from a pytest JUnit report."""
+    return {case.get('name')[len(REPLAY) + 1:-1]: outcome for case, outcome in junit_cases(junit)
+            if case.get('name', '').startswith(f'{REPLAY}[') and case.get('name').endswith(']')}
+
+
+def slow_outcomes(junit):
+    """Each slow test, as module::name, and whether it passed, failed or was skipped."""
+    return {f'{case.get("classname")}::{case.get("name")}': outcome for case, outcome in junit_cases(junit)}
+
+
+def slow_problems(slow):
+    """What keeps a slow set result from passing: it did not run, a test failed, none passed, or pytest
+    stopped. ``slow`` is the run's exit and each test's outcome, or None."""
+    if slow is None:
+        return ['the slow set did not run']
+    failed = sorted(name for name, seen in slow['tests'].items() if seen == 'failed')
+    if failed:
+        return [f'{len(failed)} slow tests failed: {", ".join(failed)}']
+    if 'passed' not in slow['tests'].values():
+        return [f'no slow tests passed, pytest exit {slow["exit"]}']
+    if slow['exit'] != 0:
+        return [f'the slow set stopped with exit {slow["exit"]}']
+    return []
 
 
 def with_until(folder, names):
@@ -100,29 +129,37 @@ def with_until(folder, names):
     return sum(untils.get(name, False) for name in names)
 
 
-def judge(gate_code, pytest_code, outcomes, known, untils=None):
+def judge(gate_code, pytest_code, outcomes, known, slow, untils=None):
     """The problems that fail the preflight, the known failures that now pass, and a summary for the status.
-    ``untils`` is how many of the replays name an until, which a passing summary states."""
+    A ``gate_code`` of None is a slow only run, which plays neither the gate nor the replays. ``slow`` is the
+    slow set's exit and each test's outcome. ``untils`` is how many of the replays name an until, which a
+    passing summary states."""
     problems = []
-    if gate_code != 0:
-        problems.append(f'the ladder gate failed with exit {gate_code}')
     by = {outcome: sorted(name for name, seen in outcomes.items() if seen == outcome)
           for outcome in ('passed', 'failed', 'skipped')}
-    new = [name for name in by['failed'] if name not in known]
-    if new:
-        problems.append(f'{len(new)} new replay failures: {", ".join(new)}')
-    if by['skipped']:
-        problems.append(f'{len(by["skipped"])} replays skipped: {", ".join(by["skipped"])}')
-    if not outcomes:
-        problems.append(f'no replays ran, pytest exit {pytest_code}')
-    elif pytest_code not in (0, 1):
-        problems.append(f'pytest stopped with exit {pytest_code}')
+    if gate_code is not None:
+        if gate_code != 0:
+            problems.append(f'the ladder gate failed with exit {gate_code}')
+        new = [name for name in by['failed'] if name not in known]
+        if new:
+            problems.append(f'{len(new)} new replay failures: {", ".join(new)}')
+        if by['skipped']:
+            problems.append(f'{len(by["skipped"])} replays skipped: {", ".join(by["skipped"])}')
+        if not outcomes:
+            problems.append(f'no replays ran, pytest exit {pytest_code}')
+        elif pytest_code not in (0, 1):
+            problems.append(f'pytest stopped with exit {pytest_code}')
+    problems += slow_problems(slow)
     fixed = [name for name in by['passed'] if name in known]
     if problems:
         summary = problems[0]
     else:
-        summary = (f'gate passed, {len(by["passed"])} replays passed, '
-                   f'{len(by["failed"])} known failures')
+        passed = f'{list(slow["tests"].values()).count("passed")} slow tests passed'
+        if gate_code is None:
+            summary = f'slow set only, {passed}'
+        else:
+            summary = (f'gate passed, {len(by["passed"])} replays passed, '
+                       f'{len(by["failed"])} known failures, {passed}')
         if untils is not None:
             summary += f', {untils} of {len(outcomes)} have an until'
     return problems, fixed, summary[:140]
@@ -171,9 +208,57 @@ def run_replays(env, junit):
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
 
 
+def run_slow(roms, env, junit):
+    """Runs the tests marked slow, which CI never runs, with every cartridge under the heavy load gate, and
+    returns the exit code. The replays' environment leaves the Gen I cartridges out, so this run adds them."""
+    env = dict(env, POKESIM_SLOW_TESTS='1', **{name: str(Path(roms) / file) for name, file in CARTRIDGES.items()})
+    env.pop('POKESIM_SCENARIO_TESTS', None)
+    command = ['timeout', SLOW_TIMEOUT, 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable,
+               '-m', 'pytest', '-q', '-rfs', '-n', '6', '-p', 'no:cacheprovider', '-m', 'slow',
+               '--ignore=tests/browser', f'--junitxml={junit}']
+    return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
+
+
+def pull_request(number):
+    """The pull request's head commit, title and description, from gh."""
+    shown = subprocess.run(['gh', 'pr', 'view', str(number), '--json', 'headRefOid,title,body'], cwd=ROOT,
+                           check=True, capture_output=True, text=True).stdout
+    return json.loads(shown)
+
+
+def merge(argv):
+    """Squash-merges a pull request whose head has a passing report with a passing slow set, and refuses
+    any other head. The head is pinned, so a push after the check makes gh refuse the merge."""
+    parser = argparse.ArgumentParser(prog='preflight.py merge', description=merge.__doc__.split('.')[0])
+    parser.add_argument('number', type=int, help='the pull request')
+    parser.add_argument('--body', help='the squash commit body, in place of the pull request description')
+    args = parser.parse_args(argv)
+    pull = pull_request(args.number)
+    sha = pull['headRefOid']
+    path = data_dir() / 'preflight' / f'{sha}.json'
+    if not path.exists():
+        raise SystemExit(f'no preflight report for {sha[:7]}, so run tools/preflight.py on that head first')
+    report = json.loads(path.read_text(encoding='utf-8'))
+    if not report.get('passed'):
+        raise SystemExit(f'the preflight on {sha[:7]} failed: {report["problems"][0]}')
+    problems = slow_problems(report.get('slow'))
+    if problems:
+        raise SystemExit(f'{sha[:7]} has no passing slow set: {problems[0]}')
+    body = pull['body'] if args.body is None else args.body
+    # An explicit body also keeps gh from writing the commit list with a Co-authored-by line.
+    subprocess.run(['gh', 'pr', 'merge', str(args.number), '--squash', '--match-head-commit', sha,
+                    '--subject', f'{pull["title"]} (#{args.number})', '--body', body], cwd=ROOT, check=True)
+    return 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ['merge']:
+        return merge(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('roms', type=Path, help='a folder holding the clean cartridges')
+    parser.add_argument('--slow-only', action='store_true',
+                        help='play only the slow set, for a storage, UI, tooling or docs change')
     parser.add_argument('--no-post', action='store_true', help='print the result without posting a commit status')
     args = parser.parse_args(argv)
     sha = head()
@@ -183,23 +268,32 @@ def main(argv=None):
     known = known_replays()
     began = time.monotonic()
     if not args.no_post:
-        post(sha, 'pending', 'playing the ladder gate and the private replays')
+        post(sha, 'pending', 'playing the slow set' if args.slow_only
+             else 'playing the ladder gate, the private replays and the slow set')
+    gate_code = pytest_code = untils = None
+    outcomes = {}
     try:
-        env = environment(args.roms.resolve())
-        gate_code = run_gate(args.roms.resolve(), env)
+        roms = args.roms.resolve()
+        env = environment(roms)
         with tempfile.TemporaryDirectory() as folder:
-            junit = Path(folder) / 'replays.xml'
-            pytest_code = run_replays(env, junit)
-            outcomes = replay_outcomes(junit)
+            if not args.slow_only:
+                gate_code = run_gate(roms, env)
+                junit = Path(folder) / 'replays.xml'
+                pytest_code = run_replays(env, junit)
+                outcomes = replay_outcomes(junit)
+            junit = Path(folder) / 'slow.xml'
+            slow = {'exit': run_slow(roms, env, junit), 'tests': slow_outcomes(junit)}
     except BaseException:
         if not args.no_post:
             post(sha, 'error', 'the preflight stopped before it finished')
         raise
-    untils = with_until(scenarios_dir(), outcomes)
-    problems, fixed, summary = judge(gate_code, pytest_code, outcomes, known, untils)
+    if not args.slow_only:
+        untils = with_until(scenarios_dir(), outcomes)
+    problems, fixed, summary = judge(gate_code, pytest_code, outcomes, known, slow, untils)
     report = {'commit': sha, 'passed': not problems, 'problems': problems, 'gate_exit': gate_code,
               'pytest_exit': pytest_code, 'known_failures': sorted(known), 'now_passing': fixed,
-              'replays': outcomes, 'with_until': untils, 'wall_seconds': round(time.monotonic() - began, 1)}
+              'replays': outcomes, 'with_until': untils, 'slow': slow,
+              'wall_seconds': round(time.monotonic() - began, 1)}
     out = data_dir() / 'preflight' / f'{sha}.json'
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8')
@@ -208,8 +302,9 @@ def main(argv=None):
     for name in fixed:
         print(f'{name} now passes, so set its row in scenarios/index.toml to expect passes' if name in stuck
               else f'{name} now passes, so take it off known-failures.txt once it passes on main')
-    print(f'{untils} of {len(outcomes)} replays have an until, the event they were captured for. The rest pass '
-          'on any achievement within their quiet window.')
+    if untils is not None:
+        print(f'{untils} of {len(outcomes)} replays have an until, the event they were captured for. The rest '
+              'pass on any achievement within their quiet window.')
     print(f'preflight {"passed" if not problems else "failed"} in {report["wall_seconds"]}s: {summary}. '
           f'Report in {out}')
     if not args.no_post:

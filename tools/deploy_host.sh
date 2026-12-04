@@ -19,7 +19,7 @@
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must have green `ci gate` and `install gate` checks on GitHub, and a passing smoke from
-# tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default data/live-soak/reports/smoke, for it or for
+# tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
 # building it again. The host's compose.yaml must be the one the trial ran. A rollback builds its image
@@ -208,11 +208,14 @@ if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$C
   exit 1
 fi
 # Each store switches to WAL at its own open, so every one is read, here where no deploy can change them.
-# Bytes 18 and 19 of the header are 2 in WAL mode.
+# Bytes 18 and 19 of the header are 2 in WAL mode. A store that is there but cannot be read refuses, because
+# its header says nothing about WAL.
 if [ -n "$LACKS_WAL_SAFE" ]; then
   if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c '
       for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
-        [ -f "$f" ] && [ "$(head -c 20 "$f" | tail -c 2 | od -An -tu1 | tr -d " \n")" = 22 ] && echo "$f"
+        [ -e "$f" ] || continue
+        header=$(od -An -tu1 -N20 "$f") || exit 1
+        [ "$(echo $header | cut -d" " -f19-20)" = "2 2" ] && echo "$f"
       done; true'); then
     log "refused: could not read the stores' journal modes"
     exit 1

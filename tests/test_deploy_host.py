@@ -431,6 +431,25 @@ def test_a_commit_older_than_the_wal_safe_one_is_refused_under_the_lock_while_an
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 
+def test_a_store_whose_header_cannot_be_read_is_refused_under_the_lock(tmp_path, repo):
+    """A header that could not be read said nothing about WAL, so it must not count as a store that is not.
+    The store is unreadable by its mode, so the test runs as a user other than root, as CI does."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas['feature']
+    store = host / 'app' / 'adventures' / 'abc' / 'pokesim.sqlite'
+    wal_store(store)
+    store.chmod(0)
+    try:
+        result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    finally:
+        store.chmod(0o600)
+    assert result.returncode == 1
+    assert "refused: could not read the stores' journal modes" in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
 def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)

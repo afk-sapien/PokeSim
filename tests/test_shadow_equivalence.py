@@ -62,14 +62,14 @@ def replay(loaded, enabled, frames=FRAMES, until=None):
 
 # Each case, the shadow points it reaches, the frames after which it starts no step, and the point it plays
 # until, if any. The last step can end past the ceiling, and the shadow-off replay plays the same frames.
-# The Silver run frees box slots, rides, hatches, fetches a TM from the ground, heals, buys balls and trains
-# before its postgame rotation first decides, at 60,062 frames after #871. It plays until that decision and
-# starts no step past 66,000 frames, so it costs only the frames it needs and an errand added before the
-# rotation moves the stop with it, until the errands pass the ceiling.
+# The Silver run buys balls, frees box slots, rides, hatches and fetches a TM from Victory Road before its
+# postgame rotation first decides, at 71,194 frames after #878. It plays until that decision and starts no
+# step past 78,000 frames, so it costs only the frames it needs and an errand added before the rotation
+# moves the stop with it, until the errands pass the ceiling.
 CASES = [('red-partial-training-20260915', 1, {'pipeline'}, FRAMES, None),
          ('red-cerulean-cave-hunt-20261008', 1, {'pipeline'}, FRAMES, None),
          ('gold-expshare-full-bag-20261027', 2, {'pipeline'}, FRAMES, None),
-         ('silver-np-gate-corner-20261020', 2, {'pipeline', 'postgame'}, 66000, 'postgame')]
+         ('silver-np-gate-corner-20261020', 2, {'pipeline', 'postgame'}, 78000, 'postgame')]
 
 
 @pytest.mark.slow

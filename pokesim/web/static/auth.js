@@ -5,6 +5,8 @@
   const page = document.body.dataset.page
   const token = document.body.dataset.token
   let csrf = ''
+  // The page's own session request, which brings the CSRF token.
+  let ready = Promise.resolve()
   const next = () => {
     const wanted = new URLSearchParams(location.search).get('next') || '/'
     // Only a page on this site. Anything else could send a fresh login to another site. The
@@ -46,6 +48,9 @@
     $('#auth-submit').disabled = true
     result('')
     try {
+      // A password manager can send the form before the page has its token, so wait for it, and
+      // ask again when the page's own request failed.
+      await ready.catch(session)
       const response = await fetch(path, {method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json', 'X-PokeSim-CSRF': csrf}, body: JSON.stringify(body)})
       let data
@@ -68,7 +73,8 @@
     $('#confirm-field').hidden = page === 'login'
     $('#password').autocomplete = page === 'login' ? 'current-password' : 'new-password'
     $('#auth-form').addEventListener('submit', submit)
-    const data = await session()
+    ready = session()
+    const data = await ready
     if (page === 'login' && data.authenticated) return location.replace(next())
     const methods = data.methods || {}
     $('#oidc-login').hidden = !methods.oidc || page === 'invite'
