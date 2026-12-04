@@ -27,6 +27,11 @@ dependencies = [
   "pyboy-rs @ https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-macosx_11_0_arm64.whl#sha256=ab4f259d2a3ed4fd1d2ad0ae6747aa185eceaf920b5309af93cd7bcbf0ab16ee ; sys_platform == 'darwin' and platform_machine == 'arm64'",
   "pyboy-rs @ https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-win_amd64.whl#sha256=9cfa79bd3c78ce7f0d59135d38d514c3888a7ed4fcd030fb34f19b29887940da ; sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86_64')",
   "fastapi>=0.110",
+  # PokeSim never imports opentelemetry-api. FastAPI from 0.165 requires it and calls its private
+  # _logs.get_logger with three arguments, which 1.46.0 no longer takes, so every request of a fresh
+  # install fails with a 500 (https://github.com/fastapi/fastapi/discussions/16870). Remove this bound
+  # once 1.46.0 is yanked or a FastAPI release serves /health/ready with the newest opentelemetry-api.
+  "opentelemetry-api<1.46",
   "uvicorn[standard]>=0.53.0",
   "pillow>=10",
   "numpy",
