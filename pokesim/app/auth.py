@@ -19,6 +19,7 @@ import time
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
+from ..state import schema
 from .errors import Conflict, NotFound, Refused
 from .registry import LIBRARY_OWNER, identifier, validate_id
 
@@ -126,7 +127,7 @@ class AuthStore:
     def __init__(self, root):
         self.path = root / 'auth.sqlite'
         self.lock = threading.RLock()
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db = sqlite3.connect(self.path, timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
             self.path.chmod(0o600)
         except OSError:

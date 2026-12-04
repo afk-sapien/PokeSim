@@ -13,6 +13,7 @@ import time
 import uuid
 
 from ..checkpoints import CheckpointStore
+from ..state import schema
 from . import lifecycle
 from .errors import Conflict, NotFound
 
@@ -52,7 +53,7 @@ class Registry:
         self.leaving = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
         self._trade_visits = None
-        self.db = sqlite3.connect(self.root / 'app.sqlite', check_same_thread=False)
+        self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
             # Library settings can hold an ntfy access token.
             (self.root / 'app.sqlite').chmod(0o600)
@@ -66,7 +67,7 @@ class Registry:
         new = self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone() is None
         if version < SCHEMA and not new:
             self._keep_before_migration()
-        self.db.execute('PRAGMA synchronous=FULL')
+        schema.wal(self.db, self.root / 'app.sqlite')
         with self.db:
             # sqlite3 commits a CREATE TABLE on its own, so the whole migration opens its own
             # transaction, and a start stopped partway leaves the database as it was.

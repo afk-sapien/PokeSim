@@ -219,10 +219,14 @@ def _reclaim(store, threshold=RECLAIM_BYTES):
         if free < threshold:
             return 0
         try:
-            ledgers.vacuum(db)
+            given_back = ledgers.vacuum(db)
         except Exception:
             log.exception('Cannot reclaim free space in the adventure database')
             return 0
+    if not given_back:
+        log.info('rebuilt the database, and its %d MB of free space goes back at a later checkpoint, since '
+                 'another connection was reading it', free // 2 ** 20)
+        return 0
     log.info('reclaimed %d MB of free database space', free // 2 ** 20)
     return free
 

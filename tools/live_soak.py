@@ -114,11 +114,15 @@ def species_key(name):
 
 # Prepare -------------------------------------------------------------------------------------------
 
+# The registry and the -wal that may hold its newest rows.
+REGISTRY = ('app/app.sqlite', 'app/app.sqlite-wal')
+
+
 def _keep(member, running):
     """Whether a backup member belongs in the slim copy: the registry, cartridges, game data, and each
     running adventure without its screenshots, sprites, journal saves, logs and stall bundles."""
     name = member.name.removeprefix('./')
-    if name in ('app/app.sqlite', 'app/manager.json'):
+    if name in (*REGISTRY, 'app/manager.json'):
         return True
     if name.startswith(('app/assets/roms/', 'app/assets/reference/')):
         return True
@@ -152,23 +156,30 @@ def scrub_registry(path, running):
     db.close()
 
 
+def registry_running(backup, scratch):
+    """The running adventures and the schema version of the registry in ``backup``, read from a copy
+    in ``scratch``. Its -wal comes too when the backup has one, since a row can be only there."""
+    with tarfile.open(backup) as archive:
+        registry = [member for member in archive if member.name.removeprefix('./') in REGISTRY]
+        archive.extractall(scratch, members=registry, filter='data')
+    with sqlite3.connect(scratch / 'app' / 'app.sqlite') as db:
+        running = sorted(row[0] for row in db.execute(
+            "SELECT id FROM adventures WHERE desired_state='running' AND archived=0"))
+        schema = db.execute('PRAGMA user_version').fetchone()[0]
+    db.close()
+    return running, schema
+
+
 def prepare(args):
     backup = args.backup.resolve()
     out = (args.out or soak_root() / 'inputs' / backup.name.removesuffix('.tar.gz')).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists, remove it or pass --out')
     backup_hash = checksum(backup)
-    with tarfile.open(backup) as archive:
-        registry = next(member for member in archive if member.name.removeprefix('./') == 'app/app.sqlite')
-        scratch = out.parent / f'.{out.name}-registry'
-        scratch.mkdir(parents=True, exist_ok=False)
-        archive.extract(registry, scratch, filter='data')
-        with sqlite3.connect(scratch / 'app' / 'app.sqlite') as db:
-            running = sorted(row[0] for row in db.execute(
-                "SELECT id FROM adventures WHERE desired_state='running' AND archived=0"))
-            schema = db.execute('PRAGMA user_version').fetchone()[0]
-        db.close()
-        shutil.rmtree(scratch)
+    scratch = out.parent / f'.{out.name}-registry'
+    scratch.mkdir(parents=True, exist_ok=False)
+    running, schema = registry_running(backup, scratch)
+    shutil.rmtree(scratch)
     with tarfile.open(backup) as archive:
         archive.extractall(out, members=(member for member in archive if _keep(member, set(running))), filter='data')
     for aid in running:

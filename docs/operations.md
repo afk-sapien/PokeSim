@@ -312,8 +312,9 @@ release explicitly supports it. Restore into a separate location to preserve cur
 
 The first start of a version with accounts changes the Library database, and 0.6.x cannot open
 it after that. That start keeps a copy of the older database next to it, named
-`app.sqlite.pre-schema-2-<time>`, and logs its path. To go back to 0.6.x, stop PokeSim and
-restore that copy as `app.sqlite`, or restore a backup made before the upgrade. Anything done
+`app.sqlite.pre-schema-2-<time>`, and logs its path. To go back to 0.6.x, stop PokeSim, remove
+`app.sqlite-wal` and `app.sqlite-shm` if they are there, and restore that copy as `app.sqlite`,
+or restore a backup made before the upgrade. Anything done
 after the upgrade is not in either one.
 
 Gold, Silver and Crystal adventures need 0.5.0 or later. Starting one on 0.4.x fails with
@@ -348,6 +349,11 @@ still-running container.
 Check free disk space when saving or setup fails. Keep the complete application and
 interaction records together after an interrupted trade, then restart to let the manager
 finish its recorded decision. Never bypass a committed trade by restoring only one game.
+
+A database can have `-wal` and `-shm` files beside it, holding its newest changes. Copy a data
+folder only with PokeSim stopped or through a backup, keep those files with their database, and
+when you put a database back, remove the ones beside the old file first. A library on read-only
+media must be copied somewhere writable before PokeSim opens it.
 
 Container logs rotate at three files of 10 MB each. Backups and adventure history can
 still consume disk space, so keep an eye on storage and move downloaded backups to your

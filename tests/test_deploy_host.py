@@ -47,7 +47,8 @@ def deploy(tmp_path, repo, revision, schema, *args):
     """Runs the script against a fake host that runs `revision` on data of `schema`, with no green gates."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n', encoding='utf-8')
+    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n',
+                                 encoding='utf-8')
     (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n', encoding='utf-8')
     for tool in ('ssh', 'gh'):
         (bin_dir / tool).chmod(0o755)
@@ -85,6 +86,10 @@ def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
         result = deploy(tmp_path, repo, shas['feature'], 2, *args)
         assert result.returncode == 1
         assert "data schema 1, older than the live data's 2" in result.stderr
+
+
+def test_the_wal_safe_commit_is_the_one_whose_copies_were_audited():
+    assert 'WAL_SAFE_FROM=${WAL_SAFE_FROM:-b555ea75' in SCRIPT.read_text(encoding='utf-8')
 
 
 def passing_trial(sha, **fields):
@@ -189,14 +194,15 @@ def test_an_unknown_deployed_commit_is_refused(tmp_path, repo):
 
 def fake_host(tmp_path, shas, running=None):
     """Writes a host folder here and the fakes that a deploy of the main commit past every gate runs with,
-    and returns the deploy's environment and the folder. The fake ssh answers the checks' read with the
+    and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
+    commit on. The fake ssh answers the checks' read with the
     base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
     ``running``, by default the base commit, as the revision of the image the host runs, runs the alpine
     tar here, waits in compose stop until the file HOLD names exists, lists one stale pokesim image, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
     for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. The new
     image moves app/app.sqlite to schema 2, which the old one refuses to start on, and leaves a rollback
-    journal, as a stop in the middle of a write does."""
+    journal, a -wal and a -shm, as a stop in the middle of a write does."""
     import json
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
@@ -216,7 +222,8 @@ def fake_host(tmp_path, shas, running=None):
         '  "rmi "*) [ -z "${FAIL_RMI:-}" ]; exit ;;\n'
         '  "compose up") [ -z "${FAIL_UP:-}" ] || exit 1\n'
         '    if grep -qx POKESIM_IMAGE=pokesim:old .env; then [ "$(cat app/app.sqlite)" = 1 ]; exit; fi\n'
-        '    echo 2 > app/app.sqlite; echo 2 > app/app.sqlite-journal; [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
+        '    echo 2 > app/app.sqlite; for end in journal wal shm; do echo 2 > app/app.sqlite-$end; done\n'
+        '    [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " alpine "; then\n'
         '  [ -z "${FAIL_BACKUP:-}" ] || exit 1\n  while [ "$1" != alpine ]; do shift; done\n'
@@ -237,7 +244,7 @@ def fake_host(tmp_path, shas, running=None):
         (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
            'DEPLOY_DIR': str(host), 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0', 'CALLS': str(calls),
-           'RUNNING': running or shas['base']}
+           'RUNNING': running or shas['base'], 'WAL_SAFE_FROM': shas['base']}
     return env, host
 
 
@@ -338,14 +345,23 @@ def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
 
 
 @pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
-def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault):
+@pytest.mark.parametrize('old_wal', [False, True], ids=['clean-stop', 'backup-has-wal'])
+def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault, old_wal):
+    """SQLite would play the new image's journal or -wal back into the restored database, so neither
+    stays, and a -wal the backup holds comes back with its database."""
     repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas, **{fault: True})
+    env, host = fake_host(tmp_path, shas)
+    if old_wal:
+        (host / 'app' / 'app.sqlite-wal').write_text('1\n', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, fault: '1'},
+                            capture_output=True, text=True)
     assert result.returncode == 1
     assert 'pokesim:old runs again' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert (host / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'
-    # SQLite would play the new image's journal back into the old database.
     assert not (host / 'app' / 'app.sqlite-journal').exists()
+    assert not (host / 'app' / 'app.sqlite-shm').exists()
+    wal = host / 'app' / 'app.sqlite-wal'
+    assert (wal.read_text(encoding='utf-8') if wal.exists() else None) == ('1\n' if old_wal else None)
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
 
 
@@ -383,6 +399,45 @@ def test_a_deploy_is_refused_when_the_host_changed_after_its_checks(tmp_path, re
         encoding='utf-8')
     assert 'docker compose stop -t 120' not in calls
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+def wal_store(path):
+    """A file whose header says WAL, in bytes 18 and 19, which SQLite writes when a database switches."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'SQLite format 3\x00\x10\x00\x02\x02' + bytes(80))
+
+
+@pytest.mark.parametrize('rollback', [False, True], ids=['deploy', 'rollback'])
+@pytest.mark.parametrize('store', ['app.sqlite', 'adventures/abc/pokesim.sqlite', None],
+                         ids=['registry', 'adventure', 'none'])
+def test_a_commit_older_than_the_wal_safe_one_is_refused_under_the_lock_while_any_store_is_in_wal(
+        tmp_path, repo, rollback, store):
+    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one. The
+    check read only the registry, before the lock, while each adventure store switches at its own open."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas['feature']
+    if store:
+        wal_store(host / 'app' / store)
+    args = ['--rollback-to'] * rollback + [shas['main']]
+    result = subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
+    if not store:
+        assert result.returncode == 0, result.stderr
+        return
+    assert result.returncode == 1
+    assert (f'refused: {shas["main"][:7]} does not contain {shas["feature"][:7]}, the oldest commit whose copies '
+            'keep the -wal, and stores in WAL mode on the host: 1') in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas['main']
+    wal_store(host / 'app' / 'adventures' / 'abc' / 'pokesim.sqlite')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_every_ssh_call_fails_rather_than_asks_for_a_password(tmp_path, repo):

@@ -9,6 +9,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from test_store_busy import wal_only_rows
 
 from pokesim.app.coordinator import SUMMARY
 from tools import image_trial
@@ -94,6 +95,24 @@ def test_the_copy_takes_only_the_app_folder_and_compose_file_and_no_secret(tmp_p
     assert json.loads(done.stdout) == {'url': 'https://app.example', 'wanted': 2}
     copied = sorted('./' + path.relative_to(out).as_posix() for path in out.rglob('*') if path.is_file())
     assert copied == sorted(files)
+
+
+def test_the_copy_counts_a_running_adventure_only_in_the_registry_wal(tmp_path):
+    live = tmp_path / 'live'
+    live.mkdir()
+    db = wal_only_rows(live / 'app.sqlite', 'adventures', ('id', 'archived', 'desired_state', 'state'),
+                       [('a', 0, 'running', 'stopped')])
+    (live / 'manager.json').write_text('{}', encoding='utf-8')
+    backup = tmp_path / 'cold.tar.gz'
+    with tarfile.open(backup, 'w:gz') as archive:
+        for name in ('app.sqlite', 'app.sqlite-wal', 'manager.json'):
+            archive.add(live / name, f'./app/{name}')
+    db.close()
+    out = tmp_path / 'out'
+    out.mkdir()
+    done = subprocess.run([sys.executable, '-c', image_trial.EXTRACT, str(backup), str(out), *image_trial.SECRETS],
+                          check=True, capture_output=True, text=True)
+    assert json.loads(done.stdout)['wanted'] == 1
 
 
 def gen2_bundle(root, game, schema=None):

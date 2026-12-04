@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -95,7 +96,8 @@ def test_an_upgrade_keeps_the_older_database_to_go_back_to(tmp_path, caplog):
     Registry(tmp_path).db.close()
     copies = sorted(tmp_path.glob('app.sqlite.pre-schema-2-*'))
     assert len(copies) == 1 and str(copies[0]) in caplog.text
-    with sqlite3.connect(copies[0]) as db:
+    # Closed, since the copy of a WAL Library is in WAL too, and an open reader keeps its -wal and -shm.
+    with closing(sqlite3.connect(copies[0])) as db:
         assert db.execute('PRAGMA user_version').fetchone()[0] == 1
         assert json.loads(db.execute("SELECT value FROM settings WHERE key='kept'").fetchone()[0]) == 'from 0.6'
     if os.name != 'nt':  # Windows has no POSIX permission bits.

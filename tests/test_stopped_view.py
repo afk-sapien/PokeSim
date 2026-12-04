@@ -46,7 +46,9 @@ with SimulationRuntime(settings) as runtime:
             runtime.call(runtime.emulator._autosave, timeout=120)
         time.sleep(0.2)
 def digest():
-    return {{p: hashlib.sha1(p.read_bytes()).hexdigest() for p in sorted(data.rglob('*')) if p.is_file()}}
+    # A -shm is SQLite's shared-memory index of a -wal, rebuilt from it, so it holds no data.
+    return {{p: hashlib.sha1(p.read_bytes()).hexdigest() for p in sorted(data.rglob('*'))
+            if p.is_file() and not p.name.endswith('-shm')}}
 before = digest()
 with SimulationRuntime(settings, frozen=True) as runtime:
     assert not runtime.emulator.thread.is_alive()
@@ -57,7 +59,13 @@ with SimulationRuntime(settings, frozen=True) as runtime:
     state = client.get('/api/state').json()
     assert state['stopped'] is True
     assert client.post('/api/control', json={{'action': 'pause'}}).status_code == 409
-assert digest() == before, 'the stopped view changed the adventure on disk'
+after = digest()
+# A read-only open of a cleanly closed WAL store leaves an empty -wal beside it, since a read-only
+# connection cannot remove it (docs/design/store-busy-writes.md). An empty one holds nothing.
+for path in [p for p in after if p not in before and p.name.endswith('.sqlite-wal')]:
+    assert path.stat().st_size == 0, ('the stopped view wrote to', path.name)
+    del after[path]
+assert after == before, 'the stopped view changed the adventure on disk'
 """
     env = {**os.environ, 'GAME_DATA_DIR': str(data_dir)}
     result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True,
