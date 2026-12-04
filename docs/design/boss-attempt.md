@@ -1,6 +1,8 @@
 # A boss attempt as one transaction
 
-Status: proposal, 2026-12-04, no behaviour change. Every `file:line` is on main at c3d01630. A line marked "ref" is on `ref/boss-attempt-round3` at 07523d9d, round three of PR #877. The outside review read 0177940d, so its line numbers differ.
+Status: parked, superseded by measurement, 2026-12-04. The outside review of this note (appendix) found its rule cannot be met as written. The lead first measures how often a lost boss attempt does anything wrong on real runs, then picks a design. Nothing here is built.
+
+Earlier status: proposal, 2026-12-04, no behaviour change. Every `file:line` is on main at c3d01630. A line marked "ref" is on `ref/boss-attempt-round3` at 07523d9d, round three of PR #877. The outside review read 0177940d, so its line numbers differ.
 
 PR #877 grew four rounds of save and restore code for a lost boss attempt. The outside review found five new bugs, each from a round three fix. The lead ruled no more patches. #877 merges with attempts exactly as on main. This note comes first, then one generated test, then the code.
 
@@ -171,3 +173,20 @@ Decided by the lead on 2026-12-04:
 1. The climb. Only a rung that loads a save, or a blackout, settles the attempt as lost. Park, hold and give-up leave it open, and a later loss keeps their rung (section 3, rules 3 to 5). This replaces main's loss before every climb and round three's `_keep_ladder` and `_start_over`. It also ends the loss rows a run of holds in one fight writes on main.
 2. The record. kv `boss-attempt-v1` with its own `state/domains.py` entry, deleted by a new game, and settled as lost by a restart whose first load is outside the room (section 4, steps 6 to 8).
 3. `find_stalls`. Merge: one stall with the earliest start, since two records for one quiet stretch is the duplicate this note exists to prevent.
+
+## Appendix: outside review of this note
+
+The review is `/dev/shm/review-out/astra/REPORT-NOTE.md`. Its twelve findings:
+
+1. The open record cannot reconstruct the work done since entry
+2. A failed or ambiguously acknowledged commit needs recovery on the same connection
+3. A room, an attempt and a successful load have different boundaries
+4. One entry row cannot date both streams, and some producers discard the cause date
+5. LoopGuard can resurrect a lost return or consume a real one
+6. A win cannot replay a reset around an action whose choice depended on the other view
+7. A capture mark and the action it paid for have different lifetimes
+8. Knowledge changes later decisions, and the live participant inventory omits decision state
+9. The finder and ladder forget escalation history on a provisional gain
+10. Disposition of the earlier loss regressions
+11. The test needs five concrete witness sequences and observations before settlement
+12. A pair of typed states can replace the generic effect registry
