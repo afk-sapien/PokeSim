@@ -284,11 +284,23 @@ it merges. Push the branch, then run from its clean checkout:
 uv run --locked --extra dev python tools/preflight.py roms/
 ```
 
-It plays the gate and then the replays under the heavy load gate, in about 10 minutes, and posts
-the `preflight` commit status on HEAD with the signed-in `gh` account. A replay named in
-`known-failures.txt` in the scenarios folder is a known failure on `main` and does not fail it. A
-gate failure, or any other replay that fails, raises or is skipped, does. The run also writes
-`data/preflight/<commit>.json`. Pass `--no-post` to try it without a status.
+It plays the gate, then the replays and the tests marked `slow` under the heavy load gate, in
+about 20 minutes, and posts the `preflight` commit status on HEAD with the signed-in `gh` account.
+CI never runs the slow set. A replay named in `known-failures.txt` in the scenarios folder is a
+known failure on `main` and does not fail it. A gate failure, any other replay that fails, raises
+or is skipped, or a slow set with a failure or no test passed, does. The run also writes
+`data/preflight/<commit>.json`. Pass `--no-post` to try it without a status. A storage, UI,
+tooling or docs change passes `--slow-only`, which plays only the slow set.
+
+Every pull request merges through the same tool once CI passes:
+
+```sh
+uv run --locked --extra dev python tools/preflight.py merge <pull request>
+```
+
+It squash-merges the pull request's head, pinned so a later push is refused, with its title and
+number as the subject and its description as the body. It refuses a head without a passing report
+and a passing slow set.
 
 ## Live soak before a deploy
 
