@@ -30,7 +30,7 @@ The proposal:
 
 1. One `Achievements` in `pokesim/runtime/achievement.py`. `observe(snapshot, rows)` returns the credits one reading earns, each with its reason. Its bests and the flags it has seen live in the store, so a reload or a worker restart keeps them.
 2. Copies 1 to 9 call it, so live supervision, the gate, `stage_ladder`, the scenarios, `find_stalls`, `Quiet`, the ledger, the watchdog and the sweep all read one answer.
-3. The boss rule moves into it. Live gives back what a lost boss attempt earned (`StallWatch.attempt` and `lost`, `stalls.py:47-59`, `Supervisor.watch_boss`, `runtime/supervision.py:386`). `Gen2Watch` has no such rule, so today the gate keeps credit from a lost room fight that live drops. This move is its own step, after step 1, with its own note (`boss-attempt.md`).
+3. The boss rule moves into it. Live gives back what a lost boss attempt earned (`StallWatch.attempt` and `lost`, `stalls.py:47-59`, `Supervisor.watch_boss`, `runtime/supervision.py:386`). `Gen2Watch` has no such rule, so today the gate keeps credit from a lost room fight that live drops. This move is closed, measured on 2026-12-04, and reopens only on a real case. The note `docs/design/boss-attempt.md` on the branch `docs/boss-attempt-note` holds the count for each of the six weak spots that PR #877 lists.
 4. The first PR keeps live's rule (copy 1) for everything but flags, so the gate and the scenarios move only where they disagree with live, each with a failing test. Section 4.2.3's move of experience to activity then lands for every caller at once.
 
 ## 2. Flags the game clears
@@ -100,7 +100,7 @@ The cost: the gate's limit still has to hold the errands between two credits. Go
 1. A flag that is set while another clears, so the number set holds. Copies 1, 2 and 3 give no credit today.
 2. A League lap after a first-ever credit: the game clears the five defeat flags and the run wins each room. Each earns once. Today none does.
 3. A winning rematch loop with nothing new: the second lap earns nothing. Fails today in copy 1, where each League win is a new high of `wins`.
-4. A lost room fight. The gate drops its credit as live does. Today `Gen2Watch` keeps it.
+4. A lost room fight. The gate drops its credit as live does. Today `Gen2Watch` keeps it. Dropped on 2026-12-04 with the boss-attempt work (section 1, item 3): 2 of 215 ladder runs had such a fight.
 5. One reading sequence through every caller of section 1, with the same credit frames from each. Fails today where copy 5 and copies 1 to 3 differ.
 6. The gold-deep seed 7 replay through the gate: it stalls at frame 108,950 today, and passes under section 2 (longest gap 51,787). A slow test.
 
@@ -112,7 +112,7 @@ The 17,985-frame wild battle on Victory Road (gold, frames 62,517 to 80,502, dur
 
 ## 7. Steps, for the lead to order
 
-1. The function, its callers and tests 1 and 5, live's rule kept except for flags, and a boss attempt handled as before. About 3 hours of agent time. Test 4 needs the gate to hold a boss attempt as live does, so it comes with that change, in its own note.
+1. The function, its callers and tests 1 and 5, live's rule kept except for flags, and a boss attempt handled as before. About 3 hours of agent time. Test 4 needed the gate to hold a boss attempt as live does. That work is closed (section 1, item 3), so test 4 is dropped.
 2. The League rule of section 2 with tests 2, 3, 6 and the farm guard. About 2 hours, plus one Gen I lap measured on the red `post_game` rung, about 45 minutes of run time.
 3. Section 4.2.3's experience move then lands in progress-and-recovery step 4, for every caller at once.
 
