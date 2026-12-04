@@ -244,7 +244,9 @@ def snapshot(args):
                     run.save(path, compress=True)
                     rolling.append((run.frame, path))
                     last_rolling = run.frame
-                    _prune(rolling, progress_frame)
+                    # A boss attempt under way can still give its progress back (StallWatch.lost), so the
+                    # saves from before it stay until it ends.
+                    _prune(rolling, progress_frame if watch.clock.held is None else watch.clock.held[0])
             _, earned = watch.observe(snap)
             if earned:
                 reloads = 0

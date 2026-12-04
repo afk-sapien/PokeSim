@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.replay.rung import shares
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from tools import stage_ladder
 from tools.stage_ladder import GEN1_LORELEI, main, reached
 
@@ -121,6 +122,38 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     assert json.loads((bundle / 'report.json').read_text(encoding='utf-8'))['policy_reason'] == 'Walking in circles'
     assert json.loads((ladder / 'new_game' / 'scenario.json').read_text(encoding='utf-8'))['name'] == 'ladder-red-new_game'
     assert not (ladder / '.work').exists()
+
+
+class BossLossWatch(QuietWatch):
+    """A boss attempt from game minute 5 that achieves something at minute 12, then blacks out at minute 25
+    into a loss loop, so the clocks go back to the progress at minute 0 (StallWatch.lost)."""
+
+    def __init__(self, run):
+        super().__init__()
+        self.run = run
+        self.steps = {5: self.clock.attempt, 12: lambda: self.clock.progress(run.frame, 0),
+                      25: lambda: self.clock.lost(run.frame, 0, 'a loss loop')}
+
+    def observe(self, snapshot):
+        self.steps.pop(self.run.frame // MINUTE, lambda: None)()
+        return [], False
+
+
+def test_a_boss_loss_goes_back_to_a_save_from_before_the_attempt(tmp_path, monkeypatch):
+    """The rolling saves are pruned while an attempt is under way, and its progress at minute 12 stays
+    provisional until the attempt ends. The loss puts the progress back to minute 0, so the save from
+    minute 0 must still be there: the minute 10 save is inside the failed attempt."""
+    run = FakeRun()
+    cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
+    snapshot = SimpleNamespace(valid=True, in_battle=0, textbox=False, start_menu=False, map=0x26, badges=0,
+                               hall_of_fame_count=0)
+    monkeypatch.setattr(stage_ladder, 'prepare', lambda rom, code: (cartridge, ''))
+    monkeypatch.setattr(stage_ladder, 'open_fresh', lambda *args: (run, BossLossWatch(run), lambda: snapshot))
+    ladder = tmp_path / 'red'
+    assert main(['snapshot', 'red.gb', str(ladder), '--quiet', '30', '--max-stalls', '2', '--game-hours', '3']) == 1
+    report = json.loads((ladder / 'snapshot-report.json').read_text(encoding='utf-8'))
+    assert report['stalls'][0]['reason'] == 'a loss loop'
+    assert run.reloads == [0]
 
 
 def test_a_repeat_stall_in_the_same_minute_keeps_both_bundles(tmp_path):
