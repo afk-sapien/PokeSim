@@ -39,7 +39,7 @@ from ..pcvalue import BOXES_FULL
 from ..planning.monitor import LEGENDARY_RETRY, STOOD_DOWN
 from ..stalls import LossLoop
 from ..state.schema import busy
-from .achievement import KEEPS_LADDER, Achievements, durable
+from .achievement import KEEPS_LADDER, Achievements, durable, scored
 from .ledger import ProgressLedger
 
 log = logging.getLogger(__name__)
@@ -337,7 +337,9 @@ class Supervisor:
         from the bottom in memory and is kept after the reading, and a busy database leaves it for the next look.
         """
         reasons = self.achievements.observe(snapshot, areas, wins, held)
-        self.ledger.look(snapshot, durable(reasons))
+        if scored(snapshot):
+            # The motion of a party the PC is writing is no motion.
+            self.ledger.look(snapshot, durable(reasons))
         if any(reason not in KEEPS_LADDER for reason in reasons) and (self.reloads or self.exhausted):
             self.reloads, self.exhausted, self.unkept = 0, False, True
         if self.unkept:

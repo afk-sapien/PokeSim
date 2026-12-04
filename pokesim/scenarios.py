@@ -626,8 +626,8 @@ class Gen1Watch(PlannerMarks):
         # The journal entries the run's read confirmed and wrote, taken once.
         events, self.run.events = self.run.events, []
         memory = self.run.memory
-        earned = bool(snapshot.valid and snapshot.started and self.supervisor.progressed(
-            snapshot, len(memory.seen_maps), memory.championships, held(snapshot) if GEN1_HELD_RISE else None))
+        earned = bool(self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
+                                                 held(snapshot) if GEN1_HELD_RISE else None))
         if self.passed(self.race_checkpoint()):
             earned = True
         if earned:

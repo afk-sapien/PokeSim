@@ -97,9 +97,8 @@ def main(argv=None, prog=None):
                     and previous.map not in league and not snapshot.in_battle):
                 run.save(league_entry)          # the application keeps the same save to restart a lost attempt
             # Progress as the application counts it: any achievement (runtime/achievement.py).
-            reasons = (supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
-                                             held(snapshot) if GEN1_HELD_RISE else None)
-                       if snapshot.valid and snapshot.started else [])
+            reasons = supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
+                                            held(snapshot) if GEN1_HELD_RISE else None)
             previous = snapshot
             gained = [event for event in events if event.type in PROGRESS_EVENTS]
             if reasons:

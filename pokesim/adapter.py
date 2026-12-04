@@ -107,6 +107,7 @@ class Gen1Adapter:
         from . import store_observe
         from .events import diff
         from .ram import end_damaged_nicknames, read_snapshot, start_wild_battle
+        from .runtime.achievement import GAP
         last = self.last
         snap = read_snapshot(run.pb.memory, run.frame)
         if end_damaged_nicknames(run.pb.memory, snap.party, last and last.party):
@@ -116,7 +117,7 @@ class Gen1Adapter:
         if snap.valid and snap.started:
             run.achievements.flagged(snap.event_flags)
         # A PC transfer briefly leaves the party invalid, so a recent valid read stays the baseline.
-        if snap.valid or last is None or not 0 <= snap.frame - last.frame <= 120:
+        if snap.valid or last is None or not 0 <= snap.frame - last.frame <= GAP:
             self.last = snap
         # Last read's tentative entries hold if this read still shows them, and this read's wait for the next.
         events = [event for event in self.pending if event.still(snap)]

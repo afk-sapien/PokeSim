@@ -87,6 +87,27 @@ def test_holding_more_pokemon_than_at_the_last_reading_is_a_rise():
     assert achievements.observe(reading, 1, 0, 28) == []
 
 
+def test_holding_more_pokemon_is_a_rise_only_between_two_valid_readings():
+    """A Gen I party fails validation while a PC transfer writes it. A rise compares two valid readings at most
+    120 frames apart, as the worker's previous snapshot did, so a longer invalid stretch starts the count again."""
+    from pokesim.runtime.achievement import Achievements
+
+    def reading(frame, valid=True, started=True):
+        return SimpleNamespace(party=(), valid=valid, started=started, frame=frame)
+    achievements = Achievements()
+    assert achievements.observe(reading(0), 1, 0, 3) == [] and achievements.observe(reading(30), 1, 0, 2) == []
+    # An invalid reading counts nothing, nor does one before the game starts, and a short stretch keeps the count.
+    assert achievements.observe(reading(60, valid=False), 1, 0, 3) == []
+    assert achievements.observe(reading(90, started=False), 1, 0, 3) == []
+    assert achievements.observe(reading(120), 1, 0, 3) == ['rise']
+    # Two held, then 150 frames of invalid readings: three held again is no rise.
+    assert achievements.observe(reading(150), 1, 0, 2) == []
+    for frame in range(180, 301, 30):
+        assert achievements.observe(reading(frame, valid=False), 1, 0, 3) == []
+    assert achievements.observe(reading(330), 1, 0, 3) == []
+    assert achievements.observe(reading(360), 1, 0, 4) == ['held', 'rise']
+
+
 def test_red_blue_and_yellow_restart_the_stall_on_a_new_best_or_more_pokemon_held_and_never_on_a_replay():
     from dataclasses import replace
     from test_events import snap

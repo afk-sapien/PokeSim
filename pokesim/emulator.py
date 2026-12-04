@@ -38,6 +38,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
+from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
@@ -499,8 +500,7 @@ class Emulator(EmulatorBase):
         came_from = self.prev_snapshot.map if self.prev_snapshot else None
         Emulator._watch_boss(self, self.prev_snapshot, snap)
         new = diff(self.prev_snapshot, snap, self.mem)
-        if snap.valid and snap.started:
-            Emulator._note_progress(self, snap)
+        Emulator._note_progress(self, snap)
         if (snap.valid and snap.map == LEAGUE_ENTRY and came_from is not None and came_from not in LEAGUE
                 and not snap.in_battle):
             # Nobody can leave the League, and no trade happens inside it, so this is the one save that
@@ -513,7 +513,7 @@ class Emulator(EmulatorBase):
         # Keep a recent valid event baseline across that write, while publishing the
         # actual snapshot to health and policy below. Longer invalid gaps start fresh.
         if (snap.valid or self.prev_snapshot is None
-                or not 0 <= snap.frame - self.prev_snapshot.frame <= 120):
+                or not 0 <= snap.frame - self.prev_snapshot.frame <= GAP):
             self.prev_snapshot = snap
         # confirm last round's tentative events against this snapshot, then hold this round's tentative ones
         events = [ev for ev in self.pending if ev.still(snap)]

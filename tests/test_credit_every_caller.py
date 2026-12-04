@@ -8,6 +8,7 @@ import io
 import json
 import threading
 from contextlib import closing, nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -106,9 +107,8 @@ def gen2_policy(**fields):
                            constant=lambda snapshot: 'ROUTE_1', hopeless_battle=lambda snapshot: False, **fields)
 
 
-def live_red(plan, tmp_path, monkeypatch):
-    """Red's worker: each reading goes through Emulator._observe, and a reload resets what a load resets."""
-    stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
+def red_worker(stall):
+    """Red's worker, which reads what pokesim.emulator.read_snapshot returns."""
     emu = Emulator.__new__(Emulator)
     emu.stall, emu.loop_guard, emu.supervisor, emu.mem = stall, None, Supervisor(), RunMemory()
     emu.policy = SimpleNamespace(goal=None, on_restore=lambda: None)
@@ -118,6 +118,13 @@ def live_red(plan, tmp_path, monkeypatch):
     emu.prev_snapshot, emu.pending, emu.rom_sha1, emu.lock = None, [], 'unverified-test-rom', threading.Lock()
     emu.last_pos = emu.invalid_frame = emu.battle_frame = None
     stall.progress(0, 0.0)
+    return emu
+
+
+def live_red(plan, tmp_path, monkeypatch):
+    """Red's worker: each reading goes through Emulator._observe, and a reload resets what a load resets."""
+    stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
+    emu = red_worker(stall)
     for minute in range(len(plan)):
         emu.play_clock.frames = emu.frame = minute * MINUTE
         if tape.hung(minute):
@@ -314,3 +321,30 @@ def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(t
     so the next stall is 20 game minutes later. Counting the save's extra Pokémon held would put it at 86,
     and the replayed level at 90."""
     assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
+
+
+def test_live_red_counts_no_rise_across_a_long_invalid_stretch(monkeypatch):
+    """A Gen I party fails validation while a PC transfer writes it. Red holds six, releases one a game minute
+    before the quiet window ends, reads invalid for 150 frames and holds six again. Its last valid reading is
+    more than 120 frames back, so six is no rise and the window ends on time, as the previous snapshot had it."""
+    stall = StallWatch(game_minutes=QUIET, real_minutes=0)
+    emu = red_worker(stall)
+    six = snap(map=MAPS['INDIGO_PLATEAU_LOBBY'], party=(mon(level=56, hp=100, max_hp=100, experience=100000),),
+               badges=0x7F, event_flags=b'\x01', box_counts=(5,))
+    five = replace(six, box_counts=(4,))
+    # More HP than its most, as a party the PC is writing reads.
+    torn = replace(six, party=(mon(level=56, hp=101, max_hp=100, experience=100000),))
+    assert not torn.valid
+
+    def read(frame, reading):
+        emu.play_clock.frames = emu.frame = frame
+        monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: replace(reading, frame=frame))
+        emu._observe()
+    for minute in range(QUIET - 1):
+        read(minute * MINUTE, six)
+    release = (QUIET - 1) * MINUTE
+    read(release, five)
+    for frame in range(release + 30, release + 151, 30):
+        read(frame, torn)
+    read(release + 180, six)
+    assert stall.stalled(QUIET * MINUTE)

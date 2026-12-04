@@ -12,8 +12,12 @@ a reading achieved, in this order:
 - ``trained``: a Pokémon past its own most experience, as when a trainee replaced a trained one.
 - ``egg``: an egg one cycle nearer hatching than its fewest seen, and ``hatch``: an egg hatched.
 - ``level``: a Pokémon past its own best level.
-- ``held``: more Pokémon held than ever, and ``rise``: more than at the last reading. Only Red, Blue
-  and Yellow pass the count, while stalls.GEN1_HELD_RISE lives.
+- ``held``: more Pokémon held than ever, and ``rise``: more than at the last valid reading, at most
+  ``GAP`` frames back across invalid ones. Only Red, Blue and Yellow pass the count, while
+  stalls.GEN1_HELD_RISE lives.
+
+An invalid reading, or one from before the game starts, achieves nothing (``scored``), so every caller
+passes each reading.
 
 ``ACTIVITY`` restarts a stall clock but is no durable progress, so it ends no quiet stretch. A held
 count leaves the reload ladder alone (``KEEPS_LADDER``). ``credit`` keeps the Gold, Silver and Crystal
@@ -47,6 +51,15 @@ REASONS = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins', 'trained',
 # Reasons that restart a stall clock but end no quiet stretch, and reasons that leave the reload ladder alone.
 ACTIVITY = frozenset({'experience', 'trained', 'egg', 'rise'})
 KEEPS_LADDER = frozenset({'held', 'rise'})
+# A Gen I party fails validation while a PC transfer writes it. A rise compares two valid readings at most
+# this many frames apart, so a longer invalid stretch starts the count again, as the worker's previous snapshot.
+GAP = 120
+
+
+def scored(snapshot):
+    """Whether ``snapshot`` is a valid reading of a started game, the only kind ``observe`` scores. Gen II
+    workers read nothing else, and their readings carry neither field."""
+    return getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
 
 
 def mon_key(mon):
@@ -94,8 +107,9 @@ class Achievements:
         self.held = saved.get('held')
         # The Gold, Silver and Crystal copies stalls.collected credited (``credit``), oldest first.
         self.copies = dict.fromkeys(str(key) for key in saved.get('copies') or ())
-        # The story flags ever set, read from the store at the first reading, and the last reading's count held.
-        self.flags, self.last_held = b'', None
+        # The story flags ever set, read from the store at the first reading, and the last scored reading's count
+        # held and frame.
+        self.flags, self.last_held, self.last_frame = b'', None, None
         # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
         # tables of an old shape are kept at once, since the progress ledger drops the levels and the most held at
         # its next save.
@@ -123,7 +137,16 @@ class Achievements:
 
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
-        visited and League wins, and ``held`` the Pokémon held, or None where they do not count."""
+        visited and League wins, and ``held`` the Pokémon held, or None where they do not count. A reading that
+        is not ``scored`` achieves nothing, and one more than ``GAP`` frames after the last scored reading starts
+        the rise in Pokémon held again."""
+        frame = getattr(snapshot, 'frame', None)
+        if not scored(snapshot):
+            if self.last_frame is None or frame is None or not 0 <= frame - self.last_frame <= GAP:
+                self.last_held = None
+            self.flush()
+            return []
+        self.last_frame = frame
         party = snapshot.party
         score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
                  'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
