@@ -57,10 +57,11 @@ class StallWatch:
             self.earned = True
 
     def attempt(self):
-        """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
+        """Start holding the clocks for a boss attempt, with every field ``progress`` sets, so a loss puts back
+        the capture and the kept save the quiet stretch already had. True when this starts a new attempt."""
         if self.held is not None:
             return False
-        self.held = (self.frame, self.since, self.alerted, self.earned)
+        self.held = (self.frame, self.since, self.alerted, self.earned, self.fresh, self.captured)
         return True
 
     def settle(self):
@@ -76,7 +77,7 @@ class StallWatch:
         only gets the clocks back."""
         if self.held is None:
             return
-        self.frame, self.since, self.alerted, self.earned = self.held
+        self.frame, self.since, self.alerted, self.earned, self.fresh, self.captured = self.held
         self.held = None
         if self.earned and frame is not None:
             self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None

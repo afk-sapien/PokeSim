@@ -194,6 +194,33 @@ def test_a_gen2_quiet_stretch_keeps_a_bundle_from_the_first_autosave_after_progr
     assert len(list(playing.store.stalls.iterdir())) == 1 and len(playing.loads) == 1
 
 
+def test_a_lost_boss_attempt_gives_back_the_capture_and_the_save_its_stretch_already_had(tmp_path):
+    """In game minutes: a loss at 10 spends the durable credit, and experience at 20 starts a stretch that is
+    captured at 140. Another attempt gains experience at 142 and blacks out at 143, so the stretch from 20
+    stands again, with the capture it had and its save from before the stall."""
+    seen = []
+    playing = gen2(tmp_path, seen)
+    stall = playing.stall
+    stall.attempt()
+    stall.lost(10 * MINUTE, 0)
+    stall.progress(20 * MINUTE, 0)
+    Gen2Emulator._autosave(playing)
+    playing.play_clock.frames = 140 * MINUTE
+    Gen2Emulator._check_stall(playing)
+    assert len(list(playing.store.stalls.iterdir())) == 1 and len(playing.loads) == 1
+    stall.attempt()
+    stall.progress(142 * MINUTE, 1)
+    # A save after the attempt's own gain is never the one kept from before the stall.
+    playing._state_bytes = lambda: b'inside the attempt'
+    Gen2Emulator._autosave(playing)
+    stall.lost(143 * MINUTE, 2)
+    assert stall.frame == 20 * MINUTE and not stall.fresh
+    playing.play_clock.frames = 143 * MINUTE
+    Gen2Emulator._check_stall(playing)
+    assert len(list(playing.store.stalls.iterdir())) == 1 and len(playing.loads) == 1
+    assert playing.store.state_path(BEFORE_STALL_CHECKPOINT).read_bytes() == b'state'
+
+
 def test_a_gen2_give_up_keeps_a_bundle_before_the_rung_stands_down(tmp_path, monkeypatch):
     stood = []
     monkeypatch.setattr(standdown, 'rung_key', lambda rung: rung)
