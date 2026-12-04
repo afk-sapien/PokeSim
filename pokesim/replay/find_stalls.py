@@ -16,7 +16,7 @@ import time
 
 from pokesim.runtime.capture import keep_run
 from pokesim.runtime.supervision import CANNOT_END, Supervisor
-from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, held
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, held
 
 LEAGUE_ROOMS = ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')
 
@@ -54,6 +54,7 @@ def main(argv=None, prog=None):
     if args.output.resolve().is_relative_to(root) and not args.output.resolve().is_relative_to(root / 'data'):
         parser.error('Outputs contain private game data. Choose a folder outside the checkout.')
     # These modules read the game data as they load, so --help works on a machine without game data.
+    from pokesim.emulator import boss_attempt
     from pokesim.runtime.headless import HeadlessRun
     from pokesim.policies.progression import milestones
     from pokesim.ram import read_snapshot
@@ -66,7 +67,10 @@ def main(argv=None, prog=None):
 
     # Hunting explores, so the seed must vary the choices a checkpoint would otherwise repeat.
     run = HeadlessRun(args.rom, args.checkpoint, args.seed, reseed=True, fair_wild_dvs=args.fair_wild_dvs)
-    start = progress_frame = run.frame
+    start = run.frame
+    # The quiet window, which a boss loss starts again as the application's does.
+    window = StallWatch()
+    window.progress(start, 0)
     budget = int(args.hours * 60 * MINUTE)
     recent = deque(maxlen=8)                      # rolling checkpoints, oldest first
     next_roll = next_report = run.frame
@@ -96,6 +100,9 @@ def main(argv=None, prog=None):
             if (previous is not None and snapshot.valid and snapshot.map == MAPS['LORELEIS_ROOM']
                     and previous.map not in league and not snapshot.in_battle):
                 run.save(league_entry)          # the application keeps the same save to restart a lost attempt
+            if snapshot.valid:
+                boss, blackout = boss_attempt(run.policy, previous, snapshot)
+                supervisor.watch_boss(boss, blackout, window, frame=run.frame, now=0)
             # Progress as the application counts it: any achievement (runtime/achievement.py).
             reasons = (supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
                                              held(snapshot) if GEN1_HELD_RISE else None)
@@ -103,7 +110,8 @@ def main(argv=None, prog=None):
             previous = snapshot
             gained = [event for event in events if event.type in PROGRESS_EVENTS]
             if reasons:
-                progress_frame, escapes = run.frame, 0
+                window.progress(run.frame, 0)
+                escapes = 0
                 if open_stall:
                     ended_by = gained[0].title if gained else f'More {reasons[0]}'
                     open_stall['ended_after_minutes'] = (run.frame - open_stall['noticed_frame']) // MINUTE
@@ -117,15 +125,16 @@ def main(argv=None, prog=None):
             if args.until_champion and snapshot.started and milestones(snapshot)['champion']:
                 outcome = 'champion'
                 break
-            quiet = run.frame - progress_frame
-            if snapshot.started and snapshot.valid and not open_stall and quiet >= args.stall_minutes * MINUTE:
-                before = next((path for frame, path, _ in recent if frame <= progress_frame), recent[0][1] if recent else None)
+            quiet = run.frame - window.frame
+            why = window.quiet_reason(run.frame, args.stall_minutes * MINUTE)
+            if snapshot.started and snapshot.valid and not open_stall and why:
+                before = next((path for frame, path, _ in recent if frame <= window.frame), recent[0][1] if recent else None)
                 # A checkpoint inside a battle that cannot end is no way out of it.
                 calm = next((path for _, path, fighting in reversed(recent) if not fighting), None)
                 png = io.BytesIO()
                 run.pb.screen.image.save(png, format='PNG')
                 open_stall = {'kind': 'quiet', 'noticed_frame': run.frame, 'quiet_minutes': quiet // MINUTE,
-                              **report(snapshot)}
+                              'stall_reason': why, **report(snapshot)}
                 folder = keep_run(run, args.output / f'stall-{len(stalls) + 1:02d}', open_stall, before=before,
                                   png=png.getvalue())
                 open_stall = {'folder': folder.name, **open_stall, 'has_before': bool(before)}
@@ -145,8 +154,11 @@ def main(argv=None, prog=None):
                     kept['escape'] = open_stall['escape']
                     (folder / 'report.json').write_text(json.dumps(kept, indent=2), encoding='utf-8')
                     print(f'  battle could not end, {open_stall["escape"]}', flush=True)
-                    # Watch again from here, so a second dead end is noticed instead of waited out.
-                    previous, open_stall, progress_frame = None, None, run.frame
+                    # Watch again from here, so a second dead end is noticed instead of waited out. The
+                    # reload loses a boss attempt under way, as in the application.
+                    supervisor.lost(window, frame=run.frame, now=0)
+                    window.progress(run.frame, 0)
+                    previous, open_stall = None, None
                     recent.clear()
             if open_stall and args.give_up_minutes and run.frame - open_stall['noticed_frame'] >= args.give_up_minutes * MINUTE:
                 outcome = f'gave up in {open_stall["folder"]}'

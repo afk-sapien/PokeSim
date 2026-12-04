@@ -528,13 +528,12 @@ class GateWatch:
             clock.progress(run.frame, 0)
         marks = self.watch.marks(snap)
         self.since = self.watch.battle_clock(snap, self.since, run.frame)
-        quiet = run.frame - clock.frame >= self.quiet * self.minute
+        quiet = clock.quiet_reason(run.frame, self.quiet * self.minute)
         hung = self.since is not None and run.frame - self.since >= self.battle * self.minute
         if not (quiet or hung or self.watch.loop):
             return False
         reason = (f'a retry loop: {self.watch.loop}' if self.watch.loop else
-                  f'nothing achieved for {self.quiet} game minutes' if quiet else
-                  f'a battle ran for {self.battle} game minutes')
+                  quiet or f'a battle ran for {self.battle} game minutes')
         self.stall = _bundle(run, snap, self.folder, self.before, reason, [], run.frame // self.minute, marks,
                              kind='gate')
         return True

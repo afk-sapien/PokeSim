@@ -40,7 +40,7 @@ def test_repeated_gen2_league_blackouts_trip_the_stall_while_experience_keeps_ri
         party = (SimpleNamespace(species=TYPHLOSION, trainer_id=1, dvs=(9,), experience=experience, egg=False),)
         snapshot = SimpleNamespace(valid=True, started=True, where=where, all_fainted=fainted, badges=255,
                                    event_flags=b'\x01', owned={1}, party=party)
-        Gen2Emulator._watch_boss(emu, before, snapshot)
+        Gen2Emulator._watch_boss(emu, before, snapshot, 0.0)
         Gen2Emulator._note_progress(emu, snapshot, 0.0)
         before = snapshot
         alerts.append(stall.check(emu.play_clock.frames, 1e9))

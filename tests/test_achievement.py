@@ -55,7 +55,10 @@ def test_a_flag_set_while_another_clears_is_credit(tmp_path):
 
 
 def test_a_lost_room_fight_earns_the_gate_nothing(tmp_path, monkeypatch):
-    """Test 4: live gives back what a lost boss attempt earned (Supervisor.watch_boss), and the gate kept it."""
+    """Test 4: live gives back what a lost boss attempt earned (Supervisor.watch_boss), and the gate kept it.
+
+    The clock is read after each step, so a gate that never credits the gain, or never gives it back,
+    fails here (docs/design/achievement-credit.md section 9)."""
     monkeypatch.setattr(rung, '_bundle', lambda *args, **fields: {'kind': 'gate'})
     run = replay(in_league=lambda snapshot: snapshot.map == 9, constant=lambda snapshot: 'LANCES_ROOM')
     gate = rung.GateWatch(tmp_path, None, 20, 1000)
@@ -64,13 +67,20 @@ def test_a_lost_room_fight_earns_the_gate_nothing(tmp_path, monkeypatch):
         run.frame = minute * MINUTE
         return gate(run, reading(**fields))
 
+    def window():
+        return gate.watch.clock.frame // MINUTE
+
     assert not look(0)
     assert not look(5, map=9)
     assert not look(10, map=9, in_battle=2, experience=1500)
+    # The gain in the room counts while the attempt runs.
+    assert window() == 10 and gate.watch.clock.held is not None
     assert not look(12, map=9, in_battle=2, experience=1500, fainted=True)
+    # The loss gives it back and starts the window again at the loss, without credit.
+    assert window() == 12 and gate.watch.clock.held is None and not gate.watch.clock.earned
     assert not look(13, experience=1500)
-    # Nothing kept since minute 0.
-    assert look(20, experience=1500)
+    assert not look(31, experience=1500)
+    assert look(32, experience=1500)
 
 
 def test_every_watch_credits_the_same_readings(tmp_path):

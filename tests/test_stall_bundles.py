@@ -124,6 +124,25 @@ def test_the_first_quiet_bundle_saves_the_game_and_loads_it_back_once_until_prog
     assert len(playing.loads) == 2 and playing.loads[1] != loaded
 
 
+def test_a_loss_loop_keeps_the_bundle_and_alerts_before_the_game_minutes_run_out(tmp_path):
+    """A loss loop ends the quiet window at once (docs/design/achievement-credit.md section 9), so
+    live keeps its bundle, reloads in place and names the loop in the alert."""
+    seen = []
+    playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: seen.append(event))
+    loop = 'Lost to league 6 times in 75 game minutes.'
+    playing.stall.progress(0, 0)
+    playing.stall.attempt()
+    playing.stall.lost(10 * MINUTE, 300, loop)
+    playing.play_clock.frames = 11 * MINUTE
+    Emulator._check_stall(playing, 600)
+    folder, = playing.store.stalls.iterdir()
+    assert json.loads((folder / 'report.json').read_text(encoding='utf-8'))['why'] == loop
+    assert len(playing.loads) == 1 and [event.title for event in seen] == [f'Stuck? {loop}']
+    # The next achievement ends the loop.
+    playing.stall.progress(11 * MINUTE, 700)
+    assert not playing.stall.stalled(12 * MINUTE)
+
+
 def test_a_quiet_stretch_reloads_without_a_bundle_and_never_while_a_trade_holds_the_game(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'KEEP_STALL_BUNDLES', 0)
     playing = stalled(game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: None))

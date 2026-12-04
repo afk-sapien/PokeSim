@@ -471,7 +471,8 @@ class Emulator(EmulatorBase):
         if stall is None or not snap.valid:
             return
         boss, blackout = boss_attempt(self.policy, before, snap)
-        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
+        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None),
+                                   frame=self.play_clock.frames, now=time.time())
 
     def _note_progress(self, snap):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
@@ -684,7 +685,7 @@ class Emulator(EmulatorBase):
             note(snapshot)
         guard = getattr(self, 'loop_guard', None)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), guard)
+        self.supervisor.lost(getattr(self, 'stall', None), guard, self.play_clock.frames, time.time())
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)

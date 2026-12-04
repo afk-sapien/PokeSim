@@ -27,7 +27,11 @@ class StallWatch:
     repeat, so Max pace does not send one every few minutes.
 
     The frames are PlayClock frames, which a reload never takes back. A reload is not progress, so the
-    quiet stretch goes on through every reload that tries to escape it."""
+    quiet stretch goes on through every reload that tries to escape it.
+
+    Every caller keeps its quiet window here: the live run, the gate, a scenario replay, the stage
+    ladder and find_stalls. A boss loss gives back what the attempt achieved and starts the window
+    again, once per achievement (``lost``, docs/design/achievement-credit.md section 9)."""
 
     def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
@@ -40,26 +44,51 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
+        # Whether the window started with an achievement, which one boss loss may spend to start it again.
+        self.earned = True
+        # The loss loop (LossLoop) that ended the window, until the next achievement.
+        self.looped = None
 
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
+        self.earned, self.looped = True, None
 
     def attempt(self):
         """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
         if self.held is not None:
             return False
-        self.held = (self.frame, self.since, self.alerted)
+        self.held = (self.frame, self.since, self.alerted, self.earned, self.looped)
         return True
 
     def settle(self):
         """End a boss attempt that did not black out, so the progress it made stands."""
         self.held = None
 
-    def lost(self):
-        """Put back the clocks from before a boss attempt that blacked out, so its progress does not count."""
-        if self.held is not None:
-            self.frame, self.since, self.alerted = self.held
-            self.held = None
+    def lost(self, frame=None, now=None, loop=None):
+        """Put back the clocks from before a boss attempt that blacked out, so its progress does not count.
+
+        A League run takes about 25 game minutes, longer than the gate's quiet window, so a loss at
+        ``frame`` also starts the window again there, without an achievement. A second loss with
+        nothing achieved between keeps the window it found, so it trips. ``loop`` is the loss loop
+        this loss made (LossLoop.note), which ends the window at once. A caller that passes no frame
+        only gets the clocks back."""
+        if self.held is None:
+            return
+        self.frame, self.since, self.alerted, self.earned, self.looped = self.held
+        self.held = None
+        if loop:
+            self.looped = loop
+        elif self.earned and frame is not None:
+            self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
+            self.earned = False
+
+    def quiet_reason(self, frame, frames):
+        """Why the window of ``frames`` game frames ending at ``frame`` is a stall, or None. It changes nothing."""
+        if self.looped:
+            return self.looped
+        if frame is not None and self.frame is not None and frame - self.frame >= frames:
+            return f'nothing achieved for {frames // FRAMES_PER_GAME_MINUTE} game minutes'
+        return None
 
     def quiet(self, frame, now):
         """Game minutes and real minutes since the last progress, starting the clocks on first use."""
@@ -79,8 +108,7 @@ class StallWatch:
         It changes nothing, so the web status thread can ask at any time without moving the clocks
         the emulator thread keeps.
         """
-        return (bool(self.game_frames) and frame is not None and self.frame is not None
-                and frame - self.frame >= self.game_frames)
+        return bool(self.game_frames) and self.quiet_reason(frame, self.game_frames) is not None
 
     def check(self, frame, now):
         """Return the quiet minutes when an alert is due, otherwise None."""
@@ -195,7 +223,12 @@ class LossLoop:
 
     The limit and the window were picked on the second soak's stores, the same data the progress
     bar replays. The supervisor keeps one (Supervisor.lost) and ``reason`` holds the last loop it
-    found, but nothing acts on it while the progress model stays in shadow."""
+    found. A loop ends the quiet window at once (StallWatch.lost), on every caller.
+
+    Each loss starts the quiet window again only once per achievement, so losses with nothing
+    achieved between them trip the window anyway. This limit is for losses with training between
+    them. Losses further apart than LOSS_GAME_MINUTES / LOSS_LIMIT on average never make a loop,
+    and each of those needs an achievement before it to start the window again."""
 
     def __init__(self, saved=None, limit=LOSS_LIMIT, game_minutes=LOSS_GAME_MINUTES):
         self.limit, self.frames = limit, game_minutes * FRAMES_PER_GAME_MINUTE
@@ -212,7 +245,7 @@ class LossLoop:
         self.losses.pop(boss, None)
         self.reason = (f'Lost to {boss} {len(kept)} times in '
                        f'{(frame - kept[0]) // FRAMES_PER_GAME_MINUTE} game minutes.')
-        log.warning('Loss loop, in shadow: %s', self.reason)
+        log.warning('Loss loop: %s', self.reason)
         return self.reason
 
     def state_dict(self):

@@ -97,7 +97,7 @@ def test_reloading_stops_after_the_cap():
     reloaded = []
     emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None,
                           store=SimpleNamespace(autosaves=lambda: reloaded.append(1) or []),
-                          _reset_watch=lambda: reloaded.append('reset'))
+                          _reset_watch=lambda: reloaded.append('reset'), play_clock=SimpleNamespace(frames=0))
     module.Emulator._unstick(emu, 0.0, 'stuck')
     assert reloaded == ['reset']
     assert STALL_RELOADS <= MAX_RELOADS

@@ -253,7 +253,7 @@ def snapshot(args):
             progress_frame = watch.clock.frame
             marks = watch.marks(snap)
             battle_frame = watch.battle_clock(snap, battle_frame, run.frame)
-            quiet = run.frame - progress_frame >= args.quiet * MINUTE
+            quiet = watch.clock.quiet_reason(run.frame, args.quiet * MINUTE)
             hung = battle_frame is not None and run.frame - battle_frame >= args.battle_minutes * MINUTE
             if quiet or hung or watch.loop:
                 before = _before(rolling, progress_frame)
@@ -265,8 +265,7 @@ def snapshot(args):
                     hung = reloads > args.max_battle_reloads
                 if quiet or hung or watch.loop:
                     reason = (f'a retry loop: {watch.loop}' if watch.loop else
-                              f'nothing achieved for {args.quiet} game minutes' if quiet else
-                              f'a battle could not end after {args.max_battle_reloads} reloads')
+                              quiet or f'a battle could not end after {args.max_battle_reloads} reloads')
                     stall_count += 1
                     report['stalls'].append(_bundle(run, snap, folder, before, reason, missing, run.frame // MINUTE,
                                                     marks))

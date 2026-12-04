@@ -230,7 +230,7 @@ class Supervisor:
         self.held = None
         # The boss the attempt under way takes on, by the key its losses are kept under, or None.
         self.boss = None
-        # Recent losses to each boss, which the loss loop check counts. It stays in shadow.
+        # Recent losses to each boss, which the loss loop check counts. A loop ends the quiet window.
         self.loss_loop = LossLoop(saved.get('losses'))
         # The quiet stretch and the rungs it would climb, in shadow too.
         self.ledger = ProgressLedger(store)
@@ -333,17 +333,18 @@ class Supervisor:
             self.reset()
         return reasons
 
-    def watch_boss(self, boss, blackout, stall=None, guard=None):
+    def watch_boss(self, boss, blackout, stall=None, guard=None, frame=None, now=None):
         """Hold back the progress of a boss attempt until it ends, and drop it when the attempt is lost.
 
         A team too weak for the Elite Four lost to Lance for 12 hours, and each run earned experience,
         levels and trainer wins on the way, so the stall alert never fired. A loss to a boss is never
         progress. ``boss`` says an attempt is under way, and names the boss when it is the key its
         losses are kept under (planning/league.boss_key). ``blackout`` says the party just fainted. The
-        stall watch and the loop guard hold their own clocks with the ladder's counts.
+        stall watch and the loop guard hold their own clocks with the ladder's counts. ``frame`` and
+        ``now`` are the PlayClock frame and the time of a loss (lost).
         """
         if blackout and self.held is not None:
-            self.lost(stall, guard)
+            self.lost(stall, guard, frame, now)
         elif boss and self.held is None:
             self.held = (self.reloads, self.exhausted)
             self.boss = boss if isinstance(boss, str) else None
@@ -358,15 +359,16 @@ class Supervisor:
             if guard is not None:
                 guard.settle()
 
-    def lost(self, stall=None, guard=None):
+    def lost(self, stall=None, guard=None, frame=None, now=None):
         """End a boss attempt as a loss, by a blackout or by a reload out of it.
 
         Its progress does not count, so the ladder, the stall clocks and the loop guard go back to where
         they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
         started the ladder again, and the run reloaded six times without a report.
 
-        A loss to a named boss also writes a ``loss`` row and counts toward the loss loop check
-        (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
+        The stall watch starts its quiet window again at PlayClock ``frame``, once per achievement
+        (StallWatch.lost). A loss to a named boss also counts toward the loss loop check
+        (stalls.LossLoop), whose loop ends the window, and with a store writes a ``loss`` row.
         """
         if self.held is None:
             return
@@ -375,15 +377,18 @@ class Supervisor:
         if reloads > self.reloads or exhausted and not self.exhausted:
             self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
             self._save()
-        if boss is not None and self.store is not None:
-            from .. import progress_events
-            progress_events.loss(self.store, boss)
-            at = progress_events.frame(self.store)
+        loop = None
+        if boss is not None:
+            at = frame
+            if self.store is not None:
+                from .. import progress_events
+                progress_events.loss(self.store, boss)
+                at = progress_events.frame(self.store) if at is None else at
             if at is not None:
-                self.loss_loop.note(boss, at)
+                loop = self.loss_loop.note(boss, at)
                 self._save()
         if stall is not None:
-            stall.lost()
+            stall.lost(frame, now, loop)
         if guard is not None:
             guard.lost(self.store)
 

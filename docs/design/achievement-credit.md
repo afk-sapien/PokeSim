@@ -162,3 +162,29 @@ The rule for a run whose first-ever credits have run out:
 4. Item 3 changes only the alert. The owner ruled section e of finished-adventures.md: a finished adventure gets new goals and never pauses, so the worker keeps playing.
 
 None of the eight runs is finished by that test: each one still levels a trainee every 6 to 13 game minutes on average.
+
+## 9. A boss loss and the quiet window
+
+A League run takes about 25 game minutes. Every caller holds what a boss attempt earns and gives it back on a loss (`Supervisor.watch_boss`). Before this rule the loss only put the clocks back to where they stood as the attempt began (`StallWatch.lost`, then `stalls.py:58-62`). Live's 120 game minute window hid one such loss and never started again after it. The gate's 20 game minute window tripped on the first loss, since the attempt began more than 20 game minutes before it. Eight boss-room stalls in one preflight were that.
+
+The rule, in the shared clock (`stalls.py`), the same for live, the gate, a scenario replay, the stage ladder and find_stalls:
+
+1. **A loss starts the window again, without credit.** `StallWatch.lost` (`stalls.py:67-83`) gives back the attempt's credit, then starts the quiet window at the loss frame. The window it starts has no achievement behind it (`earned` is false).
+2. **A second loss with nothing achieved between does not.** It finds a window with no achievement behind it and keeps it, so the window runs on from the first loss and trips.
+3. **Losses with training between are bounded by the loss loop.** `LossLoop` (`stalls.py:211-249`) counts losses to one boss, every League room being one boss. `LOSS_LIMIT` 6 losses within `LOSS_GAME_MINUTES` 120 game minutes are a loop, whatever the run achieved between them. The loop ends the window at once, and `StallWatch.quiet_reason` (`stalls.py:85-90`) gives it as the reason. The next achievement ends it.
+4. **One function decides.** `StallWatch.quiet_reason` answers for every caller: the loop, or a window past the caller's game minutes. `Supervisor.lost` (`runtime/supervision.py:362-393`) counts the loss in the loop and passes the frame to the clock.
+
+| Caller | Loss | Quiet check |
+|---|---|---|
+| Live Red, Blue, Yellow | `emulator.py:468-475`, `:688` | `stalled`, `runtime/emulator.py:503` |
+| Live Gold, Silver, Crystal | `gen2/emulator.py:663-670`, `:806` | as live Red |
+| The gate | `scenarios.py:530`, `:618`, `:664`, `:735` | `replay/rung.py:531` |
+| A scenario replay | as the gate | `scenarios.py:961` |
+| The stage ladder | as the gate | `tools/stage_ladder.py:256` |
+| find_stalls | `replay/find_stalls.py:105`, `:159` | `replay/find_stalls.py:129` |
+
+Live keeps its capture and reloads in place as soon as game time says the window ended, a loop included (`capture_due`). The alert keeps its 15 real minute wait and names the loop when there is one.
+
+The limit holds losses with training between them. Losses further apart than 20 game minutes on average (120 / 6) never make a loop, and each of them starts the window again only after an achievement since the loss before it.
+
+Tests: `tests/test_loss_window.py` plays one lost 25 minute League run (no trip), a second loss with nothing earned between (trips at the second loss), the same with training between (no trip) and `LOSS_LIMIT` short losses with training between (trips at the limit), on all six callers. `tests/test_stall_bundles.py` checks the live alert and capture of a loop. Test 4 of section 5 (`tests/test_achievement.py`) reads the clock after the gain in the room and after the loss.

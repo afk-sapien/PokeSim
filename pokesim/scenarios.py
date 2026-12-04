@@ -527,7 +527,7 @@ class Gen1Watch(PlannerMarks):
 
     def reset(self):
         """After a reload, which loses a boss attempt under way, as in the application."""
-        self.supervisor.lost(self.clock)
+        self.supervisor.lost(self.clock, frame=getattr(self.run, 'frame', 0), now=0)
         self.previous, self.checkpoint = None, None
         self.throws = ThrowClock()
         self.counts, self.rising = None, {}
@@ -615,7 +615,7 @@ class Gen1Watch(PlannerMarks):
         if snapshot.valid:
             from .emulator import boss_attempt
             boss, blackout = boss_attempt(getattr(self.run, 'policy', None), self.previous, snapshot)
-            self.supervisor.watch_boss(boss, blackout, self.clock)
+            self.supervisor.watch_boss(boss, blackout, self.clock, frame=getattr(self.run, 'frame', 0), now=0)
         memory = self.run.memory
         earned = bool(snapshot.valid and snapshot.started and self.supervisor.progressed(
             snapshot, len(memory.seen_maps), memory.championships, held(snapshot) if GEN1_HELD_RISE else None))
@@ -661,7 +661,7 @@ class Gen2Watch(PlannerMarks):
 
     def reset(self):
         """After a reload, which loses a boss attempt under way, as in the application."""
-        self.supervisor.lost(self.clock)
+        self.supervisor.lost(self.clock, frame=getattr(self.run, 'frame', 0), now=0)
         self.previous, self.opponents, self.checkpoint = None, set(), None
         self.throws = ThrowClock()
         policy = getattr(self.run, 'policy', None)
@@ -732,7 +732,7 @@ class Gen2Watch(PlannerMarks):
         if hasattr(policy, 'in_league'):
             from .gen2.emulator import boss_attempt
             boss, blackout = boss_attempt(policy, data, self.previous, snapshot)
-            self.supervisor.watch_boss(boss, blackout, self.clock)
+            self.supervisor.watch_boss(boss, blackout, self.clock, frame=getattr(self.run, 'frame', 0), now=0)
         if snapshot.map not in self.maps:
             self.maps.add(snapshot.map)
             gained.append(('map', f'Arrived at {snapshot.map_name}'))
@@ -958,8 +958,9 @@ def play(scenario, rom=None, progress=None):
                 break
             battle_frame = watch.battle_clock(snapshot, battle_frame, run.frame)
             worst = max(worst, run.frame - clock.frame)
-            if run.frame - clock.frame >= scenario.max_quiet_game_minutes * MINUTE:
-                failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
+            quiet = clock.quiet_reason(run.frame, scenario.max_quiet_game_minutes * MINUTE)
+            if quiet:
+                failure = quiet
                 break
             hopeless = battle_frame is not None and watch.hopeless(snapshot)
             # A battle times out on the application's own limit, so a replay gives it no more time than the app.

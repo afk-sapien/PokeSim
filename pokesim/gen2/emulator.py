@@ -612,7 +612,7 @@ class Emulator(EmulatorBase):
         for event in journal.party_events(before, snapshot, self.data, Event):
             self._event(event, snapshot)
         now = time.time()
-        self._watch_boss(before, snapshot)
+        self._watch_boss(before, snapshot, now)
         self._watch_progress(snapshot)
         self._note_progress(snapshot, now)
         screen = hash((snapshot.tiles, snapshot.map, snapshot.x, snapshot.y, snapshot.in_battle))
@@ -660,13 +660,14 @@ class Emulator(EmulatorBase):
             opponents.add(opponent)
         self.battle_opponents = opponents
 
-    def _watch_boss(self, before, snapshot):
+    def _watch_boss(self, before, snapshot, now):
         """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
         stall = getattr(self, 'stall', None)
         if stall is None or not hasattr(self.policy, 'in_league'):
             return
         boss, blackout = boss_attempt(self.policy, self.data, before, snapshot)
-        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
+        self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None),
+                                   frame=self.play_clock.frames, now=now)
 
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
@@ -802,7 +803,8 @@ class Emulator(EmulatorBase):
         from ..planning.pin import STUCK
         Emulator._drop_pin(self, STUCK)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
+        self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None),
+                             self.play_clock.frames, time.time())
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
