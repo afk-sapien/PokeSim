@@ -983,7 +983,8 @@ def play(scenario, rom=None, progress=None):
                 why = CANNOT_END if hopeless else NEVER_ENDED
                 fallback = scenario.fallback and (reloads >= 1 or hopeless and watch.in_league(snapshot))
                 save = scenario.fallback if fallback else scenario.checkpoint
-                if watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save)).repeat:
+                rung = watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
+                if rung.repeat:
                     if matches(scenario.until, 'repeat', why):
                         reached, reached_frame = True, run.frame - start
                     else:
@@ -1007,6 +1008,7 @@ def play(scenario, rom=None, progress=None):
                         apply_edits(run.pb.memory, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
+                watch.supervisor.loaded(rung)
                 watch.reset()
                 # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)

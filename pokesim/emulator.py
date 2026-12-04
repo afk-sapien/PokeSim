@@ -725,6 +725,7 @@ class Emulator(EmulatorBase):
             clock = self.play_clock.frames
             with trace.reason(self, 'reload'):
                 self._restore_first_valid(candidates)
+            self.supervisor.loaded(rung)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.

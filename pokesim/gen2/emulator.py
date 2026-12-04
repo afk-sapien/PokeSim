@@ -855,6 +855,7 @@ class Emulator(EmulatorBase):
                     log.exception('Cannot reload Gen II checkpoint %s', path.name)
         called_off = False
         if restored:
+            self.supervisor.loaded(rung)
             carry_over(self.policy, stalled)
             if entry is not None and restored == entry:
                 from .collection import call_off_league, league_restarted

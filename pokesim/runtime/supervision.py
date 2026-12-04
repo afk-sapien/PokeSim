@@ -214,6 +214,9 @@ class Rung:
     first: bool = False
     # A hold because the same battle came back after a reload that changed nothing. Its first is captured.
     repeat: bool = False
+    # For a battle reload, the battle it leaves and the save it goes to, which the ladder keeps once a save
+    # loaded (Supervisor.loaded).
+    battle: list | None = None
 
 
 def battle_key(snapshot):
@@ -311,10 +314,16 @@ class Supervisor:
             self._save()
             return self._tripped(why, Rung(PARK, self.reloads))
         self.reloads += 1
-        if battle is not None:
-            self.battle = reload
         self._save()
-        return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS))
+        return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS,
+                                       battle=reload if battle is not None else None))
+
+    def loaded(self, rung):
+        """Keep the battle a reload leaves, and the save it went to, once that save loaded. A reload that
+        was refused or loaded nothing is no reload that changed nothing, so the next one is no repeat."""
+        if rung.battle is not None:
+            self.battle = rung.battle
+            self._save()
 
     def _tripped(self, why, rung, loop=False):
         """Tell the progress ledger of a guard that tripped, unless the trigger was Gen II's progress key."""
