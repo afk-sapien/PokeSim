@@ -261,6 +261,7 @@ def unstick(why, *, streak=0, in_league=True, entry=True):
                           policy=SimpleNamespace(recoveries=0, menu=None, collection={}, goal=None, decisions=0,
                                                  in_league=lambda snapshot: in_league),
                           _load_state_file=loaded.append, _tick=lambda frames: None, _reset_watch=lambda: None,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None,
                           _event=lambda event, snapshot: None)
     Emulator._unstick(emu, 100000, why)
     return loaded[0].name
@@ -278,7 +279,8 @@ def test_a_league_attempt_restarted_again_and_again_is_called_off(monkeypatch):
     emu = SimpleNamespace(supervisor=Supervisor(), store=store, frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7,
                           _behind_barrier=lambda metadata: False, policy=run,
-                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None)
+                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None)
 
     def restart(wins=231):
         # Each reload restores the entry save's policy, which forgets the attempt.

@@ -123,7 +123,7 @@ def red(monkeypatch, map):
     emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch, emu.mem = 1000, 0, 7, 0, RunMemory()
     emu._handle_events = lambda events, snapshot: None
     emu._restore_first_valid = lambda candidates: candidates[0]
-    emu._tick = lambda frames: None
+    emu._tick, emu._state_bytes = lambda frames: None, lambda: b''
     monkeypatch.setattr(Emulator, '_league_entry', lambda self: ENTRY)
     monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
         [SAVE], [ENTRY, SAVE] if league else [SAVE], ENTRY if league else SAVE, ENTRY if league else None))

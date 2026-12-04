@@ -62,7 +62,7 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
                                                    in_battle=2, trainer_class=1, hall_of_fame_count=wins),
                           mem=RunMemory(championships=wins if championships is None else championships),
                           _restore_first_valid=first_valid, _tick=lambda frames: None,
-                          _behind_barrier=lambda metadata: False,
+                          _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'',
                           _handle_events=lambda events, snap: steps.extend(step(event.title) for event in events))
     for stall in range(stalls):
         at[0] = stall
@@ -95,6 +95,7 @@ def crystal_league(why=NEVER_ENDED, same=False, held='league_loop', entry=lambda
     emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT), there=lambda: entry(at[0]) != 'absent'),
                           frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=run, _load_state_file=load,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None,
                           snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", map=0x0B03,
                                                    in_battle=2, trainer_class=1, hall_of_fame_count=1),
                           _behind_barrier=lambda metadata: False, _tick=lambda frames: None, _reset_watch=lambda: None,

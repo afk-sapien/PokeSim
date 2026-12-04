@@ -443,7 +443,8 @@ def test_third_consecutive_unstick_raises_a_stuck_event():
                           pb=SimpleNamespace(stop=lambda save: None),
                           _event=lambda event, snapshot: events.append(event))
     Emulator._unstick(emu, 0.0, 'stuck')
-    assert emu.reloads == 1 and emu.supervisor.reloads == 3
+    # With no save to go back to, a game past its intro plays on, so nothing is reloaded.
+    assert emu.reloads == 0 and emu.supervisor.reloads == 3
     assert [event.type for event in events] == ['stall']
     assert events[0].title.startswith('Stuck?')
 

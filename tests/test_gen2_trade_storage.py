@@ -72,7 +72,7 @@ def unstick_emulator(saves, barrier='trade-2'):
         audio=SimpleNamespace(clear=lambda: None), statistics=SimpleNamespace(previous=None), options_written=(True, True),
         _tick=lambda n: None, _reset_watch=lambda: None, _boot=lambda **_: SimpleNamespace(),
         pb=SimpleNamespace(stop=lambda save: stops.append(save)), _event=lambda event, snapshot: None,
-        _load_state_file=load)
+        _load_state_file=load, _state_bytes=lambda: b'', _clock_reading=lambda: None)
     emu._behind_barrier = lambda metadata: Emulator._behind_barrier(emu, metadata)
     return emu, loads, stops
 

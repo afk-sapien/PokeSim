@@ -675,7 +675,7 @@ class Emulator(EmulatorBase):
         return True
 
     def _unstick(self, since_frame: int, why: str):
-        """Go back to an autosave from before the trouble started (or power-cycle if there is none).
+        """Go back to an autosave from before the trouble started (or power-cycle a game still in its intro).
 
         ``since_frame`` is the frame the trouble started on. The target is picked by the frame each
         autosave records, not by file time, so a replay picks the same save at any pace.
@@ -725,21 +725,38 @@ class Emulator(EmulatorBase):
                         max(0, self.frame - since_frame) / FRAMES_PER_SECOND / 60, target.name)
             candidates = [target] + [p for p in reversed(saves) if p != target]
             clock = self.play_clock.frames
-            with trace.reason(self, 'reload'):
-                restored = self._restore_first_valid(candidates)
+            live = self._state_bytes()
+            try:
+                with trace.reason(self, 'reload'):
+                    restored = self._restore_first_valid(candidates)
+            except RuntimeError as error:
+                # Each refused save left a fresh boot, a new game on blank battery RAM. The game in
+                # progress goes back in, and the ladder bounds how often this is tried.
+                self.pb.load_state(io.BytesIO(enable_checkpoint_sound(live)))
+                log.error('%s and no save could be restored, playing on from here: %s', why, error)
+                Emulator._reset_watch(self)
+                return
             self.supervisor.loaded(rung, entry is not None and restored == entry)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.
             self._tick(seeds.reload_idle(self.adventure_seed, clock))
         elif all_saves and not saves:
-            # Every save predates the trade or reward or is damaged. Power-cycling falls back on the
-            # cartridge's own save, which can predate it too, so keep playing from here instead.
-            log.warning('%s and every save predates a completed trade or reward or is damaged, not reloading', why)
+            # Every save predates the trade or reward or is damaged. A power-cycle starts a new game on
+            # blank battery RAM, so keep playing from here instead.
+            log.error('%s and every save predates a completed trade or reward or is damaged, playing on from here',
+                      why)
+            Emulator._reset_watch(self)
+            return
+        elif snapshot is None or not snapshot.valid or snapshot.started:
+            # A power-cycle starts a new game on blank battery RAM, so only a game still in its intro
+            # takes one. This is the first minutes after an owner restart, or every save damaged with
+            # no trade or reward, or a game this read cannot place.
+            log.error('%s and no save state to go back to, playing on from here', why)
             Emulator._reset_watch(self)
             return
         else:
-            log.warning("%s and no save state to go back to; power-cycling", why)
+            log.warning("%s and no save state to go back to in the intro; power-cycling", why)
             self.pb.stop(save=False)
             self.pb = self._boot(tracer=getattr(self, 'tracer', None))
             self._audio_enabled = False

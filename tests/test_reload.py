@@ -112,7 +112,7 @@ def test_every_save_damaged_after_a_trade_keeps_the_run_off_the_cartridge_save(t
         all_saves, saves, target, entry = EmulatorBase._reload_saves(emu, 2000 + LOOKBACK_FRAMES + 1, False, 'stuck')
         assert saves == [] and target is None and entry is None
         # Both generations keep playing when all_saves holds a save and saves none. With no trade or reward
-        # the cartridge save takes nothing back, so the run power-cycles as before.
+        # the list is empty, and a game past its intro keeps playing too (the test below).
         assert all_saves == ([bad] if barrier else [])
     finally:
         store.close()
@@ -156,3 +156,88 @@ def test_gen1_stuck_guard_fires_on_the_same_frame_at_any_pace(monkeypatch):
         game.frame += 1
         Emulator._check_guards(game)
         game._unstick.assert_called_once_with(5000, 'stuck')
+
+
+class Cartridge:
+    """An emulator core that holds one state. A boot has blank battery RAM, so it holds a new game."""
+
+    def __init__(self, state=b'new game'):
+        self.state = state
+
+    def save_state(self, file):
+        file.write(self.state)
+
+    def load_state(self, file):
+        self.state = file.read()
+
+    def stop(self, save):
+        pass
+
+
+def reloading(cls, store, snapshot):
+    """A run of ``cls`` with a game in progress, as much of it as a reload reads."""
+    from pokesim.play_clock import PlayClock
+    from pokesim.runtime.supervision import Supervisor
+    emu = cls.__new__(cls)
+    emu.store, emu.snapshot, emu.rom_sha1 = store, snapshot, 'this cartridge'
+    emu.pb, emu._boot = Cartridge(b'game in progress'), lambda **_: Cartridge()
+    emu.frame, emu.reloads, emu.last_reload, emu.input_epoch, emu.adventure_seed = 10 ** 6, 0, 0, 0, 7
+    emu.play_clock, emu.supervisor = PlayClock(), Supervisor()
+    emu._tick = lambda frames: None
+    return emu
+
+
+def gen1_run(store, snapshot):
+    emu = reloading(Emulator, store, snapshot)
+    emu.policy = SimpleNamespace(on_restore=lambda: None)
+    return emu, Emulator
+
+
+def gen2_run(store, snapshot):
+    from pokesim.gen2.emulator import Emulator as Gen2
+    emu = reloading(Gen2, store, snapshot)
+    emu.policy = SimpleNamespace(recoveries=4, menu=None, on_restore=lambda: None, collection={}, goal=None,
+                                 decisions=0, in_league=lambda snapshot: False)
+    emu.audio, emu.statistics = SimpleNamespace(clear=lambda: None), SimpleNamespace(previous=None)
+    emu.options_written, emu.history = (True, True), {}
+    emu._before_save = emu._reset_watch = lambda: None
+    emu._sync_clock = lambda *args, **kwargs: None
+    emu._event = lambda event, snapshot: None
+    return emu, Gen2
+
+
+@pytest.mark.parametrize('run', [gen1_run, gen2_run], ids=['gen1', 'gen2'])
+@pytest.mark.parametrize('saves', [2, 0], ids=['every save refused', 'no save'])
+def test_a_reload_that_restores_nothing_keeps_the_game_in_progress(tmp_path, caplog, run, saves):
+    """A power-cycle boots blank battery RAM in both generations, so it starts a new game. A reload whose every
+    save was refused, or a run with no save yet (the first minutes after an owner restart, or every save damaged
+    with no trade), booted one over the game in progress. Gen I raised out of the reload after the boot, and the
+    loop played on in the new game."""
+    import logging
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    try:
+        for frame in range(saves):
+            store.write_checkpoint(b'another game', {'policy_state': {}, 'run_memory': {}, 'frame': frame * 1000,
+                                                     'rom_sha1': 'another cartridge'})
+        emu, cls = run(store, SimpleNamespace(map=1, map_name='Route 1', valid=True, started=True, in_battle=0))
+        with caplog.at_level(logging.ERROR):
+            cls._unstick(emu, emu.frame, 'stuck')
+        assert emu.pb.state == b'game in progress'
+        assert [record.levelno for record in caplog.records if 'playing on from here' in record.getMessage()] == [
+            logging.ERROR]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('run', [gen1_run, gen2_run], ids=['gen1', 'gen2'])
+def test_a_game_still_in_its_intro_power_cycles_with_no_save(tmp_path, run):
+    from pokesim.store import Store
+    store = Store(tmp_path)
+    try:
+        emu, cls = run(store, SimpleNamespace(map=0, map_name='Starting adventure', valid=True, started=False,
+                                              in_battle=0))
+        cls._unstick(emu, emu.frame, 'stuck')
+        assert emu.pb.state == b'new game'
+    finally:
+        store.close()

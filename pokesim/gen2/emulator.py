@@ -803,7 +803,7 @@ class Emulator(EmulatorBase):
 
     def _unstick(self, since_frame, why):
         """Set the collection's goal that stopped aside, or go back to an autosave from before the trouble
-        started, or power-cycle when there is none."""
+        started, or power-cycle a game still in its intro when there is none."""
         from ..planning.pin import STUCK
         from .collection import league_run_under_way
         Emulator._drop_pin(self, STUCK)
@@ -856,6 +856,9 @@ class Emulator(EmulatorBase):
         progress_events.reload(self.store, why)
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
+            # A save whose body fails part way through the load leaves the emulator holding part of it,
+            # so the game in progress is kept to go back in when no save loads.
+            running, live = self._clock_reading(), self._state_bytes()
             for path in [target] + [path for path in reversed(saves) if path != target]:
                 try:
                     with trace.reason(self, 'reload'):
@@ -864,6 +867,9 @@ class Emulator(EmulatorBase):
                     break
                 except (ValueError, OSError, EOFError):
                     log.exception('Cannot reload Gen II checkpoint %s', path.name)
+            if not restored:
+                self.pb.load_state(io.BytesIO(live))
+                self._sync_clock(running=running)
         called_off = False
         if restored:
             self.supervisor.loaded(rung, entry is not None and restored == entry)
@@ -884,14 +890,28 @@ class Emulator(EmulatorBase):
             # trouble. Idling a moment drawn from the reload stream moves the game's random numbers
             # along, the same way in a replay.
             self._tick(seeds.reload_idle(self.adventure_seed, clock))
+        elif target:
+            # Every save was refused, and the game in progress went back in above. Falling through to a
+            # power-cycle would start a new game on blank battery RAM. The ladder bounds how often this is tried.
+            log.error('%s and no save could be restored, playing on from here', why)
+            self._reset_watch()
+            return
         elif all_saves and not saves:
-            # Every save predates the trade or reward or is damaged. Power-cycling falls back on the
-            # cartridge's own save, which can predate it too, so keep playing from here instead.
-            log.warning('%s and every save predates a completed trade or reward or is damaged, not reloading', why)
+            # Every save predates the trade or reward or is damaged. A power-cycle starts a new game on
+            # blank battery RAM, so keep playing from here instead.
+            log.error('%s and every save predates a completed trade or reward or is damaged, playing on from here',
+                      why)
+            self._reset_watch()
+            return
+        elif stuck is None or not stuck.valid or stuck.started:
+            # A power-cycle starts a new game on blank battery RAM, so only a game still in its intro
+            # takes one. This is the first minutes after an owner restart, or every save damaged with
+            # no trade or reward, or a game this read cannot place.
+            log.error('%s and no save state to go back to, playing on from here', why)
             self._reset_watch()
             return
         else:
-            log.warning('%s and no save state to go back to, power-cycling', why)
+            log.warning('%s and no save state to go back to in the intro, power-cycling', why)
             self.pb.stop(save=False)
             self.pb = self._boot(tracer=getattr(self, 'tracer', None))
             self._sync_clock()
