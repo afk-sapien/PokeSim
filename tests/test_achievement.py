@@ -13,10 +13,11 @@ from pokesim import invariants, progress_events
 from pokesim.invariants import Invariants, Quiet
 from pokesim.replay import rung
 from pokesim.runtime.achievement import BEST_KEY, Achievements
-from pokesim.runtime.supervision import Supervisor
+from pokesim.runtime.supervision import KEY as LADDER_KEY, Supervisor
 from pokesim.scenarios import Gen2Watch
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from pokesim.store import Store
+from test_progress_events import held
 
 
 def reading(level=60, experience=1000, flags=b'\x01', badges=0x00FF, map=1, in_battle=0, fainted=False):
@@ -270,6 +271,35 @@ def test_a_busy_database_leaves_the_reading_for_the_next_look(tmp_path):
             kept.observe(gain, 1, 3, held=7)
         assert kept.observe(gain, 1, 3, held=7) == ['flags', 'experience', 'trained', 'level', 'held', 'rise']
         assert Achievements(store).levels == kept.levels
+
+
+def test_a_busy_ladder_save_leaves_the_reading_its_reasons(tmp_path):
+    """observe kept the level, then the save that starts the ladder again from the bottom found the database busy,
+    and the error failed the pass before the stall clock heard of the level. The next look found the level kept
+    and nothing new, and a restart read back the ladder from before the level."""
+    with closing(Store(tmp_path)) as store:
+        store.clock = lambda: 42
+        store.set(LADDER_KEY, {'reloads': 2, 'exhausted': False})
+        supervisor = Supervisor(store)
+        supervisor.progressed(reading(), 1, 3)
+        keep = store.set
+
+        def busy_once(key, value):
+            if key == LADDER_KEY:
+                store.set = keep
+                with held(store):
+                    return keep(key, value)
+            return keep(key, value)
+
+        store.set = busy_once
+        gain, reasons = reading(level=61, experience=1100), []
+        for _ in range(2):                       # the pass, then the next look at the same reading
+            try:
+                reasons += supervisor.progressed(gain, 1, 3)
+            except sqlite3.OperationalError:
+                pass
+        assert reasons == ['experience', 'trained', 'level']
+        assert supervisor.reloads == 0 and Supervisor(store).reloads == 0
 
 
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):

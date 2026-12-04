@@ -33,12 +33,16 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+import logging
 
 from ..pcvalue import BOXES_FULL
 from ..planning.monitor import LEGENDARY_RETRY, STOOD_DOWN
 from ..stalls import LossLoop
+from ..state.schema import busy
 from .achievement import KEEPS_LADDER, Achievements, durable
 from .ledger import ProgressLedger
+
+log = logging.getLogger(__name__)
 
 KEY = 'supervisor-ladder-v1'
 MONITOR_KEY = 'supervisor-monitor-v1'
@@ -234,6 +238,8 @@ class Supervisor:
         self.loss_loop = LossLoop(saved.get('losses'))
         # The quiet stretch and the rungs it would climb, in shadow too.
         self.ledger = ProgressLedger(store)
+        # Whether the ladder in memory waits to be kept, after a busy database failed its save (progressed).
+        self.unkept = False
 
     @property
     def stalled(self):
@@ -348,11 +354,23 @@ class Supervisor:
 
         ``areas`` and ``wins`` are the run's areas visited and League wins, and ``held`` the Pokémon held,
         for Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives.
+
+        observe has kept the reading by the time the ladder starts again, so a busy database at the ladder's save
+        must not fail the pass, or the reasons are lost: the next look finds them kept. The ladder stays at the
+        bottom in memory and is kept at the next look, before anything else.
         """
+        if self.unkept:
+            self._save()
         reasons = self.achievements.observe(snapshot, areas, wins, held)
         self.ledger.look(snapshot, durable(reasons))
         if any(reason not in KEEPS_LADDER for reason in reasons):
-            self.reset()
+            try:
+                self.reset()
+            except Exception as error:
+                if not busy(error):
+                    raise
+                log.warning('The ladder waits for the next look, the database was busy: %s', error)
+                self.unkept = True
         return reasons
 
     def watch_boss(self, boss, blackout, stall=None, guard=None, frame=None, now=None):
@@ -462,3 +480,4 @@ class Supervisor:
         if self.store is not None:
             self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'league': list(self.league),
                                  'losses': self.loss_loop.state_dict()})
+        self.unkept = False
