@@ -58,13 +58,6 @@ def unfunded(snapshot, balls):
     return snapshot.money - cash_reserve(snapshot) < (BALL_RESERVE - balls) * PRICES[ITEMS['POKE_BALL']]
 
 
-def sold(snapshot, item, quantity):
-    """``snapshot`` once the counter has bought ``quantity`` of ``item`` at half its price."""
-    items = tuple((i, q - quantity if i == item else q) for i, q in snapshot.items)
-    return replace(snapshot, items=tuple(row for row in items if row[1]),
-                   money=snapshot.money + PRICES.get(item, 0) // 2 * quantity)
-
-
 def fits(snapshot, entries):
     """Whether ``entries`` new kinds leave the bag room for a story item: an entry free, or a full bag the
     ledger could still sell an entry from."""
@@ -305,12 +298,15 @@ class ShoppingController(Errand):
     def step(self, snapshot, goal_key, project):
         """Request at the mart menu: sell surplus, buy the next supply, or leave."""
         stock = DATA['marts'].get(WORLD.get(snapshot.map, {}).get('name'), [])
-        sale = self._sale(snapshot)
-        if sale is not None:
+        self.selling = ((self.selling and len(snapshot.items) > 15) or len(snapshot.items) >= 18
+                        or self.raising_funds(snapshot))
+        index = self._sale_choice(snapshot) if self.selling else None
+        if index is not None:
+            item = snapshot.items[index][0]
             return MenuDecision(tap('b'), 'Sell spare valuables to cover the Safari Zone entry fee'
                                 if self.raising_funds(snapshot) else
                                 'Sell surplus items, or a limited TM only when the bag is full, to make room for story items',
-                                request=('sell', *sale))
+                                request=('sell', item, self._sale_quantity(snapshot, item)))
         item = self.item_for(snapshot, stock, goal_key, project, league_trip=self.league_trip)
         for supply in (BALL_KINDS, RESTORES):
             index = supply_sale(snapshot, supply)
@@ -339,31 +335,16 @@ class ShoppingController(Errand):
             quantity += 1
         return quantity
 
-    def _sale(self, snapshot):
-        """The item the counter sells next and how many, or None once it is done selling."""
-        self.selling = ((self.selling and len(snapshot.items) > 15) or len(snapshot.items) >= 18
-                        or self.raising_funds(snapshot))
-        index = self._sale_choice(snapshot) if self.selling else None
-        if index is None:
-            return None
-        item = snapshot.items[index][0]
-        return item, self._sale_quantity(snapshot, item)
-
-    @classmethod
-    def after_sales(cls, snapshot):
-        """The bag and purse a visit to the counter buys with, once ``step`` has sold what it sells first."""
-        counter = cls()
-        while (sale := counter._sale(snapshot)) is not None:
-            snapshot = sold(snapshot, *sale)
-        return snapshot
-
     def _sale_quantity(self, snapshot, item):
         """Units of ``item`` the one-at-a-time rule would sell in a row."""
+        price = PRICES.get(item, 0) // 2
         quantity = 1
         while quantity < TRADE_LIMIT:
-            after = sold(snapshot, item, quantity)
-            if len(after.items) < len(snapshot.items):
+            items = tuple((i, q - quantity if i == item else q) for i, q in snapshot.items)
+            items = tuple(row for row in items if row[1])
+            if len(items) < len(snapshot.items):
                 break
+            after = replace(snapshot, items=items, money=snapshot.money + price * quantity)
             index = self._sale_choice(after) if self.raising_funds(after) or len(after.items) > 15 else None
             if index is None or after.items[index][0] != item:
                 break

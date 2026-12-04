@@ -12,7 +12,7 @@ from pokesim.policies.kinds import STONE_PURSE
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.policies.shopping import ShoppingController
-from pokesim.strategy_data import ITEMS, MAPS, WORLD
+from pokesim.strategy_data import ITEMS, MAPS, PRICES, WORLD
 from test_collection import sid
 from test_level100_priority import candidates, individual, postgame
 
@@ -64,16 +64,16 @@ def test_a_stone_evolution_waits_for_bag_room_the_counter_can_make():
     assert sid(VILEPLUME) not in evolutions(items=UNSELLABLE)
 
 
-def test_a_sale_the_counter_makes_first_can_pay_for_the_stone():
-    """A full bag sells its Nugget before the counter sells a stone, and the sale's price pays for it."""
+def test_the_stone_is_drawn_once_the_counter_has_sold_what_pays_for_it():
+    """The draft does not forecast the counter's sales. A full bag sells its Nugget at the counter first, and
+    once that sale has lifted the purse past the stone's price the stone evolution is drawn."""
     nugget = UNSELLABLE[:-1] + ((ITEMS['NUGGET'], 1),)
     at_counter = replace(postgame(), map=MAPS['CELADON_MART_4F'], money=STONE_PURSE - 1, items=nugget)
     leaf = {'evolution': {'requirement': 'LEAF_STONE'}}
-    counter = ShoppingController()
-    assert counter.step(at_counter, 'collect_stone', leaf).request == ('sell', ITEMS['NUGGET'], 1)
-    after = replace(at_counter, money=at_counter.money + 2500, items=nugget[:-1])
-    assert counter.step(after, 'collect_stone', leaf).request == ('buy', ITEMS['LEAF_STONE'], 1)
-    assert sid(VILEPLUME) in evolutions(money=STONE_PURSE - 1, items=nugget)
+    assert ShoppingController().step(at_counter, 'collect_stone', leaf).request == ('sell', ITEMS['NUGGET'], 1)
+    after = replace(at_counter, money=at_counter.money + PRICES[ITEMS['NUGGET']] // 2, items=nugget[:-1])
+    assert after.money >= STONE_PURSE
+    assert sid(VILEPLUME) in evolutions(money=after.money, items=after.items)
 
 
 def test_a_held_stone_evolves_whatever_the_purse_and_bag():

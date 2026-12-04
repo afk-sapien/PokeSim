@@ -33,11 +33,10 @@ STONE_PURSE = 2500
 
 
 def stone_sold(s):
-    """Whether the Celadon counter sells ``s`` an evolution stone: the purse it asks and a free bag entry,
-    once it has sold what it sells first, whose price can pay for the stone (ShoppingController.step)."""
-    from .shopping import ShoppingController
-    after = ShoppingController.after_sales(s)
-    return after.money >= STONE_PURSE and len(after.items) < BAG_SLOTS
+    """Whether the Celadon counter sells ``s`` an evolution stone: the purse it asks, and a free bag
+    entry or one the counter sells first to make room (ShoppingController.step)."""
+    from .ledger import first_sale
+    return s.money >= STONE_PURSE and (len(s.items) < BAG_SLOTS or first_sale(s, 'items', 'sale') is not None)
 
 
 def gift(view, goal):
