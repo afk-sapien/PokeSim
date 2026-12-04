@@ -129,7 +129,7 @@ def emulator(demand):
     from test_supervision import ladder
     restarts = []
     emu = SimpleNamespace(supervisor=ladder(3), play_clock=SimpleNamespace(frames=1000), history={'maps': [1]},
-                          stall=SimpleNamespace(progress=lambda frame, now: restarts.append(now)), previous=None,
+                          stall=SimpleNamespace(progress=lambda frame, now, durable=False: restarts.append(now)), previous=None,
                           data=None, policy=SimpleNamespace(demand=demand))
     return emu, restarts
 

@@ -32,6 +32,7 @@ from .invariants import BATTLE_RELOAD
 from .planning.stance import HUNT
 from .ram import (PARTY_STRUCT, W_BADGES, W_BAG_ITEMS, W_DEX_OWNED, W_DEX_SEEN, W_EVENT_FLAGS, W_IS_IN_BATTLE, W_MONEY,
                   W_NUM_BAG_ITEMS, W_PARTY_COUNT, W_PARTY_MONS)
+from .runtime.achievement import durable
 from .runtime.battle_clock import ThrowClock, gen1_balls
 from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
@@ -631,12 +632,14 @@ class Gen1Watch(PlannerMarks):
             boss, blackout = boss_attempt(getattr(self.run, 'policy', None), self.previous, snapshot)
             self.supervisor.watch_boss(boss, blackout, self.clock, frame=getattr(self.run, 'frame', 0), now=0)
         memory = self.run.memory
-        earned = bool(snapshot.valid and snapshot.started and self.supervisor.progressed(
-            snapshot, len(memory.seen_maps), memory.championships, held(snapshot) if GEN1_HELD_RISE else None))
+        reasons = (self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
+                                              held(snapshot) if GEN1_HELD_RISE else None)
+                   if snapshot.valid and snapshot.started else [])
+        earned, lasting = bool(reasons), bool(durable(reasons))
         if self.passed(self.race_checkpoint()):
-            earned = True
+            earned = lasting = True
         if earned:
-            self.clock.progress(getattr(self.run, 'frame', 0), 0)
+            self.clock.progress(getattr(self.run, 'frame', 0), 0, durable=lasting)
         self.previous = snapshot
         return [(event.type, event.title) for event in events if event.type in PROGRESS_EVENTS], earned
 
@@ -764,17 +767,18 @@ class Gen2Watch(PlannerMarks):
             old = previous.get(pokemon_key(mon))
             if old and mon.level > old.level and not mon.egg:
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
-        earned = bool(self.supervisor.progressed(snapshot, len(self.maps), self.league))
+        reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
+        earned, lasting = bool(reasons), bool(durable(reasons))
         from .gen2.postgame import tail
         if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),
                                                          getattr(policy, 'demand', None) or {})):
-            earned = True
+            earned = lasting = True
         if policy is not None:
             from .gen2 import marathon
             if self.passed(marathon.checkpoint(policy)):
-                earned = True
+                earned = lasting = True
         if earned:
-            self.clock.progress(getattr(self.run, 'frame', 0), 0)
+            self.clock.progress(getattr(self.run, 'frame', 0), 0, durable=lasting)
         self.previous = snapshot
         return gained, earned
 

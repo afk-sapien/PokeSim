@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import time
 
+from pokesim.runtime.achievement import durable
 from pokesim.runtime.capture import keep_run
 from pokesim.runtime.supervision import CANNOT_END, Supervisor
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, held
@@ -110,7 +111,7 @@ def main(argv=None, prog=None):
             previous = snapshot
             gained = [event for event in events if event.type in PROGRESS_EVENTS]
             if reasons:
-                window.progress(run.frame, 0)
+                window.progress(run.frame, 0, durable=bool(durable(reasons)))
                 escapes = 0
                 if open_stall:
                     ended_by = gained[0].title if gained else f'More {reasons[0]}'

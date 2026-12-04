@@ -38,6 +38,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
+from .runtime.achievement import durable
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
@@ -486,7 +487,7 @@ class Emulator(EmulatorBase):
         invariants.achieved(self, reasons)
         stall = getattr(self, 'stall', None)
         if stall is not None and reasons:
-            stall.progress(self.play_clock.frames, time.time())
+            stall.progress(self.play_clock.frames, time.time(), durable=bool(durable(reasons)))
 
     def _observe_snapshot(self):
         snap = read_snapshot(self.pb.memory, self.frame)

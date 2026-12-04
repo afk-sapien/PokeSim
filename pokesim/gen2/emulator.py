@@ -25,6 +25,7 @@ from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
+from ..runtime.achievement import durable
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NO_PROGRESS, PARK, Supervisor
 from ..runtime.supervision import report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
@@ -684,7 +685,7 @@ class Emulator(EmulatorBase):
             invariants.note_progress(self)
             progress_ledger.of(self).durable('collected')
         if reasons or kept:
-            self.stall.progress(self.play_clock.frames, now)
+            self.stall.progress(self.play_clock.frames, now, durable=bool(kept or durable(reasons)))
 
     def _watch_progress(self, snapshot):
         """Restart the progress clocks and the failure streak when the run achieves something new.

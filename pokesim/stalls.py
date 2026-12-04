@@ -44,12 +44,17 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
-        # Whether the window started with an achievement, which one boss loss may spend to start it again.
+        # Whether durable credit came since the last boss loss, which the next loss may spend to start the
+        # window again.
         self.earned = True
 
-    def progress(self, frame, now):
+    def progress(self, frame, now, durable=False):
+        """Start the quiet window again at ``frame``. Only ``durable`` credit (runtime.achievement.durable)
+        lets the next boss loss start it again too, so experience or a Pokémon released and caught again
+        between losses does not."""
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
-        self.earned = True
+        if durable:
+            self.earned = True
 
     def attempt(self):
         """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
@@ -66,8 +71,8 @@ class StallWatch:
         """Put back the clocks from before a boss attempt that blacked out, so its progress does not count.
 
         A League run takes about 25 game minutes, longer than the gate's quiet window, so a loss at
-        ``frame`` also starts the window again there, without an achievement. A second loss with
-        nothing achieved between keeps the window it found, so it trips. A caller that passes no frame
+        ``frame`` also starts the window again there, without an achievement. A second loss with no
+        durable credit between keeps the window it found, so it trips. A caller that passes no frame
         only gets the clocks back."""
         if self.held is None:
             return

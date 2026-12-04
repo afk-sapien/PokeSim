@@ -20,7 +20,7 @@ from pokesim.invariants import Invariants
 from pokesim.replay import rung
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch, Scenario
-from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, LOSS_GAME_MINUTES, LOSS_LIMIT, StallWatch
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, LOSS_GAME_MINUTES, LOSS_LIMIT, LossLoop, StallWatch
 from pokesim.strategy_data import MAPS
 from test_events import snap
 from test_strategy import mon
@@ -31,13 +31,15 @@ QUIET_REASON = f'nothing achieved for {QUIET} game minutes'
 
 
 def schedule(*legs):
-    """(where, experience) for each game minute, from (minutes, where, earning) legs. ``where`` is
-    'out', 'league' or 'lost', a League room where the party blacks out. Earning minutes gain experience."""
-    minutes, experience = [], 100000
-    for length, where, earning in legs:
+    """(where, experience, fields) for each game minute, from (minutes, where, earning) legs and an optional
+    count of levels the leg's first minute gains. ``where`` is 'out', 'league' or 'lost', a League room where
+    the party blacks out. Earning minutes gain experience."""
+    minutes, experience, level = [], 100000, 0
+    for length, where, earning, *grown in legs:
+        level += grown[0] if grown else 0
         for _ in range(length):
             experience += 100 if earning else 0
-            minutes.append((where, experience))
+            minutes.append((where, experience, {'level_up': level}))
     return minutes
 
 
@@ -46,8 +48,11 @@ LOST_RUN = [(24, 'league', True), (1, 'lost', False)]
 ONE_LOSS = schedule((1, 'out', False), *LOST_RUN, (34, 'out', False))
 # Two lost runs with nothing earned between them: the second loss, minute 52, trips.
 TWO_LOSSES = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), *LOST_RUN, (7, 'out', False))
-# The same with training between them: the second loss starts the window again too.
+# The same with experience between them, which is activity and no durable credit: the second loss still
+# trips, as the window runs on from the last experience before the second run, minute 27.
 TRAINED_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True), *LOST_RUN, (7, 'out', False))
+# The same with a level past the best between them, which is durable: the second loss starts the window again.
+LEVEL_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True, 1), *LOST_RUN, (7, 'out', False))
 # Short lost runs with training between each. The LOSS_LIMIT-th loss, minute 89, is a loss loop, which the
 # shadow check only logs, and each run is shorter than the window, so nothing trips.
 LOOP = schedule(*[(5, 'out', True), (9, 'league', True), (1, 'lost', False)] * LOSS_LIMIT, (5, 'out', True))
@@ -80,8 +85,17 @@ CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'box
               (5, {'experience': 100000, 'level_up': 0, 'boxed': 5}),     # the reload: the save from minute 35
               (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
 CASES = {'one loss': (ONE_LOSS, (45, QUIET_REASON)), 'two losses': (TWO_LOSSES, (52, QUIET_REASON)),
-         'trained between': (TRAINED_BETWEEN, None), 'loss loop in shadow': (LOOP, None),
-         'credit': (CREDIT, (65, QUIET_REASON))}
+         'trained between': (TRAINED_BETWEEN, (52, QUIET_REASON)), 'level between': (LEVEL_BETWEEN, None),
+         'loss loop in shadow': (LOOP, None), 'credit': (CREDIT, (65, QUIET_REASON))}
+# A Red run that loses a League run every 25 game minutes, 30 times, and releases a Pokémon and catches one
+# again halfway between losses. Each catch is a rise in Pokémon held, which restarts the stall clock but is
+# no durable credit, so the second loss, minute 49, keeps the window from the catch at 37, and it trips at 57.
+# When the catch let the next loss start the window again, the run never tripped in 750 game minutes.
+def boxed(length, where, count):
+    return [(where, 100000, {'boxed': count})] * length
+
+
+RECATCH = (boxed(6, 'out', 5) + boxed(6, 'out', 4) + boxed(1, 'out', 5) + boxed(11, 'league', 5) + boxed(1, 'lost', 5)) * 30
 
 
 class Tape:
@@ -315,6 +329,11 @@ def test_a_boss_loss_starts_the_quiet_window_again_once_on_every_caller(caller, 
     assert CALLERS[caller](plan, tmp_path, monkeypatch) == trips
 
 
+@pytest.mark.parametrize('caller', ['live red', 'scenario red', 'stage ladder', 'find_stalls'])
+def test_a_release_and_catch_between_losses_does_not_start_the_window_again(caller, tmp_path, monkeypatch):
+    assert CALLERS[caller](RECATCH, tmp_path, monkeypatch) == (57, QUIET_REASON)
+
+
 def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(tmp_path, monkeypatch):
     """find_stalls reloads only out of a battle a stall it noticed is in, so the credit case's reload comes
     after its first stall, at 65. The window starts again there, and nothing the save holds earns credit,
@@ -323,16 +342,22 @@ def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(t
     assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
 
 
-def test_the_loss_loop_counts_only_losses_inside_its_window():
+@pytest.mark.parametrize('apart, loop', [(24, 'Lost to league 6 times in 120 game minutes.'), (25, None)])
+def test_the_loss_loop_counts_only_losses_inside_its_window(apart, loop):
     assert LOSS_LIMIT == 6 and LOSS_GAME_MINUTES == 120
-    # Six losses 25 game minutes apart span 125 game minutes, so none of them is a loop. Each restart
-    # needs credit since the loss before it, so the quiet window still trips if nothing is achieved.
+    # Six losses have five gaps between them. Losses 24 game minutes apart span 120 game minutes and make
+    # the shadow loop, 25 apart span 125 and do not.
+    losses = LossLoop()
+    found = [losses.note('league', (loss + 1) * apart * MINUTE) for loss in range(LOSS_LIMIT)]
+    assert found == [None] * (LOSS_LIMIT - 1) + [loop]
+
+
+def test_each_loss_with_durable_credit_before_it_starts_the_window_again():
     stall, supervisor = StallWatch(game_minutes=QUIET), Supervisor()
     stall.progress(0, 0.0)
     for loss in range(LOSS_LIMIT):
         frame = (loss + 1) * 25 * MINUTE
-        stall.progress(frame - MINUTE, 0.0)
+        stall.progress(frame - MINUTE, 0.0, durable=True)
         supervisor.watch_boss('league', False, stall, frame=frame - MINUTE, now=0.0)
         supervisor.watch_boss('league', True, stall, frame=frame, now=0.0)
         assert stall.quiet_reason(frame, stall.game_frames) is None
-    assert supervisor.loss_loop.reason is None
