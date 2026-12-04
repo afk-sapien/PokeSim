@@ -232,18 +232,12 @@ class BattlePart:
             if (switch is None and not catch and not trapped and scores
                     and scores[min(active, len(scores) - 1)] == 0 and max(scores) > 0):
                 switch = max(range(len(scores)), key=scores.__getitem__)
-            # With nobody standing who can hurt the foe the loss is certain and the blackout heals the
-            # team, so no item goes in and the member the foe hurts most does.
-            lost = self.harmless(snapshot, reads)
-            if lost and switch is None and not trapped:
-                switch = self.hardest_hit(snapshot, enemy, active)
-            if switch is None and not catch and not trapped and not lost and not self.collection.get('tower'):
+            if switch is None and not catch and not trapped and not self.collection.get('tower'):
                 switch = self.trainee_switch(snapshot, active)
             action = switch is not None and self.battle_task(Send(switch), snapshot, mem)
             if action:
                 return action
-            if (not lost and self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM'
-                    and self.remedy(snapshot, active=battle.player_slot)):
+            if self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM' and self.remedy(snapshot, active=battle.player_slot):
                 return Action(None, 0, 24)
             self.learning = False
             if (roaming and not catch and can_escape and snapshot.in_battle == 1
@@ -453,36 +447,23 @@ class BattlePart:
         return None
 
     def hopeless_battle(self, snapshot):
-        """Whether a trainer battle under way can never end.
+        """Whether a trainer battle under way can never be won.
 
-        Nobody standing can hurt the foe (``harmless``), and someone standing wins back more HP each
-        turn than the foe's best hit takes. A Vaporeon with only Rest and Growl left faced Lance's
-        Gyarados this way. With no move that wins back HP the foe knocks everyone out in the end, so
-        the battle ends in a loss. A Metapod with only Harden left at Falkner was reloaded back into
-        the same battle. A healer the foe hits harder each turn than it heals is knocked out in the
-        end too. A level 5 Hoppip with Splash, Synthesis and Tail Whip, last in line at Chuck, was
-        reloaded back into his Poliwrath's battle instead of blacking out and going to train.
+        Nobody standing has an attack with PP that touches the foe, and each still has PP for some
+        other move, so not even Struggle is left. A Vaporeon with only Rest and Growl left faced
+        Lance's Gyarados this way, and Growl kept the foe from ever knocking it out. An Elixir in
+        the bag would restore an attack, so the battle is not lost while one is there. A move that
+        borrows another, like Transform or Metronome, may still bring an attack. A level 100 Ditto
+        last in line at Koga was reloaded away before it could Transform, and once Transformed it
+        was reloaded again for spending the copied attack, though Struggle was a few turns away.
+        With no move that wins back HP the foe knocks everyone out in the end, so the battle ends in
+        a loss. A Metapod with only Harden left at Falkner was reloaded back into the same battle.
+        A healer the foe hits harder each turn than it heals is knocked out in the end too. A level 5
+        Hoppip with Splash, Synthesis and Tail Whip, last in line at Chuck, was reloaded back into his
+        Poliwrath's battle instead of blacking out and going to train.
 
         While the trainer sends out the next Pokémon the enemy slot reads species 0, so there is no
         foe to judge yet. A Silver run asked between two of Koga's Pokémon and the check crashed.
-        """
-        if snapshot.in_battle != 2 or snapshot.enemy_species not in self.data.species:
-            return False
-        standing = [mon for mon in snapshot.party if mon.hp and not mon.egg]
-        # The emulator asks between presses, so the battlers come from live memory, not one decision's reads.
-        memory = getattr(self, 'memory', None)
-        battlers = Battlers(memory, self.data.game) if memory is not None else None
-        return any(self.outlasts(snapshot, battlers, mon) for mon in standing) and self.harmless(snapshot, battlers)
-
-    def harmless(self, snapshot, sides):
-        """Whether nobody standing in a trainer battle can hurt the foe, so the battle is lost or endless.
-
-        ``sides`` holds both battlers. Nobody standing has an attack with PP that touches the foe, and
-        each still has PP for some other move, so not even Struggle is left. An Elixir in the bag would
-        restore an attack, so the battle is not lost while one is there. A move that borrows another,
-        like Transform or Metronome, may still bring an attack. A level 100 Ditto last in line at Koga
-        was reloaded away before it could Transform, and once Transformed it was reloaded again for
-        spending the copied attack, though Struggle was a few turns away.
 
         Dream Eater lands only on a sleeping foe, so it counts while the foe sleeps, knows Rest or
         faces a sleep move. Snore lands only from a sleeping user, so it counts while the user
@@ -495,10 +476,16 @@ class BattlePart:
         standing = [mon for mon in snapshot.party if mon.hp and not mon.egg]
         if not standing or any(not any(mon.pp) or elixir(self.data, snapshot, mon) for mon in standing):
             return False
-        if sides.player.transformed:
-            # A Transformed battler has five PP for each borrowed move, so Struggle is never far off.
+        # The emulator asks between presses, so the battlers come from live memory, not one decision's reads.
+        memory = getattr(self, 'memory', None)
+        battlers = Battlers(memory, self.data.game) if memory is not None else None
+        if not any(self.outlasts(snapshot, battlers, mon) for mon in standing):
             return False
-        foe = sides.enemy
+        if battlers.player.transformed:
+            # A Transformed battler has five PP for each borrowed move, so Struggle is never far off.
+            # Only a healer that outlasts the foe gets this far, so the battlers were read for it.
+            return False
+        foe = battlers.enemy
         known = [move for mon in standing for move in mon.moves] + list(foe.moves)
         effect = {move: self.data.moves.get(move, {}).get('effect') for move in known}
 
@@ -518,21 +505,6 @@ class BattlePart:
                 return returned[effect[move]]
             return effect[move] in BORROWED_MOVES or self.move_score(move, mon, snapshot) > 0
         return not any(pp and lands(mon, move) for mon in standing for move, pp in zip(mon.moves, mon.pp))
-
-    def hardest_hit(self, snapshot, foe, active):
-        """The member standing that the foe's best hit takes the largest share of HP from, or None when
-        that is ``active``, the one out, or when the foe hurts nobody.
-
-        In a battle nobody standing can win, this member going in brings the loss soonest, and the
-        blackout heals the team. The one out stays in when it is that member, so the choice does not
-        switch every turn.
-        """
-        attacker = foe_attacker(snapshot, foe)
-        shares = [(max((self.move_score(move, attacker, party_target(mon)) for move in foe.moves), default=0) / mon.hp,
-                   index == active, index)
-                  for index, mon in enumerate(snapshot.party) if mon.hp and not mon.egg]
-        share, out, index = max(shares, default=(0, True, None))
-        return None if share <= 0 or out else index
 
     def outlasts(self, snapshot, battlers, mon):
         """Whether ``mon`` wins back more HP each turn than the foe's best hit takes from it.
