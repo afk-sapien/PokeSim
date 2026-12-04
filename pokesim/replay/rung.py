@@ -517,17 +517,18 @@ class GateWatch:
         from pokesim.stalls import FRAMES_PER_GAME_MINUTE
         self.kinds, self.minute = (Gen1Watch, Gen2Watch), FRAMES_PER_GAME_MINUTE
         self.folder, self.before, self.quiet, self.battle = folder, (0, rung_state), quiet, battle
-        self.watch = self.progress = self.since = self.stall = None
+        self.watch = self.since = self.stall = None
 
     def __call__(self, run, snap):
         if self.watch is None:
-            self.watch, self.progress = self.kinds[run.generation - 1](run), run.frame
-        gained, earned = self.watch.observe(snap)
-        if gained or earned or run.generation == 2 and snap.started and run.waiting(snap):
-            self.progress = run.frame
+            self.watch = self.kinds[run.generation - 1](run)
+        self.watch.observe(snap)
+        clock = self.watch.clock
+        if run.generation == 2 and snap.started and run.waiting(snap):
+            clock.progress(run.frame, 0)
         marks = self.watch.marks(snap)
         self.since = self.watch.battle_clock(snap, self.since, run.frame)
-        quiet = run.frame - self.progress >= self.quiet * self.minute
+        quiet = run.frame - clock.frame >= self.quiet * self.minute
         hung = self.since is not None and run.frame - self.since >= self.battle * self.minute
         if not (quiet or hung or self.watch.loop):
             return False

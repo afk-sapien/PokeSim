@@ -15,7 +15,7 @@ from pokecore.gen2.ram import Mon
 from pokecore.identity import GEN1_INDEX
 from pokesim.invariants import Quiet, party_read
 from pokesim.ram import PartyMon
-from pokesim.runtime.ledger import ProgressLedger
+from pokesim.runtime.achievement import Achievements
 
 TRAINER, DVS = 4321, (15, 10, 9, 8, 7)
 CHARMANDER, CHARMELEON, PIDGEY, PICHU = 4, 5, 16, 172
@@ -38,9 +38,10 @@ def read(*party):
 
 
 def looks(generation, *teams):
-    """What the quiet stretch and the ledger make of each team in turn: whether it ended the stretch."""
-    stretch, ledger = Quiet(generation), ProgressLedger()
-    return [(stretch.durable(read(*team)), ledger._levels(team) == 'level') for team in teams]
+    """What the quiet stretch and the application's achievements make of each team in turn: whether it
+    ended the stretch, and whether a level rose."""
+    stretch, achievements = Quiet(generation), Achievements()
+    return [(stretch.durable(read(*team)), 'level' in achievements.observe(read(*team), 1, 0)) for team in teams]
 
 
 @GAMES

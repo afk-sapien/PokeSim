@@ -38,10 +38,11 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
+from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held, held_rose  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -73,6 +74,24 @@ def blank_frame(image) -> bool:
     pixels = image.width * image.height
     colors = image.getcolors(pixels)
     return bool(colors) and max(count for count, _ in colors) >= BLANK_SHARE * pixels
+
+
+def boss_attempt(policy, before, snap):
+    """The boss a Red, Blue or Yellow run is attempting in ``snap``, by the key its losses are kept
+    under, or None, and whether the party blacked out since ``before`` (Supervisor.watch_boss).
+
+    An attempt runs while the party is inside the League or on the map of the boss its goal challenges.
+    """
+    from .planning import league
+    from .policies.progression import BOSS_TABLE
+    goal = getattr(policy, 'goal', None)
+    boss = None
+    if snap.map in LEAGUE - {MAPS['HALL_OF_FAME']}:
+        boss = league.LEAGUE
+    elif league.challenges(BOSS_TABLE, goal) and any(target[0] == snap.map for target in goal.targets):
+        boss = league.boss_key(goal.key)
+    blackout = before is not None and before.valid and snap.all_fainted and not before.all_fainted
+    return boss, blackout
 
 
 class Emulator(EmulatorBase):
@@ -115,7 +134,8 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get("play_clock", {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
@@ -385,6 +405,8 @@ class Emulator(EmulatorBase):
         if clear_observation:
             self.prev_snapshot = None
             self.pending = []
+            if supervisor := getattr(self, 'supervisor', None):
+                supervisor.achievements.restored()
 
     def _color_cartridge(self):
         from .game_data import current_variant
@@ -448,34 +470,22 @@ class Emulator(EmulatorBase):
             self._observe_snapshot()
 
     def _watch_boss(self, before, snap):
-        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss).
-
-        An attempt runs while the party is inside the League or on the map of the boss its goal challenges.
-        """
-        from .planning import league
-        from .policies.progression import BOSS_TABLE
+        """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
         stall = getattr(self, 'stall', None)
         if stall is None or not snap.valid:
             return
-        goal = getattr(self.policy, 'goal', None)
-        # The boss is named by the key its losses are kept under, for the loss loop check.
-        boss = None
-        if snap.map in LEAGUE - {MAPS['HALL_OF_FAME']}:
-            boss = league.LEAGUE
-        elif league.challenges(BOSS_TABLE, goal) and any(target[0] == snap.map for target in goal.targets):
-            boss = league.boss_key(goal.key)
-        blackout = before is not None and before.valid and snap.all_fainted and not before.all_fainted
+        boss, blackout = boss_attempt(self.policy, before, snap)
         self.supervisor.watch_boss(boss, blackout, stall, getattr(self, 'loop_guard', None))
 
-    def _note_progress(self, previous, snap):
-        """Restart the stall clocks on a new high (Supervisor.progressed), which also starts the ladder
-        again. A journal entry alone is not progress, so neither a replay after a reload nor a gift
-        loop restarts them. A rise in Pokémon held does, until stalls.GEN1_HELD_RISE goes, and the
-        progress ledger counts a new most held for as long."""
-        gained = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
-                                            held(snap) if GEN1_HELD_RISE else None)
+    def _note_progress(self, snap):
+        """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
+        ladder again. A journal entry alone is not one, so neither a replay after a reload nor a gift
+        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes."""
+        reasons = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
+                                             held(snap) if GEN1_HELD_RISE else None)
+        invariants.achieved(self, reasons)
         stall = getattr(self, 'stall', None)
-        if stall is not None and (gained or held_rose(previous, snap)):
+        if stall is not None and reasons:
             stall.progress(self.play_clock.frames, time.time())
 
     def _observe_snapshot(self):
@@ -490,10 +500,7 @@ class Emulator(EmulatorBase):
         came_from = self.prev_snapshot.map if self.prev_snapshot else None
         Emulator._watch_boss(self, self.prev_snapshot, snap)
         new = diff(self.prev_snapshot, snap, self.mem)
-        if snap.valid and snap.started:
-            Emulator._note_progress(self, self.prev_snapshot, snap)
-        if snap.valid and snap.started and (watch := getattr(self, 'goal_watch', None)):
-            watch.story(self.store, snap.event_flags)
+        Emulator._note_progress(self, snap)
         if (snap.valid and snap.map == LEAGUE_ENTRY and came_from is not None and came_from not in LEAGUE
                 and not snap.in_battle):
             # Nobody can leave the League, and no trade happens inside it, so this is the one save that
@@ -506,7 +513,7 @@ class Emulator(EmulatorBase):
         # Keep a recent valid event baseline across that write, while publishing the
         # actual snapshot to health and policy below. Longer invalid gaps start fresh.
         if (snap.valid or self.prev_snapshot is None
-                or not 0 <= snap.frame - self.prev_snapshot.frame <= 120):
+                or not 0 <= snap.frame - self.prev_snapshot.frame <= GAP):
             self.prev_snapshot = snap
         # confirm last round's tentative events against this snapshot, then hold this round's tentative ones
         events = [ev for ev in self.pending if ev.still(snap)]
@@ -730,6 +737,8 @@ class Emulator(EmulatorBase):
             self.pb = self._boot(tracer=getattr(self, 'tracer', None))
             self._audio_enabled = False
             self.prev_snapshot = None
+            if supervisor := getattr(self, 'supervisor', None):
+                supervisor.achievements.restored()
             self.policy.on_restore()
             if hasattr(self, 'statistics'):
                 self.statistics.reset_baseline()
@@ -958,7 +967,8 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind))
+        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
+                                                supervised=True)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):

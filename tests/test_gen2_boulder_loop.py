@@ -83,8 +83,7 @@ def seen(badges=0, flags=b'\x00', owned=(), exp=0):
 def test_progress_must_beat_the_best_seen_to_end_a_run_of_reloads():
     emu, _ = emulator(3)
     emu._note_progress(seen(flags=b'\x07', exp=50), 0.0)
-    assert emu.supervisor.reloads == 0
-    emu.supervisor.reloads = 3
+    assert emu.supervisor.reloads == 3  # the first reading only sets the bests
     emu._note_progress(seen(flags=b'\x03', exp=50), 1.0)  # an older save has less than the best
     assert emu.supervisor.reloads == 3
     emu._note_progress(seen(flags=b'\x0f', exp=50), 2.0)

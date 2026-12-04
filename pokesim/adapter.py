@@ -70,6 +70,7 @@ class Gen1Adapter:
         from .legendary import LegendaryRecovery
         from .legendary_returns import StepTracker
         from .milestones import MilestoneTracker
+        from .runtime.achievement import Achievements
         run.open_store()
         # After the trace, which must know every hook.
         run.step_tracker = StepTracker(run.store, self.sha1, clock=lambda: run.frame / 60)
@@ -79,6 +80,8 @@ class Gen1Adapter:
         run.catch_tracker.attach(run.pb)
         run.milestones = MilestoneTracker(run.store)
         run.legendary_recovery = LegendaryRecovery()
+        # The story flags' net rows, as the application's Supervisor writes them (runtime/achievement.py).
+        run.achievements = Achievements(run.store)
 
     def new_policy(self, run, seed):
         from . import invariants
@@ -104,6 +107,7 @@ class Gen1Adapter:
         from . import store_observe
         from .events import diff
         from .ram import end_damaged_nicknames, read_snapshot, start_wild_battle
+        from .runtime.achievement import GAP
         last = self.last
         snap = read_snapshot(run.pb.memory, run.frame)
         if end_damaged_nicknames(run.pb.memory, snap.party, last and last.party):
@@ -111,9 +115,9 @@ class Gen1Adapter:
         start_wild_battle(run.pb.memory, snap, last)
         new = diff(last, snap, run.memory)
         if snap.valid and snap.started:
-            run.goal_watch.story(run.store, snap.event_flags)
+            run.achievements.flagged(snap.event_flags)
         # A PC transfer briefly leaves the party invalid, so a recent valid read stays the baseline.
-        if snap.valid or last is None or not 0 <= snap.frame - last.frame <= 120:
+        if snap.valid or last is None or not 0 <= snap.frame - last.frame <= GAP:
             self.last = snap
         # Last read's tentative entries hold if this read still shows them, and this read's wait for the next.
         events = [event for event in self.pending if event.still(snap)]

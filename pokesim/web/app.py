@@ -170,7 +170,7 @@ def live_view(status):
 
 def party_experience(party):
     """Each party Pokémon's experience total, keyed by its trainer, DVs and species as the supervisor
-    keys it (runtime/supervision.mon_key), so a swap does not change the key. Eggs are left out."""
+    keys it (runtime/achievement.mon_key), so a swap does not change the key. Eggs are left out."""
     if not isinstance(party, list):
         return None
     totals = {}

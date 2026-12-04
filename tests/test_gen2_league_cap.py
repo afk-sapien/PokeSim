@@ -63,11 +63,11 @@ def test_a_league_win_is_progress_for_a_finished_run():
     emu.play_clock, emu.history = SimpleNamespace(frames=1000), {'maps': [1, 2, 3], 'league': 200}
     snapshot = SimpleNamespace(badges=0xFFFF, event_flags=b'\xff', owned=set(range(1, 252)), party=())
     emu.supervisor = Supervisor()
-    emu.supervisor.best = (16, 8, 251, 3, 0, 200)
+    emu.supervisor.achievements.bests = {'badges': 16, 'owned': 251, 'areas': 3, 'experience': 0, 'wins': 200}
     emu.stall = StallWatch()
     emu.stall.progress(0, 0.0)
     emu._note_progress(snapshot, 10.0)
     assert emu.stall.frame == 0
     emu.history['league'] = 201
     emu._note_progress(snapshot, 20.0)
-    assert emu.stall.frame == 1000 and emu.supervisor.best[-1] == 201
+    assert emu.stall.frame == 1000 and emu.supervisor.achievements.bests['wins'] == 201

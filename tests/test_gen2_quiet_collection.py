@@ -32,22 +32,12 @@ def collected(previous, snapshot, demand=None):
     return collected(previous, snapshot, rarity, demand or {})
 
 
-def test_a_hatch_counts_once():
+def test_a_hatch_is_the_supervisors_own():
+    # Achievements credits each egg's hatch once (runtime.achievement), and walking an egg is its count too.
     egg = mon(PIKACHU, FAIR, egg=True)
     hatched = mon(PIKACHU, FAIR)
-    assert collected(look([TEAM, egg]), look([TEAM, hatched]))
-    assert not collected(look([TEAM, hatched]), look([TEAM, hatched]))
-    assert not collected(look([TEAM, egg]), look([TEAM, egg]))  # walking an egg is Supervisor.progressed's count
-
-
-def test_a_hatch_counts_though_a_held_pokemon_of_another_family_has_its_trainer_and_dvs():
-    # One trainer's Pokémon of two families can share DVs (runtime.ledger.pokemon_key), as a held
-    # Vaporeon and a Pikachu egg here.
-    egg, hatched, held = mon(PIKACHU, FAIR, egg=True), mon(PIKACHU, FAIR), [mon(VAPOREON, FAIR)]
-    assert collected(look([TEAM, egg], held), look([TEAM, hatched], held))
-    # A held Pokémon of the egg's own family with its trainer and DVs is the same Pokémon, so nothing hatched.
-    held = [mon(PIKACHU, FAIR)]
-    assert not collected(look([TEAM, egg], held), look([TEAM, hatched], held))
+    assert not collected(look([TEAM, egg]), look([TEAM, hatched]))
+    assert not collected(look([TEAM, egg]), look([TEAM, egg]))
 
 
 def test_a_better_copy_counts():
@@ -158,9 +148,29 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
         emu.supervisor.reloads = 3
         Emulator._note_progress(emu, snapshot, float(now))
         emu.previous = snapshot
-        # Only the first look, the run's first best, starts the ladder again.
-        assert emu.supervisor.reloads == (0 if now == 0 else 3)
-    assert restarts == [0.0, 2.0]
+        # The first look only sets the bests, and the catch leaves the ladder where it was.
+        assert emu.supervisor.reloads == 3
+    assert restarts == [2.0]
+
+
+def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
+    """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:922-923 calls _unstick, which
+    climbs at 808-810) before any reading set the bests. The first valid reading is no achievement, so the rung
+    stands, and the first new area starts the ladder again (docs/design/achievement-credit.md section 10)."""
+    from test_supervision import never
+
+    from pokesim.gen2.emulator import Emulator
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    emu, restarts = emulator({})
+    emu.supervisor.reloads = 0
+    emu.supervisor.climb('game state glitched', never)
+    assert emu.supervisor.reloads == 1
+    Emulator._note_progress(emu, gen2_look([TEAM]), 0.0)
+    assert emu.supervisor.reloads == 1
+    emu.history['maps'].append(2)
+    Emulator._note_progress(emu, gen2_look([TEAM]), 1.0)
+    assert emu.supervisor.reloads == 0
+    assert restarts == [1.0]
 
 
 def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_adventure(monkeypatch):
@@ -178,11 +188,13 @@ def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_
     assert watch.observe(gen2_look([TEAM, hatched], held)) == ([], False)
     rare = mon(PIKACHU, RARE, trainer=2)
     assert watch.observe(gen2_look([TEAM, hatched, rare], held)) == ([], True)
+    # A common copy no one asked for goes to the PC and counts nothing. In the party its experience would
+    # be a new party high, which restarts the clock live too.
     churn = mon(PIKACHU, COMMON, trainer=3)
-    assert watch.observe(gen2_look([TEAM, hatched, rare, churn], held)) == ([], False)
+    assert watch.observe(gen2_look([TEAM, hatched, rare], [*held, churn])) == ([], False)
     policy.demand = {PIKACHU: 4}
     wanted = mon(PIKACHU, COMMON, trainer=4)
-    assert watch.observe(gen2_look([TEAM, hatched, rare, churn], [*held, wanted])) == ([], True)
+    assert watch.observe(gen2_look([TEAM, hatched, rare], [*held, churn, wanted])) == ([], True)
 
 
 def test_the_replay_judge_names_a_level_up_by_the_pokemon_that_grew(monkeypatch):
@@ -227,3 +239,78 @@ def test_the_replay_judge_counts_each_egg_cycle_once(monkeypatch):
     assert watch.observe(walked(20)) == ([], False)
     assert watch.observe(walked(19)) == ([], False)
     assert watch.observe(walked(18)) == ([], True)
+
+
+def live(demand, looks):
+    """The times the live check restarted its stall clock, a None look being a load, which clears the look
+    before (gen2/emulator.py)."""
+    from pokesim.gen2.emulator import Emulator
+    emu, restarts = emulator(demand)
+    for now, snapshot in enumerate(looks):
+        if snapshot is None:
+            emu.previous = None
+            continue
+        Emulator._note_progress(emu, snapshot, float(now))
+        emu.previous = snapshot
+    return restarts
+
+
+def judged(looks, demand=None, collection=None):
+    """Whether the replay judge counted each look, a None look being a reload."""
+    from pokesim.scenarios import Gen2Watch
+    data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF,
+                                              'league': 3},
+                          policy=SimpleNamespace(collection=collection or {}, demand=demand or {}))
+    watch, found = Gen2Watch(run), []
+    for snapshot in looks:
+        if snapshot is None:
+            watch.reset()
+            continue
+        found.append(watch.observe(snapshot)[1])
+    return found
+
+
+def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
+    """A load back to the egg and the same hatch again is no progress. Achievements credits each egg's hatch
+    once (runtime.achievement), and the live check and the replay judge each counted it again."""
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    egg, hatched = gen2_look([TEAM, mon(PIKACHU, FAIR, egg=True)]), gen2_look([TEAM, mon(PIKACHU, FAIR)])
+    assert live({}, [egg, hatched, None, egg, hatched]) == [1.0]
+    assert judged([egg, hatched, None, egg, hatched]) == [False, True, False, False]
+
+
+def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatch):
+    """Emulation is deterministic, so a load from before a better copy was caught can catch the very same
+    Pokémon again. It counts once, as a badge won back after a load does. Another copy caught after the load
+    is another Pokémon, so it counts, as a copy caught after one left for a linked adventure does."""
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    held = [mon(PIKACHU, COMMON)]
+    before = gen2_look([TEAM], held)
+    caught = gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=2)])
+    other = gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=3)])
+    looks = [before, caught, None, before, caught, None, before, other]
+    assert live({}, looks) == [1.0, 7.0]
+    assert judged(looks) == [False, True, False, False, False, True]
+    kept = [mon(NIDOQUEEN, RARE, trainer=7, stat_exp=VETERAN)]
+    young = gen2_look([TEAM, mon(NIDORINA, FAIR, trainer=2)], kept)
+    grown = gen2_look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept)
+    assert judged([young, grown, None, young, grown], {NIDOQUEEN: 1}) == [False, True, False, False]
+
+
+def test_a_johto_marathon_checkpoint_replayed_after_a_reload_counts_nothing():
+    # A reload restores the race the save held, so the run passes checkpoints it already passed, which the
+    # progress ledger counts once (ledger._read_rows).
+    from pokesim.scenarios import Gen2Watch
+    race = {'kind': 'marathon', 'checkpoint': 1}
+    data = SimpleNamespace(species={PIKACHU: {'name': 'Pikachu'}, VAPOREON: {'name': 'Vaporeon'}})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [PIKACHU, VAPOREON], 'badges': 0xFFFF, 'league': 3},
+                          policy=SimpleNamespace(collection={'postgame': {'activity': race}}, demand={}))
+    watch, earned = Gen2Watch(run), []
+    for point in (1, 2, 3, None, 1, 2, 3, 4):
+        if point is None:
+            watch.reset()
+            continue
+        race['checkpoint'] = point
+        earned.append(watch.observe(gen2_look([TEAM]))[1])
+    assert earned == [False, True, True, False, False, False, True]
