@@ -92,37 +92,31 @@ A hook runs once per game event, inside the tick, on the game thread. Nine hooks
 1. The three the review names: the activity tally (`activity_ledger.py:166-169`), the Gen II activity tally (`gen2/activity.py:150-153`) and the Gen I wild shiny (`shiny.py:145-147`, whose `record` at `:74-80` counts only behind its receipt).
 2. Six more of the same shape: the Gen I catch (`catches.py:81`) and the Gen II hatch, wild shiny, contest shiny, contest keep and catch (`gen2/tracking.py:96`, `:112`, `:123`, `:136`, `:153`).
 
-**Proposal.** One queue on `Store`, used by all nine.
+**Proposal.** Drop and count. Each of the nine writes at once, as today, through `store.hook_transaction(name)`. A busy error (`schema.busy`) does not raise out of the hook. The write is dropped, the store's `dropped_writes` counter goes up by one, and one warning names the hook, the store and the counter. Any other error raises as today. Nothing is kept for later, so nothing lands out of order. That is no worse than main, where the write is lost too and the hook raises out of the tick.
 
-1. The hook reads everything it needs from memory and the clock at the hook (fingerprint, species, amount, frame, identity) and hands the write and those values to `store.hook_write`.
-2. With the queue empty, the write runs at once in its own transaction. A busy error (`schema.busy`) queues it instead. With the queue not empty, a new write goes to its end, so the order holds.
-3. Once per pass, each emulator's loop flushes the queue oldest first. Each write is its own transaction, leaves the queue only after its commit, and the flush stops at the first busy one. Any other error raises as today. This is the pattern of `progress_events.py:278-280`.
-4. A second try is harmless: each write checks its receipt first (`add_activity_receipt`, `add_shiny`, `add_capture`), so a write that did commit counts nothing again. The time stored with a receipt is the commit's, late by the wait at most.
-5. A clean stop flushes the queue before the final autosave and logs any write still queued. A crash loses what is queued, as today. While the queue is not empty the worker logs its length once a minute, so section 6 sees it. Nothing stops the worker for a queued write.
-6. **A rewind or a new game after a queued write.** The write belongs to play that already happened, so it lands first, as an immediate write would have. Two places flush the queue before the game changes:
-   - `replace_game` (`runtime/emulator.py:369`), the owner's rewind and restart, flushes it before it keeps the game, so before the stall record the page writes, the trackers' restart flush and the restart's transaction. A flush that stays busy refuses the replacement with a reason, as a refused rewind does today, and the old game plays on with nothing about the replacement written. The restart then resets the written rows like any other row of the old game: a catch receipt goes, a lifetime activity tally stays.
-   - Each generation's `_load_state_file` flushes it before it loads, which covers the guards' reloads, the recoveries and the trade loads. One of those whose flush stays busy loads anyway, and the write lands at the next pass with the same rows, since no load reads or restores a row the nine write.
+A queue was the first proposal. Review found that a write landing later than its moment can land after a reload that should have followed it, such as a legendary return reopened after its catch, or read state that has moved on, since `progress_events.py:170-173` pops `watch.expected` at flush time. That is the trap of the retry rule in section 5, so the queue moved there.
 
-**Failing tests first.** For each of the nine: a second connection holds a write lock (`BEGIN IMMEDIATE`), the hook fires and does not raise, nothing is written, the lock goes, one pass writes the receipt and the count once, and the same fingerprint again counts nothing. Three more pin item 6: a queued write then a rewind in the same pass, a queued write then a restart, and a restart whose flush stays busy, which does not run.
+**Failing tests first.** For each of the nine: a second connection holds a write lock (`BEGIN IMMEDIATE`), the hook fires and does not raise, nothing is written, the counter is 1 and one warning names the hook and the count. Once the lock goes, the hook fires again and writes the receipt and the count once.
 
 ## 5. Later, only if measured
 
 None of these is built unless section 6 counts a busy error at a site that needs it.
 
-1. **The general retry rule**, a dirty flag on every write the run needs later. As written it is unsafe. A deferred write can land after a newer one: `runtime/preparation.py:242` can flush after the cancellation at `:199-200` and bring a cancelled trade back (review finding 2). A busy receipt after an import at `app/backup.py:291-299` leaves a created adventure, and a repeat creates another. The census behind it was by examples, and 5 of 15 sampled sites were in the wrong group (finding 4). Its totals are withdrawn.
-2. **A 60 s stop for a pending write.** A stop loses a receipt held only in memory, because the final autosave is skipped after a fatal error (`emulator.py:1075-1076`, `gen2/emulator.py:1053-1054`). An age limit is not the 10 failed passes in a row of `loop_errors.py:17-20`. The supervisor's restart has no attempt limit (`app/supervisor.py:47-54`, `:514-526`, `:917-919`), so a stop that recurs loops (finding 3).
-3. **HTTP 503 for a busy web handler.**
-4. **One transaction per pass for journal entries.** Attachments and notifications run per entry (`store.py:138`, `:151`, `runtime/emulator.py:466-469`), so a retried batch could notify twice (finding 2).
-5. **League history** retries busy like any other write (`league_history.py:38`, `:65`), if the rule in item 1 is ever built.
-6. **Writers the census missed**: the startup VACUUM (`runtime/participant.py:217-225`, `state/ledgers.py:90`), the trade paths that migrate a peer's store (section 2), and three `auth.sqlite` groups that must stay one transaction (`app/auth.py:600-604`, `:631-632`, `:342-346`). An ownership transfer spans the registry and auth connections (`app/ownership.py:160-166`), so no single auth transaction covers it.
-7. **#877's two limits** stay as section 11 of `achievement-credit.md` states them: a flag can reset the live clock twice after a busy write, a crash and an older autosave, and a busy read of the guard rows can drop one shadow climb. WAL makes both rarer. Neither changes here.
+1. **A queue for the nine hook writes**, only if section 6 counts dropped writes. Whoever builds it keeps two rules. The queued operation closes over every value at hook time. No load, rewind or restart proceeds while the queue is not empty.
+2. **The general retry rule**, a dirty flag on every write the run needs later. As written it is unsafe. A deferred write can land after a newer one: `runtime/preparation.py:242` can flush after the cancellation at `:199-200` and bring a cancelled trade back (review finding 2). A busy receipt after an import at `app/backup.py:291-299` leaves a created adventure, and a repeat creates another. The census behind it was by examples, and 5 of 15 sampled sites were in the wrong group (finding 4). Its totals are withdrawn.
+3. **A 60 s stop for a pending write.** A stop loses a receipt held only in memory, because the final autosave is skipped after a fatal error (`emulator.py:1075-1076`, `gen2/emulator.py:1053-1054`). An age limit is not the 10 failed passes in a row of `loop_errors.py:17-20`. The supervisor's restart has no attempt limit (`app/supervisor.py:47-54`, `:514-526`, `:917-919`), so a stop that recurs loops (finding 3).
+4. **HTTP 503 for a busy web handler.**
+5. **One transaction per pass for journal entries.** Attachments and notifications run per entry (`store.py:138`, `:151`, `runtime/emulator.py:466-469`), so a retried batch could notify twice (finding 2).
+6. **League history** retries busy like any other write (`league_history.py:38`, `:65`), if the rule in item 2 is ever built.
+7. **Writers the census missed**: the startup VACUUM (`runtime/participant.py:217-225`, `state/ledgers.py:90`), the trade paths that migrate a peer's store (section 2), and three `auth.sqlite` groups that must stay one transaction (`app/auth.py:600-604`, `:631-632`, `:342-346`). An ownership transfer spans the registry and auth connections (`app/ownership.py:160-166`), so no single auth transaction covers it.
+8. **#877's two limits** stay as section 11 of `achievement-credit.md` states them: a flag can reset the live clock twice after a busy write, a crash and an older autosave, and a busy read of the guard rows can drop one shadow climb. WAL makes both rarer. Neither changes here.
 
 ## 6. After the deploy
 
 Count busy errors ("database is locked") in each hosted adventure's log and the manager's log, across three 08:00 UTC bursts, 07:55 to 08:10:
 
 1. Per store and per write site, where the traceback names it.
-2. The hook queue's longest length, and any write still queued at a stop.
+2. The dropped-write lines of section 4, by hook and store, and the last counter each store printed. Zero means the queue in section 5 is never built.
 
 Zero in all three: nothing in section 5 is built. Any: the sites and counts go to the lead, and only the item that covers those sites is considered.
 
@@ -134,7 +128,7 @@ The previous image opens a WAL store. SQLite reads the mode from the file, so co
 2. Every copy path inside the image at b555ea75 is in section 3's "safe" or "no SQLite file" tables.
 3. The unsafe paths are the deploy script, the live soak, a doc and two tests. The deploy script and the live soak run from the operator's checkout, not from the image, so a rollback runs PR 1's fixed copies.
 
-**What the deploy gate must check.** `tools/deploy_host.sh:79` already opens the live `app.sqlite` read-only. It also reads `PRAGMA journal_mode`. When that is `wal`, the script refuses a target, `--rollback-to` included, that does not contain b555ea75 (`git merge-base --is-ancestor`), and names the audited commit. Failing test first: a WAL live registry and a target older than b555ea75 are refused, and the same at b555ea75 deploys.
+**What the deploy gate must check.** Each store switches to WAL at its own open, so the registry alone does not say. The host step, once it holds the deploy lock, reads the header of `app.sqlite` and of every adventure store, whose bytes 18 and 19 are 2 in WAL. When any is in WAL, the script refuses a target, `--rollback-to` included, that does not contain b555ea75 (`git merge-base --is-ancestor`), and names the audited commit. Failing test first: a WAL registry, or one WAL adventure store beside a rollback-journal registry, and a target older than b555ea75 are refused under the lock, and the same at b555ea75 deploys.
 
 **Not chosen.** Raising the schema version so older images refuse WAL data. Every rollback would then need a cold backup restore and lose the work since the deploy.
 
@@ -145,8 +139,8 @@ One commit per fix, failing test first, in this order so no commit runs WAL besi
 1. `BUSY_SECONDS` in one place.
 2. The copy fixes of section 3: deploy recovery, live soak, the doc, the fixtures.
 3. The deploy gate check of section 7.
-4. The hook queue of section 4.
-5. The startup VACUUM checkpoints with TRUNCATE after it. In WAL the rebuilt file goes to the `-wal` first, so without the checkpoint the file kept its size and the `-wal` grew to match. Found by the reclaim test once WAL was on.
+4. Drop and count for the nine hook writes, section 4.
+5. The startup VACUUM checkpoints with TRUNCATE after it. In WAL the rebuilt file goes to the `-wal` first, so without the checkpoint the file kept its size and the `-wal` grew to match. Found by the reclaim test once WAL was on. The checkpoint's result is read: while another connection's read holds it off, the log says the space goes back at a later checkpoint, not that it was reclaimed.
 6. WAL on, set and read back in `schema.connect` and the registry, with `synchronous=FULL` set on the connection whatever the build's WAL default. Its tests: a worker commit goes through while another connection reads, the stopped viewer opens a cleanly closed WAL store, a store held at its open keeps its old mode and switches at the next, and the busy test at `tests/test_progress_events.py:308-315` takes a competing writer in place of its reader, since a reader no longer blocks.
 
-A read-only open of a cleanly closed WAL store leaves an empty `-wal` and a `-shm` beside it, since a read-only connection cannot remove them. They hold nothing, and the copy rules of section 3 already carry both.
+A read-only open of a cleanly closed WAL store leaves an empty `-wal` and a `-shm` beside it, since a read-only connection cannot remove them. They hold nothing, and the copy rules of section 3 already carry both. Viewing a stopped adventure now writes these two files into its folder.
