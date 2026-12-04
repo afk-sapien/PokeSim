@@ -70,6 +70,11 @@ def test_another_battle_another_cause_or_progress_reloads_as_before():
     # A reload for another cause is no battle reload, and the battle before it is still the last one.
     assert trip(supervisor, 'stuck', at=battle(map=0xF6)).kind == RELOAD
     assert trip(supervisor, CANNOT_END, lambda: False, at=battle(map=0xF6)).kind == HOLD
+    # In a wild battle the foe's species tells two battles on one map apart.
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END, at=battle(kind=1, species=14))
+    assert trip(supervisor, CANNOT_END, at=battle(kind=1, species=15)).kind == RELOAD
+    assert trip(supervisor, CANNOT_END, lambda: False, at=battle(kind=1, species=15)).kind == HOLD
     # Progress since the reload starts the ladder again, and the battle goes with it.
     supervisor = Supervisor()
     supervisor.progressed(seen(pokemon(900)), 3, 0)
