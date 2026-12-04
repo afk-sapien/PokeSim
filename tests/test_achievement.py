@@ -159,6 +159,46 @@ def test_a_trainee_that_left_the_party_keeps_its_best_level_for_a_reload():
     assert look(mon(1, 51, 110000)) == []
 
 
+def test_each_table_forgets_the_pokemon_seen_longest_ago():
+    """A reading that changed nothing left its party where the tables last put it, so a trainee seen at its
+    unchanged level went first when one new Pokémon came out after it, and a reload then counted its level again.
+    A copy presented again (credit) goes last too, though it earns nothing."""
+    kept = Achievements()
+
+    def look(*party):
+        snapshot = reading()
+        snapshot.party = party
+        return kept.observe(snapshot, 1, 3)
+
+    look(mon(1, 50, 100000))
+    assert look(mon(1, 51, 110000)) == ['experience', 'trained', 'level']
+    for trainer in range(2, 65):
+        look(mon(trainer))
+    assert look(mon(1, 51, 110000)) == []        # the trainee comes out again, at its level
+    look(mon(65))                                # it goes back and a new Pokémon comes out
+    kept.restored()                              # a reload to the autosave from before the level
+    assert look(mon(1, 50, 100000)) == []
+    assert look(mon(1, 51, 110000)) == []
+
+    copies = Achievements()
+    first = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
+    assert copies.credit([first]) == [first]
+    copies.credit([SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=species) for species in range(100, 163)])
+    assert copies.credit([first]) == []          # the same catch again after a reload
+    copies.credit([SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=200)])
+    assert copies.credit([first]) == []
+
+
+def test_a_copy_is_its_trainer_dvs_and_species():
+    """A Pikachu evolved for a linked adventure, then evolved again after a reload to before its last level, is the
+    same copy at another level. Another catch with all four DVs the same counts nothing either, the price of that."""
+    copies = Achievements()
+    raichu = SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 6), species=26, level=31)
+    assert copies.credit([raichu]) == [raichu]
+    assert copies.credit([SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 6), species=26, level=30)]) == []
+    assert copies.credit([SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 5), species=26, level=30)]) != []
+
+
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):
     """A worker's quiet stretch ends on what its Supervisor credits, from the bests and flags the store keeps.
     The counters a worker restart builds judged each reading themselves before, from bests set at the

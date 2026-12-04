@@ -47,7 +47,10 @@ KEEPS_LADDER = frozenset({'held', 'rise'})
 
 
 def mon_key(mon):
-    """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species."""
+    """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species. A level or
+    experience would tell apart two catches of one species whose four DVs match, 1 in 65,536 for a pair of wild
+    catches, but not a copy evolved again after a reload to before its last level. That one counts once and the
+    rare second catch counts nothing (docs/design/achievement-credit.md section 10)."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
 
@@ -105,9 +108,10 @@ class Achievements:
         Emulation is deterministic, so a load from before a catch or an evolution can make the very same
         Pokémon again, with its trainer, DVs and species, and it counts once."""
         new = [mon for mon in mons if mon_key(mon) not in self.copies]
+        self.copies.update(dict.fromkeys(mon_key(mon) for mon in new))
+        # Every copy presented goes last, credited or not, so the table forgets the copy seen longest ago.
+        trim(self.copies, [mon_key(mon) for mon in mons])
         if new:
-            self.copies.update(dict.fromkeys(mon_key(mon) for mon in new))
-            trim(self.copies, ())
             self._save()
         return new
 
@@ -161,10 +165,11 @@ class Achievements:
             if self.held is None or held > self.held:
                 self.held, changed = held, True
             self.last_held = held
+        # Every reading puts its party last, changed or not, so each table forgets the Pokémon seen longest ago.
+        trim(self.trained, keys)
+        trim(self.eggs, keys)
+        trim(self.levels, kept)
         if changed:
-            trim(self.trained, keys)
-            trim(self.eggs, keys)
-            trim(self.levels, kept)
             self._save()
         return [] if first else [reason for reason in REASONS if reason in found]
 

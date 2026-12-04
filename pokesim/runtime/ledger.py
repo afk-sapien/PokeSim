@@ -66,8 +66,9 @@ def shadow(method):
 
 
 def trim(table, party):
-    """Forget the Pokémon seen longest ago past ``KEEP_MONS``, never one in the party. The party goes last, so a
-    trainee held since the run began is not the first to go once it leaves."""
+    """Forget the Pokémon seen longest ago past ``KEEP_MONS``, never one in the party. ``party`` is what one
+    reading or one look at the copies saw, and goes last, so a trainee held since the run began is not the first to
+    go once it leaves. The store keeps the order of its last save."""
     for key in party:
         if key in table:
             table[key] = table.pop(key)
