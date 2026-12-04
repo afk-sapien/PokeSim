@@ -58,6 +58,18 @@ def test_a_walker_blocks_a_learned_step_too(hall):
     assert routes(at(nav, (2, 2))) == ('right', 'right')
 
 
+def test_a_walker_closes_the_corridor_only_for_now(hall):
+    """A walk with no way past a walker keeps its goal, since the walker moves aside (Navigator.closed_for_now)."""
+    nav = at(navigation.Navigator(), (2, 1))
+    assert routes(nav) == (None, None)
+    assert nav.closed_for_now(START, {END}, 100)
+    # The check leaves the walker a wall where it stands.
+    assert routes(nav) == (None, None)
+    hall[HALL]['objects'][0][3] = 'STAY'
+    still = at(navigation.Navigator(), (2, 1))
+    assert routes(still) == (None, None) and not still.closed_for_now(START, {END}, 100)
+
+
 def test_a_still_person_in_the_corridor_blocks_as_before(hall):
     hall[HALL]['objects'][0][3] = 'STAY'
     assert routes(at(navigation.Navigator(), (2, 1))) == (None, None)
