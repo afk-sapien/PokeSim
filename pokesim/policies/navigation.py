@@ -281,6 +281,8 @@ class Navigator:
         self.closed_passages = set()
         self.live_map = None
         self.live_positions = []
+        # Set only while closed_for_now asks whether the way opens once the walkers move aside.
+        self.walkers_aside = False
         self._world_indices = {}
         self._graph_signature = None
         self._map_signatures = {}
@@ -622,7 +624,8 @@ class Navigator:
         # A person who walks is a wall where the loaded map shows them now. Elsewhere, where they are is unknown.
         objects = {positions[i] if i < len(positions) else (o[0], o[1])
                    for i, o in enumerate(world['objects'])
-                   if (o[3] == 'STAY' or i < len(positions)) and o[2] not in ('SPRITE_POKE_BALL', 'SPRITE_OAK', 'SPRITE_BLUE')
+                   if (o[3] == 'STAY' or i < len(positions) and not self.walkers_aside)
+                   and o[2] not in ('SPRITE_POKE_BALL', 'SPRITE_OAK', 'SPRITE_BLUE')
                    and (m, o[0], o[1]) not in self.cleared_objects}
         return warps, objects, frozenset(world['passable'])
 
@@ -668,7 +671,7 @@ class Navigator:
             changed.add(self.live_map)
         for m in changed:
             key = (edges.map_versions.get(m), tuple(blocked.get(m, ())),
-                   tuple(self.live_positions) if self.live_map == m else ())
+                   (tuple(self.live_positions), self.walkers_aside) if self.live_map == m else ())
             if key != self._map_signatures.get(m):
                 self._graph_generation += 1
                 self._map_signatures[m] = key
@@ -849,11 +852,18 @@ class Navigator:
         return None
 
     def closed_for_now(self, pos, goals, frame):
-        """Whether only timed blocks close the way from ``pos`` to ``goals``, so a route exists once every
-        block in force has run out. A block (observe) only steers the walk around a step that failed twice,
-        such as a person standing in the way."""
+        """Whether only blocks that pass close the way from ``pos`` to ``goals``, so a route exists once every
+        timed block in force has run out and the people who walk on the loaded map have moved aside. A
+        block (observe) only steers the walk around a step that failed twice, such as a person standing in
+        the way, and a walker is a wall only where it stands now (_index_world)."""
         ends = [until for until in self.blocked.values() if until > frame]
-        return bool(ends) and self.nearest_start((pos,), goals, max(ends)) is not None
+        if not ends and not self.live_positions:
+            return False
+        self.walkers_aside = True
+        try:
+            return self.nearest_start((pos,), goals, max(ends, default=frame)) is not None
+        finally:
+            self.walkers_aside = False
 
     def route(self, pos, goals, frame, limit=60000):
         goals = frozenset(goals)
