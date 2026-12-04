@@ -173,7 +173,8 @@ class ShoppingController(Errand):
         shop = snapshot.map if shop is None else shop
         if goal_key == 'collect_stone' and project and shop == MAPS['CELADON_MART_4F']:
             item = ITEMS[project['evolution']['requirement']]
-            return item if item in stock and not dict(snapshot.items).get(item) and snapshot.money >= 2500 and len(snapshot.items) < 20 else None
+            return (item if item in stock and not dict(snapshot.items).get(item) and snapshot.money >= kinds.STONE_PURSE
+                    and len(snapshot.items) < 20 else None)
         return shopping_item(snapshot.items, stock, snapshot.money,
                              shop == MAPS['INDIGO_PLATEAU_LOBBY'], collecting=True,
                              legendary=legendary_project(project), reserve=cash_reserve(snapshot),

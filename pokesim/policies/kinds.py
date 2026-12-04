@@ -28,6 +28,15 @@ SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
 ITEM = ('item', 'item', 'the item to get')
 PARENT = ('parent', 'species', 'the held Pokémon it works with')
+# The purse the Celadon counter asks before it sells an evolution stone (shopping.item_for).
+STONE_PURSE = 2500
+
+
+def stone_sold(s):
+    """Whether the Celadon counter sells ``s`` an evolution stone: the purse it asks, and a free bag
+    entry or one the counter sells first to make room (ShoppingController.step)."""
+    from .ledger import first_sale
+    return s.money >= STONE_PURSE and (len(s.items) < BAG_SLOTS or first_sale(s, 'items', 'sale') is not None)
 
 
 def gift(view, goal):

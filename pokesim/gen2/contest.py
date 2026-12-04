@@ -40,8 +40,8 @@ def needs_sun_stone(policy, snapshot):
 def targets(policy, snapshot):
     """Wanted contest species this cartridge has nowhere else to catch, like Scyther, Pinsir and the
     Weedle line in Gold or the Caterpie line in Silver."""
-    from .collection import wanted
-    wild = {row['species'] for row in policy.data.encounters}
+    from .collection import encounter_species, wanted
+    wild = encounter_species(policy)
     return {species for species in CONTEST_SPECIES if species not in wild and wanted(policy, snapshot, species)}
 
 

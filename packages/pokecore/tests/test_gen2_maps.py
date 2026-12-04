@@ -146,6 +146,25 @@ def test_event_changes_open_doors_on_maps_that_are_not_loaded():
     assert live[10] == [9] * 480
 
 
+def test_event_changes_copy_each_map_once():
+    # The switch room's 16 doors are one map, so its live grid is copied once, not once per door.
+    class Live(dict):
+        reads = 0
+
+        def get(self, *args):
+            Live.reads += 1
+            return super().get(*args)
+    entries = {mid: blank(name) for mid, name in enumerate(maps.TRAVEL_MAPS, 1)}
+    entries[10] = room = blank('GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES', width=20, height=14)
+    room['block_collision'] = [[0] * 4] * 256
+    data = tables(entries)
+    data.events = {event: 1 for name, _, _, event, _, _ in mapfacts.SWAPS if name == 'GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES'}
+    live = Live({10: [9] * 280})
+    grid = maps.event_changes(data, at(1), live)[10]
+    assert Live.reads == 1
+    assert grid is not live[10] and grid[0] == 9 and live[10] == [9] * 280
+
+
 def test_ice_solids_follow_live_boulders_and_skip_hidden_objects():
     room = dict(constant='ICE', width=8, height=6, objects=[
         dict(x=1, y=1, sprite='SPRITE_BOULDER', event=-1),

@@ -47,6 +47,21 @@ def test_contest_targets_only_species_with_no_wild_table():
     assert contest.targets(policy, snapshot) == {12, 13, 14, 15, 123, 127}
 
 
+def test_contest_targets_walk_the_encounter_table_once():
+    class Table(list):
+        walks = 0
+
+        def __iter__(self):
+            Table.walks += 1
+            return super().__iter__()
+    data = SimpleNamespace(encounters=Table([{'species': 10}, {'species': 48}]))
+    policy = SimpleNamespace(data=data, collection={'prerequisites': ()}, demand={}, memory=None)
+    snapshot = SimpleNamespace(party=[], stored=[], owned={11, 46})
+    for _ in range(3):
+        assert contest.targets(policy, snapshot) == {12, 13, 14, 15, 123, 127}
+    assert Table.walks == 1
+
+
 def test_contest_keeps_a_target_over_a_stronger_ordinary_catch(monkeypatch):
     data = SimpleNamespace(encounters=[], items={'SUN_STONE': 1})
     policy = SimpleNamespace(data=data, collection={'contest': {'entered': True}, 'prerequisites': ()}, demand={}, memory=None)

@@ -9,7 +9,7 @@ from itertools import combinations
 from pokecore.gen2.breeding import branch_parents, descendants_wanted, egg_lines, free_slots, offspring
 
 from .menus import ChangeBox, DayCare, Storage
-from .release import hatch_worth, keeps_hatch
+from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
 from ..planning.ledger import FIELD_MOVES
 from .training import identity, level_lead_slot
 
@@ -219,8 +219,7 @@ def journey(policy, snapshot, Goal):
             state['breeding'] = None
             return None
         if mon.box is not None:
-            state['breed_withdraw'] = identity(mon)
-            state['breed_withdraw_species'] = mon.species
+            claim(state, BREED_CLAIM, mon)
             if len(snapshot.party) == 6:
                 # A full party of eggs and sole field-move holders has nothing the PC can take, so the
                 # errand would stand at the PC forever. The eggs hatch first and free a slot.
@@ -282,17 +281,18 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     from the lead as well when the level reorder would then move it out (training.level_lead_slot),
     since training put it there.
     """
-    from .release import _keys, _pair, plan_partners
+    from .release import holds, partner, plan_partners
     state, party = policy.collection, snapshot.party
     partners = {key for key in plan_partners(state if trainee else {**state, 'training': None})
                 if not isinstance(key, str)}
-    partners.update(pair for pair in map(_pair, (state.get('share_holder'), state.get('roam_lead'))) if pair)
+    partners.update(filter(None, map(partner, (state.get('share_holder'), state.get('roam_lead')))))
     share = policy.data.items.get('EXP_SHARE')
-    pair = None if trainee else _pair((state.get('training') or {}).get('identity'))
-    trainee_leads = (pair is not None and bool(party) and pair in _keys(party[0])
+    project = state.get('training') or {}
+    trainee_copy = None if trainee else partner(project.get('identity'), project.get('species'))
+    trainee_leads = (trainee_copy is not None and bool(party) and holds({trainee_copy}, party[0])
                      and level_lead_slot(party) is not None)
     slots = [i for i, mon in enumerate(party) if (i or trainee_leads) and not mon.egg
-             and not sole_field_move(party, i) and mon.held_item != share and not partners.intersection(_keys(mon))]
+             and not sole_field_move(party, i) and mon.held_item != share and not holds(partners, mon)]
     return sorted(slots, key=lambda i: (bool(FIELD_MOVES.intersection(party[i].moves)),
                                         bool(party[i].held_item), party[i].level))
 

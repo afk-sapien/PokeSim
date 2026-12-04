@@ -6,10 +6,11 @@ trade fetched it back, 8 times in 20,000 frames.
 """
 from types import SimpleNamespace
 
-from pokesim.gen2 import npc_trades, quests
+from pokesim.gen2 import breeding, npc_trades, quests
 from pokesim.gen2.breeding import carried, hatch_spares
 from pokesim.gen2.menus import Storage
-from pokesim.gen2.npc_trades import TRADES, candidate, kept
+from pokesim.gen2.npc_trades import TRADES, candidate, guarded, kept
+from pokesim.gen2.training import identity
 
 TIM = TRADES['gold'][2]
 CUT, TACKLE = 15, 33
@@ -99,3 +100,86 @@ def test_a_copy_withdrawn_to_show_bills_grandfather_stays_until_the_show():
     assert quests.stones(run, party, None) is None
     assert hatch_spares(run, party) == [1]
     assert not carried(run, party, copy)
+
+
+DITTO, EEVEE = 132, 133
+
+
+def breeding_partner(**changes):
+    """A Ditto the breeding errand withdrew for its Day Care project, beside the lead and a higher level spare."""
+    parent = mon(DITTO, 10, dvs(5, 6, 7, 8))
+    spare = mon(EEVEE, 30, dvs(9, 6, 7, 8))
+    project = {'target': EEVEE, 'parents': [identity(parent), [1, list(dvs(1, 1, 1, 1))]], 'species': [DITTO, EEVEE]}
+    collection = {'breeding': project, 'breed_withdraw': identity(parent), 'breed_withdraw_species': DITTO}
+    run = policy('collection_gift_room', **{**collection, **changes})
+    return run, view((LEAD, parent, spare)), parent
+
+
+def test_a_parent_withdrawn_for_the_day_care_stays_through_a_gift_room_deposit():
+    run, party, parent = breeding_partner()
+    assert carried(run, party, parent)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 2, 3)
+
+
+def test_the_withdrawn_parent_is_a_spare_again_once_the_project_ends():
+    # The project ended, here when the errand found nothing the PC could take, so the parent may go back.
+    run, party, parent = breeding_partner()
+    assert breeding.make_room(run, view((LEAD, parent)), None, 'Make room', run.collection['breeding']) is None
+    assert run.collection['breeding'] is None
+    assert not carried(run, party, parent)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 1, 3)
+
+
+def test_a_copy_with_the_parents_trainer_and_dvs_but_another_species_is_a_spare():
+    # Trainer ID and DVs alone are not unique (breeding.member), so the claim also names the species withdrawn.
+    run, party, parent = breeding_partner()
+    twin = mon(EEVEE, 10, parent.dvs)
+    party = view((LEAD, twin, party.party[2]))
+    assert not carried(run, party, twin)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 1, 3)
+
+
+def test_a_saved_withdrawal_from_an_older_project_claims_nothing():
+    stale = {'target': EEVEE, 'parents': [[1, list(dvs(2, 2, 2, 2))], [1, list(dvs(1, 1, 1, 1))]],
+             'species': [DITTO, EEVEE]}
+    run, party, parent = breeding_partner(breeding=stale)
+    assert not carried(run, party, parent)
+    assert 1 in hatch_spares(run, party)
+
+
+def test_a_lookalike_of_a_day_care_parent_from_another_family_is_no_partner_in_any_pc_decision():
+    # The plan's partners carry the species, so the hatching trip and the NPC trades see the same copy
+    # the claim does (breeding.carried).
+    run, party, parent = breeding_partner()
+    twin = mon(EEVEE, 10, parent.dvs)
+    party = view((LEAD, twin, party.party[2]))
+    assert hatch_spares(run, party) == [1, 2]
+    assert not guarded(twin, kept(run))
+    assert guarded(parent, kept(run))
+
+
+def test_the_trainee_stays_through_its_evolution_but_a_lookalike_of_another_family_does_not():
+    KRABBY, KINGLER = 98, 99
+    values = dvs(5, 6, 7, 8)
+    run = policy('collection_hatch', training={'identity': [1, list(values)], 'species': KRABBY})
+    evolved, twin = mon(KINGLER, 30, values), mon(EEVEE, 10, values)
+    assert hatch_spares(run, view((LEAD, evolved, twin))) == [2]
+
+
+def test_a_withdrawn_copy_claims_no_lookalike_of_another_family(monkeypatch):
+    run, party, cutter, copy = trade_copy(monkeypatch)
+    twin = mon(EEVEE, 12, copy.dvs)
+    assert not carried(run, view((LEAD, cutter, twin)), twin)
+    assert carried(run, party, copy)
+    # A claim saved before claims named the species holds any copy with its trainer and DVs.
+    run.collection.pop('npc_trade_withdraw_species')
+    assert carried(run, view((LEAD, cutter, twin)), twin)
+    boxed = mon(43, 10, dvs(5, 6, 7, 8), box=0, position=0)
+    run = policy('collection_stone_pc', stone_show=list(LEAF_SHOW))
+    assert quests.arrive(run, view((LEAD,), (boxed,))) == 'a'
+    twin = mon(EEVEE, 10, boxed.dvs)
+    assert not carried(run, view((LEAD, twin)), twin)
+    assert carried(run, view((LEAD, withdrawn(boxed))), withdrawn(boxed))

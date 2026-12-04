@@ -5,11 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from battle_fakes import fight
+from battle_fakes import fight, reading
 from pokesim.gen2.data import GameData
 from pokesim.planning.throws import THROW_BAR, gen2_throw
 
-TANGELA, CHANSEY, SNORLAX, ELECTRODE, KINGLER = 114, 113, 143, 101, 99
+TANGELA, CHANSEY, SNORLAX, ELECTRODE, KINGLER, GASTLY, LUGIA = 114, 113, 143, 101, 99, 92, 249
+QUICK_ATTACK = 98
 
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
@@ -138,3 +139,39 @@ def test_a_hunt_skips_a_catch_the_battle_would_only_leave(real_data):
     # With no ball there is nothing to judge, and a lead with a gentle hit weakens the target itself.
     assert not policy.leaves_wild(SimpleNamespace(party=(STRONG,), pockets={'balls': []}), KINGLER, 40)
     assert not policy.leaves_wild(healed(real_data, (HELPER, STRONG))[1], TANGELA, 23)
+
+
+# A Pidgey whose only attack is Quick Attack, a priority hit too gentle to knock out a Tangela.
+QUICK = member(16, 14, (QUICK_ATTACK, 0, 0, 0), (35, 20, 18, 25, 18, 18), 35)
+
+
+def test_a_gentle_priority_hit_weakens_before_a_throw_at_full_hp(real_data):
+    # Quick Attack weakens as safely as Tackle does, so the balls wait for it.
+    policy, snapshot, mem = meeting(real_data, TANGELA, (QUICK,), ball='ULTRA_BALL')
+    assert fight(policy, snapshot, mem).button == ('Attack', 0)
+    # A priority hit that could knock the target out is not used, so the ball goes.
+    strong = member(154, 57, (QUICK_ATTACK, 0, 0, 0), (191, 110, 110, 100, 100, 100), 191)
+    policy, snapshot, mem = meeting(real_data, TANGELA, (strong,), ball='ULTRA_BALL')
+    assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
+    # Nor is one a Ghost takes nothing from.
+    policy, snapshot, mem = meeting(real_data, GASTLY, (QUICK,), ball='ULTRA_BALL')
+    assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
+
+
+def test_a_hunt_counts_a_gentle_priority_hit_as_weakening(real_data):
+    policy, snapshot = healed(real_data, (QUICK,))
+    assert not policy.leaves_wild(snapshot, TANGELA, 23)
+
+
+def test_a_sleeping_static_legend_is_chipped_with_a_gentle_priority_hit(real_data):
+    from pokesim.gen2.policy import Policy
+    policy = Policy(real_data)
+    # Wigglytuff with Thunder Wave, Sing and Quick Attack against a sleeping Lugia.
+    lead = SimpleNamespace(species=40, level=54, hp=219, egg=False, status=0, moves=(86, 47, QUICK_ATTACK, 0),
+                           pp=(20, 15, 30, 0), stats=(219, 95, 54, 62, 94, 67))
+    snapshot = SimpleNamespace(party=(lead,), enemy_species=LUGIA, enemy_hp=141, enemy_max_hp=141,
+                               pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
+    memory = {'wEnemyMonStatus': 3}
+    mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: memory.get(name, 120),
+                          read=lambda name, size: memory.get(name, (0,) * size))
+    assert reading(policy, mem).capture_move(snapshot) == 2
