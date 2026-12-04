@@ -50,6 +50,36 @@ def postgame(**changes):
                  **changes)
 
 
+def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
+    """With every species owned and no search for a better copy spent, a draw prices a high DV hunt
+    at every place one is found. Each hunt walked its map's whole grid for the tiles, every draw."""
+    from pokesim.policies import collection
+    walks = []
+
+    class Rows(list):
+        def __iter__(self):
+            walks.append(1)
+            return super().__iter__()
+
+    monkeypatch.setattr(collection, 'WORLD', {map_id: dict(w, tiles=Rows(w['tiles']))
+                                              for map_id, w in collection.WORLD.items()})
+    snapshot = postgame(party=(individual(100, 1),))
+    c = Collection()
+    c.observe(snapshot)
+    nav = Navigator()
+    nav.visits = {(m, 0, 0): 1 for m in WORLD}
+    nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
+    hunts = [p for p in c.offers(snapshot, nav, random.Random(0))[1].values() if p.get('dv_hunt')]
+    first = len(walks)
+    c.offers(snapshot, nav, random.Random(0))
+    assert hunts and first and len(walks) == first
+    # A map swapped for another is read afresh, so a test that swaps the world needs no clearing step.
+    route = {'map': MAPS['ROUTE_1'], 'method': 'grass'}
+    assert collection.tiles(route)
+    monkeypatch.setitem(collection.WORLD, route['map'], dict(collection.WORLD[route['map']], tiles=Rows()))
+    assert collection.tiles(route) == ()
+
+
 def test_completed_equal_potential_partner_prevents_redundant_training():
     rows = candidates(postgame(party=(individual(100, 1), individual(95, 2), individual(60, 3))))
     assert not any(p['method'] == 'train' for _, p in rows)
