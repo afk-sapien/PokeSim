@@ -137,11 +137,16 @@ def test_a_loss_to_a_named_boss_writes_a_loss_row_and_counts_toward_the_loss_loo
         assert [tuple(row) for row in rows] == [('league', 0)] * 5
         assert supervisor.loss_loop.reason is None
         # The count outlives a restart, and the sixth loss within two game hours is a loop.
-        supervisor = Supervisor(store)
-        supervisor.watch_boss('league', False, stall)
+        supervisor, stall = Supervisor(store), StallWatch(game_minutes=120, real_minutes=0)
+        stall.progress(0, 0.0)
+        supervisor.watch_boss('league', False, stall, frame=clock.now, now=0.0)
         clock.now += 3600
-        supervisor.lost(stall)
+        supervisor.lost(stall, frame=clock.now, now=0.0)
         assert supervisor.loss_loop.reason == 'Lost to league 6 times in 5 game minutes.'
+        # The loop stays in shadow: the live quiet check, its alert and its capture see only the window this
+        # loss started again, with the credit the run began with.
+        assert stall.quiet_reason(clock.now, stall.game_frames) is None and stall.game_minutes(clock.now) == 0
+        assert stall.check(clock.now, 0.0) is None and not stall.capture_due(clock.now)
     finally:
         store.close()
 

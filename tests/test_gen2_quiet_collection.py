@@ -138,8 +138,13 @@ def emulator(demand):
                                             (mon(PIKACHU, COMMON, trainer=2), {PIKACHU: 1})])
 def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypatch, caught, demand):
     from pokesim.gen2.emulator import Emulator
+    from pokesim.stalls import StallWatch
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
-    emu, restarts = emulator(demand)
+    emu, _ = emulator(demand)
+    stall = emu.stall = StallWatch(game_minutes=120, real_minutes=0)
+    # An earlier loss spent the credit the run began with.
+    stall.attempt()
+    stall.lost(500, 0.5)
     held = [mon(PIKACHU, COMMON)]
     # The catch goes to the PC, so the party's experience stays as it was.
     looks = [gen2_look([TEAM], held), gen2_look([TEAM], held), gen2_look([TEAM], [*held, caught]),
@@ -148,9 +153,12 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
         emu.supervisor.reloads = 3
         Emulator._note_progress(emu, snapshot, float(now))
         emu.previous = snapshot
-        # The first look only sets the bests, and the catch leaves the ladder where it was.
-        assert emu.supervisor.reloads == 3
-    assert restarts == [2.0]
+        # The first look only sets the bests, the catch alone starts the window again, and it leaves the ladder.
+        assert emu.supervisor.reloads == 3 and stall.since == (2.0 if now >= 2 else 0.5)
+    # The copy is durable credit, so a boss lost after it starts the window again at the loss.
+    emu.supervisor.watch_boss(True, False, stall, frame=2000, now=4.0)
+    emu.supervisor.lost(stall, frame=5000, now=5.0)
+    assert (stall.frame, stall.since) == (5000, 5.0)
 
 
 def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):

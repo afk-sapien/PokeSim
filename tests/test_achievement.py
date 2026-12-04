@@ -101,8 +101,8 @@ MAIN_STORE = {
 }
 
 
-def egg(cycles):
-    return SimpleNamespace(trainer_id=1, dvs=(5, 6, 7, 8), species=175, dex=175, level=5, experience=0, egg=True,
+def egg(cycles, trainer=1):
+    return SimpleNamespace(trainer_id=trainer, dvs=(5, 6, 7, 8), species=175, dex=175, level=5, experience=0, egg=True,
                            friendship=cycles, nick='egg')
 
 
@@ -206,6 +206,17 @@ def test_each_table_forgets_the_pokemon_seen_longest_ago():
     kept.restored()                              # a reload to the autosave from before the level
     assert look(mon(1, 50, 100000)) == []
     assert look(mon(1, 51, 110000)) == []
+
+    kept = Achievements()                        # the eggs, with a new egg for each of the others
+    look(egg(10))
+    assert look(egg(9)) == ['egg']
+    for trainer in range(2, 65):
+        look(egg(20, trainer))
+    assert look(egg(9)) == []                    # the egg comes out again, its cycles unchanged
+    look(egg(20, 65))                            # it goes back and a new egg comes out
+    kept.restored()                              # a reload to the autosave from before its last cycle
+    assert look(egg(10)) == []
+    assert look(egg(9)) == []
 
     copies = Achievements()
     first = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
