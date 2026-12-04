@@ -51,55 +51,117 @@ TRAINED_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True), *LOST
 # Short lost runs with training between each: the LOSS_LIMIT-th loss, minute 89, is a loss loop.
 LOOP = schedule(*[(5, 'out', True), (9, 'league', True), (1, 'lost', False)] * LOSS_LIMIT, (5, 'out', True))
 LOOP_REASON = f'Lost to league {LOSS_LIMIT} times in 75 game minutes.'
+
+
+def legs(*parts):
+    """(where, experience, fields) for each game minute out of the League, from (minutes, changes) legs. Each
+    leg's changes add to the last leg's fields, except a ``battle``, which is its own leg's."""
+    minutes, fields = [], {}
+    for length, changes in parts:
+        fields = {**{key: value for key, value in fields.items() if key != 'battle'}, **changes}
+        minutes += [('out', fields['experience'], fields)] * length
+    return minutes
+
+
+# The game minutes a wild battle that cannot end runs before every caller reloads out of it.
+HUNG = 4
+# One run's achievements and a release, then a battle that cannot end, which a caller reloads out of as its
+# own code does, to the save from before the release, and plays the release and the level again. The last
+# credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
+# experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the
+# replay trips later (docs/design/achievement-credit.md section 5, test 5). The gate never reloads and the
+# stage ladder not before its own 30 minute limit, so each is still in the battle when it trips.
+CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'boxed': 5}),
+              (15, {'badges': 0xFF}),                                     # 15 a badge
+              (10, {'flags': b'\x02'}),                                   # 30 a flag set while another clears
+              (5, {'boxed': 4}),                                          # 40 one Pokémon released
+              (1, {'experience': 100500, 'level_up': 1}),                 # 45 experience and a level past the best
+              (1, {'battle': True}),                                      # 46 a battle that cannot end
+              (5, {'experience': 100000, 'level_up': 0, 'boxed': 5}),     # the reload: the save from minute 35
+              (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
 CASES = {'one loss': (ONE_LOSS, (45, QUIET_REASON)), 'two losses': (TWO_LOSSES, (52, QUIET_REASON)),
-         'trained between': (TRAINED_BETWEEN, None), 'loss loop': (LOOP, (89, LOOP_REASON))}
+         'trained between': (TRAINED_BETWEEN, None), 'loss loop': (LOOP, (89, LOOP_REASON)),
+         'credit': (CREDIT, (65, QUIET_REASON))}
 
 
-def gen1(minute, plan):
-    where, experience = plan[min(minute, len(plan) - 1)]
+class Tape:
+    """What a run reads at each game minute of ``plan``. A battle leg never ends by itself: the run reads it
+    until its caller reloads, and from the reload on reads the legs after it."""
+
+    def __init__(self, plan):
+        self.plan, self.reloaded = plan, None
+        self.battle = next((index for index, minute in enumerate(plan) if minute[2:] and minute[2].get('battle')), None)
+
+    def at(self, minute):
+        if self.reloaded is not None:
+            index = self.battle + 1 + minute - self.reloaded
+        else:
+            index = minute if self.battle is None else min(minute, self.battle)
+        where, experience, *rest = self.plan[min(index, len(self.plan) - 1)]
+        return where, experience, rest[0] if rest else {}
+
+    def hung(self, minute):
+        """Whether a battle has run long enough that the application reloads out of it."""
+        return self.reloaded is None and self.battle is not None and minute - self.battle >= HUNG
+
+    def reload(self, minute):
+        self.reloaded = minute
+
+
+def gen1(minute, tape):
+    where, experience, changes = tape.at(minute)
     room = 'INDIGO_PLATEAU_LOBBY' if where == 'out' else 'LORELEIS_ROOM'
-    party = (mon(level=56, hp=0 if where == 'lost' else 100, max_hp=100, experience=experience),)
-    return snap(frame=minute * MINUTE, map=MAPS[room], party=party, badges=255)
+    party = (mon(level=56 + changes.get('level_up', 0), hp=0 if where == 'lost' else 100, max_hp=100,
+                 experience=experience),)
+    battle = dict(in_battle=1, enemy_species=0x99, enemy_level=50) if changes.get('battle') else {}
+    return snap(frame=minute * MINUTE, map=MAPS[room], party=party, badges=changes.get('badges', 255),
+                event_flags=changes.get('flags', b''), box_counts=(changes['boxed'],) if 'boxed' in changes else (),
+                **battle)
 
 
-def gen2(minute, plan):
+def gen2(minute, tape):
     """A Gen II reading. Map 9 is a League room."""
-    where, experience = plan[min(minute, len(plan) - 1)]
-    vaporeon = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=134, dex=134, level=60, experience=experience,
-                               egg=False, friendship=0, nick='VAPOREON', name='VAPOREON', hp=0 if where == 'lost' else 100,
-                               status=0)
+    where, experience, changes = tape.at(minute)
+    vaporeon = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=134, dex=134, level=60 + changes.get('level_up', 0),
+                               experience=experience, egg=False, friendship=0, nick='VAPOREON', name='VAPOREON',
+                               hp=0 if where == 'lost' else 100, status=0)
     return SimpleNamespace(valid=True, started=True, map=1 if where == 'out' else 9, map_name='Route 1', x=5, y=5,
-                           owned=frozenset({134}), badges=0x00FF, hall_of_fame_count=3, event_flags=b'\x01',
-                           party=(vaporeon,), stored=(), in_battle=0, enemy_species=130, enemy_level=50,
-                           all_fainted=where == 'lost')
+                           owned=frozenset({134}), badges=changes.get('badges', 0x00FF), hall_of_fame_count=3,
+                           event_flags=changes.get('flags', b'\x01'), party=(vaporeon,), stored=(),
+                           in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50,
+                           all_fainted=where == 'lost', pockets={'balls': ()})
 
 
 def gen2_policy(**fields):
     return SimpleNamespace(in_league=lambda snapshot: snapshot.map == 9, goal=None, collection={}, demand={},
-                           constant=lambda snapshot: 'LANCES_ROOM' if snapshot.map == 9 else 'ROUTE_1', **fields)
+                           constant=lambda snapshot: 'LANCES_ROOM' if snapshot.map == 9 else 'ROUTE_1',
+                           hopeless_battle=lambda snapshot: False, **fields)
 
 
 def live_red(plan, tmp_path, monkeypatch):
-    stall = StallWatch(game_minutes=QUIET, real_minutes=0)
-    emu = SimpleNamespace(stall=stall, loop_guard=None, store=None, policy=SimpleNamespace(goal=None),
-                          supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0),
+    stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
+    emu = SimpleNamespace(stall=stall, loop_guard=None, store=None, policy=SimpleNamespace(goal=None, on_restore=lambda: None),
+                          supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0), frame=0, prev_snapshot=None,
                           mem=SimpleNamespace(seen_maps=set(), championships=0))
     stall.progress(0, 0.0)
-    before = None
     for minute in range(len(plan)):
-        emu.play_clock.frames = minute * MINUTE
-        reading = gen1(minute, plan)
+        emu.play_clock.frames = emu.frame = minute * MINUTE
+        if tape.hung(minute):
+            # Emulator._unstick loads a save from before the battle, and every load resets the run's reads.
+            tape.reload(minute)
+            Emulator._reset_transient(emu, clear_observation=True)
+        reading = gen1(minute, tape)
         # As Emulator._observe_snapshot does.
-        Emulator._watch_boss(emu, before, reading)
+        Emulator._watch_boss(emu, emu.prev_snapshot, reading)
         Emulator._note_progress(emu, reading)
-        before = reading
+        emu.prev_snapshot = reading
         if stall.stalled(minute * MINUTE):
             return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
     return None
 
 
 def live_gold(plan, tmp_path, monkeypatch):
-    stall = StallWatch(game_minutes=QUIET, real_minutes=0)
+    stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
     emu = SimpleNamespace(stall=stall, loop_guard=None, store=None, policy=gen2_policy(), data=SimpleNamespace(map_ids={}),
                           history={'maps': set(), 'league': 0}, play_clock=SimpleNamespace(frames=0),
                           supervisor=Supervisor(), previous=None)
@@ -107,7 +169,11 @@ def live_gold(plan, tmp_path, monkeypatch):
     before = None
     for minute in range(len(plan)):
         emu.play_clock.frames = minute * MINUTE
-        reading = gen2(minute, plan)
+        if tape.hung(minute):
+            # A load forgets the last reading (Emulator._load_state_file).
+            tape.reload(minute)
+            before = emu.previous = None
+        reading = gen2(minute, tape)
         Gen2Emulator._watch_boss(emu, before, reading, 0.0)
         Gen2Emulator._note_progress(emu, reading, 0.0)
         before = reading
@@ -118,13 +184,15 @@ def live_gold(plan, tmp_path, monkeypatch):
 
 def gold_run(plan):
     """A Gen II replay run that reads ``plan`` one game minute at a time."""
+    tape = Tape(plan)
     data = SimpleNamespace(species={134: {'name': 'Vaporeon'}}, events={}, maps=None, map_ids={})
     policy = gen2_policy(monitor_tables={'stood_down': {}}, ladder_rung=None, recoveries=0,
                          details=lambda: {'reason': 'test'})
     made = SimpleNamespace(generation=2, frame=0, data=data, policy=policy, waiting=lambda snapshot: False,
                            history={'maps': [1, 9], 'owned': [134], 'badges': 0x00FF, 'league': 3},
                            invariants=Invariants(2), stop=lambda: None)
-    made.read = lambda: gen2(made.frame // MINUTE, plan)
+    made.read = lambda: gen2(made.frame // MINUTE, tape)
+    made.reload = lambda path, why: tape.reload(made.frame // MINUTE)
 
     def step(snapshot):
         made.frame += MINUTE
@@ -143,15 +211,28 @@ def gate(plan, tmp_path, monkeypatch):
     return None
 
 
+def play(run, watch, tmp_path, monkeypatch, length):
+    """Play a scenario on ``run``. Its battles time out at HUNG game minutes, so it reloads as the live callers do."""
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom=None: (run, watch))
+    # The run is a stand-in, so no other game's data has to be loaded in another process.
+    monkeypatch.setattr(scenarios, 'gen1_variant', lambda scenario: None)
+    monkeypatch.setattr(scenarios.config, 'BATTLE_TIMEOUT_SECONDS', (HUNG - 1) * MINUTE / scenarios.FRAMES_PER_SECOND)
+    checkpoint = tmp_path / 'start.state'
+    manifest = {'generation': run.generation, 'rom_sha1': hashlib.sha1(b'c').hexdigest()}
+    checkpoint.with_suffix('.json').write_text(json.dumps(manifest), encoding='utf-8')
+    result = scenarios.play(Scenario(folder=tmp_path, name='league', checkpoint=checkpoint,
+                                     budget_game_minutes=length, max_quiet_game_minutes=QUIET))
+    return None if result['passed'] else (result['game_minutes'], result['failure'])
+
+
 def scenario_replay(plan, tmp_path, monkeypatch):
     run = gold_run(plan)
-    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom=None: (run, Gen2Watch(run)))
-    checkpoint = tmp_path / 'start.state'
-    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': hashlib.sha1(b'c').hexdigest()}),
-                                               encoding='utf-8')
-    result = scenarios.play(Scenario(folder=tmp_path, name='league', checkpoint=checkpoint,
-                                     budget_game_minutes=len(plan), max_quiet_game_minutes=QUIET))
-    return None if result['passed'] else (result['game_minutes'], result['failure'])
+    return play(run, Gen2Watch(run), tmp_path, monkeypatch, len(plan))
+
+
+def scenario_red(plan, tmp_path, monkeypatch):
+    run = RedRun(plan)
+    return play(run, scenarios.Gen1Watch(run), tmp_path, monkeypatch, len(plan))
 
 
 class RedRun:
@@ -159,15 +240,17 @@ class RedRun:
     generation = 1
 
     def __init__(self, plan):
-        self.plan, self.frame, self.events, self.memory = plan, 0, [], RunMemory()
+        self.tape, self.frame, self.events, self.memory = Tape(plan), 0, [], RunMemory()
         self.policy = SimpleNamespace(details=lambda: {'reason': 'League'}, goal=SimpleNamespace(key='league', title='League'),
-                                      recoveries=0, mode='walk', collection=SimpleNamespace(version='red'))
+                                      recoveries=0, mode='walk', collection=SimpleNamespace(version='red'),
+                                      hopeless_battle=lambda snapshot: False)
+        self.invariants = Invariants(1)
         image = SimpleNamespace(save=lambda out, format: out.write(b'png'))
         self.pb = SimpleNamespace(tick=lambda frames, render: None, memory=bytearray(0x10000),
                                   screen=SimpleNamespace(image=image))
 
     def read(self):
-        return gen1(self.frame // MINUTE, self.plan)
+        return gen1(self.frame // MINUTE, self.tape)
 
     def step(self, snapshot):
         self.frame += MINUTE
@@ -178,7 +261,7 @@ class RedRun:
         return path
 
     def reload(self, path, why):
-        pass
+        self.tape.reload(self.frame // MINUTE)
 
     def stop(self):
         pass
@@ -198,27 +281,31 @@ def stage_ladder(plan, tmp_path, monkeypatch):
     return found[0] if found else None
 
 
-def find_stalls(plan, tmp_path, monkeypatch):
+def find_stalls(plan, tmp_path, monkeypatch, every=False):
+    """The first stall find_stalls notices, or with ``every`` each one."""
     from pokesim import ram, screen
     from pokesim.replay import find_stalls as module
     from pokesim.runtime import headless
 
     def keep(run, folder, report, before=None, png=None):
         folder.mkdir(parents=True)
+        (folder / 'report.json').write_text(json.dumps(report, default=str), encoding='utf-8')
         return folder
-    monkeypatch.setattr(headless, 'HeadlessRun', lambda *args, **kwargs: RedRun(plan))
+    run = RedRun(plan)
+    monkeypatch.setattr(headless, 'HeadlessRun', lambda *args, **kwargs: run)
     monkeypatch.setattr(module, 'keep_run', keep)
-    monkeypatch.setattr(ram, 'read_snapshot', lambda memory, frame: gen1(frame // MINUTE, plan))
+    monkeypatch.setattr(ram, 'read_snapshot', lambda memory, frame: gen1(frame // MINUTE, run.tape))
     monkeypatch.setattr(screen, 'Screen', lambda memory: SimpleNamespace(text=''))
     out = tmp_path / 'out'
     module.main(['--rom', 'red.gb', '--output', str(out), '--hours', str(len(plan) / 60), '--stall-minutes', str(QUIET),
                  '--give-up-minutes', '0'])
-    stalls = json.loads((out / 'summary.json').read_text(encoding='utf-8'))['stalls']
-    return (stalls[0]['noticed_frame'] // MINUTE, stalls[0]['stall_reason']) if stalls else None
+    stalls = [(stall['noticed_frame'] // MINUTE, stall['stall_reason'])
+              for stall in json.loads((out / 'summary.json').read_text(encoding='utf-8'))['stalls']]
+    return stalls if every else stalls[0] if stalls else None
 
 
 CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario': scenario_replay,
-           'stage ladder': stage_ladder, 'find_stalls': find_stalls}
+           'scenario red': scenario_red, 'stage ladder': stage_ladder, 'find_stalls': find_stalls}
 
 
 @pytest.mark.parametrize('case', CASES)
@@ -226,6 +313,14 @@ CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario
 def test_a_boss_loss_starts_the_quiet_window_again_once_on_every_caller(caller, case, tmp_path, monkeypatch):
     plan, trips = CASES[case]
     assert CALLERS[caller](plan, tmp_path, monkeypatch) == trips
+
+
+def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(tmp_path, monkeypatch):
+    """find_stalls reloads only out of a battle a stall it noticed is in, so the credit case's reload comes
+    after its first stall, at 65. The window starts again there, and nothing the save holds earns credit,
+    so the next stall is 20 game minutes later. Counting the save's extra Pokémon held would put it at 86,
+    and the replayed level at 90."""
+    assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
 
 
 def test_the_loss_loop_counts_only_losses_inside_its_window():

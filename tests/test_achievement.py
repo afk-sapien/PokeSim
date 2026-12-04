@@ -189,7 +189,8 @@ def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_pat
 
 
 def test_every_watch_credits_the_same_readings(tmp_path):
-    """Test 5: one sequence through live, the gate, quiet_unclimbed and the progress ledger."""
+    """Test 5: one sequence through live, the gate, quiet_unclimbed and the progress ledger. Its reloads are plain
+    readings, so each caller's own reload, through the code it runs, is test_loss_window's credit case."""
     best = dict(badges=0x01FF, flags=b'\x02')
     sequence = [
         reading(),                                        # 1 the first reading only sets the bests
