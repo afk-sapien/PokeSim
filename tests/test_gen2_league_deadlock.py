@@ -91,6 +91,7 @@ def policy(data):
     fake = SimpleNamespace(data=data)
     fake.move_score = lambda mid, mon, snapshot: Policy.move_score(fake, mid, mon, snapshot)
     fake.outlasts = lambda snapshot, battlers, mon: Policy.outlasts(fake, snapshot, battlers, mon)
+    fake.harmless = lambda snapshot, sides: Policy.harmless(fake, snapshot, sides)
     return fake
 
 
@@ -219,6 +220,39 @@ def test_a_move_that_needs_sleep_or_a_hit_counts_only_while_it_can_land(data, mo
     assert hopeless(battlers(enemy=(PECK, 0, 0, 0)), healer(MIRROR_COAT))
     assert not hopeless(battlers(), healer(BIDE))
     assert hopeless(battlers(enemy=(GROWL, 0, 0, 0)), healer(BIDE))
+
+
+def test_a_trainer_battle_where_nobody_standing_can_hurt_the_foe_is_lost(data):
+    # Gen II's side of the red/badges_4 Tower battle. Nobody standing can hurt the foe, so the loss
+    # is certain and the blackout heals the team, healer or not.
+    fake = policy(data)
+    sides = battlers()
+    fainted = mon(84, 20, 0, (PECK, GROWL, 0, 0), (35, 40, 0, 0))
+    spent = mon(134, 100, 359, (HYDRO_PUMP, GROWL, 0, 0), (0, 34, 0, 0))
+    growler = mon(84, 30, 80, (GROWL, TAIL_WHIP, 0, 0), (40, 30, 0, 0))
+    assert Policy.harmless(fake, lance((spent, fainted, growler)), sides)
+    assert Policy.harmless(fake, lance((fainted, vaporeon())), sides)
+    # A partner with an attack, an Elixir, Struggle, a wild battle or a Transformed battler can still win.
+    assert not Policy.harmless(fake, lance((spent, mon(84, 28, 59, (PECK, 0, 0, 0), (35, 0, 0, 0)))), sides)
+    assert not Policy.harmless(fake, lance((spent, growler), items=((data.items['ELIXER'], 1),)), sides)
+    assert not Policy.harmless(fake, lance((spent, mon(84, 30, 80, (GROWL, 0, 0, 0), (0, 0, 0, 0)))), sides)
+    assert not Policy.harmless(fake, lance((spent, growler), in_battle=1), sides)
+    assert not Policy.harmless(fake, lance((spent, growler)), battlers(transformed=True))
+
+
+def test_a_lost_battle_sends_in_the_member_the_foe_hurts_most(data):
+    # The share of HP the foe's best hit takes decides, so the loss comes soonest. The one out stays
+    # in when it is that member, so the choice does not switch every turn.
+    fake = policy(data)
+    foe = battlers().enemy
+    big, small = mon(84, 30, 120, (GROWL, 0, 0, 0), (40, 0, 0, 0)), mon(84, 30, 30, (GROWL, 0, 0, 0), (40, 0, 0, 0))
+    fainted, egg = mon(84, 20, 0, (PECK, 0, 0, 0), (35, 0, 0, 0)), mon(84, 1, 5, (0, 0, 0, 0), (0, 0, 0, 0))
+    egg.egg = True
+    team = lance((big, fainted, egg, small))
+    assert Policy.hardest_hit(fake, team, foe, 0) == 3
+    assert Policy.hardest_hit(fake, team, foe, 3) is None
+    # A foe that hurts nobody cannot end the battle, so nobody goes in for it.
+    assert Policy.hardest_hit(fake, team, battlers(enemy=(GROWL, 0, 0, 0)).enemy, 0) is None
 
 
 def test_a_transformed_battler_takes_the_foes_species_moves_and_pp():

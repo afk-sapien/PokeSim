@@ -1004,6 +1004,32 @@ def test_trapped_partner_does_not_retry_an_impossible_switch(real_data, field, v
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
 
 
+def test_a_trainer_battle_nobody_standing_can_win_spends_no_item_and_sends_in_the_one_it_hurts_most(real_data):
+    # Only Normal moves against a Ghost, so the loss is certain and the blackout heals the team.
+    # Healing, or swapping a trainee out, only drew the battle out.
+    from pokesim.gen2.policy import Policy
+    policy = started(Policy(real_data))
+    policy.needed_move = lambda snapshot: 0
+    healed = []
+    policy.remedy = lambda *args, **kwargs: healed.append(kwargs) or True
+    policy.trainee_switch = lambda snapshot, active: None
+    tackle, thunderbolt = 33, 85
+
+    def raticate(hp):
+        return SimpleNamespace(species=20, level=30, hp=hp, max_hp=120, egg=False, status=0, moves=(tackle, 0, 0, 0),
+                               pp=(35, 0, 0, 0), stats=(120, 80, 60, 90, 50, 70))
+    snapshot = SimpleNamespace(party=(raticate(120), raticate(30)), stored=(), text='FIGHT', tiles=(),
+        map=real_data.map_ids['ROUTE_36'], in_battle=2, enemy_species=94, enemy_level=40, enemy_hp=120,
+        enemy_max_hp=120, owned={94}, items=(), pockets={'balls': ()}, badges=0, money=1000)
+    memory = {'wEnemyMonMoves': bytes([thunderbolt, 0, 0, 0])}
+    mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: 100,
+                          read=lambda name, size: memory.get(name, bytes(size)))
+    assert fight(policy, snapshot, mem).button == ('Send', 1) and not healed
+    memory['wCurBattleMon'] = 1
+    policy.trainee_switch = lambda snapshot, active: 0
+    assert fight(policy, snapshot, mem).button == ('Attack', 0) and not healed
+
+
 def test_roamer_capture_does_not_spend_its_turn_switching_to_a_helper(real_data):
     from pokesim.gen2.policy import Policy
     policy = started(Policy(real_data))
