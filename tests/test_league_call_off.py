@@ -4,6 +4,10 @@ A live Red run went into the League with its strong attacks' PP low and no PP it
 Lorelei and Bruno, then Agatha's battle never ended, and each reload went back to the League entry save
 in Lorelei's room. Red, Blue and Yellow had no call-off, so the run asked for help at the third reload
 and gave up by itself at the twelfth, when the battle ended in a black out.
+
+That run met the same battle after every reload, which now ends the stretch once the next reload
+would go to the entry save again (test_battle_reload_repeat.py). The call-off counts restarts that
+each meet another foe.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,64 +26,87 @@ def step(title):
     return 'give up' if title.startswith('Gave up') else 'report' if title.startswith('Stuck?') else title
 
 
-def saves(store_path):
-    """The two saves a League run has: an autosave from part way through, and the entry save."""
+def saves(store_path, there=lambda: True):
+    """The two saves a League run has: an autosave from part way through, and the entry save while ``there``."""
     autosave = SimpleNamespace(name='auto-1.state', stat=lambda: SimpleNamespace(st_mtime=0))
     return SimpleNamespace(autosaves=lambda: [autosave], checkpoint_metadata=lambda path: {'frame': 0, 'settled': True},
-                           state_path=lambda name: store_path if name == LEAGUE_CHECKPOINT else None)
+                           state_path=lambda name: store_path if name == LEAGUE_CHECKPOINT and there() else None)
 
 
 def restore(steps, path):
     steps.append('restart' if path.name == LEAGUE_CHECKPOINT else 'reload')
+    return path
 
 
-def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2):
+def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2,
+               same=False, entry=lambda stall: 'ok', supervisor=None):
     """Each stall of a Red run that loses the same League attempt, until it gives up, stops reloading or
     reaches ``stalls``. ``wins`` is the cartridge's Hall of Fame count and ``championships`` the run's
-    own, the same by default. The run wins the League once more before stall number ``win_before``."""
+    own, the same by default. The run wins the League once more before stall number ``win_before``.
+    Each stall is with another foe, or with the same one when ``same``. ``entry`` gives the entry save
+    at each stall: 'ok', 'absent', or 'fails' to load."""
     from pokesim.emulator import Emulator
     from pokesim.events import RunMemory
-    steps, abandoned = [], []
+    steps, abandoned, at = [], [], [0]
+
+    def first_valid(candidates):
+        # An entry save that fails to load is passed over, as Emulator._restore_first_valid passes it.
+        return restore(steps, next(path for path in candidates
+                                   if path.name != LEAGUE_CHECKPOINT or entry(at[0]) != 'fails'))
     collection = SimpleNamespace(project={'method': 'league'} if project else None, abandon=abandoned.append)
     policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(title='Challenge Agatha'), on_restore=lambda: None)
-    emu = SimpleNamespace(policy=policy, supervisor=Supervisor(), reloads=0, input_epoch=0, loop_guard=None, frame=10 ** 6,
-                          play_clock=PlayClock(), adventure_seed=7, store=saves(Path(LEAGUE_CHECKPOINT)),
+    emu = SimpleNamespace(policy=policy, supervisor=supervisor or Supervisor(), reloads=0, input_epoch=0, loop_guard=None,
+                          frame=10 ** 6, play_clock=PlayClock(), adventure_seed=7,
+                          store=saves(Path(LEAGUE_CHECKPOINT), there=lambda: entry(at[0]) != 'absent'),
                           snapshot=SimpleNamespace(started=True, valid=True, map_name="Agatha's Room", map=MAPS['AGATHAS_ROOM'],
-                                                   in_battle=2, hall_of_fame_count=wins),
+                                                   in_battle=2, trainer_class=1, hall_of_fame_count=wins),
                           mem=RunMemory(championships=wins if championships is None else championships),
-                          _restore_first_valid=lambda candidates: restore(steps, candidates[0]), _tick=lambda frames: None,
+                          _restore_first_valid=first_valid, _tick=lambda frames: None,
                           _behind_barrier=lambda metadata: False,
                           _handle_events=lambda events, snap: steps.extend(step(event.title) for event in events))
     for stall in range(stalls):
+        at[0] = stall
         emu.mem.championships += stall == win_before
+        emu.snapshot.trainer_class = 1 if same else 1 + stall
         Emulator._unstick(emu, emu.frame, why)
         if 'give up' in steps or emu.supervisor.exhausted:
             break
     return steps, emu.supervisor, abandoned
 
 
-def crystal_league(why=NEVER_ENDED):
-    """Each stall of a Crystal run that loses the same postgame League run, until the run is called off."""
+def crystal_league(why=NEVER_ENDED, same=False, held='league_loop', entry=lambda stall: 'ok'):
+    """Each stall of a Crystal run that loses the same postgame League run, each with another foe or the
+    same one when ``same``, until the run is called off or holds. ``held`` is the run's held goal, a
+    repeat run (``league_loop``) or a run for prize money (``funding``), and neither has a rung to give up.
+    ``entry`` gives the entry save at each stall, as in red_league."""
     from pokesim.gen2.emulator import Emulator
-    steps = []
-    run = SimpleNamespace(recoveries=0, menu=None, collection={}, goal=None, decisions=0, in_league=lambda snapshot: True)
+    steps, at = [], [0]
+    run = SimpleNamespace(recoveries=0, menu=None, collection={held: 2}, goal=None, decisions=0,
+                          in_league=lambda snapshot: True)
 
     def load(path):
+        if path.name == LEAGUE_CHECKPOINT and entry(at[0]) == 'fails':
+            raise OSError('the entry save could not be read')
         restore(steps, path)
         # Each reload restores the save's policy, which forgets the attempt.
         run.collection.clear()
-        run.collection.update(league_loop=2)
+        run.collection.update({held: 2})
 
-    emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT)), frame=100000, reloads=0, last_reload=0,
+    emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT), there=lambda: entry(at[0]) != 'absent'),
+                          frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=run, _load_state_file=load,
-                          snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", in_battle=2,
-                                                   hall_of_fame_count=1),
+                          snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", map=0x0B03,
+                                                   in_battle=2, trainer_class=1, hall_of_fame_count=1),
                           _behind_barrier=lambda metadata: False, _tick=lambda frames: None, _reset_watch=lambda: None,
                           _event=lambda event, snapshot: steps.append(step(event.title)))
-    for _ in range(MAX_RELOADS):
+    for stall in range(MAX_RELOADS):
+        at[0] = stall
+        emu.snapshot.trainer_class = 1 if same else 1 + stall
         Emulator._unstick(emu, 100000, why)
         if run.collection.get('league_entered'):
             steps.append('called off')
+            break
+        if emu.supervisor.exhausted:
             break
     return steps, emu.supervisor
 
@@ -118,6 +145,16 @@ def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():
     assert supervisor.exhausted and not abandoned
 
 
+def test_the_same_league_battle_tries_each_save_once_then_ends_the_stretch():
+    # The live Red run met Agatha again after each reload. The ladder still tries a recent save and then
+    # the entry save, once each. The next reload would go to the entry save again, so the stretch ends:
+    # the attempt is given up where it stands, and a first League run, with nothing to give up, holds.
+    steps, supervisor, abandoned = red_league(same=True)
+    assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1 and not supervisor.stalled
+    steps, supervisor, abandoned = red_league(project=False, wins=0, same=True)
+    assert steps == ['reload', 'restart'] and supervisor.exhausted and not abandoned
+
+
 @pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])
 def test_both_generations_call_the_league_off_on_the_same_stall_without_a_report(why):
     red, _, _ = red_league(why)
@@ -126,3 +163,17 @@ def test_both_generations_call_the_league_off_on_the_same_stall_without_a_report
     # restarts there and then leaves to prepare. Red's is inside, so it gives up where it stands.
     assert crystal[:-1] == red[:-1] + ['restart'] and crystal[-1] == 'called off'
     assert 'report' not in crystal and not supervisor.stalled
+
+
+@pytest.mark.parametrize('held', ['league_loop', 'funding'])
+@pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])
+def test_a_crystal_league_run_that_meets_the_same_battle_still_reaches_its_entry_save_and_call_off(why, held):
+    # A held League run has no rung to give up. The same battle after a restart ends it the way the
+    # call-off does: one more restart from the entry save at the Indigo Plateau Pokémon Center, and the
+    # run leaves to prepare, with no hold and no report.
+    steps, supervisor = crystal_league(why, same=True, held=held)
+    first = ['restart'] if why == CANNOT_END else ['reload', 'restart']
+    assert steps == first + ['restart', 'called off'] and not supervisor.stalled
+    # A first League run has nothing to call off, so the same restart is not repeated and the run holds.
+    steps, supervisor = crystal_league(why, same=True, held='story')
+    assert steps == first and supervisor.exhausted
