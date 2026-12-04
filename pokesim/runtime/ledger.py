@@ -66,11 +66,13 @@ def shadow(method):
 
 
 def trim(table, party):
-    """Forget the oldest Pokémon past ``KEEP_MONS``, never one in the party."""
-    extra = len(table) - KEEP_MONS
-    if extra > 0:
-        for key in [key for key in table if key not in party][:extra]:
-            del table[key]
+    """Forget the Pokémon seen longest ago past ``KEEP_MONS``, never one in the party. The party goes last, so a
+    trainee held since the run began is not the first to go once it leaves."""
+    for key in party:
+        if key in table:
+            table[key] = table.pop(key)
+    for key in list(table)[:max(0, len(table) - KEEP_MONS)]:
+        del table[key]
 
 
 def pokemon_key(mon):

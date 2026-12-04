@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from pokesim import invariants, progress_events
 from pokesim.invariants import Invariants, Quiet
 from pokesim.replay import rung
-from pokesim.runtime.achievement import BEST_KEY
+from pokesim.runtime.achievement import BEST_KEY, Achievements
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
@@ -131,6 +131,32 @@ def test_a_store_main_wrote_keeps_every_best(tmp_path):
         assert look(61, 1700, 0x01FF, 9, 4, 2, 6) == ['rise']
         assert look(62, 1800, 0x03FF, 8, 5, 3, 7) == ['badges', 'areas', 'experience', 'wins', 'trained', 'egg',
                                                        'level', 'held', 'rise']
+
+
+def mon(trainer, level=20, experience=8000):
+    return SimpleNamespace(trainer_id=trainer, dvs=(1, 2, 3, 4), species=19, dex=19, level=level, experience=experience,
+                           egg=False, friendship=0)
+
+
+def test_a_trainee_that_left_the_party_keeps_its_best_level_for_a_reload():
+    """Each table forgot the Pokémon it first saw, so the trainee held longest went first once it left the party,
+    and one new Pokémon was enough with 64 on record (ledger.KEEP_MONS). A reload to the autosave from before its
+    last level, at most 20 autosaves of 300 game seconds back (config.py), then counted that level again."""
+    kept = Achievements()
+
+    def look(*party):
+        snapshot = reading()
+        snapshot.party = party
+        return kept.observe(snapshot, 1, 3)
+
+    look(mon(1, 50, 100000))
+    for trainer in range(2, 65):
+        look(mon(1, 50, 100000), mon(trainer))
+    assert look(mon(1, 51, 110000)) == ['experience', 'trained', 'level']
+    look(mon(65))                                # the trainee goes to the box and a new Pokémon comes out
+    kept.restored()                              # a reload to the autosave from before the level
+    assert look(mon(1, 50, 100000)) == []
+    assert look(mon(1, 51, 110000)) == []
 
 
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):
