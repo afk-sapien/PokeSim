@@ -672,8 +672,8 @@ class Emulator(EmulatorBase):
 
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
-        ladder again. A hatch, a better copy caught and a catch for a linked adventure restart the stall
-        clock and leave the ladder alone (stalls.collected)."""
+        ladder again. A better copy caught and a catch for a linked adventure restart the stall clock and
+        leave the ladder alone (stalls.collected)."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)

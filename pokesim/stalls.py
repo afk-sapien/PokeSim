@@ -136,13 +136,14 @@ def held(snapshot):
 
 
 def collected(previous, snapshot, rarity, demand):
-    """True when a Gold, Silver or Crystal run hatched an egg, caught a better copy, caught a copy
-    for a linked adventure or evolved one for it (evolved_for_peer) since the ``previous`` snapshot.
+    """True when a Gold, Silver or Crystal run caught a better copy, caught a copy for a linked
+    adventure or evolved one for it (evolved_for_peer) since the ``previous`` snapshot.
 
     A finished run with every entry and a level 100 team spends its play on these, and none is a new
     best (Supervisor.progressed), so the stall alert fired every hour between League wins while the
     run caught, hatched and traded. Other catches are churn and count nothing, as GEN1_HELD_RISE
-    counts no catch in these games.
+    counts no catch in these games. A hatch is the Supervisor's own, once per egg (runtime.achievement),
+    so a load back to the egg and the same hatch again counts nothing.
 
     A better copy is better as the PC counts it (pcvalue.verdict): at least RARITY_STEP times rarer
     than the rarest copy of its species held before. A species with no copy held before has no copy to
@@ -157,15 +158,10 @@ def collected(previous, snapshot, rarity, demand):
     from .pcvalue import RARITY_STEP
     from .runtime.ledger import pokemon_key as key
 
-    # The egg keeps its species, trainer and DVs when it hatches.
-    hatched = {key(mon) for mon in previous.party if mon.egg} & {key(mon) for mon in snapshot.party if not mon.egg}
-    before = [mon for mon in (*previous.party, *previous.stored) if not mon.egg] if hatched else None
-    if hatched and hatched - {key(mon) for mon in before}:
-        return True
     # A catch adds a Pokémon, so most looks end here. An evolution keeps the count.
     if len(snapshot.party) + len(snapshot.stored) <= len(previous.party) + len(previous.stored):
         return evolved_for_peer(previous, snapshot, demand)
-    before = before or [mon for mon in (*previous.party, *previous.stored) if not mon.egg]
+    before = [mon for mon in (*previous.party, *previous.stored) if not mon.egg]
     known = {(mon.species, key(mon)) for mon in before}
     new = [mon for mon in (*snapshot.party, *snapshot.stored)
            if not mon.egg and (mon.species, key(mon)) not in known]
