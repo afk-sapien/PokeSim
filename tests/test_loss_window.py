@@ -7,11 +7,16 @@ window. Each caller plays the same game minutes: live Red and Gold, the gate, a 
 ladder and find_stalls.
 """
 import hashlib
+import io
 import json
+import threading
+from contextlib import closing, nullcontext
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from pokecore.emulator_state import checkpoint_metadata
 from pokesim import scenarios
 from pokesim.emulator import Emulator
 from pokesim.events import RunMemory
@@ -21,6 +26,7 @@ from pokesim.replay import rung
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch, Scenario
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, LOSS_GAME_MINUTES, LOSS_LIMIT, LossLoop, StallWatch
+from pokesim.store import Store
 from pokesim.strategy_data import MAPS
 from test_events import snap
 from test_strategy import mon
@@ -143,7 +149,8 @@ def gen2(minute, tape):
                            owned=frozenset({134}), badges=changes.get('badges', 0x00FF), hall_of_fame_count=3,
                            event_flags=changes.get('flags', b'\x01'), party=(vaporeon,), stored=(),
                            in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50,
-                           all_fainted=where == 'lost', pockets={'balls': ()})
+                           all_fainted=where == 'lost', pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(), step_count=0,
+                           breeding_compatible=False)
 
 
 def gen2_policy(**fields):
@@ -153,46 +160,72 @@ def gen2_policy(**fields):
 
 
 def live_red(plan, tmp_path, monkeypatch):
+    """Red's worker: each reading goes through Emulator._observe, and a reload resets what a load resets."""
     stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
-    emu = SimpleNamespace(stall=stall, loop_guard=None, store=None, policy=SimpleNamespace(goal=None, on_restore=lambda: None),
-                          supervisor=Supervisor(), play_clock=SimpleNamespace(frames=0), frame=0, prev_snapshot=None,
-                          mem=SimpleNamespace(seen_maps=set(), championships=0))
+    emu = Emulator.__new__(Emulator)
+    emu.stall, emu.loop_guard, emu.supervisor, emu.mem = stall, None, Supervisor(), RunMemory()
+    emu.policy = SimpleNamespace(goal=None, on_restore=lambda: None)
+    emu.pb, emu.store, emu.play_clock = Mock(), Mock(), Mock(frames=0)
+    emu.store.observation_reads.return_value = nullcontext()
+    emu._enforce_options, emu._handle_events, emu._state_bytes, emu._manifest = Mock(), Mock(), Mock(), Mock()
+    emu.prev_snapshot, emu.pending, emu.rom_sha1, emu.lock = None, [], 'unverified-test-rom', threading.Lock()
+    emu.last_pos = emu.invalid_frame = emu.battle_frame = None
     stall.progress(0, 0.0)
     for minute in range(len(plan)):
         emu.play_clock.frames = emu.frame = minute * MINUTE
         if tape.hung(minute):
-            # Emulator._unstick loads a save from before the battle, and every load resets the run's reads.
+            # Emulator._unstick loads a save from before the battle, and the load resets the run's reads this way.
             tape.reload(minute)
             Emulator._reset_transient(emu, clear_observation=True)
         reading = gen1(minute, tape)
-        # As Emulator._observe_snapshot does.
-        Emulator._watch_boss(emu, emu.prev_snapshot, reading)
-        Emulator._note_progress(emu, reading)
-        emu.prev_snapshot = reading
+        monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: reading)
+        emu._observe()
         if stall.stalled(minute * MINUTE):
             return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
     return None
 
 
 def live_gold(plan, tmp_path, monkeypatch):
+    """Gold's worker: each reading goes through Gen2Emulator._observe, and a reload through its
+    _load_state_file. What the observation writes to the journal and the PC is left out."""
+    from pokesim.gen2 import emulator as module
+    from pokesim.gen2 import npc_trades, release, steps
+    from pokesim import pcvalue
     stall, tape = StallWatch(game_minutes=QUIET, real_minutes=0), Tape(plan)
-    emu = SimpleNamespace(stall=stall, loop_guard=None, store=None, policy=gen2_policy(), data=SimpleNamespace(map_ids={}),
-                          history={'maps': set(), 'league': 0}, play_clock=SimpleNamespace(frames=0),
-                          supervisor=Supervisor(), previous=None)
+    for owner, name, value in ((module, 'game_clock', lambda *args: None), (module.journal, 'events', lambda *args: ()),
+                               (module.journal, 'party_events', lambda *args: ()), (steps, 'observe_mew', lambda *args: None),
+                               (npc_trades, 'completed', lambda *args: ()), (pcvalue, 'full_notice', lambda *args: False),
+                               (release, 'headroom', lambda snapshot: 1),
+                               (module, 'open_state', lambda path: io.BytesIO(b'state'))):
+        monkeypatch.setattr(owner, name, value)
+    emu = module.Emulator.__new__(module.Emulator)
+    emu.stall, emu.loop_guard, emu.supervisor, emu.store = stall, None, Supervisor(), Store(tmp_path / 'gold')
+    emu.store.upgrade_trade_preferences = lambda party: None
+    emu.policy = gen2_policy(menu=None, load_state_dict=lambda state: None)
+    emu.data = SimpleNamespace(map_ids={'INDIGO_PLATEAU_POKECENTER_1F': 2}, species={134: {'name': 'Vaporeon'}})
+    emu.history = {'maps': [1, 9], 'owned': [134], 'badges': 0x00FF, 'league': 3, 'npc_trades': []}
+    emu.pb, emu.play_clock, emu.rom_sha1, emu.frame = Mock(), Mock(frames=0), 'rom', 0
+    emu.tracker, emu.statistics, emu.audio, emu.steps = Mock(), Mock(previous=None), Mock(), SimpleNamespace(value={'total': 0})
+    emu._sync_options, emu._champion_shop, emu._event, emu._sync_clock = Mock(), Mock(), Mock(), Mock()
+    emu._publish_frame = Mock()
+    emu.releases = SimpleNamespace(observe=lambda *args: ())
+    emu.previous = emu.invalid_frame = emu.screen_key = emu.battle_frame = None
+    emu.preparation, emu.manual_mode, emu.explored, emu.progress_key = True, False, set(), None
+    emu._read = lambda observe=False: gen2(emu.frame // MINUTE, tape)
+    save = emu.store.write_checkpoint(b'state', {**checkpoint_metadata(), 'generation': 2, 'rom_sha1': 'rom', 'frame': 0,
+                                                 'policy_state': {}, 'run_memory': {}, 'gen2_history': emu.history})
     stall.progress(0, 0.0)
-    before = None
-    for minute in range(len(plan)):
-        emu.play_clock.frames = minute * MINUTE
-        if tape.hung(minute):
-            # A load forgets the last reading (Emulator._load_state_file).
-            tape.reload(minute)
-            before = emu.previous = None
-        reading = gen2(minute, tape)
-        Gen2Emulator._watch_boss(emu, before, reading, 0.0)
-        Gen2Emulator._note_progress(emu, reading, 0.0)
-        before = reading
-        if stall.stalled(minute * MINUTE):
-            return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
+    with closing(emu.store):
+        for minute in range(len(plan)):
+            emu.play_clock.frames = emu.frame = minute * MINUTE
+            if tape.hung(minute):
+                # Emulator._unstick loads a save from before the battle.
+                tape.reload(minute)
+                emu._load_state_file(save)
+                emu.play_clock.frames = emu.frame = minute * MINUTE
+            emu._observe()
+            if stall.stalled(minute * MINUTE):
+                return minute, stall.quiet_reason(minute * MINUTE, stall.game_frames)
     return None
 
 
