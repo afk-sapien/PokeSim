@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import threading
+import time
 from contextlib import closing, nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -37,15 +38,17 @@ QUIET_REASON = f'nothing achieved for {QUIET} game minutes'
 
 
 def schedule(*legs):
-    """(where, experience, fields) for each game minute, from (minutes, where, earning) legs and an optional
-    count of levels the leg's first minute gains. ``where`` is 'out', 'league' or 'lost', a League room where
-    the party blacks out. Earning minutes gain experience."""
+    """(where, experience, fields) for each game minute, from (minutes, where, earning) legs, an optional
+    count of levels the leg's first minute gains and optional fields each of its minutes reads, such as the
+    Pokémon ``boxed`` or a ``battle`` that cannot end (Tape). ``where`` is 'out', 'league' or 'lost', a League
+    room where the party blacks out. Earning minutes gain experience."""
     minutes, experience, level = [], 100000, 0
-    for length, where, earning, *grown in legs:
-        level += grown[0] if grown else 0
+    for length, where, earning, *extra in legs:
+        level += extra[0] if extra else 0
+        changes = extra[1] if len(extra) > 1 else {}
         for _ in range(length):
             experience += 100 if earning else 0
-            minutes.append((where, experience, {'level_up': level}))
+            minutes.append((where, experience, {'level_up': level, **changes}))
     return minutes
 
 
@@ -59,6 +62,21 @@ TWO_LOSSES = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), *LOST_RUN
 TRAINED_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True), *LOST_RUN, (7, 'out', False))
 # The same with a level past the best between them, which is durable: the second loss starts the window again.
 LEVEL_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True, 1), *LOST_RUN, (7, 'out', False))
+# Two lost runs with nothing earned between them, where the reading that opens the second run's attempt
+# also gains a level past the best. The level is the attempt's, so its loss gives it back and the second
+# loss, minute 52, trips. Crediting the level before the attempt opens makes it durable credit between
+# the losses, so the second loss starts the window again and nothing trips.
+LEVEL_AT_ENTRY = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), (24, 'league', True, 1), (1, 'lost', False),
+                          (7, 'out', False))
+# A lost League run, a release of a Pokémon a linked adventure asks for (WANTED) and a second run whose first
+# battle cannot end. A caller that reloads out of it, at minute 34, loses that attempt with nothing durable
+# earned since the first loss, and the save it loads holds the Pokémon again, which is no catch. So the window
+# runs on from the first loss and trips at 45, as on a caller still in the battle. A Gen II load that kept the
+# reading from before it counts the Pokémon as a catch for that adventure and trips at 54.
+BOX5, BOX4 = {'boxed': 5}, {'boxed': 4}
+HUNG_IN_LEAGUE = schedule((1, 'out', False, 0, BOX5), (24, 'league', True, 0, BOX5), (1, 'lost', False, 0, BOX5),
+                          (2, 'out', False, 0, BOX4), (2, 'league', False, 0, BOX4),
+                          (1, 'league', False, 0, {**BOX4, 'battle': True}), (30, 'out', False, 0, BOX5))
 # Short lost runs with training between each. The LOSS_LIMIT-th loss, minute 89, is a loss loop, which the
 # shadow check only logs, and each run is shorter than the window, so nothing trips.
 LOOP = schedule(*[(5, 'out', True), (9, 'league', True), (1, 'lost', False)] * LOSS_LIMIT, (5, 'out', True))
@@ -92,6 +110,7 @@ CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'box
               (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
 CASES = {'one loss': (ONE_LOSS, (45, QUIET_REASON)), 'two losses': (TWO_LOSSES, (52, QUIET_REASON)),
          'trained between': (TRAINED_BETWEEN, (52, QUIET_REASON)), 'level between': (LEVEL_BETWEEN, None),
+         'level at entry': (LEVEL_AT_ENTRY, (52, QUIET_REASON)), 'hung in league': (HUNG_IN_LEAGUE, (45, QUIET_REASON)),
          'loss loop in shadow': (LOOP, None), 'credit': (CREDIT, (65, QUIET_REASON))}
 # A Red run that loses a League run every 25 game minutes, 30 times, and releases a Pokémon and catches one
 # again halfway between losses. Each catch is a rise in Pokémon held, which restarts the stall clock but is
@@ -139,22 +158,31 @@ def gen1(minute, tape):
                 **battle)
 
 
+# The species a Gen II box holds when a plan says how many are ``boxed``, one Pokémon each. The last is one a
+# linked adventure asks for (gen2_policy), so it is boxed only at 5.
+BOXED = (16, 19, 21, 23, 147)
+WANTED = BOXED[-1]
+
+
 def gen2(minute, tape):
     """A Gen II reading. Map 9 is a League room."""
     where, experience, changes = tape.at(minute)
+    stored = tuple(SimpleNamespace(trainer_id=1, dvs=(slot, 0, 0, 0), species=species, dex=species, level=5, experience=135,
+                                   egg=False, friendship=0, nick='BOXED', name='BOXED', hp=20, status=0)
+                   for slot, species in enumerate(BOXED[:changes.get('boxed', 0)]))
     vaporeon = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=134, dex=134, level=60 + changes.get('level_up', 0),
                                experience=experience, egg=False, friendship=0, nick='VAPOREON', name='VAPOREON',
                                hp=0 if where == 'lost' else 100, status=0)
     return SimpleNamespace(valid=True, started=True, map=1 if where == 'out' else 9, map_name='Route 1', x=5, y=5,
                            owned=frozenset({134}), badges=changes.get('badges', 0x00FF), hall_of_fame_count=3,
-                           event_flags=changes.get('flags', b'\x01'), party=(vaporeon,), stored=(),
+                           event_flags=changes.get('flags', b'\x01'), party=(vaporeon,), stored=stored,
                            in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50,
                            all_fainted=where == 'lost', pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(), step_count=0,
                            breeding_compatible=False)
 
 
 def gen2_policy(**fields):
-    return SimpleNamespace(in_league=lambda snapshot: snapshot.map == 9, goal=None, collection={}, demand={},
+    return SimpleNamespace(in_league=lambda snapshot: snapshot.map == 9, goal=None, collection={}, demand={WANTED: 1},
                            constant=lambda snapshot: 'LANCES_ROOM' if snapshot.map == 9 else 'ROUTE_1',
                            hopeless_battle=lambda snapshot: False, **fields)
 
@@ -174,8 +202,10 @@ def live_red(plan, tmp_path, monkeypatch):
     for minute in range(len(plan)):
         emu.play_clock.frames = emu.frame = minute * MINUTE
         if tape.hung(minute):
-            # Emulator._unstick loads a save from before the battle, and the load resets the run's reads this way.
+            # Emulator._unstick loses a boss attempt under way and loads a save from before the battle, and the
+            # load resets the run's reads this way.
             tape.reload(minute)
+            emu.supervisor.lost(stall, None, emu.play_clock.frames, time.time())
             Emulator._reset_transient(emu, clear_observation=True)
         reading = gen1(minute, tape)
         monkeypatch.setattr('pokesim.emulator.read_snapshot', lambda *args: reading)
@@ -219,8 +249,9 @@ def live_gold(plan, tmp_path, monkeypatch):
         for minute in range(len(plan)):
             emu.play_clock.frames = emu.frame = minute * MINUTE
             if tape.hung(minute):
-                # Emulator._unstick loads a save from before the battle.
+                # Emulator._unstick loses a boss attempt under way and loads a save from before the battle.
                 tape.reload(minute)
+                emu.supervisor.lost(stall, None, emu.play_clock.frames, time.time())
                 emu._load_state_file(save)
                 emu.play_clock.frames = emu.frame = minute * MINUTE
             emu._observe()
