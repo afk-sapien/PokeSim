@@ -970,10 +970,11 @@ def play(scenario, rom=None, progress=None):
             if run.frame - clock.frame >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
-            hopeless = battle_frame is not None and watch.hopeless(snapshot)
             # A battle times out on the application's own limit, so a replay gives it no more time than the app.
-            if battle_frame and (run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
-                                 or hopeless):
+            # As in both live guards, the timeout comes before the question whether the battle can end.
+            timed_out = bool(battle_frame) and run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
+            hopeless = battle_frame is not None and not timed_out and watch.hopeless(snapshot)
+            if battle_frame and (timed_out or hopeless):
                 # The application reloads a save from before a battle that never ends, and restarts
                 # the League attempt from its entry save when that did not help. Gen II restarts it at
                 # once when the battle inside the League cannot be won. The same reload is not repeated:

@@ -246,6 +246,35 @@ def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, mon
     assert reloads == [CANNOT_END] * 2 and result['failure'] == 'a battle could not end after 2 reloads'
 
 
+@pytest.mark.parametrize('hopeless', [False, True])
+def test_a_replay_names_a_timed_out_battle_as_the_app_does(tmp_path, monkeypatch, hopeless):
+    # Both live guards ask about the timeout before they ask whether the battle can end, so a battle past
+    # the limit reloads as one that never ended, even when the player has also found it cannot end.
+    import pokesim.scenarios as scenarios
+    from pokesim import config
+    from pokesim.runtime.reload import FRAMES_PER_SECOND
+    from pokesim.runtime.supervision import NEVER_ENDED
+    limit = config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    snapshot = SimpleNamespace(in_battle=2, trainer_class=27, enemy_species=0, started=True, map=0x1A01,
+                               map_name='Route 32', party=[])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    run.frame = begun = 1000
+    reloads = []
+    run.reload = lambda path, why: reloads.append(why)
+    run.step = lambda snapshot: setattr(run, 'frame', run.frame + 60)
+    run.waiting = lambda snapshot: False
+    # The battle began at frame 1000, and the player finds it cannot end only once it has run past the limit.
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: begun,
+                       hopeless=lambda snapshot: hopeless and run.frame - begun > limit)
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint))
+    assert reloads == [NEVER_ENDED]
+    assert result['failure'] == 'battle never ended after a reload that brought the same battle back'
+
+
 def test_a_replay_with_a_fallback_tries_each_save_once_before_it_ends_at_the_same_battle(tmp_path, monkeypatch):
     # The same reload is not repeated: the second reload goes to the fallback, as the application's goes to
     # the League entry save, and only the next one, to the same fallback, would repeat a reload.
