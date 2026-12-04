@@ -153,6 +153,26 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
     assert restarts == [2.0]
 
 
+def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
+    """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:927-928 calls _unstick, which
+    climbs at 808-810) before any reading set the bests. The first valid reading is no achievement, so the rung
+    stands, and the first new area starts the ladder again (docs/design/achievement-credit.md section 11)."""
+    from test_supervision import never
+
+    from pokesim.gen2.emulator import Emulator
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    emu, restarts = emulator({})
+    emu.supervisor.reloads = 0
+    emu.supervisor.climb('game state glitched', never)
+    assert emu.supervisor.reloads == 1
+    Emulator._note_progress(emu, gen2_look([TEAM]), 0.0)
+    assert emu.supervisor.reloads == 1
+    emu.history['maps'].append(2)
+    Emulator._note_progress(emu, gen2_look([TEAM]), 1.0)
+    assert emu.supervisor.reloads == 0
+    assert restarts == [1.0]
+
+
 def test_the_replay_judge_counts_a_hatch_a_better_copy_and_a_catch_for_a_linked_adventure(monkeypatch):
     from pokesim.scenarios import Gen2Watch
     monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))

@@ -136,6 +136,29 @@ def test_a_store_main_wrote_keeps_every_best(tmp_path):
                                                        'level', 'held', 'rise']
 
 
+def test_a_first_reading_past_mains_level_and_held_counts_once_at_deploy(tmp_path):
+    """Main kept the levels and the most held in its shadow ledger, saved at most once a game minute
+    (ledger.ProgressLedger.look), so a deploy can restore a game a level or a catch past them. The first reading
+    counts that once, and the level starts the ladder again. The alert clock is new at a deploy anyway
+    (stalls.StallWatch), and the second reading counts nothing."""
+    with closing(Store(tmp_path)) as store:
+        for key, value in MAIN_STORE.items():
+            store.set(key, value)
+        store.clock = lambda: 100000
+        live = Supervisor(store)
+        live.reloads = 3
+
+        def look():
+            snapshot = reading(level=62, experience=1000, badges=0x00FF)
+            snapshot.owned = frozenset({1, 134})
+            return live.progressed(snapshot, 3, 1, 7)
+
+        assert look() == ['level', 'held'] and live.reloads == 0
+        live.reloads = 3
+        assert look() == [] and live.reloads == 3
+        assert Supervisor(store).progressed(reading(level=62, experience=1000, badges=0x00FF), 3, 1, 7) == []
+
+
 def mon(trainer, level=20, experience=8000):
     return SimpleNamespace(trainer_id=trainer, dvs=(1, 2, 3, 4), species=19, dex=19, level=level, experience=experience,
                            egg=False, friendship=0)
