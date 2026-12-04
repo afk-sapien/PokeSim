@@ -117,7 +117,7 @@ def test_a_store_main_wrote_keeps_every_best(tmp_path):
         assert kept.eggs == {'1/5,6,7,8/175': 9}
         assert (kept.levels, kept.held) == ({'1/1,2,3,4/133': 61}, 6)
         assert store.get(BEST_KEY) == {'bests': kept.bests, 'trained': kept.trained, 'eggs': kept.eggs,
-                                       'levels': kept.levels, 'held': 6}
+                                       'levels': kept.levels, 'held': 6, 'copies': []}
 
         def look(level, experience, badges, cycles, areas, wins, held):
             snapshot = reading(level=level, experience=experience, badges=badges)

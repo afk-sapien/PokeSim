@@ -753,7 +753,8 @@ class Gen2Watch(PlannerMarks):
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
         earned = bool(self.supervisor.progressed(snapshot, len(self.maps), self.league))
         from .gen2.postgame import tail
-        if collected(self.previous, snapshot, lambda mon: tail(data, mon), getattr(policy, 'demand', None) or {}):
+        if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),
+                                                         getattr(policy, 'demand', None) or {})):
             earned = True
         if policy is not None:
             from .gen2 import marathon

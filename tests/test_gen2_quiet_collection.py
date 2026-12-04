@@ -258,3 +258,21 @@ def test_a_hatch_replayed_after_a_load_counts_nothing(monkeypatch):
     egg, hatched = gen2_look([TEAM, mon(PIKACHU, FAIR, egg=True)]), gen2_look([TEAM, mon(PIKACHU, FAIR)])
     assert live({}, [egg, hatched, None, egg, hatched]) == [1.0]
     assert judged([egg, hatched, None, egg, hatched]) == [False, True, False, False]
+
+
+def test_a_catch_or_an_evolution_replayed_after_a_load_counts_nothing(monkeypatch):
+    """Emulation is deterministic, so a load from before a better copy was caught can catch the very same
+    Pokémon again. It counts once, as a badge won back after a load does. Another copy caught after the load
+    is another Pokémon, so it counts, as a copy caught after one left for a linked adventure does."""
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    held = [mon(PIKACHU, COMMON)]
+    before = gen2_look([TEAM], held)
+    caught = gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=2)])
+    other = gen2_look([TEAM], [*held, mon(PIKACHU, RARE, trainer=3)])
+    looks = [before, caught, None, before, caught, None, before, other]
+    assert live({}, looks) == [1.0, 7.0]
+    assert judged(looks) == [False, True, False, False, False, True]
+    kept = [mon(NIDOQUEEN, RARE, trainer=7, stat_exp=VETERAN)]
+    young = gen2_look([TEAM, mon(NIDORINA, FAIR, trainer=2)], kept)
+    grown = gen2_look([TEAM, mon(NIDOQUEEN, FAIR, trainer=2)], kept)
+    assert judged([young, grown, None, young, grown], {NIDOQUEEN: 1}) == [False, True, False, False]

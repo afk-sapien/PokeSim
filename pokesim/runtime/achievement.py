@@ -16,7 +16,8 @@ a reading achieved, in this order:
   and Yellow pass the count, while stalls.GEN1_HELD_RISE lives.
 
 ``ACTIVITY`` restarts a stall clock but is no durable progress, so it ends no quiet stretch. A held
-count leaves the reload ladder alone (``KEEPS_LADDER``).
+count leaves the reload ladder alone (``KEEPS_LADDER``). ``credit`` keeps the Gold, Silver and Crystal
+copies stalls.collected credited, so a load that makes one again counts nothing.
 
 The first reading only sets each best, so a start or a restart counts nothing. A reload that replays a
 best counts nothing either. With a store, the bests are kept under ``BEST_KEY`` and the flags under
@@ -85,6 +86,8 @@ class Achievements:
         self.eggs = {str(key): int(value) for key, value in (saved.get('eggs') or {}).items()}
         self.levels = {str(key): int(value) for key, value in (saved.get('levels') or {}).items()}
         self.held = saved.get('held')
+        # The Gold, Silver and Crystal copies stalls.collected credited (``credit``), oldest first.
+        self.copies = dict.fromkeys(str(key) for key in saved.get('copies') or ())
         # The story flags ever set, read from the store at the first reading, and the last reading's count held.
         self.flags, self.last_held = b'', None
         if old:
@@ -96,6 +99,17 @@ class Achievements:
         """A load or a power cycle brought back the party and boxes of an older game, so the rise in Pokémon
         held counts from the next reading, as main's previous snapshot did."""
         self.last_held = None
+
+    def credit(self, mons):
+        """The Pokémon of ``mons`` never credited before, as stalls.collected names them, which it keeps.
+        Emulation is deterministic, so a load from before a catch or an evolution can make the very same
+        Pokémon again, with its trainer, DVs and species, and it counts once."""
+        new = [mon for mon in mons if mon_key(mon) not in self.copies]
+        if new:
+            self.copies.update(dict.fromkeys(mon_key(mon) for mon in new))
+            trim(self.copies, ())
+            self._save()
+        return new
 
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
@@ -193,4 +207,4 @@ class Achievements:
     def _save(self):
         if self.store is not None:
             self.store.set(BEST_KEY, {'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs,
-                                      'levels': self.levels, 'held': self.held})
+                                      'levels': self.levels, 'held': self.held, 'copies': list(self.copies)})

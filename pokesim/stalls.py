@@ -136,8 +136,9 @@ def held(snapshot):
 
 
 def collected(previous, snapshot, rarity, demand):
-    """True when a Gold, Silver or Crystal run caught a better copy, caught a copy for a linked
-    adventure or evolved one for it (evolved_for_peer) since the ``previous`` snapshot.
+    """The Pokémon a Gold, Silver or Crystal run caught as a better copy, caught for a linked adventure
+    or evolved for one (evolved_for_peer) since the ``previous`` snapshot. Achievements.credit takes
+    those it never credited, so a load from before one and the same Pokémon again counts once.
 
     A finished run with every entry and a level 100 team spends its play on these, and none is a new
     best (Supervisor.progressed), so the stall alert fired every hour between League wins while the
@@ -153,7 +154,7 @@ def collected(previous, snapshot, rarity, demand):
     (runtime.ledger.pokemon_key) not held before, so a box read twice in one look adds nothing.
     """
     if previous is None or not (previous.valid and previous.started and snapshot.valid and snapshot.started):
-        return False
+        return []
     from collections import Counter
     from .pcvalue import RARITY_STEP
     from .runtime.ledger import pokemon_key as key
@@ -166,21 +167,20 @@ def collected(previous, snapshot, rarity, demand):
     new = [mon for mon in (*snapshot.party, *snapshot.stored)
            if not mon.egg and (mon.species, key(mon)) not in known]
     if not new:
-        return False
+        return []
     species = {mon.species for mon in new}
     counts, best = Counter(), {}
     for mon in before:
         counts[mon.species] += 1
         if mon.species in species:
             best[mon.species] = min(rarity(mon), best.get(mon.species, 1.0))
-    return any(demand.get(mon.species) and counts[mon.species] < demand[mon.species] + 1
-               or mon.species in best and rarity(mon) * RARITY_STEP <= best[mon.species] for mon in new)
+    return [mon for mon in new if demand.get(mon.species) and counts[mon.species] < demand[mon.species] + 1
+            or mon.species in best and rarity(mon) * RARITY_STEP <= best[mon.species]]
 
 
 def evolved_for_peer(previous, snapshot, demand):
-    """True when a party Pokémon evolved since ``previous`` into a species in ``demand``, the evolved
-    copy could travel to a linked adventure (training.could_travel) and no copy of that species held
-    before could.
+    """The party Pokémon that evolved since ``previous`` into a species in ``demand``, could travel to a
+    linked adventure (training.could_travel) and found no copy of that species held before that could.
 
     An evolution keeps the held count, so the catch rules never see it. A Crystal run past the League
     whose stones went only to spare copies for its peers counted none of them, and the gate stopped it
@@ -190,17 +190,16 @@ def evolved_for_peer(previous, snapshot, demand):
     the party slot and runtime.ledger.pokemon_key.
     """
     if not demand:
-        return False
+        return []
     from .runtime.ledger import pokemon_key
     evolved = [after for before, after in zip(previous.party, snapshot.party)
                if after.species != before.species and demand.get(after.species) and not after.egg and not before.egg
                and pokemon_key(before) == pokemon_key(after)]
     if not evolved:
-        return False
+        return []
     from .gen2.training import could_travel
-    return any(could_travel(mon) and not any(could_travel(old) for old in (*previous.party, *previous.stored)
-                                             if old.species == mon.species and not old.egg)
-               for mon in evolved)
+    return [mon for mon in evolved if could_travel(mon) and not any(
+        could_travel(old) for old in (*previous.party, *previous.stored) if old.species == mon.species and not old.egg)]
 
 
 # Losses to one boss within LOSS_GAME_MINUTES that make a loss loop (LossLoop).
