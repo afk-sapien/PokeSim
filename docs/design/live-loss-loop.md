@@ -85,7 +85,7 @@ The rows and alerts a hold or its rounds can repeat, checked against review find
 
 What bounds them: the quiet row runs at 4 a real day for the life of the fault, the `plan` row at one per round, and the rest once per stretch or once per held battle. Journal rows are never pruned by default (`config.py:66`, `store.py:531-533`), so a fault left for days grows the journal by those rates.
 
-One effect to watch: a round whose reload goes back before an area's first entry writes that area's row again, since Red, Blue and Yellow restore the areas seen from the save (`emulator.py:364`, `events.py:267-271`). Before the League, the sweep reads the newest area row as progress (`app/progress_sweep.py:104-107`), so rounds can keep the watchdog's stalled alert quiet. The quiet "Stuck?" row does not move, so the owner still hears every 6 hours.
+One effect the build fixes: a round whose reload goes back before an area's first entry writes that area's row again, since Red, Blue and Yellow restore the areas seen from the save (`emulator.py:364`, `events.py:267-271`). Before the League, the sweep reads the newest area row as progress (`app/progress_sweep.py:104-107`), so rounds can keep the watchdog's stalled alert quiet. The quiet "Stuck?" row does not move, so the owner still hears every 6 hours. The build does not leave this to watching: a round's replayed area row must not read as progress to the sweep, fixed where it is cheapest and shipped with a failing test.
 
 The report button (`goal-system.md` section 9) is not built. When it is, it attaches the filtered report, never the raw capture's `.state` files.
 
