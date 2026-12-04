@@ -95,6 +95,8 @@ class ProgressLedger:
         # The last read's activity, and when the net rows were last read and the ledger last kept.
         self.motion = self.read_at = self.saved_at = None
         self.dirty = self.failed = False
+        # The ledger rows of climbs the store has not kept yet. Each is written with the stretch (_save).
+        self.unwritten = []
         saved = store.get(KEY) if store is not None else None
         try:
             self._load(saved if isinstance(saved, dict) else {})
@@ -155,8 +157,7 @@ class ProgressLedger:
             self._read_rows(now)
         if self.rung < LAST_RUNG and now >= self.due:
             self._climb(now, 'quiet', '')
-        if self.dirty and (self.saved_at is None or now - self.saved_at >= MINUTE):
-            self._save(now)
+        self._keep(now)
 
     @shadow
     def durable(self, why, frame=None):
@@ -164,6 +165,7 @@ class ProgressLedger:
         now = self._ready()
         if now is not None:
             self._end(why, now if frame is None else frame)
+            self._keep(now)
 
     def _end(self, why, frame):
         if frame >= self.since:
@@ -172,7 +174,7 @@ class ProgressLedger:
     def _start(self, frame, why):
         self.since, self.began, self.rung, self.due, self.last = frame, why, 0, frame + LIMIT, None
         self.activity, self.actions, self.hiding = frame, {}, {}
-        self._save(frame)
+        self.dirty, self.saved_at = True, None
 
     def _read_rows(self, now):
         """End the stretch at each net row no snapshot shows: a marathon checkpoint, and an improve row
@@ -201,18 +203,20 @@ class ProgressLedger:
         self._read_rows(now)
         if self.rung < LAST_RUNG:
             self._climb(now, trigger, guard, loop)
+        self._keep(now)
 
     def _climb(self, now, trigger, guard, loop=False):
         tier = CIRCLING if self.activity > (self.last[0] if self.last else self.since) else FROZEN
+        guards = self._guards(now)
         self.rung = LAST_RUNG if loop else self.rung + 1
         self.due, self.last = now + INTERVAL, (now, trigger)
         hidden = {kind: {'episodes': episodes, 'first': first, 'last': last, 'game_minutes': round(frames / MINUTE, 1)}
                   for kind, (episodes, first, last, frames) in self.hiding.items()}
-        stall_truth.write(self.store, 'ledger', source='ledger', rung=self.rung, since=self.since, began=self.began,
-                          limit=LIMIT, tier=tier, trigger=trigger, guard=guard, loop=loop,
-                          quiet_game_minutes=round((now - self.since) / MINUTE, 1), acted=dict(self.actions),
-                          guards=self._guards(now), hidden=hidden)
-        self._save(now)
+        self.unwritten.append({'frame': now, 'rung': self.rung, 'since': self.since, 'began': self.began,
+                               'limit': LIMIT, 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
+                               'quiet_game_minutes': round((now - self.since) / MINUTE, 1),
+                               'acted': dict(self.actions), 'guards': guards, 'hidden': hidden})
+        self.dirty, self.saved_at = True, None
 
     def _guards(self, now):
         """The bundles, help requests and restarts of the stretch, counted by what each was about."""
@@ -258,14 +262,26 @@ class ProgressLedger:
                 'last': list(self.last) if self.last else None, 'activity': self.activity, 'acted': self.actions,
                 'hidden': self.hiding, 'after': self.after, 'rows': list(self.rows)}
 
+    def _keep(self, now):
+        """Keep the stretch once a game minute, and at once when it began or climbed, or when the last save
+        failed."""
+        if self.dirty and (self.saved_at is None or now - self.saved_at >= MINUTE):
+            self._save(now)
+
     def _save(self, now):
-        self.saved_at = now
+        """Keep the stretch with the ledger rows of its climbs, in one transaction. A failed save leaves both for
+        the next call, which tries again."""
         try:
-            self.store.set(KEY, self.state())
-            self.dirty = False
+            with self.store.transaction() as db:
+                for row in self.unwritten:
+                    stall_truth.record(db, 'ledger', source='ledger', **row)
+                self.store.set(KEY, self.state())
         except Exception as error:
-            # The shadow must never cost the run a decision. The next minute tries again.
+            # The shadow must never cost the run a decision.
+            self.saved_at = None
             log.warning('Cannot keep the progress ledger: %s', error)
+            return
+        self.dirty, self.saved_at, self.unwritten = False, now, []
 
 
 # A ledger that keeps nothing, for a worker without a Supervisor, as a test's stand-in may be.

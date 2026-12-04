@@ -333,22 +333,20 @@ class Supervisor:
         ``areas`` and ``wins`` are the run's areas visited and League wins, and ``held`` the Pokémon held,
         for Red, Blue and Yellow while stalls.GEN1_HELD_RISE lives.
 
-        observe has kept the reading by the time the ladder starts again, so a busy database at the ladder's save
-        must not fail the pass, or the reasons are lost: the next look finds them kept. The ladder stays at the
-        bottom in memory and is kept at the next look, before anything else.
+        The reasons come from memory, so no write may fail the pass that found them. The ladder starts again
+        from the bottom in memory and is kept after the reading, and a busy database leaves it for the next look.
         """
-        if self.unkept:
-            self._save()
         reasons = self.achievements.observe(snapshot, areas, wins, held)
         self.ledger.look(snapshot, durable(reasons))
-        if any(reason not in KEEPS_LADDER for reason in reasons):
+        if any(reason not in KEEPS_LADDER for reason in reasons) and (self.reloads or self.exhausted):
+            self.reloads, self.exhausted, self.unkept = 0, False, True
+        if self.unkept:
             try:
-                self.reset()
+                self._save()
             except Exception as error:
                 if not busy(error):
                     raise
                 log.warning('The ladder waits for the next look, the database was busy: %s', error)
-                self.unkept = True
         return reasons
 
     def watch_boss(self, boss, blackout, stall=None, guard=None):

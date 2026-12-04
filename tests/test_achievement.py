@@ -18,6 +18,7 @@ from pokesim.scenarios import Gen2Watch
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from pokesim.store import Store
 from test_progress_events import held
+from test_supervision import Kv
 
 
 def reading(level=60, experience=1000, flags=b'\x01', badges=0x00FF, map=1, in_battle=0, fainted=False):
@@ -211,87 +212,79 @@ def test_a_copy_is_its_trainer_dvs_and_species():
 def test_copies_given_once_through_are_credited_and_kept():
     """credit read its Pokémon twice, so a generator gave its keys and then no copy, and the table kept them as
     credited with nothing returned or saved."""
-    store = {}
-    copies = Achievements(SimpleNamespace(set=store.__setitem__, get=store.get))
+    store = Kv()
+    copies = Achievements(store)
     copy = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
-    assert copies.credit(mon for mon in [copy]) == [copy] and store
+    assert copies.credit(mon for mon in [copy]) == [copy] and store.saved
     assert copies.credit(iter([copy])) == []
 
 
-class BusyOnce(dict):
-    """A store whose first write finds the database held by another connection."""
-
-    busy = True
-
-    def set(self, key, value):
-        if self.busy:
-            self.busy = False
-            raise sqlite3.OperationalError('database is locked')
-        self[key] = value
+def events(store):
+    """The frame and score of each ``event`` net row, oldest first."""
+    return [tuple(row) for row in store.db.execute("SELECT frame, score FROM progress_events WHERE kind = 'event' "
+                                                   "ORDER BY id")]
 
 
-def test_a_busy_database_leaves_the_copy_for_the_next_look():
-    """The copy was marked credited before its save, so a busy database failed the save and the pass, and the next
-    look at the same copy credited nothing (state/schema.py busy: the next try writes it once)."""
-    copies = Achievements(BusyOnce())
-    copy = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
-    with pytest.raises(sqlite3.OperationalError):
-        copies.credit([copy])
-    assert copies.credit([copy]) == [copy]
-    assert copies.credit([copy]) == []
+def test_a_busy_flag_write_still_names_the_flag_on_its_reading(tmp_path):
+    """flagged said no flag was new when the database refused the flag's write, so 'flags' never named the reading
+    that set it, and the live stall clock fired on that reading. The flag counts on its reading, and the next one
+    writes it with its event row, at the frame of the reading that set it."""
+    with closing(Store(tmp_path)) as store:
+        clock = [42]
+        store.clock = lambda: clock[0]
+        kept = Achievements(store)
+        kept.observe(reading(), 1, 3)
+        with held(store):
+            assert kept.observe(reading(flags=b'\x03'), 1, 3) == ['flags']
+        assert events(store) == []
+        clock[0] = 50
+        assert kept.observe(reading(flags=b'\x03'), 1, 3) == []
+        assert events(store) == [(42, 2)] and progress_events.stored_flags(store) == b'\x03'
 
 
-def test_a_busy_database_leaves_the_reading_for_the_next_look(tmp_path):
-    """observe took the new bests, levels and most held, and kept the new story flag, before its own save, so a busy
-    database failed the save and the pass, and the next look at the same reading found nothing new. The stall clock
-    and the ladder never heard of the level, and a restart reread the bests from before it."""
+def test_a_busy_database_still_names_what_the_reading_achieved(tmp_path):
+    """A busy database failed observe's save and the worker's pass, so the reading that earned a level named it a
+    pass late. Every reason comes from memory on its reading, and the next reading keeps the bests, the flags and
+    the flag's event row together."""
     with closing(Store(tmp_path)) as store:
         store.clock = lambda: 42
         kept = Achievements(store)
         kept.observe(reading(), 1, 3, held=6)
-        keep = store.set
-
-        def busy_once(key, value):
-            if key == BEST_KEY:
-                store.set = keep
-                raise sqlite3.OperationalError('database is locked')
-            keep(key, value)
-
-        store.set = busy_once
         gain = reading(level=61, experience=1100, flags=b'\x03')
-        with pytest.raises(sqlite3.OperationalError):
-            kept.observe(gain, 1, 3, held=7)
-        assert kept.observe(gain, 1, 3, held=7) == ['flags', 'experience', 'trained', 'level', 'held', 'rise']
-        assert Achievements(store).levels == kept.levels
+        with held(store):
+            assert kept.observe(gain, 1, 3, held=7) == ['flags', 'experience', 'trained', 'level', 'held', 'rise']
+        assert Achievements(store).levels != kept.levels and events(store) == []
+        assert kept.observe(gain, 1, 3, held=7) == []
+        assert Achievements(store).levels == kept.levels and events(store) == [(42, 2)]
 
 
-def test_a_busy_ladder_save_leaves_the_reading_its_reasons(tmp_path):
-    """observe kept the level, then the save that starts the ladder again from the bottom found the database busy,
-    and the error failed the pass before the stall clock heard of the level. The next look found the level kept
-    and nothing new, and a restart read back the ladder from before the level."""
+def test_a_busy_database_still_credits_the_copy_once(tmp_path):
+    """A busy database failed credit's save and the worker's pass, so the copy counted a pass late. It counts on
+    the look that found it, and the next look keeps it."""
+    with closing(Store(tmp_path)) as store:
+        copies = Achievements(store)
+        copy = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
+        with held(store):
+            assert copies.credit([copy]) == [copy]
+        assert not Achievements(store).copies
+        assert copies.credit([copy]) == [] and list(Achievements(store).copies) == list(copies.copies)
+
+
+def test_a_busy_ladder_save_costs_no_reason(tmp_path):
+    """progressed kept a ladder the database refused before it read the next reading, so a second busy look
+    failed its pass and that reading's reasons came a pass late. The ladder is kept after the reading, and a busy
+    save waits for the next look."""
     with closing(Store(tmp_path)) as store:
         store.clock = lambda: 42
         store.set(LADDER_KEY, {'reloads': 2, 'exhausted': False})
         supervisor = Supervisor(store)
         supervisor.progressed(reading(), 1, 3)
-        keep = store.set
-
-        def busy_once(key, value):
-            if key == LADDER_KEY:
-                store.set = keep
-                with held(store):
-                    return keep(key, value)
-            return keep(key, value)
-
-        store.set = busy_once
-        gain, reasons = reading(level=61, experience=1100), []
-        for _ in range(2):                       # the pass, then the next look at the same reading
-            try:
-                reasons += supervisor.progressed(gain, 1, 3)
-            except sqlite3.OperationalError:
-                pass
-        assert reasons == ['experience', 'trained', 'level']
-        assert supervisor.reloads == 0 and Supervisor(store).reloads == 0
+        with held(store):
+            assert supervisor.progressed(reading(level=61, experience=1100), 1, 3) == ['experience', 'trained', 'level']
+            assert supervisor.progressed(reading(level=62, experience=1200), 1, 3) == ['experience', 'trained', 'level']
+        assert supervisor.reloads == 0 and Supervisor(store).reloads == 2
+        assert supervisor.progressed(reading(level=62, experience=1200), 1, 3) == []
+        assert Supervisor(store).reloads == 0
 
 
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):

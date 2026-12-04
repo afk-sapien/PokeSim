@@ -331,19 +331,19 @@ def test_a_busy_database_keeps_the_shadow_rows_for_the_next_decision(tmp_path, c
             progress_events.encounter(store, 16, b'\x10\x00')
         with held(store), caplog.at_level('WARNING'):
             watch.observe(store, 'hunt:16', hunt=(16, None))
-            achievements.flagged(b'\x03\x00')
-        # Nothing was written and nothing failed the pass.
+            assert achievements.flagged(b'\x03\x00')
+        # Nothing was written and nothing failed the pass. The flag counted on its reading, under the goal running then.
         assert counts(store) == [] and rows(store, 'goal', 'event') == []
         assert not [record for record in caplog.records if record.levelname == 'ERROR']
         assert any('3 encounters wait' in record.getMessage() for record in caplog.records)
-        assert len(watch.pending) == 3 and (watch.key, watch.hunt, achievements.flags) == ('race', None, b'\x01\x00')
+        assert len(watch.pending) == 3 and (watch.key, watch.hunt, achievements.flags) == ('race', None, b'\x03\x00')
         # The failed transactions rolled back, so the next decision writes each row once.
         watch.observe(store, 'hunt:16', hunt=(16, None))
-        achievements.flagged(b'\x03\x00')
+        assert not achievements.flagged(b'\x03\x00')
         watch.observe(store, 'hunt:16', hunt=(16, None))
         assert counts(store) == [('race', 0, 3, 0, 0)] and watch.pending == []
         assert [(kind, goal, score) for kind, _, goal, _, _, _, score, _ in rows(store, 'goal', 'event')] == [
-            ('goal', 'race', None), ('event', 'hunt:16', 2)]
+            ('goal', 'race', None), ('event', 'race', 2)]
     finally:
         store.close()
 

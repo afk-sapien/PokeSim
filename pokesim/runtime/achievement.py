@@ -23,6 +23,9 @@ The first reading only sets each best, so a start or a restart counts nothing. A
 best counts nothing either. With a store, the bests are kept under ``BEST_KEY`` and the flags under
 progress_events.FLAGS_KEY, so a worker restart keeps them, and each new flag writes its ``event`` net
 row under the running goal in the same transaction.
+
+Every reason comes from memory, on the reading that earned it. A busy database leaves the writes for the
+next reading (``flush``), so no reason waits on a write (docs/design/achievement-credit.md section 10).
 """
 from __future__ import annotations
 
@@ -93,10 +96,11 @@ class Achievements:
         self.copies = dict.fromkeys(str(key) for key in saved.get('copies') or ())
         # The story flags ever set, read from the store at the first reading, and the last reading's count held.
         self.flags, self.last_held = b'', None
-        if old:
-            # Kept in the new shape at once, since the progress ledger drops the levels and the most held at its
-            # next save.
-            self._save()
+        # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
+        # tables of an old shape are kept at once, since the progress ledger drops the levels and the most held at
+        # its next save.
+        self.dirty, self.events = old, []
+        self.flush()
 
     def restored(self):
         """A load or a power cycle brought back the party and boxes of an older game, so the rise in Pokémon
@@ -106,29 +110,20 @@ class Achievements:
     def credit(self, mons):
         """The Pokémon of ``mons`` never credited before, as stalls.collected names them, which it keeps.
         Emulation is deterministic, so a load from before a catch or an evolution can make the very same
-        Pokémon again, with its trainer, DVs and species, and it counts once.
-
-        The table changes only once the store kept it. A busy database fails the save and the worker's pass, which
-        keeps its previous snapshot, so the next look presents the same copy and credits it."""
+        Pokémon again, with its trainer, DVs and species, and it counts once."""
         mons = list(mons)
         keys = [mon_key(mon) for mon in mons]
         new = [mon for mon, key in zip(mons, keys) if key not in self.copies]
-        copies = dict(self.copies)
-        copies.update(dict.fromkeys(keys))
+        self.copies.update(dict.fromkeys(keys))
         # Every copy presented goes last, credited or not, so the table forgets the copy seen longest ago.
-        trim(copies, keys)
-        if new:
-            self._save(copies=copies)
-        self.copies = copies
+        trim(self.copies, keys)
+        self.dirty |= bool(new)
+        self.flush()
         return new
 
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
-        visited and League wins, and ``held`` the Pokémon held, or None where they do not count.
-
-        The tables change only once the store kept them, as in ``credit``, and the story flags are taken after
-        that save. A busy database fails the save and the worker's pass, and the next look at the same reading
-        finds all it achieved again."""
+        visited and League wins, and ``held`` the Pokémon held, or None where they do not count."""
         party = snapshot.party
         score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
                  'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
@@ -178,9 +173,8 @@ class Achievements:
         trim(trained, keys)
         trim(eggs, keys)
         trim(levels, kept)
-        if changed:
-            self._save(bests=bests, trained=trained, eggs=eggs, levels=levels, held=most_held)
         self.bests, self.trained, self.eggs, self.levels, self.held = bests, trained, eggs, levels, most_held
+        self.dirty |= changed
         if held is not None:
             self.last_held = held
         if self.flagged(getattr(snapshot, 'event_flags', None)):
@@ -191,41 +185,50 @@ class Achievements:
         """Whether ``flags`` sets a story flag the run never saw set. The first reading only takes the
         flags already set, with those the store kept, so a start or a worker restart counts none of them.
         A Gold League run restarted from its entry save beat Will, Koga and Bruno again after each worker
-        start, and each win was counted though the reload had taken it back. While the database is busy no
-        flag is taken as seen, so the next reading tries them again."""
-        flags = bytes(flags or b'')
-        if not flags:
-            return False
-        try:
-            if not self.flags:
+        start, and each win was counted though the reload had taken it back. A new flag counts on its reading,
+        and its ``event`` net row keeps that reading's frame until the store keeps it (``flush``)."""
+        flags, new = bytes(flags or b''), False
+        if flags and not self.flags:
+            try:
                 kept = progress_events.stored_flags(self.store) if self.store is not None else b''
-                seen = progress_events.union(kept, flags) if kept else flags
-                if self.store is not None and seen != kept:
-                    progress_events.save_flags(self.store, seen)
-                self.flags = seen
+            except Exception as error:
+                # A read waits only for another connection's commit. The next reading reads again.
+                if not busy(error):
+                    raise
+                log.warning('The story flags wait for the next reading, the database was busy: %s', error)
                 return False
+            self.flags = progress_events.union(kept, flags) if kept else flags
+            self.dirty |= self.flags != kept
+        elif flags:
             seen = self.flags.ljust(len(flags), b'\0')
-            if not any(now & ~old for old, now in zip(seen, flags)):
-                return False
-            seen = progress_events.union(seen, flags)
-            if self.store is not None:
-                watch = getattr(self.store, 'goal_watch', None)
-                with self.store.transaction() as db:
-                    progress_events.save_flags(self.store, seen)
-                    progress_events.record(db, 'event', frame=progress_events.frame(self.store),
-                                           goal=getattr(watch, 'key', None), tier=getattr(watch, 'tier', ''),
-                                           score=sum(byte.bit_count() for byte in seen))
-            self.flags = seen
-            return True
-        except Exception as error:
-            if not busy(error):
-                raise
-            log.warning('The story flags wait for the next reading, the database was busy: %s', error)
-            return False
+            new = any(now & ~old for old, now in zip(seen, flags))
+            if new:
+                self.flags, self.dirty = progress_events.union(seen, flags), True
+                if self.store is not None:
+                    watch = getattr(self.store, 'goal_watch', None)
+                    self.events.append({'frame': progress_events.frame(self.store), 'goal': getattr(watch, 'key', None),
+                                        'tier': getattr(watch, 'tier', ''),
+                                        'score': sum(byte.bit_count() for byte in self.flags)})
+        self.flush()
+        return new
 
-    def _save(self, **tables):
-        """Keep the tables, with ``tables`` in place of those the caller takes only once they are kept."""
+    def flush(self):
+        """Keep the tables, the story flags and the event rows of new flags in one transaction. A busy database
+        leaves them all for the next reading, which tries again."""
+        if not self.dirty:
+            return
         if self.store is not None:
-            kept = dict({'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs, 'levels': self.levels,
-                         'held': self.held, 'copies': self.copies}, **tables)
-            self.store.set(BEST_KEY, dict(kept, copies=list(kept['copies'])))
+            try:
+                with self.store.transaction() as db:
+                    self.store.set(BEST_KEY, {'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs,
+                                              'levels': self.levels, 'held': self.held, 'copies': list(self.copies)})
+                    if self.flags:
+                        progress_events.save_flags(self.store, self.flags)
+                    for row in self.events:
+                        progress_events.record(db, 'event', **row)
+            except Exception as error:
+                if not busy(error):
+                    raise
+                log.warning('The bests and story flags wait for the next reading, the database was busy: %s', error)
+                return
+        self.dirty, self.events = False, []

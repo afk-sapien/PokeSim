@@ -1,4 +1,5 @@
 """The one reload ladder both generations climb, and the counts it keeps across a reload and a worker restart."""
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from pokesim.runtime import supervision
@@ -12,7 +13,7 @@ BESTS = {'badges': 1, 'owned': 1, 'areas': 3, 'experience': 1000, 'wins': 0}
 
 
 class Kv:
-    """The two store calls the supervisor makes."""
+    """The store calls the supervisor makes. Its transaction holds the writes a pass keeps together."""
 
     def __init__(self, saved=None):
         self.saved = dict(saved or {})
@@ -22,6 +23,10 @@ class Kv:
 
     def set(self, key, value):
         self.saved[key] = value
+
+    @contextmanager
+    def transaction(self):
+        yield None
 
 
 def ladder(reloads=0, exhausted=False, store=None):
