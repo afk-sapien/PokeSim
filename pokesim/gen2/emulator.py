@@ -25,7 +25,7 @@ from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
-from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NO_PROGRESS, PARK, Supervisor
+from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
 from ..runtime.supervision import report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
@@ -802,22 +802,34 @@ class Emulator(EmulatorBase):
         """Set the collection's goal that stopped aside, or go back to an autosave from before the trouble
         started, or power-cycle a game still in its intro when there is none."""
         from ..planning.pin import STUCK
+        from .collection import league_run_under_way
         Emulator._drop_pin(self, STUCK)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
         self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
-                                     park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
+                                     park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
+                                     battle=lambda: battle_key(self.snapshot),
+                                     call_off=lambda: league_run_under_way(self.policy),
+                                     entry=lambda: Emulator._league_entry(self) is not None)
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
         if rung.kind == HOLD:
             # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
             # stalled, and say so once rather than at every guard check.
-            if rung.first:
+            if rung.first and rung.repeat:
+                log.error('%s in the battle the last reload left, not reloading again', why)
+                capture.keep(self, 'repeat', why)
+            elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             self._reset_watch()
             return
+        if rung.call_off:
+            # The same battle came back, so this restart from the entry save only calls the run off. It is
+            # a repeat all the same, and keeps the one capture, of the battle, before the restart leaves it.
+            log.error('%s in the battle the last reload left, restarting once more to call the League run off', why)
+            capture.keep(self, 'repeat', why)
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
         stuck = self.snapshot
         # A restart from the League entry save reports after the call-off, so a League run the call-off
@@ -857,12 +869,15 @@ class Emulator(EmulatorBase):
                 self._sync_clock(running=running)
         called_off = False
         if restored:
+            self.supervisor.loaded(rung, entry is not None and restored == entry)
             carry_over(self.policy, stalled)
             if entry is not None and restored == entry:
                 from .collection import call_off_league, league_restarted
                 # A trainee the run took in stands down from League runs, and the run is called off now.
+                # So is a run whose restart the ladder would otherwise not repeat.
                 early = league_restarted(self.policy, stuck)
-                called_off = self.supervisor.call_off_league(wins, lambda: call_off_league(self.policy), now=early)
+                called_off = self.supervisor.call_off_league(wins, lambda: call_off_league(self.policy),
+                                                             now=early or rung.call_off)
                 if called_off:
                     log.warning('the League attempt restarted without a new Hall of Fame entry, leaving to prepare the team')
         if report and not called_off:
@@ -944,7 +959,7 @@ class Emulator(EmulatorBase):
         elif self.failure_streak >= 3:
             self._unstick(self.stuck_frame, 'a menu task kept failing')
         elif self.battle_frame is not None and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * 60:
-            self._unstick(self.battle_frame, 'battle never ended')
+            self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(snapshot):
             # Nobody standing can hurt the foe and Struggle is out of reach, so the timeout has nothing to wait for.
             self._unstick(self.battle_frame, CANNOT_END)

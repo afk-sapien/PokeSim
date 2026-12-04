@@ -655,11 +655,16 @@ def call_off_league(policy):
     sees a team outside the League without its Hall of Fame entry, as after a black out. A run for
     prize money (``funding``) is called off the same way.
     """
-    state = policy.collection
-    if state.get('league_loop') is None and state.get('funding') is None:
+    if not league_run_under_way(policy):
         return False
-    state['league_entered'] = True
+    policy.collection['league_entered'] = True
     return True
+
+
+def league_run_under_way(policy):
+    """Whether a postgame League run is under way, a repeat run or one for prize money, so one can be called off."""
+    state = policy.collection
+    return state.get('league_loop') is not None or state.get('funding') is not None
 
 
 def league_loop(policy, snapshot, Goal):

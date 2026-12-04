@@ -16,7 +16,7 @@ from .trace import pin_state
 
 log = logging.getLogger(__name__)
 # What noticed the stall, as report.json and the progress replay's bundle row name it.
-KINDS = ('quiet', 'give_up', 'loop', 'gate', 'ladder')
+KINDS = ('quiet', 'give_up', 'loop', 'gate', 'ladder', 'repeat')
 
 
 def before(store):

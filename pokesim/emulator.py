@@ -39,7 +39,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
+from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
@@ -315,12 +315,13 @@ class Emulator(EmulatorBase):
 
     # ---------------- internals ----------------
     def _restore_first_valid(self, paths):
+        """Load the first of ``paths`` that loads and return it."""
         errors = {}
         for path in paths:
             try:
                 self._load_state_file(path)
                 log.info("resumed from %s", path.name)
-                return
+                return path
             except Exception as error:
                 reason = str(error).rstrip('.') or type(error).__name__
                 errors.setdefault(f"{type(error).__name__}: {reason}"[:200], []).append(path.name)
@@ -691,14 +692,19 @@ class Emulator(EmulatorBase):
         self.supervisor.lost(getattr(self, 'stall', None), guard)
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
-                                     in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)
+                                     in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
+                                     battle=lambda: battle_key(snapshot),
+                                     entry=lambda: Emulator._league_entry(self) is not None)
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
         if rung.kind == HOLD:
             # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
             # stalled, and say so once rather than at every guard check.
-            if rung.first:
+            if rung.first and rung.repeat:
+                log.error('%s in the battle the last reload left, not reloading again', why)
+                capture.keep(self, 'repeat', why)
+            elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             Emulator._reset_watch(self)
             return
@@ -722,7 +728,7 @@ class Emulator(EmulatorBase):
             live = self._state_bytes()
             try:
                 with trace.reason(self, 'reload'):
-                    self._restore_first_valid(candidates)
+                    restored = self._restore_first_valid(candidates)
             except RuntimeError as error:
                 # Each refused save left a fresh boot, a new game on blank battery RAM. The game in
                 # progress goes back in, and the ladder bounds how often this is tried.
@@ -730,6 +736,7 @@ class Emulator(EmulatorBase):
                 log.error('%s and no save could be restored, playing on from here: %s', why, error)
                 Emulator._reset_watch(self)
                 return
+            self.supervisor.loaded(rung, entry is not None and restored == entry)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.
@@ -807,10 +814,10 @@ class Emulator(EmulatorBase):
                 self._unstick(self.stuck_frame, "stuck")
         elif (self.battle_frame is not None
               and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND):
-            self._unstick(self.battle_frame, "battle never ended")
+            self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(self.snapshot):
             # The player has worked out that neither side can finish, so the timeout has nothing to wait for.
-            self._unstick(self.battle_frame, "battle cannot end")
+            self._unstick(self.battle_frame, CANNOT_END)
         self._check_stall()
 
     def _release_journal(self, events, snap):

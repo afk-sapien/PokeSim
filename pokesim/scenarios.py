@@ -36,7 +36,7 @@ from .runtime.battle_clock import ThrowClock, gen1_balls
 from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
-from .runtime.supervision import CANNOT_END, Supervisor
+from .runtime.supervision import CANNOT_END, NEVER_ENDED, Supervisor, battle_key
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
@@ -364,8 +364,9 @@ class Scenario:
     # Pokédex entry (owned) and a stand-down (stand_down). Gen II marks a timed hunt (timed_hunt), a
     # ladder pick (rung) and a static legendary battle (legend). Red, Blue and Yellow mark a returned
     # walking event completed (event_return) and one more copy of a species another adventure asked
-    # for (demand). Add a colon and a detail to name one, as in owned:61, timed_hunt:191, legend:249,
-    # event_return:dojo, demand:26 or stand_down:tower:room.
+    # for (demand). Both mark a battle reload that brought the same battle back (repeat), which ends the
+    # replay as it ends the application's reloads. Add a colon and a detail to name one, as in owned:61,
+    # timed_hunt:191, legend:249, event_return:dojo, demand:26, stand_down:tower:room or repeat:battle cannot end.
     until: str | None = None
     # Game minutes to keep playing after ``until``, in which ``then`` must happen if it is set.
     after_game_minutes: int = 0
@@ -969,19 +970,36 @@ def play(scenario, rom=None, progress=None):
             if run.frame - clock.frame >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
-            hopeless = battle_frame is not None and watch.hopeless(snapshot)
             # A battle times out on the application's own limit, so a replay gives it no more time than the app.
-            if battle_frame and (run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
-                                 or hopeless):
+            # As in both live guards, the timeout comes before the question whether the battle can end.
+            timed_out = bool(battle_frame) and run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
+            hopeless = battle_frame is not None and not timed_out and watch.hopeless(snapshot)
+            if battle_frame and (timed_out or hopeless):
                 # The application reloads a save from before a battle that never ends, and restarts
                 # the League attempt from its entry save when that did not help. Gen II restarts it at
-                # once when the battle inside the League cannot be won.
+                # once when the battle inside the League cannot be won. The same reload is not repeated:
+                # when the last reload brought the same battle back with no progress since and this one
+                # would go to the same save, it holds with one capture (Supervisor.climb), so the replay
+                # ends there and marks it as repeat.
+                why = CANNOT_END if hopeless else NEVER_ENDED
+                fallback = scenario.fallback and (reloads >= 1 or hopeless and watch.in_league(snapshot))
+                save = scenario.fallback if fallback else scenario.checkpoint
+                rung = watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
+                if rung.repeat:
+                    # The repeat is a mark like any other, for the until match and then the follow-up.
+                    if reached and matches(scenario.then, 'repeat', why):
+                        followed, followed_frame = True, run.frame - start
+                    elif not reached and matches(scenario.until, 'repeat', why):
+                        reached, reached_frame = True, run.frame - start
+                    else:
+                        failure = f'{why} after a reload that brought the same battle back'
+                    break
                 reloads += 1
                 if reloads > scenario.max_reloads:
                     failure = f'a battle could not end after {scenario.max_reloads} reloads'
                     break
-                if scenario.fallback and (reloads >= 2 or hopeless and watch.in_league(snapshot)):
-                    run.reload(scenario.fallback, CANNOT_END)
+                if fallback:
+                    run.reload(scenario.fallback, why)
                     if run.generation == 2:
                         # As the application does after a League attempt restarts from its entry save, a
                         # trainee the run took in stands down from League runs and the run is called off.
@@ -989,11 +1007,12 @@ def play(scenario, rom=None, progress=None):
                         if league_restarted(run.policy, snapshot):
                             call_off_league(run.policy)
                 else:
-                    run.reload(scenario.checkpoint, CANNOT_END)
+                    run.reload(scenario.checkpoint, why)
                     if run.generation == 1:
                         apply_edits(run.pb.memory, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
+                watch.supervisor.loaded(rung)
                 watch.reset()
                 # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)

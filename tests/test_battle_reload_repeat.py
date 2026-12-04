@@ -1,0 +1,264 @@
+"""The same reload is not repeated.
+
+The first reload out of a battle that cannot end stays as it was, and so does the ladder of saves: a recent
+save, then inside the League its entry save, each tried once. When the same battle comes back with no
+progress since a reload, and the next reload would go to the same save, the stretch ends at once, the way
+the reload cap ends it: the goal is given up when there is one to give up, and the run holds otherwise,
+with one capture. A Red run reloaded the same League battle 40 times in one stretch this way, and a Blue
+run the same Route 7 battle 9 times.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from pokesim.emulator import MAPS, Emulator
+from pokesim.gen2.emulator import Emulator as Gen2Emulator
+from pokesim.play_clock import PlayClock
+from pokesim.runtime import capture
+from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
+from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, MAX_RELOADS, NEVER_ENDED, RELOAD, Supervisor,
+                                         battle_key)
+from test_league_call_off import crystal_league, red_league
+from test_supervision import never, pokemon, seen
+
+SAVE, ENTRY = Path('auto-v1-1.state'), Path(LEAGUE_CHECKPOINT)
+# A room inside the League, and a map outside it.
+LORELEI, TOWER_4F = MAPS['LORELEIS_ROOM'], MAPS['POKEMON_TOWER_4F']
+
+
+def battle(map=0xF7, kind=2, foe=7, species=14):
+    """The battle a reload reads from the snapshot, as climb asks for it: by default a trainer battle in
+    one League room."""
+    snapshot = SimpleNamespace(map=map, in_battle=kind, trainer_class=foe if kind == 2 else None,
+                               enemy_species=species)
+    return lambda: battle_key(snapshot)
+
+
+def trip(supervisor, why, give_up=never, at=None):
+    """One guard trip for ``why`` in the battle ``at`` (by default battle()), whose save loads when the
+    rung is a reload, as the emulators load it."""
+    rung = supervisor.climb(why, give_up, battle=at or battle())
+    supervisor.loaded(rung)
+    return rung
+
+
+def test_the_same_battle_after_a_reload_that_changed_nothing_ends_the_stretch():
+    gave_up = []
+    supervisor = Supervisor()
+    assert trip(supervisor, CANNOT_END).kind == RELOAD
+    rung = trip(supervisor, NEVER_ENDED, lambda: gave_up.append(1) or True)
+    assert (rung.kind, rung.reloads, gave_up) == (GIVE_UP, 1, [1])
+    assert (supervisor.reloads, supervisor.battle) == (0, None)
+    # With nothing to give up, it holds and says so once, as at the cap.
+    supervisor = Supervisor()
+    trip(supervisor, NEVER_ENDED)
+    rungs = [trip(supervisor, CANNOT_END, lambda: False) for _ in range(2)]
+    assert [(rung.kind, rung.first, rung.repeat) for rung in rungs] == [(HOLD, True, True), (HOLD, False, True)]
+    assert supervisor.reloads == 1 and supervisor.stalled
+
+
+def test_a_reload_whose_save_never_loaded_is_no_repeat():
+    supervisor = Supervisor()
+    assert supervisor.climb(CANNOT_END, never, battle=battle()).kind == RELOAD
+    assert trip(supervisor, CANNOT_END).kind == RELOAD
+    assert trip(supervisor, CANNOT_END, lambda: False).kind == HOLD
+
+
+def test_another_battle_another_cause_or_progress_reloads_as_before():
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END)
+    # Another trainer, a wild battle and another map are other battles.
+    for other in (battle(foe=8), battle(kind=1), battle(map=0xF6)):
+        assert trip(supervisor, CANNOT_END, at=other).kind == RELOAD
+    # A reload for another cause is no battle reload, and the battle before it is still the last one.
+    assert trip(supervisor, 'stuck', at=battle(map=0xF6)).kind == RELOAD
+    assert trip(supervisor, CANNOT_END, lambda: False, at=battle(map=0xF6)).kind == HOLD
+    # In a wild battle the foe's species tells two battles on one map apart.
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END, at=battle(kind=1, species=14))
+    assert trip(supervisor, CANNOT_END, at=battle(kind=1, species=15)).kind == RELOAD
+    assert trip(supervisor, CANNOT_END, lambda: False, at=battle(kind=1, species=15)).kind == HOLD
+    # Progress since the reload starts the ladder again, and the battle goes with it.
+    supervisor = Supervisor()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    trip(supervisor, CANNOT_END)
+    assert supervisor.progressed(seen(pokemon(1000)), 3, 0) and supervisor.battle is None
+    assert trip(supervisor, CANNOT_END).kind == RELOAD
+
+
+def test_the_battle_is_kept_across_a_restart_and_put_back_by_a_lost_boss_attempt(tmp_path):
+    from pokesim.store import Store
+    store = Store(tmp_path / 'adventure')
+    trip(Supervisor(store), CANNOT_END)
+    assert trip(Supervisor(store), CANNOT_END, lambda: False).kind == HOLD
+    # The wins on the way back to a boss are no progress, so the loss puts the battle back with the count.
+    supervisor = Supervisor()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    trip(supervisor, CANNOT_END)
+    supervisor.watch_boss(True, False)
+    supervisor.progressed(seen(pokemon(1000)), 3, 0)
+    supervisor.lost()
+    assert trip(supervisor, CANNOT_END, lambda: False).kind == HOLD
+
+
+def kept(monkeypatch):
+    """The bundles the run keeps, by kind and reason."""
+    bundles = []
+    monkeypatch.setattr(capture, 'keep', lambda host, kind, why='', now=None: bundles.append((kind, why)))
+    return bundles
+
+
+def red(monkeypatch, map):
+    """A Red run in a trainer battle on ``map``, the saves its reloads go to (True for the League entry
+    save, False for a recent one) and the bundles it keeps."""
+    from pokesim.events import RunMemory
+    from pokesim.policies.strategic import StrategicPolicy
+    from test_events import snap
+    saves, bundles = [], kept(monkeypatch)
+    emu = Emulator.__new__(Emulator)
+    emu.policy, emu.supervisor, emu.play_clock, emu.store = StrategicPolicy(7), Supervisor(), PlayClock(), Mock()
+    emu.snapshot = snap(frame=1000, map=map, in_battle=2, opponent=200 + 7, enemy_species=14)
+    emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch, emu.mem = 1000, 0, 7, 0, RunMemory()
+    emu._handle_events = lambda events, snapshot: None
+    emu._restore_first_valid = lambda candidates: candidates[0]
+    emu._tick, emu._state_bytes = lambda frames: None, lambda: b''
+    monkeypatch.setattr(Emulator, '_league_entry', lambda self: ENTRY)
+    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
+        [SAVE], [ENTRY, SAVE] if league else [SAVE], ENTRY if league else SAVE, ENTRY if league else None))
+    return emu, saves, bundles
+
+
+def test_red_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, LORELEI)
+    Emulator._unstick(emu, 0, CANNOT_END)
+    assert saves == [True] and emu.reloads == 1
+    # The reload went to the League entry save and brought the same battle back, so the next guard trips hold.
+    for _ in range(3):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [True] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_red_outside_the_league_has_one_save_and_ends_at_the_second_reload(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, TOWER_4F)
+    for _ in range(3):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_red_in_the_league_tries_a_recent_save_then_the_entry_save_once_each(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, LORELEI)
+    for _ in range(4):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False, True] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_red_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):
+    # Every save predates a completed trade the first time, so that reload loads nothing and the run
+    # plays on. The same battle at the next guard trip reloads, and only after a save loaded does it hold.
+    emu, saves, bundles = red(monkeypatch, TOWER_4F)
+    refused, loads = [True], []
+    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
+        ([SAVE], [], None, None) if refused and refused.pop() else ([SAVE], [SAVE], SAVE, None)))
+    emu._restore_first_valid = loads.append
+    for _ in range(3):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False, False] and len(loads) == 1 and bundles == [('repeat', NEVER_ENDED)]
+
+
+@pytest.mark.parametrize('first', ['absent', 'fails'])
+def test_a_league_entry_save_the_last_restart_could_not_load_is_still_tried(first):
+    # A restart asks for the League entry save, and a recent save loads instead when the entry save is not
+    # written yet or fails to load. The ladder keeps the save that loaded, so once the entry save can load
+    # the next restart goes to it. A first League run, with nothing to give up, holds only after that.
+    def entry(stall):
+        return first if stall == 0 else 'ok'
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=entry)
+    assert steps == ['reload', 'restart'] and supervisor.exhausted
+    steps, supervisor = crystal_league(CANNOT_END, same=True, held='story', entry=entry)
+    assert steps == ['reload', 'restart'] and supervisor.exhausted
+
+
+def test_a_league_run_whose_entry_save_cannot_load_reloads_to_the_cap_as_before():
+    # Inside the League only a restart from the entry save calls the run off. With no entry save that can
+    # load, every reload goes to a recent save, and a hold would last until new progress came. So the
+    # ladder climbs to its cap as it did before: the run held after its first reload instead.
+    def absent(stall):
+        return 'absent'
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=absent)
+    assert 'restart' not in steps and steps.count('reload') == MAX_RELOADS and supervisor.exhausted
+    steps, supervisor = crystal_league(CANNOT_END, same=True, entry=absent)
+    assert 'restart' not in steps and steps.count('reload') == MAX_RELOADS and not supervisor.exhausted
+
+
+def test_the_cap_with_an_entry_save_that_fails_to_load_holds_as_the_cap(monkeypatch, caplog):
+    # An entry save whose metadata reads but whose body fails sends every League reload to a recent save, the
+    # save the ladder asks for at the cap of 12 too. The hold there is the cap, logged as on main and kept
+    # with no repeat capture. It was kept and logged as a repeat.
+    bundles = kept(monkeypatch)
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=lambda stall: 'fails')
+    assert steps.count('reload') == MAX_RELOADS and supervisor.exhausted and bundles == []
+    assert f'{MAX_RELOADS} reloads did not help' in caplog.text
+    supervisor = Supervisor()
+    for _ in range(MAX_RELOADS):
+        supervisor.loaded(supervisor.climb(CANNOT_END, never, battle=battle(), in_league=lambda: True), entry=False)
+    rung = supervisor.climb(CANNOT_END, lambda: False, battle=battle(), in_league=lambda: True)
+    assert (rung.kind, rung.reloads, rung.first, rung.repeat) == (HOLD, MAX_RELOADS, True, False)
+
+
+@pytest.mark.parametrize('held', ['league_loop', 'story'])
+def test_a_crystal_league_repeat_keeps_one_capture_whether_it_is_called_off_or_holds(monkeypatch, held):
+    # A postgame League run that meets the same battle goes back to its entry save once more and is called
+    # off there, and a first League run holds. Either way the repeat keeps exactly one capture. The call-off
+    # kept none.
+    bundles = kept(monkeypatch)
+    steps, _ = crystal_league(CANNOT_END, same=True, held=held)
+    assert steps[-1] == ('called off' if held == 'league_loop' else 'restart')
+    assert bundles == [('repeat', CANNOT_END)]
+
+
+def test_a_league_attempt_given_up_for_the_same_battle_starts_the_restart_count_again():
+    # A Red rematch given up because the same battle came back ends that League attempt, as a call-off
+    # does, so the next rematch counts its restarts from the start. The count was kept instead, and the
+    # third rematch was called off at its first restart, before its entry save loaded.
+    supervisor = Supervisor()
+    for _ in range(3):
+        steps, _, abandoned = red_league(same=True, supervisor=supervisor)
+        assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1
+        assert supervisor.league == (1, 0)
+
+
+def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+    from test_gen2_park import SAVE as GEN2_SAVE
+    from test_gen2_park import hunting
+    bundles = kept(monkeypatch)
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0)
+    emu, loaded, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu.policy.hopeless_battle = lambda snapshot: True
+    Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and emu.supervisor.reloads == 1
+    for _ in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled
+
+
+def test_gold_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):
+    from test_gen2_park import SAVE as GEN2_SAVE
+    from test_gen2_park import hunting
+    bundles = kept(monkeypatch)
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0)
+    # The only save predates a completed trade the first time, so that reload loads nothing.
+    refused = [True]
+    emu, loaded, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000,
+                             _behind_barrier=lambda metadata: bool(refused) and refused.pop())
+    emu.policy.hopeless_battle = lambda snapshot: True
+    for _ in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled

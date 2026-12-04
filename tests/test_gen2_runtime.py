@@ -3433,13 +3433,14 @@ def test_a_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_train
     policy.goal = SimpleNamespace(key='zephyr', map_name='VIOLET_GYM')
     party = (SimpleNamespace(level=15, egg=False, hp=10, moves=(TACKLE,)),)
     battle = SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], map_name='Violet Gym', valid=True, started=True,
-                             in_battle=2, party=party, frame=1000, badges=0, event=lambda name: True)
+                             in_battle=2, trainer_class=27, party=party, frame=1000, badges=0, event=lambda name: True)
     loaded = []
     saves = SimpleNamespace(autosaves=lambda: [Path('auto-v1-1.state')], state_path=lambda name: None,
                             checkpoint_metadata=lambda path: {'frame': 1, 'settled': True})
     emu = SimpleNamespace(supervisor=Supervisor(), snapshot=battle, store=saves, frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=policy, _behind_barrier=lambda metadata: False, _load_state_file=loaded.append,
-                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None)
+                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None)
     Emulator._unstick(emu, 100000, 'battle never ended')
     assert loaded and boss_bar(policy, 'zephyr') == 17
     # The reload builds a new policy from the store, and its next goal trains before Falkner.
@@ -3475,7 +3476,8 @@ def test_a_stall_reload_in_the_burned_tower_rival_battle_counts_against_the_goal
                             checkpoint_metadata=lambda path: {'frame': 1, 'settled': True})
     emu = SimpleNamespace(supervisor=Supervisor(), snapshot=rival, store=saves, frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=policy, _behind_barrier=lambda metadata: False, _load_state_file=lambda path: None,
-                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None)
+                          _tick=lambda frames: None, _reset_watch=lambda: None, _event=lambda event, snapshot: None,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None)
     Emulator._unstick(emu, 100000, 'battle never ended')
     assert policy.losses.levels() == {'burned_tower': 28} and policy.losses.aces() == {'burned_tower': 22}
     # Next the team trains on Route 37, before Morty, the next gym, until the best fighter is Lv 30.
