@@ -208,11 +208,14 @@ if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$C
   exit 1
 fi
 # Each store switches to WAL at its own open, so every one is read, here where no deploy can change them.
-# Bytes 18 and 19 of the header are 2 in WAL mode.
+# Bytes 18 and 19 of the header are 2 in WAL mode. A store that is there but cannot be read refuses, because
+# its header says nothing about WAL.
 if [ -n "$LACKS_WAL_SAFE" ]; then
   if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c '
       for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
-        [ -f "$f" ] && [ "$(head -c 20 "$f" | tail -c 2 | od -An -tu1 | tr -d " \n")" = 22 ] && echo "$f"
+        [ -e "$f" ] || continue
+        header=$(od -An -tu1 -N20 "$f") || exit 1
+        [ "$(echo $header | cut -d" " -f19-20)" = "2 2" ] && echo "$f"
       done; true'); then
     log "refused: could not read the stores' journal modes"
     exit 1
