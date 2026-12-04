@@ -10,15 +10,9 @@ from pokesim.runtime.supervision import Supervisor
 from test_events import snap
 
 
-def empty_store():
-    """A store with no keys and no queued hook writes, for a loop run without a database."""
-    return Mock(get=Mock(return_value=None), flush_hook_writes=Mock(return_value=True))
-
-
 @pytest.mark.parametrize('delivered, interval', [(None, RETRY_FRAMES), ({'phase': 'complete'}, SPACING_FRAMES)])
 def test_reward_retries_soon_but_success_keeps_gifts_spaced(monkeypatch, delivered, interval):
     emu = Emulator.__new__(Emulator)
-    emu.store = empty_store()
     emu.frame = 100
     emu.play_clock = PlayClock({'frames': 100})
     emu.input_epoch = 0
@@ -82,7 +76,6 @@ def test_gift_pacing_counts_frames_not_wall_seconds(monkeypatch):
 
 def test_manual_input_runs_while_paused_without_policy_input():
     emu = Emulator.__new__(Emulator)
-    emu.store = empty_store()
     emu.input_epoch = 0
     emu.commands = queue.Queue()
     emu.manual = queue.Queue()
@@ -165,7 +158,6 @@ def test_restore_keeps_total_victories_separate_from_reward_count(tmp_path, monk
 
 def test_manual_takeover_stops_ai_and_keeps_idle_frames_running():
     emu = Emulator.__new__(Emulator)
-    emu.store = empty_store()
     emu.input_epoch = 0
     emu.commands = queue.Queue()
     emu.manual = queue.Queue(maxsize=2)
@@ -208,7 +200,6 @@ def test_resume_clears_queued_manual_input_and_resets_ai():
 
 def test_failed_tick_releases_button_before_worker_retries(monkeypatch):
     emu = Emulator.__new__(Emulator)
-    emu.store = empty_store()
     emu.input_epoch = 0
     emu.commands = queue.Queue()
     emu.manual = queue.Queue()

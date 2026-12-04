@@ -148,11 +148,9 @@ class Ledger:
 
     def _record(self, pb, kind, subject, amount=1):
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).digest()
-
-        def write(db):
+        with self.store.transaction() as db:
             if tracking.add_activity_receipt(db, kind, fingerprint):
                 increment(db, kind, subject, amount)
-        self.store.hook_write(write)
 
     def completed(self, context):
         kind, pb = context

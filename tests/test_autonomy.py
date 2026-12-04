@@ -8,7 +8,6 @@ from pokesim.runtime.policy import Action, PolicyContext
 from pokesim.policies.progression import Goal, story_goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.strategy_data import ITEMS, MAPS
-from test_emulator_controls import empty_store
 from test_events import snap
 from test_strategy import flags, mon
 from shortcut_fakes import PRESS, Recorder
@@ -16,7 +15,6 @@ from shortcut_fakes import PRESS, Recorder
 
 def test_policy_help_signal_cannot_take_over_the_emulator(monkeypatch):
     emu = Emulator.__new__(Emulator)
-    emu.store = empty_store()
     emu.input_epoch = 0
     emu.commands = queue.Queue()
     emu.manual = queue.Queue()

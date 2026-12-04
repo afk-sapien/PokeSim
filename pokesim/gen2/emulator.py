@@ -447,9 +447,6 @@ class Emulator(EmulatorBase):
         return self._write_autosave()
 
     def _load_state_file(self, path):
-        # Written before the load, as it would have been without the wait. Still busy, it lands after,
-        # since no load restores a row the hooks write.
-        self.store.flush_hook_writes()
         metadata = self.store.checkpoint_metadata(path)
         if self._behind_barrier(metadata):
             raise ValueError('Checkpoint predates a completed trade or custom reward')
@@ -1009,7 +1006,6 @@ class Emulator(EmulatorBase):
             running = True
             while running:
                 try:
-                    self.store.flush_hook_writes()
                     if tracer is not None:
                         # A run that has not saved since power-on or a reboot begins a start segment.
                         tracer.ensure(self._manifest, self.policy)
@@ -1062,7 +1058,6 @@ class Emulator(EmulatorBase):
             try:
                 self.steps.flush(force=True)
                 if not self.fatal_error:
-                    self.store.flush_hook_writes(last=True)
                     self._autosave()
             except Exception as error:
                 self.fatal_error = f'The final save failed: {error}'

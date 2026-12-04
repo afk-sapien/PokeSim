@@ -78,14 +78,12 @@ class CatchTracker:
 
     def record(self, fingerprint, dex, *, perfect=False, shiny=False, species=None, trainer_id=None, identity=None,
                dvs=None):
-        at = progress_events.frame(self.store)
-
-        def write(db):
+        with self.store.transaction() as db:
             new = record_receipt(db, fingerprint, dex, perfect=perfect, shiny=shiny,
-                                 species=species, trainer_id=trainer_id, frame=at, identity=identity)
+                                 species=species, trainer_id=trainer_id, frame=progress_events.frame(self.store),
+                                 identity=identity)
             if new and dvs is not None:
-                progress_events.improved(self.store, db, dex, dvs, identity, at)
-        self.store.hook_write(write)
+                progress_events.improved(self.store, db, dex, dvs, identity)
 
 
 def record_receipt(db, fingerprint, dex, *, perfect=False, shiny=False, species=None, trainer_id=None,

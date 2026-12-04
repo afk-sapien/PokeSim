@@ -59,8 +59,6 @@ NOT_KEPT = {BEFORE_LOAD_CHECKPOINT: 'The game could not be saved before the rewi
             BEFORE_RESTART_CHECKPOINT: 'The game could not be saved before the restart, so it did not restart.'}
 # The page's answer when the game refuses the save it was asked to load. The server log says why.
 LOAD_REFUSED = 'The game could not load this save, so it did not rewind.'
-# The page's answer when what the game saw could not be written first (Store.hook_write).
-HOOK_WRITES_WAIT = 'The database was busy, so the game did not restart or rewind. Try again in a minute.'
 # A manual press holds its button for 6 frames and then waits 2. Two presses can wait their turn,
 # so a held key on the page cannot queue up seconds of input.
 MANUAL_PRESS = (6, 2)
@@ -378,9 +376,6 @@ class EmulatorBase:
             return reason
         if since is not None and since != self.replacements:
             return 'Another restart or rewind ran first, so this one did not run.'
-        # What the game saw before this belongs to the game it replaces, so it is written first.
-        if not self.store.flush_hook_writes():
-            return HOOK_WRITES_WAIT
         if name == 'restart':
             log.warning('restarting run from power-on')
             # The restart removes every autosave, so the game from before it stays as a named checkpoint.
