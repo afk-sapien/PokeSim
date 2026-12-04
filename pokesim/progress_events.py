@@ -2,7 +2,8 @@
 
 Catches, receives, releases, marathon checkpoints and goal ends each write one row to
 ``progress_events``. So do a new Pokédex entry, a badge, a League win, a new area and an item, each
-from the journal entry that reports it, and story flags set for the first time this run. A caught or
+from the journal entry that reports it, and story flags set for the first time this run
+(runtime/achievement.py). A caught or
 received copy the worth oracle kept for an improve reason (pcvalue.improvement), such as rarer DVs
 or a later stage its family lacks, writes an ``improve`` row. So does a level gain toward the next
 boss's readiness target, the first time that Pokémon reaches the level (gained). Any other level
@@ -16,7 +17,7 @@ each encounter in memory and the next decision writes them, judged by the hunt's
 Both tables come from the schema version (pokesim.state).
 
 On a slow host another connection can hold the database past the busy timeout. The writers a play
-pass calls (drain and GoalWatch) then log one warning instead of failing the pass (busy).
+pass calls (drain, GoalWatch and the story flags) then log one warning instead of failing the pass (busy).
 """
 import logging
 import time
@@ -35,7 +36,8 @@ KINDS = frozenset(NET) | {'item'}
 JOURNAL = {'obtain': 'receive', 'trade': 'receive', 'hatch': 'receive', 'release': 'release'}
 # Active PlayClock frames in one game hour, the encounter counters' bucket.
 HOUR = 216000
-# The story flags this run has seen set, as hex. A reload keeps it and a restart empties it (state/domains.py).
+# The story flags this run has seen set, as hex. A reload and a worker restart keep it, and a new game
+# empties it (state/domains.py).
 FLAGS_KEY = 'goal-watch-flags-v1'
 
 
@@ -212,16 +214,15 @@ class GoalWatch:
     It writes a ``goal`` row when the running goal ends, seen as its key changing between decisions.
     ``hunt`` is the goal's target species and rule for the encounter counters, or None. A target of
     None takes any species, and a rule of None takes any DVs. ``pending`` holds the encounters the
-    next decision writes, and ``flags`` the story flags this run has seen set. ``expected`` holds the
-    copies the worth oracle kept for an improve reason, by species and DV bytes, until one is caught
-    or received (improved).
+    next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
+    species and DV bytes, until one is caught or received (improved).
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
 
     def __init__(self):
         self.key, self.tier, self.hunt = None, '', None
-        self.pending, self.flags, self.expected = [], b'', {}
+        self.pending, self.expected = [], {}
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
 
@@ -281,42 +282,9 @@ class GoalWatch:
             self.pending = pending + self.pending
             log.warning('%d encounters wait for the next decision, the database was busy: %s', len(pending), error)
 
-    def story(self, store, flags):
-        """Write an ``event`` row when story flags are set that this run has not seen set before.
-
-        The first reading only takes the flags already set, so a start or a restart counts none of
-        them. The flags seen stay seen, so a reload that sets them again writes nothing. They are kept
-        on the store, so a worker that starts again after a reload does too: a Gold League run that
-        restarted from its entry save beat Will, Koga and Bruno again after each worker start, and each
-        win wrote a net row though the reload had taken it back. The score is the count of flags seen.
-        While the database is busy no flag is taken as seen, so the next pass tries them again.
-        """
-        flags = bytes(flags)
-        if not flags:
-            return
-        before = self.flags
-        try:
-            if not self.flags:
-                kept = stored_flags(store)
-                self.flags = union(kept, flags) if kept else flags
-                if self.flags != kept:
-                    save_flags(store, self.flags)
-                return
-            seen = self.flags.ljust(len(flags), b'\0')
-            if any(now & ~old for old, now in zip(seen, flags)):
-                self.flags = union(seen, flags)
-                save_flags(store, self.flags)
-                write(store, 'event', goal=self.key, tier=self.tier, score=sum(byte.bit_count() for byte in self.flags))
-        except Exception as error:
-            if not busy(error):
-                raise
-            self.flags = before
-            log.warning('The story flags wait for the next pass, the database was busy: %s', error)
-
     def restart(self):
-        """A new game: no encounters, flags or kept copies of the old one carry over. The restart's
-        transaction empties the stored flags (Store.restart)."""
-        self.pending, self.flags, self.expected = [], b'', {}
+        """A new game: no encounters or kept copies of the old one carry over."""
+        self.pending, self.expected = [], {}
 
 
 def union(seen, flags):

@@ -11,10 +11,11 @@ from pokesim import invariants, progress_events, stall_truth
 from pokesim.emulator import Emulator as Gen1
 from pokesim.gen2.emulator import Emulator as Gen2
 from pokesim.invariants import QUIET_LIMIT, RUNG_INTERVAL, STAND_DOWN, Invariants
-from pokesim.runtime.ledger import INTERVAL, KEY, LAST_RUNG, LIMIT
+from pokesim.runtime.ledger import INTERVAL, KEY, LAST_RUNG, LIMIT, ProgressLedger
 from pokesim.runtime.supervision import HOLD, NO_PROGRESS, RELOAD, Supervisor
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from pokesim.store import Store
+from test_progress_events import held
 from test_supervision import Kv, never
 
 
@@ -81,6 +82,33 @@ def test_a_kept_state_the_ledger_cannot_read_starts_a_new_stretch(store, clock):
     supervisor = Supervisor(store)
     clock.frames = 3 * MINUTE
     assert play(supervisor, clock, 3) == 3 and supervisor.ledger.began == 'start'
+
+
+def test_a_busy_save_of_a_new_stretch_is_kept_at_the_next_look(store, clock):
+    """The save of a stretch that durable progress began found the database busy, and nothing set dirty, so no
+    later look kept it and a worker restart read back the stretch before it."""
+    ledger = ProgressLedger(store)
+    ledger.look(read())
+    clock.frames = 2 * MINUTE
+    with held(store):
+        ledger.look(read(), ['badges'])
+    assert ledger.since == 2 * MINUTE and ProgressLedger(store).since == 0
+    clock.frames += 1
+    ledger.look(read())
+    assert ProgressLedger(store).since == 2 * MINUTE
+
+
+def test_a_busy_climb_keeps_its_ledger_row_for_the_next_look(store, clock):
+    """A climb wrote its ledger row in a transaction of its own and dropped it when the database was busy."""
+    ledger = ProgressLedger(store)
+    ledger.look(read())
+    clock.frames = LIMIT
+    with held(store):
+        ledger.look(read())
+    assert ledger.rung == 1 and rows(store) == []
+    clock.frames += 1
+    ledger.look(read())
+    assert [(row['frame'], row['rung']) for row in rows(store)] == [(LIMIT, 1)] and ProgressLedger(store).rung == 1
 
 
 def test_only_durable_progress_ends_a_stretch_and_a_replayed_level_moves_nothing(store, clock):
@@ -254,7 +282,7 @@ def test_a_held_rise_in_red_ends_the_ledgers_stretch_only_past_the_most_held(sto
     for minute, boxed in enumerate((3, 3, 2, 3, 4)):
         clock.frames = minute * MINUTE
         snapshot = SimpleNamespace(**vars(read()), valid=True, box_counts=(boxed,))
-        Gen1._note_progress(game, None, snapshot)
+        Gen1._note_progress(game, snapshot)
     # A release and a catch back to the count held before end nothing, and a new most does.
     assert (game.supervisor.ledger.since, game.supervisor.ledger.began) == (4 * MINUTE, 'held')
 

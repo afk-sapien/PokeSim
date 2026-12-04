@@ -1,6 +1,6 @@
 # Finished adventures
 
-Status: ruled 2026-11-29. Accepted: a to d, f with the live purse at 14, teach first with a TM before an HM, and the Gen I Day Care slot priced by measured steps. Gen II and section 3.3 stay out. e waits for the owner. The order is section 6, and steps 1 and 2 are in. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
+Status: ruled 2026-11-29. Accepted: a to d, f with the live purse at 14, teach first with a TM before an HM, and the Gen I Day Care slot priced by measured steps. Gen II and section 3.3 stay out. e is ruled: a finished adventure gets new goals and never pauses (option 4). The order is section 6, and steps 1 and 2 are in. Code read on main at `3476585c`. Measured on the 2026-11-29 store copies of the eight adventures that write `progress_events` and on the six deep speed fixtures (earlier copies of six of them).
 
 The class: in Gen I postgame the planner picks the same filler project, the League rematch, hundreds of times with nothing to show for it, while trainees that could still earn a level 100 credit never get picked. This note answers points a to f, then sets out the first change (teach first, then a Day Care slot), what stays out, two later items and the open cases.
 
@@ -74,7 +74,7 @@ Why this rule:
 3. A share would spend a fixed fraction on every kind, including kinds that yield nothing. Its fractions would be hand-kept numbers.
 4. The top rate winning every draw is correct while it keeps yielding. The cooldown touches only a winner that has stopped yielding.
 
-When every filler is cooling down, the adventure has nothing left to do. That is case e. Until e is ruled, the planner then picks as it does today (section 2.e, "Until the ruling").
+When every filler is cooling down, the adventure has nothing left to do. That is case e, ruled as option 4: the adventure gets new goals and never pauses. Until those goals exist, the planner picks as it does today (section 2.e, "Until the new goals").
 
 The draw cools the key itself. A project's goal row is written as the next decision notes the new project, so the count reads it only after the next draw. Left at that, a dry key could win the draw that follows it, and fully dry draws then tripped the limit within 60 game hours. So when a draw starts a project it notes the newest progress row and the purse (`Repeats.began`). The next draw asks the f function whether any row since then, or the purse, is progress, and cools the key that just ended when nothing is (`Repeats.ended`). The goal row and the count stay where they were.
 
@@ -123,19 +123,19 @@ What the planner does today, read from `pokesim/policies/collection.py:1526-1540
 
 None of the eight stores is measured as finished. That stretch is the closest measured shape.
 
-The options, for your ruling:
+The options. The owner ruled option 4: a finished adventure gets new goals and never pauses. Options 2, 3 and 5 are not taken.
 
 | Option | What it does | Cost |
 |---|---|---|
 | 1. Today | League and marathon laps forever | One worker of the six, plus rows and screenshots that keep growing, for no progress |
-| 2. Pause when finished | The planner reports "finished" and stops picking projects. The worker stays loaded and unpaused, waits at an overworld safe point and keeps answering trades. A peer request or an owner action wakes it | The finished test, plus an idle wait and a wake path in the worker. Frees the emulation time but not the worker slot |
+| 2. Pause when finished (not taken) | The planner reports "finished" and stops picking projects. The worker stays loaded and unpaused, waits at an overworld safe point and keeps answering trades. A peer request or an owner action wakes it | The finished test, plus an idle wait and a wake path in the worker. Frees the emulation time but not the worker slot |
 | 3. Walk only | Keep running on cheap walking, which feeds the Champion shop's Rare Candies and the Day Care | Still one worker. Yields nothing once every copy is at 100 |
-| 4. New goals | Perfect copies (`values.PERFECT` exists) or shinies | No end by design. It changes what "finished" means, which is the owner's call |
+| 4. New goals (ruled) | Perfect copies (`values.PERFECT` exists) or shinies | No end by design. It changes what "finished" means, and the owner chose it |
 | 5. Hand the worker over | As 2, and the worker pool gives the slot to another adventure | As 2, plus a change to the worker pool |
 
-I lean towards 2, because it is the only option that both stops the waste and keeps the save as it is.
+This note leaned towards 2, because it is the only option that both stops the waste and keeps the save as it is. The owner chose 4, and the reasons below for keeping trades open stay as the record. An adventure that never pauses keeps answering trades.
 
-**Why option 2 must keep answering trades.** Today a paused adventure cannot trade:
+**Why option 2 had to keep answering trades.** Today a paused adventure cannot trade:
 
 1. The pair service refuses while either side is paused (`pokesim/trade/service.py:184`).
 2. Preparing a trade raises "Resume autonomous play before preparing a trade" while the emulator is paused or under manual control (`pokesim/runtime/preparation.py:101-102`, `pokesim/gen2/preparation.py:97`). The coordinator reports it as a paused adventure (`pokesim/app/coordinator.py:487-488`).
@@ -146,7 +146,7 @@ So "finished" in option 2 must not set the paused flag. The worker stops picking
 
 The cost is that the worker process and its memory stay held, so option 2 frees emulation time but not the slot. Option 5 would free the slot as well, but only if the worker pool can load the adventure again on a peer request. That is the larger change.
 
-**Until the ruling.** The behaviour stays defined without a worker stop:
+**Until the new goals.** The behaviour stays defined, and the worker never stops:
 
 1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no hunt or train option worth more than `SMALL`, and nothing a peer asks for (`Collection.demand()` empty).
 2. When every filler is cooling down (b), the planner picks as it does today.
@@ -311,7 +311,7 @@ The check comes first, then the planner, then the trainees. One PR each:
 2. **a, b and c together**, since they share that definition and the count. The cooldown and the `party_first` expiry call the step 1 function. This step adds the finished test (2.e), and the f check turns enforcing at 14 in the same PR. About 6 agent hours, plus up to 2 hours of gate runs if a rung moves. Its failing test replays the first draws of d8571b and 97d34c, since main no longer loops from the 081d1d checkpoint (`tests/test_filler_yield.py`).
 3. **Teaching** for party and boxed copies (3.1), plus the `reachable_best` fix from d. About 5 agent hours.
 4. **The Gen I Day Care slot** (3.2), with the Gen I reader and shortcut in pokecore. About 6 agent hours.
-5. **The finished state** (e), after the owner answers. About 3 agent hours for option 2.
+5. **The finished state** (e): new goals for a finished adventure, which never pauses (option 4, ruled). Its size waits on which goals come first.
 
 Every code PR also runs the full local suite (5 to 6 minutes) and preflight (about 28 minutes).
 

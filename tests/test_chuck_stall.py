@@ -41,6 +41,8 @@ def crystal(tmp_path):
                           experience=START, reports=[], reloaded=0,
                           _behind_barrier=lambda metadata: False, _reset_watch=lambda: None, _tick=lambda frames: None)
     emu._event = lambda event, snapshot: emu.reports.append(event.title)
+    # The live check starts the stall clock on its first use.
+    emu.stall.quiet(0, 0.0)
     emu.loop_guard = LoopGuard(lambda: emu.play_clock.frames, replaying=lambda: emu.supervisor.reloads > 0)
 
     def load(path):

@@ -33,7 +33,8 @@ def gen2_emu(tmp_path, monkeypatch):
 
 def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
     """The new run starts at frame 0, so the old frames and bests kept guards off and the run stalled."""
-    from pokesim.runtime.supervision import BEST_KEY, KEY, STALL_RELOADS, Supervisor
+    from pokesim.runtime.achievement import BEST_KEY
+    from pokesim.runtime.supervision import KEY, STALL_RELOADS, Supervisor
     emu = gen2_emu
     emu.frame = 500000
     emu.last_reload_frame = emu._reward_check_frame = emu.guard_frame = 499000
@@ -53,7 +54,8 @@ def test_restart_clears_the_old_runs_watch_and_bests(gen2_emu):
     emu._handle_command('restart', None)
     assert emu.frame == 0 and emu.last_reload_frame == 0
     assert emu._reward_check_frame == 0 and emu.guard_frame == 0
-    assert emu.supervisor.best == () and emu.supervisor.trained == {} and emu.supervisor.eggs == {}
+    achievements = emu.supervisor.achievements
+    assert achievements.bests is None and achievements.trained == {} and achievements.eggs == {}
     assert emu.store.get(BEST_KEY) is None
     assert not emu.supervisor.stalled and emu.supervisor.reloads == 0 and emu.store.get(KEY) is None
     assert emu.stall.frame is None and emu.stall.alerted is None
