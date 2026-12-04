@@ -334,6 +334,21 @@ def runtime(args):
     print('Installed Python workers passed: two independent processes, private credentials, parent-loss saves and exit')
 
 
+def server_exception(log, wait=5):
+    """The exception line that ends the last traceback in a server log, waiting a moment for it to be written."""
+    deadline = time.monotonic() + wait
+    while True:
+        lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
+        starts = [index for index, line in enumerate(lines) if line.startswith('Traceback')]
+        if starts:
+            ends = [line for line in lines[starts[-1] + 1:] if line and not line[0].isspace()]
+            if ends:
+                return ends[0]
+        if time.monotonic() >= deadline:
+            return 'no traceback in the log'
+        time.sleep(0.1)
+
+
 def smoke(args):
     """Exercise the installed library launcher without a Pokémon ROM."""
     cookies = CookieJar()
@@ -354,7 +369,12 @@ def smoke(args):
                         with opener.open(url + '/health/ready', timeout=1) as response:
                             assert json.load(response)['ok']
                         break
-                    except (OSError, ValueError, URLError):
+                    except (OSError, ValueError, URLError) as error:
+                        # 503 is a Library still starting. Any other server error is an exception in
+                        # every request, such as a dependency release that breaks the web framework.
+                        if isinstance(error, HTTPError) and error.code >= 500 and error.code != 503:
+                            raise RuntimeError(f'Library answered /health/ready with HTTP {error.code}: '
+                                               f'{server_exception(root / "process.log")}') from None
                         if time.monotonic() >= deadline:
                             raise RuntimeError('Library did not become ready')
                         time.sleep(0.1)
