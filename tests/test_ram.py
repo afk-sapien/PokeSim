@@ -2,16 +2,18 @@
 
 
 def headless(memory, tmp_path):
-    """A stand-in headless run over ``memory``, with the store, journal memory, goal watch and retries a
-    read observes into."""
+    """A stand-in headless run over ``memory``, with the store, journal memory, goal watch, achievements and
+    retries a read observes into."""
     from types import SimpleNamespace
     from pokesim.events import RunMemory
     from pokesim.legendary import LegendaryRecovery
     from pokesim.progress_events import GoalWatch
+    from pokesim.runtime.achievement import Achievements
     from pokesim.store import Store
-    return SimpleNamespace(pb=SimpleNamespace(memory=memory), frame=0, store=Store(tmp_path),
-                           policy=SimpleNamespace(), legendary_recovery=LegendaryRecovery(), memory=RunMemory(),
-                           goal_watch=GoalWatch())
+    store = Store(tmp_path)
+    return SimpleNamespace(pb=SimpleNamespace(memory=memory), frame=0, store=store, policy=SimpleNamespace(),
+                           legendary_recovery=LegendaryRecovery(), memory=RunMemory(), goal_watch=GoalWatch(),
+                           achievements=Achievements(store))
 
 
 def adapter():

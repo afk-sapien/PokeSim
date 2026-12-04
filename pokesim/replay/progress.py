@@ -35,6 +35,7 @@ from urllib.parse import quote
 from pokesim import config, progress_events, state
 from pokesim.app.watchdog import Limits, Watchdog
 from pokesim.progress_events import HOUR, JOURNAL, NET
+from pokesim.runtime.achievement import Achievements, durable
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT, ProgressLedger
 from pokesim.runtime.reload import FRAMES_PER_SECOND
 from pokesim.runtime.supervision import STALL_TITLE
@@ -716,21 +717,22 @@ class Replayed(Journal):
 class LedgerChecks:
     """The progress ledger of runtime/ledger.py, fed what the replay can see.
 
-    New areas, badges, Pokédex entries, event rows and League wins are its new bests, a journal level-up
-    past a Pokémon's best level ends a stretch when ``levels`` is on, a hatch always, and a new most
-    Pokémon held when ``held`` is on. Net checkpoint and improve rows go in its store for it to read. Any
-    other entry, receipt or row is activity, and so is a new map. The old LoopGuard's flag is a loop
-    hold. One instance spans the replay, and ``restart`` starts a worker, which reads the kept stretch
+    New areas, badges, Pokédex entries, event rows and League wins are its new bests, and a hatch always
+    ends a stretch. A journal level-up past a Pokémon's best level when ``levels`` is on, and a new most
+    Pokémon held when ``held`` is on, end one as the live worker's Achievements say
+    (runtime/achievement.py). Net checkpoint and improve rows go in its store for it to read. Any other
+    entry, receipt or row is activity, and so is a new map. The old LoopGuard's flag is a loop hold. One
+    instance spans the replay, and ``restart`` starts a worker, which reads the kept stretch and bests
     back from ``store`` as a live worker does."""
 
     def __init__(self, held, store, status, levels=True):
         self.held, self.store, self.status, self.levels = held, store, status, levels
-        self.ledger = None
+        self.ledger = self.achievements = None
         self.flags, self.climbs, self.stretches, self.pending = [], [], [], []
         self.seen, self.failed, self.at = 0, False, (None, None, 0)
 
     def restart(self):
-        self.ledger = ProgressLedger(self.store)
+        self.ledger, self.achievements = ProgressLedger(self.store), Achievements(self.store)
         self.at = (self.ledger.since, self.ledger.began, self.ledger.rung)
 
     def new_game(self, ts):
@@ -761,15 +763,18 @@ class LedgerChecks:
                                    'rung': rung, 'ts': ts})
         self.at = (ledger.since, ledger.began, ledger.rung)
 
-    def _look(self, ts, party=(), **kwargs):
+    def _look(self, ts, party=(), gains=()):
+        """One decision's read. ``gains`` are the durable reasons the journal shows and no snapshot does.
+        The replay keeps no areas or League wins count, as the net rows carry those."""
         snapshot = SimpleNamespace(party=list(party), map=self.status.place, x=None, y=None, in_battle=None)
-        self._call(ts, 'look', snapshot, held=self.status.held if self.held else None, **kwargs)
+        reasons = self.achievements.observe(snapshot, 0, 0, self.status.held if self.held else None)
+        self._call(ts, 'look', snapshot, [*gains, *durable(reasons)])
 
     def entry(self, entry, ts):
         if entry.type not in ('playtime', 'stall'):
             self._call(ts, 'active')
         if entry.type == 'hatch':
-            self._look(ts, hatched=True)
+            self._look(ts, gains=('hatch',))
         elif entry.type == 'level' and (match := GREW.match(entry.title)):
             mon = SimpleNamespace(trainer_id=match[1], dvs=(), level=int(match[2]), experience=0, egg=False,
                                   friendship=0)

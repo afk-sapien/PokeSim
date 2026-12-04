@@ -1,13 +1,19 @@
 """The one reload ladder both generations climb, and the counts it keeps across a reload and a worker restart."""
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from pokesim.runtime import supervision
-from pokesim.runtime.supervision import (BEST_KEY, CANNOT_END, GIVE_UP, HOLD, KEY, LEAGUE_RESTARTS, MAX_RELOADS,
-                                         RELOAD, STALL_RELOADS, Supervisor)
+from pokesim.runtime.achievement import BEST_KEY, mon_key
+from pokesim.runtime.ledger import KEEP_MONS
+from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, KEY, LEAGUE_RESTARTS, MAX_RELOADS, RELOAD,
+                                         STALL_RELOADS, Supervisor)
+
+# The bests after one look at one badge, one Pokémon owned, three areas and 1,000 experience.
+BESTS = {'badges': 1, 'owned': 1, 'areas': 3, 'experience': 1000, 'wins': 0}
 
 
 class Kv:
-    """The two store calls the supervisor makes."""
+    """The store calls the supervisor makes. Its transaction holds the writes a pass keeps together."""
 
     def __init__(self, saved=None):
         self.saved = dict(saved or {})
@@ -17,6 +23,10 @@ class Kv:
 
     def set(self, key, value):
         self.saved[key] = value
+
+    @contextmanager
+    def transaction(self):
+        yield None
 
 
 def ladder(reloads=0, exhausted=False, store=None):
@@ -151,6 +161,8 @@ def seen(*party, badges=1, flags=b'\x01', owned=(1,)):
 
 def test_only_a_new_high_is_progress_and_the_replay_after_a_reload_is_not():
     supervisor = ladder()
+    # The first look only sets the bests.
+    assert not supervisor.progressed(seen(pokemon(900)), 3, 0)
     assert supervisor.progressed(seen(pokemon(1000)), 3, 0)
     supervisor.climb('no progress', never)
     # The reload goes back to a save with less, and the replay earns the same experience again.
@@ -186,11 +198,11 @@ def test_the_bests_survive_a_worker_restart_and_forget_old_pokemon():
     store = Kv()
     Supervisor(store).progressed(seen(pokemon(1000)), 3, 0)
     again = Supervisor(store)
-    assert again.best == (1, 1, 1, 3, 1000, 0) and not again.progressed(seen(pokemon(1000)), 3, 0)
-    for species in range(supervision.KEEP_MONS + 5):
+    assert again.achievements.bests == BESTS and not again.progressed(seen(pokemon(1000)), 3, 0)
+    for species in range(KEEP_MONS + 5):
         again.progressed(seen(pokemon(10, species=species)), 3, 0)
-    kept = Supervisor(store).trained
-    assert len(kept) == supervision.KEEP_MONS and supervision.mon_key(pokemon(10, species=supervision.KEEP_MONS + 4)) in kept
+    kept = Supervisor(store).achievements.trained
+    assert len(kept) == KEEP_MONS and mon_key(pokemon(10, species=KEEP_MONS + 4)) in kept
 
 
 def test_a_restart_forgets_the_bests_in_either_generation(tmp_path):
@@ -201,16 +213,17 @@ def test_a_restart_forgets_the_bests_in_either_generation(tmp_path):
             supervisor = Supervisor(store)
             supervisor.progressed(seen(pokemon(1000)), 3, 0)
             supervisor.climb('no progress', never)
-            assert store.get(BEST_KEY)['score'] == [1, 1, 1, 3, 1000, 0]
+            assert store.get(BEST_KEY)['bests'] == BESTS
             store.restart(generation, {})
             fresh = Supervisor(store)
-            assert (fresh.best, fresh.trained, fresh.reloads) == ((), {}, 0)
+            assert (fresh.achievements.bests, fresh.achievements.trained, fresh.reloads) == (None, {}, 0)
         finally:
             store.close()
 
 
 def test_a_boss_attempt_holds_the_ladder_and_a_loss_puts_it_back():
     supervisor = ladder(2)
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
     supervisor.watch_boss(True, False)
     assert supervisor.progressed(seen(pokemon(1000)), 3, 0) and supervisor.reloads == 0
     supervisor.watch_boss(True, True)

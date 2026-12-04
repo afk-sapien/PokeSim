@@ -549,7 +549,8 @@ def test_a_party_circling_under_level_100_trips_quiet_unclimbed_though_its_exper
     end = QUIET_LIMIT + RUNG_INTERVAL + MINUTE
     for frame in range(0, end + 1, MINUTE):
         snapshot = durable(level=60, experience=100_000 + frame // MINUTE)
-        assert supervisor.progressed(snapshot, 1, 0)
+        # Every look but the first, which only sets the bests.
+        assert bool(supervisor.progressed(snapshot, 1, 0)) == (frame > 0)
         tripped += counters.observe(quiet(), snapshot, frame)
     assert tripped == ['quiet_unclimbed'] and counters.when['quiet_unclimbed'] == end
     assert counters.tripped['quiet_unclimbed'] == (

@@ -71,6 +71,34 @@ def test_a_kanto_marathon_checkpoint_restarts_the_quiet_clock():
     assert watch.observe(snapshot)[1] is False                      # only a race has checkpoints
 
 
+def test_a_kanto_marathon_checkpoint_replayed_after_a_reload_counts_nothing():
+    # A reload restores the race the save held, so the run passes checkpoints it already passed, which the
+    # progress ledger counts once (ledger._read_rows).
+    collection = SimpleNamespace(project={'method': 'marathon', 'checkpoint': 3})
+    watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection=collection), events=[]))
+    snapshot, earned = read_snapshot(cartridge(), 0), []
+    for point in (3, 4, 5, None, 3, 4, 5, 6):
+        if point is None:
+            watch.reset()
+            continue
+        collection.project['checkpoint'] = point
+        earned.append(watch.observe(snapshot)[1])
+    assert earned == [False, True, True, False, False, False, True]
+
+
+def test_a_later_race_earns_only_past_the_best_checkpoint_of_the_run():
+    # A race's checkpoints are a long-term goal's own work, which repeats with every race and is no credit
+    # (docs/design/achievement-credit.md section 8, item 2). The watch counts them only so one race fits a
+    # scenario's quiet window, and the next race comes marathon.INTERVAL after the last one ends.
+    collection = SimpleNamespace(project=None)
+    watch = Gen1Watch(SimpleNamespace(memory=RunMemory(), policy=SimpleNamespace(collection=collection), events=[]))
+    snapshot, earned = read_snapshot(cartridge(), 0), []
+    for point in (1, 2, 3, 4, 5, None, 1, 2, 3, 4, 5, 6):
+        collection.project = {'method': 'gift'} if point is None else {'method': 'marathon', 'checkpoint': point}
+        earned.append(watch.observe(snapshot)[1])
+    assert earned == [False, True, True, True, True, False, False, False, False, False, False, True]
+
+
 def test_a_scenario_names_the_legendaries_that_came_back(tmp_path, monkeypatch):
     # The returns sit in the adventure's claims ledger, not in the save. A Red trip back to Zapdos
     # replayed without them ended at once and never reached the Fuchsia Mart loop it stalled in.

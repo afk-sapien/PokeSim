@@ -103,7 +103,7 @@ DOMAINS = (
     # A reload keeps the ladder's counts, so reloading cannot start the climb again.
     Domain('supervisor-ladder-v1', 'pokesim.runtime.supervision', RESETS_ON_RESTART),
     # A reload keeps the run's bests, so the replay after it cannot count as new progress.
-    Domain('supervisor-best-v1', 'pokesim.runtime.supervision', RESETS_ON_RESTART),
+    Domain('supervisor-best-v1', 'pokesim.runtime.achievement', RESETS_ON_RESTART),
     # A reload keeps the goals' stand-downs and spent budgets, as the frames were really used.
     Domain('supervisor-monitor-v1', 'pokesim.runtime.supervision', RESETS_ON_RESTART, policy_reads=True),
     # A reload keeps the quiet stretch and its bests, since a reload is no progress.
