@@ -137,7 +137,7 @@ def gen1_ladder():
                           store=SimpleNamespace(autosaves=lambda: [save()], checkpoint_metadata=lambda path: {'frame': 0},
                                                 state_path=lambda key: None),
                           _restore_first_valid=lambda candidates: steps.append('reload'), _tick=lambda frames: None,
-                          _behind_barrier=lambda metadata: False,
+                          _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'',
                           _handle_events=lambda events, snap: steps.extend(step(e.title) for e in events))
     for _ in range(20):
         Emulator._unstick(emu, emu.frame, 'no progress')
@@ -161,7 +161,8 @@ def gen2_ladder():
                           store=SimpleNamespace(autosaves=lambda: [save()], checkpoint_metadata=lambda path: {'frame': 0},
                                                 get=lambda key: None, state_path=lambda key: None),
                           _behind_barrier=lambda metadata: False, _reset_watch=lambda: None, _tick=lambda frames: None,
-                          _load_state_file=lambda path: steps.append('reload'),
+                          _load_state_file=lambda path: steps.append('reload'), _state_bytes=lambda: b'',
+                          _clock_reading=lambda: None,
                           _event=lambda event, snap: steps.append(step(event.title)))
     for _ in range(20):
         Emulator._unstick(emu, emu.frame, 'no progress')

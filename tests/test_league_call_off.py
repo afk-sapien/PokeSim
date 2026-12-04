@@ -48,7 +48,7 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
                                                    in_battle=2, hall_of_fame_count=wins),
                           mem=RunMemory(championships=wins if championships is None else championships),
                           _restore_first_valid=lambda candidates: restore(steps, candidates[0]), _tick=lambda frames: None,
-                          _behind_barrier=lambda metadata: False,
+                          _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'',
                           _handle_events=lambda events, snap: steps.extend(step(event.title) for event in events))
     for stall in range(stalls):
         emu.mem.championships += stall == win_before
@@ -72,6 +72,7 @@ def crystal_league(why=NEVER_ENDED):
 
     emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT)), frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=run, _load_state_file=load,
+                          _state_bytes=lambda: b'', _clock_reading=lambda: None,
                           snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", in_battle=2,
                                                    hall_of_fame_count=1),
                           _behind_barrier=lambda metadata: False, _tick=lambda frames: None, _reset_watch=lambda: None,
