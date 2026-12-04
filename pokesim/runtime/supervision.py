@@ -304,14 +304,18 @@ class Supervisor:
         """
         battle = battle() if why in BATTLE_REASONS else None
         spent = self.reloads >= MAX_RELOADS
-        league = (not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
-                  and bool(entry()))
+        inside = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
+        league = inside and bool(entry())
         reload = [battle, league if save is None else save]
         repeat = battle is not None and reload == self.battle
         calls_off = repeat and league and bool(call_off())
         spent = spent or repeat and not calls_off
         if spent and give_up():
             reloads = self.reloads
+            if repeat and inside:
+                # Giving up the same League battle ends the attempt, as a call-off does, so the next
+                # attempt counts its restarts from the start (call_off_league).
+                self.league = (self.league[0], 0)
             self.reset()
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if spent or looping():

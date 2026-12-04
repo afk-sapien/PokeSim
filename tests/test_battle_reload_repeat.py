@@ -179,6 +179,17 @@ def test_a_league_entry_save_the_last_restart_could_not_load_is_still_tried(firs
     assert steps == ['reload', 'restart'] and supervisor.exhausted
 
 
+def test_a_league_attempt_given_up_for_the_same_battle_starts_the_restart_count_again():
+    # A Red rematch given up because the same battle came back ends that League attempt, as a call-off
+    # does, so the next rematch counts its restarts from the start. The count was kept instead, and the
+    # third rematch was called off at its first restart, before its entry save loaded.
+    supervisor = Supervisor()
+    for _ in range(3):
+        steps, _, abandoned = red_league(same=True, supervisor=supervisor)
+        assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1
+        assert supervisor.league == (1, 0)
+
+
 def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
     from test_gen2_park import SAVE as GEN2_SAVE
     from test_gen2_park import hunting
