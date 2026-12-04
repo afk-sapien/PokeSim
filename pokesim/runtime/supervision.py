@@ -283,12 +283,13 @@ class Supervisor:
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
-              reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False):
+              reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False, entry=lambda: True):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
-        ``looping`` gives the loop guard's reason, if any, and ``in_league`` whether the party is inside
-        the League. Each is asked only when the rung depends on it, since a loop scan reads the journal.
+        ``looping`` gives the loop guard's reason, if any, ``in_league`` whether the party is inside
+        the League, and ``entry`` whether the League entry save can load, else the restart goes to a
+        recent save. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
         ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason.
 
@@ -303,7 +304,8 @@ class Supervisor:
         """
         battle = battle() if why in BATTLE_REASONS else None
         spent = self.reloads >= MAX_RELOADS
-        league = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
+        league = (not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
+                  and bool(entry()))
         reload = [battle, league if save is None else save]
         repeat = battle is not None and reload == self.battle
         calls_off = repeat and league and bool(call_off())
@@ -326,11 +328,13 @@ class Supervisor:
         return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS,
                                        battle=reload if battle is not None else None, call_off=calls_off))
 
-    def loaded(self, rung):
-        """Keep the battle a reload leaves, and the save it went to, once that save loaded. A reload that
-        was refused or loaded nothing is no reload that changed nothing, so the next one is no repeat."""
+    def loaded(self, rung, entry=None):
+        """Keep the battle a reload leaves, and the save it went to, once that save loaded. ``entry`` says
+        whether the save that loaded was the League entry save, since a save that fails to load passes
+        the reload on to the next one. A reload that was refused or loaded nothing is no reload that
+        changed nothing, so the next one is no repeat."""
         if rung.battle is not None:
-            self.battle = rung.battle
+            self.battle = rung.battle if entry is None else [rung.battle[0], entry]
             self._save()
 
     def _tripped(self, why, rung, loop=False):

@@ -315,12 +315,13 @@ class Emulator(EmulatorBase):
 
     # ---------------- internals ----------------
     def _restore_first_valid(self, paths):
+        """Load the first of ``paths`` that loads and return it."""
         errors = {}
         for path in paths:
             try:
                 self._load_state_file(path)
                 log.info("resumed from %s", path.name)
-                return
+                return path
             except Exception as error:
                 reason = str(error).rstrip('.') or type(error).__name__
                 errors.setdefault(f"{type(error).__name__}: {reason}"[:200], []).append(path.name)
@@ -692,7 +693,8 @@ class Emulator(EmulatorBase):
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
-                                     battle=lambda: battle_key(snapshot))
+                                     battle=lambda: battle_key(snapshot),
+                                     entry=lambda: Emulator._league_entry(self) is not None)
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
@@ -724,8 +726,8 @@ class Emulator(EmulatorBase):
             candidates = [target] + [p for p in reversed(saves) if p != target]
             clock = self.play_clock.frames
             with trace.reason(self, 'reload'):
-                self._restore_first_valid(candidates)
-            self.supervisor.loaded(rung)
+                restored = self._restore_first_valid(candidates)
+            self.supervisor.loaded(rung, entry is not None and restored == entry)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.

@@ -439,18 +439,20 @@ class EmulatorBase:
         kept = [(path, metadata) for path, metadata in readable if not self._behind_barrier(metadata)]
         saves = [path for path, _ in kept]
         target = reload_target(kept, since_frame)
-        entry = None
-        if league:
-            # A save part way through the League keeps the PP already spent and can already be
-            # lost, so going back a little replays the same battle. Restart the attempt instead.
-            entry = self.store.state_path(LEAGUE_CHECKPOINT)
-            read = readable_metadata(self, entry) if entry else DAMAGED
-            if read is not DAMAGED and not self._behind_barrier(read):
-                log.warning('%s inside the League, restarting the attempt', why)
-                target, saves = entry, [entry] + saves
-            else:
-                entry = None
+        # A save part way through the League keeps the PP already spent and can already be lost, so
+        # going back a little replays the same battle. Restart the attempt instead.
+        entry = EmulatorBase._league_entry(self) if league else None
+        if entry is not None:
+            log.warning('%s inside the League, restarting the attempt', why)
+            target, saves = entry, [entry] + saves
         return all_saves, saves, target, entry
+
+    def _league_entry(self):
+        """The League entry save when a restart can go to it, else None: it was written, its manifest
+        reads, and it is not from before a trade or reward barrier."""
+        entry = self.store.state_path(LEAGUE_CHECKPOINT)
+        read = readable_metadata(self, entry) if entry else DAMAGED
+        return entry if read is not DAMAGED and not self._behind_barrier(read) else None
 
     # ---------------- the journal ----------------
     def _event(self, event, snapshot):

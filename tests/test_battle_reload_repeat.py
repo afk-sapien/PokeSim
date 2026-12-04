@@ -11,14 +11,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from pokesim.emulator import MAPS, Emulator
 from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
+from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
 from pokesim.runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, RELOAD, Supervisor, battle_key
+from test_league_call_off import crystal_league, red_league
 from test_supervision import never, pokemon, seen
 
-SAVE = Path('auto-v1-1.state')
+SAVE, ENTRY = Path('auto-v1-1.state'), Path(LEAGUE_CHECKPOINT)
 # A room inside the League, and a map outside it.
 LORELEI, TOWER_4F = MAPS['LORELEIS_ROOM'], MAPS['POKEMON_TOWER_4F']
 
@@ -108,18 +112,20 @@ def kept(monkeypatch):
 def red(monkeypatch, map):
     """A Red run in a trainer battle on ``map``, the saves its reloads go to (True for the League entry
     save, False for a recent one) and the bundles it keeps."""
+    from pokesim.events import RunMemory
     from pokesim.policies.strategic import StrategicPolicy
     from test_events import snap
     saves, bundles = [], kept(monkeypatch)
     emu = Emulator.__new__(Emulator)
     emu.policy, emu.supervisor, emu.play_clock, emu.store = StrategicPolicy(7), Supervisor(), PlayClock(), Mock()
     emu.snapshot = snap(frame=1000, map=map, in_battle=2, opponent=200 + 7, enemy_species=14)
-    emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch = 1000, 0, 7, 0
+    emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch, emu.mem = 1000, 0, 7, 0, RunMemory()
     emu._handle_events = lambda events, snapshot: None
-    emu._restore_first_valid = lambda candidates: None
+    emu._restore_first_valid = lambda candidates: candidates[0]
     emu._tick = lambda frames: None
-    monkeypatch.setattr(Emulator, '_reload_saves',
-                        lambda self, since, league, why: saves.append(league) or ([SAVE], [SAVE], SAVE, None))
+    monkeypatch.setattr(Emulator, '_league_entry', lambda self: ENTRY)
+    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
+        [SAVE], [ENTRY, SAVE] if league else [SAVE], ENTRY if league else SAVE, ENTRY if league else None))
     return emu, saves, bundles
 
 
@@ -158,6 +164,19 @@ def test_red_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):
     for _ in range(3):
         Emulator._unstick(emu, 0, NEVER_ENDED)
     assert saves == [False, False] and len(loads) == 1 and bundles == [('repeat', NEVER_ENDED)]
+
+
+@pytest.mark.parametrize('first', ['absent', 'fails'])
+def test_a_league_entry_save_the_last_restart_could_not_load_is_still_tried(first):
+    # A restart asks for the League entry save, and a recent save loads instead when the entry save is not
+    # written yet or fails to load. The ladder keeps the save that loaded, so once the entry save can load
+    # the next restart goes to it. A first League run, with nothing to give up, holds only after that.
+    def entry(stall):
+        return first if stall == 0 else 'ok'
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=entry)
+    assert steps == ['reload', 'restart'] and supervisor.exhausted
+    steps, supervisor = crystal_league(CANNOT_END, same=True, held='story', entry=entry)
+    assert steps == ['reload', 'restart'] and supervisor.exhausted
 
 
 def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):

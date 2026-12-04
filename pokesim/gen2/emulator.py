@@ -810,7 +810,8 @@ class Emulator(EmulatorBase):
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
                                      battle=lambda: battle_key(self.snapshot),
-                                     call_off=lambda: league_run_under_way(self.policy))
+                                     call_off=lambda: league_run_under_way(self.policy),
+                                     entry=lambda: Emulator._league_entry(self) is not None)
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
@@ -857,7 +858,7 @@ class Emulator(EmulatorBase):
                     log.exception('Cannot reload Gen II checkpoint %s', path.name)
         called_off = False
         if restored:
-            self.supervisor.loaded(rung)
+            self.supervisor.loaded(rung, entry is not None and restored == entry)
             carry_over(self.policy, stalled)
             if entry is not None and restored == entry:
                 from .collection import call_off_league, league_restarted
