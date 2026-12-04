@@ -106,13 +106,19 @@ class Achievements:
     def credit(self, mons):
         """The Pokémon of ``mons`` never credited before, as stalls.collected names them, which it keeps.
         Emulation is deterministic, so a load from before a catch or an evolution can make the very same
-        Pokémon again, with its trainer, DVs and species, and it counts once."""
-        new = [mon for mon in mons if mon_key(mon) not in self.copies]
-        self.copies.update(dict.fromkeys(mon_key(mon) for mon in new))
+        Pokémon again, with its trainer, DVs and species, and it counts once.
+
+        The table changes only once the store kept it. A busy database fails the save and the worker's pass, which
+        keeps its previous snapshot, so the next look presents the same copy and credits it."""
+        keys = [mon_key(mon) for mon in mons]
+        new = [mon for mon, key in zip(mons, keys) if key not in self.copies]
+        copies = dict(self.copies)
+        copies.update(dict.fromkeys(keys))
         # Every copy presented goes last, credited or not, so the table forgets the copy seen longest ago.
-        trim(self.copies, [mon_key(mon) for mon in mons])
+        trim(copies, keys)
         if new:
-            self._save()
+            self._save(copies)
+        self.copies = copies
         return new
 
     def observe(self, snapshot, areas, wins, held=None):
@@ -209,7 +215,8 @@ class Achievements:
             log.warning('The story flags wait for the next reading, the database was busy: %s', error)
             return False
 
-    def _save(self):
+    def _save(self, copies=None):
         if self.store is not None:
             self.store.set(BEST_KEY, {'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs,
-                                      'levels': self.levels, 'held': self.held, 'copies': list(self.copies)})
+                                      'levels': self.levels, 'held': self.held,
+                                      'copies': list(self.copies if copies is None else copies)})

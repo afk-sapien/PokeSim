@@ -4,7 +4,10 @@ Live supervision, the gate, the scenarios, quiet_unclimbed and the progress ledg
 These are section 5's tests 1, 4 and 5.
 """
 from contextlib import closing
+import sqlite3
 from types import SimpleNamespace
+
+import pytest
 
 from pokesim import invariants, progress_events
 from pokesim.invariants import Invariants, Quiet
@@ -197,6 +200,29 @@ def test_a_copy_is_its_trainer_dvs_and_species():
     assert copies.credit([raichu]) == [raichu]
     assert copies.credit([SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 6), species=26, level=30)]) == []
     assert copies.credit([SimpleNamespace(trainer_id=1, dvs=(9, 8, 7, 5), species=26, level=30)]) != []
+
+
+class BusyOnce(dict):
+    """A store whose first write finds the database held by another connection."""
+
+    busy = True
+
+    def set(self, key, value):
+        if self.busy:
+            self.busy = False
+            raise sqlite3.OperationalError('database is locked')
+        self[key] = value
+
+
+def test_a_busy_database_leaves_the_copy_for_the_next_look():
+    """The copy was marked credited before its save, so a busy database failed the save and the pass, and the next
+    look at the same copy credited nothing (state/schema.py busy: the next try writes it once)."""
+    copies = Achievements(BusyOnce())
+    copy = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=19)
+    with pytest.raises(sqlite3.OperationalError):
+        copies.credit([copy])
+    assert copies.credit([copy]) == [copy]
+    assert copies.credit([copy]) == []
 
 
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):
