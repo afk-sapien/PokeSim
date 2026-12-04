@@ -13,6 +13,7 @@ from pokesim import invariants, progress_events
 from pokesim.invariants import Invariants, Quiet
 from pokesim.replay import rung
 from pokesim.runtime.achievement import BEST_KEY, Achievements
+from pokesim.runtime.ledger import KEY as LEDGER_KEY
 from pokesim.runtime.supervision import KEY as LADDER_KEY, Supervisor
 from pokesim.scenarios import Gen2Watch
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
@@ -80,8 +81,8 @@ def egg(cycles, trainer=1):
 
 def test_a_store_main_wrote_keeps_every_best(tmp_path):
     """A worker that starts on this code reads main's store as the bests it holds, not as a first run, so a
-    reload back to them earns nothing. It writes them in the new shape at once, since the progress ledger no
-    longer keeps the levels and the most held and drops them at its next save."""
+    reload back to them earns nothing. It writes them in the new shape at once, after which the progress ledger
+    drops the levels and the most held from its own key at its next save."""
     with closing(Store(tmp_path)) as store:
         for key, value in MAIN_STORE.items():
             store.set(key, value)
@@ -107,6 +108,29 @@ def test_a_store_main_wrote_keeps_every_best(tmp_path):
         assert look(61, 1700, 0x01FF, 9, 4, 2, 6) == ['rise']
         assert look(62, 1800, 0x03FF, 8, 5, 3, 7) == ['badges', 'areas', 'experience', 'wins', 'trained', 'egg',
                                                        'level', 'held', 'rise']
+
+
+def test_a_busy_migration_keeps_mains_levels_and_held_through_a_ledger_save(tmp_path):
+    """A busy database failed the write of main's bests in the new shape and its first retry, and the progress
+    ledger's next save then dropped the levels and the most held from its own key, their only copy on disk. A
+    worker that ended before Achievements tried again lost them. The ledger keeps them until the Achievements
+    record that holds them is committed, and drops them at its first save after that."""
+    with closing(Store(tmp_path)) as store:
+        for key, value in MAIN_STORE.items():
+            store.set(key, value)
+        clock = [100000]
+        store.clock = lambda: clock[0]
+        with held(store):
+            live = Supervisor(store)
+            live.achievements.flush()
+        assert live.achievements.dirty
+        live.ledger.durable('badges')
+        assert not live.ledger.dirty
+        restarted = Supervisor(store).achievements
+        assert (restarted.levels, restarted.held) == ({'1/1,2,3,4/133': 61}, 6)
+        clock[0] += MINUTE
+        live.ledger.durable('owned')
+        assert not live.ledger.dirty and not {'levels', 'held'} & set(store.get(LEDGER_KEY))
 
 
 def test_a_first_reading_past_mains_level_and_held_counts_once_at_deploy(tmp_path):

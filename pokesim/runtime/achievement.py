@@ -117,8 +117,8 @@ class Achievements:
         # held and frame.
         self.flags, self.last_held, self.last_frame = b'', None, None
         # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
-        # tables of an old shape are kept at once, since the progress ledger drops the levels and the most held at
-        # its next save.
+        # tables of an old shape are kept at once, and the progress ledger keeps the levels and the most held under
+        # its own key until they are (ledger.ProgressLedger._save).
         self.dirty, self.events = old, []
         self.flush()
 

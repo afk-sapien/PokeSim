@@ -49,6 +49,8 @@ CIRCLING, FROZEN = 'circling', 'frozen'
 # a bundle by its stall, a help request by what it asks, and a restart by who caused it.
 GUARD_ROWS = ('bundle', 'help', 'restart')
 FIELDS = {'bundle': 'stall', 'help': 'request'}
+# The levels and the most held a store from before runtime/achievement.py kept here, which Achievements imports.
+LEGACY = ('levels', 'held')
 
 
 def shadow(method):
@@ -115,6 +117,7 @@ class ProgressLedger:
         self.hiding = {str(kind): list(kept) for kind, kept in (saved.get('hidden') or {}).items()}
         self.after = saved.get('after')
         self.rows = dict.fromkeys(saved.get('rows') or ())
+        self.legacy = {name: saved[name] for name in LEGACY if name in saved}
 
     @property
     def live(self):
@@ -270,12 +273,16 @@ class ProgressLedger:
 
     def _save(self, now):
         """Keep the stretch with the ledger rows of its climbs, in one transaction. A failed save leaves both for
-        the next call, which tries again."""
+        the next call, which tries again. The legacy levels and most held stay in the saved state until the
+        Achievements record that holds them is committed, since a busy database can fail that write."""
+        from .achievement import BEST_KEY
         try:
             with self.store.transaction() as db:
                 for row in self.unwritten:
                     stall_truth.record(db, 'ledger', source='ledger', **row)
-                self.store.set(KEY, self.state())
+                if self.legacy and 'bests' in (self.store.get(BEST_KEY) or {}):
+                    self.legacy = {}
+                self.store.set(KEY, {**self.state(), **self.legacy})
         except Exception as error:
             # The shadow must never cost the run a decision.
             self.saved_at = None
