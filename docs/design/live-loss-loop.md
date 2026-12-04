@@ -6,7 +6,12 @@ A hold is the ladder's last rung for a stretch that reloads cannot end: the run 
 
 ## 1. The count
 
-Read only, all hosted stores and worker logs, up to 2026-12-04: one hold in readable history, on Route 22. Three more stretches reached the cap of 12 reloads and never held. At the next guard trip the ladder tries a give-up before a hold, and holds only when there is nothing to give up (`runtime/supervision.py:318-324`):
+Read only, all hosted stores and worker logs, up to 2026-12-04. Two runs held, and no hold ended by itself:
+
+1. **Route 22**, a live Red adventure: one hold of 45.6 hours (below).
+2. **A live Gen II adventure**, 2026-10-31 22:14Z to 2026-11-07 19:42Z: 165.5 real hours with no journal row but `stall` rows. It held 23 times, 149.8 hours in all, the longest 44.9 hours. Each hold was "stuck and 12 reloads did not help". The ladder of that time kept its hold in memory, so every worker restart cleared it. After every restart the run was stuck again at once, and 12 reloads later it held again. The deploy that carried #324 released it, and progress came 3 minutes later. Its game time is not on record: the in-game clock sat at its 999:59:59 cap, and progress rows with frames start on 2026-11-11.
+
+Three more stretches reached the cap of 12 reloads and never held. At the next guard trip the ladder tries a give-up before a hold, and holds only when there is nothing to give up (`runtime/supervision.py:318-324`):
 
 | Stretch | Goal | After reload 12 | Played frames to progress |
 |---|---|---|---|
@@ -14,9 +19,9 @@ Read only, all hosted stores and worker logs, up to 2026-12-04: one hold in read
 | 2 | rematch | gave up at the next guard trip | 198,341 |
 | 3 | rematch | gave up at the next guard trip | 170,936 |
 
-The repeat hold, a hold after a battle reload that changed nothing, exists only since #882 (bb578a83). So this note has no measured hold lengths yet.
+The repeat hold, a hold after a battle reload that changed nothing, exists only since #882 (bb578a83), so none is measured yet. Every hold on record lasted until a person or a fix ended it.
 
-The one hold lasted days:
+Route 22 in detail:
 
 | | |
 |---|---|
@@ -45,7 +50,7 @@ So a hold whose turns go on does not always end in a blackout. The first two cla
 
 ## 3. The rule: one grace period per hold
 
-1. **Start.** At a HOLD rung with no deadline running, the ladder sets one: the PlayClock's frames plus 216,000 played frames (one game hour). No measured hold set the number, since none is on record yet (section 1). Its basis: with the guard timeout that reads it (item 3), the first retry comes 270,000 played frames (75 game minutes) after the hold starts. The quiet stall alert needs 120 game minutes and 15 real minutes since the last progress (`config.py:45-46`, `stalls.py:85-92`), and at the hosted speed of about 2,000 to 4,240 frames a real second the retry comes 1 to 2 real minutes in, well before that alert. A wrong firing costs one ordinary reload (below). The build PR lists the played frames of every hosted hold since the bb578a83 deploy, and raises the number if any ended by itself past 216,000. It is kept with the ladder's record in the adventure's database (`runtime/supervision.py:520-524`), outside any save, and the PlayClock never goes back with a save (`play_clock.py:1`). So a reload, a rewind or a worker restart neither moves it nor clears it.
+1. **Start.** At a HOLD rung with no deadline running, the ladder sets one: the PlayClock's frames plus 216,000 played frames (one game hour). No hold on record ended by itself, so none sets the number (section 1). Its basis: with the guard timeout that reads it (item 3), the first retry comes 270,000 played frames (75 game minutes) after the hold starts. The quiet stall alert needs 120 game minutes and 15 real minutes since the last progress (`config.py:45-46`, `stalls.py:85-92`), and at the hosted speed of about 2,000 to 4,240 frames a real second the retry comes 1 to 2 real minutes in, well before that alert. A wrong firing costs one ordinary reload (below). The build PR lists the played frames of every hosted hold since the bb578a83 deploy, and raises the number if any ended by itself past 216,000. It is kept with the ladder's record in the adventure's database (`runtime/supervision.py:520-524`), outside any save, and the PlayClock never goes back with a save (`play_clock.py:1`). So a reload, a rewind or a worker restart neither moves it nor clears it.
 2. **Cancel.** The deadline goes on progress (`runtime/supervision.py:404-405`), on a give-up (`runtime/supervision.py:274-278`), on a League call-off (`runtime/supervision.py:386`), and when the held battle ends. The battle clock already clears at the battle's end in both games (`emulator.py:553-556`, `gen2/emulator.py:651-653`), and the deadline clears there too. A hold outside a battle, a cap or a loop, needs no battle and keeps only the first three.
 3. **Expiry.** The ladder reads the deadline when a guard next asks it, which a hold does at every guard timeout, since it restarts the guard clocks (`emulator.py:709`): 54,000 frames for a battle (`config.py:43`). Past the deadline, and still in the held battle, it clears the deadline and gives one reload rung in place of the HOLD. The rung goes through today's reload path: the same save pick (`_reload_saves`), the League call-off first, the same barrier checks and the same loads. Nothing new is loaded. The rung does not raise the reload count, so no third-reload report fires again.
 4. **After.** If a save loaded and the battle comes back, the repeat rule holds again (`runtime/supervision.py:314`) and a full new grace period starts. If no save loaded, the live game plays on (the claim 1 fix, section 7) and the next HOLD starts a full new grace period too.
@@ -60,7 +65,7 @@ What a wrong firing costs, on a hold that would have ended by itself after more 
 
 What it does not guarantee:
 
-- That the battle ends. A frozen game, or any cause that lives in the cartridge or the save, comes back after every attempt. Each round costs the walk back, one battle timeout and one grace period. Only a fix gets past it, as #591 got past Route 22.
+- That the battle ends. A frozen game, or any cause that lives in the cartridge or the save, comes back after every attempt. Each round costs the walk back, one battle timeout and one grace period. Only a fix gets past it, as #591 got past Route 22 and the deploy of #324 got past the Gen II hold.
 - That the two stalemates in section 2 end. Each attempt replays them.
 - That nothing is lost. Each attempt is an ordinary reload, with today's barrier checks.
 
@@ -99,7 +104,7 @@ The first version of this note ended every hold after a backoff of 60,000 frames
 
 1. That save has no age bound, no check that it is the same game and no check that it is out of a battle (review findings 1 and 2).
 2. A rewind to it can drop a catch of a species already owned, a purchase or a League win, which nothing in the ladder resets (finding 3).
-3. Measured benefit zero. The one hold on record was a frozen game that no reload gets past, and the other 3 capped stretches ended by a give-up or by progress before any hold.
+3. Measured benefit zero. Of the two runs that held, Route 22 was a frozen game that no reload gets past, and the Gen II run came back after 23 restarts and every reload between them until a code fix. The 3 other capped stretches ended by a give-up or by progress before any hold.
 
 This is rule A again: a step that acts where holds end anyway and cannot act where they last.
 
@@ -108,7 +113,7 @@ This is rule A again: a step that acts where holds end anyway and cannot act whe
 Rule A steers a loss when nobody can hurt the foe and the foe can hurt someone. After a confirmed repeat hold:
 
 - Where it can act, the hold already ends in a blackout. Rule A only brings it sooner.
-- Where holds last days, it cannot act. A stalemate has no loss to steer, and a wrong read, a stuck menu or a frozen game has no move choice. The one long hold had no move menu.
+- Where holds last days, it cannot act. A stalemate has no loss to steer, and a wrong read, a stuck menu or a frozen game has no move choice. Route 22 had no move menu.
 
 Astra's five cases (`battle-never-ends.md` section 2.4) at that step:
 
