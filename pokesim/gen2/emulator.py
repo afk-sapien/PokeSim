@@ -804,9 +804,6 @@ class Emulator(EmulatorBase):
         started, or power-cycle when there is none."""
         from ..planning.pin import STUCK
         Emulator._drop_pin(self, STUCK)
-        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None),
-                             self.play_clock.frames, time.time())
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
@@ -841,6 +838,11 @@ class Emulator(EmulatorBase):
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
         progress_events.reload(self.store, why)
+        if target or not (all_saves and not saves):
+            # A load or a power cycle out of a boss attempt loses it. A hold, a give up, a park or a run that
+            # keeps playing here leaves the fight going, and it is lost once, when it ends.
+            self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None),
+                                 self.play_clock.frames, time.time())
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
             for path in [target] + [path for path in reversed(saves) if path != target]:

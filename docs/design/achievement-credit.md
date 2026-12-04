@@ -172,12 +172,13 @@ The rule, in the shared clock (`stalls.py`), the same for live, the gate, a scen
 1. **A loss starts the window again, without credit.** `StallWatch.lost` (`stalls.py:65-78`) gives back the attempt's credit, then starts the quiet window at the loss frame. The window it starts has no achievement behind it (`earned` is false).
 2. **A second loss with nothing achieved between does not.** It finds a window with no achievement behind it and keeps it, so the window runs on from the first loss and trips.
 3. **The loss loop stays in shadow.** `LossLoop` (`stalls.py:203`) counts losses to one boss with a store and only logs a loop, as before this rule. Making a loop a live trigger is its own design note, not this change.
-4. **One function decides.** `StallWatch.quiet_reason` (`stalls.py:80-84`) answers for every caller: a window past the caller's game minutes. `Supervisor.lost` (`runtime/supervision.py:362-388`) passes the loss frame to the clock.
+4. **One function decides.** `StallWatch.quiet_reason` (`stalls.py:80-84`) answers for every caller: a window past the caller's game minutes. `Supervisor.lost` (`runtime/supervision.py:384-405`) passes the loss frame to the clock.
+5. **A loss is counted once, when the attempt ends.** It ends at its blackout, or when live loads a save or power-cycles out of it (`emulator.py:716-719`, `gen2/emulator.py:841-845`). A hold, a give up, a park or a League call off loads nothing, so the fight goes on and is lost once, at its end. The rung is still chosen on the ladder from before the attempt (`Supervisor.climb`, `_keep_ladder`), and a give up or call off starts that ladder again for the fight's loss too (`_start_over`). Before this, each hold in one fight was a loss of its own.
 
 | Caller | Loss | Quiet check |
 |---|---|---|
-| Live Red, Blue, Yellow | `emulator.py:468-475`, `:688` | `stalled`, `runtime/emulator.py:503` |
-| Live Gold, Silver, Crystal | `gen2/emulator.py:663-670`, `:806` | as live Red |
+| Live Red, Blue, Yellow | `emulator.py:468-475`, `:719` | `stalled`, `runtime/emulator.py:503` |
+| Live Gold, Silver, Crystal | `gen2/emulator.py:663-670`, `:844` | as live Red |
 | The gate | `scenarios.py:530`, `:618`, `:664`, `:735` | `replay/rung.py:531` |
 | A scenario replay | as the gate | `scenarios.py:961` |
 | The stage ladder | as the gate | `tools/stage_ladder.py:256` |
@@ -185,4 +186,4 @@ The rule, in the shared clock (`stalls.py`), the same for live, the gate, a scen
 
 Live keeps its capture and reloads in place as soon as game time says the window ended (`capture_due`). The alert keeps its 15 real minute wait.
 
-Tests: `tests/test_loss_window.py` plays one lost 25 minute League run (no trip), a second loss with nothing earned between (trips at the second loss), the same with training between (no trip) and `LOSS_LIMIT` short losses with training between (no trip, the loop is shadow only), on every caller. Test 4 of section 5 (`tests/test_achievement.py`) reads the clock after the gain in the room and after the loss.
+Tests: `tests/test_loss_window.py` plays one lost 25 minute League run (no trip), a second loss with nothing earned between (trips at the second loss), the same with training between (no trip) and `LOSS_LIMIT` short losses with training between (no trip, the loop is shadow only), on every caller. `tests/test_held_fight.py` holds one fight six times in Red and in Crystal (one loss, at the blackout) and gives up during a Red fight (one loss, the ladder stays started again). Test 4 of section 5 (`tests/test_achievement.py`) reads the clock after the gain in the room and after the loss.

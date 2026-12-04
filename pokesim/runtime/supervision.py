@@ -259,10 +259,14 @@ class Supervisor:
         ``looping`` gives the loop guard's reason, if any, and ``in_league`` whether the party is inside
         the League. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
+
+        A boss attempt under way stays open, since only a load ends the fight (lost), but its progress does
+        not start the ladder again, so the rung is chosen on the ladder from before the attempt.
         """
+        self._keep_ladder()
         if self.reloads >= MAX_RELOADS and give_up():
             reloads = self.reloads
-            self.reset()
+            self._start_over()
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if self.reloads >= MAX_RELOADS or looping():
             first, self.exhausted = not self.exhausted, True
@@ -316,9 +320,27 @@ class Supervisor:
         if not due or not call_off():
             return False
         self.league = (self.league[0], 0)
+        self._start_over()
+        return True
+
+    def _start_over(self):
+        """Start the ladder again after giving up or calling the League off. A boss fight still under way
+        ends later, at its blackout or a load, and its loss then puts back this ladder, not the spent one
+        from before the fight."""
+        if self.held is not None:
+            self.held = (0, False)
         self.reloads, self.exhausted = 0, False
         self._save()
-        return True
+
+    def _keep_ladder(self):
+        """Put the ladder back where it stood as the boss attempt under way began, if the attempt's progress
+        started it again since."""
+        if self.held is None:
+            return
+        reloads, exhausted = self.held
+        if reloads > self.reloads or exhausted and not self.exhausted:
+            self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
+            self._save()
 
     def progressed(self, snapshot, areas, wins, held=None):
         """What the run achieved in ``snapshot`` (Achievements.observe), as a list of reasons. Any but
@@ -372,11 +394,8 @@ class Supervisor:
         """
         if self.held is None:
             return
-        reloads, exhausted = self.held
+        self._keep_ladder()
         boss, self.held, self.boss = self.boss, None, None
-        if reloads > self.reloads or exhausted and not self.exhausted:
-            self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
-            self._save()
         if boss is not None and self.store is not None:
             from .. import progress_events
             progress_events.loss(self.store, boss)

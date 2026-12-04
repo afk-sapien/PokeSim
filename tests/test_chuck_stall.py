@@ -55,12 +55,12 @@ def crystal(tmp_path):
     return emu
 
 
-def observe(emu, where, minutes=10):
+def observe(emu, where, minutes=10, fainted=False):
     """One observation in ``where``, as Emulator._observe runs the boss watch and then the progress watch."""
     emu.play_clock.advance(minutes * MINUTE)
     emu.frame += minutes * MINUTE
     party = (SimpleNamespace(species=TYPHLOSION, trainer_id=1, dvs=(9, 9), experience=emu.experience, egg=False),)
-    snapshot = SimpleNamespace(valid=True, started=True, map=where, map_name=str(where), all_fainted=False,
+    snapshot = SimpleNamespace(valid=True, started=True, map=where, map_name=str(where), all_fainted=fainted,
                                in_battle=2 if where == GYM else 0, hall_of_fame_count=0, badges=0x1F,
                                event_flags=b'\x07', owned={1, 2, 3}, party=party, stored=())
     Emulator._watch_boss(emu, emu.previous, snapshot, 0.0)

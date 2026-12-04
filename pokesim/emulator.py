@@ -688,8 +688,6 @@ class Emulator(EmulatorBase):
             # before it goes back in. note_boss_loss ignores trainers outside a boss gym.
             note(snapshot)
         guard = getattr(self, 'loop_guard', None)
-        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), guard, self.play_clock.frames, time.time())
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)
@@ -715,6 +713,10 @@ class Emulator(EmulatorBase):
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
         progress_events.reload(self.store, why)
+        if target or not (all_saves and not saves):
+            # A load or a power cycle out of a boss attempt loses it. A hold, a give up, a call off or a run
+            # that keeps playing here leaves the fight going, and it is lost once, when it ends.
+            self.supervisor.lost(getattr(self, 'stall', None), guard, self.play_clock.frames, time.time())
         if target:
             log.warning("%s for %.1f game minutes, reloading %s", why,
                         max(0, self.frame - since_frame) / FRAMES_PER_SECOND / 60, target.name)
