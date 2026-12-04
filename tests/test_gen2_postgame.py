@@ -91,6 +91,21 @@ def test_ordinary_copies_wait_for_their_better_dv_hunts(data, monkeypatch):
     assert postgame.trainee(policy, state)['level_goal'] == 60
 
 
+def test_a_copy_waiting_for_its_hunt_never_leaves_the_postgame_with_nothing_when_balls_are_short(data, monkeypatch):
+    # A Silver Champion with a Master Ball and four other balls had every copy waiting for a better DV
+    # hunt. The hunt needs five balls without the Master Ball, and the shop restocks only below four
+    # with it, so nothing started and the run patrolled Route 29, healing PP at Cherrygrove for hours.
+    from pokesim.gen2 import ledger, postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
+    policy = expedition(data)
+    state = snapshot([lead()], [mon(16, level=50)])
+    state.money = 100000
+    state.pockets = {'balls': [(data.items['MASTER_BALL'], 1), (data.items['POKE_BALL'], 1),
+                               (data.items['GREAT_BALL'], 3)]}
+    assert postgame.trainee(policy, state) is None
+    assert postgame.offers(policy, state, 'day') or any(goal == 'balls' for goal, *_ in ledger.supplies(policy, state))
+
+
 def test_a_better_dv_hunt_picks_the_most_ordinary_best_copy(data, monkeypatch):
     from pokesim.gen2 import postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)], 19: [row(6, 19)]})
