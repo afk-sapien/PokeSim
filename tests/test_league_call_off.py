@@ -65,18 +65,20 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
     return steps, emu.supervisor, abandoned
 
 
-def crystal_league(why=NEVER_ENDED):
-    """Each stall of a Crystal run that loses the same postgame League run, each with another foe, until the
-    run is called off."""
+def crystal_league(why=NEVER_ENDED, same=False, held='league_loop'):
+    """Each stall of a Crystal run that loses the same postgame League run, each with another foe or the
+    same one when ``same``, until the run is called off or holds. ``held`` is the run's held goal, a
+    repeat run (``league_loop``) or a run for prize money (``funding``), and neither has a rung to give up."""
     from pokesim.gen2.emulator import Emulator
     steps = []
-    run = SimpleNamespace(recoveries=0, menu=None, collection={}, goal=None, decisions=0, in_league=lambda snapshot: True)
+    run = SimpleNamespace(recoveries=0, menu=None, collection={held: 2}, goal=None, decisions=0,
+                          in_league=lambda snapshot: True)
 
     def load(path):
         restore(steps, path)
         # Each reload restores the save's policy, which forgets the attempt.
         run.collection.clear()
-        run.collection.update(league_loop=2)
+        run.collection.update({held: 2})
 
     emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT)), frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=run, _load_state_file=load,
@@ -85,10 +87,12 @@ def crystal_league(why=NEVER_ENDED):
                           _behind_barrier=lambda metadata: False, _tick=lambda frames: None, _reset_watch=lambda: None,
                           _event=lambda event, snapshot: steps.append(step(event.title)))
     for stall in range(MAX_RELOADS):
-        emu.snapshot.trainer_class = 1 + stall
+        emu.snapshot.trainer_class = 1 if same else 1 + stall
         Emulator._unstick(emu, 100000, why)
         if run.collection.get('league_entered'):
             steps.append('called off')
+            break
+        if emu.supervisor.exhausted:
             break
     return steps, emu.supervisor
 
@@ -145,3 +149,17 @@ def test_both_generations_call_the_league_off_on_the_same_stall_without_a_report
     # restarts there and then leaves to prepare. Red's is inside, so it gives up where it stands.
     assert crystal[:-1] == red[:-1] + ['restart'] and crystal[-1] == 'called off'
     assert 'report' not in crystal and not supervisor.stalled
+
+
+@pytest.mark.parametrize('held', ['league_loop', 'funding'])
+@pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])
+def test_a_crystal_league_run_that_meets_the_same_battle_still_reaches_its_entry_save_and_call_off(why, held):
+    # A held League run has no rung to give up. The same battle after a restart ends it the way the
+    # call-off does: one more restart from the entry save at the Indigo Plateau Pokémon Center, and the
+    # run leaves to prepare, with no hold and no report.
+    steps, supervisor = crystal_league(why, same=True, held=held)
+    first = ['restart'] if why == CANNOT_END else ['reload', 'restart']
+    assert steps == first + ['restart', 'called off'] and not supervisor.stalled
+    # A first League run has nothing to call off, so the same restart is not repeated and the run holds.
+    steps, supervisor = crystal_league(why, same=True, held='story')
+    assert steps == first and supervisor.exhausted

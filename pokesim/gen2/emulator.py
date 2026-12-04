@@ -802,13 +802,15 @@ class Emulator(EmulatorBase):
         """Set the collection's goal that stopped aside, or go back to an autosave from before the trouble
         started, or power-cycle when there is none."""
         from ..planning.pin import STUCK
+        from .collection import league_run_under_way
         Emulator._drop_pin(self, STUCK)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
         self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
-                                     battle=lambda: battle_key(self.snapshot))
+                                     battle=lambda: battle_key(self.snapshot),
+                                     call_off=lambda: league_run_under_way(self.policy))
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
@@ -860,8 +862,10 @@ class Emulator(EmulatorBase):
             if entry is not None and restored == entry:
                 from .collection import call_off_league, league_restarted
                 # A trainee the run took in stands down from League runs, and the run is called off now.
+                # So is a run whose restart the ladder would otherwise not repeat.
                 early = league_restarted(self.policy, stuck)
-                called_off = self.supervisor.call_off_league(wins, lambda: call_off_league(self.policy), now=early)
+                called_off = self.supervisor.call_off_league(wins, lambda: call_off_league(self.policy),
+                                                             now=early or rung.call_off)
                 if called_off:
                     log.warning('the League attempt restarted without a new Hall of Fame entry, leaving to prepare the team')
         if report and not called_off:

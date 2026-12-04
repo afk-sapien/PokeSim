@@ -217,6 +217,9 @@ class Rung:
     # For a battle reload, the battle it leaves and the save it goes to, which the ladder keeps once a save
     # loaded (Supervisor.loaded).
     battle: list | None = None
+    # A restart from the League entry save that calls the League run under way off, which is how Gold,
+    # Silver and Crystal give one up (Supervisor.climb).
+    call_off: bool = False
 
 
 def battle_key(snapshot):
@@ -280,7 +283,7 @@ class Supervisor:
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
-              reload_after_park=True, battle=lambda: None, save=None):
+              reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
@@ -293,13 +296,18 @@ class Supervisor:
         since, and this reload would go to the same save, it changed nothing, so the stretch ends at once
         the way the cap ends it. The save is the ladder's own, a recent one or the League entry save, or
         ``save`` when the caller's ladder picks it, as a replay's does.
+
+        ``call_off`` says whether a League run under way can be called off. Gold, Silver and Crystal give
+        one up that way, and only from their entry save, which is outside the League, so when the stretch
+        ends there the restart goes ahead once more and calls the run off (Rung.call_off).
         """
         battle = battle() if why in BATTLE_REASONS else None
         spent = self.reloads >= MAX_RELOADS
         league = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         reload = [battle, league if save is None else save]
         repeat = battle is not None and reload == self.battle
-        spent = spent or repeat
+        calls_off = repeat and league and bool(call_off())
+        spent = spent or repeat and not calls_off
         if spent and give_up():
             reloads = self.reloads
             self.reset()
@@ -316,7 +324,7 @@ class Supervisor:
         self.reloads += 1
         self._save()
         return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS,
-                                       battle=reload if battle is not None else None))
+                                       battle=reload if battle is not None else None, call_off=calls_off))
 
     def loaded(self, rung):
         """Keep the battle a reload leaves, and the save it went to, once that save loaded. A reload that
