@@ -17,7 +17,7 @@ from pokesim.gen2.rewards import gift_title as gen2_gift_title
 from pokesim.ram import SPECIES_NAMES
 from pokesim.runtime.reward_delivery import gift_title
 from pokesim.strategy_data import SPECIES
-from tools import live_soak
+from tools import image_trial, live_soak
 from tools.stage_ladder import attempt
 
 pytestmark = pytest.mark.linux_host
@@ -867,3 +867,13 @@ def test_a_capture_poll_reads_only_the_receipts_added_since_the_last_one(tmp_pat
     db.set_trace_callback(queries.append)
     assert live_soak._new_receipts(db, after)[0] == [('c', 3, 8.0)]
     assert all('rowid >' in query for query in queries)
+
+
+def test_the_soak_root_defaults_outside_the_checkout_for_both_tools(tmp_path, monkeypatch):
+    """The copies, runs and reports grow to about 100 GB, so they never land in the checkout."""
+    monkeypatch.delenv('LIVE_SOAK_ROOT', raising=False)
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'share'))
+    assert live_soak.soak_root() == tmp_path / 'share' / 'pokesim-live-soak'
+    assert image_trial.soak_root() == live_soak.soak_root()
+    monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'drive'))
+    assert image_trial.soak_root() == live_soak.soak_root() == tmp_path / 'drive'

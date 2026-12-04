@@ -27,7 +27,8 @@ blocks on it.
 A commit whose data schema is older than the backup's is refused, since its Manager refuses newer data.
 A newer one migrates its own copy. The inputs are hashed before and after, so a run never edits them.
 
-The private inputs and reports live under LIVE_SOAK_ROOT, by default data/live-soak in this checkout.
+The private inputs, runs and reports live under LIVE_SOAK_ROOT, by default pokesim-live-soak in the user's
+data folder (XDG_DATA_HOME), never in the checkout. tools/image_trial.py reads the same root.
 """
 from __future__ import annotations
 
@@ -89,7 +90,10 @@ PRIVATE_SETTINGS = ('notifications', 'trade_requests', 'manual_trades')
 
 
 def soak_root():
-    return Path(os.environ.get('LIVE_SOAK_ROOT') or ROOT / 'data' / 'live-soak')
+    """The one setting for where the copies, runs and reports go. They grow to about 100 GB, so the default
+    is outside the checkout, and LIVE_SOAK_ROOT moves them onto a data drive."""
+    share = os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share'
+    return Path(os.environ.get('LIVE_SOAK_ROOT') or Path(share) / 'pokesim-live-soak')
 
 
 def reports_dir():

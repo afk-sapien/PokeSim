@@ -19,7 +19,7 @@
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must have green `ci gate` and `install gate` checks on GitHub, and a passing smoke from
-# tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default data/live-soak/reports/smoke, for it or for
+# tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
 # building it again. The host's compose.yaml must be the one the trial ran. A rollback builds its image

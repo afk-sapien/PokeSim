@@ -298,11 +298,16 @@ each game with a full PC and 30 League gifts waiting. Notifications, trades and 
 dropped from the copy, and the inputs are hashed before and after each run, so a run never changes them.
 
 ```sh
-uv run --locked python tools/live_soak.py prepare backup.tar.gz --roms roms --ladders data/ladder --out data/live-soak/inputs/today
+uv run --locked python tools/live_soak.py prepare backup.tar.gz --roms roms --ladders data/ladder
 uv run --locked python tools/live_soak.py smoke --candidate HEAD --roms roms
 uv run --locked python tools/live_soak.py run --candidate HEAD --deployed DEPLOYED_SHA --roms roms
 uv run --locked python tools/live_soak.py check HEAD
 ```
+
+The inputs, runs and reports live in the soak root, `LIVE_SOAK_ROOT`, by default
+`~/.local/share/pokesim-live-soak`, never in the checkout. They grow to about 100 GB, so on a machine
+with a small system disk set `LIVE_SOAK_ROOT` to a folder on a data drive, or make the default folder a
+link to one. `tools/image_trial.py` reads the same root.
 
 `smoke` and `run` build each commit from its own archive, refuse a commit whose data schema is older
 than the copied data, and take the heavy load lock.
@@ -314,7 +319,7 @@ every other adventure of its owner and no trade starts. It fails on a failed wor
 older than the frame the adventure stopped at, a reload older than that save, a trade pass or rating
 that raises, an adventure that stops playing after the pass, or an `ERROR` line, a traceback or a
 refused save in a worker log. Pass or fail does not depend on the deployed
-commit. The report goes to `data/live-soak/reports/smoke/<commit>.json`, and `tools/deploy_host.sh`
+commit. The report goes to `reports/smoke/<commit>.json` in the soak root, and `tools/deploy_host.sh`
 refuses a commit, a rollback included, without a passing one for it or for a commit with the same git
 tree.
 
@@ -331,7 +336,7 @@ deployed commit on the same copy, per game hour:
 - release counts, such as a rarer copy pushed out by a newer one, at most the deployed count on the
   same copy, and none when the deployed run failed
 
-Its report goes to `data/live-soak/reports/<commit>.json`. `rejudge` scores a finished run again.
+Its report goes to `reports/<commit>.json` in the soak root. `rejudge` scores a finished run again.
 
 ## Build identity and packages
 

@@ -266,7 +266,8 @@ service or public name, and caps it at 12 CPUs and 12 GB as the local sims are c
 heavy load lock. It passes when every adventure runs at every probe after a 5 minute boot, the container
 never restarts and stays healthy, the log has no line matching `traceback`, `error`, `exception` or
 `critical`, no trade scheduler pass fails, and at least 3 passes rate offers for Red, Blue or Yellow and
-3 for Gold, Silver or Crystal. The report goes to `data/live-soak/reports/image-trial/<commit>.json`.
+3 for Gold, Silver or Crystal. The report goes to `reports/image-trial/<commit>.json` in the live soak
+root ([testing](testing.md#live-soak-before-a-deploy)).
 
 The trial's known gaps against production: the trusted-proxy value is a placeholder, there is no
 reverse proxy, and it boots in setup mode with no auth.sqlite. So the session check right after the
