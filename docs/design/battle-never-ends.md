@@ -1,0 +1,111 @@
+# A battle our move choice cannot end
+
+Status: proposal, 2026-12-04. No code before the lead's OK. Every `file:line` is on main at 52d1607a.
+
+The class has two halves:
+
+1. The chooser. In a trainer battle where nobody in the team can hurt the foe, the move choice keeps the battle going instead of ending it.
+2. Recovery. A "battle never ended" or "battle cannot end" reload goes back to a save from before the same fight, so the fight repeats.
+
+The hosted count (read only, all hosted stores, up to 2026-12-04): 101 "battle never ended" reloads. 65 of them repeat a reload inside one stretch, and 4 stretches reached the reload cap (`MAX_RELOADS = 12`, `runtime/supervision.py:58`). The ladder gate never reloads this way: 0 of 1,977 seed runs stopped on a long battle.
+
+## 1. Evidence
+
+Three battles, one per cause the lead named.
+
+| | Route 7 | Agatha | Tower 4F |
+|---|---|---|---|
+| Source | a Blue adventure's stall bundle, 2026-12-02 | a Red adventure's stall bundle, 2026-11-12 | the red/badges_4 ladder rung, one seed run |
+| Battle | wild, on the training goal | League, Agatha's room | trainer, a Ghost foe |
+| Bundle report | quiet 120 game minutes, 9 reloads | quiet 120 game minutes, 40 reloads | no reload, a blackout |
+| Hosted reloads of this cause | 27 on Routes 7 and 6, the last on Dec 2 | 49 in League rooms, every one inside a repeat stretch on Nov 12 | none, a ladder case |
+| Fixed by | #859 | #576 and #743 | open, section 2 |
+
+### 1.1 Route 7
+
+- A foe's trapping move held the battler, then its sleep move put the battler to sleep.
+- While the trap runs, the battle loop writes CANNOT_MOVE into the player's pick byte. An asleep battler gets no new pick, so its sleep count never runs (`policies/battle.py:107-114`).
+- The move chosen every turn: FIGHT with the same move. It only passes the turn. The battler lost 1 HP a turn to the trap for about 200 turns (`policies/battle.py:609-611`).
+- Why: main's rule for a battler that cannot act asked only for freeze.
+- The bundle's last trace segment covers 25,111 frames: 893 decisions, all on the training goal, and 214 A presses.
+- What would have ended it: run from the wild battle, or switch to a partner that can act. #859 added `turn_never_comes` and the switch, revive or run rule at `policies/battle.py:608-620`.
+
+### 1.2 Agatha
+
+- The battler out had only Struggle and a poison status move left. Agatha's foes are Ghost and Poison types.
+- Struggle is Normal in Gen I, so it cannot touch a Ghost. Poison does not take on a Poison type.
+- The moves chosen: Struggle or the poison move, with healing items in between.
+- Why: no partner had twice the foe's next hit in HP, so no switch came. The battler was healed again and again until the reload.
+- What would have ended it: switch to the partner that hurts the foe whatever its HP, and with none, spend no items so the loss comes. #576 stopped the items on a spent battler (`policies/battle.py:599-604`). #743 made the switch whenever nothing the battler knows hurts the foe (`:586-598`).
+
+### 1.3 Tower 4F
+
+The red/badges_4 walker change took one seed run into this battle. Read with a probe on two saved states:
+
+| Frame | Team | Bag | Chooser |
+|---|---|---|---|
+| 86,805 | battle starts | | |
+| 87,500 | the battler out has only moves the foe is immune to, and some at 0 PP. One partner, at 43% HP, holds the only move that hurts the foe (a Fire attack) | one Super Potion | switch to that partner (`:598`) |
+| 93,000 | that partner is down, after its Fire attack took 18 of the foe's 50 HP. Every member standing has only Normal and Fighting moves | empty | FIGHT with move 1, "Nothing left here can hurt the foe, so spend no items keeping it in" (`:604`), not hopeless |
+| 103,965 | blackout | | |
+
+- The foe knows an attack, a status move and a fixed-damage move. Its attack cannot touch the battler out, so only the fixed-damage move wears the team down.
+- At 93,000 the loss was certain: nobody standing hurts the foe, nothing in the bag heals or revives, and Struggle cannot touch a Ghost.
+- The chooser then spent 10,965 frames losing. It kept in a member the foe's attack cannot touch.
+- The battle ran 17,160 frames, under the 900 s timeout (`config.py:43`), so no reload came. The run paid those frames plus the blackout.
+- What would have ended it sooner: send in the member the foe hurts most. `lose_attempt` (`:117-125`) already picks that member, but only when the foe never attacks the battler out (`:602-603`).
+- What would have won it: two more Fire hits. That needs the partner standing longer, which is the team's state on entry, not the move choice.
+
+## 2. The chooser
+
+The hole, as ruled: only "nobody in the team can hurt the foe" in a trainer battle. Wild battles are out of scope.
+
+What the chooser must guarantee in a trainer battle:
+
+1. A damaging move that can hit the target, when one exists. Both games already do this. Gen I scores an immune attack below any damaging one (#743). Gen II's `move_choice` (`gen2/policy/battle.py:536-560`) takes the best score.
+2. A partner that can hurt the foe comes in, when the battler out cannot. Gen I `:586-598`. Gen II `gen2/policy/battle.py:230-234`, when the one out scores 0 and a partner scores above 0.
+3. With nobody standing who can hurt the foe, accept the loss: spend no item and send in the member the foe hurts most. This is the hole.
+
+What each game does today when nobody standing can hurt the foe:
+
+| Case | Gen I | Gen II |
+|---|---|---|
+| Battler out is spent, the foe attacks it | FIGHT with a move that deals nothing, no items (`:599-604`). Tower 4F | not separate, as below |
+| Battler out is not spent | items through `healing_item` (`:605-607`), then the usual move | items through `remedy` (`gen2/policy/battle.py:240`, `gen2/policy/items.py:40`), no hurt check, then the best of zero scores |
+| The foe never attacks anyone | `lose_attempt` returns hopeless, then a "battle cannot end" reload (`emulator.py:794-796`) | no such check, so the 900 s timeout reloads |
+| A member out-heals the foe's best hit | not checked | `hopeless_battle` (`gen2/policy/battle.py:449-507`, the healer gate at `:482`), then a "battle cannot end" reload (`gen2/emulator.py:928-930`) |
+| Every move out of PP | Struggle, Normal, cannot touch a Ghost | Struggle skips type matchups, so it can hurt, and `hopeless_battle` returns False (`:477`) |
+
+The proposal, the same rule in both games:
+
+- One test, "nobody standing can hurt the foe": Gen I `hurts` (`:83-99`) for every member standing, Gen II a score above 0 for every member standing, and no Struggle within reach in Gen II.
+- When it holds in a trainer battle, spend no item on anyone, spent or not.
+- Put in the member the foe hurts most by its best hit as a share of HP, the target rule `lose_attempt` uses today. Stay in when the battler out is already that member, so the rule does not switch every turn.
+- When the foe hurts nobody, the battle cannot end. That stays the reload it is today, and the recovery half decides what the reload does.
+
+Not in this change: a team entering Tower 4F with one Ghost answer at 43% HP. That is a planner question, what it knows about types before it enters an area, and it stays out unless the lead asks.
+
+## 3. Recovery
+
+Open, as ruled. What the count shows:
+
+- A reload for a battle that cannot end goes to the battle's own save (`_unstick(self.battle_frame, ...)`, `emulator.py:793` and `:796`, `gen2/emulator.py:927` and `:930`). The same fight follows, so 65 of 101 reloads repeated inside one stretch.
+- The stretch ends only at the reload cap (`runtime/supervision.py:269` and `:273`).
+
+The question for the lead: when the previous reload for the same battle changed nothing, what does the next one do? Three shapes, none chosen:
+
+1. Go further back, to a save from before the area or the last Pokémon Center.
+2. Set the battle aside, the way a capture is set aside, and let the planner train or reroute first.
+3. Accept the loss: in a trainer battle the chooser lets the blackout come, and the reload is kept for a foe that hurts nobody.
+
+Two named causes are not this class:
+
+- Red Routes 22 and 21 (18 reloads, the last on Nov 16): the rival battle froze in the cartridge's party lookup before any move choice. #591 fixed the Route 22 rival party tables.
+- Gen II training (6 reloads): no PR fixed them by name. Since then, 0 such reloads in 25,758 hosted training rows.
+
+## 4. Done when
+
+1. The red/badges_4 ladder rung passes with the walker change back in, on the same PR. The rung's limit and baseline do not move.
+2. A recovery scenario: a save before a battle the chooser cannot end, with the recovery rule the lead picks in section 3.
+3. Unit tests for the rule in section 2, in Gen I and Gen II: no item and the member the foe hurts most, a spent and a not spent battler, and a battler already the best target that stays in.
+4. After the deploy, the same count script reruns on the hosted stores. Repeats inside one stretch go to about zero over a week.
