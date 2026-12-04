@@ -91,6 +91,44 @@ def test_ordinary_copies_wait_for_their_better_dv_hunts(data, monkeypatch):
     assert postgame.trainee(policy, state)['level_goal'] == 60
 
 
+def test_a_copy_waiting_for_its_hunt_never_leaves_the_postgame_with_nothing_when_balls_are_short(data, monkeypatch):
+    # A Silver Champion with a Master Ball and four other balls had every copy waiting for a better DV
+    # hunt. The hunt needs five balls without the Master Ball, and the shop restocks only below four
+    # with it, so nothing started and the run patrolled Route 29, healing PP at Cherrygrove for hours.
+    from pokesim.gen2 import ledger, postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
+    policy = expedition(data)
+    state = snapshot([lead()], [mon(16, level=50)])
+    state.money = 100000
+    state.pockets = {'balls': [(data.items['MASTER_BALL'], 1), (data.items['POKE_BALL'], 1),
+                               (data.items['GREAT_BALL'], 3)]}
+    assert postgame.trainee(policy, state) is None
+    assert postgame.offers(policy, state, 'day') or any(goal == 'balls' for goal, *_ in ledger.supplies(policy, state))
+
+
+def test_for_any_ball_pocket_and_purse_a_hunt_starts_or_its_balls_are_offered_or_training_goes_on(data, monkeypatch):
+    # The postgame waits only on what can start: the hunt starts now, or the shop's ball errand that lets
+    # it start is offered with money to pay for a ball, or the copy that waited for the hunt trains.
+    from pokesim.gen2 import ledger, postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
+    policy = expedition(data)
+    master, poke, great = (data.items[name] for name in ('MASTER_BALL', 'POKE_BALL', 'GREAT_BALL'))
+    for masters in (0, 1):
+        for pokes in range(8):
+            for greats in (0, 3):
+                for money in (0, 199, 200, 5000):
+                    state = snapshot([lead()], [mon(16, level=50)])
+                    state.money = money
+                    state.pockets = {'balls': [(item, count) for item, count in ((master, masters), (poke, pokes), (great, greats))
+                                               if count]}
+                    # The shop errand buys the first ball it can pay for past the money held back.
+                    purse = money - ledger.held_money(data, state, 'balls')
+                    offered = any(goal == 'balls' and any(ledger.price(data, name) <= purse for name in names)
+                                  for goal, names, _ in ledger.supplies(policy, state))
+                    assert (postgame.hunting(policy, state) or offered
+                            or postgame.offers(policy, state, 'day').get('train')), (masters, pokes, greats, money)
+
+
 def test_a_better_dv_hunt_picks_the_most_ordinary_best_copy(data, monkeypatch):
     from pokesim.gen2 import postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)], 19: [row(6, 19)]})

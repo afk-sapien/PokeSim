@@ -29,13 +29,12 @@ from ..planning.values import QUALITY, quality_catch
 from ..policies.collection import HUNT_TIER
 from .standdown import DECISIONS_PER_BATTLE, forget, hunt_key, search_expected, stand_down, standing_down, train_key
 from . import kinds
+from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
 # What a better copy is worth, per unit of drop in the species' best DV tail (planner design S3).
 QUALITY_WEIGHT = QUALITY
 # One wild Pokémon in this many is shiny.
 SHINY_ODDS = 8192
-# Balls a hunt needs on hand to start, the Master Ball aside.
-HUNT_BALLS = 5
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
 HUNT_FIRST_BELOW = 80
 
@@ -148,11 +147,6 @@ def held(snapshot):
     return [mon for mon in snapshot.party + snapshot.stored if not mon.egg]
 
 
-def balls(policy, snapshot):
-    master = policy.data.items['MASTER_BALL']
-    return sum(count for item, count in snapshot.pockets['balls'] if item != master)
-
-
 def searching(policy):
     """The encounter row a better-DV or shiny search walks, or None."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
@@ -263,7 +257,15 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot):
     """Whether a hunt may start: room for a catch, a ball pocket that can catch and HUNT_BALLS balls."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and balls(policy, snapshot) >= HUNT_BALLS
+    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy.data, snapshot) >= HUNT_BALLS
+
+
+def hunt_coming(policy, snapshot):
+    """Whether a hunt starts now or once an errand the planner offers has run: a box change at the PC for
+    room, or the shop's ball errand, which buys only with money past the reservations. Without either,
+    a copy that waited for its hunt waited on nothing."""
+    data = policy.data
+    return not policy.no_room(snapshot) and (hunt_balls(data, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
@@ -471,11 +473,12 @@ def trainee(policy, snapshot):
     """Train the best copy of a species to its next multiple of ten levels, as Gen I does.
 
     A species is skipped when a level 100 copy is already about as strong, and a copy with ordinary
-    DVs waits while better-DV hunts for it remain, so the training goes to the copy worth keeping.
+    DVs waits while better-DV hunts for it remain and one can start (hunt_coming), so the training goes
+    to the copy worth keeping.
     """
     data = policy.data
     searches = state(policy)['searches']
-    rows = huntable(policy, snapshot)
+    rows = huntable(policy, snapshot) if hunt_coming(policy, snapshot) else {}
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
     for mon in held(snapshot):
