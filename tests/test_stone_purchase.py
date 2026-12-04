@@ -3,10 +3,16 @@
 The draft offered one with too little cash or a full bag the counter sells nothing from, and the
 counter then refused the stone, so the trip ended where it began.
 """
+import random
 from dataclasses import replace
+from unittest.mock import Mock
 
+from pokesim.policies.collection import Collection
+from pokesim.policies.kinds import STONE_PURSE
+from pokesim.policies.navigation import Navigator
+from pokesim.policies.progression import Goal
 from pokesim.policies.shopping import ShoppingController
-from pokesim.strategy_data import ITEMS
+from pokesim.strategy_data import ITEMS, WORLD
 from test_collection import sid
 from test_level100_priority import candidates, individual, postgame
 
@@ -18,11 +24,33 @@ UNSELLABLE = tuple((ITEMS[name], 1) for name in (
     'SECRET_KEY', 'GOLD_TEETH'))
 
 
+def stone_run(**changes):
+    """A Gloom and a Clefairy, with Vileplume and Clefable missing."""
+    return replace(postgame(party=(individual(30, 1, GLOOM), individual(30, 2, CLEFAIRY))),
+                   owned=frozenset(range(1, 152)) - {VILEPLUME, CLEFABLE}, **changes)
+
+
 def evolutions(**changes):
-    """The stone evolutions the draft offers a Gloom and a Clefairy, with Vileplume and Clefable missing."""
-    s = replace(postgame(party=(individual(30, 1, GLOOM), individual(30, 2, CLEFAIRY))),
-                owned=frozenset(range(1, 152)) - {VILEPLUME, CLEFABLE}, **changes)
-    return {p['species'] for _, p in candidates(s) if p['method'] == 'evolve'}
+    """The stone evolutions the draft offers ``stone_run``."""
+    return {p['species'] for _, p in candidates(stone_run(**changes)) if p['method'] == 'evolve'}
+
+
+def test_a_purse_that_reaches_the_counters_price_draws_the_plan_again():
+    """An empty draw is kept until something the plan reads changes. The purse was read only as funds_short,
+    the same just under and at the counter's price, so a stone the purse now paid for stayed hidden."""
+    c = Collection()
+    nav = Navigator()
+    nav.visits = {(m, 0, 0): 1 for m in WORLD}
+    nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
+    c.director.select = Mock(return_value=None)
+    short = stone_run(money=STONE_PURSE - 1)
+    c.observe(short)
+    main = Goal('collect_plan', 'Plan', 'Plan')
+    assert c.choose(short, nav, random.Random(4), main) is None
+    c.choose(replace(short, money=STONE_PURSE), nav, random.Random(4), main)
+    assert c.director.select.call_count == 2
+    options, projects = c.director.select.call_args.args
+    assert sid(VILEPLUME) in {projects[o.key]['species'] for o in options if projects[o.key]['method'] == 'evolve'}
 
 
 def test_a_stone_evolution_waits_for_the_cash_the_counter_asks():

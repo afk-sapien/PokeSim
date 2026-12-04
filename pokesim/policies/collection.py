@@ -1406,12 +1406,13 @@ class Collection:
     def plan_token(self, s):
         """What the plan reads that can turn up a new project: the Pokédex, the bag, the boxes, the
         party, the event flags, the map, the projects still standing down, the marathon's turn, the
-        purse and the other adventures' requests."""
+        purse as the rematches and the stone counter read it, and the other adventures' requests."""
         from .ledger import funds_short
         stood = self.director.monitor.stood_down()
         return (s.owned, s.items, s.stored_pokemon, tuple((p.species, p.level) for p in s.party), s.event_flags,
                 s.map, frozenset(key for key in stood if self.director.waiting(key, self.clock)),
-                self.clock >= self.next_marathon, funds_short(s), tuple(sorted(self.demand().items())))
+                self.clock >= self.next_marathon, funds_short(s), kinds.stone_sold(s),
+                tuple(sorted(self.demand().items())))
 
     def choose(self, s, nav, rng, main):
         """The collection's goal against ``main``, starting a new project at once."""
