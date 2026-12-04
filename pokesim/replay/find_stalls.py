@@ -26,6 +26,13 @@ def clock(frames):
     return f'{frames // (60 * MINUTE)}:{frames // MINUTE % 60:02d}'
 
 
+def recovered(stall, ended_by, frame):
+    """Close ``stall`` as ended at ``frame`` by ``ended_by``."""
+    stall['ended_after_minutes'] = (frame - stall['noticed_frame']) // MINUTE
+    stall['ended_by'] = ended_by
+    print(f'  recovered after {stall["ended_after_minutes"]} more minutes: {ended_by}', flush=True)
+
+
 def main(argv=None, prog=None):
     parser = argparse.ArgumentParser(prog=prog, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--rom', type=Path, required=True)
@@ -76,7 +83,8 @@ def main(argv=None, prog=None):
     recent = deque(maxlen=8)                      # rolling checkpoints, oldest first
     next_roll = next_report = run.frame
     stalls, timeline, modes = [], [], Counter()
-    open_stall = None
+    # The stall under way, and what ended it inside a boss attempt, which stands only once the attempt is won.
+    open_stall = pending = None
     escapes, league_entry = 0, args.output / 'league-entry.state'
     previous, outcome = None, 'budget reached'
     # The best so far, kept across a League restart as the application keeps it.
@@ -103,7 +111,14 @@ def main(argv=None, prog=None):
                 run.save(league_entry)          # the application keeps the same save to restart a lost attempt
             if snapshot.valid:
                 boss, blackout = boss_attempt(run.policy, previous, snapshot)
+                attempt = supervisor.held is not None
                 supervisor.watch_boss(boss, blackout, window, frame=run.frame, now=0)
+                if attempt and supervisor.held is None:
+                    # The attempt ended. A won one keeps the stall's end, and a lost one gives it back.
+                    if pending and not blackout:
+                        recovered(open_stall, *pending)
+                        open_stall = None
+                    pending = None
             # Progress as the application counts it: any achievement (runtime/achievement.py).
             reasons = (supervisor.progressed(snapshot, len(run.memory.seen_maps), run.memory.championships,
                                              held(snapshot) if GEN1_HELD_RISE else None)
@@ -113,12 +128,13 @@ def main(argv=None, prog=None):
             if reasons:
                 window.progress(run.frame, 0, durable=bool(durable(reasons)))
                 escapes = 0
-                if open_stall:
+                if open_stall and not pending:
                     ended_by = gained[0].title if gained else f'More {reasons[0]}'
-                    open_stall['ended_after_minutes'] = (run.frame - open_stall['noticed_frame']) // MINUTE
-                    open_stall['ended_by'] = ended_by
-                    print(f'  recovered after {open_stall["ended_after_minutes"]} more minutes: {ended_by}', flush=True)
-                    open_stall = None
+                    if supervisor.held is None:
+                        recovered(open_stall, ended_by, run.frame)
+                        open_stall = None
+                    else:
+                        pending = ended_by, run.frame
             for event in gained:
                 if event.type in ('badge', 'champion', 'item', 'trainer'):
                     timeline.append({'game_clock': clock(run.frame - start), 'type': event.type, 'title': event.title})
@@ -162,7 +178,7 @@ def main(argv=None, prog=None):
                     window.progress(run.frame, 0)
                     previous, open_stall = None, None
                     recent.clear()
-            if open_stall and args.give_up_minutes and run.frame - open_stall['noticed_frame'] >= args.give_up_minutes * MINUTE:
+            if open_stall and not pending and args.give_up_minutes and run.frame - open_stall['noticed_frame'] >= args.give_up_minutes * MINUTE:
                 outcome = f'gave up in {open_stall["folder"]}'
                 break
             # Prefer a moment outside battle, but never go a whole hour without a checkpoint.

@@ -342,6 +342,22 @@ def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(t
     assert find_stalls(CREDIT, tmp_path, monkeypatch, every=True) == [(65, QUIET_REASON), (85, QUIET_REASON)]
 
 
+# A stall noticed at minute 20, then a League run from minute 26 whose first minute gains a level, lost at 31 or won.
+STALL_THEN_RUN = [(1, 'out', False), (25, 'out', False), (5, 'league', True, 1)]
+
+
+@pytest.mark.parametrize('won, stalls, ended', [(False, [20], [None]), (True, [20, 50], [6, None])])
+def test_find_stalls_ends_a_stall_on_an_attempts_progress_only_once_the_attempt_is_won(won, stalls, ended, tmp_path,
+                                                                                        monkeypatch):
+    """The level ends the stall only if the run is won, 6 minutes after the stall at 20, and the window then runs
+    from the run's last experience at 30. A lost run gives the level back, so the stall it took back stays open
+    and no second stall is opened for the same quiet stretch."""
+    plan = schedule(*STALL_THEN_RUN, *([] if won else [(1, 'lost', False)]), (25, 'out', False))
+    assert find_stalls(plan, tmp_path, monkeypatch, every=True) == [(minute, QUIET_REASON) for minute in stalls]
+    kept = json.loads((tmp_path / 'out' / 'summary.json').read_text(encoding='utf-8'))['stalls']
+    assert [stall.get('ended_after_minutes') for stall in kept] == ended
+
+
 @pytest.mark.parametrize('apart, loop', [(24, 'Lost to league 6 times in 120 game minutes.'), (25, None)])
 def test_the_loss_loop_counts_only_losses_inside_its_window(apart, loop):
     assert LOSS_LIMIT == 6 and LOSS_GAME_MINUTES == 120
