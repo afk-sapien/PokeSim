@@ -296,7 +296,8 @@ class Supervisor:
         The same reload is not repeated: when the last battle reload left this battle, with no progress
         since, and this reload would go to the same save, it changed nothing, so the stretch ends at once
         the way the cap ends it. The save is the ladder's own, a recent one or the League entry save, or
-        ``save`` when the caller's ladder picks it, as a replay's does.
+        ``save`` when the caller's ladder picks it, as a replay's does. Inside the League with no entry
+        save that can load, the ladder climbs to its cap as before.
 
         ``call_off`` says whether a League run under way can be called off. Gold, Silver and Crystal give
         one up that way, and only from their entry save, which is outside the League, so when the stretch
@@ -307,7 +308,9 @@ class Supervisor:
         inside = not spent and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         league = inside and bool(entry())
         reload = [battle, league if save is None else save]
-        repeat = battle is not None and reload == self.battle
+        # Inside the League only a restart from the entry save calls the run off, so with no entry save
+        # that can load, a hold would wait for new progress. The ladder climbs to its cap there instead.
+        repeat = battle is not None and reload == self.battle and (league or not inside)
         calls_off = repeat and league and bool(call_off())
         spent = spent or repeat and not calls_off
         if spent and give_up():

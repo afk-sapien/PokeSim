@@ -18,7 +18,8 @@ from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
 from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
-from pokesim.runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, RELOAD, Supervisor, battle_key
+from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, MAX_RELOADS, NEVER_ENDED, RELOAD, Supervisor,
+                                         battle_key)
 from test_league_call_off import crystal_league, red_league
 from test_supervision import never, pokemon, seen
 
@@ -177,6 +178,18 @@ def test_a_league_entry_save_the_last_restart_could_not_load_is_still_tried(firs
     assert steps == ['reload', 'restart'] and supervisor.exhausted
     steps, supervisor = crystal_league(CANNOT_END, same=True, held='story', entry=entry)
     assert steps == ['reload', 'restart'] and supervisor.exhausted
+
+
+def test_a_league_run_whose_entry_save_cannot_load_reloads_to_the_cap_as_before():
+    # Inside the League only a restart from the entry save calls the run off. With no entry save that can
+    # load, every reload goes to a recent save, and a hold would last until new progress came. So the
+    # ladder climbs to its cap as it did before: the run held after its first reload instead.
+    def absent(stall):
+        return 'absent'
+    steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=absent)
+    assert 'restart' not in steps and steps.count('reload') == MAX_RELOADS and supervisor.exhausted
+    steps, supervisor = crystal_league(CANNOT_END, same=True, entry=absent)
+    assert 'restart' not in steps and steps.count('reload') == MAX_RELOADS and not supervisor.exhausted
 
 
 def test_a_league_attempt_given_up_for_the_same_battle_starts_the_restart_count_again():
