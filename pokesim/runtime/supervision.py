@@ -58,6 +58,10 @@ LEAGUE_RESTARTS = 3
 MAX_RELOADS = 12
 # The guards' reason for a battle that neither side can finish. Waiting longer cannot help it.
 CANNOT_END = 'battle cannot end'
+# The guards' reason for a battle that outlasted its timeout.
+NEVER_ENDED = 'battle never ended'
+# The reasons of a battle reload, whose battle comes back after a reload that changed nothing.
+BATTLE_REASONS = frozenset({CANNOT_END, NEVER_ENDED})
 # Gen II's guard for a run whose progress key stood still. The key moves with activity, so the ledger
 # takes no trigger from it.
 NO_PROGRESS = 'no progress'
@@ -208,6 +212,18 @@ class Rung:
     report: bool = False
     # The first hold of a streak, so the log says it once rather than at every guard check.
     first: bool = False
+    # A hold because the same battle came back after a reload that changed nothing. Its first is captured.
+    repeat: bool = False
+
+
+def battle_key(snapshot):
+    """Which battle a reload leaves, to tell when the same battle comes back: the map, the battle kind,
+    and the trainer class in a trainer battle or the foe's species in a wild one. A list, as the store
+    keeps it, or None outside a battle."""
+    kind = getattr(snapshot, 'in_battle', 0)
+    if kind not in (1, 2):
+        return None
+    return [snapshot.map, kind, snapshot.trainer_class if kind == 2 else snapshot.enemy_species]
 
 
 def report(why, place):
@@ -226,6 +242,8 @@ class Supervisor:
         saved = (store.get(KEY) if store is not None else None) or {}
         self.reloads = int(saved.get('reloads', 0))
         self.exhausted = bool(saved.get('exhausted', False))
+        # The battle the last battle reload left (battle_key), until new progress starts the ladder again.
+        self.battle = saved.get('battle')
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
         seen, restarts = saved.get('league', (0, 0))
         self.league = (int(seen), int(restarts))
@@ -249,7 +267,7 @@ class Supervisor:
     def reset(self):
         """Start the ladder again from the bottom, after new progress or after giving up on a goal."""
         if self.reloads or self.exhausted:
-            self.reloads, self.exhausted = 0, False
+            self.reloads, self.exhausted, self.battle = 0, False, None
             self._save()
 
     def may_park(self, reload_after_park):
@@ -258,28 +276,35 @@ class Supervisor:
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
-              reload_after_park=True):
+              reload_after_park=True, battle=lambda: None):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
         ``looping`` gives the loop guard's reason, if any, and ``in_league`` whether the party is inside
         the League. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
+        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason. A battle
+        reload whose battle is the one the last battle reload left, with no progress since, changed
+        nothing, so the stretch ends at once the way the cap ends it.
         """
-        if self.reloads >= MAX_RELOADS and give_up():
+        battle = battle() if why in BATTLE_REASONS else None
+        repeat = battle is not None and battle == self.battle
+        spent = self.reloads >= MAX_RELOADS or repeat
+        if spent and give_up():
             reloads = self.reloads
             self.reset()
             return self._tripped(why, Rung(GIVE_UP, reloads))
-        if self.reloads >= MAX_RELOADS or looping():
+        if spent or looping():
             first, self.exhausted = not self.exhausted, True
             if first:
                 self._save()
-            return self._tripped(why, Rung(HOLD, self.reloads, first=first), loop=self.reloads < MAX_RELOADS)
+            return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat), loop=not spent)
         if park is not None and self.may_park(reload_after_park) and park():
             self.reloads += 1
             self._save()
             return self._tripped(why, Rung(PARK, self.reloads))
         self.reloads += 1
+        self.battle = battle or self.battle
         self._save()
         league = (self.reloads >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS))
@@ -322,7 +347,7 @@ class Supervisor:
         if not due or not call_off():
             return False
         self.league = (self.league[0], 0)
-        self.reloads, self.exhausted = 0, False
+        self.reloads, self.exhausted, self.battle = 0, False, None
         self._save()
         return True
 
@@ -341,7 +366,7 @@ class Supervisor:
             # The motion of a party the PC is writing is no motion.
             self.ledger.look(snapshot, durable(reasons))
         if restarts_ladder(reasons) and (self.reloads or self.exhausted):
-            self.reloads, self.exhausted, self.unkept = 0, False, True
+            self.reloads, self.exhausted, self.battle, self.unkept = 0, False, None, True
         if self.unkept:
             try:
                 self._save()
@@ -363,7 +388,7 @@ class Supervisor:
         if blackout and self.held is not None:
             self.lost(stall, guard)
         elif boss and self.held is None:
-            self.held = (self.reloads, self.exhausted)
+            self.held = (self.reloads, self.exhausted, self.battle)
             self.boss = boss if isinstance(boss, str) else None
             if stall is not None:
                 stall.attempt()
@@ -388,10 +413,11 @@ class Supervisor:
         """
         if self.held is None:
             return
-        reloads, exhausted = self.held
+        reloads, exhausted, battle = self.held
         boss, self.held, self.boss = self.boss, None, None
         if reloads > self.reloads or exhausted and not self.exhausted:
             self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
+            self.battle = self.battle or battle
             self._save()
         if boss is not None and self.store is not None:
             from .. import progress_events
@@ -457,6 +483,7 @@ class Supervisor:
 
     def _save(self):
         if self.store is not None:
-            self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'league': list(self.league),
+            self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'battle': self.battle,
+                                 'league': list(self.league),
                                  'losses': self.loss_loop.state_dict()})
         self.unkept = False

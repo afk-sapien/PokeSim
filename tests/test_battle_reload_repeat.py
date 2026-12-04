@@ -1,0 +1,118 @@
+"""A battle reload that changed nothing is not repeated.
+
+The first reload out of a battle that cannot end stays as it was. When the same battle comes back with no
+progress since that reload, the stretch ends at once, the way the reload cap ends it: the goal is given
+up when there is one to give up, and the run holds otherwise, with one capture. A Red run reloaded the
+same League battle 40 times in one stretch this way, and a Blue run the same Route 7 battle 9 times.
+"""
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from pokesim.emulator import Emulator
+from pokesim.gen2.emulator import Emulator as Gen2Emulator
+from pokesim.play_clock import PlayClock
+from pokesim.runtime import capture
+from pokesim.runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, RELOAD, Supervisor, battle_key
+from test_supervision import never, pokemon, seen
+
+SAVE = Path('auto-v1-1.state')
+
+
+def battle(map=0xF7, kind=2, foe=7, species=14):
+    """The battle a reload reads from the snapshot, as climb asks for it: by default a trainer battle in
+    one League room."""
+    snapshot = SimpleNamespace(map=map, in_battle=kind, trainer_class=foe if kind == 2 else None,
+                               enemy_species=species)
+    return lambda: battle_key(snapshot)
+
+
+def test_the_same_battle_after_a_reload_that_changed_nothing_ends_the_stretch():
+    gave_up = []
+    supervisor = Supervisor()
+    assert supervisor.climb(CANNOT_END, never, battle=battle()).kind == RELOAD
+    rung = supervisor.climb(NEVER_ENDED, lambda: gave_up.append(1) or True, battle=battle())
+    assert (rung.kind, rung.reloads, gave_up) == (GIVE_UP, 1, [1])
+    assert (supervisor.reloads, supervisor.battle) == (0, None)
+    # With nothing to give up, it holds and says so once, as at the cap.
+    supervisor = Supervisor()
+    supervisor.climb(NEVER_ENDED, never, battle=battle())
+    rungs = [supervisor.climb(CANNOT_END, lambda: False, battle=battle()) for _ in range(2)]
+    assert [(rung.kind, rung.first, rung.repeat) for rung in rungs] == [(HOLD, True, True), (HOLD, False, True)]
+    assert supervisor.reloads == 1 and supervisor.stalled
+
+
+def test_another_battle_another_cause_or_progress_reloads_as_before():
+    supervisor = Supervisor()
+    supervisor.climb(CANNOT_END, never, battle=battle())
+    # Another trainer, a wild battle and another map are other battles.
+    for other in (battle(foe=8), battle(kind=1), battle(map=0xF6)):
+        assert supervisor.climb(CANNOT_END, never, battle=other).kind == RELOAD
+    # A reload for another cause is no battle reload, and the battle before it is still the last one.
+    assert supervisor.climb('stuck', never, battle=battle(map=0xF6)).kind == RELOAD
+    assert supervisor.climb(CANNOT_END, lambda: False, battle=battle(map=0xF6)).kind == HOLD
+    # Progress since the reload starts the ladder again, and the battle goes with it.
+    supervisor = Supervisor()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    supervisor.climb(CANNOT_END, never, battle=battle())
+    assert supervisor.progressed(seen(pokemon(1000)), 3, 0) and supervisor.battle is None
+    assert supervisor.climb(CANNOT_END, never, battle=battle()).kind == RELOAD
+
+
+def test_the_battle_is_kept_across_a_restart_and_put_back_by_a_lost_boss_attempt(tmp_path):
+    from pokesim.store import Store
+    store = Store(tmp_path / 'adventure')
+    Supervisor(store).climb(CANNOT_END, never, battle=battle())
+    assert Supervisor(store).climb(CANNOT_END, lambda: False, battle=battle()).kind == HOLD
+    # The wins on the way back to a boss are no progress, so the loss puts the battle back with the count.
+    supervisor = Supervisor()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    supervisor.climb(CANNOT_END, never, battle=battle())
+    supervisor.watch_boss(True, False)
+    supervisor.progressed(seen(pokemon(1000)), 3, 0)
+    supervisor.lost()
+    assert supervisor.climb(CANNOT_END, lambda: False, battle=battle()).kind == HOLD
+
+
+def kept(monkeypatch):
+    """The bundles the run keeps, by kind and reason."""
+    bundles = []
+    monkeypatch.setattr(capture, 'keep', lambda host, kind, why='', now=None: bundles.append((kind, why)))
+    return bundles
+
+
+def test_red_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+    from pokesim.policies.strategic import StrategicPolicy
+    from test_events import snap
+    loaded, bundles = [], kept(monkeypatch)
+    emu = Emulator.__new__(Emulator)
+    emu.policy, emu.supervisor, emu.play_clock, emu.store = StrategicPolicy(7), Supervisor(), PlayClock(), Mock()
+    emu.snapshot = snap(frame=1000, map=0xF7, in_battle=2, opponent=200 + 7, enemy_species=14)
+    emu.frame, emu.reloads, emu.adventure_seed, emu.input_epoch = 1000, 0, 7, 0
+    emu._handle_events = lambda events, snapshot: None
+    emu._restore_first_valid = lambda candidates: loaded.append(candidates[0])
+    emu._tick = lambda frames: None
+    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: ([SAVE], [SAVE], SAVE, None))
+    Emulator._unstick(emu, 0, CANNOT_END)
+    assert loaded == [SAVE] and emu.reloads == 1
+    # The reload brought the same battle back, so the next guard trips hold.
+    for _ in range(3):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert loaded == [SAVE] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
+
+
+def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
+    from test_gen2_park import SAVE as GEN2_SAVE
+    from test_gen2_park import hunting
+    bundles = kept(monkeypatch)
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0)
+    emu, loaded, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu.policy.hopeless_battle = lambda snapshot: True
+    Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and emu.supervisor.reloads == 1
+    for _ in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled

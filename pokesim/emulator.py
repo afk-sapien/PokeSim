@@ -39,7 +39,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, PARK, Supervisor
+from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
@@ -691,14 +691,18 @@ class Emulator(EmulatorBase):
         self.supervisor.lost(getattr(self, 'stall', None), guard)
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
                                      looping=lambda: guard and guard.looping(self.store),
-                                     in_league=lambda: snapshot is not None and snapshot.map in LEAGUE)
+                                     in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
+                                     battle=lambda: battle_key(snapshot))
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
         if rung.kind == HOLD:
             # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
             # stalled, and say so once rather than at every guard check.
-            if rung.first:
+            if rung.first and rung.repeat:
+                log.error('%s in the battle the last reload left, not reloading again', why)
+                capture.keep(self, 'repeat', why)
+            elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             Emulator._reset_watch(self)
             return
@@ -790,10 +794,10 @@ class Emulator(EmulatorBase):
                 self._unstick(self.stuck_frame, "stuck")
         elif (self.battle_frame is not None
               and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND):
-            self._unstick(self.battle_frame, "battle never ended")
+            self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(self.snapshot):
             # The player has worked out that neither side can finish, so the timeout has nothing to wait for.
-            self._unstick(self.battle_frame, "battle cannot end")
+            self._unstick(self.battle_frame, CANNOT_END)
         self._check_stall()
 
     def _release_journal(self, events, snap):

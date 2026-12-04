@@ -25,7 +25,7 @@ from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
-from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NO_PROGRESS, PARK, Supervisor
+from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
 from ..runtime.supervision import report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
@@ -807,14 +807,18 @@ class Emulator(EmulatorBase):
         self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
                                      in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
-                                     park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK)
+                                     park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
+                                     battle=lambda: battle_key(self.snapshot))
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
         if rung.kind == HOLD:
             # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
             # stalled, and say so once rather than at every guard check.
-            if rung.first:
+            if rung.first and rung.repeat:
+                log.error('%s in the battle the last reload left, not reloading again', why)
+                capture.keep(self, 'repeat', why)
+            elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             self._reset_watch()
             return
@@ -924,7 +928,7 @@ class Emulator(EmulatorBase):
         elif self.failure_streak >= 3:
             self._unstick(self.stuck_frame, 'a menu task kept failing')
         elif self.battle_frame is not None and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * 60:
-            self._unstick(self.battle_frame, 'battle never ended')
+            self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(snapshot):
             # Nobody standing can hurt the foe and Struggle is out of reach, so the timeout has nothing to wait for.
             self._unstick(self.battle_frame, CANNOT_END)

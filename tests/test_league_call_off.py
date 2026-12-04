@@ -4,6 +4,9 @@ A live Red run went into the League with its strong attacks' PP low and no PP it
 Lorelei and Bruno, then Agatha's battle never ended, and each reload went back to the League entry save
 in Lorelei's room. Red, Blue and Yellow had no call-off, so the run asked for help at the third reload
 and gave up by itself at the twelfth, when the battle ended in a black out.
+
+That run met the same battle after every reload, which now ends the stretch at the second
+(test_battle_reload_repeat.py). The call-off counts restarts that each meet another foe.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,10 +36,12 @@ def restore(steps, path):
     steps.append('restart' if path.name == LEAGUE_CHECKPOINT else 'reload')
 
 
-def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2):
+def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2,
+               same=False):
     """Each stall of a Red run that loses the same League attempt, until it gives up, stops reloading or
     reaches ``stalls``. ``wins`` is the cartridge's Hall of Fame count and ``championships`` the run's
-    own, the same by default. The run wins the League once more before stall number ``win_before``."""
+    own, the same by default. The run wins the League once more before stall number ``win_before``.
+    Each stall is with another foe, or with the same one when ``same``."""
     from pokesim.emulator import Emulator
     from pokesim.events import RunMemory
     steps, abandoned = [], []
@@ -45,13 +50,14 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
     emu = SimpleNamespace(policy=policy, supervisor=Supervisor(), reloads=0, input_epoch=0, loop_guard=None, frame=10 ** 6,
                           play_clock=PlayClock(), adventure_seed=7, store=saves(Path(LEAGUE_CHECKPOINT)),
                           snapshot=SimpleNamespace(started=True, valid=True, map_name="Agatha's Room", map=MAPS['AGATHAS_ROOM'],
-                                                   in_battle=2, hall_of_fame_count=wins),
+                                                   in_battle=2, trainer_class=1, hall_of_fame_count=wins),
                           mem=RunMemory(championships=wins if championships is None else championships),
                           _restore_first_valid=lambda candidates: restore(steps, candidates[0]), _tick=lambda frames: None,
                           _behind_barrier=lambda metadata: False,
                           _handle_events=lambda events, snap: steps.extend(step(event.title) for event in events))
     for stall in range(stalls):
         emu.mem.championships += stall == win_before
+        emu.snapshot.trainer_class = 1 if same else 1 + stall
         Emulator._unstick(emu, emu.frame, why)
         if 'give up' in steps or emu.supervisor.exhausted:
             break
@@ -59,7 +65,8 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
 
 
 def crystal_league(why=NEVER_ENDED):
-    """Each stall of a Crystal run that loses the same postgame League run, until the run is called off."""
+    """Each stall of a Crystal run that loses the same postgame League run, each with another foe, until the
+    run is called off."""
     from pokesim.gen2.emulator import Emulator
     steps = []
     run = SimpleNamespace(recoveries=0, menu=None, collection={}, goal=None, decisions=0, in_league=lambda snapshot: True)
@@ -72,11 +79,12 @@ def crystal_league(why=NEVER_ENDED):
 
     emu = SimpleNamespace(supervisor=Supervisor(), store=saves(Path(LEAGUE_CHECKPOINT)), frame=100000, reloads=0, last_reload=0,
                           play_clock=PlayClock(), adventure_seed=7, policy=run, _load_state_file=load,
-                          snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", in_battle=2,
-                                                   hall_of_fame_count=1),
+                          snapshot=SimpleNamespace(valid=True, started=True, map_name="Koga's Room", map=0x0B03,
+                                                   in_battle=2, trainer_class=1, hall_of_fame_count=1),
                           _behind_barrier=lambda metadata: False, _tick=lambda frames: None, _reset_watch=lambda: None,
                           _event=lambda event, snapshot: steps.append(step(event.title)))
-    for _ in range(MAX_RELOADS):
+    for stall in range(MAX_RELOADS):
+        emu.snapshot.trainer_class = 1 + stall
         Emulator._unstick(emu, 100000, why)
         if run.collection.get('league_entered'):
             steps.append('called off')
@@ -116,6 +124,15 @@ def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():
     assert steps[:4] == ['reload', 'restart', 'report', 'restart']
     assert steps.count('reload') + steps.count('restart') == MAX_RELOADS
     assert supervisor.exhausted and not abandoned
+
+
+def test_the_same_league_battle_after_a_reload_ends_the_stretch_before_the_call_off():
+    # The live Red run met Agatha again after each reload. The second time gives the attempt up where it
+    # stands, and a first League run, with nothing to give up, holds.
+    steps, supervisor, abandoned = red_league(same=True)
+    assert steps == ['reload', 'give up'] and len(abandoned) == 1 and not supervisor.stalled
+    steps, supervisor, abandoned = red_league(project=False, wins=0, same=True)
+    assert steps == ['reload'] and supervisor.exhausted and not abandoned
 
 
 @pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])

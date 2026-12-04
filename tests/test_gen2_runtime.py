@@ -3459,7 +3459,7 @@ def test_a_stall_reload_inside_a_boss_battle_counts_as_a_loss_and_the_team_train
     policy.goal = SimpleNamespace(key='zephyr', map_name='VIOLET_GYM')
     party = (SimpleNamespace(level=15, egg=False, hp=10, moves=(TACKLE,)),)
     battle = SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], map_name='Violet Gym', valid=True, started=True,
-                             in_battle=2, party=party, frame=1000, badges=0, event=lambda name: True)
+                             in_battle=2, trainer_class=27, party=party, frame=1000, badges=0, event=lambda name: True)
     loaded = []
     saves = SimpleNamespace(autosaves=lambda: [Path('auto-v1-1.state')], state_path=lambda name: None,
                             checkpoint_metadata=lambda path: {'frame': 1, 'settled': True})
