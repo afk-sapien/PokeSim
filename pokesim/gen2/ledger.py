@@ -503,8 +503,11 @@ CASH_RESERVE = 400
 DAYCARE_MARGIN = 1000
 # Money a Day Care pairing needs before it starts.
 BREEDING_FUNDS = 3000
-# Restock levels. Balls refill below the floor, to a full stock for a legendary or a one-time encounter.
-BALL_FLOOR = 4
+# Balls a hunt needs on hand to start, the Master Ball aside. The shop restocks below the same count, to
+# a full stock for a legendary or a one-time encounter. With the floor at four and the Master Ball
+# counted, a Silver Champion holding it and four other balls had a hunt that could not start and a shop
+# with nothing to buy.
+HUNT_BALLS = 5
 BALL_REFILL, BALL_STOCK_REFILL = 20, 40
 BALL_STOCK = 20
 POTIONS = ('FULL_RESTORE', 'MAX_POTION', 'HYPER_POTION')
@@ -532,7 +535,15 @@ def price(data, name):
 
 
 def balls(snapshot):
+    """Every ball in the pocket, so the battle clock sees each throw, the Master Ball's too."""
     return sum(count for _, count in snapshot.pockets['balls'])
+
+
+def hunt_balls(data, snapshot):
+    """The balls an ordinary catch throws: the pocket without the Master Ball. The hunt's start, the
+    shop's floor and the League's ball money all count with this one."""
+    master = data.items['MASTER_BALL']
+    return sum(count for item, count in snapshot.pockets['balls'] if item != master)
 
 
 def money_needs(data, snapshot):
@@ -624,7 +635,7 @@ def supplies(policy, snapshot):
             and snapshot.money - held_money(data, snapshot) >= price(data, 'ULTRA_BALL') * min(5, BALL_STOCK - ultras)):
         rows.append(('ultras', ('ULTRA_BALL',), BALL_STOCK - ultras))
     # Any ball still beats none when no Ultra Ball counter can be reached.
-    if balls(snapshot) < (BALL_STOCK if stocking else BALL_FLOOR) and snapshot.can_catch:
+    if hunt_balls(data, snapshot) < (BALL_STOCK if stocking else HUNT_BALLS) and snapshot.can_catch:
         rows.append(('balls', ball_names(snapshot), BALL_STOCK_REFILL if stocking else BALL_REFILL))
     if snapshot.badges & 64 and 'red' not in policy.completed and (not snapshot.hall_of_fame_count
                                                                    or snapshot.badges == 65535):
@@ -660,8 +671,8 @@ def spare_throw(data, snapshot, species):
     buy the floor back."""
     def restock():
         books = money_books(data, snapshot, sales=False)
-        return books.reserve('throw', Need(money=price(data, 'POKE_BALL') * BALL_FLOOR)).ok
-    return throws.spare_throw(2, balls(snapshot), species in ONE_CHANCE, restock)
+        return books.reserve('throw', Need(money=price(data, 'POKE_BALL') * HUNT_BALLS)).ok
+    return throws.spare_throw(2, hunt_balls(data, snapshot), species in ONE_CHANCE, restock)
 
 
 def funding_short(policy, snapshot):
@@ -671,10 +682,10 @@ def funding_short(policy, snapshot):
     needs = money_needs(data, snapshot)
     if 'daycare' in needs and snapshot.money < held_money(data, snapshot):
         return 'daycare'
-    if balls(snapshot) >= BALL_FLOOR:
+    if hunt_balls(data, snapshot) >= HUNT_BALLS:
         return None
     best = ball_names(snapshot)[0]
-    return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * BALL_FLOOR else None
+    return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None
 
 
 def red_short(policy, snapshot):

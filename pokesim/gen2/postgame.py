@@ -29,13 +29,12 @@ from ..planning.values import QUALITY, quality_catch
 from ..policies.collection import HUNT_TIER
 from .standdown import DECISIONS_PER_BATTLE, forget, hunt_key, search_expected, stand_down, standing_down, train_key
 from . import kinds
+from .ledger import HUNT_BALLS, hunt_balls
 
 # What a better copy is worth, per unit of drop in the species' best DV tail (planner design S3).
 QUALITY_WEIGHT = QUALITY
 # One wild Pokémon in this many is shiny.
 SHINY_ODDS = 8192
-# Balls a hunt needs on hand to start, the Master Ball aside.
-HUNT_BALLS = 5
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.
 HUNT_FIRST_BELOW = 80
 
@@ -148,11 +147,6 @@ def held(snapshot):
     return [mon for mon in snapshot.party + snapshot.stored if not mon.egg]
 
 
-def balls(policy, snapshot):
-    master = policy.data.items['MASTER_BALL']
-    return sum(count for item, count in snapshot.pockets['balls'] if item != master)
-
-
 def searching(policy):
     """The encounter row a better-DV or shiny search walks, or None."""
     activity = (policy.collection.get('postgame') or {}).get('activity')
@@ -263,7 +257,7 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot):
     """Whether a hunt may start: room for a catch, a ball pocket that can catch and HUNT_BALLS balls."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and balls(policy, snapshot) >= HUNT_BALLS
+    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy.data, snapshot) >= HUNT_BALLS
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
