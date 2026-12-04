@@ -79,19 +79,25 @@ def _pair(value):
 NPC_TRADE_CLAIM, STONE_SHOW_CLAIM, BREED_CLAIM = CLAIMS = ('npc_trade_withdraw', 'stone_show_withdraw', 'breed_withdraw')
 
 
+def _claims(collection):
+    parents = [_pair(pair) for pair in (collection.get('breeding') or {}).get('parents', ())]
+    pairs = [(key, _pair(collection.get(key))) for key in CLAIMS]
+    return [(key, pair) for key, pair in pairs if pair and (key != BREED_CLAIM or pair in parents)]
+
+
 def claims(collection):
     """The copies rungs withdrew for their own work (CLAIMS), as (trainer, DVs) pairs. A Day Care partner's
     claim holds while the breeding project still names it a parent, so an ended project or an older save
     claims nothing."""
-    parents = [_pair(pair) for pair in (collection.get('breeding') or {}).get('parents', ())]
-    pairs = [(key, _pair(collection.get(key))) for key in CLAIMS]
-    return [pair for key, pair in pairs if pair and (key != BREED_CLAIM or pair in parents)]
+    return [pair for _, pair in _claims(collection)]
 
 
 def claimed(collection, mon):
-    """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS)."""
-    pairs = claims(collection)
-    return bool(pairs) and (mon.trainer_id, tuple(mon.dvs)) in pairs
+    """Whether ``mon`` is a copy a rung withdrew for its own work (CLAIMS). Trainer ID and DVs alone are not
+    unique, so the Day Care partner's claim also needs the species the errand withdrew (breeding.member)."""
+    pair, species = (mon.trainer_id, tuple(mon.dvs)), collection.get('breed_withdraw_species')
+    return any(claim == pair and (key != BREED_CLAIM or species in (None, mon.species))
+               for key, claim in _claims(collection))
 
 
 def plan_partners(collection):

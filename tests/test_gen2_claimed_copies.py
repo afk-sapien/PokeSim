@@ -132,6 +132,16 @@ def test_the_withdrawn_parent_is_a_spare_again_once_the_project_ends():
     assert run.menu == Storage('DEPOSIT', 1, 3)
 
 
+def test_a_copy_with_the_parents_trainer_and_dvs_but_another_species_is_a_spare():
+    # Trainer ID and DVs alone are not unique (breeding.member), so the claim also names the species withdrawn.
+    run, party, parent = breeding_partner()
+    twin = mon(EEVEE, 10, parent.dvs)
+    party = view((LEAD, twin, party.party[2]))
+    assert not carried(run, party, twin)
+    assert quests.arrive(run, party) == 'a'
+    assert run.menu == Storage('DEPOSIT', 1, 3)
+
+
 def test_a_saved_withdrawal_from_an_older_project_claims_nothing():
     stale = {'target': EEVEE, 'parents': [[1, list(dvs(2, 2, 2, 2))], [1, list(dvs(1, 1, 1, 1))]],
              'species': [DITTO, EEVEE]}
