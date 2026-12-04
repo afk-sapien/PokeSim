@@ -56,13 +56,18 @@ def _key_items(data, snapshot):
     return [item for item, _ in pockets.get('key', ())] + [item for item, _ in pockets.get('machines', ()) if item in hms]
 
 
-def events(before, snapshot, history, data, event):
+def events(before, snapshot, history, data, event, last=None):
     """Compare two consecutive snapshots, the way pokesim.events.diff does for Red, Blue and Yellow.
 
     ``history`` keeps the money and play time milestones across restarts. Nothing is reported
-    without an earlier snapshot, so a boot or a reload never repeats old news.
+    without an earlier snapshot, so a boot or a reload never repeats old news. ``last`` is the
+    journal's own record of the battle that just ended (losses.LastBattle), fed every snapshot here,
+    since the snapshot that first shows the blackout no longer reads the battle.
     """
-    if before is None or not before.valid or not before.started or not snapshot.valid or not snapshot.started:
+    if not snapshot.valid or not snapshot.started:
+        return []
+    lost = None if last is None else last.observe(snapshot)
+    if before is None or not before.valid or not before.started:
         return []
     out = []
     for dex in sorted(snapshot.seen - before.seen - (snapshot.owned - before.owned)):
@@ -74,7 +79,8 @@ def events(before, snapshot, history, data, event):
                     and old.hp > 0 and mon.hp == 0 and not snapshot.all_fainted):
                 out.append(event('faint', f'{_label(mon)} fainted', priority=MINIMAL, notable=False))
     if snapshot.all_fainted and not before.all_fainted:
-        foe = f' fighting a {_species(data, snapshot.enemy_species)}' if snapshot.in_battle == 1 else ''
+        fought = lost or snapshot
+        foe = f' fighting a {_species(data, fought.enemy_species)}' if fought.in_battle == 1 else ''
         out.append(event('blackout', 'Blacked out!', f'The whole party fainted on {snapshot.map_name}{foe}.',
                          priority=LOW))
 
