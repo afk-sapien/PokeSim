@@ -177,6 +177,8 @@ def live_gold(plan, tmp_path, monkeypatch):
     emu._sync_options, emu._champion_shop, emu._event, emu._sync_clock = Mock(), Mock(), Mock(), Mock()
     emu._publish_frame = Mock()
     emu.releases = SimpleNamespace(observe=lambda *args: ())
+    from pokesim.planning.losses import LastBattle
+    emu.last_battle = LastBattle()
     emu.previous = emu.invalid_frame = emu.screen_key = emu.battle_frame = None
     emu.preparation, emu.manual_mode, emu.explored, emu.progress_key = True, False, set(), None
     emu._read = lambda observe=False: gen2(emu.frame // MINUTE, tape)
