@@ -40,7 +40,7 @@ Changes from the outline:
 | 7 | Ledger stretch: `since`, `rung`, `due`, `last`, `acted`, `hiding` | no attempt rule. An in-room durable row ends the stretch (`runtime/ledger.py:140`, `:214-216`) | `attempting` and `ended`, `_start` (ref `runtime/ledger.py:175-177`), `lost` (ref `:266-283`) (bug 5) | a row at or after the entry row is an effect | new |
 | 8 | `Quiet`: `since`, `rung`, `due` | no attempt rule (`invariants.py:193`, `:207`) | credit from `achieved` (ref `invariants.py:526`), never given back | in-room gains are effects | new |
 | 9 | Scenario watch clocks | no boss rule. `Gen1Watch` (`scenarios.py:510`, `observe` `:607-620`), `Gen2Watch` (`:635`, `observe` `:714-758`) | their own `Supervisor` and `StallWatch` (ref `scenarios.py:535-536`). `reset` calls `lost` (ref `:544`) | the same `Attempt` as live | new |
-| 10 | `find_stalls` open stall | no boss rule (`replay/find_stalls.py:100-112`) | `pending` (ref `replay/find_stalls.py:131-137`) holds the stall (bug 4) | only the recovered line waits for the settle | new |
+| 10 | `find_stalls` open stall | no boss rule (`replay/find_stalls.py:100-112`) | `pending` (ref `replay/find_stalls.py:131-137`) holds the stall (bug 4) | only the recovered line waits for the settle. A loss reopens the stall, merged with any stall noticed inside, at the earliest start | new |
 | 11 | `stage_ladder` progress frame | no boss rule (`tools/stage_ladder.py:240-250`, `_prune` `:323`) | prunes by `watch.clock.held[0]` (ref `tools/stage_ladder.py:249`) | prunes by the committed progress frame | new |
 
 ## 3. The rule
@@ -56,8 +56,14 @@ Each participant has two views:
 
 1. The current view is the committed state plus the open effects. The quiet check, the alert and `capture_due` read it, as on main.
 2. The committed view leaves the open effects out. `keep_before`, the guard scan and the climb read it.
-3. A rung that loads a save ends the attempt, so the attempt settles as lost first, as main's `_unstick` does (`emulator.py:684-685`, `gen2/emulator.py:801`).
-4. Park, hold and give-up load nothing. Main settles a loss before them too. Here they leave the attempt open, and the action commits at once.
+3. A rung that loads a save, or a blackout, ends the attempt, so the attempt settles as lost first, as main's `_unstick` does (`emulator.py:684-685`, `gen2/emulator.py:801`). Nothing else settles a loss.
+4. Park, hold and give-up load nothing. Main settles a loss before them too. Here they leave the attempt open.
+5. A park, hold or give-up climbed inside an open attempt is caused by it, but a later loss keeps the rung. The ladder does not go back to its state from before entry, for three reasons:
+   1. The climb reads the committed ladder and fires on quiet in the current view, which holds every in-room gain. A loss only takes gains away, so the quiet that fired the climb still stands.
+   2. The rung has already acted in the game: a park walked away, a hold kept the fight going, a give-up set a goal aside. A loss cannot take that back, as it cannot put back a replaced save (section 2, row 5).
+   3. Back at the ladder from before entry, the next stall climbs the same rung again. A run of holds in one fight would repeat, as main's loss before every climb lets it today.
+
+   So a climb commits at once as an increment. A win applies it in frame order with the attempt's effects: a reset from an in-room gain before the climb comes first, and one after the climb clears it.
 
 ## 4. The protocol
 
@@ -66,7 +72,9 @@ Each participant has two views:
 3. Settle order. The ladder, the loss row and `LossLoop`, the stall clock and marks, LoopGuard, the ledger stretch, `Quiet`, then the caller's own clock. Each participant computes its new committed values from the record. Memory does not change yet.
 4. One write. The closed record, `supervisor-ladder-v1`, `progress-ledger-v1` and the loss row go in one `store.durable()` transaction (`store.py:282-305`). Memory changes only after the commit.
 5. A busy save raises before anything changes, so the attempt stays open and whole. The next reading retries the settle with the same attempt id. A closed record with that id means the retry has nothing left to do, so a commit whose return was lost writes no second loss row. Bug 3 is a partial settle: `held` was cleared, then a save raised before the stall and the guard put their clocks back.
-6. Restart. A starting worker reads `boss-attempt-v1`. An open record brings the attempt back with its effects. The worker's first load is a reload, so the attempt settles as lost unless the loaded save is inside the room.
+6. Restart. A starting worker reads `boss-attempt-v1`. An open record brings the attempt back with its effects. The worker's first load is a reload, so the attempt settles as lost unless the loaded save is in the boss's room at or after the entry frame.
+7. The rewind case. A restart whose first load is a save from before the entry frame, even one in the same room from an earlier attempt, settles the attempt as lost. It writes one loss row and drops every effect in the record.
+8. The record is kv `boss-attempt-v1`, with its own entry in `state/domains.py` beside `supervisor-ladder-v1` (`state/domains.py:104`). It is owned by `pokesim.runtime.attempt` and reset by both restarts, so a new game deletes it.
 
 The restart covers the holes in the review's section 3:
 
@@ -93,7 +101,7 @@ A participant gives two functions: its committed state for the record, and how i
 | 1, a second capture and reload | The tuple (ref `stalls.py:64`) copied `captured` at entry. `capture_due` then set it for the outside stretch (ref `:124-126`), an effect dated by when it was seen. The loss put None back (ref `:80-84`) | the capture is dated by its stretch, which began before entry. It commits at once, and a loss leaves it |
 | 2, a false hold | `hold` copied `since` at entry (ref `stalls.py:292-297`). A return earned before entry and confirmed inside moved `since` (ref `:385-388`). The scan still read from `held` (ref `:328`), and the loss put the old cursor back (ref `:312`) | the return is dated by its row id, before the entry row. It commits, and the scan's committed view includes it |
 | 3, a busy loss save | `held` was cleared (ref `runtime/supervision.py:419`) before `_save` raised (ref `:426`), so `stall.lost` and `guard.lost` (ref `:428-430`) never ran. The veto (ref `runtime/capture.py:35`) then blocked every checkpoint, and the next entry kept the stale tuple | one write, memory after the commit, a retry by id, and no veto |
-| 4, find_stalls waits out its budget | `pending` (ref `replay/find_stalls.py:131-137`) keeps the stall open. No new stall is noticed, so no escape starts (ref `:147`), and the give-up waits (ref `:181`) | the escape and the give-up read the current view. Only the recovered line waits for the settle. A loss drops the line and the stall reopens |
+| 4, find_stalls waits out its budget | `pending` (ref `replay/find_stalls.py:131-137`) keeps the stall open. No new stall is noticed, so no escape starts (ref `:147`), and the give-up waits (ref `:181`) | the escape and the give-up read the current view. Only the recovered line waits for the settle. A loss drops the line and reopens the stall, merged with any stall noticed inside, at the earliest start |
 | 5, the ledger erases a checkpoint | `_start` (ref `runtime/ledger.py:175-177`) dated a row from frame 900, before entry, by the `attempting` flag when it was read (ref `:186-197`). The loss (ref `:266-283`) rolled it back after `after` had passed it | the row is dated by its row id against the entry row. A row from before entry commits |
 
 ## 6. Write cost
@@ -130,6 +138,10 @@ One module, `tests/test_boss_attempt.py`. No emulator and no ROM.
 5. Checks. After a loss, the caller's state equals the model on the sequence minus the attempt's own effects. After a win, it equals the model on the sequence with the enter and win steps removed.
 6. Pinned bugs. `PINNED` maps each of the five bugs to one seed index that fails with that bug on round three. The test PR runs the generator once against `ref/boss-attempt-round3` to find them. Each pinned sequence is also written out as a fixed case, so a change to the generator cannot lose it.
 7. On main, bugs 1 to 3 have a cause of the same kind. Progress inside clears `captured` and a loss leaves it cleared (`stalls.py:45`). A loss puts LoopGuard `since` back past a return confirmed inside (`stalls.py:296`). `lost` clears `held` before a save that can raise, so the stall watch and the guard keep their clocks (`runtime/supervision.py:424-438`). Bugs 4 and 5 have no rule on main, so their seeds fail there only when the sequence holds an in-room gain. The test PR says which pinned seed fails on main, and by which cause.
+8. Named cases, written out beside the pinned seeds:
+   1. The rewind case (section 4, step 7), and its twin: a first load in the room after entry keeps the attempt open.
+   2. The climb case: a hold climbed inside, then a loss. The rung stays (section 3, rule 5).
+   3. The merge case: a loss reopens a recovered stall while a stall noticed inside is open. `find_stalls` keeps one stall, at the earlier start.
 
 The state each caller exposes for the comparison:
 
@@ -151,8 +163,10 @@ The state each caller exposes for the comparison:
 4. Each participant PR removes its xfail marks and deletes the copy of the rule it replaces.
 5. When the last mark is gone, the rule has one copy, and `ref/boss-attempt-round3` can be dropped.
 
-## 9. Open questions
+## 9. Rulings
 
-1. The climb. Only a rung that loads a save settles the attempt as lost (section 3). Park, hold and give-up leave it open and commit at once. This replaces main's loss before every climb and round three's `_keep_ladder` and `_start_over`. It also ends the loss rows a run of holds in one fight writes on main.
-2. The record. Should it be a kv key `boss-attempt-v1` with its own entry in `state/domains.py`? A new game would delete it, and a restart's first load would settle it as lost unless the save is inside the room.
-3. `find_stalls`. A loss reopens a stall that an in-room gain had marked recovered. Should it merge with a stall noticed inside the attempt, or should both be kept?
+Decided by the lead on 2026-12-04:
+
+1. The climb. Only a rung that loads a save, or a blackout, settles the attempt as lost. Park, hold and give-up leave it open, and a later loss keeps their rung (section 3, rules 3 to 5). This replaces main's loss before every climb and round three's `_keep_ladder` and `_start_over`. It also ends the loss rows a run of holds in one fight writes on main.
+2. The record. kv `boss-attempt-v1` with its own `state/domains.py` entry, deleted by a new game, and settled as lost by a restart whose first load is outside the room (section 4, steps 6 to 8).
+3. `find_stalls`. Merge: one stall with the earliest start, since two records for one quiet stretch is the duplicate this note exists to prevent.
