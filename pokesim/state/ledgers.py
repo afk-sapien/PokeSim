@@ -86,5 +86,11 @@ def free_bytes(db):
 
 
 def vacuum(db):
-    """Rebuild the file without its free pages. It runs outside any transaction."""
+    """Rebuild the file without its free pages. It runs outside any transaction.
+
+    In WAL the rebuilt pages go to the -wal first, so the checkpoint moves them into the file, which
+    shrinks, and empties the -wal. Another connection in the middle of a read puts that off to a later
+    checkpoint. In the rollback journal the checkpoint does nothing.
+    """
     db.execute('VACUUM')
+    db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()

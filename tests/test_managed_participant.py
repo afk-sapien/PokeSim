@@ -292,11 +292,16 @@ def test_aborted_exchanges_lose_their_snapshot_like_released_ones(tmp_path):
         store.close()
 
 
-def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path):
+@pytest.mark.parametrize('journal', ['delete', 'wal'])
+def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path, journal):
+    """In WAL the VACUUM writes the rebuilt file into the -wal, and the file keeps its size until a
+    checkpoint moves the pages back."""
     from pokesim.runtime.participant import _reclaim
     store = Store(tmp_path)
     try:
+        assert store.db.execute(f'PRAGMA journal_mode={journal}').fetchone()[0] == journal
         path = store.dir / 'pokesim.sqlite'
+        wal = path.with_name('pokesim.sqlite-wal')
         for index in range(40):
             store.set(f'bulk:{index}', 'x' * 100_000)
         store.db.execute("DELETE FROM kv WHERE k LIKE 'bulk:%'")
@@ -305,6 +310,7 @@ def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path):
         assert _reclaim(store, threshold=10 ** 9) == 0 and path.stat().st_size == grown
         assert _reclaim(store, threshold=2 ** 20) > 2 ** 20
         assert path.stat().st_size < grown / 4
+        assert not wal.exists() or wal.stat().st_size == 0
         store.set('after', 1)
         assert store.get('after') == 1
     finally:
