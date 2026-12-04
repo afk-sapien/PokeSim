@@ -1779,6 +1779,10 @@ class StrategicPolicy(Policy):
             return goal, None
         monitor = self.collection.director.monitor
         now = self.clock
+        if self.tm_plan and self.tm_frame is None and monitor.standing_down('tm:' + str(self.tm_plan['item']), now):
+            # A load brought back a trip that stood down after its save. The retry table outlives the load
+            # (supervision.Tables.adopt), so the item waits out its backoff, as a new purchase does (_tm_options).
+            self.tm_plan = None
         if self.tm_plan:
             key = 'tm:' + str(self.tm_plan['item'])
             delta = max(0, min(120, s.frame - self.tm_frame)) if self.tm_frame is not None else 0

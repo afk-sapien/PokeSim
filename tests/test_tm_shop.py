@@ -672,6 +672,21 @@ def test_a_trip_under_way_goes_on_after_a_headless_resume(shop_data):
     assert run.policy.tm_plan == policy.tm_plan and run.policy.tm_frame is None
 
 
+def test_a_rewind_to_a_trip_that_has_since_stood_down_leaves_it_aside(shop_data):
+    """The retry table outlives a rewind, so a save from before the trip stood down must not start it again."""
+    import json
+    policy = on_trip(shop_data)
+    plan, saved = policy.tm_plan, json.loads(json.dumps(policy.state_dict()))
+    monitor, key = policy.collection.director.monitor, f"tm:{plan['item']}"
+    monitor.stand_down(key, policy.clock)
+    policy.load_state_dict(saved)
+    assert policy.tm_plan == plan and monitor.standing_down(key, policy.clock)
+    s = replace(shopper(), frame=shopper().frame + 5000)
+    goal, _ = policy._tm_development(s, PLAN, False)
+    # The next best purchase may go instead, as after a stand-down without a load.
+    assert (policy.tm_plan or {}).get('item') != plan['item'] and goal.title != policy._buy_goal(s, plan).title
+
+
 def test_an_older_save_without_a_trip_starts_none(shop_data):
     policy = on_trip(shop_data)
     older = {key: value for key, value in policy.state_dict().items() if key != 'tm_plan'}
