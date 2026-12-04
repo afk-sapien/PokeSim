@@ -191,7 +191,9 @@ numbers with full PP, and `species`, an internal species number whose types and 
 the scenario loads, so the copied save stays as it was. When a battle runs past its timeout, or
 the player reports that it cannot end, the runner reloads the scenario as the application
 reloads an autosave. The second reload goes to the unedited `--fallback` save, as the
-application restarts a League attempt from its entry save. `show` prints the party, bag and
+application restarts a League attempt from its entry save. A reload that brings the same battle
+back with no progress since is not repeated, as in the application: the replay ends there, and a
+scenario whose `until` is `repeat` passes at that point. `show` prints the party, bag and
 place a scenario starts from.
 
 A scenario's `idle_frames` (default 0) idles that many frames once the save loads, before the first
