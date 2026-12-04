@@ -219,23 +219,25 @@ def run(table, boss, party, power, pp, lineup, lost):
     return replace(boss, opponents=opponents, low=low, lost=lost), team(party, power, pp, low)
 
 
-def note_loss(table, losses, goal_key, here, snapshot, power, rooms=None):
+def note_loss(table, losses, goal_key, here, snapshot, power, rooms=None, battle=None):
     """Remember the best fighter level that lost to the boss the goal names, which raises its bar.
 
     A loss is a black out or a battle that cannot end in the boss's room, or anywhere in the League.
     ``rooms`` are where a boss goal's loss counts, its boss's own rooms when None. A reload into a
     battle leaves no goal yet, so then the room alone names the boss. A loss to the rival or a
-    villain elsewhere counts against the goal under way, which waits on the win."""
+    villain elsewhere counts against the goal under way, which waits on the win. ``battle`` is the
+    battle a blackout lost (losses.LastBattle) when the snapshot no longer reads it."""
     row = table.row(goal_key)
     if row is not None:
         inside = here in (row.rooms if rooms is None else rooms)
     else:
         row = table.room(here)
         inside = row is not None
+    fought = battle or snapshot
     if inside:
         losses.note(row.key, best_level(snapshot.party, power))
-    elif goal_key is not None and boss_trainer(snapshot, table.generation) is not None:
-        losses.note(goal_key, best_level(snapshot.party, power), snapshot.enemy_level)
+    elif goal_key is not None and boss_trainer(fought, table.generation) is not None:
+        losses.note(goal_key, best_level(snapshot.party, power), fought.enemy_level)
 
 
 def challenges(table, goal):

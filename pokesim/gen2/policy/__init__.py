@@ -118,6 +118,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.rescue = deque()
         # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.
         self.shiny_missed = None
+        # The battle a blackout lost, since the battle mode clears before the blackout shows.
+        from ...planning.losses import LastBattle
+        self.last_battle = LastBattle()
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
         self.boxes_full = False
         # Run attempts the battle stance made: failed tries in this battle, whether one is under
@@ -299,8 +302,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         observe_training(self, snapshot)
         self.backing_out = False
         self.shiny_missed = None
+        lost = self.last_battle.observe(snapshot)
         if getattr(snapshot, 'all_fainted', False):
-            self.note_boss_loss(snapshot)
+            self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
             self.flee_tries, self.fleeing = 0, False
         if self.rescue:
