@@ -93,3 +93,48 @@ def test_a_team_that_cannot_hurt_a_ghost_spends_no_item():
     low = member('TACKLE', hp=20, max_hp=200)
     decision = choose_battle(snap(party=(low,), in_battle=2, items=POTIONS), low, gastly(), 0)
     assert decision.kind == 'fight' and not decision.hopeless, decision
+
+
+def play(party, bag, active=0, turns=6):
+    """The decisions over ``turns`` turns in which the foe misses or uses a status move, so nothing
+    changes but who is out. A member's own pick byte says nothing, as for a frozen one."""
+    decisions = []
+    for _ in range(turns):
+        decision = choose_battle(snap(party=party, in_battle=2, items=bag), party[active], gastly(), active)
+        decisions.append((decision.kind, decision.index if decision.kind == 'switch' else active))
+        if decision.kind == 'switch':
+            active = decision.index
+    return decisions
+
+
+CURES = ((ITEMS['ICE_HEAL'], 3), (ITEMS['FULL_HEAL'], 3), (ITEMS['HYPER_POTION'], 5), (ITEMS['FULL_RESTORE'], 2))
+
+
+@pytest.mark.parametrize('first', [0, 1])
+def test_once_the_loss_is_accepted_two_members_never_alternate(first):
+    # The frozen member is the one Night Shade hurts most, so it goes in and stays in: no cure for its
+    # freeze, no Potion, and no switch back to the awake member, from whichever side the battle starts.
+    awake = member('TACKLE', 'GROWL', hp=110, max_hp=120)
+    frozen = member('SCRATCH', 'LEER', hp=20, max_hp=60, status=battle.FROZEN)
+    decisions = play((awake, frozen), CURES, active=first)
+    assert all(kind in ('fight', 'switch') for kind, _ in decisions), decisions
+    assert [kind for kind, _ in decisions].count('switch') == (first == 0), decisions
+    assert decisions[-1] == ('fight', 1), decisions
+    # The wait between switches still holds.
+    state = snap(party=(awake, frozen), in_battle=2, items=CURES)
+    assert choose_battle(state, awake, gastly(), 0, can_switch=False).kind == 'fight'
+
+
+def test_a_battler_the_foe_hurts_as_much_as_a_partner_stays_in():
+    twin = member('TACKLE', hp=60, max_hp=120)
+    for active in (0, 1):
+        assert play((twin, twin), CURES, active=active, turns=2) == [('fight', active)] * 2
+
+
+def test_a_revive_in_the_bag_goes_unused_when_no_fainted_member_could_hurt_the_foe():
+    party = (member('TACKLE', hp=30), member('SCRATCH', hp=0), member('THUNDERBOLT', hp=0))
+    revive = ((ITEMS['REVIVE'], 2),) + CURES
+    assert not battle.hurting_impossible(snap(party=party, in_battle=2, items=revive), party[0], gastly(), 0)
+    lost = party[:2]
+    assert battle.hurting_impossible(snap(party=lost, in_battle=2, items=revive), lost[0], gastly(), 0)
+    assert play(lost, revive, turns=2) == [('fight', 0)] * 2

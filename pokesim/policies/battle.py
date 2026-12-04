@@ -178,23 +178,25 @@ def lose_attempt(snapshot, enemy, active, slot):
     return Decision("fight", slot, reason=HOPELESS, hopeless=True)
 
 
-def accept_loss(snapshot, me, enemy, active, slot):
-    """Hurting the foe is impossible (hurting_impossible), so the member the foe hurts most, by its best
-    hit as a share of HP, goes in or stays in. The loss comes soon and the blackout heals everyone at a
-    Pokémon Center. A foe that hurts nobody cannot end the battle either."""
+def accept_loss(snapshot, me, enemy, active, slot, can_switch=True):
+    """Hurting the foe is impossible (hurting_impossible), so no item goes in and the blackout heals
+    everyone at a Pokémon Center. The member the foe hurts most goes in or stays in, by the foe's best
+    hit on its party copy as a share of its full HP. That order holds for the whole battle whatever HP,
+    status or stat stages the members have, so two members never trade places, and a tie keeps the
+    battler out. Asleep or frozen counts as awake, as it does for the foe's attack. A foe that hurts
+    nobody cannot end the battle either."""
     targets = []
     for i, mon in enumerate(snapshot.party):
-        mon = me if i == active else mon
-        if mon.hp > 0 and not foe_never_attacks(enemy, mon):
-            share = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / mon.hp
+        if (me if i == active else mon).hp > 0 and not foe_never_attacks(enemy, mon):
+            share = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / max(mon.max_hp, 1)
             if share > 0:
                 targets.append((share, i == active, i))
     if not targets:
         return Decision("fight", slot, reason=HOPELESS, hopeless=True)
     best = max(targets)[2]
-    if best == active:
-        return Decision("fight", slot, reason="Nobody standing can hurt the foe, so spend no items and let the blackout heal the team")
-    return Decision("switch", best, reason="Nobody standing can hurt the foe, so send in the one it hurts most and let the blackout heal the team")
+    if best == active or not can_switch:
+        return Decision("fight", slot, reason="Nobody can hurt the foe, so spend no items and let the blackout heal the team")
+    return Decision("switch", best, reason="Nobody can hurt the foe, so send in the one it hurts most and let the blackout heal the team")
 
 
 def damage_division_safe(move_id, attacker, defender):
@@ -656,6 +658,12 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             # experience, while throws at a copy of an owned species only lengthen the walk and spend balls.
             # A missing entry is a collection target, which throws as it stands on any goal (above).
             return Decision('item', ball_index, reason='Catch the capture as it stands, since every move would knock it out')
+    if hurting_impossible(snapshot, me, enemy, active, worn):
+        # Nothing in reach can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
+        # In red/badges_4 a Ghost's fixed-damage move wore a Pokémon Tower team down for 10,965 frames
+        # while a member its attack cannot touch stayed in. This decides the turn for a battler whose
+        # turn never comes too, so a frozen member gets no cure and no switch back.
+        return accept_loss(snapshot, me, enemy, active, slot, can_switch)
     if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's
@@ -669,11 +677,6 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             partners.append((offense[0][0] if offense else 0, mon.hp, i))
         if partners:
             return Decision("switch", max(partners)[2], reason="Nothing here can hurt the foe, so bring in the partner who hurts it most")
-        if hurting_impossible(snapshot, me, enemy, active, worn):
-            # Nothing in reach can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
-            # In red/badges_4 a Ghost's fixed-damage move wore a Pokémon Tower team down for 10,965
-            # frames while a member its attack cannot touch stayed in.
-            return accept_loss(snapshot, me, enemy, active, slot)
         if snapshot.in_battle == 2 and spent(me):
             # Items spent on a spent battler only lengthen a battle it cannot win. A battler that never
             # had an attack, such as an early Kakuna, keeps the usual path.

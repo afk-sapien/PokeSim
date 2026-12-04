@@ -107,13 +107,10 @@ def test_with_nobody_standing_who_can_hurt_the_foe_no_item_goes_in_and_the_one_i
     party = (spent_venusaur(), mon(hp=30, moves=(TACKLE, 0, 0, 0), pp=(35, 0, 0, 0)), spent_venusaur(211))
     decision = choose_battle(snap(party=party, in_battle=2, items=BAG), party[0], gengar(), 0)
     assert (decision.kind, decision.index) == ('switch', 1), decision
-    # A spent battler the foe hurts most stays in, and one it hurts less hands over.
-    decision = choose_battle(snap(party=(spent_venusaur(), spent_venusaur(211)), in_battle=2, items=BAG),
-                             spent_venusaur(), gengar(), 0)
-    assert decision.kind == 'fight' and not decision.hopeless, decision
-    decision = choose_battle(snap(party=(spent_venusaur(211), spent_venusaur()), in_battle=2, items=BAG),
-                             spent_venusaur(211), gengar(), 0)
-    assert (decision.kind, decision.index) == ('switch', 1), decision
+    # The order goes by full HP, which no turn changes, so of two Venusaur either one out stays in.
+    for out, other in ((spent_venusaur(), spent_venusaur(211)), (spent_venusaur(211), spent_venusaur())):
+        decision = choose_battle(snap(party=(out, other), in_battle=2, items=BAG), out, gengar(), 0)
+        assert decision.kind == 'fight' and not decision.hopeless, decision
     # A battler that can still hurt the foe is healed as before.
     able = mon(species=154, level=100, hp=95, max_hp=359, types=(22, 3), moves=(RAZOR_LEAF, 0, 0, 0), pp=(5, 0, 0, 0))
     assert choose_battle(snap(party=(able,) + party[1:], in_battle=2, items=BAG), able, gengar(), 0).kind == 'item'
