@@ -62,6 +62,12 @@ def scored(snapshot):
     return getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
 
 
+def restarts_ladder(reasons):
+    """Whether ``reasons`` start the reload ladder again: any but more Pokémon held (``KEEPS_LADDER``). Live's
+    ladder and the stage ladder's count of battle reloads both ask this."""
+    return any(reason not in KEEPS_LADDER for reason in reasons)
+
+
 def mon_key(mon):
     """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species. A level or
     experience would tell apart two catches of one species whose four DVs match, 1 in 65,536 for a pair of wild

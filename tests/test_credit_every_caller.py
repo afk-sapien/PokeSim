@@ -240,8 +240,8 @@ class RedRun:
     """A Gen I headless run that reads ``plan`` one game minute at a time."""
     generation = 1
 
-    def __init__(self, plan):
-        self.tape, self.frame, self.events, self.memory = Tape(plan), 0, [], RunMemory()
+    def __init__(self, plan, tape=None):
+        self.tape, self.frame, self.events, self.memory = tape or Tape(plan), 0, [], RunMemory()
         self.policy = SimpleNamespace(details=lambda: {'reason': 'League'}, goal=SimpleNamespace(key='league', title='League'),
                                       recoveries=0, mode='walk', collection=SimpleNamespace(version='red'),
                                       hopeless_battle=lambda snapshot: False)
@@ -268,18 +268,21 @@ class RedRun:
         pass
 
 
-def stage_ladder(plan, tmp_path, monkeypatch):
-    from tools import stage_ladder as ladder
+def ladder(run, tmp_path, monkeypatch, *options):
+    """The first stall the stage ladder keeps while it plays ``run`` with ``options``."""
+    from tools import stage_ladder as module
     found = []
-    run = RedRun(plan)
     cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
-    monkeypatch.setattr(ladder, 'prepare', lambda rom, code: (cartridge, ''))
-    monkeypatch.setattr(ladder, 'open_fresh', lambda *args: (run, scenarios.Gen1Watch(run), run.read))
-    monkeypatch.setattr(ladder, '_bundle', lambda run, snap, folder, before, reason, missing, minute, marks, **fields:
+    monkeypatch.setattr(module, 'prepare', lambda rom, code: (cartridge, ''))
+    monkeypatch.setattr(module, 'open_fresh', lambda *args: (run, scenarios.Gen1Watch(run), run.read))
+    monkeypatch.setattr(module, '_bundle', lambda run, snap, folder, before, reason, missing, minute, marks, **fields:
                         found.append((minute, reason)) or {'reason': reason})
-    ladder.main(['snapshot', 'red.gb', str(tmp_path / 'red'), '--quiet', str(QUIET), '--max-stalls', '1',
-                 '--game-hours', str(len(plan) / 60)])
+    module.main(['snapshot', 'red.gb', str(tmp_path / 'red'), '--max-stalls', '1', *options])
     return found[0] if found else None
+
+
+def stage_ladder(plan, tmp_path, monkeypatch):
+    return ladder(RedRun(plan), tmp_path, monkeypatch, '--quiet', str(QUIET), '--game-hours', str(len(plan) / 60))
 
 
 def find_stalls(plan, tmp_path, monkeypatch, every=False):
@@ -348,3 +351,45 @@ def test_live_red_counts_no_rise_across_a_long_invalid_stretch(monkeypatch):
         read(frame, torn)
     read(release + 180, six)
     assert stall.stalled(QUIET * MINUTE)
+
+
+def test_the_gate_counts_no_trainer_win_that_earns_nothing(tmp_path, monkeypatch):
+    """A trainer won again in the same League epoch writes a journal entry and earns nothing (design section 2), so
+    the gate's quiet window ends on time, as live's does. Main's gate restarted its clock on any journal entry."""
+    found = []
+    monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
+    plan = legs((QUIET + 5, {'experience': 100000, 'badges': 0xFF, 'flags': b'\x01', 'boxed': 5}), (1, {'battle': True}))
+    run, watch = RedRun(plan), rung.GateWatch(tmp_path, None, QUIET, 1000)
+    for minute in range(QUIET + 5):
+        run.frame = minute * MINUTE
+        run.events = [SimpleNamespace(type='trainer', title='Beat a trainer again')]
+        if watch(run, run.read()):
+            break
+    assert (minute, found) == (QUIET, [QUIET_REASON])
+
+
+class Cycle:
+    """A Red run that comes back from each reload with four in the box, catches a fifth ``CATCH`` game minutes later
+    and meets a battle that cannot end ``FIGHT`` game minutes later, counted from the start or the last reload."""
+    CATCH, FIGHT = 3, 5
+
+    def __init__(self):
+        self.reloaded = 0
+
+    def at(self, minute):
+        since = minute - self.reloaded
+        fields = {'experience': 100000, 'badges': 0xFF, 'flags': b'\x01', 'boxed': 4 + (since >= self.CATCH),
+                  'battle': since >= self.FIGHT}
+        return fields['experience'], fields
+
+    def reload(self, minute):
+        self.reloaded = minute
+
+
+def test_the_stage_ladder_keeps_its_battle_reloads_through_a_rise_in_pokemon_held(tmp_path, monkeypatch):
+    """Live's reload ladder climbs through a rise in Pokémon held (KEEPS_LADDER), so a battle that comes back after
+    each catch still cannot end. The stage ladder's count of battle reloads keeps it too, and the second hung battle
+    is a stall. Main's ladder cleared the count on the catch and never stalled."""
+    found = ladder(RedRun(None, Cycle()), tmp_path, monkeypatch, '--quiet', '60', '--battle-minutes', '2',
+                   '--max-battle-reloads', '1', '--game-hours', '1')
+    assert found == (14, 'a battle could not end after 1 reloads')

@@ -82,7 +82,7 @@ class FakeRun:
 
 
 class QuietWatch:
-    loop = None
+    loop, reasons = None, []
 
     def __init__(self):
         from pokesim.stalls import StallWatch

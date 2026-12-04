@@ -202,6 +202,7 @@ def snapshot(args):
         raise SystemExit('Ladders contain private game data. Choose a folder outside the checkout or under data/.')
     cartridge, code = prepare(args.rom, args.randomizer)
     write_ladder(folder, cartridge, code)
+    from pokesim.runtime.achievement import restarts_ladder
     from pokesim.runtime.supervision import CANNOT_END, NO_PROGRESS
     from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
     wanted = list(rungs_for(cartridge.generation, bool(code)))
@@ -245,8 +246,9 @@ def snapshot(args):
                     rolling.append((run.frame, path))
                     last_rolling = run.frame
                     _prune(rolling, progress_frame)
-            _, earned = watch.observe(snap)
-            if earned:
+            watch.observe(snap)
+            # As live's ladder, which more Pokémon held, a better copy or a race checkpoint leaves alone.
+            if restarts_ladder(watch.reasons):
                 reloads = 0
             if cartridge.generation == 2 and snap.started and run.waiting(snap):
                 watch.clock.progress(run.frame, 0)

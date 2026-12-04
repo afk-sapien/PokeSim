@@ -530,8 +530,9 @@ class Gen1Watch(PlannerMarks):
 
     def __init__(self, run):
         self.run = run
-        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress.
-        self.supervisor = Supervisor()
+        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
+        # and what the last reading achieved.
+        self.supervisor, self.reasons = Supervisor(), []
         self.clock = StallWatch()
         self.clock.progress(getattr(run, 'frame', 0), 0)
         # The most checkpoints a race reached, kept across a reload (passed).
@@ -626,8 +627,9 @@ class Gen1Watch(PlannerMarks):
         # The journal entries the run's read confirmed and wrote, taken once.
         events, self.run.events = self.run.events, []
         memory = self.run.memory
-        earned = bool(self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
-                                                 held(snapshot) if GEN1_HELD_RISE else None))
+        self.reasons = self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
+                                                  held(snapshot) if GEN1_HELD_RISE else None)
+        earned = bool(self.reasons)
         if self.passed(self.race_checkpoint()):
             earned = True
         if earned:
@@ -660,8 +662,9 @@ class Gen2Watch(PlannerMarks):
         history = run.history
         self.maps, self.owned = set(history.get('maps', ())), set(history.get('owned', ()))
         self.badges, self.league = history.get('badges', 0), history.get('league', 0)
-        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress.
-        self.supervisor = Supervisor()
+        # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
+        # and what the last reading achieved.
+        self.supervisor, self.reasons = Supervisor(), []
         self.clock = StallWatch()
         self.clock.progress(getattr(run, 'frame', 0), 0)
         # The most checkpoints a race reached, kept across a reload (passed).
@@ -735,6 +738,7 @@ class Gen2Watch(PlannerMarks):
 
     def observe(self, snapshot):
         if not snapshot.valid or not snapshot.started:
+            self.reasons = []
             return [], False
         data, gained, policy = self.run.data, [], getattr(self.run, 'policy', None)
         if snapshot.map not in self.maps:
@@ -754,7 +758,8 @@ class Gen2Watch(PlannerMarks):
             old = previous.get(pokemon_key(mon))
             if old and mon.level > old.level and not mon.egg:
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
-        earned = bool(self.supervisor.progressed(snapshot, len(self.maps), self.league))
+        self.reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
+        earned = bool(self.reasons)
         from .gen2.postgame import tail
         if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),
                                                          getattr(policy, 'demand', None) or {})):
