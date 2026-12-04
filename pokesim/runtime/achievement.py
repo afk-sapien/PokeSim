@@ -117,13 +117,17 @@ class Achievements:
         # Every copy presented goes last, credited or not, so the table forgets the copy seen longest ago.
         trim(copies, keys)
         if new:
-            self._save(copies)
+            self._save(copies=copies)
         self.copies = copies
         return new
 
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas
-        visited and League wins, and ``held`` the Pokémon held, or None where they do not count."""
+        visited and League wins, and ``held`` the Pokémon held, or None where they do not count.
+
+        The tables change only once the store kept them, as in ``credit``, and the story flags are taken after
+        that save. A busy database fails the save and the worker's pass, and the next look at the same reading
+        finds all it achieved again."""
         party = snapshot.party
         score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
                  'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
@@ -132,51 +136,54 @@ class Achievements:
         changed = first
         found = {name for name in SCORE if score[name] > bests.get(name, score[name])}
         if found or first:
-            self.bests = {name: max(score[name], bests.get(name, score[name])) for name in SCORE}
+            bests = {name: max(score[name], bests.get(name, score[name])) for name in SCORE}
             changed = True
-        if self.flagged(getattr(snapshot, 'event_flags', None)):
-            found.add('flags')
+        trained, eggs, levels, most_held = dict(self.trained), dict(self.eggs), dict(self.levels), self.held
         keys, kept = set(), set()
         for mon in party:
             key = mon_key(mon)
             keys.add(key)
             experience = getattr(mon, 'experience', 0) or 0
-            most = self.trained.get(key)
+            most = trained.get(key)
             if most is None or experience > most:
                 if most is not None:
                     found.add('trained')
-                self.trained[key], changed = experience, True
+                trained[key], changed = experience, True
             egg = getattr(mon, 'egg', False)
             # A hatched egg stays on record below any cycle count, so its hatching counts only once.
             cycles = (getattr(mon, 'friendship', 0) or 0) if egg else -1
-            fewest = self.eggs.get(key)
+            fewest = eggs.get(key)
             if fewest is None and cycles >= 0 or fewest is not None and cycles < fewest:
                 if fewest is not None:
                     found.add('egg' if cycles >= 0 else 'hatch')
-                self.eggs[key], changed = cycles, True
+                eggs[key], changed = cycles, True
             if egg:
                 continue
             key = pokemon_key(mon)
             kept.add(key)
-            level, best = getattr(mon, 'level', 0) or 0, self.levels.get(key)
+            level, best = getattr(mon, 'level', 0) or 0, levels.get(key)
             if best is None or level > best:
                 if best is not None:
                     found.add('level')
-                self.levels[key], changed = level, True
+                levels[key], changed = level, True
         if held is not None:
-            if self.held is not None and held > self.held:
+            if most_held is not None and held > most_held:
                 found.add('held')
             if self.last_held is not None and held > self.last_held:
                 found.add('rise')
-            if self.held is None or held > self.held:
-                self.held, changed = held, True
-            self.last_held = held
+            if most_held is None or held > most_held:
+                most_held, changed = held, True
         # Every reading puts its party last, changed or not, so each table forgets the Pokémon seen longest ago.
-        trim(self.trained, keys)
-        trim(self.eggs, keys)
-        trim(self.levels, kept)
+        trim(trained, keys)
+        trim(eggs, keys)
+        trim(levels, kept)
         if changed:
-            self._save()
+            self._save(bests=bests, trained=trained, eggs=eggs, levels=levels, held=most_held)
+        self.bests, self.trained, self.eggs, self.levels, self.held = bests, trained, eggs, levels, most_held
+        if held is not None:
+            self.last_held = held
+        if self.flagged(getattr(snapshot, 'event_flags', None)):
+            found.add('flags')
         return [] if first else [reason for reason in REASONS if reason in found]
 
     def flagged(self, flags):
@@ -215,8 +222,9 @@ class Achievements:
             log.warning('The story flags wait for the next reading, the database was busy: %s', error)
             return False
 
-    def _save(self, copies=None):
+    def _save(self, **tables):
+        """Keep the tables, with ``tables`` in place of those the caller takes only once they are kept."""
         if self.store is not None:
-            self.store.set(BEST_KEY, {'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs,
-                                      'levels': self.levels, 'held': self.held,
-                                      'copies': list(self.copies if copies is None else copies)})
+            kept = dict({'bests': self.bests, 'trained': self.trained, 'eggs': self.eggs, 'levels': self.levels,
+                         'held': self.held, 'copies': self.copies}, **tables)
+            self.store.set(BEST_KEY, dict(kept, copies=list(kept['copies'])))

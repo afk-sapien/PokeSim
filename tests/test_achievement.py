@@ -248,6 +248,30 @@ def test_a_busy_database_leaves_the_copy_for_the_next_look():
     assert copies.credit([copy]) == []
 
 
+def test_a_busy_database_leaves_the_reading_for_the_next_look(tmp_path):
+    """observe took the new bests, levels and most held, and kept the new story flag, before its own save, so a busy
+    database failed the save and the pass, and the next look at the same reading found nothing new. The stall clock
+    and the ladder never heard of the level, and a restart reread the bests from before it."""
+    with closing(Store(tmp_path)) as store:
+        store.clock = lambda: 42
+        kept = Achievements(store)
+        kept.observe(reading(), 1, 3, held=6)
+        keep = store.set
+
+        def busy_once(key, value):
+            if key == BEST_KEY:
+                store.set = keep
+                raise sqlite3.OperationalError('database is locked')
+            keep(key, value)
+
+        store.set = busy_once
+        gain = reading(level=61, experience=1100, flags=b'\x03')
+        with pytest.raises(sqlite3.OperationalError):
+            kept.observe(gain, 1, 3, held=7)
+        assert kept.observe(gain, 1, 3, held=7) == ['flags', 'experience', 'trained', 'level', 'held', 'rise']
+        assert Achievements(store).levels == kept.levels
+
+
 def test_a_worker_restart_earns_the_quiet_stretch_nothing_the_store_kept(tmp_path):
     """A worker's quiet stretch ends on what its Supervisor credits, from the bests and flags the store keeps.
     The counters a worker restart builds judged each reading themselves before, from bests set at the
