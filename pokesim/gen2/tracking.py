@@ -93,7 +93,7 @@ class Tracker:
         if not hatching:
             return
         ram = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen II hatch') as db:
             for slot, dex in hatching:
                 shiny.record(db, 'acquired', f'hatch:{slot}:{ram}', dex, generation=2)
 
@@ -109,7 +109,7 @@ class Tracker:
         if not shiny.shiny_bytes(dvs):
             return
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen II shiny') as db:
             shiny.record(db, 'seen', fingerprint, species, generation=2)
 
     def contest_caught(self, pb):
@@ -120,7 +120,7 @@ class Tracker:
                 or not shiny.shiny_bytes(mem.read('wEnemyMonDVs', 2))):
             return
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen II contest shiny') as db:
             shiny.record(db, 'acquired', fingerprint, species, generation=2)
 
     def contest_kept(self, pb):
@@ -133,7 +133,7 @@ class Tracker:
         if not 1 <= species <= 251:
             return
         fingerprint = 'contest:' + hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen II contest keep') as db:
             if not tracking.add_capture(db, fingerprint, species, time.time()):
                 return
             progress_events.record(db, 'catch', frame=progress_events.frame(self.store), species=species)
@@ -150,7 +150,7 @@ class Tracker:
         # The capture routine has already restored a transformed Ditto's own DVs here.
         dvs = mem.read('wEnemyMonDVs', 2)
         perfect = dvs == b'\xff\xff'
-        with self.store.transaction() as db:
+        with self.store.hook_transaction('Gen II catch') as db:
             if not tracking.add_capture(db, fingerprint, species, time.time()):
                 return
             trainer = mem.word('wPlayerID') if 'wPlayerID' in self.data.symbols else None

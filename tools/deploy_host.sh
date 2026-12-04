@@ -9,10 +9,13 @@
 #   MIN_FREE_GB   free space the host and this machine must keep, by default 10
 #   CHECK_CORE    pokecore version the image must hold, optional
 #   CHECK_FILE and CHECK_TEXT   a file in the pokesim package that must contain the text, optional
+#   WAL_SAFE_FROM the oldest commit whose image copies a WAL store with its -wal, by default b555ea75
 # The commit must contain the deployed commit, read from the running image's revision label, so a
 # deploy never drops work the app already runs. Only --rollback-to deploys a commit outside that line.
 # Its data schema, the PRAGMA user_version of app.sqlite, must not be older than the live data's,
 # even for a rollback, because an older app refuses newer data. The image carries it as a label.
+# When app.sqlite or any adventure store is in WAL mode, the commit must contain WAL_SAFE_FROM, even for
+# a rollback, because an older image may copy a store without its -wal and lose its newest rows.
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must have green `ci gate` and `install gate` checks on GitHub, and a passing smoke from
@@ -33,7 +36,8 @@
 # ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the json files
 # keeps the image it is named after and the one the backup before it is named after.
 # The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. Under it, a
-# deploy is refused when the host no longer runs the commit its schema and ancestry checks read.
+# deploy is refused when the host no longer runs the commit its schema and ancestry checks read, and
+# the stores' journal modes are read for the WAL_SAFE_FROM check.
 # While it runs, DEPLOY_DIR/deploy.lock names the commit, so the alert watch stays quiet. Each deploy
 # appends one line to DEPLOY_DIR/deploy.log.
 set -eu
@@ -50,6 +54,7 @@ SHA=${1:?usage: DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh [--rollback-to] 
 HOST=${DEPLOY_HOST:?set DEPLOY_HOST to the SSH alias of the Docker host}
 DIR=${DEPLOY_DIR:?set DEPLOY_DIR to the app folder on the host}
 MIN_FREE_GB=${MIN_FREE_GB:-10}
+WAL_SAFE_FROM=${WAL_SAFE_FROM:-b555ea75c143c78f348f7948c0350101986d67bf}
 REPO=afk-sapien/PokeSim
 ROOT=$(git rev-parse --show-toplevel)
 
@@ -76,7 +81,8 @@ docker compose run --rm -T --no-deps --entrypoint python pokesim -c "
 import sqlite3
 from pathlib import Path
 path = Path('/data/app.sqlite')
-print(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True).execute('PRAGMA user_version').fetchone()[0] if path.exists() else 0)" </dev/null
+db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) if path.exists() else None
+print(db.execute('PRAGMA user_version').fetchone()[0] if db else 0)" </dev/null
 LIVE
 ) || { echo "deploy: could not read the running image and data schema on $HOST, refusing" >&2; exit 1; }
 DEPLOYED=$(echo "$live" | sed -n 1p)
@@ -87,6 +93,11 @@ esac
 if [ "$SCHEMA" -lt "$LIVE_SCHEMA" ]; then
   echo "deploy: $SHORT has data schema $SCHEMA, older than the live data's $LIVE_SCHEMA, refusing" >&2
   exit 1
+fi
+# The host step refuses a commit without WAL_SAFE_FROM while any store is in WAL, under its lock.
+LACKS_WAL_SAFE=
+if ! git -C "$ROOT" merge-base --is-ancestor "$WAL_SAFE_FROM" "$SHA" 2>/dev/null; then
+  LACKS_WAL_SAFE=$(echo "$WAL_SAFE_FROM" | cut -c1-7)
 fi
 if [ -z "$ROLLBACK" ]; then
   if ! git -C "$ROOT" cat-file -e "$DEPLOYED^{commit}" 2>/dev/null; then
@@ -167,9 +178,10 @@ print('image ok, pokesim', m.version('pokesim'), 'pokecore', m.version('pokecore
 
 # The host step holds the lock from the first check to the last prune.
 docker save "$TAG" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
-ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" <<'REMOTE'
+ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" \
+  "$LACKS_WAL_SAFE" <<'REMOTE'
 set -eu
-DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-}
+DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-} LACKS_WAL_SAFE=${7:-}
 SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -195,6 +207,21 @@ if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$C
   log "refused: compose.yaml is not the file the image trial ran"
   exit 1
 fi
+# Each store switches to WAL at its own open, so every one is read, here where no deploy can change them.
+# Bytes 18 and 19 of the header are 2 in WAL mode.
+if [ -n "$LACKS_WAL_SAFE" ]; then
+  if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c '
+      for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
+        [ -f "$f" ] && [ "$(head -c 20 "$f" | tail -c 2 | od -An -tu1 | tr -d " \n")" = 22 ] && echo "$f"
+      done; true'); then
+    log "refused: could not read the stores' journal modes"
+    exit 1
+  fi
+  if [ -n "$wal" ]; then
+    log "refused: $SHORT does not contain $LACKS_WAL_SAFE, the oldest commit whose copies keep the -wal, and stores in WAL mode on the host: $(echo "$wal" | wc -l | tr -d ' ')"
+    exit 1
+  fi
+fi
 
 # A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after
 # that. A rewind-undo copy holds one adventure, not the folder, so it says nothing about a backup's size.
@@ -213,13 +240,14 @@ cp .env ".env.bak-$TS-pre-local-$SHORT"
 # From the stop on, a failed step puts .env back and starts the old image again, so a failed deploy
 # never leaves the app stopped without saying so. Once the new image has started, it may have moved the
 # data to a schema the old image refuses, so a failure from then on names the backup as the second
-# argument, and the folder comes back from it before the old image starts. A rollback journal the new
-# image left would be played back into the restored database, so those go first and the backup brings
-# back its own.
+# argument, and the folder comes back from it before the old image starts. A rollback journal or -wal
+# the new image left would be played back into the restored database, so those and the -shm go first and
+# the backup brings back its own.
 restore() {
   cp ".env.bak-$TS-pre-local-$SHORT" .env
   if [ -n "${2:-}" ] && ! { docker compose stop -t 120 \
-      && docker run --rm -v "$DIR":/w -w /w alpine find app -name '*.sqlite-journal' -delete \
+      && docker run --rm -v "$DIR":/w -w /w alpine find app \( -name '*.sqlite-journal' -o -name '*.sqlite-wal' \
+        -o -name '*.sqlite-shm' \) -delete \
       && docker run --rm -v "$DIR":/w -w /w alpine tar xzf "$2"; }; then
     log "failed: $1, and the folder could not be put back from $2, so $OLD was not started"
     exit 1
