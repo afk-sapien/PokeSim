@@ -33,19 +33,7 @@ WEARING = 8 | 16
 ASLEEP_OR_FROZEN = 7 | FROZEN
 # The game's attack once every move is out of PP: Normal, so it cannot touch a Ghost.
 STRUGGLE = 165
-# Damage that skips the type matchup. pokered engine/battle/core.asm: the SetDamageEffects (Seismic Toss,
-# Night Shade, Sonic Boom, Dragon Rage, Psywave, Super Fang) jump past AdjustDamageForMoveType, and so do
-# Counter and Bide. Counter is the one move among them with no effect of its own.
-UNCHECKED = ('SPECIAL_DAMAGE_EFFECT', 'SUPER_FANG_EFFECT', 'BIDE_EFFECT')
-COUNTER = 68
-# Moves that bring another move, and confusion, in which the foe may hit itself.
-BORROWED = ('METRONOME_EFFECT', 'MIRROR_MOVE_EFFECT', 'MIMIC_EFFECT', 'TRANSFORM_EFFECT', 'CONFUSION_EFFECT')
-# A foe's own moves that cost it HP: recoil, a crash on a miss, Explosion, Substitute, and the confusion
-# that follows Thrash or Petal Dance.
-SELF_HARM = ('RECOIL_EFFECT', 'JUMP_KICK_EFFECT', 'EXPLODE_EFFECT', 'SUBSTITUTE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT')
-PP_RESTORES = (ITEMS['ETHER'], ITEMS['MAX_ETHER'], ITEMS['ELIXER'], ITEMS['MAX_ELIXER'])
-REVIVES = (ITEMS['REVIVE'], ITEMS['MAX_REVIVE'])
-HOPELESS ='Nobody here can act and this foe never attacks, so only an earlier save ends the battle'
+HOPELESS = 'Nobody here can act and this foe never attacks, so only an earlier save ends the battle'
 HEALING = {ITEMS["POTION"]: 20, ITEMS["SUPER_POTION"]: 50, ITEMS["HYPER_POTION"]: 200,
            ITEMS["MAX_POTION"]: 999, ITEMS["FULL_RESTORE"]: 999,
            ITEMS["FRESH_WATER"]: 50, ITEMS["SODA_POP"]: 60, ITEMS["LEMONADE"]: 80}
@@ -111,47 +99,6 @@ def hurts(mon, enemy):
     return False
 
 
-def can_hurt(mid, enemy):
-    """Whether move ``mid`` can take HP from ``enemy`` in some turn. Unlike the move scorer this asks only
-    what the game rules out: a type immunity, poison into a Poison type, Leech Seed into a Grass type."""
-    if not mid:
-        return False
-    move = MOVES.get(mid)
-    if move is None or mid == COUNTER or move['effect'] in UNCHECKED + BORROWED:
-        return True
-    if move['effect'] == 'POISON_EFFECT':
-        return 3 not in enemy.types
-    if move['effect'] == 'LEECH_SEED_EFFECT':
-        return 22 not in enemy.types
-    return bool(move['power']) and effectiveness(move['type'], enemy.types) > 0
-
-
-def hurting_impossible(snapshot, me, enemy, active, worn=False):
-    """Whether nothing in reach can ever take HP from the trainer's foe out, so the battle ends in a loss.
-
-    Every standing member counts, a fainted one too while a Revive is in the bag, and the battler out
-    with both its own moves and those of its party copy. Each move with PP counts, a spent one too while
-    an Ether or Elixir is in the bag, and Struggle comes to anyone once the PP runs out. Struggle is
-    Normal, so this holds only against a Ghost. A foe poisoned, burned, seeded (``worn``) or confused, or
-    one that knows a move that costs it HP, can lose its HP whatever the team does.
-    """
-    if snapshot.in_battle != 2 or worn or enemy.status & WEARING:
-        return False
-    if any(MOVES.get(mid, {}).get('effect') in SELF_HARM for mid in enemy.moves if mid):
-        return False
-    if effectiveness(MOVES[STRUGGLE]['type'], enemy.types):
-        return False
-    bag = {item for item, qty in snapshot.items if qty > 0}
-    restores, revives = bag.intersection(PP_RESTORES), bag.intersection(REVIVES)
-    for i, mon in enumerate(snapshot.party):
-        if i != active and mon.hp <= 0 and not revives:
-            continue
-        for battler in (mon, me) if i == active else (mon,):
-            if any((pp or restores) and can_hurt(mid, enemy) for mid, pp in zip(battler.moves, battler.pp)):
-                return False
-    return True
-
-
 def spent(mon):
     """Whether a move it knows is out of PP. A Kakuna that only ever had Harden is not spent."""
     return any(mid and not pp for mid, pp in zip(mon.moves, mon.pp))
@@ -176,27 +123,6 @@ def lose_attempt(snapshot, enemy, active, slot):
     if targets:
         return Decision("switch", max(targets)[1], reason="Nobody can act, so let the foe end an attempt that cannot be won")
     return Decision("fight", slot, reason=HOPELESS, hopeless=True)
-
-
-def accept_loss(snapshot, me, enemy, active, slot, can_switch=True):
-    """Hurting the foe is impossible (hurting_impossible), so no item goes in and the blackout heals
-    everyone at a Pokémon Center. The member the foe hurts most goes in or stays in, by the foe's best
-    hit on its party copy as a share of its full HP. That order holds for the whole battle whatever HP,
-    status or stat stages the members have, so two members never trade places, and a tie keeps the
-    battler out. Asleep or frozen counts as awake, as it does for the foe's attack. A foe that hurts
-    nobody cannot end the battle either."""
-    targets = []
-    for i, mon in enumerate(snapshot.party):
-        if (me if i == active else mon).hp > 0 and not foe_never_attacks(enemy, mon):
-            share = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=0) / max(mon.max_hp, 1)
-            if share > 0:
-                targets.append((share, i == active, i))
-    if not targets:
-        return Decision("fight", slot, reason=HOPELESS, hopeless=True)
-    best = max(targets)[2]
-    if best == active or not can_switch:
-        return Decision("fight", slot, reason="Nobody can hurt the foe, so spend no items and let the blackout heal the team")
-    return Decision("switch", best, reason="Nobody can hurt the foe, so send in the one it hurts most and let the blackout heal the team")
 
 
 def damage_division_safe(move_id, attacker, defender):
@@ -548,13 +474,12 @@ def useful_capture(snapshot, species, level, required_move=None, keeps=None):
 
 
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
-                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None, worn=False):
+                  kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
     """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
     ``flee_tries`` counts the failed runs in this battle and ``keeps`` is as in useful_capture.
     ``reserve`` says whether a catch with its own rule may take the upgrade slot
     (collection.reserve_allows). An owned species asks ``keeps``, which holds the slot already.
-    ``pick`` is the player's pick byte, as in turn_never_comes. ``worn`` says the foe is seeded or
-    confused, as in hurting_impossible."""
+    ``pick`` is the player's pick byte, as in turn_never_comes."""
     if (snapshot.in_battle == 1
             and MAPS['POKEMON_TOWER_1F'] <= snapshot.map <= MAPS['POKEMON_TOWER_7F']
             and not dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])):
@@ -658,12 +583,6 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             # experience, while throws at a copy of an owned species only lengthen the walk and spend balls.
             # A missing entry is a collection target, which throws as it stands on any goal (above).
             return Decision('item', ball_index, reason='Catch the capture as it stands, since every move would knock it out')
-    if hurting_impossible(snapshot, me, enemy, active, worn):
-        # Nothing in reach can hurt the trainer's foe, so the battle is lost. Items only lengthen it.
-        # In red/badges_4 a Ghost's fixed-damage move wore a Pokémon Tower team down for 10,965 frames
-        # while a member its attack cannot touch stayed in. This decides the turn for a battler whose
-        # turn never comes too, so a frozen member gets no cure and no switch back.
-        return accept_loss(snapshot, me, enemy, active, slot, can_switch)
     if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's
