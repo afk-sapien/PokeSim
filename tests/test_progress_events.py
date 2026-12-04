@@ -304,17 +304,17 @@ def test_wild_encounters_count_per_goal_and_game_hour(tmp_path, caplog):
 
 @contextmanager
 def held(store):
-    """Another connection in the middle of a read, as a trade pass reads an adventure, so the store's next
-    commit waits out its busy timeout and fails with "database is locked" as it did on a slow host."""
+    """Another connection in the middle of a write, as a legacy pair trade writes a worker's store, so the
+    store's next commit waits out its busy timeout and fails with "database is locked" as it did on a slow
+    host. A reader no longer holds up a commit in WAL."""
     store.db.execute('PRAGMA busy_timeout=20')
-    reader = sqlite3.connect(store.dir / 'pokesim.sqlite', timeout=0.02)
+    writer = sqlite3.connect(store.dir / 'pokesim.sqlite', timeout=0.02)
     try:
-        reader.execute('BEGIN')
-        reader.execute('SELECT count(*) FROM progress_events').fetchone()
+        writer.execute('BEGIN IMMEDIATE')
         yield
     finally:
-        reader.rollback()
-        reader.close()
+        writer.rollback()
+        writer.close()
         store.db.execute('PRAGMA busy_timeout=5000')
 
 

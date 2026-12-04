@@ -1,4 +1,5 @@
 """Busy writes to the stores, docs/design/store-busy-writes.md."""
+from contextlib import closing
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -284,3 +285,72 @@ def test_a_reload_writes_what_is_queued_first_and_loads_anyway_while_busy(emu, m
     with pytest.raises(ValueError, match='before the load'):
         emu._load_state_file(emu.store.states / 'old.state')
     assert loaded == [0, 1]
+
+
+def journal(connection):
+    return connection.execute('PRAGMA journal_mode').fetchone()[0]
+
+
+def test_an_adventure_store_and_the_registry_run_in_wal_and_stay_full(tmp_path):
+    """Without WAL a reader in the middle of a read held up every commit. FULL keeps durable() durable."""
+    store = Store(tmp_path / 'adventure')
+    registry = Registry(tmp_path / 'application')
+    try:
+        for connection in (store.db, registry.db):
+            assert journal(connection) == 'wal'
+            assert connection.execute('PRAGMA synchronous').fetchone()[0] == 2
+    finally:
+        store.close()
+        registry.close()
+
+
+def test_a_worker_commit_goes_through_while_another_connection_reads(busy_store):
+    """A trade pass's read of the adventure held up the worker's commit until it failed busy."""
+    reader = sqlite3.connect(busy_store.dir / 'pokesim.sqlite', timeout=0.02)
+    try:
+        reader.execute('BEGIN')
+        assert reader.execute("SELECT count(*) FROM kv WHERE k='during the read'").fetchone()[0] == 0
+        busy_store.set('during the read', 1)
+        assert reader.execute("SELECT count(*) FROM kv WHERE k='during the read'").fetchone()[0] == 0
+    finally:
+        reader.rollback()
+        reader.close()
+    assert busy_store.get('during the read') == 1
+
+
+def test_the_stopped_viewer_opens_a_cleanly_closed_wal_store(tmp_path):
+    """The viewer opens the file read-only, which in WAL needs a folder it may write or both sidecars."""
+    store = Store(tmp_path)
+    store.set('before the stop', 1)
+    store.close()
+    database = tmp_path / 'pokesim.sqlite'
+    assert database.read_bytes()[18:20] == b'\x02\x02'
+    assert not database.with_name('pokesim.sqlite-wal').exists()
+    viewer = Store(tmp_path, read_only=True)
+    try:
+        assert viewer.get('before the stop') == 1
+    finally:
+        viewer.close()
+
+
+def test_a_store_held_at_its_open_stays_in_its_old_mode_and_switches_at_the_next(tmp_path, caplog):
+    """The switch needs the file to itself. Another connection's read turns it away, and losing it loses
+    nothing, so the store opens in its old mode and the next open tries again."""
+    database = tmp_path / 'pokesim.sqlite'
+    schema.connect(database).close()
+    with closing(sqlite3.connect(database)) as db:
+        assert journal(db) == 'wal'
+        db.execute('PRAGMA journal_mode=delete')
+    reader = sqlite3.connect(database)
+    try:
+        reader.execute('BEGIN')
+        reader.execute('SELECT count(*) FROM kv').fetchone()
+        with caplog.at_level('WARNING'), closing(schema.connect(database, timeout=0.05)) as held:
+            assert journal(held) == 'delete'
+    finally:
+        reader.rollback()
+        reader.close()
+    assert [record.getMessage() for record in caplog.records if record.name == schema.__name__] == [
+        f'{database} stays in its old journal mode until its next open, since another connection held it']
+    with closing(schema.connect(database)) as db:
+        assert journal(db) == 'wal'

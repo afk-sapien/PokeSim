@@ -67,7 +67,7 @@ class Registry:
         new = self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone() is None
         if version < SCHEMA and not new:
             self._keep_before_migration()
-        self.db.execute('PRAGMA synchronous=FULL')
+        schema.wal(self.db, self.root / 'app.sqlite')
         with self.db:
             # sqlite3 commits a CREATE TABLE on its own, so the whole migration opens its own
             # transaction, and a start stopped partway leaves the database as it was.

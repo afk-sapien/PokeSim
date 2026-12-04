@@ -12,6 +12,7 @@ Version 3 moves the legendary returns' tickets into its rows (pokesim/return_cla
 the event returns' tickets, and version 5 the Mew returns' delivered counts.
 """
 from contextlib import closing
+import logging
 import os
 from pathlib import Path
 import sqlite3
@@ -19,6 +20,8 @@ import tempfile
 import time
 
 from ..app.errors import Conflict
+
+log = logging.getLogger(__name__)
 
 NEWER = 'This adventure was saved by a newer PokeSim version'
 # SQLite's primary codes for a database another connection held past the busy timeout.
@@ -237,12 +240,31 @@ def busy(error):
     return isinstance(error, sqlite3.OperationalError) and (getattr(error, 'sqlite_errorcode', 0) & 0xFF) in BUSY
 
 
+def wal(db, path):
+    """Put a writable connection's database in WAL, so another connection's read never holds up its
+    commits, and read the mode back. The mode stays in the file once set. ``synchronous`` is set to FULL
+    on the connection, whatever the SQLite build's WAL default, so ``durable()`` still survives a power cut.
+
+    The switch needs the file to itself. A database another connection holds past the busy timeout
+    stays in its old mode, which loses nothing, and its next open tries again.
+    """
+    db.execute('PRAGMA synchronous=FULL')
+    try:
+        mode = db.execute('PRAGMA journal_mode=wal').fetchone()[0]
+    except sqlite3.OperationalError as error:
+        if not busy(error):
+            raise
+        mode = None
+    if mode != 'wal':
+        log.warning('%s stays in its old journal mode until its next open, since another connection held it', path)
+
+
 def connect(path, *, read_only=False, timeout=None, **options):
     """Open an adventure's pokesim.sqlite, the only way to outside ``pokesim.store.Store``.
 
-    A writable connection migrates the database first. A read-only one leaves the file as it is and
-    reads an older version in its older shape. Either refuses a database from a newer PokeSim.
-    ``timeout`` is ``BUSY_SECONDS`` unless given.
+    A writable connection migrates the database first, then puts it in WAL (``wal``). A read-only one
+    leaves the file as it is and reads an older version in its older shape. Either refuses a database
+    from a newer PokeSim. ``timeout`` is ``BUSY_SECONDS`` unless given.
     """
     path = Path(path)
     timeout = BUSY_SECONDS if timeout is None else timeout
@@ -255,6 +277,7 @@ def connect(path, *, read_only=False, timeout=None, **options):
             refuse_newer(db)
         else:
             migrate(db, path)
+            wal(db, path)
     except BaseException:
         db.close()
         raise
