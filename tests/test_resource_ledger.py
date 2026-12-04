@@ -137,7 +137,7 @@ def test_the_gen1_ledger_holds_the_safari_fee_until_both_prizes_are_in():
     assert set(ledger.money_needs(done)) == {'cash'}
 
 
-MONEY_ITEMS = {'POKE_BALL': 5, 'GREAT_BALL': 4, 'ULTRA_BALL': 2, 'HYPER_POTION': 17, 'MAX_POTION': 15,
+MONEY_ITEMS = {'MASTER_BALL': 1, 'POKE_BALL': 5, 'GREAT_BALL': 4, 'ULTRA_BALL': 2, 'HYPER_POTION': 17, 'MAX_POTION': 15,
                'FULL_RESTORE': 14, 'REVIVE': 28, 'NUGGET': 145, **{f'TM{n:02d}': 190 + n for n in range(1, 51)}}
 MONEY_PRICES = {'POKE_BALL': 200, 'GREAT_BALL': 600, 'ULTRA_BALL': 1200, 'HYPER_POTION': 1200, 'MAX_POTION': 2500,
                 'FULL_RESTORE': 3000, 'REVIVE': 1500, 'NUGGET': 10000}
@@ -182,18 +182,22 @@ def test_gen2_ball_money_sells_valuables_then_renewable_machines_and_never_a_tow
 
 def test_gen2_last_balls_wait_for_money_unless_the_encounter_comes_once():
     from pokesim.gen2 import ledger
-    policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=1199)
+    # The money to buy the floor back is the cash reserve and five Poké Balls.
+    policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=1399)
     assert not ledger.spare_throw(policy.data, snapshot, 16)
     assert ledger.spare_throw(policy.data, snapshot, 243)
-    snapshot.money = 1200
+    snapshot.money = 1400
     assert ledger.spare_throw(policy.data, snapshot, 16)
     policy, snapshot = money_policy(balls=[('POKE_BALL', 4)])
     assert ledger.spare_throw(policy.data, snapshot, 16)
+    # A Master Ball is not one of the last balls an ordinary catch throws.
+    policy, snapshot = money_policy(balls=[('MASTER_BALL', 1), ('POKE_BALL', 3)])
+    assert not ledger.spare_throw(policy.data, snapshot, 16)
     # With no ball and no money a one-time encounter has nothing to throw, so its hunt waits instead of
     # fleeing every one it finds.
-    policy, snapshot = money_policy(money=1199)
+    policy, snapshot = money_policy(money=1399)
     assert not ledger.spare_throw(policy.data, snapshot, 243)
-    snapshot.money = 1200
+    snapshot.money = 1400
     assert ledger.spare_throw(policy.data, snapshot, 243)
 
 
@@ -212,7 +216,7 @@ def test_one_spare_ball_rule_keeps_three_balls_in_gen2_and_none_in_gen1():
 
 def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible():
     from pokesim.gen2 import collection
-    policy, snapshot = money_policy(balls=[('ULTRA_BALL', 1), ('POKE_BALL', 2)], money=1199)
+    policy, snapshot = money_policy(balls=[('ULTRA_BALL', 1), ('POKE_BALL', 2)], money=1399)
     policy.collection = {'target': {'species': 177}}
     assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
     assert str(collection.NO_SPARE_BALL) == 'needs more than 3 Poké Balls or the money to buy more'
@@ -223,23 +227,26 @@ def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible():
     policy.collection = {'target': {'species': 130}}
     assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
     policy.collection = {'target': {'species': 177}}
-    snapshot.money = 1200
+    snapshot.money = 1400
     assert collection.hunt_blocked(policy, snapshot) is None
     policy.collection = {'target': None}
     assert collection.hunt_blocked(policy, snapshot) is None
     # With no ball at all, even a species met once waits for the money to buy some.
-    policy, snapshot = money_policy(money=1199)
+    policy, snapshot = money_policy(money=1399)
     policy.collection = {'target': {'species': 243}}
     assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
 
 
 def test_gen2_league_funding_covers_the_day_care_fees_or_a_ball_floor(monkeypatch):
     from pokesim.gen2 import ledger
-    policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=4799)
+    # The floor is the five balls a hunt needs, bought in the shop's best ball.
+    policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=5999)
     assert ledger.funding_short(policy, snapshot) == 'balls'
-    snapshot.money = 4800
+    snapshot.money = 6000
     assert ledger.funding_short(policy, snapshot) is None
-    policy, snapshot = money_policy(balls=[('POKE_BALL', 4)], money=0)
+    policy, snapshot = money_policy(balls=[('MASTER_BALL', 1), ('POKE_BALL', 4)], money=0)
+    assert ledger.funding_short(policy, snapshot) == 'balls'
+    policy, snapshot = money_policy(balls=[('POKE_BALL', 5)], money=0)
     assert ledger.funding_short(policy, snapshot) is None
     owe(monkeypatch, 700)
     snapshot.money = 1699
