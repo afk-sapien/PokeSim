@@ -29,13 +29,15 @@ import logging
 
 from .. import progress_events
 from ..state.schema import busy
-from .ledger import pokemon_key, trim
+from .ledger import KEY as LEDGER_KEY, pokemon_key, trim
 
 log = logging.getLogger(__name__)
 
 BEST_KEY = 'supervisor-best-v1'
 # The new highs a reading is scored on, and every reason, in the order observe names them.
 SCORE = ('badges', 'owned', 'areas', 'experience', 'wins')
+# The order the Supervisor kept its bests in before this function, one list under 'score'.
+OLD_SCORE = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins')
 REASONS = ('badges', 'flags', 'owned', 'areas', 'experience', 'wins', 'trained', 'egg', 'hatch', 'level', 'held',
            'rise')
 # Reasons that restart a stall clock but end no quiet stretch, and reasons that leave the reload ladder alone.
@@ -54,6 +56,18 @@ def durable(reasons):
     return [reason for reason in reasons if reason not in ACTIVITY]
 
 
+def upgraded(saved, store):
+    """``saved`` as kept before this function, in its shape. The Supervisor kept the bests as one list in
+    OLD_SCORE's order, with the count of flags set, and the progress ledger kept the levels and the most held
+    under its own key. A list of another length is no bests, so the first reading only sets them."""
+    score = saved.get('score') or ()
+    bests = {name: int(value) for name, value in zip(OLD_SCORE, score) if name in SCORE}
+    ledger = store.get(LEDGER_KEY)
+    ledger = ledger if isinstance(ledger, dict) else {}
+    return dict(saved, bests=bests if len(score) == len(OLD_SCORE) else None, levels=ledger.get('levels'),
+                held=ledger.get('held'))
+
+
 class Achievements:
     """The bests of one run. ``store`` is the adventure store. Without one, as in a scenario, a gate or a
     unit test, the bests live in memory."""
@@ -61,6 +75,9 @@ class Achievements:
     def __init__(self, store=None):
         self.store = store
         saved = (store.get(BEST_KEY) if store is not None else None) or {}
+        old = 'score' in saved and 'bests' not in saved
+        if old:
+            saved = upgraded(saved, store)
         bests = saved.get('bests')
         self.bests = {str(name): int(value) for name, value in bests.items()} if isinstance(bests, dict) else None
         # Each Pokémon's most experience and best level, and each egg's fewest cycles left, or -1 once it hatched.
@@ -70,6 +87,10 @@ class Achievements:
         self.held = saved.get('held')
         # The story flags ever set, read from the store at the first reading, and the last reading's count held.
         self.flags, self.last_held = b'', None
+        if old:
+            # Kept in the new shape at once, since the progress ledger drops the levels and the most held at its
+            # next save.
+            self._save()
 
     def observe(self, snapshot, areas, wins, held=None):
         """What ``snapshot`` achieved, as a list of reasons. ``areas`` and ``wins`` are the run's areas

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from pokesim import progress_events
 from pokesim.invariants import Quiet
 from pokesim.replay import rung
+from pokesim.runtime.achievement import BEST_KEY
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
@@ -81,6 +82,55 @@ def test_a_lost_room_fight_earns_the_gate_nothing(tmp_path, monkeypatch):
     assert not look(13, experience=1500)
     assert not look(31, experience=1500)
     assert look(32, experience=1500)
+
+
+# What main's Supervisor and progress ledger (8b37ab43) kept for a run with 9 badges, 2 owned, 4 areas,
+# 1,700 experience and 2 League wins, one Pokémon at level 61, an egg 9 cycles from hatching and 6 Pokémon
+# held, recorded by running main's code. The bests were one list under BEST_KEY, and the levels and the
+# most held lived in the progress ledger's own key.
+MAIN_STORE = {
+    'supervisor-best-v1': {'score': [9, 2, 2, 4, 1700, 2], 'trained': {'1/1,2,3,4/134': 1700, '1/5,6,7,8/175': 0},
+                           'eggs': {'1/5,6,7,8/175': 9}},
+    'progress-ledger-v1': {'acted': {}, 'activity': 72000, 'after': 0, 'began': 'badges', 'due': 504000, 'held': 6,
+                           'hidden': {}, 'last': None, 'levels': {'1/1,2,3,4/133': 61}, 'rows': [], 'rung': 0,
+                           'since': 72000},
+}
+
+
+def egg(cycles):
+    return SimpleNamespace(trainer_id=1, dvs=(5, 6, 7, 8), species=175, dex=175, level=5, experience=0, egg=True,
+                           friendship=cycles, nick='egg')
+
+
+def test_a_store_main_wrote_keeps_every_best(tmp_path):
+    """A worker that starts on this code reads main's store as the bests it holds, not as a first run, so a
+    reload back to them earns nothing. It writes them in the new shape at once, since the progress ledger no
+    longer keeps the levels and the most held and drops them at its next save."""
+    with closing(Store(tmp_path)) as store:
+        for key, value in MAIN_STORE.items():
+            store.set(key, value)
+        store.clock = lambda: 100000
+        live = Supervisor(store)
+        kept = live.achievements
+        assert kept.bests == {'badges': 9, 'owned': 2, 'areas': 4, 'experience': 1700, 'wins': 2}
+        assert kept.trained == MAIN_STORE['supervisor-best-v1']['trained']
+        assert kept.eggs == {'1/5,6,7,8/175': 9}
+        assert (kept.levels, kept.held) == ({'1/1,2,3,4/133': 61}, 6)
+        assert store.get(BEST_KEY) == {'bests': kept.bests, 'trained': kept.trained, 'eggs': kept.eggs,
+                                       'levels': kept.levels, 'held': 6}
+
+        def look(level, experience, badges, cycles, areas, wins, held):
+            snapshot = reading(level=level, experience=experience, badges=badges)
+            snapshot.party = (*snapshot.party, egg(cycles))
+            snapshot.owned = frozenset({1, 134})
+            return live.progressed(snapshot, areas, wins, held)
+
+        # The first reading is an older save, and playing back to main's bests earns nothing. The held count's
+        # rise over the last reading is activity, which ends no quiet stretch and leaves the ladder alone.
+        assert look(60, 1000, 0x00FF, 10, 3, 1, 4) == []
+        assert look(61, 1700, 0x01FF, 9, 4, 2, 6) == ['rise']
+        assert look(62, 1800, 0x03FF, 8, 5, 3, 7) == ['badges', 'areas', 'experience', 'wins', 'trained', 'egg',
+                                                       'level', 'held', 'rise']
 
 
 def test_every_watch_credits_the_same_readings(tmp_path):
