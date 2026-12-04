@@ -380,7 +380,7 @@ class Supervisor:
         levels and trainer wins on the way, so the stall alert never fired. A loss to a boss is never
         progress. ``boss`` says an attempt is under way, and names the boss when it is the key its
         losses are kept under (planning/league.boss_key). ``blackout`` says the party just fainted. The
-        stall watch and the loop guard hold their own clocks with the ladder's counts. ``frame`` and
+        stall watch, the loop guard and the progress ledger hold their own clocks with the ladder's counts. ``frame`` and
         ``now`` are the PlayClock frame and the time of a loss (lost).
         """
         if blackout and self.held is not None:
@@ -388,12 +388,14 @@ class Supervisor:
         elif boss and self.held is None:
             self.held = (self.reloads, self.exhausted)
             self.boss = boss if isinstance(boss, str) else None
+            self.ledger.attempt()
             if stall is not None:
                 stall.attempt()
             if guard is not None:
                 guard.hold(self.store)
         elif not boss and self.held is not None:
             self.held = self.boss = None
+            self.ledger.settle()
             if stall is not None:
                 stall.settle()
             if guard is not None:
@@ -402,8 +404,8 @@ class Supervisor:
     def lost(self, stall=None, guard=None, frame=None, now=None):
         """End a boss attempt as a loss, by a blackout or by a reload out of it.
 
-        Its progress does not count, so the ladder, the stall clocks and the loop guard go back to where
-        they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
+        Its progress does not count, so the ladder, the stall clocks, the loop guard and the progress
+        ledger's stretch go back to where they stood as it began. At Chuck's gym in Crystal each reload left an attempt whose experience
         started the ladder again, and the run reloaded six times without a report.
 
         The stall watch starts its quiet window again at PlayClock ``frame``, once per achievement
@@ -413,6 +415,7 @@ class Supervisor:
         if self.held is None:
             return
         self._keep_ladder()
+        self.ledger.lost()
         boss, self.held, self.boss = self.boss, None, None
         if boss is not None and self.store is not None:
             from .. import progress_events

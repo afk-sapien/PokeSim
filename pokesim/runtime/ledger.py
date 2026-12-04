@@ -7,7 +7,8 @@ so the store copies replay of step 3 can hold the two side by side.
 Only durable progress ends a stretch: a durable achievement (runtime/achievement.py), a better copy kept
 in Gold, Silver and Crystal (``collected``), and the net ``checkpoint`` and ``improve`` rows of
 progress_events that no snapshot shows. The stretch is kept under ``KEY``, so a worker restart keeps it
-and its rung. An owner restart empties it with the old game.
+and its rung. An owner restart empties it with the old game. A boss attempt's progress ends a stretch only
+if the attempt is won: a lost one brings back the stretch it ended (``lost``).
 
 Experience, position, a battle and an egg's steps are activity. They end nothing, and they tell a
 stretch that circles (``CIRCLING``) from one that is frozen (``FROZEN``).
@@ -95,6 +96,8 @@ class ProgressLedger:
         # The last read's activity, and when the net rows were last read and the ledger last kept.
         self.motion = self.read_at = self.saved_at = None
         self.dirty = self.failed = False
+        # Whether a boss attempt is under way, and the stretch its progress ended, until the attempt ends (attempt).
+        self.attempting, self.ended = False, None
         saved = store.get(KEY) if store is not None else None
         try:
             self._load(saved if isinstance(saved, dict) else {})
@@ -170,6 +173,8 @@ class ProgressLedger:
             self._start(frame, why)
 
     def _start(self, frame, why):
+        if self.attempting and self.ended is None:
+            self.ended = (self.since, self.began, self.rung, self.due, self.last, self.actions, self.hiding)
         self.since, self.began, self.rung, self.due, self.last = frame, why, 0, frame + LIMIT, None
         self.activity, self.actions, self.hiding = frame, {}, {}
         self._save(frame)
@@ -245,6 +250,37 @@ class ProgressLedger:
         else:
             kept[2], kept[3] = now, kept[3] + now - kept[2]
         self.dirty = True
+
+    @shadow
+    def attempt(self):
+        """A boss attempt began. Its progress ends the stretch as any other does, and the stretch it ended is kept
+        until the attempt is won (``settle``) or lost (``lost``)."""
+        self.attempting, self.ended = True, None
+
+    @shadow
+    def settle(self):
+        """The boss attempt was won, so what its progress ended stays ended."""
+        self.attempting, self.ended = False, None
+
+    @shadow
+    def lost(self):
+        """The boss attempt was lost, so its progress is no progress, as in Supervisor.lost. The stretch it ended
+        comes back with its start, rung and due rung, and what was done since adds to it. The rows of rungs the
+        attempt's own stretch climbed stay written, so those climbs add to the rung and the next is due after them."""
+        ended, self.attempting, self.ended = self.ended, False, None
+        if ended is None or ended[0] is None:
+            return
+        since, began, rung, due, last, actions, hiding = ended
+        for kind, count in self.actions.items():
+            actions[kind] = actions.get(kind, 0) + count
+        for kind, (episodes, first, latest, frames) in self.hiding.items():
+            kept = hiding.get(kind) or [0, first, latest, 0]
+            hiding[kind] = [kept[0] + episodes, kept[1], latest, kept[3] + frames]
+        if self.last is not None:
+            rung, due, last = min(LAST_RUNG, rung + self.rung), self.due, self.last
+        self.since, self.began, self.rung, self.due, self.last = since, began, rung, due, last
+        self.actions, self.hiding = actions, hiding
+        self._save(self.now())
 
     @shadow
     def active(self):
