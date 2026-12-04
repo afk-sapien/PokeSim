@@ -230,7 +230,7 @@ class Supervisor:
         self.held = None
         # The boss the attempt under way takes on, by the key its losses are kept under, or None.
         self.boss = None
-        # Recent losses to each boss, which the loss loop check counts. A loop ends the quiet window.
+        # Recent losses to each boss, which the loss loop check counts. It stays in shadow.
         self.loss_loop = LossLoop(saved.get('losses'))
         # The quiet stretch and the rungs it would climb, in shadow too.
         self.ledger = ProgressLedger(store)
@@ -367,8 +367,8 @@ class Supervisor:
         started the ladder again, and the run reloaded six times without a report.
 
         The stall watch starts its quiet window again at PlayClock ``frame``, once per achievement
-        (StallWatch.lost). A loss to a named boss also counts toward the loss loop check
-        (stalls.LossLoop), whose loop ends the window, and with a store writes a ``loss`` row.
+        (StallWatch.lost). A loss to a named boss also writes a ``loss`` row and counts toward the loss
+        loop check (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
         """
         if self.held is None:
             return
@@ -377,18 +377,15 @@ class Supervisor:
         if reloads > self.reloads or exhausted and not self.exhausted:
             self.reloads, self.exhausted = max(reloads, self.reloads), exhausted or self.exhausted
             self._save()
-        loop = None
-        if boss is not None:
-            at = frame
-            if self.store is not None:
-                from .. import progress_events
-                progress_events.loss(self.store, boss)
-                at = progress_events.frame(self.store) if at is None else at
+        if boss is not None and self.store is not None:
+            from .. import progress_events
+            progress_events.loss(self.store, boss)
+            at = progress_events.frame(self.store)
             if at is not None:
-                loop = self.loss_loop.note(boss, at)
+                self.loss_loop.note(boss, at)
                 self._save()
         if stall is not None:
-            stall.lost(frame, now, loop)
+            stall.lost(frame, now)
         if guard is not None:
             guard.lost(self.store)
 

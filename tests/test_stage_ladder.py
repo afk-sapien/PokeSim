@@ -125,14 +125,15 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
 
 
 class BossLossWatch(QuietWatch):
-    """A boss attempt from game minute 5 that achieves something at minute 12, then blacks out at minute 25
-    into a loss loop, so the clocks go back to the progress at minute 0 (StallWatch.lost)."""
+    """A boss attempt lost at game minute 3, which starts the quiet window again there, then a second attempt
+    from minute 5 that achieves something at minute 12 and blacks out at minute 25. Nothing was achieved
+    between the two losses, so the clocks go back to minute 3 (StallWatch.lost)."""
 
     def __init__(self, run):
         super().__init__()
         self.run = run
-        self.steps = {5: self.clock.attempt, 12: lambda: self.clock.progress(run.frame, 0),
-                      25: lambda: self.clock.lost(run.frame, 0, 'a loss loop')}
+        self.steps = {2: self.clock.attempt, 3: lambda: self.clock.lost(run.frame, 0), 5: self.clock.attempt,
+                      12: lambda: self.clock.progress(run.frame, 0), 25: lambda: self.clock.lost(run.frame, 0)}
 
     def observe(self, snapshot):
         self.steps.pop(self.run.frame // MINUTE, lambda: None)()
@@ -141,7 +142,7 @@ class BossLossWatch(QuietWatch):
 
 def test_a_boss_loss_goes_back_to_a_save_from_before_the_attempt(tmp_path, monkeypatch):
     """The rolling saves are pruned while an attempt is under way, and its progress at minute 12 stays
-    provisional until the attempt ends. The loss puts the progress back to minute 0, so the save from
+    provisional until the attempt ends. The loss puts the progress back to minute 3, so the save from
     minute 0 must still be there: the minute 10 save is inside the failed attempt."""
     run = FakeRun()
     cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
@@ -152,7 +153,8 @@ def test_a_boss_loss_goes_back_to_a_save_from_before_the_attempt(tmp_path, monke
     ladder = tmp_path / 'red'
     assert main(['snapshot', 'red.gb', str(ladder), '--quiet', '30', '--max-stalls', '2', '--game-hours', '3']) == 1
     report = json.loads((ladder / 'snapshot-report.json').read_text(encoding='utf-8'))
-    assert report['stalls'][0]['reason'] == 'a loss loop'
+    assert report['stalls'][0]['reason'] == 'nothing achieved for 30 game minutes'
+    assert report['stalls'][0]['game_minute'] == 33
     assert run.reloads == [0]
 
 

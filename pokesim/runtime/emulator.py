@@ -512,9 +512,7 @@ class EmulatorBase:
         due = stall and stall.capture_due(frames)
         if due:
             # Kept as soon as game time says it is a stall. The alert waits for real time as well.
-            # A loss loop (LossLoop) ends the window before the game minutes run out, and says so.
-            why = stall.looped or f'no progress for {stall.game_minutes(frames)} game minutes'
-            capture.keep(self, 'quiet', why, now)
+            capture.keep(self, 'quiet', f'no progress for {stall.game_minutes(frames)} game minutes', now)
         if quiet is not None:
             details = self.policy.details() if hasattr(self.policy, 'details') else {}
             # Red, Blue and Yellow name the objective by its title, Gold, Silver and Crystal by its label.
@@ -522,8 +520,7 @@ class EmulatorBase:
             objective = objective.get('title') or objective.get('label') or 'no objective'
             hours = quiet[0] / 60
             log.warning('no progress for %.1f game hours at %s: %s', hours, snapshot.map_name, objective)
-            title = f'Stuck? {stall.looped}' if stall.looped else f'Stuck? {hours:.0f} game hours without progress'
-            self._event(Event('stall', title,
+            self._event(Event('stall', f'Stuck? {hours:.0f} game hours without progress',
                               f'Objective: {objective}. On {snapshot.map_name} after {quiet[1]} real minutes '
                               f'and {details.get("recoveries", 0)} recoveries.{self.STALL_NOTE}',
                               priority=HIGH, tags='warning'), snapshot)

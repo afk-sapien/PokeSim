@@ -1,9 +1,9 @@
 """A boss loss gives back what the attempt earned and starts the quiet window again without credit, the
 same way on every caller (docs/design/achievement-credit.md section 9).
 
-One lost League run is not a stall. A second loss with nothing achieved since the first is, and
-LOSS_LIMIT losses to one boss within LOSS_GAME_MINUTES are a loss loop whatever the run achieved between
-them. Each caller plays the same game minutes: live Red and Gold, the gate, a scenario replay, the stage
+One lost League run is not a stall. A second loss with nothing achieved since the first is. The loss loop
+check (stalls.LossLoop) stays in shadow, so LOSS_LIMIT short losses with training between them change no
+window. Each caller plays the same game minutes: live Red and Gold, the gate, a scenario replay, the stage
 ladder and find_stalls.
 """
 import hashlib
@@ -48,9 +48,9 @@ ONE_LOSS = schedule((1, 'out', False), *LOST_RUN, (34, 'out', False))
 TWO_LOSSES = schedule((1, 'out', False), *LOST_RUN, (2, 'out', False), *LOST_RUN, (7, 'out', False))
 # The same with training between them: the second loss starts the window again too.
 TRAINED_BETWEEN = schedule((1, 'out', False), *LOST_RUN, (2, 'out', True), *LOST_RUN, (7, 'out', False))
-# Short lost runs with training between each: the LOSS_LIMIT-th loss, minute 89, is a loss loop.
+# Short lost runs with training between each. The LOSS_LIMIT-th loss, minute 89, is a loss loop, which the
+# shadow check only logs, and each run is shorter than the window, so nothing trips.
 LOOP = schedule(*[(5, 'out', True), (9, 'league', True), (1, 'lost', False)] * LOSS_LIMIT, (5, 'out', True))
-LOOP_REASON = f'Lost to league {LOSS_LIMIT} times in 75 game minutes.'
 
 
 def legs(*parts):
@@ -80,7 +80,7 @@ CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'box
               (5, {'experience': 100000, 'level_up': 0, 'boxed': 5}),     # the reload: the save from minute 35
               (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
 CASES = {'one loss': (ONE_LOSS, (45, QUIET_REASON)), 'two losses': (TWO_LOSSES, (52, QUIET_REASON)),
-         'trained between': (TRAINED_BETWEEN, None), 'loss loop': (LOOP, (89, LOOP_REASON)),
+         'trained between': (TRAINED_BETWEEN, None), 'loss loop in shadow': (LOOP, None),
          'credit': (CREDIT, (65, QUIET_REASON))}
 
 
