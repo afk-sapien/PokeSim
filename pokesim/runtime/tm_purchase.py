@@ -94,7 +94,9 @@ def purchase(emu):
     directory.mkdir(parents=True)
     sync_directory(directory.parent)
     CheckpointStore.atomic_write(directory / 'result.state', raw)
-    metadata = {**metadata, 'sha256': hashlib.sha256(raw).hexdigest(), 'reward_id': identifier}
+    # The source's policy saved the trip under way. The result ends it, so a later load never starts it again.
+    metadata = {**metadata, 'sha256': hashlib.sha256(raw).hexdigest(), 'reward_id': identifier,
+                'policy_state': {**metadata.get('policy_state', {}), 'tm_plan': None}}
     record = {'id': identifier, 'phase': 'staged', 'decision': None, 'kind': 'tm_purchase',
               'item': item, 'quantity': quantity, 'price': price, 'recipient': list(plan['signature']),
               'sha256': metadata['sha256'], 'metadata': metadata, 'trade_id': emu.store.get('trade_barrier')}
@@ -120,6 +122,7 @@ def purchase(emu):
         with trace.reason(emu, 'gift'):
             emu._load_state_file(path)
         emu.policy.on_restore()
+        emu.policy.tm_plan = None
         emu.input_epoch += 1
     except BaseException:
         emu.fatal_error = 'A committed Champion purchase needs recovery. Restart this adventure.'

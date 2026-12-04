@@ -31,6 +31,7 @@ from collections import Counter
 from pokecore.gen2.hooks import bcd, mart_hooks
 
 from .. import config
+from .facts import facts
 from .standdown import stand_down, standing_down
 
 STONES = ('LEAF_STONE', 'FIRE_STONE', 'WATER_STONE', 'THUNDERSTONE', 'MOON_STONE', 'SUN_STONE')
@@ -198,19 +199,32 @@ class StoreStock:
 
 
 def _targets(policy, snapshot):
-    """Extra-stock items a held partner needs, as {item: set of species it would become}."""
-    from .collection import prerequisites
-    from .training import requested
-    data, demand = policy.data, getattr(policy, 'demand', None) or {}
+    """Extra-stock items a held partner needs, as {item: set of species it would become}.
+
+    The funding and store rungs both ask in one decision, so the answer is kept in the facts until the
+    party, a box, the Pokédex, the demand, a linked peer, the prerequisites or the party slots the peer
+    store would box change, as item_sources.item_needs keeps its own. Callers only read it.
+    """
+    from .collection import peer_store_slots, prerequisites
+    demand = getattr(policy, 'demand', None) or {}
     party, stored = tuple(snapshot.party), tuple(snapshot.stored)
-    needed = prerequisites(policy, snapshot) if party or stored else set()
+    needed = prerequisites(policy, snapshot) if party or stored else frozenset()
+    inputs = (party, stored, snapshot.owned, tuple(sorted(demand.items())), getattr(policy, 'peers', 0), needed,
+              tuple(peer_store_slots(policy, snapshot, trainee=False)) if party else ())
+    return facts(policy).answer('extra stock targets', inputs,
+                                lambda: _find_targets(policy, snapshot, demand, party + stored, needed))
+
+
+def _find_targets(policy, snapshot, demand, mons, needed):
+    from .training import requested
+    data = policy.data
     owned = set(snapshot.owned)
     names = set(STONES)
     # A trade evolution needs a cable partner, so its item is only wanted while a peer is linked.
     if getattr(policy, 'peers', 0):
         names |= set(HELD)
     targets = {}
-    for mon in party + stored:
+    for mon in mons:
         if mon.egg:
             continue
         for evo in data.species[mon.species]['evolutions']:

@@ -239,6 +239,20 @@ def test_a_purchase_that_never_lands_stands_down(real_data, on):
     assert standing_down(policy, shop.plan_key(item))
 
 
+def test_a_loaded_plan_whose_item_stood_down_after_its_save_waits_out_the_backoff(real_data, on):
+    """The retry tables outlive a load, so a plan a save brings back after its item stood down is left aside,
+    as a new plan is."""
+    from copy import deepcopy
+    from pokesim.gen2.standdown import stand_down
+    policy = policy_for(real_data)
+    snapshot = snap(real_data, [mon(154)])
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+    saved = deepcopy(policy.collection)
+    stand_down(policy, shop.plan_key(saved[shop.PLAN]['item']))
+    policy.collection = saved
+    assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
+
+
 def test_supplies_follow_the_capped_offers_then_held_items(real_data, on):
     ball, candy = real_data.items['MASTER_BALL'], real_data.items['RARE_CANDY']
     leftovers, egg = real_data.items['LEFTOVERS'], real_data.items['LUCKY_EGG']

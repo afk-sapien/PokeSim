@@ -216,3 +216,28 @@ def test_the_policy_teaches_an_owned_hm_only_when_no_tm_qualifies_and_never_whil
     assert waiting._tm_development(s, goal, False) == (goal, None)
     assert recorder.last is None
     assert MOVES[MOVES_TABLE[210]]['pp'] + MOVES[DOUBLE_SLAP]['pp'] >= 20
+
+
+def test_a_tm_the_trainee_needs_waits_out_its_stand_down_like_any_purchase():
+    """Every purchase waits out its item's backoff, the TM a trainee needs included, with or without a load
+    that brings its trip back."""
+    import json
+    mon = clefable()
+    s = shopper(party=(mon,), map=MAPS['CELADON_CITY'])
+    item, _ = tm_shop.teach_first(mon, s, MOVES_TABLE, ALL)
+    goal, key = Goal('collect_train', 'Train', 'Train a partner'), f'tm:{item}'
+    later = replace(s, frame=s.frame + 5000)
+    # Standing down before any trip.
+    idle = policy_with(s, (MOVES_TABLE, ALL))
+    idle.collection.director.monitor.stand_down(key, idle.clock)
+    idle._tm_development(later, goal, False)
+    assert (idle.tm_plan or {}).get('item') != item
+    # A save from before the trip stood down, then a load.
+    policy = policy_with(s, (MOVES_TABLE, ALL))
+    trip, _ = policy._tm_development(s, goal, False)
+    assert trip.key == 'buy_tm' and policy.tm_plan['item'] == item
+    saved, monitor = json.loads(json.dumps(policy.state_dict())), policy.collection.director.monitor
+    monitor.stand_down(key, policy.clock)
+    policy.load_state_dict(saved)
+    policy._tm_development(later, goal, False)
+    assert monitor.standing_down(key, policy.clock) and (policy.tm_plan or {}).get('item') != item

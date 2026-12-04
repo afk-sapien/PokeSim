@@ -153,7 +153,9 @@ def event_changes(data, snapshot, live=None):
         if mid == snapshot.map:
             continue
         entry = data.maps[mid]
-        grid = edits.setdefault(mid, list(live.get(mid, entry['collision'])))
+        grid = edits.get(mid)
+        if grid is None:
+            grid = edits[mid] = list(live.get(mid, entry['collision']))
         block = once if snapshot.event(event) else until
         for dy in range(2):
             for dx in range(2):

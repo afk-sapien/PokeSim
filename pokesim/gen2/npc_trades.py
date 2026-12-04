@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from .facts import facts
 from .menus import ChangeBox, Storage, choose, tracked
-from .release import NPC_TRADE_CLAIM as CLAIM
+from .release import NPC_TRADE_CLAIM as CLAIM, claim, unclaim
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
@@ -32,8 +32,8 @@ def kept(policy):
 def guarded(mon, keys):
     """Whether the managed trade rule (trade.preferences.protected) keeps ``mon`` from every automatic
     trade: its key is in ``keys`` (kept), or it is shiny or has perfect DVs."""
-    from .release import _keys
-    return bool(protected(KEEP if keys.intersection(_keys(mon)) else AUTO, mon.dvs))
+    from .release import holds
+    return bool(protected(KEEP if holds(keys, mon) else AUTO, mon.dvs))
 
 
 def candidate(snapshot, trade, keys=frozenset()):
@@ -146,7 +146,7 @@ def journey(policy, snapshot, mem, Goal):
             continue
         request, give = data.species[trade.request]['name'], data.species[trade.give]['name']
         if policy.collection.get('npc_trade') != trade.index:
-            policy.collection.pop(CLAIM, None)
+            unclaim(policy.collection, CLAIM)
         policy.collection['npc_trade'] = trade.index
         if mon.box is not None:
             goal = policy.storage_goal(snapshot)
@@ -154,7 +154,7 @@ def journey(policy, snapshot, mem, Goal):
         return policy.person(snapshot, 'collection_npc_trade', f'Trade {request} to {trade.npc} for {give}',
                              trade.map_name, trade.script)
     policy.collection.pop('npc_trade', None)
-    policy.collection.pop(CLAIM, None)
+    unclaim(policy.collection, CLAIM)
     return None
 
 
@@ -191,8 +191,7 @@ def arrive(policy, snapshot):
         else:
             policy.menu = Storage('DEPOSIT', slot, len(snapshot.party))
         return 'a'
-    from .training import identity
-    policy.collection[CLAIM] = identity(mon)
+    claim(policy.collection, CLAIM, mon)
     policy.menu = ChangeBox(mon.box) if mon.box != snapshot.active_box else Storage('WITHDRAW', mon.position, len(snapshot.party))
     return 'a'
 

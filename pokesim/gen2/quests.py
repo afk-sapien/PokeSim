@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
-from .release import STONE_SHOW_CLAIM
+from .release import STONE_SHOW_CLAIM, claim, unclaim
 from .standdown import exhausted, stand_down, standing_down
 from . import kinds
 from ..planning.decide import NO_GIFT
@@ -581,8 +581,7 @@ def arrive(policy, snapshot):
                     # Bill's grandfather waits.
                     stand_down(policy, gift_key('collection_stone_show', 'BILLS_HOUSE'))
                     return 'b'
-                from .training import identity
-                policy.collection[STONE_SHOW_CLAIM] = identity(mon)
+                claim(policy.collection, STONE_SHOW_CLAIM, mon)
                 policy.menu = task
             return 'a'
     elif policy.goal.key != 'collection_gift_room':
@@ -615,7 +614,7 @@ def stones(policy, snapshot, Goal):
     goal = stone_show(policy, snapshot, Goal) if answering(policy, 'collection_stone_show', 'BILLS_HOUSE') else None
     if goal is None:
         # No show is under way, so a copy withdrawn for one may go back.
-        policy.collection.pop(STONE_SHOW_CLAIM, None)
+        unclaim(policy.collection, STONE_SHOW_CLAIM)
     return goal
 
 
@@ -632,7 +631,7 @@ def stone_show(policy, snapshot, Goal):
         if mon is None:
             return None
         if policy.collection.get('stone_show') != [species, flag]:
-            policy.collection.pop(STONE_SHOW_CLAIM, None)
+            unclaim(policy.collection, STONE_SHOW_CLAIM)
         policy.collection['stone_show'] = [species, flag]
         if mon.box is not None:
             goal = policy.storage_goal(snapshot)

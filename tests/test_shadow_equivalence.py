@@ -38,7 +38,9 @@ def scenario(name, generation):
     return loaded
 
 
-def replay(loaded, enabled, frames=FRAMES):
+def replay(loaded, enabled, frames=FRAMES, until=None):
+    """Play the scenario for frames, or only until the shadow first decides at the point until names.
+    Returns the frames it played too, so the shadow-off replay can play the same ones."""
     from pokesim.ram import read_snapshot
     run, _ = open_run(loaded)
     read = run.read if hasattr(run, 'read') else lambda: read_snapshot(run.pb.memory, run.frame)
@@ -50,27 +52,32 @@ def replay(loaded, enabled, frames=FRAMES):
             run.step(snapshot)
             goal = run.policy.goal
             trace.append((run.frame, goal.key if goal else None, snapshot.map, snapshot.x, snapshot.y))
+            if until in run.policy.shadow.decisions:
+                break
         state = json.dumps(run.policy.state_dict(), sort_keys=True, default=str)
-        return trace, state, run.policy.shadow.summary()
+        return trace, state, run.policy.shadow.summary(), run.frame - start
     finally:
         run.stop()
 
 
-# Each case, the shadow points it reaches and the frames it needs to reach them. The Silver run first
-# frees seven box slots, up to the refill mark, then trains and heals, so its postgame rotation first
-# decides after about 57400 frames.
-CASES = [('red-partial-training-20260915', 1, {'pipeline'}, FRAMES),
-         ('red-cerulean-cave-hunt-20261008', 1, {'pipeline'}, FRAMES),
-         ('gold-expshare-full-bag-20261027', 2, {'pipeline'}, FRAMES),
-         ('silver-np-gate-corner-20261020', 2, {'pipeline', 'postgame'}, 60000)]
+# Each case, the shadow points it reaches, the frames after which it starts no step, and the point it plays
+# until, if any. The last step can end past the ceiling, and the shadow-off replay plays the same frames.
+# The Silver run frees box slots, rides, hatches, fetches a TM from the ground, heals, buys balls and trains
+# before its postgame rotation first decides, at 60,062 frames after #871. It plays until that decision and
+# starts no step past 66,000 frames, so it costs only the frames it needs and an errand added before the
+# rotation moves the stop with it, until the errands pass the ceiling.
+CASES = [('red-partial-training-20260915', 1, {'pipeline'}, FRAMES, None),
+         ('red-cerulean-cave-hunt-20261008', 1, {'pipeline'}, FRAMES, None),
+         ('gold-expshare-full-bag-20261027', 2, {'pipeline'}, FRAMES, None),
+         ('silver-np-gate-corner-20261020', 2, {'pipeline', 'postgame'}, 66000, 'postgame')]
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize('name,generation,points,frames', CASES)
-def test_the_chosen_goal_is_the_same_with_the_shadow_on_or_off(name, generation, points, frames):
+@pytest.mark.parametrize('name,generation,points,frames,until', CASES)
+def test_the_chosen_goal_is_the_same_with_the_shadow_on_or_off(name, generation, points, frames, until):
     loaded = scenario(name, generation)
-    on, on_state, summary = replay(loaded, True, frames)
-    off, off_state, idle = replay(loaded, False, frames)
+    on, on_state, summary, played = replay(loaded, True, frames, until)
+    off, off_state, idle, _ = replay(loaded, False, played)
     assert set(summary['decisions']) == points, summary
     assert not summary['failed'], summary
     assert not idle['decisions']
