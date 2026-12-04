@@ -14,8 +14,8 @@
 # deploy never drops work the app already runs. Only --rollback-to deploys a commit outside that line.
 # Its data schema, the PRAGMA user_version of app.sqlite, must not be older than the live data's,
 # even for a rollback, because an older app refuses newer data. The image carries it as a label.
-# When the live app.sqlite is in WAL mode, the commit must contain WAL_SAFE_FROM, even for a rollback,
-# because an older image may copy a store without its -wal and lose its newest rows.
+# When app.sqlite or any adventure store is in WAL mode, the commit must contain WAL_SAFE_FROM, even for
+# a rollback, because an older image may copy a store without its -wal and lose its newest rows.
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must have green `ci gate` and `install gate` checks on GitHub, and a passing smoke from
@@ -36,7 +36,8 @@
 # ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the json files
 # keeps the image it is named after and the one the backup before it is named after.
 # The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. Under it, a
-# deploy is refused when the host no longer runs the commit its schema and ancestry checks read.
+# deploy is refused when the host no longer runs the commit its schema and ancestry checks read, and
+# the stores' journal modes are read for the WAL_SAFE_FROM check.
 # While it runs, DEPLOY_DIR/deploy.lock names the commit, so the alert watch stays quiet. Each deploy
 # appends one line to DEPLOY_DIR/deploy.log.
 set -eu
@@ -69,9 +70,8 @@ TAG=pokesim:$VERSION-local-$SHORT
 SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA = \([0-9]*\)$/\1/p' | head -1)
 [ -n "$SCHEMA" ] || { echo "deploy: no SCHEMA in pokesim/app/registry.py at $SHORT" >&2; exit 1; }
 
-# The image the host is set to run, the commit in its revision label, and the schema and journal mode
-# of the live data. compose run reads the data through the app's own mounts, so this works while the app
-# is stopped too.
+# The image the host is set to run, the commit in its revision label, and the schema of the live data.
+# compose run reads the data through the app's own mounts, so this works while the app is stopped too.
 live=$(ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" <<'LIVE'
 set -eu
 cd "$1"
@@ -82,13 +82,11 @@ import sqlite3
 from pathlib import Path
 path = Path('/data/app.sqlite')
 db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) if path.exists() else None
-print(db.execute('PRAGMA user_version').fetchone()[0] if db else 0)
-print(db.execute('PRAGMA journal_mode').fetchone()[0] if db else 'none')" </dev/null
+print(db.execute('PRAGMA user_version').fetchone()[0] if db else 0)" </dev/null
 LIVE
 ) || { echo "deploy: could not read the running image and data schema on $HOST, refusing" >&2; exit 1; }
 DEPLOYED=$(echo "$live" | sed -n 1p)
 LIVE_SCHEMA=$(echo "$live" | sed -n 2p)
-LIVE_MODE=$(echo "$live" | sed -n 3p)
 case $LIVE_SCHEMA in
   '' | *[!0-9]*) echo "deploy: could not read the live data schema on $HOST ($LIVE_SCHEMA), refusing" >&2; exit 1 ;;
 esac
@@ -96,10 +94,10 @@ if [ "$SCHEMA" -lt "$LIVE_SCHEMA" ]; then
   echo "deploy: $SHORT has data schema $SCHEMA, older than the live data's $LIVE_SCHEMA, refusing" >&2
   exit 1
 fi
-if [ "$LIVE_MODE" = wal ] && ! git -C "$ROOT" merge-base --is-ancestor "$WAL_SAFE_FROM" "$SHA" 2>/dev/null; then
-  echo "deploy: the live data is in WAL mode and $SHORT does not contain $(echo "$WAL_SAFE_FROM" | cut -c1-7)," \
-    "the oldest commit whose copies keep the -wal, refusing" >&2
-  exit 1
+# The host step refuses a commit without WAL_SAFE_FROM while any store is in WAL, under its lock.
+LACKS_WAL_SAFE=
+if ! git -C "$ROOT" merge-base --is-ancestor "$WAL_SAFE_FROM" "$SHA" 2>/dev/null; then
+  LACKS_WAL_SAFE=$(echo "$WAL_SAFE_FROM" | cut -c1-7)
 fi
 if [ -z "$ROLLBACK" ]; then
   if ! git -C "$ROOT" cat-file -e "$DEPLOYED^{commit}" 2>/dev/null; then
@@ -180,9 +178,10 @@ print('image ok, pokesim', m.version('pokesim'), 'pokecore', m.version('pokecore
 
 # The host step holds the lock from the first check to the last prune.
 docker save "$TAG" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
-ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" <<'REMOTE'
+ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" \
+  "$LACKS_WAL_SAFE" <<'REMOTE'
 set -eu
-DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-}
+DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-} LACKS_WAL_SAFE=${7:-}
 SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -207,6 +206,21 @@ fi
 if [ -n "$COMPOSE_SHA" ] && [ "$(sha256sum compose.yaml | cut -d' ' -f1)" != "$COMPOSE_SHA" ]; then
   log "refused: compose.yaml is not the file the image trial ran"
   exit 1
+fi
+# Each store switches to WAL at its own open, so every one is read, here where no deploy can change them.
+# Bytes 18 and 19 of the header are 2 in WAL mode.
+if [ -n "$LACKS_WAL_SAFE" ]; then
+  if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c '
+      for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
+        [ -f "$f" ] && [ "$(head -c 20 "$f" | tail -c 2 | od -An -tu1 | tr -d " \n")" = 22 ] && echo "$f"
+      done; true'); then
+    log "refused: could not read the stores' journal modes"
+    exit 1
+  fi
+  if [ -n "$wal" ]; then
+    log "refused: $SHORT does not contain $LACKS_WAL_SAFE, the oldest commit whose copies keep the -wal, and stores in WAL mode on the host: $(echo "$wal" | wc -l | tr -d ' ')"
+    exit 1
+  fi
 fi
 
 # A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after

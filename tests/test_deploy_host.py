@@ -43,20 +43,17 @@ def repo(tmp_path):
     return repo, shas
 
 
-def deploy(tmp_path, repo, revision, schema, *args, mode='delete', wal_safe_from=None):
-    """Runs the script against a fake host that runs `revision` on data of `schema` in journal `mode`, with no
-    green gates."""
+def deploy(tmp_path, repo, revision, schema, *args):
+    """Runs the script against a fake host that runs `revision` on data of `schema`, with no green gates."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n%s\\n" {revision} {schema} {mode}\n',
+    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n',
                                  encoding='utf-8')
     (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n', encoding='utf-8')
     for tool in ('ssh', 'gh'):
         (bin_dir / tool).chmod(0o755)
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
            'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app'}
-    if wal_safe_from:
-        env['WAL_SAFE_FROM'] = wal_safe_from
     return subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -89,22 +86,6 @@ def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
         result = deploy(tmp_path, repo, shas['feature'], 2, *args)
         assert result.returncode == 1
         assert "data schema 1, older than the live data's 2" in result.stderr
-
-
-def test_wal_data_refuses_a_commit_older_than_the_wal_safe_one_even_as_a_rollback(tmp_path, repo):
-    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one."""
-    repo, shas = repo
-    refused = 'the live data is in WAL mode and {} does not contain ' + shas['main'][:7]
-    for revision, args in ((shas['base'], [shas['feature']]), (shas['main'], ['--rollback-to', shas['base']])):
-        result = deploy(tmp_path, repo, revision, 1, *args, mode='wal', wal_safe_from=shas['main'])
-        assert result.returncode == 1
-        assert refused.format(args[-1][:7]) in result.stderr
-        # The same commit on rollback-journal data goes on to the gate checks.
-        result = deploy(tmp_path, repo, revision, 1, *args, wal_safe_from=shas['main'])
-        assert "no green 'ci gate' check" in result.stderr
-    # The WAL-safe commit itself deploys on WAL data.
-    result = deploy(tmp_path, repo, shas['base'], 1, shas['main'], mode='wal', wal_safe_from=shas['main'])
-    assert "no green 'ci gate' check" in result.stderr
 
 
 def test_the_wal_safe_commit_is_the_one_whose_copies_were_audited():
@@ -213,7 +194,8 @@ def test_an_unknown_deployed_commit_is_refused(tmp_path, repo):
 
 def fake_host(tmp_path, shas, running=None):
     """Writes a host folder here and the fakes that a deploy of the main commit past every gate runs with,
-    and returns the deploy's environment and the folder. The fake ssh answers the checks' read with the
+    and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
+    commit on. The fake ssh answers the checks' read with the
     base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
     ``running``, by default the base commit, as the revision of the image the host runs, runs the alpine
     tar here, waits in compose stop until the file HOLD names exists, lists one stale pokesim image, and
@@ -262,7 +244,7 @@ def fake_host(tmp_path, shas, running=None):
         (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
            'DEPLOY_DIR': str(host), 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0', 'CALLS': str(calls),
-           'RUNNING': running or shas['base']}
+           'RUNNING': running or shas['base'], 'WAL_SAFE_FROM': shas['base']}
     return env, host
 
 
@@ -417,6 +399,45 @@ def test_a_deploy_is_refused_when_the_host_changed_after_its_checks(tmp_path, re
         encoding='utf-8')
     assert 'docker compose stop -t 120' not in calls
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+def wal_store(path):
+    """A file whose header says WAL, in bytes 18 and 19, which SQLite writes when a database switches."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'SQLite format 3\x00\x10\x00\x02\x02' + bytes(80))
+
+
+@pytest.mark.parametrize('rollback', [False, True], ids=['deploy', 'rollback'])
+@pytest.mark.parametrize('store', ['app.sqlite', 'adventures/abc/pokesim.sqlite', None],
+                         ids=['registry', 'adventure', 'none'])
+def test_a_commit_older_than_the_wal_safe_one_is_refused_under_the_lock_while_any_store_is_in_wal(
+        tmp_path, repo, rollback, store):
+    """An image older than WAL_SAFE_FROM may copy a WAL store without its -wal, so it never runs on one. The
+    check read only the registry, before the lock, while each adventure store switches at its own open."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas['feature']
+    if store:
+        wal_store(host / 'app' / store)
+    args = ['--rollback-to'] * rollback + [shas['main']]
+    result = subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
+    if not store:
+        assert result.returncode == 0, result.stderr
+        return
+    assert result.returncode == 1
+    assert (f'refused: {shas["main"][:7]} does not contain {shas["feature"][:7]}, the oldest commit whose copies '
+            'keep the -wal, and stores in WAL mode on the host: 1') in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+    assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas['main']
+    wal_store(host / 'app' / 'adventures' / 'abc' / 'pokesim.sqlite')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_every_ssh_call_fails_rather_than_asks_for_a_password(tmp_path, repo):
