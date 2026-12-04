@@ -48,6 +48,27 @@ def test_logging_in_stays_on_this_site_whatever_next_says(page, tmp_path, monkey
         expect(page).to_have_url(url + '/')
 
 
+def test_a_login_sent_before_the_session_arrives_still_logs_in(page, tmp_path, monkeypatch):
+    """A password manager can submit the form before the page has its CSRF token.
+
+    The page's first session is held until the form is sent, so a login that posts at once goes out
+    with no token and is refused with "Reload this page". The login waits for the session instead.
+    """
+    from playwright.sync_api import expect
+    factory, _ = library(tmp_path, monkeypatch)
+    with serve(factory) as url:
+        held = []
+        page.route(lambda address: address.endswith('/api/v1/session'),
+                   lambda route: route.continue_() if held else held.append(route))
+        page.goto(url + '/login?next=/settings')
+        page.get_by_label('Username').fill('admin')
+        page.get_by_label('Password', exact=True).fill(OLD)
+        page.get_by_role('button', name='Log in').click()
+        expect(page.get_by_role('button', name='Log in')).to_be_disabled()
+        held[0].continue_()
+        expect(page).to_have_url(url + '/settings')
+
+
 # The library refuses the wrong current password the test types.
 @pytest.mark.expected_errors(*refused('/api/v1/auth/password', 401))
 @pytest.mark.parametrize('width', [390, 1280])
