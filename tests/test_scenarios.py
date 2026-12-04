@@ -246,6 +246,33 @@ def test_a_replay_ends_where_a_reload_brought_the_same_battle_back(tmp_path, mon
     assert reloads == [CANNOT_END] * 2 and result['failure'] == 'a battle could not end after 2 reloads'
 
 
+@pytest.mark.parametrize('then, failure', [('repeat', None),
+                                           ('rung', 'battle cannot end after a reload that brought the same battle back')])
+def test_a_replay_follows_up_with_a_repeat_like_any_other_mark(tmp_path, monkeypatch, then, failure):
+    # A scenario that waits for its until mark and then for the repeat passes when the repeat follows. A
+    # repeat went only through the until match, so it failed there. Another follow-up still fails at it.
+    import pokesim.scenarios as scenarios
+    from pokesim.runtime.supervision import CANNOT_END
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    snapshot = SimpleNamespace(in_battle=2, trainer_class=27, enemy_species=0, started=True, map=0x1A01,
+                               map_name='Route 32', party=[])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='train_league'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    reloads = []
+    run.reload = lambda path, why: reloads.append(why)
+    run.step = lambda snapshot: setattr(run, 'frame', run.frame + 60)
+    run.waiting = lambda snapshot: False
+    # The battle begins at the first look, which is also where the scenario's until mark comes.
+    watch = fake_watch(run, battle_clock=lambda snapshot, since, frame: frame, hopeless=lambda snapshot: True,
+                       marks=lambda snapshot: [('arrived', None, 'Route 32')] if run.frame == 0 else [])
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, watch))
+    result = play(Scenario(name='battle', folder=tmp_path, checkpoint=checkpoint, until='arrived', then=then,
+                           after_game_minutes=5))
+    assert reloads == [CANNOT_END] and result['failure'] == failure
+    assert result['reached_frame'] == 0 and (result['followed_frame'] is not None) == (failure is None)
+
+
 @pytest.mark.parametrize('hopeless', [False, True])
 def test_a_replay_names_a_timed_out_battle_as_the_app_does(tmp_path, monkeypatch, hopeless):
     # Both live guards ask about the timeout before they ask whether the battle can end, so a battle past

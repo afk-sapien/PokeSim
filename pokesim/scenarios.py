@@ -986,7 +986,10 @@ def play(scenario, rom=None, progress=None):
                 save = scenario.fallback if fallback else scenario.checkpoint
                 rung = watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
                 if rung.repeat:
-                    if matches(scenario.until, 'repeat', why):
+                    # The repeat is a mark like any other, for the until match and then the follow-up.
+                    if reached and matches(scenario.then, 'repeat', why):
+                        followed, followed_frame = True, run.frame - start
+                    elif not reached and matches(scenario.until, 'repeat', why):
                         reached, reached_frame = True, run.frame - start
                     else:
                         failure = f'{why} after a reload that brought the same battle back'
