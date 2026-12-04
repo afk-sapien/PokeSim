@@ -1,4 +1,5 @@
 import hashlib
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -314,4 +315,35 @@ def test_startup_gives_back_a_large_amount_of_free_database_space(tmp_path, jour
         store.set('after', 1)
         assert store.get('after') == 1
     finally:
+        store.close()
+
+
+def test_startup_says_free_space_waits_for_a_later_checkpoint_while_another_connection_reads(
+        tmp_path, monkeypatch, caplog):
+    """The log said the space was given back while a reader held off the checkpoint, so the file kept its
+    size and the rebuilt pages sat in the -wal."""
+    from pokesim.runtime.participant import _reclaim
+    from pokesim.state import schema
+    monkeypatch.setattr(schema, 'BUSY_SECONDS', 0.05)
+    store = Store(tmp_path)
+    reader = None
+    try:
+        path = store.dir / 'pokesim.sqlite'
+        for index in range(40):
+            store.set(f'bulk:{index}', 'x' * 100_000)
+        store.db.execute("DELETE FROM kv WHERE k LIKE 'bulk:%'")
+        store.db.commit()
+        grown = path.stat().st_size
+        reader = sqlite3.connect(path)
+        reader.execute('BEGIN')
+        reader.execute('SELECT count(*) FROM kv').fetchone()
+        with caplog.at_level('INFO'):
+            assert _reclaim(store, threshold=2 ** 20) == 0
+        assert path.stat().st_size == grown
+        messages = [record.getMessage() for record in caplog.records if record.name == 'pokesim.runtime.participant']
+        assert len(messages) == 1 and 'reclaimed' not in messages[0]
+        assert 'at a later checkpoint, since another connection was reading it' in messages[0]
+    finally:
+        if reader:
+            reader.close()
         store.close()
