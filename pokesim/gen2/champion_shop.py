@@ -402,6 +402,11 @@ def journey(policy, snapshot, Goal):
     data = policy.data
     offers = getattr(policy, 'shop_offers', None) or set()
     plan = state.get(PLAN)
+    if plan and not plan.get('bought') and standing_down(policy, plan_key(plan['item'])):
+        # A load brought back a plan that stood down after its save. The retry tables outlive the load
+        # (supervision.Tables.adopt), so the item waits out its backoff, as a new plan does.
+        state.pop(PLAN, None)
+        plan = None
     if plan and not plan.get('bought'):
         if dict(snapshot.items).get(plan['item'], 0) > plan.get('initial', 0):
             plan = state[PLAN] = {**plan, 'bought': True}

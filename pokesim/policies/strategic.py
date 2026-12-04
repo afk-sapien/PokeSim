@@ -1683,13 +1683,21 @@ class StrategicPolicy(Policy):
             first = self._teach_first(s, project)
             owned = (first if first and bag.get(first['item'])
                      else tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=True))
-            # A TM still on the ground is free, so it comes before one the counter sells.
-            purchase = None if self.tm_plan else first if first and not bag.get(first['item']) else (
-                tm_shop.ground(s, self.tm_moves, self.tm_compatible, skip=standing)
-                or tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=False, skip=standing)
-                or champion_shop.choose(s, self.shop_offers, skip=standing))
+            purchase = None if self.tm_plan else next(
+                (p for p in self._purchases(s, first, bag, standing) if p and p['item'] not in standing), None)
             self.tm_token, self.tm_options = token, (supplies, owned, purchase)
         return self.tm_options
+
+    def _purchases(self, s, first, bag, standing):
+        """The purchases to try, best first. _tm_options takes the first whose item is not standing down, so
+        no source can start a trip during its item's backoff."""
+        from .. import tm_shop, champion_shop
+        if first and not bag.get(first['item']):
+            yield first
+        # A TM still on the ground is free, so it comes before one the counter sells.
+        yield tm_shop.ground(s, self.tm_moves, self.tm_compatible, skip=standing)
+        yield tm_shop.choose(s, self.tm_moves, self.tm_compatible, owned=False, skip=standing)
+        yield champion_shop.choose(s, self.shop_offers, skip=standing)
 
     def _teach_first(self, s, project):
         """The plan to teach the training project's trainee the machine it needs before it can train
