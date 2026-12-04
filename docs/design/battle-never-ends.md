@@ -182,12 +182,8 @@ Two named causes are not this class:
 
 ## 4. Done when
 
-The two bars that can fail:
+1. A recovery scenario: a save before a battle that cannot end. The first reload happens, and the second time the same battle comes back with no progress the stretch ends with one capture (section 3.2).
+2. Unit tests for section 3.2 in both games: a repeat ends the stretch, the save that loaded is the one kept, a League entry save the last restart could not load is still tried, and a League attempt given up this way starts its restart count again.
+3. After the deploy, the same count script reruns on the hosted stores. Hosted is already at zero repeats since Dec 2, so it must stay at zero for a week.
 
-1. The red/badges_4 ladder rung passes with the walker change back in and main's chooser, on the same PR. The rung's limit and baseline do not move. If it does not pass, the walker change leaves this PR and the rung becomes its own piece of work, starting from evidence and no code: at Tower 4F entry, who could hurt a Ghost, at what HP, what was in the bag, how far the last Center was, and which one change would have won.
-2. A recovery scenario: a save before a battle that cannot end. The first reload happens, and the second time the same battle comes back with no progress the stretch ends with one capture (section 3.2).
-
-Also:
-
-3. Unit tests for section 3.2 in both games: a repeat ends the stretch, the save that loaded is the one kept, a League entry save the last restart could not load is still tried, and a League attempt given up this way starts its restart count again.
-4. After the deploy, the same count script reruns on the hosted stores. Hosted is already at zero repeats since Dec 2, so it must stay at zero for a week.
+Not in this change: the red/badges_4 walker change. With main's chooser it failed the rung in bundle D, and rule A did not change that, since the team still lost. It left this change on 2026-12-04. The rung is its own piece of work, starting from evidence and no code: at Tower 4F entry, who could hurt a Ghost, at what HP, what was in the bag, how far the last Center was, and which one change would have won.
