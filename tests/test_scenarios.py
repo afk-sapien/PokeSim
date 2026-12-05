@@ -473,10 +473,15 @@ def test_a_replay_that_dies_twice_is_named_and_one_that_raises_is_not_retried(tm
     assert isinstance(error, ValueError) and len(retried) == 1
 
 
+# A replay in these tests gets twice this, 10 s, from hand-off. The time covers starting a fresh pool process,
+# which spawn does on macOS, and on a runner with 12 test workers a start took over 1.7 s.
+HANDOFF = 5
+
+
 def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch):
     # The pool waited for every replay with no deadline, so one hung replay held the whole replay run.
     import pokesim.scenarios as scenarios
-    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     started = time.monotonic()
     results = dict(replay_all(hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 2))
     assert results[tmp_path / 'fine'] == 'fine'
@@ -487,7 +492,7 @@ def test_a_hung_replay_fails_by_name_and_its_pool_is_ended(tmp_path, monkeypatch
 def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
     # Every replay was handed to the pool at once, so one still waiting when the pool was ended failed as hung.
     import pokesim.scenarios as scenarios
-    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     results = dict(replay_all(hangs, [tmp_path / 'stuck', tmp_path / 'fine'], 1))
     assert results[tmp_path / 'fine'] == 'fine'
     assert isinstance(results[tmp_path / 'stuck'], TimeoutError)
@@ -496,7 +501,7 @@ def test_a_replay_waiting_behind_a_hung_one_still_plays(tmp_path, monkeypatch):
 def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, monkeypatch):
     # The limit counted from the last replay to finish, so others finishing kept a hung one running.
     import pokesim.scenarios as scenarios
-    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', 1)
+    monkeypatch.setattr(scenarios, 'HANDOFF_SECONDS', HANDOFF)
     folders = [tmp_path / 'stuck'] + [tmp_path / f'quick-{index}' for index in range(20)]
     started, ended = time.monotonic(), None
     for folder, outcome in replay_all(hangs, folders, 2):
@@ -505,8 +510,8 @@ def test_a_hung_replay_is_ended_on_its_own_time_while_others_finish(tmp_path, mo
             assert isinstance(outcome, TimeoutError)
         else:
             assert outcome == folder.name
-    # The quick replays take 6 s on the other process, and the old limit ran 2 s past the last of them.
-    assert ended < 6
+    # The quick replays take 6 s on the other process, and the old limit ran 10 s past the last of them, to 16 s.
+    assert ended < 14
 
 
 def test_a_pool_that_breaks_while_replays_are_handed_to_it_plays_the_rest_once_more(tmp_path, monkeypatch):
