@@ -21,18 +21,23 @@ HOLDS = {
     'Safari game over': (0xDA46, 0x01),
     'warp from a map script': (0xD72D, 1 << 3),
     'fly or dungeon warp': (0xD732, 1 << 3),
+    'a text box open': (0xCFC4, 1 << 0),
 }
+# A text box as a Yellow run showed it: wFontLoaded bit 0 set and hTextID naming who speaks. An A at the
+# walking partner opens its text (id 212) and an A at a Lavender townsperson opens theirs (sprite 3). The
+# partner's held the player 252 frames, and the walk tried a step in 223 of them.
+TEXTS = {'the walking partner': 212, 'a townsperson': 3}
 
 
-def tried_step(hold=None):
-    """The failures the walk counts after a step up from (5, 5) that stayed put for 100 frames."""
+def tried_step(*writes):
+    """The failures the walk counts after a step up from (5, 5) that stayed put for 100 frames, with each
+    (address, value) in ``writes`` set in memory first."""
     policy = StrategicPolicy(42)
     s = state(map=TOWN, x=5, y=5, frame=1000)
     policy.observed_map = TOWN
     policy.nav.issued((TOWN, 5, 5), 'up', 900)
     mem = bytearray(65536)
-    if hold:
-        address, value = HOLDS[hold]
+    for address, value in writes:
         mem[address] = value
     policy.step(PolicyContext(s, 1000, mem))
     return policy.nav.failures
@@ -44,4 +49,11 @@ def test_a_step_that_stayed_put_counts_as_a_failure():
 
 @pytest.mark.parametrize('hold', HOLDS)
 def test_a_step_the_game_held_counts_nothing(hold):
-    assert tried_step(hold) == {}
+    assert tried_step(HOLDS[hold]) == {}
+
+
+@pytest.mark.parametrize('speaker', TEXTS)
+def test_a_step_tried_while_someone_speaks_counts_nothing(speaker):
+    assert tried_step((0xCFC4, 1 << 0), (0xFF8C, TEXTS[speaker])) == {}
+    # The box closed: the same step that stayed put meets a wall again.
+    assert tried_step((0xFF8C, TEXTS[speaker])) == {((TOWN, 5, 5), 'up'): 1}

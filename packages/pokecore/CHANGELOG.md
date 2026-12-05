@@ -5,9 +5,9 @@
 ### Added
 
 - `gen1.movement_ignored(memory, *, version=None)` names the state in which the game ignores
-  the D-pad now, or returns None. `gen1.MOVEMENT_HOLDS` lists the eight states from pokered's
-  overworld loop and joypad read, with `W_STATUS_FLAGS3`, `W_STATUS_FLAGS5`, `W_STATUS_FLAGS6`,
-  `W_SAFARI_ZONE_GAME_OVER` and their bits.
+  the D-pad now, or returns None. `gen1.MOVEMENT_HOLDS` lists the nine states from pokered's
+  overworld loop, joypad read and text display, with `W_STATUS_FLAGS3`, `W_STATUS_FLAGS5`,
+  `W_STATUS_FLAGS6`, `W_SAFARI_ZONE_GAME_OVER`, `W_FONT_LOADED` and their bits.
 
 ## 0.13.0
 

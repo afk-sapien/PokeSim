@@ -46,6 +46,9 @@ The fix is one function, `movement_ignored(memory)` in `pokecore.gen1`. It names
 | Safari game over | wSafariZoneGameOver | home/overworld.asm:54 |
 | Warp from a map script | wStatusFlags3 bit 3 | home/overworld.asm:58 |
 | Fly or dungeon warp | wStatusFlags6 bit 3 or 4 | home/overworld.asm:62 |
+| A text box open | wFontLoaded bit 0 | engine/menus/display_text_id_init.asm:34, home/text_script.asm:131 |
+
+The text box row came after the Yellow trace (section 5). DisplayTextIDInit sets the bit before any person's or sign's text, the start menu or Yellow's walking partner, and CloseTextDisplay clears it as the box closes. The overworld loop waits inside DisplayTextID meanwhile. In a traced Yellow run the bit was set for the partner's text (text id 212, 252 frames) and a townsperson's (sprite 3, 115 frames), and the player's map and tile never changed while it was set.
 
 The Tower fight setup rows had wStatusFlags7 bit 4 and wCurOpponent set, with bit 3 and joy-ignore clear. Bit 4 alone holds nothing. With wCurOpponent set, the loop jumps to the battle before it reads the pad. The read is wCurOpponent.
 
@@ -64,3 +67,10 @@ The gate stop and its limits stay as they are. After both fixes, the same 23 see
 3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times.
 
 If the rerun shows the first two again, one row each gets traced. A rerun that waits at the ball reports its bag.
+
+## 5. The Yellow rows, traced
+
+Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A press that talked to the walking partner: twice a curiosity detour pressed at the tile its townsperson had walked off, and the partner had stepped onto it; once the recovery A (`policies/strategic.py:2195-2197`) faced the partner. The partner's text held the player about 270 frames with every read in section 2 clear, each step tried then counted, and the walk found no route 140 to 180 frames after the A.
+
+1. A text box holds the player. It is the ninth row of section 2.
+2. The partner is no wall. pokeyellow's `CollisionCheckOnLand` (home/overworld.asm:1237-1249) lets a step pass through the following partner once wPikachuCollisionCounter runs out, and only a turn sets it, to 8 frames (`:189`). Its tile is not added to the occupied set, where it would close the tile behind the player on every route.

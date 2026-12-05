@@ -173,6 +173,7 @@ HOLDS = [
     ('Safari game over', 0xDA46, 0xDA45, 0x01),
     ('warp from a map script', 0xD72D, 0xD72C, 1 << 3),
     ('fly or dungeon warp', 0xD732, 0xD731, 1 << 4),
+    ('a text box open', 0xCFC4, 0xCFC3, 1 << 0),
 ]
 
 

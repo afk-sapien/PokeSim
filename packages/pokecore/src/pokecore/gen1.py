@@ -178,11 +178,16 @@ W_STATUS_FLAGS6 = 0xD732
 BIT_FLY_WARP = 3
 BIT_DUNGEON_WARP = 4
 W_SAFARI_ZONE_GAME_OVER = 0xDA46
+W_FONT_LOADED = 0xCFC4
+BIT_FONT_LOADED = 0
 # Each state in which the game ignores the D-pad, as (name, address, mask). The joypad read drops the D-pad
 # under wJoyIgnore and every button under BIT_DISABLE_JOYPAD, and a simulated pad replaces it
 # (engine/joypad.asm, home/overworld.asm). A trainer who spotted the player holds them until the battle
 # (home/trainers.asm). The rest are branches the overworld loop takes before it reads the pad
-# (home/overworld.asm). A step tried in any of them did not meet a wall.
+# (home/overworld.asm). A text box is the overworld loop waiting inside DisplayTextID, which sets
+# BIT_FONT_LOADED before any person's or sign's text, the start menu or, in Yellow, the walking partner's
+# text, and CloseTextDisplay clears it as the box closes (engine/menus/display_text_id_init.asm,
+# home/text_script.asm). A step tried in any of them did not meet a wall.
 MOVEMENT_HOLDS = (
     ('a scene ignores the D-pad', W_JOY_IGNORE, JOY_DPAD),
     ('every button dropped', W_STATUS_FLAGS5, 1 << BIT_DISABLE_JOYPAD),
@@ -192,6 +197,7 @@ MOVEMENT_HOLDS = (
     ('Safari game over', W_SAFARI_ZONE_GAME_OVER, 0xFF),
     ('warp from a map script', W_STATUS_FLAGS3, 1 << BIT_WARP_FROM_CUR_SCRIPT),
     ('fly or dungeon warp', W_STATUS_FLAGS6, 1 << BIT_FLY_WARP | 1 << BIT_DUNGEON_WARP),
+    ('a text box open', W_FONT_LOADED, 1 << BIT_FONT_LOADED),
 )
 # wCompletedInGameTradeFlags: 2 bytes, one bit per in-game trade, set once that trade is done.
 W_COMPLETED_IN_GAME_TRADE_FLAGS = 0xD737
