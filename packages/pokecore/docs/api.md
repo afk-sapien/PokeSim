@@ -229,8 +229,9 @@ the (x, y) tile of sprite slot `sprite`: 0 is the player and 1 to 15 the map's o
 game ignores the D-pad now, or None. `MOVEMENT_HOLDS` lists each state as (name, address,
 mask), read from `W_JOY_IGNORE`, `W_STATUS_FLAGS5` (`BIT_DISABLE_JOYPAD`,
 `BIT_SCRIPTED_MOVEMENT_STATE`), `W_STATUS_FLAGS7`, `W_CUR_OPPONENT`,
-`W_SAFARI_ZONE_GAME_OVER`, `W_STATUS_FLAGS3` (`BIT_WARP_FROM_CUR_SCRIPT`) and
-`W_STATUS_FLAGS6` (`BIT_FLY_WARP`, `BIT_DUNGEON_WARP`).
+`W_SAFARI_ZONE_GAME_OVER`, `W_STATUS_FLAGS3` (`BIT_WARP_FROM_CUR_SCRIPT`),
+`W_STATUS_FLAGS6` (`BIT_FLY_WARP`, `BIT_DUNGEON_WARP`) and `W_PLAYER_PICTURE_ID`
+(any id but `PLAYER_PICTURE_ID`, as during Yellow's walking partner's scripted walk).
 For battles it names `W_BATTLE_MON` and `W_ENEMY_MON` (each `BATTLE_STRUCT` bytes),
 their nicknames, `W_BATTLE_MON_HP`, `W_BATTLE_MON_STATUS`, `W_BATTLE_MON_PP`,
 `W_ENEMY_HP`, `W_ENEMY_MAX_HP`, `W_ENEMY_DVS`, `W_TRANSFORMED_ENEMY_DVS`,
@@ -251,6 +252,11 @@ Red, Blue, Yellow, Gold, Silver and Crystal. `game` is a version string or a
 `cartridges.Cartridge`. Gen I memory is read as `gen1` reads it, with Yellow raw or
 already in the Red layout. Gen II memory takes banked reads as `gen2.state` does.
 The state is built from those decoders, reads the same bytes and never writes.
+
+`gen2.state.movement_ignored(memory, version)` returns the name of the state in which
+the Gen II overworld reads no D-pad, or None. `gen2.state.MOVEMENT_HOLDS` lists each
+state as (name, symbol, mask): a script command running (`wScriptFlags` bit 2) and a
+script waiting on a movement or a delay (`wScriptRunning` set).
 
 `GameState` has `game`, `generation`, `player` (`Player`), `map` (`MapState`),
 `party` (`Party`, a sequence of `Mon`), `boxes` (`Boxes`), `bag` (`Bag`), `seen` and

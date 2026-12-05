@@ -21,6 +21,7 @@ HOLDS = {
     'Safari game over': (0xDA46, 0x01),
     'warp from a map script': (0xD72D, 1 << 3),
     'fly or dungeon warp': (0xD732, 1 << 3),
+    "the walking partner's scripted walk": (0xC100, 0x49),
 }
 
 

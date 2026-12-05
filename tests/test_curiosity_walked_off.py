@@ -1,0 +1,42 @@
+"""A curiosity detour to a townsperson who walks about presses A only while they still stand on the tile it
+faces. In a Yellow run the detour walked to where a townsperson had been, they had walked off, the walking
+partner had stepped onto that tile, and the A opened the partner's text."""
+from pokecore.gen1 import W_FACING
+
+from pokesim.policies.navigation import FACING
+from pokesim.policies.progression import Goal
+from pokesim.policies.strategic import StrategicPolicy
+from pokesim.strategy_data import MAPS, WORLD
+from test_collection import state
+
+PALLET = MAPS['PALLET_TOWN']
+# Pallet Town's townsperson who walks about, set at (3, 8).
+WALKER = 1
+
+
+def press(live):
+    """The detour's press from (3, 9), facing up at the walker's set tile (3, 8), with the walker on ``live``."""
+    policy = StrategicPolicy(42)
+    objects = WORLD[PALLET]['objects']
+    assert objects[WALKER][3] == 'WALK' and objects[WALKER][:2] == [3, 8]
+    goal = Goal('curiosity', 'Meet someone nearby', 'detour', ((PALLET, 3, 9),), 'up', True,
+                approaches=((PALLET, 3, 9, 'up'),))
+    policy.detour.excursion = (goal, 2000, f'{PALLET}:{objects[WALKER][4]}')
+    policy.nav.live_map = PALLET
+    policy.nav.live_positions = [live if i == WALKER else tuple(o[:2]) for i, o in enumerate(objects)]
+    mem = bytearray(65536)
+    mem[W_FACING] = FACING['up']
+    action = policy.detour.act(policy, state(map=PALLET, x=3, y=9, frame=1000), mem, Goal('story', 'Story', 'Story'))
+    return action, policy.detour
+
+
+def test_the_detour_talks_to_a_walker_still_on_the_tile():
+    action, detour = press((3, 8))
+    assert [a.button for a in action] == ['a']
+    assert detour.pending_social is not None
+
+
+def test_the_detour_ends_without_a_press_when_the_walker_walked_off():
+    action, detour = press((5, 8))
+    assert action is None
+    assert detour.excursion is None and detour.pending_social is None

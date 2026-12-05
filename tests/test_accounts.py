@@ -802,6 +802,26 @@ def test_the_cli_token_acts_as_the_first_admin(library, people):
     assert command.get('/api/v1/users').status_code == 401
 
 
+def test_a_command_never_reads_the_cli_token_half_written(library, people, monkeypatch):
+    # The token file was created empty and then written, so a command that read it in between sent an
+    # empty token and got a 401 (a macOS CI run of test_app_cli).
+    path = library.manager.root / 'cli.token'
+    old = library.manager.issue_cli_token()
+    seen, real_open = [], os.open
+
+    def opening(*args, **kwargs):
+        descriptor = real_open(*args, **kwargs)
+        if path.exists():
+            seen.append(path.read_text(encoding='ascii'))
+        return descriptor
+
+    monkeypatch.setattr(os, 'open', opening)
+    new = library.manager.issue_cli_token()
+    monkeypatch.undo()
+    assert seen and set(seen) <= {old, new}
+    assert path.read_text(encoding='ascii') == new
+
+
 def test_deleting_the_first_admin_makes_the_deleting_admin_the_library_owner(library, people):
     second = library.user('second', 'admin')
     assert library.manager.default_owner() == people.admin['id']

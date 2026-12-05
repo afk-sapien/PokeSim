@@ -5,9 +5,13 @@
 ### Added
 
 - `gen1.movement_ignored(memory, *, version=None)` names the state in which the game ignores
-  the D-pad now, or returns None. `gen1.MOVEMENT_HOLDS` lists the eight states from pokered's
-  overworld loop and joypad read, with `W_STATUS_FLAGS3`, `W_STATUS_FLAGS5`, `W_STATUS_FLAGS6`,
-  `W_SAFARI_ZONE_GAME_OVER` and their bits.
+  the D-pad now, or returns None. `gen1.MOVEMENT_HOLDS` lists the nine states from pokered's
+  overworld loop and joypad read and Yellow's walking partner's scripted walk, with
+  `W_STATUS_FLAGS3`, `W_STATUS_FLAGS5`, `W_STATUS_FLAGS6`, `W_SAFARI_ZONE_GAME_OVER`,
+  `W_PLAYER_PICTURE_ID` and their bits or values.
+- `gen2.state.movement_ignored(memory, version)` does the same for Gold, Silver and Crystal.
+  `gen2.state.MOVEMENT_HOLDS` lists its two states: a script command running and a script
+  waiting on a movement or a delay.
 
 ## 0.13.0
 

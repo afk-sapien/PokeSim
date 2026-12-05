@@ -1,6 +1,6 @@
 # A step that did not move is not always a wall
 
-Status: accepted, 2026-12-05, building as one bundle. Every `file:line` is on main at aa2c37d7.
+Status: accepted, 2026-12-05. Sections 1 and 2 shipped as one bundle, section 5's fixes as a second. Every `file:line` is on main at aa2c37d7.
 
 Both generations learn walls from steps. Gen I counts a failure when the player is on the same tile 20 frames after a step, and two failures block that step for 600 frames (`policies/navigation.py:426-432`). Gen II blocks the tile ahead for 180 frames after 24 still frames (`gen2/navigation.py:158-167`). The inference is "a step that did not move met a wall". It is wrong in two classes, and the Pokémon Tower stops on the ladder gate come from both. "route:fuji stood down 4 times in a row" stops 6, 9, 7 and 7 of 23 seeds on the hosted Red save, red/badges_4, blue/badges_4 and yellow/badges_4.
 
@@ -46,21 +46,35 @@ The fix is one function, `movement_ignored(memory)` in `pokecore.gen1`. It names
 | Safari game over | wSafariZoneGameOver | home/overworld.asm:54 |
 | Warp from a map script | wStatusFlags3 bit 3 | home/overworld.asm:58 |
 | Fly or dungeon warp | wStatusFlags6 bit 3 or 4 | home/overworld.asm:62 |
+| The walking partner's scripted walk (Yellow) | wSpritePlayerStateData1PictureID not 1 | home/reset_player_sprite.asm, pokeyellow's partner movement code |
+
+The scripted walk row came after the Yellow rerun (section 5, item 6). A Yellow map script, the Fan Club's among them, can run the walking partner's scripted walk in place of the overworld loop. The walk swaps the player's sprite slot with the partner's as it starts and swaps them back as it ends, so in between the player's slot holds the partner's picture id. Only ResetPlayerSpriteData writes the player's id, 1. Bike and surf change the graphics, not the id. In one replay each, the slot held 1 at all 19,205 Red decisions and at all but 6 of 13,093 Yellow ones, the 6 at the Fan Club door.
 
 The Tower fight setup rows had wStatusFlags7 bit 4 and wCurOpponent set, with bit 3 and joy-ignore clear. Bit 4 alone holds nothing. With wCurOpponent set, the loop jumps to the battle before it reads the pad. The read is wCurOpponent.
 
 Covered by a row above, with no read of their own: a door step-out and NPC walk scripts set joy-ignore and the simulated pad (`engine/overworld/auto_movement.asm:6-16`, `:84-96`), and a ledge hop sets joy-ignore (`engine/overworld/ledges.asm:42-43`). Spinning tiles already wait at `policies/strategic.py:716`. Not a hold: wStatusFlags5 bit 2 (A only) and wMovementFlags bit 6 (the sprite check only).
 
-Gen II: yes. `gen2/policy/__init__.py:364` passes `script_running`, bit 2 of wScriptFlags (pokecore `gen2/state.py:230-235`). pokecrystal clears that bit while a script waits on a movement or a delay (`engine/overworld/scripting.asm:30-55`), as when a trainer walks up. wScriptRunning stays set until the script ends (`:2259`, `:2309`), and PlayerEvents reads no input while it is set (`engine/overworld/events.asm:244-246`). A step tried in that window blocks a tile for 180 frames. pokecore's `walking()` already reads both (`gen2/state.py:282`). wJoypadDisable and auto input are set only in battle, menus and boot. Not fixed in this bundle.
+Gen II: yes. `gen2/policy/__init__.py:364` passes `script_running`, bit 2 of wScriptFlags (pokecore `gen2/state.py:230-235`). pokecrystal clears that bit while a script waits on a movement or a delay (`engine/overworld/scripting.asm:30-55`), as when a trainer walks up. wScriptRunning stays set until the script ends (`:2259`, `:2309`), and PlayerEvents reads no input while it is set (`engine/overworld/events.asm:244-246`). A step tried in that window blocks a tile for 180 frames. pokecore's `walking()` already reads both (`gen2/state.py:282`). wJoypadDisable and auto input are set only in battle, menus and boot. Fixed after the Yellow trace (section 5) with the same shape: `gen2.state.movement_ignored(memory, version)` names a script command running or a script waiting, and the policy passes it to the navigator.
 
 ## 3. Measurement
 
-The gate stop and its limits stay as they are. After both fixes, the same 23 seeds (7 to 29) on the four starts, with the stop on. Per start: fuji stops (now 6, 9, 7, 7), runs reaching 7F and the median frames to 7F. A slower median on a hosted save fails the bundle. Then the walker commits again on top of the bundle, same seeds. No measured gain drops them.
+The gate stop and its limits stay as they are. Section 5's fixes were measured against main a55b398f on the same 23 seeds (7 to 29): hosted Red and Blue and red, blue and yellow badges_4 for 432,000 frames with the stop on, and the three hosted Gen II saves to the Azalea rival for 216,000 frames. Stand-downs other than Yellow's boss_guard row (section 4) went from 18 to 4: hosted Red 2 to 1, hosted Blue 2 to 0, blue/badges_4 8 to 1, yellow/badges_4 6 to 2, red/badges_4 0 both. Runs reaching 7F stayed 23, 17, 8 and 23 on hosted Red, hosted Blue, red and blue. Yellow went from 1 to 0. Median frames to 7F: hosted Red 242,914 to 250,785 (1 run faster, 4 slower, 18 the same, which is churn), hosted Blue 318,150 both, blue/badges_4 181,449 to 173,470. The 69 Gen II runs were identical frame for frame. These numbers include the text box read, which left the second bundle before it shipped (section 5, item 1).
 
 ## 4. Open, not fixed
 
-1. Two Yellow rows with nothing on any tile ahead and every hold flag 0.
-2. Blue seed 14, stopped on route:train_soul:26.
-3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times.
+1. Two Yellow rows with nothing on any tile ahead and every hold flag 0. Gone after section 5: main has 3 such rows in the rerun, the second bundle 0.
+2. Blue seed 14, stopped on route:train_soul:26. Gone: the run reaches 7F at the same frame with no stand-down, as do the six other blue/badges_4 seeds that stood down on train_soul.
+3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times. No rerun waited at the ball.
+4. Not traced, from the rerun. Yellow stands down once on route:boss_guard:202:24,14 in every run on main and on the bundle, a trainer on the target tile. The bundle adds one route:guard_drink row (blue/badges_4 seed 25, which reaches 7F 210,838 frames sooner than on main) and one route:hideout row (yellow/badges_4 seed 22). Yellow seed 18 has one fuji row on map 67 whose aimed tile holds a walking townsperson on its own spot.
 
-If the rerun shows the first two again, one row each gets traced. A rerun that waits at the ball reports its bag.
+## 5. The Yellow rows, traced
+
+Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A press that talked to the walking partner: twice a curiosity detour pressed at the tile its townsperson had walked off, and the partner had stepped onto it. Once the recovery A (`policies/strategic.py:2195-2197`) faced the partner. The partner's text held the player about 270 frames with every read in section 2 clear, each step tried then counted, and the walk found no route 140 to 180 frames after the A.
+
+1. A text box holds the player. DisplayTextIDInit sets wFontLoaded bit 0 before any person's or sign's text, the start menu or the walking partner's text, and CloseTextDisplay clears it as the box closes (engine/menus/display_text_id_init.asm:34, home/text_script.asm:131). In 60 D-pad tests with the bit set the player never moved. The read is not in this bundle. With it, yellow/badges_4 wasted 2.51 points more than main a55b398f on the 23 paired seeds, over the gate's 1.0 limit, most of it on seeds 8 and 25. So a step counted as a wall there was doing useful work, and that cause is traced before the read comes back.
+2. The partner is no wall. pokeyellow's `CollisionCheckOnLand` (home/overworld.asm:1237-1249) lets a step pass through the following partner once wPikachuCollisionCounter runs out, and only a turn sets it, to 8 frames (`:189`). Its tile is not added to the occupied set, where it would close the tile behind the player on every route.
+3. A curiosity detour reads its townsperson's tile once, when it picks them (`policies/errands.py:211-220`). Before the A it reads the live tile again, and if a townsperson who walks about stands off the tile it faces, the detour ends with no press.
+4. Gen II steps tried while a script waits count no failure (section 2, Gen II).
+5. In the rerun, with item 1, the three no_timed rows next to a walking townsperson (yellow/badges_4 seeds 19 and 26 on map 141, seed 22 in Lavender) are gone, and no stand-down comes from the partner.
+6. The walking partner's scripted walk holds the player. It is a row of section 2. In 24 D-pad tests at the 6 Yellow decisions where the player's slot held another picture id, none moved.
+7. With a target on the current map, the explorer takes no step off that map (`Navigator.explore`). Held at the Fan Club door with up, left and right counted as failures, it took the exit mat out of the room that held its target.

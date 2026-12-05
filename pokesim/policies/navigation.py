@@ -960,12 +960,22 @@ class Navigator:
         ball = next((q for _, q in route if q in balls), None)
         return (route[0][0], ball) if ball else None
 
-    def explore(self, pos, frame, rng):
+    def explore(self, pos, frame, rng, targets=()):
+        """A direction to look around from ``pos``: the least visited free neighbor, else an unblocked direction.
+
+        While a target in ``targets`` is on this map, a step to another map is not a free step. A Yellow run
+        held in the Fan Club had up, left and right blocked, and the explorer took the exit mat down out of
+        the room its target was in."""
         options = list(self.neighbors(pos, frame))
+        leaving = set()
+        if any(target[0] == pos[0] for target in targets):
+            leaving = {dr for dr, q in options if q[0] != pos[0]}
+            options = [(dr, q) for dr, q in options if dr not in leaving]
         if options:
             least = min(self.visits.get(q, 0) for _, q in options)
             return rng.choice([dr for dr, q in options if self.visits.get(q, 0) == least])
-        return rng.choice([dr for dr in DIRS if self.blocked.get((pos, dr), 0) <= frame] or list(DIRS))
+        free = [dr for dr in DIRS if dr not in leaving]
+        return rng.choice([dr for dr in free if self.blocked.get((pos, dr), 0) <= frame] or free or list(DIRS))
 
     def guided(self, pos, goals, frame, rng, curiosity=0.12):
         """Follow the objective with occasional short, novelty-weighted detours."""

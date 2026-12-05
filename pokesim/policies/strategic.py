@@ -1399,7 +1399,8 @@ class StrategicPolicy(Policy):
             if goal.key.startswith(("train_", "catch_", "collect_hunt", "collect_train")):
                 self.mode = "training"
                 options = [(dr, q) for dr, q in self.nav.neighbors(pos, s.frame) if q in goal.targets]
-                direction = self.rng.choice(options)[0] if options else self.nav.explore(pos, s.frame, self.rng)
+                direction = (self.rng.choice(options)[0] if options
+                             else self.nav.explore(pos, s.frame, self.rng, goal.targets))
             else:
                 return wait()
         else:
@@ -1453,7 +1454,7 @@ class StrategicPolicy(Policy):
             if direction is None:
                 self.mode = "exploring obstacle"
                 self.reason = "The route is blocked or unknown, explore and learn a reachable path"
-                direction = self.nav.explore(pos, s.frame, self.rng)
+                direction = self.nav.explore(pos, s.frame, self.rng, goal.targets)
                 # A Center that cannot be routed to is not worth insisting on: the run flees every
                 # battle while it holds the heal goal, so it can neither heal nor black out, and a
                 # blackout is itself the game's way back to a Center. Play on with who is standing.

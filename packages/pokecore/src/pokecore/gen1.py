@@ -178,11 +178,18 @@ W_STATUS_FLAGS6 = 0xD732
 BIT_FLY_WARP = 3
 BIT_DUNGEON_WARP = 4
 W_SAFARI_ZONE_GAME_OVER = 0xDA46
+# wSpritePlayerStateData1PictureID: the player's picture id (1) in the player's sprite slot. Only
+# ResetPlayerSpriteData writes it (home/reset_player_sprite.asm).
+W_PLAYER_PICTURE_ID = 0xC100
+PLAYER_PICTURE_ID = 0x01
 # Each state in which the game ignores the D-pad, as (name, address, mask). The joypad read drops the D-pad
 # under wJoyIgnore and every button under BIT_DISABLE_JOYPAD, and a simulated pad replaces it
 # (engine/joypad.asm, home/overworld.asm). A trainer who spotted the player holds them until the battle
 # (home/trainers.asm). The rest are branches the overworld loop takes before it reads the pad
-# (home/overworld.asm). A step tried in any of them did not meet a wall.
+# (home/overworld.asm). In Yellow a map script can run the walking partner's scripted walk in place of the
+# overworld loop: it swaps the player's sprite slot with the partner's as it starts and swaps them back when
+# done (pokeyellow's partner movement code), so in between the player's slot holds another picture id. The
+# Fan Club's map script is one that runs it. A step tried in any of them did not meet a wall.
 MOVEMENT_HOLDS = (
     ('a scene ignores the D-pad', W_JOY_IGNORE, JOY_DPAD),
     ('every button dropped', W_STATUS_FLAGS5, 1 << BIT_DISABLE_JOYPAD),
@@ -192,6 +199,7 @@ MOVEMENT_HOLDS = (
     ('Safari game over', W_SAFARI_ZONE_GAME_OVER, 0xFF),
     ('warp from a map script', W_STATUS_FLAGS3, 1 << BIT_WARP_FROM_CUR_SCRIPT),
     ('fly or dungeon warp', W_STATUS_FLAGS6, 1 << BIT_FLY_WARP | 1 << BIT_DUNGEON_WARP),
+    ("the walking partner's scripted walk", W_PLAYER_PICTURE_ID, 0xFF ^ PLAYER_PICTURE_ID),
 )
 # wCompletedInGameTradeFlags: 2 bytes, one bit per in-game trade, set once that trade is done.
 W_COMPLETED_IN_GAME_TRADE_FLAGS = 0xD737

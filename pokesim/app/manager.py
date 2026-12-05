@@ -501,13 +501,11 @@ class Manager:
         return moved
 
     def issue_cli_token(self):
-        """A token for `pokesim` commands on this machine. The file is readable only by its owner."""
+        """A token for `pokesim` commands on this machine. The file is readable only by its owner, and a
+        command reads the whole old token or the whole new one, never an empty file."""
         token = secrets.token_urlsafe(32)
-        path = self.root / 'cli.token'
-        path.unlink(missing_ok=True)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, 'w', encoding='ascii') as output:
-            output.write(token)
+        # The staged file is mkstemp's, readable only by its owner, and the rename keeps that.
+        CheckpointStore.atomic_write(self.root / 'cli.token', token.encode('ascii'))
         self.cli_token = token
         return token
 
