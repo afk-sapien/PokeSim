@@ -20,3 +20,9 @@ def ground_item(obj):
         return {'item': None, 'name': 'TM ' + token[3:].replace('_', ' ').title()}
     return None
 
+
+def goal_ball(obj):
+    """Whether ``obj`` is a ball that holds no supply: a starter or gift pick, a wild Pokémon in a ball's disguise or
+    a pen's display. An A at one makes a pick, starts a battle or opens a page, which only its own goal decides."""
+    return obj[2] == 'SPRITE_POKE_BALL' and ground_item(obj) is None
+
