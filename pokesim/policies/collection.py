@@ -1143,9 +1143,11 @@ class Collection:
 
         A heal after the project's battles, supplies for its catches and a box with room for them are
         the project's own errands, so they are not time it idled. The walk back ends on the map the
-        trip left from. A walk back longer than the trip, or than two minutes when the trip was shorter,
-        counts again from there. A restock in Saffron for a hunt in Mt. Moon walked back for over two
-        minutes, and the hunt stood down on Route 4 before it reached the cave.
+        trip left from, or on the project's own map. A walk back longer than the trip, or than two
+        minutes when the trip was shorter, counts again from there. A restock in Saffron for a hunt in
+        Mt. Moon walked back for over two minutes, and the hunt stood down on Route 4 before it reached
+        the cave. A hunt on Seafoam Islands 1F healed first from B1F, and its search on 1F never ended
+        the walk back.
         """
         trip = project.get('support_trip')
         if support:
@@ -1156,7 +1158,7 @@ class Collection:
             return True
         if trip is None:
             return False
-        if s.map == trip['map'] or trip['return'] >= max(IDLE_BUDGET, trip['frames']):
+        if s.map in (trip['map'], project.get('map')) or trip['return'] >= max(IDLE_BUDGET, trip['frames']):
             project.pop('support_trip')
             return False
         trip['return'] += 0 if s.in_battle else delta

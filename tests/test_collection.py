@@ -472,6 +472,26 @@ def test_a_walk_back_that_never_arrives_counts_again():
     assert c.project is None
 
 
+def walk(c, frame, *legs):
+    """Observe ``c`` for each (route, frames, support) leg in 120-frame steps, and return the last frame."""
+    for route, frames, support in legs:
+        for _ in range(frames // 120):
+            frame += 120
+            c.observe(state(frame=frame, map=MAPS[route], x=frame % 20), support=support)
+    return frame
+
+
+def test_a_walk_back_ends_on_the_hunt_map_when_the_trip_left_from_another():
+    # A Red hunt on Seafoam Islands 1F first healed from B1F, on its way in. The walk back ended only on
+    # B1F, so the search on 1F never counted and each later heal folded it into the trip.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    walk(c, 0, ('ROUTE_1', 1200, False), ('ROUTE_1', 2400, True), ('ROUTE_2', 3000, False))
+    assert 'support_trip' not in c.project
+    # The first step has no frames before it, so Route 1 counts 1080 and the whole Route 2 search counts.
+    assert c.director.monitor.spent('budget:ditto') == 1080 + 3000
+
+
 def test_training_gains_keep_an_expedition_alive_and_a_reload_keeps_the_idle_count():
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto'}
