@@ -1,6 +1,6 @@
 # A step that did not move is not always a wall
 
-Status: accepted, 2026-12-05, building as one bundle. Every `file:line` is on main at aa2c37d7.
+Status: accepted, 2026-12-05. Sections 1 and 2 shipped as one bundle, section 5's fixes as a second. Every `file:line` is on main at aa2c37d7.
 
 Both generations learn walls from steps. Gen I counts a failure when the player is on the same tile 20 frames after a step, and two failures block that step for 600 frames (`policies/navigation.py:426-432`). Gen II blocks the tile ahead for 180 frames after 24 still frames (`gen2/navigation.py:158-167`). The inference is "a step that did not move met a wall". It is wrong in two classes, and the Pokémon Tower stops on the ladder gate come from both. "route:fuji stood down 4 times in a row" stops 6, 9, 7 and 7 of 23 seeds on the hosted Red save, red/badges_4, blue/badges_4 and yellow/badges_4.
 
@@ -58,21 +58,21 @@ Gen II: yes. `gen2/policy/__init__.py:364` passes `script_running`, bit 2 of wSc
 
 ## 3. Measurement
 
-The gate stop and its limits stay as they are. After both fixes, the same 23 seeds (7 to 29) on the four starts, with the stop on. Per start: fuji stops (now 6, 9, 7, 7), runs reaching 7F and the median frames to 7F. A slower median on a hosted save fails the bundle. Then the walker commits again on top of the bundle, same seeds. No measured gain drops them.
+The gate stop and its limits stay as they are. Section 5's fixes were measured against main a55b398f on the same 23 seeds (7 to 29): hosted Red and Blue and red, blue and yellow badges_4 for 432,000 frames with the stop on, and the three hosted Gen II saves to the Azalea rival for 216,000 frames. Stand-downs other than Yellow's boss_guard row (section 4) went from 18 to 4: hosted Red 2 to 1, hosted Blue 2 to 0, blue/badges_4 8 to 1, yellow/badges_4 6 to 2, red/badges_4 0 both. Runs reaching 7F stayed 23, 17, 8 and 23 on hosted Red, hosted Blue, red and blue. Yellow went from 1 to 0. Median frames to 7F: hosted Red 242,914 to 250,785 (1 run faster, 4 slower, 18 the same, which is churn), hosted Blue 318,150 both, blue/badges_4 181,449 to 173,470. The 69 Gen II runs were identical frame for frame.
 
 ## 4. Open, not fixed
 
-1. Two Yellow rows with nothing on any tile ahead and every hold flag 0.
-2. Blue seed 14, stopped on route:train_soul:26.
-3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times.
-
-If the rerun shows the first two again, one row each gets traced. A rerun that waits at the ball reports its bag.
+1. Two Yellow rows with nothing on any tile ahead and every hold flag 0. Gone after section 5: main has 3 such rows in the rerun, the second bundle 0.
+2. Blue seed 14, stopped on route:train_soul:26. Gone: the run reaches 7F at the same frame with no stand-down, as do the six other blue/badges_4 seeds that stood down on train_soul.
+3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times. No rerun waited at the ball.
+4. Not traced, from the rerun. Yellow stands down once on route:boss_guard:202:24,14 in every run on main and on the bundle, a trainer on the target tile. The bundle adds one route:guard_drink row (blue/badges_4 seed 25, which reaches 7F 210,838 frames sooner than on main) and one route:hideout row (yellow/badges_4 seed 22). Yellow seed 18 has one fuji row on map 67 whose aimed tile holds a walking townsperson on its own spot.
 
 ## 5. The Yellow rows, traced
 
-Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A press that talked to the walking partner: twice a curiosity detour pressed at the tile its townsperson had walked off, and the partner had stepped onto it; once the recovery A (`policies/strategic.py:2195-2197`) faced the partner. The partner's text held the player about 270 frames with every read in section 2 clear, each step tried then counted, and the walk found no route 140 to 180 frames after the A.
+Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A press that talked to the walking partner: twice a curiosity detour pressed at the tile its townsperson had walked off, and the partner had stepped onto it. Once the recovery A (`policies/strategic.py:2195-2197`) faced the partner. The partner's text held the player about 270 frames with every read in section 2 clear, each step tried then counted, and the walk found no route 140 to 180 frames after the A.
 
 1. A text box holds the player. It is the ninth row of section 2.
 2. The partner is no wall. pokeyellow's `CollisionCheckOnLand` (home/overworld.asm:1237-1249) lets a step pass through the following partner once wPikachuCollisionCounter runs out, and only a turn sets it, to 8 frames (`:189`). Its tile is not added to the occupied set, where it would close the tile behind the player on every route.
 3. A curiosity detour reads its townsperson's tile once, when it picks them (`policies/errands.py:211-220`). Before the A it reads the live tile again, and if a townsperson who walks about stands off the tile it faces, the detour ends with no press.
 4. Gen II steps tried while a script waits count no failure (section 2, Gen II).
+5. In the rerun the three no_timed rows next to a walking townsperson (yellow/badges_4 seeds 19 and 26 on map 141, seed 22 in Lavender) are gone, and no stand-down comes from the partner.
