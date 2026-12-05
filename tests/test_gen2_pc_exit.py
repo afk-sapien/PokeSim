@@ -1,4 +1,5 @@
 """A Pokémon Center PC left open with no menu task must be closed, and must never become the reload point."""
+from contextlib import nullcontext
 import os
 from types import SimpleNamespace
 
@@ -96,7 +97,7 @@ def test_reload_prefers_a_save_taken_outside_any_menu(tmp_path):
 def test_no_autosave_while_backing_out_of_an_ownerless_screen():
     from pokesim.gen2.emulator import Emulator
     writes = []
-    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None,
+    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None, transaction=nullcontext,
                             write_checkpoint=lambda *args: writes.append(args))
     emu = SimpleNamespace(store=store, snapshot=None, frame=10, screen_frame=10, battle_frame=None,
                           play_clock=SimpleNamespace(state_dict=dict),
