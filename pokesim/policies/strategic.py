@@ -16,7 +16,7 @@ from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      useful_capture)
 from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
-from .pickups import Pickups
+from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bicycle_goal, boss_training,
@@ -228,6 +228,9 @@ class StrategicPolicy(Policy):
         self.collection.eevee_choice = choices.choice((134, 135, 136))
         self.collection.dojo_choice = choices.choice((106, 107))
         self.pickups = Pickups()
+        # The bag each item ball in the way was last pressed with (_ball_in_the_way). Not saved, so a restart
+        # costs at most one more press.
+        self.ball_presses = {}
         self.personality = self.rng.choice(('Sociable', 'Collector', 'Explorer'))
         self.starter_setting = starter if starter is not None else config.STARTER
         if self.starter_setting not in (*GAME_STARTERS, 'random'):
@@ -1437,7 +1440,7 @@ class StrategicPolicy(Policy):
                 self.progress_frame = s.frame
             if direction is None and goal.targets and not waiting and s.map not in MANSION_MAPS | VICTORY_MAPS:
                 # The puzzle floors keep their own planners, which wait on switches a route search cannot see.
-                return self._no_route(s, goal)
+                return self._ball_in_the_way(s, mem, goal) or self._no_route(s, goal)
             if direction is None:
                 self.mode = "exploring obstacle"
                 self.reason = "The route is blocked or unknown, explore and learn a reachable path"
@@ -2110,6 +2113,29 @@ class StrategicPolicy(Policy):
     def no_route_waiting(self, goal):
         """Whether ``goal`` found no route lately and waits before it is walked again."""
         return self.unreachable().waiting(goal.key, self._place(goal), goal.targets, self.clock)
+
+    def _ball_in_the_way(self, s, mem, goal):
+        """The step toward a shown item ball that is the only way to ``goal``, or the press that picks it up,
+        or None when no ball opens a route (Navigator.ball_route).
+
+        A ball the bag has no room for stays shut (bag_takes), so the walk does not press A at it. One that a
+        press left in place stays shut while the bag is the same, so one refusal costs one press. Either opens
+        again once the bag changes. With every ball shut the walk has no route (_no_route), as at any wall."""
+        bag = tuple(s.items)
+        found = self.nav.ball_route((s.map, s.x, s.y), goal.targets, s.frame,
+                                    lambda tile, obj: self.ball_presses.get(tile) != bag and bag_takes(s, obj))
+        if found is None:
+            return None
+        direction, ball = found
+        self.mode = 'picking up a ball in the way'
+        self.reason = 'An item ball stands on the only way on, so pick it up'
+        dx, dy = DIRS[direction]
+        if ball != (s.map, s.x + dx, s.y + dy):
+            return self._move(s, mem, direction)
+        if mem[W_FACING] != FACING[direction]:
+            return tap(direction, 4, 12)
+        self.ball_presses[ball] = bag
+        return tap('a')
 
     def _no_route(self, snapshot, goal):
         """End the turn of a walk with no route and record the failed attempt, with its map and targets.

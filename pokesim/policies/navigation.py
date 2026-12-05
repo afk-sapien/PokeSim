@@ -7,6 +7,7 @@ import os
 
 from pokecore.gen1 import sprite_tile
 
+from ..ground_items import ground_item
 from ..mapfacts.gen1 import SHUT, SWAPS
 from ..mapfacts.gen1_hand import HAND
 from ..planning.conditions import AnyOf, Badge, Event, Item
@@ -619,10 +620,10 @@ class Navigator:
         for warp in world['warps']:
             warps.setdefault(tuple(warp[:2]), warp)
         positions = self.live_positions if self.live_map == m else []
+        # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
         objects = {positions[i] if i < len(positions) else (o[0], o[1])
                    for i, o in enumerate(world['objects'])
-                   if o[3] == 'STAY' and o[2] not in ('SPRITE_POKE_BALL', 'SPRITE_OAK', 'SPRITE_BLUE')
-                   and (m, o[0], o[1]) not in self.cleared_objects}
+                   if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects}
         return warps, objects, frozenset(world['passable'])
 
     def _search_neighbors(self, frame):
@@ -908,6 +909,56 @@ class Navigator:
         if not self.path and failure is not None:
             self._failed_route = failure
         return self.path[0][1] if self.path else None
+
+    def ball_route(self, pos, goals, frame, opens, limit=60000):
+        """(direction, ball) for a walk that reaches ``goals`` only once it picks up a shown item ball, or None.
+
+        A shown ball stands on its tile (_index_world). Here each one that ``opens(tile, obj)`` allows counts
+        as a step the walk takes after picking it up. The search takes the route with the fewest balls, the
+        shortest of those, so a goal any route reaches without a ball gives None: that walk is route's.
+        ``ball`` is the first ball on the route, and ``direction`` is the route's first step, the step onto
+        the ball when the walk stands next to it."""
+        if not self.use_world:
+            return None
+        balls = {(m, o[0], o[1]) for m, world in WORLD.items() for o in world['objects']
+                 if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects and ground_item(o)
+                 and opens((m, o[0], o[1]), o)}
+        if not balls:
+            return None
+        goals = frozenset(goals)
+        neighbors = self._search_neighbors(frame)
+        prev = {pos: None}
+        # Every tile one more ball away waits in ``later`` until the nearer ones run out.
+        queue, later = deque([pos]), deque()
+        found = None
+        while (queue or later) and len(prev) < limit:
+            if not queue:
+                queue, later = later, queue
+            p = queue.popleft()
+            if p in goals:
+                found = p
+                break
+            for dr, q in neighbors(p):
+                if q not in prev:
+                    prev[q] = (p, dr)
+                    queue.append(q)
+            m, x, y = p
+            world = WORLD.get(m)
+            for dr, (dx, dy) in DIRS.items():
+                ball = (m, x + dx, y + dy)
+                if (ball in balls and ball not in prev and ball not in self.story_blocks
+                        and self.blocked.get((p, dr), 0) <= frame
+                        and self.active_tile(world, x + dx, y + dy) in world['passable']):
+                    prev[ball] = (p, dr)
+                    later.append(ball)
+        route = []
+        while found is not None and prev[found] is not None:
+            p, dr = prev[found]
+            route.append((dr, found))
+            found = p
+        route.reverse()
+        ball = next((q for _, q in route if q in balls), None)
+        return (route[0][0], ball) if ball else None
 
     def explore(self, pos, frame, rng):
         options = list(self.neighbors(pos, frame))
