@@ -14,9 +14,9 @@ stretch that circles (``CIRCLING``) from one that is frozen (``FROZEN``).
 
 The first rung is due ``LIMIT`` after the stretch began and each later one ``INTERVAL`` after the last
 climb, up to ``LAST_RUNG``. A guard trip climbs the next rung at once, and a loop hold climbs to the
-last. Every goal has the default limit but one: a healthy Red, Blue or Yellow hunt holds the rung at its
-budget end, and the stretch starts again there (``hunt``), the worker half of section 4.3 item 3. The rest
-of the declared quiet waits.
+last. Every goal has the default limit, counted in quiet frames: a frame a healthy Red, Blue or Yellow hunt
+spent from its budget is no quiet (PlayClock.exempt, section 4.3.1), so the rungs count the frames played
+less those (``counted``). The rest of the declared quiet waits.
 """
 from __future__ import annotations
 
@@ -118,7 +118,8 @@ class ProgressLedger:
         self.actions = dict(saved.get('acted') or {})
         self.hiding = {str(kind): list(kept) for kind, kept in (saved.get('hidden') or {}).items()}
         self.after = saved.get('after')
-        self.ends, self.visit = saved.get('ends'), saved.get('visit')
+        # The exempt frames when the stretch began (counted).
+        self.base = int(saved.get('base') or 0)
         self.rows = dict.fromkeys(saved.get('rows') or ())
         self.legacy = {name: saved[name] for name in LEGACY if name in saved}
 
@@ -166,33 +167,12 @@ class ProgressLedger:
         self._keep(now)
 
     def _due(self, now):
-        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out). A side visit
-        # from it counts the limit from the frame it began.
-        due = self.due if self.visit is None else max(self.due, self.visit + LIMIT)
-        return self.ends is None and self.rung < LAST_RUNG and now >= due
+        return self.rung < LAST_RUNG and self.counted(now) >= self.due
 
-    @shadow
-    def hunt(self, ends, visit=None):
-        """Hold the next rung at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or count
-        it from ``visit``, the frame a side visit from it began, or put it back with both None
-        (invariants.hunt_lines)."""
-        now = self._ready()
-        if now is None:
-            return
-        if (ends, visit) != (self.ends, self.visit):
-            self.ends, self.visit, self.dirty = ends, visit, True
-        self._keep(now)
-
-    @shadow
-    def ran_out(self):
-        """Start a held stretch again now, at the decision where a healthy hunt stood down on its own budget
-        (Collection.budget_out): it decided to."""
-        now = self._ready()
-        if now is None:
-            return
-        if self.ends is not None:
-            self._end('hunt', now)
-        self._keep(now)
+    def counted(self, now):
+        """The PlayClock frame ``now`` less the frames a healthy hunt spent from its budget since the stretch
+        began, the frame its rungs are due by."""
+        return now - max(0, progress_events.exempt(self.store) - self.base)
 
     @shadow
     def durable(self, why, frame=None):
@@ -208,7 +188,8 @@ class ProgressLedger:
 
     def _start(self, frame, why):
         self.since, self.began, self.rung, self.due, self.last = frame, why, 0, frame + LIMIT, None
-        self.activity, self.actions, self.hiding, self.ends, self.visit = frame, {}, {}, None, None
+        self.activity, self.actions, self.hiding = frame, {}, {}
+        self.base = progress_events.exempt(self.store)
         self.dirty, self.saved_at = True, None
 
     def _read_rows(self, now):
@@ -244,20 +225,15 @@ class ProgressLedger:
         tier = CIRCLING if self.activity > (self.last[0] if self.last else self.since) else FROZEN
         guards = self._guards(now)
         self.rung = LAST_RUNG if loop else self.rung + 1
-        self.due, self.last = now + INTERVAL, (now, trigger)
+        at = self.counted(now)
+        self.due, self.last = at + INTERVAL, (now, trigger)
         hidden = {kind: {'episodes': episodes, 'first': first, 'last': last, 'game_minutes': round(frames / MINUTE, 1)}
                   for kind, (episodes, first, last, frames) in self.hiding.items()}
         self.unwritten.append({'frame': now, 'rung': self.rung, 'since': self.since, 'began': self.began,
-                               'limit': self._limit(), 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
-                               'quiet_game_minutes': round((now - self.since) / MINUTE, 1),
+                               'limit': LIMIT, 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
+                               'quiet_game_minutes': round((at - self.since) / MINUTE, 1),
                                'acted': dict(self.actions), 'guards': guards, 'hidden': hidden})
         self.dirty, self.saved_at = True, None
-
-    def _limit(self):
-        """The stretch's first rung line in force, in frames from its start."""
-        if self.ends is not None:
-            return max(LIMIT, self.ends - self.since)
-        return LIMIT + max(0, self.visit - self.since) if self.visit is not None else LIMIT
 
     def _guards(self, now):
         """The bundles, help requests and restarts of the stretch, counted by what each was about."""
@@ -301,8 +277,7 @@ class ProgressLedger:
     def state(self):
         return {'since': self.since, 'began': self.began, 'rung': self.rung, 'due': self.due,
                 'last': list(self.last) if self.last else None, 'activity': self.activity, 'acted': self.actions,
-                'hidden': self.hiding, 'after': self.after, 'ends': self.ends, 'visit': self.visit,
-                'rows': list(self.rows)}
+                'hidden': self.hiding, 'after': self.after, 'base': self.base, 'rows': list(self.rows)}
 
     def _keep(self, now):
         """Keep the stretch once a game minute, and at once when it began or climbed, or when the last save

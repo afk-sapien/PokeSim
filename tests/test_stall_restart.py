@@ -3,7 +3,7 @@
 The watchdog keeps no window of its own and reads the quiet minutes from the worker's status, so a worker
 that started its stretch again at every restart, more often than the alert line, never alerted. A Red,
 Blue or Yellow worker also keeps its running hunt's rate (progress_events.GoalWatch), so a healthy hunt
-keeps its hold through a restart instead of stalling on the stretch it kept.
+stays healthy through a restart, and the frames it spent from its budget stay no quiet (PlayClock.exempt).
 """
 import json
 import os
@@ -23,14 +23,14 @@ from pokesim.store import Store
 
 
 def quiet_stretch():
-    """A stretch that began at game minute 90, alerted and captured at 300, holds a boss attempt's clocks
-    and a healthy hunt's end, and already kept its save from before the stall."""
-    stall = StallWatch()
+    """A stretch that began at game minute 90, with 30 game minutes a healthy hunt spent from its budget by
+    then, alerted and captured at 300, holds a boss attempt's clocks and already kept its save from before
+    the stall."""
+    stall = StallWatch(exempt=lambda: 30 * MINUTE)
     stall.progress(90 * MINUTE, 1000.0)
     assert stall.check(300 * MINUTE, 5000.0) and stall.capture_due(300 * MINUTE)
     stall.fresh = False
     stall.attempt()
-    stall.hunt(400 * MINUTE)
     return stall
 
 
@@ -45,17 +45,25 @@ def test_a_restored_stall_watch_goes_on_with_the_stretch_it_kept():
     # The stretch goes on: no second alert inside the repeat window, no second capture, the same quiet time.
     assert back.check(301 * MINUTE, 5060.0) is None and not back.capture_due(301 * MINUTE)
     assert back.game_minutes(301 * MINUTE) == 211
+    # The exempt frames since the stretch began stay no quiet: 20 more game minutes a healthy hunt spent.
+    later = StallWatch(exempt=lambda: 50 * MINUTE).restore(json.loads(json.dumps(stall.state_dict())))
+    assert later.base == 30 * MINUTE and later.game_minutes(301 * MINUTE) == 191
     # A store with nothing kept, or something else, starts the stretch at the first check as before.
     for saved in (None, {}, 'x', []):
         assert kept(StallWatch().restore(saved)) == kept(StallWatch())
 
 
-def test_the_worker_watch_reads_the_stretch_from_the_store_on_the_configured_lines(tmp_path):
+def test_the_worker_watch_goes_on_with_the_kept_stretch_on_the_configured_lines(tmp_path):
     from pokesim import config
     with closing(Store(tmp_path)) as store:
         store.set(KEY, quiet_stretch().state_dict())
-        stall = worker_watch(store)
+        store.exempt = lambda: 50 * MINUTE
+        stall = worker_watch(store, store.get(KEY))
         assert kept(stall) == kept(quiet_stretch())
+        # It reads the exempt frames from the store's PlayClock.
+        assert stall.game_minutes(301 * MINUTE) == 191
+        # A new game keeps no stretch.
+        assert kept(worker_watch(store)) == kept(StallWatch())
         assert stall.game_frames == config.STALL_ALERT_GAME_MINUTES * MINUTE
         assert stall.real_seconds == config.STALL_ALERT_REAL_MINUTES * 60
         assert stall.repeat_seconds == config.STALL_ALERT_REPEAT_HOURS * 3600
@@ -66,18 +74,14 @@ def test_a_goal_watch_resumes_the_rate_of_the_goal_a_restart_left_only_for_that_
         store.clock = lambda: 500 * MINUTE
         watch = GoalWatch()
         watch.key, watch.found, watch.began = 'hunt:surf', 3, 80 * MINUTE
-        # A restart in a side visit from a healthy hunt keeps the frame the visit began.
-        watch.held, watch.visit = True, 450 * MINUTE
         saved = json.loads(json.dumps(watch.state_dict()))
         same = GoalWatch().restore(saved)
         same.observe(store, 'hunt:surf')
         assert (same.key, same.found, same.began) == ('hunt:surf', 3, 80 * MINUTE)
-        assert (same.held, same.visit) == (True, 450 * MINUTE)
         other = GoalWatch().restore(saved)
         other.observe(store, 'walk:x')
         other.observe(store, 'hunt:surf')
         assert other.found == 0 and other.began == 500 * MINUTE
-        assert (other.held, other.visit) == (False, None)
         # A new game keeps nothing of the old one's rate.
         new = GoalWatch().restore(saved)
         new.restart()
@@ -114,11 +118,12 @@ def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_rate_beside_the_pl
         emu.stall = quiet_stretch()
         emu.goal_watch = GoalWatch()
         emu.goal_watch.key, emu.goal_watch.found, emu.goal_watch.began = 'hunt:surf', 3, 80 * MINUTE
+        emu.play_clock.exempt = 40 * MINUTE
         emu._autosave()
     with closing(Store(tmp_path)) as store:
         assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
-        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE,
-                                                        'held': False, 'visit': None}
+        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+        assert PlayClock(store.get('play_clock')).exempt == 40 * MINUTE
 
 
 def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tmp_path):

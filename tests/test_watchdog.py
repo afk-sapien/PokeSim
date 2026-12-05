@@ -55,13 +55,12 @@ def game(aid=AID, name='Mischievous Badge Hunt', **changes):
             'summary': {}, **changes}
 
 
-def status(stuck=0, map_name='Violet City', quiet=0, alert_at=60, **changes):
-    """A worker's summary. ``quiet`` is its StallWatch quiet time and ``alert_at`` the alert line in force on
-    it, in game minutes, as Supervisor.progress sends them."""
+def status(stuck=0, map_name='Violet City', quiet=0, **changes):
+    """A worker's summary. ``quiet`` is its StallWatch quiet time in game minutes, as Supervisor.progress
+    sends it."""
     return {'stuck_seconds': stuck, 'paused': False, 'manual_mode': False, 'help_request': None,
             'game': {'map_name': map_name}, 'watch': {'boxes_full': False},
-            'progress': {'quiet_game_minutes': quiet, 'alert_at': alert_at, 'stall_at': max(120, alert_at),
-                         'last_achievement': {'id': 7}}, **changes}
+            'progress': {'quiet_game_minutes': quiet, 'last_achievement': {'id': 7}}, **changes}
 
 
 @pytest.fixture
@@ -219,21 +218,6 @@ def test_a_plain_goal_alerts_when_the_worker_has_been_quiet_for_an_hour_of_play(
     assert world.sent[-1] == ('Recovered', 'Mischievous Badge Hunt is making progress again.')
 
 
-def test_a_healthy_hunt_holds_the_alert_until_its_budget_runs_out(world):
-    """A hosted Seafoam hunt: a 553,217 frame budget, found at a healthy rate, so the worker sends its budget
-    end as the alert line. Its quiet stretch passes an hour and two without an alert."""
-    world.registry.rows = [game()]
-    line = 553217 / 3600
-    for quiet in (60, 120, 150):
-        world.child(seen=status(quiet=quiet, alert_at=line))
-        world.tick(60)
-    assert world.sent == []
-    # A hunt under a quarter of its expected rate keeps the plain line.
-    world.child(seen=status(quiet=60))
-    world.tick(60)
-    assert world.sent == [NO_PROGRESS]
-
-
 def test_the_watchdog_keeps_no_clock_of_its_own(world):
     """A worker that sends no quiet time is never called quiet, however long it plays. The worker alone
     judges progress, so a watchdog window cannot disagree with it."""
@@ -248,10 +232,10 @@ def test_the_watchdog_keeps_no_clock_of_its_own(world):
 
 
 def test_a_hunt_whose_worker_stops_answering_still_raises_not_live(world):
-    """The watchdog must not go blind when the worker dies: a healthy hunt's held line covers the alert from
-    its status, never the check that its game clock moves."""
+    """The watchdog must not go blind when the worker dies: a healthy hunt keeps its quiet minutes low in its
+    status, never the check that its game clock moves."""
     world.registry.rows = [game()]
-    world.child(seen=status(quiet=30, alert_at=553217 / 3600))
+    world.child(seen=status(quiet=30))
     world.tick()
     world.tick(60)
     for _ in range(15):

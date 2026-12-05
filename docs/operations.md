@@ -203,7 +203,7 @@ Stuck or needs attention, and lists current problems above the adventure cards.
 | --- | --- |
 | An adventure that should be running is not, and you did not stop it | 2 minutes |
 | An adventure is stuck in one place | 15 minutes |
-| An adventure keeps playing but nothing new happens, such as a loop between two spots | 60 minutes of play, or a hunt's budget end while it meets its targets |
+| An adventure keeps playing but nothing new happens, such as a loop between two spots | 60 minutes of play, not counting play a hunt spends from its budget while it meets its targets |
 | A trade waits in preparing or connecting | 10 minutes |
 | Trades fail for the same reason | 3 times in 2 hours |
 | PokeSim or a worker logs an unexpected error | Once per error per hour |

@@ -112,7 +112,7 @@ DOMAINS = (
     # A reload keeps the story flags seen, so the replay after it writes no event row for them.
     Domain('goal-watch-flags-v1', 'pokesim.progress_events', RESETS_ON_RESTART),
     # A reload and a worker restart keep the quiet stretch, as neither is progress, and a Red, Blue or Yellow
-    # hunt's rate, so its hold goes on with the stretch.
+    # hunt's rate, so a healthy hunt stays healthy and its budget's frames stay no quiet (PlayClock.exempt).
     Domain('stall-watch-v1', 'pokesim.stalls', RESETS_ON_RESTART),
     Domain('goal-watch-rate-v1', 'pokesim.progress_events', RESETS_ON_RESTART, GEN1),
 

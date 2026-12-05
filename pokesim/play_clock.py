@@ -7,6 +7,9 @@ class PlayClock:
         self.frames = int(data.get('frames', 0))
         self.initialized = bool(data.get('initialized', False))
         self.lower_bound = bool(data.get('lower_bound', False))
+        # The frames a healthy hunt spent from its budget (invariants.spare), which count as no quiet. Every
+        # quiet clock reads this one count, and it is kept in the same write as the frames.
+        self.exempt = int(data.get('exempt', 0))
 
     def seed(self, cartridge_seconds):
         if not self.initialized:
@@ -24,10 +27,11 @@ class PlayClock:
             self.frames = max(self.frames, other.frames)
             self.initialized = self.initialized or other.initialized
             self.lower_bound = self.lower_bound or other.lower_bound
+            self.exempt = max(self.exempt, other.exempt)
 
     def state_dict(self):
         return {'frames': self.frames, 'initialized': self.initialized,
-                'lower_bound': self.lower_bound}
+                'lower_bound': self.lower_bound, 'exempt': self.exempt}
 
     def status(self):
         seconds = self.frames // 60

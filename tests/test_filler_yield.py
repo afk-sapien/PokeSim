@@ -23,7 +23,7 @@ from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.cost import CHAMPION_CLASS, WildOdds
 from pokesim.policies import collection as collection_module, marathon, strategic
 from pokesim.policies.collection import (Collection, cooled, level_after, party_first, stale_keys)
-from pokesim.runtime.headless import HeadlessRun
+from pokesim.runtime.headless import RunClock
 from pokesim.state.journal import progress_rows
 from pokesim.store import Store
 from pokesim.strategy_data import SPECIES
@@ -75,8 +75,11 @@ def worker(tmp_path):
 
 class Run(SimpleNamespace):
     """What a headless run's decisions read: its store, its count and its frame, which stands in for
-    the PlayClock."""
-    play_clock = HeadlessRun.play_clock
+    the PlayClock as HeadlessRun's RunClock reads it."""
+
+    def __init__(self, **fields):
+        super().__init__(**fields)
+        self.play_clock = RunClock(self)
 
 
 def headless(tmp_path, monkeypatch):

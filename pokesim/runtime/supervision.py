@@ -37,7 +37,7 @@ import logging
 
 from ..pcvalue import BOXES_FULL
 from ..planning.monitor import LEGENDARY_RETRY, STOOD_DOWN
-from ..stalls import ALERT_GAME_MINUTES, LossLoop
+from ..stalls import LossLoop
 from ..state.schema import busy
 from .achievement import Achievements, durable, restarts_ladder, scored
 from .ledger import ProgressLedger
@@ -585,10 +585,8 @@ class Supervisor:
         """The status page's progress line, the same in all six games.
 
         ``achievement`` is the newest journal achievement, ``last_reload`` the real time of the last
-        reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's, with
-        the two lines in force on it (StallWatch.limits): the watchdog alerts once the quiet minutes reach
-        ``alert_at``, and the worker's own stall comes at ``stall_at``, or never when None. ``hold`` is the
-        battle a hold leaves the run in, which the watchdog's stalled alert names.
+        reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's, and
+        ``hold`` the battle a hold leaves the run in, which the watchdog's stalled alert names.
         """
         age = max(0, int(now - achievement['ts'])) if achievement else None
         if self.stuck(stall, frames, held=held, waiting=waiting, loop=loop):
@@ -599,9 +597,7 @@ class Supervisor:
             state = 'recovering'
         else:
             state = 'making_progress' if age is not None and age < FRESH_SECONDS else 'exploring'
-        alert_at, stall_at = stall.limits(frames) if stall is not None else (ALERT_GAME_MINUTES, None)
         return {'state': state, 'quiet_game_minutes': stall.game_minutes(frames) if stall is not None else 0,
-                'alert_at': alert_at, 'stall_at': stall_at,
                 'last_achievement': {'id': achievement['id'], 'title': achievement['title'], 'ts': achievement['ts'],
                                      'age_seconds': age} if achievement else None,
                 'hold': dict(self.hold) if self.hold else None}

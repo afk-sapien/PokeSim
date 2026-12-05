@@ -24,12 +24,10 @@ minutes after it trips.
 """
 import functools
 import logging
-import time
 from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
-from .runtime import ledger
 from .runtime.achievement import ACTIVITY, Achievements, durable
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
@@ -164,9 +162,12 @@ class Quiet:
     store keeps, and the worker tells the stretch of each durable achievement (achieved), so the counters a
     worker restart builds earn nothing the run already had. A headless run has no Supervisor and judges each
     reading here.
+
+    A frame a healthy hunt spent from its budget is no quiet (``exempt``, spare), so the stretch, its rungs
+    and its longest count PlayClock frames less those (``counted``).
     """
 
-    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL, supervised=False):
+    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL, supervised=False, exempt=None):
         self.generation, self.limit, self.interval = generation, limit, interval
         self.since = None
         self.achievements, self.maps = None if supervised else Achievements(), set()
@@ -175,66 +176,54 @@ class Quiet:
         self.climbs = [0, None]
         # Told of each climb, with its frame and kind, as the progress ledger is in a worker.
         self.acted = None
-        # The PlayClock frame where a healthy hunt's budget runs out, and the frame a side visit from it
-        # began, or None (hunt).
-        self.ends = self.visit = None
+        # The frames a healthy hunt spent from its budget now (PlayClock.exempt), or None where no hunt is
+        # spared.
+        self.exempt = exempt
 
-    def start(self, frame):
-        self.since, self.rung, self.due, self.last, self.ends = frame, 0, frame + self.limit, None, None
-        self.visit = None
+    def counted(self, frame):
+        """The PlayClock ``frame`` less the frames a healthy hunt spent from its budget by then. Every frame
+        the stretch keeps is one of these."""
+        return frame - (self.exempt() if self.exempt is not None else 0)
 
-    def hunt(self, ends, frame, visit=None):
-        """Hold the next rung at ``ends``, where a healthy hunt's budget runs out, or count it from ``visit``,
-        where a side visit from it began, or put it back with both None, as stalls.StallWatch.hunt holds the
-        stall."""
-        if self.since is None:
-            self.start(frame)
-        self.ends, self.visit = ends, visit
-
-    def ran_out(self, frame):
-        """Start the stretch again at ``frame``, the decision where a healthy hunt stood down on its own
-        budget (Collection.budget_out)."""
-        if self.since is not None:
-            self.longest = max(self.longest, frame - self.since)
-        self.start(frame)
+    def start(self, at):
+        self.since, self.rung, self.due, self.last = at, 0, at + self.limit, None
 
     def progress(self, frame):
         """End the stretch with durable progress at ``frame`` and start the next."""
+        at = self.counted(frame)
         if self.since is not None:
-            if self.last is not None and frame - self.last[0] > self.climbs[0]:
-                self.climbs = [frame - self.last[0], self.last[1]]
-            self.longest = max(self.longest, frame - self.since)
-        self.start(frame)
+            if self.last is not None and at - self.last[0] > self.climbs[0]:
+                self.climbs = [at - self.last[0], self.last[1]]
+            self.longest = max(self.longest, at - self.since)
+        self.start(at)
 
     def climbed(self, frame, kind):
         """Note a recovery action of ``kind`` at ``frame``. Past the stretch's limit it climbs the next
         rung, and a hold climbs to the last at once. Before the limit it is only measured."""
-        if self.since is None:
-            self.start(frame)
-        self.last = frame, kind
         if self.acted is not None:
             self.acted(frame, kind)
+        at = self.counted(frame)
+        if self.since is None:
+            self.start(at)
+        self.last = at, kind
         if kind == HOLD:
             self.rung = LAST_RUNG
-        elif self.rung < LAST_RUNG and frame >= self.since + self.limit:
-            self.rung, self.due = self.rung + 1, frame + self.interval
+        elif self.rung < LAST_RUNG and at >= self.since + self.limit:
+            self.rung, self.due = self.rung + 1, at + self.interval
 
     def look(self, snapshot, trusted, frame, wins=None):
         """Read ``snapshot`` at ``frame``, when the read is ``trusted``, and return the new counts. A rung
         overdue by one interval counts once and passes the stretch on to the next rung."""
+        at = self.counted(frame)
         if self.since is None:
-            self.start(frame)
+            self.start(at)
         if trusted and self.achievements is not None and self.durable(snapshot, wins):
             self.progress(frame)
         counted = 0
-        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out). A side visit
-        # from it counts the limit from the frame it began.
-        due = self.due if self.visit is None else max(self.due, self.visit + self.limit)
-        while self.ends is None and self.rung < LAST_RUNG and frame > due + self.interval:
-            self.rung, counted = self.rung + 1, counted + 1
-            due = self.due = due + self.interval
+        while self.rung < LAST_RUNG and at > self.due + self.interval:
+            self.rung, self.due, counted = self.rung + 1, self.due + self.interval, counted + 1
         self.count += counted
-        self.longest = max(self.longest, frame - self.since)
+        self.longest = max(self.longest, at - self.since)
         return counted
 
     def durable(self, snapshot, wins=None):
@@ -535,49 +524,29 @@ def decided(host, snapshot, memory, preparation=None):
         return []
     events = progress_events.drain(host.store, collection.take_activity_events())
     if (watch := getattr(host, 'goal_watch', None)) is not None:
+        # The read charged the goal that ran since the last decision, which the watch still holds.
+        spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot))
-        hunt_lines(host, watch, collection)
     return events
 
 
-def hunt_lines(host, watch, collection):
-    """Hold ``host``'s quiet lines at the running hunt's budget end while its ``watch`` meets the targets at
-    a quarter of the expected rate or better (progress_events.GoalWatch.healthy), and put the defaults back
-    otherwise. StallWatch's alert and stall, the quiet_unclimbed rung (Quiet) and the progress ledger read
-    the same end. Gold, Silver and Crystal never come here, so they keep the default lines.
-
-    The hold applies only on a decision that spent the hunt's budget (Collection.spent_budget). A support
-    trip, or a visit that sets the hunt aside, spends none, so an end read there would move a frame forward
-    each frame and never arrive. A side visit from a held hunt has the default lines from the frame it began
-    (``visit``), never earlier than from the stretch start, so a short heal changes nothing and a stuck one
-    alerts an hour after it began. Side visits with no budget spent between them are one visit. The hunt's
-    health is read where it last spent, since a visit's own frames would drag its rate down. A held hunt that
-    stands down on its own budget (Collection.budget_out) decided to, so each held stretch starts again at
-    that decision with the defaults. Play past an end with budget left starts nothing."""
+def spare(host, watch, collection):
+    """Count the frames this decision charged to the running hunt's budget (Collection.charged) as no quiet
+    when its ``watch`` meets the targets at a quarter of the expected rate or better
+    (progress_events.GoalWatch.healthy). They go on ``host``'s PlayClock.exempt, which StallWatch, the
+    quiet_unclimbed rung (Quiet) and the progress ledger all read. Every other frame is quiet: a side trip,
+    a hunt that is not healthy, and a hunt from the decision that finds it no longer healthy. Health is
+    judged on spending decisions only. Gold, Silver and Crystal never come here, so they spare nothing. A
+    charge is taken once, so a decision whose read charged nothing new spares nothing."""
+    charged, collection.charged = getattr(collection, 'charged', 0), 0
+    if charged <= 0:
+        return
     frames = host.play_clock.frames
-    stall, counters, kept = getattr(host, 'stall', None), getattr(host, 'invariants', None), ledger.of(host)
-    ends = None
-    if getattr(collection, 'budget_out', False):
-        if stall is not None and stall.ends is not None:
-            stall.ran_out(frames, time.time())
-        if counters is not None and counters.quiet.ends is not None:
-            counters.quiet.ran_out(frames)
-        kept.ran_out()
-        watch.held, watch.visit = False, None
-    elif getattr(collection, 'spent_budget', False):
-        price = getattr(collection, 'encounter_frames', None)
-        price = price() if price is not None and watch.found else None
-        watch.held, watch.visit = watch.healthy(frames, price), None
-        ends = frames + max(0, collection.remaining) if watch.held else None
-    elif watch.held and watch.visit is None:
-        watch.visit = frames
-    visit = watch.visit if watch.held else None
-    if stall is not None:
-        stall.hunt(ends, visit)
-    if counters is not None:
-        counters.quiet.hunt(ends, frames, visit)
-    kept.hunt(ends, visit)
+    price = getattr(collection, 'encounter_frames', None)
+    price = price() if price is not None and watch.found else None
+    if watch.healthy(frames, price):
+        host.play_clock.exempt += charged
 
 
 def help_request(host):
@@ -611,15 +580,16 @@ class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
     once a run but task_repeat, whose four counters each trip on their own and again once their help
     window has passed (REARMED). ``tripped`` maps each tripped class to what last tripped it. ``acted`` is
-    told of each recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
+    told of each recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet).
+    ``exempt`` reads the frames a healthy hunt spent from its budget (Quiet)."""
 
-    def __init__(self, generation, limits=None, acted=None, supervised=False):
+    def __init__(self, generation, limits=None, acted=None, supervised=False, exempt=None):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
         self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat')}
         self.windows['back_outs'] = Window(back_out_classes)
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
-        self.quiet = Quiet(generation, supervised=supervised)
+        self.quiet = Quiet(generation, supervised=supervised, exempt=exempt)
         self.quiet.acted = acted
         # Fed by the live worker (count), and kept over a reload, which is no progress.
         self.repeats = Repeats()
@@ -721,7 +691,7 @@ class Invariants:
     def look_quiet(self, snapshot, trusted, frame, found, wins):
         quiet = self.quiet
         if quiet.look(snapshot, trusted, frame, wins) and self.over('quiet_unclimbed', quiet.count):
-            self.trip('quiet_unclimbed', f'no durable progress for {(frame - quiet.since) // MINUTE} game minutes, '
+            self.trip('quiet_unclimbed', f'no durable progress for {(quiet.counted(frame) - quiet.since) // MINUTE} game minutes, '
                       f'and rung {quiet.rung} was not climbed within {quiet.interval // MINUTE} game minutes of '
                       'coming due', found)
 

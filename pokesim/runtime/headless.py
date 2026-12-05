@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from types import SimpleNamespace
 
 from .. import progress_events
 from ..checkpoints import CheckpointStore, open_state
@@ -25,6 +24,18 @@ from .game_loop import Decider, GameLoop
 from .manifest import checkpoint_manifest
 from .policy import BUTTONS
 from .supervision import Tables
+
+
+class RunClock:
+    """The run's frames as the PlayClock the counters read, which a reload never takes back, and the frames
+    a healthy hunt spent from its budget, which no quiet clock counts (invariants.spare)."""
+
+    def __init__(self, run):
+        self.run, self.exempt = run, 0
+
+    @property
+    def frames(self):
+        return self.run.frame
 
 
 class HeadlessRun(runtime_trace.HeadlessPins):
@@ -45,12 +56,13 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         # A scenario passes its own generator so that a failure replays the same way.
         self.rng, self.seed = rng, seed
         self.frame = 0
+        self.play_clock = RunClock(self)
         # The journal entries the last read confirmed, which the read wrote to the run's store.
         self.events = []
         self.adapter.boot(self, rom, trace=trace, fair_wild_dvs=fair_wild_dvs)
         from ..invariants import Invariants
         # The waste counters the application's worker keeps, counted at each decision (adapter.decided).
-        self.invariants = Invariants(self.generation)
+        self.invariants = Invariants(self.generation, exempt=lambda: self.play_clock.exempt)
         self.policy = self.adapter.new_policy(self, seed)
         # The goals' stand-downs count on the run's frames, which a reload keeps, as the PlayClock does live.
         self.policy.monitor_tables = Tables(clock=lambda: self.frame)
@@ -93,11 +105,6 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             self.policy.rng.seed(self.seed)
         self.adapter.after_load(self, metadata, first)
 
-    @property
-    def play_clock(self):
-        """The run's frames as the PlayClock the counters read, which a reload never takes back."""
-        return SimpleNamespace(frames=self.frame)
-
     def reload(self, path, why):
         """Go back to a checkpoint as the application's guards do for ``why`` (runtime/supervision.py),
         idling a moment so the trouble differs. As there, the reload writes its progress row first and the
@@ -120,6 +127,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.store_dir = tempfile.TemporaryDirectory(prefix='pokesim-run-')
         self.store = Store(Path(self.store_dir.name))
         self.store.clock = lambda: self.frame
+        self.store.exempt = lambda: self.play_clock.exempt
 
     def manifest(self):
         """The manifest a checkpoint of this moment carries."""

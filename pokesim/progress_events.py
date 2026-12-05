@@ -40,7 +40,7 @@ HOUR = 216000
 # empties it (state/domains.py).
 FLAGS_KEY = 'goal-watch-flags-v1'
 # The running goal and its targets met since it began (GoalWatch.state_dict), which a Red, Blue or Yellow
-# worker restart keeps so a healthy hunt's hold goes on. A new game empties it.
+# worker restart keeps so a healthy hunt goes on being judged on its own rate. A new game empties it.
 WATCH_KEY = 'goal-watch-rate-v1'
 
 
@@ -48,6 +48,13 @@ def frame(store):
     """The adventure's PlayClock frame, or None where no emulator runs, as for a page or a trade worker."""
     clock = getattr(store, 'clock', None)
     return clock() if clock else None
+
+
+def exempt(store):
+    """The frames a healthy hunt spent from its budget on the adventure's PlayClock (PlayClock.exempt), which
+    count as no quiet, or 0 where no Red, Blue or Yellow emulator runs."""
+    spent = getattr(store, 'exempt', None)
+    return spent() if spent else 0
 
 
 def identity(trainer_id, dvs, species):
@@ -238,16 +245,13 @@ class GoalWatch:
         self.kept = False
         # The goal a worker restart left and its rate (state_dict), until the first goal after it.
         self.resumed = None
-        # Whether the last decision that spent the running hunt's budget held its lines (invariants.hunt_lines),
-        # and the PlayClock frame a side visit from that hunt began, or None.
-        self.held, self.visit = False, None
 
     def state_dict(self):
-        return {'key': self.key, 'found': self.found, 'began': self.began, 'held': self.held, 'visit': self.visit}
+        return {'key': self.key, 'found': self.found, 'began': self.began}
 
     def restore(self, saved):
         """Resume the rate of the goal a worker restart left (state_dict) if the first goal after it is that
-        goal, so a healthy hunt keeps its hold through the restart (healthy). Another goal counts its own."""
+        goal, so a healthy hunt stays healthy through the restart (healthy). Another goal counts its own."""
         self.resumed = saved if isinstance(saved, dict) and saved.get('key') else None
         return self
 
@@ -299,10 +303,8 @@ class GoalWatch:
         resumed, self.resumed = self.resumed, None
         if resumed is not None and resumed['key'] == key:
             self.found, self.began = int(resumed.get('found') or 0), resumed.get('began')
-            self.held, self.visit = bool(resumed.get('held')), resumed.get('visit')
         else:
             self.found, self.began = 0, frame(store)
-            self.held, self.visit = False, None
 
     def flush(self, store):
         """Add the pending encounters to ``encounter_counts``, one row per goal per game hour.
@@ -332,7 +334,7 @@ class GoalWatch:
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
-        self.found, self.resumed, self.held, self.visit = 0, None, False, None
+        self.found, self.resumed = 0, None
 
 
 def union(seen, flags):

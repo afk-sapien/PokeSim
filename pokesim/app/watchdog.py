@@ -424,10 +424,10 @@ class Watchdog:
                 f'stuck:{aid}', 'stuck', f'{name} has been stuck in {place} for {duration(stuck)}.',
                 now - stuck, aid, f'{name} is moving again.')
         progress = status.get('progress') or {}
-        quiet, alert_at = progress.get('quiet_game_minutes'), progress.get('alert_at', ALERT_GAME_MINUTES)
-        if number(quiet) and number(alert_at) and quiet >= alert_at and not stuck_now:
-            # The worker's own quiet stretch and the line in force on it (StallWatch.limits): a healthy hunt
-            # holds the line at its budget end, so the watchdog keeps no clock of its own.
+        quiet = progress.get('quiet_game_minutes')
+        if number(quiet) and quiet >= ALERT_GAME_MINUTES and not stuck_now:
+            # The worker's own quiet stretch (StallWatch.game_minutes), which counts no frame a healthy hunt
+            # spent from its budget, so the watchdog keeps no clock of its own.
             found[f'progress:{aid}'] = Problem(
                 f'progress:{aid}', 'no_progress',
                 f'{name} has made no progress for {duration(quiet * 60)} of play. It is still playing in {place}.',

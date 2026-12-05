@@ -134,8 +134,9 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get("play_clock", {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
+        store.exempt = lambda: self.play_clock.exempt
         self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+                                                supervised=True, exempt=store.exempt)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
@@ -144,8 +145,8 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         achievements = store.events(limit=1, types=('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'))
         self.last_achievement = achievements[0] if achievements else None
-        # A worker restart goes on with the quiet stretch, and the running hunt's rate that holds its lines.
-        self.stall = worker_watch(store)
+        # A worker restart goes on with the quiet stretch, and the running hunt's rate it is judged on.
+        self.stall = worker_watch(store, store.get(STALL_KEY))
         self.goal_watch.restore(store.get(progress_events.WATCH_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.supervisor = Supervisor(store)
@@ -1033,8 +1034,7 @@ class Emulator(EmulatorBase):
         self.last_achievement = None
         self.play_clock = PlayClock()
         # The old game's quiet stretch counted on its clock, which the new game starts again at 0.
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        self.stall = worker_watch(self.store)
         # Gift spacing counts on the PlayClock, so the last game's gift frame means nothing on the new clock.
         self._reward_frame = None
         self.snapshot = None

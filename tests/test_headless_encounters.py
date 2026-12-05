@@ -1,6 +1,7 @@
 """A headless Red, Blue or Yellow run counts its wild encounters for the running goal's rate, through the
-same storeDVs hook as the live worker (shiny.ShinyTracker), so a gate or a stall hunt plays the healthy
-hunt hold (invariants.hunt_lines) the worker plays. The hook rerolls fair wild DVs first, as live."""
+same storeDVs hook as the live worker (shiny.ShinyTracker), so a gate or a stall hunt counts a healthy
+hunt's budget as no quiet (invariants.spare) as the worker does. The hook rerolls fair wild DVs first, as
+live."""
 import os
 from pathlib import Path
 

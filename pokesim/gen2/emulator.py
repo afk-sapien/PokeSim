@@ -221,7 +221,7 @@ class Emulator(EmulatorBase):
         self.progress_key = None
         self.explored = set()
         # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
-        self.stall = worker_watch(store)
+        self.stall = worker_watch(store, store.get(STALL_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
                                                 supervised=True)
