@@ -253,6 +253,11 @@ Red, Blue, Yellow, Gold, Silver and Crystal. `game` is a version string or a
 already in the Red layout. Gen II memory takes banked reads as `gen2.state` does.
 The state is built from those decoders, reads the same bytes and never writes.
 
+`gen2.state.movement_ignored(memory, version)` returns the name of the state in which
+the Gen II overworld reads no D-pad, or None. `gen2.state.MOVEMENT_HOLDS` lists each
+state as (name, symbol, mask): a script command running (`wScriptFlags` bit 2) and a
+script waiting on a movement or a delay (`wScriptRunning` set).
+
 `GameState` has `game`, `generation`, `player` (`Player`), `map` (`MapState`),
 `party` (`Party`, a sequence of `Mon`), `boxes` (`Boxes`), `bag` (`Bag`), `seen` and
 `owned` as national Pokédex numbers, `events`, `battle` (`BattleState`) and `ui`

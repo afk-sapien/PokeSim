@@ -14,7 +14,7 @@ from ...runtime.policy import Action
 from ..navigation import Navigator
 from pokecore.gen2.ram import Memory
 from pokecore.shortcuts import current_screen
-from pokecore.gen2.state import script_running
+from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
@@ -361,7 +361,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             return self.battle(snapshot, mem)
         if not ('┌' in snapshot.tiles[12] or snapshot.script_running):
             self.talk_key, self.talk_frames = None, 0
-        self.nav.observe(snapshot, interrupted=script_running(memory, self.data.game))
+        # A script holds the pad while it runs and while it waits, as when a trainer walks up.
+        self.nav.observe(snapshot, interrupted=movement_ignored(memory, self.data.game) is not None)
         if self.resetting_puzzle is not None and self.resetting_puzzle != snapshot.map:
             self.resetting_puzzle = None
         releasing = self.goal is not None and self.goal.key == 'collection_release'

@@ -235,6 +235,22 @@ def script_running(memory, version):
     return bool(memory_reader(memory, version).byte('wScriptFlags') & 0b100)
 
 
+# Each state in which the overworld reads no D-pad, as (name, symbol, mask), by pret/pokecrystal name. The script
+# engine sets bit 2 of wScriptFlags while a script command runs (StartScript, engine/overworld/scripting.asm).
+# A script that waits on a movement or a delay clears that bit, but wScriptRunning holds the player event
+# until the script ends, and PlayerEvents reads no input while it is set (engine/overworld/events.asm).
+MOVEMENT_HOLDS = (
+    ('a script runs', 'wScriptFlags', 0b100),
+    ('a script waits', 'wScriptRunning', 0xFF),
+)
+
+
+def movement_ignored(memory, version):
+    """The name of the MOVEMENT_HOLDS state that makes the overworld ignore the D-pad now, or None."""
+    mem = memory_reader(memory, version)
+    return next((name for name, symbol, mask in MOVEMENT_HOLDS if mem.byte(symbol) & mask), None)
+
+
 def sliding(memory, version):
     """Whether a step the player cannot steer is under way, as CheckStandingOnIce reads it.
 

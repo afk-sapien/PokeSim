@@ -194,6 +194,31 @@ def test_sliding(version):
         assert state.sliding(memory, version) is under_way
 
 
+# Each state that holds the player without a wall: its name, the symbol and the byte that sets it. A script
+# that waits on a trainer's walk clears wScriptFlags bit 2 and keeps the player event in wScriptRunning.
+HOLDS = [
+    ('a script runs', 'wScriptFlags', 0b100),
+    ('a script waits', 'wScriptRunning', 1),
+]
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+@pytest.mark.parametrize('name, symbol, value', HOLDS, ids=[row[0] for row in HOLDS])
+def test_movement_ignored_names_each_hold(version, name, symbol, value):
+    memory = BankedMemory(version)
+    assert state.movement_ignored(memory, version) is None
+    memory.put(symbol, [value])
+    assert state.movement_ignored(memory, version) == name
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+def test_movement_ignored_leaves_out_flags_that_hold_nothing(version):
+    memory = BankedMemory(version)
+    # wScriptFlags bit 0 (unused) and bit 3 (a deferred script not yet started).
+    memory.put('wScriptFlags', [0b1001])
+    assert state.movement_ignored(memory, version) is None
+
+
 def test_pokerus_states():
     assert state.pokerus(0) == {'strain': 0, 'days': 0, 'infected': False, 'cured': False}
     assert state.pokerus(0x30)['cured']

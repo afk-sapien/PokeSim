@@ -154,7 +154,8 @@ class Navigator:
         self.visits[point] = self.visits.get(point, 0) + 1
         if self.previous:
             before, button, frame = self.previous
-            # A running script, such as a phone ringing, ignores the pad, so standing still is no wall.
+            # A script, such as a phone ringing or a trainer walking up, ignores the pad, so standing still is
+            # no wall.
             if point == before and snapshot.frame - frame >= 24 and not snapshot.in_battle and not interrupted:
                 dx, dy = DIRS[button]
                 ahead = (snapshot.x + dx, snapshot.y + dy)

@@ -8,6 +8,9 @@
   the D-pad now, or returns None. `gen1.MOVEMENT_HOLDS` lists the nine states from pokered's
   overworld loop, joypad read and text display, with `W_STATUS_FLAGS3`, `W_STATUS_FLAGS5`,
   `W_STATUS_FLAGS6`, `W_SAFARI_ZONE_GAME_OVER`, `W_FONT_LOADED` and their bits.
+- `gen2.state.movement_ignored(memory, version)` does the same for Gold, Silver and Crystal.
+  `gen2.state.MOVEMENT_HOLDS` lists its two states: a script command running and a script
+  waiting on a movement or a delay.
 
 ## 0.13.0
 
