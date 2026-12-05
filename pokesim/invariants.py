@@ -548,15 +548,17 @@ def spare(host, watch, collection):
     quiet_unclimbed rung (Quiet) and the progress ledger all read. Every other frame is quiet: a side trip,
     a hunt that is not healthy, and a hunt from the decision that finds it no longer healthy. Health is
     judged on spending decisions only. Gold, Silver and Crystal never come here, so they spare nothing. A
-    charge is taken once, so a decision whose read charged nothing new spares nothing."""
-    charged, collection.charged = getattr(collection, 'charged', 0), 0
-    if charged <= 0:
+    charge is taken once, so a decision whose read charged nothing new spares nothing.
+
+    A charge carries the key of the project it was charged to and that project's price at the read, so a
+    project the decision installs after it judges nothing. The watch judges by the rate of the goal it
+    holds, so a charge to any other project spares nothing."""
+    charge, collection.charged = getattr(collection, 'charged', None), None
+    if not charge:
         return
-    frames = host.play_clock.frames
-    price = getattr(collection, 'encounter_frames', None)
-    price = price() if price is not None and watch.found else None
-    if watch.healthy(frames, price):
-        host.play_clock.exempt += charged
+    frames, key, price = charge
+    if frames > 0 and key == watch.key and watch.healthy(host.play_clock.frames, price):
+        host.play_clock.exempt += frames
 
 
 def help_request(host):

@@ -12,11 +12,12 @@ from types import SimpleNamespace
 
 from pokesim import progress_events
 from pokesim.events import RunMemory
-from pokesim.invariants import Invariants, attach, decided
+from pokesim.invariants import Invariants, attach, decided, spare
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.ledger import ProgressLedger
 from pokesim.stalls import ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE as MINUTE, worker_watch
 from pokesim.store import Store
+from test_progress_events import held
 
 # A hosted Seafoam hunt: its budget in frames, and the most frames its place prices one target met at.
 BUDGET, PRICE = 553_217, 154_406
@@ -25,8 +26,9 @@ BUDGET, PRICE = 553_217, 154_406
 class Hunt:
     """A Red hunt as a decision reads it (invariants.decided): its key, the frames its budget has left, the
     frames it expects per target met (Collection.encounter_frames), its target, any species, and the frames
-    the decision charged to its budget (Collection.charged). Out of budget it stands down and a plain goal
-    runs next, as Collection ends the project in the read that spends the budget. A ``price`` of None is a
+    the decision charged to its budget with its key and price (Collection.charged). Out of budget it stands
+    down and a plain goal runs next, as Collection ends the project in the read that spends the budget. A
+    ``price`` of None is a
     plain goal from the start. ``away`` is the first and last game minute of a support trip, or a visit that
     sets the hunt aside, when it meets nothing and its budget counts nothing. Several are a list of those
     pairs."""
@@ -35,7 +37,8 @@ class Hunt:
     def __init__(self, budget=BUDGET, price=PRICE, away=None):
         self.budget, self.price = budget, price
         self.away = [away] if isinstance(away, tuple) else away or []
-        self.frame = self.spent = self.charged = 0
+        self.frame = self.spent = 0
+        self.charged = None
         self.project_key, self.project = ('hunt', {'method': 'surf'}) if price else ('walk', {'method': 'walk'})
 
     @property
@@ -56,8 +59,9 @@ class Hunt:
 
     def decide(self, frame):
         delta, self.frame = frame - self.frame, frame
-        self.charged = delta if self.searching(frame) else 0
-        self.spent += self.charged
+        spent = delta if self.searching(frame) else 0
+        self.spent += spent
+        self.charged = (spent, self.project_key, self.encounter_frames()) if spent else None
         if self.hunting and self.spent >= self.budget:
             self.project_key, self.project = 'walk', {'method': 'walk'}
 
@@ -142,13 +146,13 @@ def test_a_healthy_hunt_counts_only_the_minutes_before_its_first_target(tmp_path
 
 def test_a_healthy_seafoam_hunt_plays_its_budget_and_the_plain_lines_go_on_after_it_stands_down(tmp_path):
     """The Seafoam hunt meets its targets at the rate its place prices, so it plays its whole budget, two
-    and a half game hours, with no alert, stall or rung. Its 42 game minutes before the first target count,
-    and so does the read that spends its budget, which ends the hunt. The stand-down starts nothing, and the
-    walk after it counts on from there."""
+    and a half game hours, with no alert, stall or rung. Its 42 game minutes before the first target count.
+    The read that spends its budget ends the hunt and is judged at the hunt's own rate, so it counts as no
+    quiet. The stand-down starts nothing, and the walk after it counts on from there."""
     first = PRICE // MINUTE
     stood_down = BUDGET // MINUTE + 1
     trips, host = play(tmp_path, Hunt(), stood_down + 120, meet=PRICE)
-    assert trips == lines(stood_down, before=first + 1)
+    assert trips == lines(stood_down, before=first)
     assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
 
 
@@ -195,9 +199,56 @@ def test_a_hunt_that_turns_unhealthy_counts_from_that_decision_on(tmp_path):
 
 def test_a_hunt_that_spends_its_budget_on_the_first_decision_back_from_a_trip_raises_nothing_by_itself(tmp_path):
     """The hunt spends 29 of its 30 game minutes, goes on a 10 game minute trip and spends the last on the
-    first decision back, at minute 40, a read that ends the hunt and so counts. The stand-down raises
-    nothing: the walk after it counts on from the 15 quiet game minutes it had."""
+    first decision back, at minute 40, a read that ends the hunt and is judged at the hunt's own rate. The
+    stand-down raises nothing: the walk after it counts on from the 14 quiet game minutes it had."""
     hunt = Hunt(budget=30 * MINUTE, away=(30, 39), **CHEAP)
     trips, host = play(tmp_path, hunt, 150, meet=5 * MINUTE)
-    assert not hunt.hunting and host.play_clock.exempt == (29 - FIRST) * MINUTE
-    assert trips == lines(40, before=FIRST + 10 + 1)
+    assert not hunt.hunting and host.play_clock.exempt == (30 - FIRST) * MINUTE
+    assert trips == lines(40, before=FIRST + 10)
+
+
+def healthy_watch(key):
+    """A host at game minute 10 and a goal watch on the hunt ``key``, which met 3 targets since frame 0."""
+    host = SimpleNamespace(play_clock=PlayClock())
+    host.play_clock.frames = 10 * MINUTE
+    watch = progress_events.GoalWatch()
+    watch.key, watch.found, watch.began = key, 3, 0
+    return host, watch
+
+
+def test_a_charge_is_judged_at_the_rate_of_the_hunt_it_was_charged_to():
+    """The read that spends a hunt's last budget ends it, and the next goal can be running before spare reads
+    the charge. The charge keeps its hunt's key and price from the read (Collection.charged), so the next
+    goal's price, or its lack of one, judges nothing."""
+    host, watch = healthy_watch('hunt')
+    collection = SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE), project_key='walk',
+                                 encounter_frames=lambda: None)
+    spare(host, watch, collection)
+    assert host.play_clock.exempt == MINUTE and collection.charged is None
+    # A charge is taken once.
+    spare(host, watch, collection)
+    assert host.play_clock.exempt == MINUTE
+
+
+def test_a_charge_to_a_hunt_the_watch_does_not_hold_spares_nothing():
+    """The watch judges by the rate of the hunt it holds, so another hunt's charge, even one priced as
+    healthy, spares nothing."""
+    host, watch = healthy_watch('hunt:a')
+    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+    assert host.play_clock.exempt == 0
+
+
+def test_a_new_hunts_charge_spares_nothing_while_a_busy_database_keeps_the_old_one_in_the_watch(tmp_path):
+    """While the database is busy the watch keeps the old goal and its rate (GoalWatch.observe), so the new
+    hunt's charges count as quiet until the watch takes it, and from then on by its own rate."""
+    with closing(Store(tmp_path)) as store:
+        store.clock = lambda: 10 * MINUTE
+        host, watch = healthy_watch('hunt:a')
+        with held(store):
+            watch.observe(store, 'hunt:b')
+        assert watch.key == 'hunt:a'
+        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+        assert host.play_clock.exempt == 0
+        watch.observe(store, 'hunt:b')
+        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+        assert watch.key == 'hunt:b' and host.play_clock.exempt == 0

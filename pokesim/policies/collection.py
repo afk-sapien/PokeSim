@@ -683,9 +683,10 @@ class Collection:
         # The project under way, a GoalRun (planning/goals.py), or None.
         self.project = None
         self.remaining = 0
-        # The frames the last read charged to the project's budget, which a healthy hunt counts as no quiet
-        # (invariants.spare).
-        self.charged = 0
+        # What the last read charged to the project's budget, which a healthy hunt counts as no quiet
+        # (invariants.spare): the frames, the project's key and its price at the read
+        # (encounter_frames), or None.
+        self.charged = None
         self.last_frame = None
         # The cartridge's encounter odds, which the host attaches once per adventure. None prices
         # every catch with the unpriced estimate.
@@ -1238,7 +1239,7 @@ class Collection:
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
         delta = max(0, min(120, raw))
         self.last_frame = s.frame
-        self.charged = 0
+        self.charged = None
         self.completed_champion |= champion(s)
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
             if event_set(s.event_flags, flag):
@@ -1356,8 +1357,9 @@ class Collection:
             events = self.progress(project, s, new_flags)
             if budgeted(project):
                 self.spend_budget(project, spent, events)
-                # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe).
-                self.charged = 0 if events else spent
+                # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe). The
+                # charge keeps this project's key and price, which a project that ends in this read loses.
+                self.charged = None if events or not spent else (spent, self.project_key, self.encounter_frames())
             if events:
                 # Progress clears the frames the project's clock left uncounted, so the next budget line
                 # counts them from here (budget_line).
