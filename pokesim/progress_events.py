@@ -247,6 +247,9 @@ class GoalWatch:
         self.resumed = None
 
     def state_dict(self):
+        # A worker that stops again before its first decision hands on the rate it resumed, not an empty goal.
+        if self.key is None and self.resumed is not None:
+            return {name: self.resumed.get(name) for name in ('key', 'found', 'began')}
         return {'key': self.key, 'found': self.found, 'began': self.began}
 
     def restore(self, saved):

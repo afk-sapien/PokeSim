@@ -94,6 +94,23 @@ def test_a_goal_watch_resumes_the_rate_of_the_goal_a_restart_left_only_for_that_
             assert fresh.found == 0 and fresh.began == 500 * MINUTE
 
 
+def test_a_restart_that_stops_before_its_first_goal_keeps_the_hunts_rate_for_the_next(tmp_path):
+    """A worker restarted and stopped again before its first decision had read no goal, so its autosave
+    wrote an empty key and the next restart lost the hunt's rate. It keeps the rate until a goal reads it."""
+    with closing(Store(tmp_path)) as store:
+        store.clock = lambda: 500 * MINUTE
+        saved = {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+        stopped = GoalWatch().restore(saved)
+        again = GoalWatch().restore(json.loads(json.dumps(stopped.state_dict())))
+        again.observe(store, 'hunt:surf')
+        assert (again.found, again.began) == (3, 80 * MINUTE)
+        # Once a goal has read it, the watch keeps its own goal's rate.
+        assert again.state_dict() == saved
+        # A new game keeps nothing to hand on.
+        stopped.restart()
+        assert not stopped.state_dict()['key']
+
+
 def red_shell(store):
     """The half of a Red worker that _autosave reads (tests/test_play_clock.py)."""
     from pokesim.audio import AudioFeed
