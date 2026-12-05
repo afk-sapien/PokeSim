@@ -21,8 +21,10 @@ from .move_development import evolution_wait, move_name
 from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 
 # Run fields every kind may write: what it gained, its last progress mark, a support trip under way,
-# the supplies it prepared and the closest it came to its target.
-BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'supplies_prepared', 'closest_distance'})
+# the frames its support trips left uncounted since that mark, the supplies it prepared and the closest
+# it came to its target.
+BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'uncounted', 'supplies_prepared',
+                      'closest_distance'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')

@@ -472,12 +472,13 @@ def test_a_walk_back_that_never_arrives_counts_again():
     assert c.project is None
 
 
-def walk(c, frame, *legs):
-    """Observe ``c`` for each (route, frames, support) leg in 120-frame steps, and return the last frame."""
+def walk(c, frame, *legs, **kw):
+    """Observe ``c`` for each (route, frames, support) leg in 120-frame steps, with ``kw`` in each
+    state, and return the last frame."""
     for route, frames, support in legs:
         for _ in range(frames // 120):
             frame += 120
-            c.observe(state(frame=frame, map=MAPS[route], x=frame % 20), support=support)
+            c.observe(state(frame=frame, map=MAPS[route], x=frame % 20, **kw), support=support)
     return frame
 
 
@@ -490,6 +491,23 @@ def test_a_walk_back_ends_on_the_hunt_map_when_the_trip_left_from_another():
     assert 'support_trip' not in c.project
     # The first step has no frames before it, so Route 1 counts 1080 and the whole Route 2 search counts.
     assert c.director.monitor.spent('budget:ditto') == 1080 + 3000
+
+
+def test_frames_support_trips_do_not_count_have_a_ceiling_between_progress_events():
+    # Each new heal folded the walk back into the trip, so the frames that did not count grew with what
+    # they limited. Past 14,400 of them since the last progress, a trip's frames count again.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    frame = walk(c, 0, ('ROUTE_2', 120, False), ('ROUTE_1', 14400, True))
+    assert c.director.monitor.spent('budget:ditto') == 0
+    frame = walk(c, frame, ('ROUTE_1', 1200, True), ('ROUTE_1', 1200, False))
+    assert c.director.monitor.spent('budget:ditto') == 2400
+    # A new Pokédex entry is progress, so the next trip does not count again until its own ceiling.
+    frame = walk(c, frame, ('ROUTE_2', 120, False), ('ROUTE_1', 14400, True), owned=frozenset({1, 2}))
+    assert c.project is not None
+    assert c.director.monitor.spent('budget:ditto') == 0
+    walk(c, frame, ('ROUTE_1', 1200, True), owned=frozenset({1, 2}))
+    assert c.director.monitor.spent('budget:ditto') == 1200
 
 
 def test_training_gains_keep_an_expedition_alive_and_a_reload_keeps_the_idle_count():

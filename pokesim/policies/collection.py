@@ -44,6 +44,11 @@ EVOS = {int(sid): rows for sid, rows in DATA['evolutions'].items()}
 # Frames out of battle a project other than training may go without an encounter, a training gain,
 # a new map or another sign of progress before it stands down. Two minutes of play.
 IDLE_BUDGET = 7200
+# Frames a project's support trips may leave uncounted between two progress events, after which they
+# count again (Collection.support_trip). The longest heal a Red hunt finished took 7,823 frames, and a
+# Yellow training trip of 4,011 with the walk back it may take could run 11,211, so two minutes twice
+# cover both.
+SUPPORT_CEILING = 2 * IDLE_BUDGET
 # Frames a project that meets no wild Pokémon is expected to take once there, by kind. A catch is
 # priced from the cartridge's encounter odds in planning/cost.py instead. A project stands down once
 # it spent three times its expected frames, travel included, without progress. Training keeps its own
@@ -1105,13 +1110,10 @@ class Collection:
         self.activity_events = []
         return events
 
-    def spend_budget(self, project, s, delta, new_flags):
-        """Count ``delta`` frames against the project's budget.
-
-        A new Pokédex entry, a catch, trainee experience or a new event flag is progress and gives the
-        project its whole budget again. The count is kept with the save, so a restart or a project
-        that idled out and comes back later does not start over.
-        """
+    @staticmethod
+    def progress(project, s, new_flags):
+        """The project's progress events since the last frame: a new Pokédex entry, a catch, trainee
+        experience or a new event flag. Any of them clears the frames its support trips left uncounted."""
         gains = project.get('gains', {})
         mark = [len(s.owned), gains.get('catches', 0), gains.get('experience', 0)]
         seen = project.setdefault('progress_mark', mark)
@@ -1120,6 +1122,16 @@ class Collection:
         if new_flags:
             events += (ProgressEvent('flag'),)
         project['progress_mark'] = mark
+        if events:
+            project.pop('uncounted', None)
+        return events
+
+    def spend_budget(self, project, delta, events):
+        """Count ``delta`` frames against the project's budget.
+
+        Any progress event gives the project its whole budget again. The count is kept with the save, so
+        a restart or a project that idled out and comes back later does not start over.
+        """
         key, budget = budget_key(project), project_budget(project)
         self.director.monitor.start(key, budget=budget)
         self.director.monitor.observe(key, delta, events)
@@ -1148,20 +1160,28 @@ class Collection:
         Mt. Moon walked back for over two minutes, and the hunt stood down on Route 4 before it reached
         the cave. A hunt on Seafoam Islands 1F healed first from B1F, and its search on 1F never ended
         the walk back.
+
+        Past SUPPORT_CEILING frames left uncounted since the project's last progress, the trip ends and
+        frames count again until the next progress. Each heal folded the walk back into the trip, so the
+        Seafoam hunt counted nothing for six game hours.
         """
         trip = project.get('support_trip')
+        if project.get('uncounted', 0) >= SUPPORT_CEILING:
+            project.pop('support_trip', None)
+            return False
         if support:
             if trip is None:
                 trip = project['support_trip'] = {'map': s.map, 'frames': 0, 'return': 0}
             trip['frames'] += trip['return'] + delta
             trip['return'] = 0
-            return True
-        if trip is None:
+        elif trip is None:
             return False
-        if s.map in (trip['map'], project.get('map')) or trip['return'] >= max(IDLE_BUDGET, trip['frames']):
+        elif s.map in (trip['map'], project.get('map')) or trip['return'] >= max(IDLE_BUDGET, trip['frames']):
             project.pop('support_trip')
             return False
-        trip['return'] += 0 if s.in_battle else delta
+        else:
+            trip['return'] += 0 if s.in_battle else delta
+        project['uncounted'] = project.get('uncounted', 0) + delta
         return True
 
     def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
@@ -1276,8 +1296,9 @@ class Collection:
             if training_reason and not s.in_battle and not finished:
                 self.abandon(training_reason)
                 return
+            events = self.progress(project, s, new_flags)
             if budgeted(project):
-                self.spend_budget(project, s, spent, new_flags)
+                self.spend_budget(project, spent, events)
             if finished or (self.remaining <= 0 and (project['method'] != 'train' or not s.in_battle)):
                 # A project done or out of budget starts its next turn with the whole budget.
                 self.director.monitor.set_spent(budget_key(project), 0)
