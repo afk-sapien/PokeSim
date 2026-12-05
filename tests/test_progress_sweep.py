@@ -9,10 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim import adventure_records
+from pokesim import adventure_records, progress_events
 from pokesim.app import progress_sweep
 from pokesim.app.watchdog import Limits, Watchdog
+from pokesim.events import Event
+from pokesim.gen2 import journal as gen2_journal
+from pokesim.gen2.emulator import Event as Gen2Event
 from pokesim.state import schema
+from pokesim.store import Store
 from test_watchdog import AID, Clock, FakeRegistry, Process, game, status
 
 HOUR = 3600
@@ -40,8 +44,9 @@ class Adventure:
         self.db.execute('INSERT INTO events(ts, type, title, map) VALUES (?,?,?,?)', (ts, kind, title, place))
 
     def caught(self, ts, species):
-        """A catch's progress row, and its journal entry, as a new Pokédex entry writes them."""
+        """A catch's receipt, its journal entry and its Pokédex entry's row, as a new Pokédex entry writes them."""
         self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'catch', ?, 0)", (ts, species))
+        self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'dex', ?, 1)", (ts, species))
         self.event(ts, 'catch')
 
 
@@ -194,6 +199,112 @@ def test_a_new_entry_after_a_rewind_is_progress_and_a_replayed_one_is_not(tmp_pa
     adventure.row((catch[0] + 2 * HOUR, *catch[1:]))
     path = tmp_path / 'adventures' / AID / 'pokesim.sqlite'
     assert progress_sweep.read(path, 1).last == (catch[0] + 2 * HOUR if progress else catch[0])
+
+
+class Game:
+    """One game's journal as the running game writes it, through Store.add_event. The headline row, the
+    entry and each of its progress rows take their own times in that order, so a receive row an entry
+    writes comes after the row its owned count rose in."""
+
+    def __init__(self, store, generation):
+        self.store, self.generation = store, generation
+        self.event = Gen2Event if generation == 2 else Event
+        # Seven badges and 59 owned, the Red story rows' counts.
+        self.owned = set(range(100, 159))
+        self.write('badge')
+
+    def snapshot(self):
+        return SimpleNamespace(valid=True, started=True, badges=0b1111111, owned=set(self.owned), seen=set(self.owned),
+                               map_name='Route 1', playtime=(0, 0, 0), generation=self.generation, in_battle=0)
+
+    def write(self, kind, **fields):
+        self.store.add_event(self.event(kind, 'entry', **fields), self.snapshot(), None, None)
+
+    def entry(self, species, kind):
+        """A new owned species, journaled as each game does it."""
+        before = self.snapshot()
+        self.owned.add(species)
+        if self.generation == 1:
+            # events.py: one entry for the species, a catch, an obtain or an evolution, tagged dex.
+            self.write(kind, progress='dex', species=species)
+            return
+        # gen2/emulator.py: the Pokédex entry for any new owned species first, then the party's own entries.
+        names = SimpleNamespace(species={})
+        self.store.add_event(gen2_journal.catch(names, species, before, self.snapshot(), Gen2Event),
+                             self.snapshot(), None, None)
+        if kind == 'hatch':
+            self.write('hatch', species=species)
+        elif kind == 'evolve':
+            self.write('evolve')
+
+    def catch(self, species):
+        # The cartridge hook writes the receipt before the next reading journals the catch.
+        progress_events.write(self.store, 'catch', species=species)
+        self.entry(species, 'catch')
+
+    def rewind(self, *species):
+        """A reload to a save from before these catches. The next entry writes the lower row."""
+        self.owned -= set(species)
+        self.write('trainer')
+
+    def row(self):
+        """The time of the newest headline row."""
+        return self.store.db.execute('SELECT ts FROM progress ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+
+    def last(self):
+        return progress_sweep.read(self.store.dir / 'pokesim.sqlite', self.generation).last
+
+
+@pytest.fixture
+def played(tmp_path):
+    store = Store(tmp_path / 'adventures' / AID)
+    yield lambda generation: Game(store, generation)
+    store.close()
+
+
+def test_a_gen2_hatch_below_the_old_high_is_progress_and_the_next_replay_is_not(played):
+    """Gold journals a hatched species' Pokédex entry, with the owned rise, before the hatch entry and its
+    receive row. A replayed catch after it restores the old high and is no new entry."""
+    gold = played(2)
+    gold.catch(16)
+    gold.catch(19)
+    gold.rewind(16, 19)
+    gold.entry(175, 'hatch')
+    hatched = gold.row()
+    gold.catch(16)
+    assert hatched <= gold.last() < gold.row()
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_first_evolution_below_the_old_high_is_progress(played, generation):
+    """An evolution writes no catch or receive row, only its Pokédex entry."""
+    run = played(generation)
+    run.catch(16)
+    run.catch(19)
+    run.rewind(16, 19)
+    run.entry(17, 'evolve')
+    assert run.last() >= run.row()
+
+
+def test_a_gen1_obtain_below_the_old_high_is_progress(played):
+    """Red writes an obtain's receive row in the entry's own transaction, after its headline row."""
+    red = played(1)
+    red.catch(16)
+    red.catch(19)
+    red.rewind(16, 19)
+    red.entry(25, 'obtain')
+    assert red.last() >= red.row()
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_reload_loop_replaying_one_catch_never_moves_the_last_progress(played, generation):
+    run = played(generation)
+    run.catch(16)
+    first = run.last()
+    for _ in range(3):
+        run.rewind(16)
+        run.catch(16)
+        assert run.last() == first
 
 
 def test_a_restart_counts_the_new_game_from_its_own_start(tmp_path):
