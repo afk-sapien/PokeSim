@@ -22,12 +22,14 @@ class PlayClock:
             self.frames += frames
 
     def restore(self, data):
+        """Go on from the save ``data`` without taking back a frame played. The exempt count stays the live
+        one: on the same game a save's is never above it, and a save from before an owner restart holds the
+        old game's count, which would hide that much quiet in the new one."""
         if data:
             other = PlayClock(data)
             self.frames = max(self.frames, other.frames)
             self.initialized = self.initialized or other.initialized
             self.lower_bound = self.lower_bound or other.lower_bound
-            self.exempt = max(self.exempt, other.exempt)
 
     def state_dict(self):
         return {'frames': self.frames, 'initialized': self.initialized,
