@@ -24,21 +24,28 @@ AFTER = 150
 
 class Hunt:
     """A Red hunt as a decision reads it (invariants.decided): its key, the frames its budget has left, the
-    frames it expects per target met (Collection.encounter_frames) and its target, any species. Out of
-    budget it stands down, and a plain goal runs next. A ``price`` of None is a plain goal from the start."""
+    frames it expects per target met (Collection.encounter_frames), its target, any species, and whether the
+    decision spent its budget (Collection.spent_budget). Out of budget it stands down, and a plain goal runs
+    next. A ``price`` of None is a plain goal from the start. ``away`` is the first and last game minute of a
+    support trip, or a visit that sets the hunt aside, when it meets nothing and its budget counts nothing."""
     repeats = None
 
-    def __init__(self, budget=BUDGET, price=PRICE):
-        self.ends, self.price, self.frame = budget, price, 0
+    def __init__(self, budget=BUDGET, price=PRICE, away=None):
+        self.budget, self.price, self.away = budget, price, away
+        self.frame = self.spent = 0
+        self.spent_budget = False
         self.project_key, self.project = ('hunt', {'method': 'surf'}) if price else ('walk', {'method': 'walk'})
 
     @property
     def hunting(self):
         return self.project_key == 'hunt'
 
+    def searching(self, frame):
+        return self.hunting and not (self.away and self.away[0] <= frame // MINUTE <= self.away[1])
+
     @property
     def remaining(self):
-        return self.ends - self.frame if self.hunting else 0
+        return self.budget - self.spent if self.hunting else 0
 
     def encounter_frames(self):
         return self.price if self.hunting else None
@@ -50,9 +57,12 @@ class Hunt:
         return []
 
     def decide(self, frame):
-        self.frame = frame
-        if self.hunting and frame >= self.ends:
-            self.project_key, self.project = 'walk', {'method': 'walk'}
+        delta, self.frame = frame - self.frame, frame
+        self.spent_budget = self.searching(frame)
+        if self.spent_budget:
+            self.spent += delta
+            if self.spent >= self.budget:
+                self.project_key, self.project = 'walk', {'method': 'walk'}
 
 
 def worker(store, collection):
@@ -85,7 +95,7 @@ def play(tmp_path, collection, until, meet=None, alerts=False):
             stall.check(frame, frame / 60)
             if stall.capture_due(frame):
                 trips.append((minute, 'stall'))
-            if meet and collection.hunting and frame // meet > (frame - MINUTE) // meet:
+            if meet and collection.searching(frame) and frame // meet > (frame - MINUTE) // meet:
                 progress_events.encounter(store, 1, b'\x00\x00')
             collection.decide(frame)
             decided(host, SNAPSHOT, RunMemory())
@@ -128,6 +138,17 @@ def test_the_worker_sends_a_healthy_hunts_budget_end_as_both_lines(tmp_path):
     stands down the plain hour from there."""
     trips, _ = play(tmp_path, Hunt(), END + AFTER, meet=PRICE, alerts=True)
     assert trips == [(ALERT_AFTER_END, 'alert'), (STALL_AFTER_END, 'stall'), (STALL_AFTER_END, 'ledger')]
+
+
+def test_a_healthy_hunt_away_from_its_search_keeps_the_plain_lines_from_the_stretch_start(tmp_path):
+    """The hold is the hunt's budget end only while the hunt spends that budget. A support trip, or a visit
+    that sets the hunt aside, spends none, so an end read from it would move a frame forward each frame and
+    never arrive. Away from its search the plain lines count from the stretch start: the Seafoam hunt leaves
+    at game minute 130, past both, so the watchdog's alert and a ledger rung come at the first decision away
+    and the stall at the guards' next pass."""
+    trips, host = play(tmp_path, Hunt(away=(130, 10_000)), 140, meet=PRICE, alerts=True)
+    assert trips == [(130, 'ledger'), (130, 'alert'), (131, 'stall')]
+    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
 
 
 # Each run below plays two and a half game hours, inside the Seafoam budget.

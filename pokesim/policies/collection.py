@@ -683,6 +683,10 @@ class Collection:
         # The project under way, a GoalRun (planning/goals.py), or None.
         self.project = None
         self.remaining = 0
+        # Whether the last read counted frames against the project's budget, and whether it ended the
+        # project on its budget. The quiet lines hold at a healthy hunt's budget end only on a read that
+        # spent it (invariants.hunt_lines).
+        self.spent_budget = self.budget_out = False
         self.last_frame = None
         # The cartridge's encounter odds, which the host attaches once per adventure. None prices
         # every catch with the unpriced estimate.
@@ -1235,6 +1239,7 @@ class Collection:
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
         delta = max(0, min(120, raw))
         self.last_frame = s.frame
+        self.spent_budget = self.budget_out = False
         self.completed_champion |= champion(s)
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
             if event_set(s.event_flags, flag):
@@ -1265,6 +1270,7 @@ class Collection:
             # not. A Yellow hunt on Route 21 ran out of its expedition budget after three box changes.
             away = self.support_trip(project, s, support, delta)
             spent = 0 if away else delta
+            self.spent_budget = not away
             if project['method'] == 'marathon':
                 before = project['checkpoint']
                 progressed, marathon_finished = marathon.observe(
@@ -1358,6 +1364,7 @@ class Collection:
                 project.pop('budget_frames', None)
             if finished or (self.remaining <= 0 and (project['method'] != 'train' or not s.in_battle)):
                 reason = 'Target reached' if finished else 'Expedition time budget reached'
+                self.budget_out = not finished
                 self.log_budget_end(project, reason)
                 # A project done or out of budget starts its next turn with the whole budget.
                 self.director.monitor.set_spent(budget_key(project), 0)

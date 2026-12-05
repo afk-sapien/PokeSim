@@ -526,6 +526,34 @@ def test_a_trip_that_heals_again_and_again_away_from_the_hunt_is_cut():
     assert c.director.monitor.spent('budget:ditto') == 3720
 
 
+def test_a_decision_says_whether_the_hunt_spent_its_budget_and_whether_the_budget_ran_out():
+    # The quiet lines hold at a healthy hunt's budget end only on a decision where the hunt itself spent
+    # budget (invariants.hunt_lines). A support trip, the walk back from it and a visit that sets the hunt
+    # aside spend none. The budget running out is the hunt's own stand-down, an idle one is not.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    spent, frame = [], 0
+    for route, frames, kw in (('ROUTE_2', 240, {}), ('ROUTE_1', 240, {'support': True}), ('ROUTE_3', 240, {}),
+                              ('ROUTE_2', 240, {}), ('ROUTE_2', 240, {'suspended': True})):
+        for _ in range(frames // 120):
+            frame += 120
+            c.observe(state(frame=frame, map=MAPS[route], x=frame % 20), **kw)
+            spent.append((c.spent_budget, c.budget_out))
+    assert spent == [(True, False)] * 2 + [(False, False)] * 4 + [(True, False)] * 2 + [(False, False)] * 2
+    c.remaining = 120
+    frame += 120
+    c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
+    assert c.project is None and (c.spent_budget, c.budget_out) == (True, True)
+    frame += 120
+    c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
+    assert (c.spent_budget, c.budget_out) == (False, False)
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    while c.project is not None:
+        frame += 120
+        c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
+    assert 'No encounter' in c.history[-1] and not c.budget_out
+
+
 def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog):
     # A Red hunt ran 53.5 game minutes against a 31.6 minute budget with no progress, and nothing said where
     # the frames its budget did not count went. A reset and an end each log them by why.

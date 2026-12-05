@@ -541,11 +541,16 @@ def hunt_lines(host, watch, collection):
     a quarter of the expected rate or better (progress_events.GoalWatch.healthy), and put the defaults back
     otherwise. StallWatch's alert and stall, the quiet_unclimbed rung (Quiet) and the progress ledger read
     the same end, and each starts its stretch again there once play passes it. Gold, Silver and Crystal
-    never come here, so they keep the default lines."""
+    never come here, so they keep the default lines.
+
+    The hold applies only on a decision that spent the hunt's budget (Collection.spent_budget). A support
+    trip, or a visit that sets the hunt aside, spends none, so an end read there would move a frame forward
+    each frame and never arrive: the defaults are in force, from the stretch start."""
     frames = host.play_clock.frames
     price = getattr(collection, 'encounter_frames', None)
     price = price() if price is not None and watch.found else None
-    ends = frames + max(0, collection.remaining) if watch.healthy(frames, price) else None
+    held = getattr(collection, 'spent_budget', False) and watch.healthy(frames, price)
+    ends = frames + max(0, collection.remaining) if held else None
     if (stall := getattr(host, 'stall', None)) is not None:
         stall.hunt(ends, frames, time.time())
     if (counters := getattr(host, 'invariants', None)) is not None:
