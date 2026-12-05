@@ -1,6 +1,6 @@
 # Readiness after any trainer loss
 
-Status: proposal, measured, not built. The counterfactual fails ruling 5 (section 5), so this note asks for no build. Every `file:line` is on main at 2878e006.
+Status: not built. The counterfactual fails ruling 5 (section 5). Every `file:line` is on main at 2878e006.
 
 A loss to a boss raises the loss bar: the team trains before the next try. A loss to any other trainer raises nothing, so the run walks straight back in. This note proposes one rule on the loss bar that already exists, then measures it. It adds no area wall rule and no wall table.
 
