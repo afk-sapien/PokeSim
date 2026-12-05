@@ -1,0 +1,160 @@
+"""A worker restart keeps the quiet stretch (stalls.StallWatch) beside the PlayClock it counts on.
+
+The watchdog keeps no window of its own and reads the quiet minutes from the worker's status, so a worker
+that started its stretch again at every restart, more often than the alert line, never alerted. A Red,
+Blue or Yellow worker also keeps its running hunt's rate (progress_events.GoalWatch), so a healthy hunt
+keeps its hold through a restart instead of stalling on the stretch it kept.
+"""
+import json
+import os
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from pokesim import progress_events
+from pokesim.emulator import Emulator
+from pokesim.play_clock import PlayClock
+from pokesim.progress_events import GoalWatch
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, KEY, StallWatch, worker_watch
+from pokesim.store import Store
+
+
+def quiet_stretch():
+    """A stretch that began at game minute 90, alerted and captured at 300, holds a boss attempt's clocks
+    and a healthy hunt's end, and already kept its save from before the stall."""
+    stall = StallWatch()
+    stall.progress(90 * MINUTE, 1000.0)
+    assert stall.check(300 * MINUTE, 5000.0) and stall.capture_due(300 * MINUTE)
+    stall.fresh = False
+    stall.attempt()
+    stall.hunt(400 * MINUTE)
+    return stall
+
+
+def kept(stall):
+    return {name: getattr(stall, name) for name in StallWatch.KEPT}
+
+
+def test_a_restored_stall_watch_goes_on_with_the_stretch_it_kept():
+    stall = quiet_stretch()
+    back = StallWatch().restore(json.loads(json.dumps(stall.state_dict())))
+    assert kept(back) == kept(stall) and back.held == stall.held
+    # The stretch goes on: no second alert inside the repeat window, no second capture, the same quiet time.
+    assert back.check(301 * MINUTE, 5060.0) is None and not back.capture_due(301 * MINUTE)
+    assert back.game_minutes(301 * MINUTE) == 211
+    # A store with nothing kept, or something else, starts the stretch at the first check as before.
+    for saved in (None, {}, 'x', []):
+        assert kept(StallWatch().restore(saved)) == kept(StallWatch())
+
+
+def test_the_worker_watch_reads_the_stretch_from_the_store_on_the_configured_lines(tmp_path):
+    from pokesim import config
+    with closing(Store(tmp_path)) as store:
+        store.set(KEY, quiet_stretch().state_dict())
+        stall = worker_watch(store)
+        assert kept(stall) == kept(quiet_stretch())
+        assert stall.game_frames == config.STALL_ALERT_GAME_MINUTES * MINUTE
+        assert stall.real_seconds == config.STALL_ALERT_REAL_MINUTES * 60
+        assert stall.repeat_seconds == config.STALL_ALERT_REPEAT_HOURS * 3600
+
+
+def test_a_goal_watch_resumes_the_rate_of_the_goal_a_restart_left_only_for_that_goal(tmp_path):
+    with closing(Store(tmp_path)) as store:
+        store.clock = lambda: 500 * MINUTE
+        watch = GoalWatch()
+        watch.key, watch.found, watch.began = 'hunt:surf', 3, 80 * MINUTE
+        saved = json.loads(json.dumps(watch.state_dict()))
+        same = GoalWatch().restore(saved)
+        same.observe(store, 'hunt:surf')
+        assert (same.key, same.found, same.began) == ('hunt:surf', 3, 80 * MINUTE)
+        other = GoalWatch().restore(saved)
+        other.observe(store, 'walk:x')
+        other.observe(store, 'hunt:surf')
+        assert other.found == 0 and other.began == 500 * MINUTE
+        # A new game keeps nothing of the old one's rate.
+        new = GoalWatch().restore(saved)
+        new.restart()
+        new.observe(store, 'hunt:surf')
+        assert new.found == 0 and new.began == 500 * MINUTE
+        for nothing in (None, {}, 'x'):
+            fresh = GoalWatch().restore(nothing)
+            fresh.observe(store, 'hunt:surf')
+            assert fresh.found == 0 and fresh.began == 500 * MINUTE
+
+
+def red_shell(store):
+    """The half of a Red worker that _autosave reads (tests/test_play_clock.py)."""
+    from pokesim.audio import AudioFeed
+    from pokesim.legendary import LegendaryRecovery
+    from test_events import snap
+    emu = Emulator.__new__(Emulator)
+    emu.store, emu.snapshot, emu.audio, emu._audio_enabled = store, snap(), AudioFeed(), False
+    emu.play_clock = PlayClock()
+    emu.policy = Mock()
+    emu.policy.state_dict.return_value = {}
+    emu.mem = Mock()
+    emu.mem.to_dict.return_value = {}
+    emu.rom_sha1, emu.pb = 'test-rom', Mock(rom_sha256='booted-bytes')
+    emu.frame = emu.executed_frames = 0
+    emu.legendary_recovery = LegendaryRecovery()
+    emu._state_bytes = lambda: b'save'
+    return emu
+
+
+def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_rate_beside_the_play_clock(tmp_path):
+    with closing(Store(tmp_path)) as store:
+        emu = red_shell(store)
+        emu.stall = quiet_stretch()
+        emu.goal_watch = GoalWatch()
+        emu.goal_watch.key, emu.goal_watch.found, emu.goal_watch.began = 'hunt:surf', 3, 80 * MINUTE
+        emu._autosave()
+    with closing(Store(tmp_path)) as store:
+        assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
+        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+
+
+def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tmp_path):
+    with closing(Store(tmp_path)) as store:
+        emu = red_shell(store)
+        emu._boot, emu.input_epoch = Mock(), 0
+        emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
+        emu.stall = quiet_stretch()
+        store.set(KEY, emu.stall.state_dict())
+        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE})
+        emu._handle_command('restart', None)
+        assert kept(emu.stall) == kept(StallWatch())
+        assert not store.get(KEY) and not store.get(progress_events.WATCH_KEY)
+
+
+def test_a_red_worker_built_again_on_its_store_goes_on_with_the_stretch_and_the_hunts_rate(tmp_path):
+    rom = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
+    if not rom.exists():
+        pytest.skip('no ROM')
+    with closing(Store(tmp_path)) as store:
+        store.set(KEY, quiet_stretch().state_dict())
+        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE})
+        emu = Emulator(store)
+        assert kept(emu.stall) == kept(quiet_stretch())
+        store.clock = lambda: 500 * MINUTE
+        emu.goal_watch.observe(store, 'hunt:surf')
+        assert (emu.goal_watch.found, emu.goal_watch.began) == (3, 80 * MINUTE)
+
+
+def test_a_gold_silver_or_crystal_autosave_keeps_the_quiet_stretch_and_a_restart_drops_it(tmp_path):
+    from pokesim.gen2.emulator import Emulator as Gen2
+    from pokesim.state import domains
+    with closing(Store(tmp_path)) as store:
+        emu = Gen2.__new__(Gen2)
+        emu.store, emu.play_clock, emu.policy = store, PlayClock(), Mock()
+        # An unreadable screen keeps no checkpoint, but the clock and the stretch beside it are kept.
+        emu.snapshot = SimpleNamespace(valid=False)
+        emu.stall = quiet_stretch()
+        emu._autosave()
+        assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
+    # The owner restart's transaction empties the stretch in both generations, and the rate in Gen I only.
+    assert {KEY, progress_events.WATCH_KEY} <= {domain.key for domain in domains.restarted(1)}
+    assert KEY in {domain.key for domain in domains.restarted(2)}
+    assert progress_events.WATCH_KEY not in {domain.key for domain in domains.restarted(2)}

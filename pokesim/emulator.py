@@ -42,7 +42,7 @@ from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, worker_watch  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -144,8 +144,9 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         achievements = store.events(limit=1, types=('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'))
         self.last_achievement = achievements[0] if achievements else None
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        # A worker restart goes on with the quiet stretch, and the running hunt's rate that holds its lines.
+        self.stall = worker_watch(store)
+        self.goal_watch.restore(store.get(progress_events.WATCH_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.supervisor = Supervisor(store)
         self.commands: queue.Queue = queue.Queue()
@@ -624,6 +625,11 @@ class Emulator(EmulatorBase):
         if self.store.get("trade_hold") and not trade_prepare:
             return
         self.store.set("play_clock", self.play_clock.state_dict())
+        # So do the quiet stretch and the running hunt's rate, so a worker restart goes on with both.
+        if (stall := getattr(self, 'stall', None)) is not None:
+            self.store.set(STALL_KEY, stall.state_dict())
+        if (watch := getattr(self, 'goal_watch', None)) is not None:
+            self.store.set(progress_events.WATCH_KEY, watch.state_dict())
         # The goals' stand-downs and spent frames sit beside the clock they count on, not in the save.
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
@@ -1026,6 +1032,9 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         self.last_achievement = None
         self.play_clock = PlayClock()
+        # The old game's quiet stretch counted on its clock, which the new game starts again at 0.
+        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
+                                config.STALL_ALERT_REPEAT_HOURS)
         # Gift spacing counts on the PlayClock, so the last game's gift frame means nothing on the new clock.
         self._reward_frame = None
         self.snapshot = None

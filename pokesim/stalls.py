@@ -23,6 +23,8 @@ GEN1_HELD_RISE = True
 # The library watchdog's no_progress alert line, an hour of play as it always was. The worker sends it in
 # its status with the quiet time, so the watchdog keeps no clock of its own.
 ALERT_GAME_MINUTES = 60
+# The store key a worker keeps its StallWatch under, beside the PlayClock it counts on (StallWatch.state_dict).
+KEY = 'stall-watch-v1'
 
 
 class StallWatch:
@@ -53,6 +55,26 @@ class StallWatch:
         self.captured = None
         # The PlayClock frame where a healthy hunt's budget runs out, or None.
         self.ends = None
+
+    # What a worker restart keeps (state_dict): each is a PlayClock frame, a time.time() or a flag, none of
+    # which a restart takes back.
+    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'ends')
+
+    def state_dict(self):
+        return {name: getattr(self, name) for name in self.KEPT}
+
+    def restore(self, saved):
+        """Go on with the quiet stretch a worker restart left (state_dict). The watchdog reads the quiet
+        minutes from the worker's status and keeps no window of its own, so a worker that started the
+        stretch again at each restart, more often than the alert line, never alerted. Nothing kept starts
+        the stretch at the first check, as before."""
+        if isinstance(saved, dict):
+            for name in self.KEPT:
+                if name in saved:
+                    setattr(self, name, saved[name])
+            if self.held is not None:
+                self.held = tuple(self.held)
+        return self
 
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
@@ -146,6 +168,13 @@ class StallWatch:
             return False
         self.captured = self.frame
         return True
+
+
+def worker_watch(store):
+    """A worker's StallWatch on the configured lines, going on with the quiet stretch ``store`` kept."""
+    from . import config
+    return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
+                      config.STALL_ALERT_REPEAT_HOURS).restore(store.get(KEY))
 
 
 def held(snapshot):

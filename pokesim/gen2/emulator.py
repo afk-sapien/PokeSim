@@ -28,7 +28,7 @@ from ..planning import decide
 from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
 from ..runtime.supervision import hold_report, report as stuck_report
-from ..stalls import LoopGuard, StallWatch, collected
+from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, worker_watch
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
@@ -220,8 +220,8 @@ class Emulator(EmulatorBase):
         self.progress_frame = 0
         self.progress_key = None
         self.explored = set()
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
+        self.stall = worker_watch(store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
                                                 supervised=True)
@@ -437,6 +437,9 @@ class Emulator(EmulatorBase):
             self._remember_clock(clock_elapsed(self.pb))
         # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
         self.store.set('play_clock', self.play_clock.state_dict())
+        # So is the quiet stretch, so a worker restart goes on with it.
+        if (stall := getattr(self, 'stall', None)) is not None:
+            self.store.set(STALL_KEY, stall.state_dict())
         # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
         self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
