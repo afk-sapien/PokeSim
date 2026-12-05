@@ -321,6 +321,28 @@ def budget_key(project):
     return 'budget:' + project.get('key', project['method'])
 
 
+# Why a project's clock leaves frames uncounted: its support trips and the walk back from them
+# (Collection.support_trip), another goal's visit that sets a budgeted project aside, and frames past the
+# 120 one read counts (Collection.observe).
+UNCOUNTED = ('support', 'walk', 'suspended', 'gap')
+
+
+def tally(project, reason, frames):
+    """Add ``frames`` the project's clock left uncounted for ``reason``. Progress clears them."""
+    if frames > 0:
+        counts = project.setdefault('budget_frames', {})
+        counts[reason] = counts.get(reason, 0) + frames
+
+
+def budget_line(project, outcome, counted):
+    """The log line of a budgeted project whose budget resets or ends: its key, its budget, the ``counted``
+    frames and those left uncounted since its last progress, by why."""
+    counts = project.get('budget_frames', {})
+    skipped = ', '.join(f'{reason} {counts.get(reason, 0)}' for reason in UNCOUNTED)
+    return (f'{budget_key(project)} {outcome}: budget {round(project_budget(project))}, counted {counted}, '
+            f'not counted {sum(counts.values())} ({skipped})')
+
+
 def project_label(project):
     """A project's name in the plan history."""
     return name(project['species']) if project.get('species') else project['method'].title()
@@ -1049,6 +1071,7 @@ class Collection:
         if not self.project:
             return False
         project = self.project
+        self.log_budget_end(project, reason)
         self.end_pin(self.project_key, failure)
         self.record_quality_search()
         self.finish_marathon(False)
@@ -1113,7 +1136,7 @@ class Collection:
     @staticmethod
     def progress(project, s, new_flags):
         """The project's progress events since the last frame: a new Pokédex entry, a catch, trainee
-        experience or a new event flag. Any of them clears the frames its support trips left uncounted."""
+        experience or a new event flag."""
         gains = project.get('gains', {})
         mark = [len(s.owned), gains.get('catches', 0), gains.get('experience', 0)]
         seen = project.setdefault('progress_mark', mark)
@@ -1122,19 +1145,28 @@ class Collection:
         if new_flags:
             events += (ProgressEvent('flag'),)
         project['progress_mark'] = mark
-        if events:
-            project.pop('uncounted', None)
         return events
 
     def spend_budget(self, project, delta, events):
         """Count ``delta`` frames against the project's budget.
 
-        Any progress event gives the project its whole budget again. The count is kept with the save, so
-        a restart or a project that idled out and comes back later does not start over.
+        Any progress event gives the project its whole budget again, and logs the budget line of the frames
+        before it. The count is kept with the save, so a restart or a project that idled out and comes
+        back later does not start over.
         """
         key, budget = budget_key(project), project_budget(project)
-        self.director.monitor.start(key, budget=budget)
-        self.director.monitor.observe(key, delta, events)
+        monitor = self.director.monitor
+        monitor.start(key, budget=budget)
+        if events:
+            outcome = 'reset by ' + ', '.join(event.kind for event in events)
+            log.info(budget_line(project, outcome, monitor.spent(key) + delta))
+        monitor.observe(key, delta, events)
+
+    def log_budget_end(self, project, reason):
+        """Log the budget line of a budgeted ``project`` that ends for ``reason``."""
+        if budgeted(project):
+            spent = self.director.monitor.spent(budget_key(project))
+            log.info(budget_line(project, f'ended ({reason})', spent))
 
     def record_quality_search(self, caught=False):
         """Count the ending hunt against its species' searches: a DV hunt always, and a hunt for a
@@ -1166,7 +1198,8 @@ class Collection:
         Seafoam hunt counted nothing for six game hours.
         """
         trip = project.get('support_trip')
-        if project.get('uncounted', 0) >= SUPPORT_CEILING:
+        counts = project.get('budget_frames', {})
+        if counts.get('support', 0) + counts.get('walk', 0) >= SUPPORT_CEILING:
             project.pop('support_trip', None)
             return False
         if support:
@@ -1181,12 +1214,13 @@ class Collection:
             return False
         else:
             trip['return'] += 0 if s.in_battle else delta
-        project['uncounted'] = project.get('uncounted', 0) + delta
+        tally(project, 'support' if support else 'walk', delta)
         return True
 
     def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
                 settling=False):
-        delta = max(0,min(120,s.frame - self.last_frame)) if self.last_frame is not None else 0
+        raw = s.frame - self.last_frame if self.last_frame is not None else 0
+        delta = max(0, min(120, raw))
         self.last_frame = s.frame
         self.completed_champion |= champion(s)
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
@@ -1201,6 +1235,12 @@ class Collection:
             # was given up in Victory Road with no new route in two minutes.
             self.project_maps = [s.map]
             self.project_flags = list(s.event_flags)
+        if self.project and budgeted(self.project):
+            # Frames past the 120 one read counts, and a visit that sets the project aside, count against
+            # nothing. Its budget line says so.
+            tally(self.project, 'gap', raw - delta)
+            if suspended:
+                tally(self.project, 'suspended', delta)
         idle = CONTINUE
         if self.project and (not suspended or self.project.rules.own_clock):
             project = self.project
@@ -1299,7 +1339,13 @@ class Collection:
             events = self.progress(project, s, new_flags)
             if budgeted(project):
                 self.spend_budget(project, spent, events)
+            if events:
+                # Progress clears the frames the project's clock left uncounted, so its support trips have
+                # their whole ceiling again (support_trip).
+                project.pop('budget_frames', None)
             if finished or (self.remaining <= 0 and (project['method'] != 'train' or not s.in_battle)):
+                reason = 'Target reached' if finished else 'Expedition time budget reached'
+                self.log_budget_end(project, reason)
                 # A project done or out of budget starts its next turn with the whole budget.
                 self.director.monitor.set_spent(budget_key(project), 0)
                 self.record_quality_search(caught=bool(finished))
@@ -1308,8 +1354,7 @@ class Collection:
                     self.last_repeat[str(project.get('species'))] = self.clock
                 self.history = (self.history + [f'{"Completed" if finished else "Will revisit"}: {rules.label(project)}'])[-6:]
                 progressed = bool(project.get('gains', {}).get('experience', 0) or project.get('gains', {}).get('catches', 0))
-                self.director.finish(project, self.clock, bool(finished),
-                                     'Target reached' if finished else 'Expedition time budget reached', progressed)
+                self.director.finish(project, self.clock, bool(finished), reason, progressed)
                 self.end_pin(self.project_key)
                 self.project = None
             elif idle.stand_down and not s.in_battle:

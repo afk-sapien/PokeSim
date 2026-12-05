@@ -1,9 +1,10 @@
 from dataclasses import replace
+import logging
 import random
 
 import pytest
 
-from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex
+from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex, project_budget
 from pokesim.policies.ledger import funds_needed
 from pokesim.policies.battle import choose_battle, needs_healing
 from pokesim.policies.navigation import Navigator
@@ -508,6 +509,31 @@ def test_frames_support_trips_do_not_count_have_a_ceiling_between_progress_event
     assert c.director.monitor.spent('budget:ditto') == 0
     walk(c, frame, ('ROUTE_1', 1200, True), owned=frozenset({1, 2}))
     assert c.director.monitor.spent('budget:ditto') == 1200
+
+
+def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog):
+    # A Red hunt ran 53.5 game minutes against a 31.6 minute budget with no progress, and nothing said where
+    # the frames its budget did not count went. A reset and an end each log them by why.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    budget = round(project_budget(c.project))
+    with caplog.at_level(logging.INFO, logger='pokesim.policies.collection'):
+        # The first step has no frames before it, so the search counts 1080. The heal leaves from Route 1,
+        # and the walk back crosses Route 3 to the hunt's own map.
+        frame = walk(c, 0, ('ROUTE_2', 1200, False), ('ROUTE_1', 2400, True), ('ROUTE_3', 600, False),
+                     ('ROUTE_2', 120, False))
+        for _ in range(5):
+            frame += 120
+            c.observe(state(frame=frame, map=MAPS['ROUTE_2']), suspended=True)
+        # A read 600 frames after the last counts 120 of them.
+        frame = walk(c, frame + 480, ('ROUTE_2', 120, False))
+        frame = walk(c, frame, ('ROUTE_2', 360, False), owned=frozenset({1, 2}))
+        c.abandon('No encounter, training gain, or new route in two minutes')
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith('budget:')] == [
+        f'budget:ditto reset by dex: budget {budget}, counted 1440, not counted 4080 '
+        '(support 2400, walk 600, suspended 600, gap 480)',
+        f'budget:ditto ended (No encounter, training gain, or new route in two minutes): budget {budget}, '
+        'counted 240, not counted 0 (support 0, walk 0, suspended 0, gap 0)']
 
 
 def test_training_gains_keep_an_expedition_alive_and_a_reload_keeps_the_idle_count():
