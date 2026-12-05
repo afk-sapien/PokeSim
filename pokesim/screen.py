@@ -95,9 +95,16 @@ class Screen:
                 return "list"
         if "HOW MANY" in text:
             return "quantity"
-        if snapshot.textbox or (snapshot.in_battle and not self.cursor):
+        if snapshot.textbox or (snapshot.in_battle and not self.cursor) or self.page:
             return "dialogue"
         return "overworld"
+
+    @property
+    def page(self) -> bool:
+        """A full screen page with no text box that waits for A or B, as dialogue does: the Pokédex data page a sign
+        or a prize ball opens (HT and WT under the picture), or the diploma (its title and GAME FREAK at the foot)."""
+        return ((self.rows[6][9:11] == "HT" and self.rows[8][9:11] == "WT")
+                or ("DIPLOMA" in self.rows[2].upper() and "GAME FREAK" in self.rows[16]))
 
     def has(self, *words: str) -> bool:
         return all(w in self.text for w in words)

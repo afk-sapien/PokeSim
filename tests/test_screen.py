@@ -112,6 +112,42 @@ def test_menu_coordinates_without_visible_cursor_do_not_create_one():
     assert screen.kind(snap(textbox=True)) == 'dialogue'
 
 
+# The Pokédex data page a Fuchsia pen sign opened in a traced run, as tile ids. Every letter and digit is blanked but
+# the HT and WT labels, so it holds no name, number or entry. It has no text box and no cursor.
+DEX_PAGE = bytes.fromhex(
+    "6364646464646464646464646464646464646465662a231c150e07007f7f"
+    "7f7f7f7f7f7f7f7f7f67662b241d160f08017f7f7f7f7f7f7f7f7f7f7f67"
+    "662c251e171009027f7f7f7f7f7f7f7f7f7f7f67662d261f18110a037f7f"
+    "7f7f7f7f7f7f7f7f7f67662e272019120b047f7f7f7f7f7f7f7f7f7f7f67"
+    "662f28211a130c057f87937f7f7f607f7f617f67663029221b140d067f7f"
+    "7f7f7f7f7f7f7f7f7f67667f74f27f7f7f7f7f96937f7f7f7f7f7f7f7f67"
+    "68696b696b696b696b6b6b6b696b696b696b696a667f7f7f7f7f7f7f7f7f"
+    "7f7f7f7f7f7f7f7f7f67667f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f67"
+    "667f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f67667f7f7f7f7f7f7f7f7f"
+    "7f7f7f7f7f7f7f7f7f67667f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f67"
+    "667f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f67667f7f7f7f7f7f7f7f7f"
+    "7f7f7f7f7f7f7f7f7f676c6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6e")
+
+
+def test_a_pokedex_page_over_the_overworld_waits_for_a_button():
+    # A sign or a prize ball opens it outside battle. Read as the overworld, the walk went on pressing A at the sign
+    # that opened it, and opened it again.
+    from test_events import snap
+
+    memory = bytearray(0x10000)
+    memory[W_TILEMAP:W_TILEMAP + 360] = DEX_PAGE
+    assert Screen(memory).kind(snap()) == 'dialogue'
+    assert Screen(fake_mem({})).kind(snap()) == 'overworld'
+
+
+def test_the_diploma_waits_for_a_button():
+    # The diploma fills the screen inside its own border, so the text box corner is not where a text box puts it.
+    from test_events import snap
+
+    memory = fake_mem({2: '      Diploma', 6: '  Congrats! This', 16: '         GAME FREAK'})
+    assert Screen(memory).kind(snap()) == 'dialogue'
+
+
 def test_rows_decodes_every_tile_value_the_old_way():
     """A screen covering all 256 tile ids decodes as the per-tile implementation did."""
     from pokesim.ram import decode_text
