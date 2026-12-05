@@ -1193,8 +1193,8 @@ class Collection:
         the cave. A hunt on Seafoam Islands 1F healed first from B1F, and its search on 1F never ended
         the walk back.
 
-        TRIP_CEILING frames after the trip started, its frames count again until it ends where it would
-        have, and no new trip starts before then. A heal on the walk back stays part of the trip it
+        TRIP_CEILING frames after the trip started, its frames count again until the project is back on
+        either map, and no new trip starts before then. A heal on the walk back stays part of the trip it
         interrupts. Each heal on the way back to Seafoam Islands 1F did, so without the ceiling the hunt
         counted nothing for six game hours.
         """
