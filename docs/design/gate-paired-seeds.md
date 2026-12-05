@@ -1,6 +1,6 @@
 # Gate: paired seeds on a failing rung
 
-Status: approved by the lead on 2026-11-26 with the answers in section 7. The paired stage is built (PR 1). The restock, heal and PC shares are built and recorded, and none of them is judged (PR 2, section 3.1).
+Status: approved by the lead on 2026-11-26 with the answers in section 7, and its milestone rule changed by the lead on 2026-12-04 (section 7 item 6). The paired stage is built (PR 1), and judges story milestones as well as waste. The restock, heal and PC shares are built and recorded, and none of them is judged (PR 2, section 3.1).
 
 The ladder gate (`tools/stage_ladder.py gate`, `pokesim/replay/rung.py`) plays 30 game minutes from each of 59 rungs on goal seeds 7, 8 and 9. It fails a rung whose mean wasted share rises more than 2.0 points over `tools/ladder/gate-baseline.json`. This note proposes two changes: judge a rung that fails on waste on paired extra seeds, and charge the time a restock takes.
 
@@ -10,15 +10,16 @@ The ladder gate (`tools/stage_ladder.py gate`, `pokesim/replay/rung.py`) plays 3
 2. On blue/badges_4 the wasted share has a per-seed standard deviation of 5.1 points. A 3-seed mean then moves about 2.9 points on any such shift, more than the 2.0 limit.
 3. The battle goal fix, 2026-11-26: blue/badges_4 failed by 2.13 points on seeds 7 to 9. On 23 paired seeds the difference was +0.56 points, standard error 0.82.
 4. The Mt. Moon fix, 916bba2a: blue/post_game failed by 3.2 points and red/badges_6 by 2.6. On 23 paired seeds they gave +0.44 (standard error 0.57) and +1.65 (0.98).
+5. Story milestones move the same way. In 2026-12 a change whose new goal start reseeded crystal/badges_2 scored 0.33 milestones a seed on seeds 7 to 9 against a baseline of 0.67, since a rival fight that main won at frame 79,947 ended in a loss at 80,050 on one screen seed. On seeds 10 to 29 paired with main, the difference was 0.00, standard error 0.10, with 2 seeds gained and 2 lost. Main itself scored 0.55 on those 20 seeds.
 
 Each case took a hand run and a lead decision before a baseline moved.
 
 ## 2. Proposal: a paired stage
 
 1. The 3-seed gate stays the first screen, unchanged. It took 228 s for 59 rungs at 10 jobs on the last preflight.
-2. A rung that fails only on its wasted share goes to a paired stage. A new stall, more errors or fewer milestones fail as now.
+2. A rung that fails only on its wasted share, fewer story milestones or both goes to a paired stage. A new stall, more errors, a failed run or a tripped invariant counter fail as now and never go to the pairs.
 3. The paired stage checks out the merge base with origin/main in a temporary worktree. It plays the rung there on seeds 7 to 29, and on the head on seeds 10 to 29, since the screen already played 7 to 9. Both trees use `gate-rung`, so each seed meets the same rolls on both until the first goal start they do not share. On main the merge base is the head itself, so there the screen's verdict stands.
-4. It judges the mean paired difference over the 23 seeds against a 1.0-point limit. The gate report lists the 23 pairs, the mean, the standard error and the median, pass or fail. A paired failure also prints the per-goal frame sums on both trees, so the reviewer sees where the frames went.
+4. It judges the mean paired difference over the 23 seeds against a 1.0-point limit. The gate report lists the 23 pairs, the mean, the standard error and the median, pass or fail. A paired waste failure also prints the per-goal frame sums on both trees, so the reviewer sees where the frames went. The same pairs judge story milestones: the rung fails when its mean paired difference is below zero by more than its standard error. The report prints that mean, its error and the seeds that gained and lost, and marks a pass with a negative mean "passed inside the error". Every rung on the pairs is judged on both, whichever one failed the screen.
 5. A rung that passes this way keeps its baseline. A baseline move stays a reviewed change.
 
 On the three rungs measured, the two harmless shifts pass at 1.0 (+0.56 and +0.44). The first Mt. Moon version fails red/badges_6 at +1.65, which was a real cost of 17 story throws. A 2.0 limit would have passed it.
@@ -70,7 +71,7 @@ Measured on 2026-11-26 from file times:
 ## 5. What it leaves open
 
 1. The screen can still pass a real rise. With a per-seed standard deviation of 5.1, a 3-seed mean has one of 2.9 points, so a real 3-point rise lands under the limit about a third of the time. This stays open on purpose. A full paired pass over all rungs is about 2 hours and fits the local nightly later, not in these PRs.
-2. Stalls, errors and milestones keep the 3-seed rule.
+2. Stalls, errors, failed runs and tripped invariant counters keep the 3-seed rule.
 
 ## 6. Build, if approved
 
@@ -79,10 +80,16 @@ Measured on 2026-11-26 from file times:
 
 Each is about 1 to 2 hours of agent work plus one preflight.
 
-## 7. Decisions, 2026-11-26
+## 7. Decisions
+
+From 2026-11-26:
 
 1. Limit: 1.0 point on the paired mean over 23 seeds. A paired failure prints the 23 pairs and the per-goal sums.
 2. Support goals: PR 2 records restock, heal and PC shares and judges restock only. Heal and PC wait for a measured per-seed spread on main.
 3. Cap: 5 rungs.
 4. Section 5 item 1 stays open, with the full paired pass left for the local nightly.
 5. After the spread in section 3.1: restock, heal and PC are recorded and none is judged. The baseline's restock field is information for the gate line. A judged restock share waits for per-rung limits from the nightly pass.
+
+From 2026-12-04:
+
+6. Milestones: one rule for every rung the paired stage plays. A rung short of story milestones on the screen goes to the pairs, and fails when its mean paired difference is below zero by more than its standard error. The waste limit, every baseline and the 5-rung cap stay as they were. Stalls, errors, failed runs and tripped invariant counters never go to the pairs. The report prints each paired rung's milestone mean, error and seeds gained and lost, and marks a pass with a negative mean "passed inside the error".

@@ -433,22 +433,42 @@ def test_the_paired_judgment_passes_a_mean_rise_of_at_most_one_point():
     assert not stage_ladder.paired([(7, 10.0, 10.3), (8, 10.0, 11.72)])['passed']
 
 
-def test_only_a_rung_up_on_waste_alone_goes_to_the_paired_stage():
-    baseline = {'gold/badges_2': {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']},
-                'gold/badges_4': {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']},
-                'gold/badges_6': {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']},
-                'gold/badges_8': {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']}}
+def _milestones(lost, gained=()):
+    """23 paired milestone counts, one on both trees, with the head one short on ``lost`` and one up on ``gained``."""
+    return [(seed, 1, 1 - (seed in lost) + (seed in gained)) for seed in range(7, 30)]
+
+
+def test_the_paired_milestones_fail_only_below_zero_by_more_than_their_error():
+    # Two seeds gained and two lost, as crystal/badges_2 on seeds 10 to 29 under the Gen II loss note.
+    neutral = stage_ladder.paired_milestones(_milestones(lost={9, 15}, gained={10, 11}))
+    assert neutral['passed'] and (neutral['mean'], neutral['error'], neutral['gained'], neutral['lost']) == (0, 0.09, 2, 2)
+    # One seed down on the net stays inside the error.
+    inside = stage_ladder.paired_milestones(_milestones(lost={9, 15, 20}, gained={10, 11}))
+    assert inside['passed'] and (inside['mean'], inside['error']) == (-0.04, 0.1)
+    dropped = stage_ladder.paired_milestones(_milestones(lost={9, 12, 15, 18, 21, 24}))
+    assert not dropped['passed'] and (dropped['mean'], dropped['error'], dropped['lost']) == (-0.26, 0.09, 6)
+    # Every seed one short has no spread, so any drop fails.
+    assert not stage_ladder.paired_milestones(_milestones(lost=set(range(7, 30))))['passed']
+
+
+def test_only_a_rung_up_on_waste_or_short_of_milestones_alone_goes_to_the_paired_stage():
+    rungs = ('badges_2', 'badges_4', 'badges_6', 'badges_8', 'league_first', 'post_game', 'red', 'new_game')
+    baseline = {f'gold/{rung}': {'stall': None, 'errors': 0, 'waste': 10.0, 'story': ['fog']} for rung in rungs}
     results = [_result('badges_2', waste=12.5, story=['fog']), _result('badges_4', waste=12.5, errors=1, story=['fog']),
-               _result('badges_6', waste=11.0, story=['fog']), _result('badges_8', waste=25.0, story=['fog', 'storm'])]
-    # More errors fail as before, and a rung past its baseline keeps its own ten point limit.
-    assert [result['rung'] for result in stage_ladder.waste_only(results, baseline)] == ['badges_2']
+               _result('badges_6', waste=11.0, story=['fog']), _result('badges_8', waste=25.0, story=['fog', 'storm']),
+               _result('league_first', story=[]), _result('post_game', waste=30.0, story=[]),
+               _result('red', stall='quiet', story=[]), _result('new_game', errors=1, story=[])]
+    # Fewer milestones go to the pairs with or without more waste. A stall or more errors fail as before, with
+    # or without the milestones, and a rung past its baseline keeps its own ten point limit.
+    assert [result['rung'] for result in stage_ladder.pairable(results, baseline)] == [
+        'badges_2', 'league_first', 'post_game']
 
 
 def test_a_restock_rise_shows_on_the_gate_line_and_fails_nothing():
     # Restock moves more from seed to seed than the paired limit, so the reviewer sees it and nothing judges it.
     base = {'gold/badges_6': {'stall': None, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'story': ['fog']}}
     risen = _result('badges_6', restock=45.0, story=['fog'])
-    assert stage_ladder.compare([risen], base) == [] and stage_ladder.waste_only([risen], base) == []
+    assert stage_ladder.compare([risen], base) == [] and stage_ladder.pairable([risen], base) == []
     assert stage_ladder._gate_line(risen, base['gold/badges_6']).startswith(
         'gold/badges_6                   10.0% wasted ( +0.0), 45.0% restock (+40.0), 0 errors')
     # A baseline from before the restock share shows the share alone.
@@ -466,16 +486,21 @@ def test_the_shares_of_a_run_count_restock_heal_and_pc_goals_by_their_key():
                                                                           'pc': 0.0}
 
 
-def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None):
+def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None, head_waste=13.0, short=None,
+                 worse_seed=12):
     """A gate over red/badges_2 and red/badges_4 that plays no game. The head wastes 10% on badges_2 and
-    13% on badges_4 on every seed, the merge base ``base`` ``base_waste`` on badges_4, and both baselines
-    are 10%. ``head_only`` adds its stall or errors to the head's run on seed 12 alone."""
+    ``head_waste`` on badges_4 on every seed, the merge base ``base`` ``base_waste`` on badges_4, and both
+    baselines are 10%. ``head_only`` adds its stall or errors to the head's badges_4 run on ``worse_seed``
+    alone.
+    With ``short``, the badges_4 baseline earned one story milestone, and a run on badges_4 earns it unless
+    its seed is in ``short[tree]``."""
     root = tmp_path / 'ladders'
     _ladder(root, 'red', 1, '', ['badges_2', 'badges_4'])
     rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
+    four = dict(rung, milestones=1, story=['fog']) if short else rung
     (root / 'gate-baseline.json').write_text(json.dumps({
         'frames': stage_ladder.GATE_FRAMES, 'seeds': [7, 8, 9],
-        'rungs': {'red/badges_2': rung, 'red/badges_4': rung}}), encoding='utf-8')
+        'rungs': {'red/badges_2': rung, 'red/badges_4': four}}), encoding='utf-8')
     calls = []
 
     def fake(command, env, **_):
@@ -483,9 +508,10 @@ def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=Non
         rung, out, seed = command[at + 2], Path(command[at + 3]), int(command[command.index('--seed') + 1])
         tree = 'base' if command[3] == 'base-python' else 'head'
         calls.append((tree, rung, seed))
-        waste = 10.0 if rung == 'badges_2' else base_waste if tree == 'base' else 13.0
-        worse = (head_only or {}) if tree == 'head' and seed == 12 else {}
-        summary = dict(_result(rung, waste, ladder='red', story=[], **worse), frames=stage_ladder.GATE_FRAMES)
+        waste = 10.0 if rung == 'badges_2' else base_waste if tree == 'base' else head_waste
+        worse = (head_only or {}) if (tree, rung, seed) == ('head', 'badges_4', worse_seed) else {}
+        story = ['fog'] if short and rung == 'badges_4' and seed not in short[tree] else []
+        summary = dict(_result(rung, waste, ladder='red', story=story, **worse), frames=stage_ladder.GATE_FRAMES)
         (out / 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
         frames = {'collection_hunt partner PIKACHU': 100, 'collection_hunt quality PIKACHU': 20,
                   'collection_restock': 50 if tree == 'base' else 80}
@@ -552,6 +578,35 @@ def test_a_paired_failure_prints_the_pairs_and_the_frames_under_each_goal(tmp_pa
     assert '  collection_restock                1150      1840       +690' in goals
 
 
+def test_a_rung_short_of_milestones_passes_when_its_paired_drop_is_inside_the_error(tmp_path, monkeypatch, capsys):
+    # The head misses the milestone on screen seed 8, so the screen fails it, and over the 23 pairs it lost
+    # three seeds and gained two.
+    code, calls, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=10.0,
+                                       short={'base': {16, 21}, 'head': {8, 15, 20}})
+    assert code == 0 and report['problems'] == []
+    assert sorted(seed for tree, rung, seed in calls if tree == 'base') == list(range(7, 30))
+    judged = report['paired']['red/badges_4']['milestones']
+    assert (judged['mean'], judged['error'], judged['gained'], judged['lost'], judged['passed']) == (-0.04, 0.1, 2, 3, True)
+    assert ('red/badges_4: -0.04 story milestones a seed on the mean of 23 paired seeds against the merge base '
+            'bbbbbbbb, standard error 0.10, seeds gained 2, lost 3, passed inside the error') in capsys.readouterr().out
+
+
+def test_a_rung_whose_paired_milestones_drop_by_more_than_the_error_fails(tmp_path, monkeypatch):
+    code, _, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=10.0,
+                                   short={'base': set(), 'head': {8, 12, 15, 18, 21, 24}})
+    assert code == 1 and report['problems'] == [
+        'red/badges_4: -0.26 story milestones a seed on the mean of 23 paired seeds against the merge base bbbbbbbb, '
+        'standard error 0.09, seeds gained 0, lost 6, below zero by more than its error']
+
+
+def test_a_rung_short_of_milestones_with_a_stall_never_reaches_the_pairs(tmp_path, monkeypatch):
+    code, calls, report = _paired_gate(tmp_path, monkeypatch, base_waste=10.0, head_waste=10.0,
+                                       short={'base': set(), 'head': {8}}, head_only={'stall': 'quiet'}, worse_seed=9)
+    assert code == 1 and report['paired'] == {} and len(calls) == 6
+    assert report['problems'] == ['red/badges_4: a new stall, quiet, 1 of 3 seeds, 0 before',
+                                  'red/badges_4: 0.67 story milestones a seed, 1 before']
+
+
 def test_on_main_a_rung_up_on_waste_alone_fails_on_the_screen(tmp_path, monkeypatch, capsys):
     # The merge base of main with origin/main is main itself, and a tree paired with itself always passes.
     code, calls, report = _paired_gate(tmp_path, monkeypatch, base_waste=13.0, base=None)
@@ -592,7 +647,8 @@ def test_a_tripped_invariant_fails_the_rung_whatever_its_baseline():
     problems = [f'gold/badges_6: pc_churn on seed 8, {churn}']
     assert stage_ladder.compare([result], GOLD_BASE) == problems
     assert stage_ladder.compare([result], {}) == problems
-    assert stage_ladder.waste_only([dict(result, waste=20.0)], GOLD_BASE) == []
+    assert stage_ladder.pairable([dict(result, waste=20.0)], GOLD_BASE) == []
+    assert stage_ladder.pairable([dict(result, milestones=1, story=['fog'])], GOLD_BASE) == []
     assert 'invariants' not in stage_ladder.mean_result([_run(7, 10.0), _run(8, 10.0)])
 
 
