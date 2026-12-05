@@ -67,6 +67,24 @@ def test_emulator_reports_a_stall_as_a_notable_event_with_the_objective():
     assert 'Find the secret house' in seen[0].body and 'Safari Zone Gate' in seen[0].body and '9 recoveries' in seen[0].body
 
 
+def test_a_pass_whose_hold_tried_once_more_leaves_the_in_place_reload_for_the_next_pass(monkeypatch):
+    # One actor per pass: the hold's one more try and the in-place reload never run in the same guard pass.
+    from pokesim.runtime import capture
+    kept, reloads = [], []
+    monkeypatch.setattr(capture, 'keep', lambda host, kind, why='', now=None: kept.append(kind))
+    game = SimpleNamespace(
+        stall=StallWatch(game_minutes=120, real_minutes=0), play_clock=SimpleNamespace(frames=130 * MINUTE),
+        snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 22'), supervisor=Supervisor(),
+        policy=SimpleNamespace(details=lambda: {}), STALL_NOTE='', _event=lambda event, snapshot: None,
+        _reload_in_place=lambda: reloads.append(1))
+    game.stall.progress(0, 0)
+    game.supervisor.retried = True
+    Emulator._check_stall(game, 600)
+    assert (kept, reloads, game.supervisor.retried) == ([], [], False)
+    Emulator._check_stall(game, 660)
+    assert (kept, reloads) == (['quiet'], [1])
+
+
 def test_catching_a_species_the_pokedex_already_has_is_still_progress():
     from pokesim.stalls import held
     hunting = SimpleNamespace(party=(1, 2, 3), box_counts=(20, 4), boxed_pokemon=())

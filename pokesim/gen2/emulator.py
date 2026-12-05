@@ -1,6 +1,7 @@
 """Managed Gen II runtime with isolated saves, manual input and policy control."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import io
 import logging
@@ -26,7 +27,7 @@ from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
-from ..runtime.supervision import report as stuck_report
+from ..runtime.supervision import hold_report, report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
@@ -127,6 +128,8 @@ class Event:
     # For a level gain's row, the Pokémon's identity (progress_events.mon_identity) and its new level.
     identity: str | None = None
     score: int | None = None
+    # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
+    on_write: Callable[[], None] | None = None
 
 
 
@@ -432,6 +435,10 @@ class Emulator(EmulatorBase):
         # Remember the clock even when no checkpoint follows, so a crash never resumes before it.
         if getattr(self, '_clock_live', False):
             self._remember_clock(clock_elapsed(self.pb))
+        # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
+        self.store.set('play_clock', self.play_clock.state_dict())
+        # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
+        self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
             return
         # A save taken while backing out of a screen no plan owns would only bring the run back there.
@@ -444,9 +451,6 @@ class Emulator(EmulatorBase):
             return
         self.steps.flush(force=True)
         self.statistics.flush(self.snapshot)
-        self.store.set('play_clock', self.play_clock.state_dict())
-        # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
-        self.policy.monitor_tables.flush()
         return self._write_autosave()
 
     def _load_state_file(self, path):
@@ -480,7 +484,11 @@ class Emulator(EmulatorBase):
         from .. import rewards
         rewards.rewound(self.store, metadata)
         if 'gen2_history' in metadata:
+            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
+            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            entered = getattr(self, 'history', None) or new_history()
             self.history = metadata['gen2_history']
+            self.history['maps'] += [area for area in entered['maps'] if area not in self.history['maps']]
         else:
             if not getattr(self, 'history_loaded', True):
                 # A manifest from before 2026-10-16 carries no history. A rewind keeps the current game's,
@@ -814,7 +822,8 @@ class Emulator(EmulatorBase):
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
                                      battle=lambda: battle_key(self.snapshot),
                                      call_off=lambda: league_run_under_way(self.policy),
-                                     entry=lambda: Emulator._league_entry(self) is not None)
+                                     entry=lambda: Emulator._league_entry(self) is not None,
+                                     place=lambda: self.snapshot.map_name, played=lambda: self.play_clock.frames)
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
@@ -826,6 +835,10 @@ class Emulator(EmulatorBase):
                 capture.keep(self, 'repeat', why)
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
+            if rung.row:
+                # Marked in the row's own transaction, as in Red, Blue and Yellow.
+                self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
+                                  on_write=lambda: self.supervisor.wrote(rung)), self.snapshot)
             self._reset_watch()
             return
         if rung.call_off:

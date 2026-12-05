@@ -548,8 +548,11 @@ class Watchdog:
             missing = 'a League win, a Pokédex change or a level up'
         else:
             missing = f'a badge, a new area, a new Pokédex entry or a League win, at {reading.badges} badges'
+        # The battle a hold leaves the game in (runtime/supervision.py), when there is one.
+        hold = ((status or {}).get('progress') or {}).get('hold')
+        where = f' It is held in a {hold["kind"]} battle at {hold["place"]}.' if hold else ''
         found[f'stalled:{aid}'] = Problem(
-            f'stalled:{aid}', 'stalled', f'{name} has gone {duration(now - since)} without {missing}.',
+            f'stalled:{aid}', 'stalled', f'{name} has gone {duration(now - since)} without {missing}.{where}',
             since, aid, f'{name} is making real progress again.')
 
     def _trades(self, names, now, found):

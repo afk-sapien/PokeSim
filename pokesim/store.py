@@ -152,6 +152,8 @@ class Store:
                             attachments += [path, path.with_suffix('.json')]
                             self.checkpoints.write_checkpoint(state_bytes, manifest, state, compress=True)
                     self.db.execute("UPDATE events SET shot=?, state=? WHERE id=?", (shot, state, eid))
+                    if ev.on_write is not None:
+                        ev.on_write()
             except Exception:
                 for path in attachments:
                     try:

@@ -16,14 +16,16 @@ import pytest
 
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
-from pokesim.runtime.supervision import CANNOT_END, MAX_RELOADS, Supervisor
+from pokesim.runtime.supervision import CANNOT_END, HOLD_TITLE, MAX_RELOADS, Supervisor
 from pokesim.strategy_data import MAPS
 
 NEVER_ENDED = 'battle never ended'
 
 
 def step(title):
-    return 'give up' if title.startswith('Gave up') else 'report' if title.startswith('Stuck?') else title
+    """The journal row a stall wrote, by kind: a give-up, a report, or the row for a held battle."""
+    return ('give up' if title.startswith('Gave up') else 'report' if title.startswith('Stuck?')
+            else 'hold' if title == HOLD_TITLE else title)
 
 
 def saves(store_path, there=lambda: True):
@@ -39,12 +41,12 @@ def restore(steps, path):
 
 
 def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2,
-               same=False, entry=lambda stall: 'ok', supervisor=None):
+               same=False, entry=lambda stall: 'ok', supervisor=None, played=0):
     """Each stall of a Red run that loses the same League attempt, until it gives up, stops reloading or
     reaches ``stalls``. ``wins`` is the cartridge's Hall of Fame count and ``championships`` the run's
     own, the same by default. The run wins the League once more before stall number ``win_before``.
     Each stall is with another foe, or with the same one when ``same``. ``entry`` gives the entry save
-    at each stall: 'ok', 'absent', or 'fails' to load."""
+    at each stall: 'ok', 'absent', or 'fails' to load. ``played`` is the PlayClock's frames."""
     from pokesim.emulator import Emulator
     from pokesim.events import RunMemory
     steps, abandoned, at = [], [], [0]
@@ -56,7 +58,7 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
     collection = SimpleNamespace(project={'method': 'league'} if project else None, abandon=abandoned.append)
     policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(title='Challenge Agatha'), on_restore=lambda: None)
     emu = SimpleNamespace(policy=policy, supervisor=supervisor or Supervisor(), reloads=0, input_epoch=0, loop_guard=None,
-                          frame=10 ** 6, play_clock=PlayClock(), adventure_seed=7,
+                          frame=10 ** 6, play_clock=PlayClock({'frames': played}), adventure_seed=7,
                           store=saves(Path(LEAGUE_CHECKPOINT), there=lambda: entry(at[0]) != 'absent'),
                           snapshot=SimpleNamespace(started=True, valid=True, map_name="Agatha's Room", map=MAPS['AGATHAS_ROOM'],
                                                    in_battle=2, trainer_class=1, hall_of_fame_count=wins),
@@ -149,11 +151,12 @@ def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():
 def test_the_same_league_battle_tries_each_save_once_then_ends_the_stretch():
     # The live Red run met Agatha again after each reload. The ladder still tries a recent save and then
     # the entry save, once each. The next reload would go to the entry save again, so the stretch ends:
-    # the attempt is given up where it stands, and a first League run, with nothing to give up, holds.
+    # the attempt is given up where it stands, and a first League run, with nothing to give up, holds
+    # and says which battle it holds in.
     steps, supervisor, abandoned = red_league(same=True)
     assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1 and not supervisor.stalled
     steps, supervisor, abandoned = red_league(project=False, wins=0, same=True)
-    assert steps == ['reload', 'restart'] and supervisor.exhausted and not abandoned
+    assert steps == ['reload', 'restart', 'hold'] and supervisor.exhausted and not abandoned
 
 
 @pytest.mark.parametrize('why', [NEVER_ENDED, CANNOT_END])
@@ -177,4 +180,4 @@ def test_a_crystal_league_run_that_meets_the_same_battle_still_reaches_its_entry
     assert steps == first + ['restart', 'called off'] and not supervisor.stalled
     # A first League run has nothing to call off, so the same restart is not repeated and the run holds.
     steps, supervisor = crystal_league(why, same=True, held='story')
-    assert steps == first and supervisor.exhausted
+    assert steps == first + ['hold'] and supervisor.exhausted

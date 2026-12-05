@@ -3,14 +3,20 @@
 The rows come from the original games' progress tables and journals.
 """
 from contextlib import closing
+import json
 import sqlite3
 from types import SimpleNamespace
 
 import pytest
 
+from pokesim import adventure_records, progress_events
 from pokesim.app import progress_sweep
 from pokesim.app.watchdog import Limits, Watchdog
+from pokesim.events import Event
+from pokesim.gen2 import journal as gen2_journal
+from pokesim.gen2.emulator import Event as Gen2Event
 from pokesim.state import schema
+from pokesim.store import Store
 from test_watchdog import AID, Clock, FakeRegistry, Process, game, status
 
 HOUR = 3600
@@ -36,6 +42,12 @@ class Adventure:
 
     def event(self, ts, kind, title='entry', place=''):
         self.db.execute('INSERT INTO events(ts, type, title, map) VALUES (?,?,?,?)', (ts, kind, title, place))
+
+    def caught(self, ts, species):
+        """A catch's receipt, its journal entry and its Pokédex entry's row, as a new Pokédex entry writes them."""
+        self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'catch', ?, 0)", (ts, species))
+        self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'dex', ?, 1)", (ts, species))
+        self.event(ts, 'catch')
 
 
 @pytest.fixture
@@ -96,6 +108,19 @@ def test_red_at_the_league_is_not_stalled_for_as_long_as_the_original_took(sweep
     assert [title for title, _ in sweep.sent] == ['Needs attention', 'Recovered']
 
 
+def test_the_stalled_alert_names_the_battle_a_hold_leaves_the_game_in(sweep):
+    for row in RED_STORY:
+        sweep.adventure.row(row)
+    sweep.adventure.event(RED_LAST_AREA, 'map')
+    last = RED_STORY[-1][0]
+    held = status(progress={'last_achievement': {'id': 7}, 'hold': {'kind': 'trainer', 'place': 'Route 22'}})
+    sweep.start(last, seen=held)
+    stalled = sweep.at(last + 2 * 15684 + 60)
+    assert [row['message'] for row in stalled] == [
+        'Mischievous Badge Hunt has gone 8 hours and 43 minutes without a badge, a new area, a new Pokédex entry '
+        'or a League win, at 8 badges. It is held in a trainer battle at Route 22.']
+
+
 def test_a_gen2_postgame_that_only_gains_trainee_levels_is_not_stalled(sweep):
     sweep.adventure.row(SILVER)
     start = SILVER[0]
@@ -142,6 +167,163 @@ def test_story_levels_do_not_count_and_a_new_area_does(sweep):
     assert len(sweep.at(last + 3 * HOUR + 60)) == 1
     sweep.adventure.event(last + 3 * HOUR + 90, 'map', 'Found Route 23')
     assert sweep.at(last + 3 * HOUR + 120) == []
+
+
+def test_a_reload_that_rewinds_past_a_catch_is_no_progress(tmp_path):
+    """A reload round goes back to a save from before a catch, so the next row is one lower, and the
+    replay's catch writes the old count again. Neither row is progress."""
+    adventure = Adventure(tmp_path)
+    start, catch = RED_STORY[0], RED_STORY[1]
+    adventure.row(start)
+    adventure.row(catch)
+    adventure.row((catch[0] + HOUR, *start[1:]))
+    adventure.row((catch[0] + 2 * HOUR, *catch[1:]))
+    path = tmp_path / 'adventures' / AID / 'pokesim.sqlite'
+    assert progress_sweep.read(path, 1).last == catch[0]
+    adventure.row((catch[0] + 3 * HOUR, 7, 61, None, 0, None, None))
+    assert progress_sweep.read(path, 1).last == catch[0] + 3 * HOUR
+
+
+@pytest.mark.parametrize('species, progress', [(19, True), (16, False)])
+def test_a_new_entry_after_a_rewind_is_progress_and_a_replayed_one_is_not(tmp_path, species, progress):
+    """A rewind from 60 owned to 59, then a catch of a species this game never had, writes 60 again, the old
+    high. It is a new Pokédex entry. The replayed catch of the species the rewind took writes the same counts
+    and is not."""
+    adventure = Adventure(tmp_path)
+    start, catch = RED_STORY[0], RED_STORY[1]
+    adventure.row(start)
+    adventure.caught(catch[0], 16)
+    adventure.row(catch)
+    adventure.row((catch[0] + HOUR, *start[1:]))
+    adventure.caught(catch[0] + 2 * HOUR, species)
+    adventure.row((catch[0] + 2 * HOUR, *catch[1:]))
+    path = tmp_path / 'adventures' / AID / 'pokesim.sqlite'
+    assert progress_sweep.read(path, 1).last == (catch[0] + 2 * HOUR if progress else catch[0])
+
+
+class Game:
+    """One game's journal as the running game writes it, through Store.add_event. The headline row, the
+    entry and each of its progress rows take their own times in that order, so a receive row an entry
+    writes comes after the row its owned count rose in."""
+
+    def __init__(self, store, generation):
+        self.store, self.generation = store, generation
+        self.event = Gen2Event if generation == 2 else Event
+        # Seven badges and 59 owned, the Red story rows' counts.
+        self.owned = set(range(100, 159))
+        self.write('badge')
+
+    def snapshot(self):
+        return SimpleNamespace(valid=True, started=True, badges=0b1111111, owned=set(self.owned), seen=set(self.owned),
+                               map_name='Route 1', playtime=(0, 0, 0), generation=self.generation, in_battle=0)
+
+    def write(self, kind, **fields):
+        self.store.add_event(self.event(kind, 'entry', **fields), self.snapshot(), None, None)
+
+    def entry(self, species, kind):
+        """A new owned species, journaled as each game does it."""
+        before = self.snapshot()
+        self.owned.add(species)
+        if self.generation == 1:
+            # events.py: one entry for the species, a catch, an obtain or an evolution, tagged dex.
+            self.write(kind, progress='dex', species=species)
+            return
+        # gen2/emulator.py: the Pokédex entry for any new owned species first, then the party's own entries.
+        names = SimpleNamespace(species={})
+        self.store.add_event(gen2_journal.catch(names, species, before, self.snapshot(), Gen2Event),
+                             self.snapshot(), None, None)
+        if kind == 'hatch':
+            self.write('hatch', species=species)
+        elif kind == 'evolve':
+            self.write('evolve')
+
+    def catch(self, species):
+        # The cartridge hook writes the receipt before the next reading journals the catch.
+        progress_events.write(self.store, 'catch', species=species)
+        self.entry(species, 'catch')
+
+    def rewind(self, *species):
+        """A reload to a save from before these catches. The next entry writes the lower row."""
+        self.owned -= set(species)
+        self.write('trainer')
+
+    def row(self):
+        """The time of the newest headline row."""
+        return self.store.db.execute('SELECT ts FROM progress ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+
+    def last(self):
+        return progress_sweep.read(self.store.dir / 'pokesim.sqlite', self.generation).last
+
+
+@pytest.fixture
+def played(tmp_path):
+    store = Store(tmp_path / 'adventures' / AID)
+    yield lambda generation: Game(store, generation)
+    store.close()
+
+
+def test_a_gen2_hatch_below_the_old_high_is_progress_and_the_next_replay_is_not(played):
+    """Gold journals a hatched species' Pokédex entry, with the owned rise, before the hatch entry and its
+    receive row. A replayed catch after it restores the old high and is no new entry."""
+    gold = played(2)
+    gold.catch(16)
+    gold.catch(19)
+    gold.rewind(16, 19)
+    gold.entry(175, 'hatch')
+    hatched = gold.row()
+    gold.catch(16)
+    assert hatched <= gold.last() < gold.row()
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_first_evolution_below_the_old_high_is_progress(played, generation):
+    """An evolution writes no catch or receive row, only its Pokédex entry."""
+    run = played(generation)
+    run.catch(16)
+    run.catch(19)
+    run.rewind(16, 19)
+    run.entry(17, 'evolve')
+    assert run.last() >= run.row()
+
+
+def test_a_gen1_obtain_below_the_old_high_is_progress(played):
+    """Red writes an obtain's receive row in the entry's own transaction, after its headline row."""
+    red = played(1)
+    red.catch(16)
+    red.catch(19)
+    red.rewind(16, 19)
+    red.entry(25, 'obtain')
+    assert red.last() >= red.row()
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_reload_loop_replaying_one_catch_never_moves_the_last_progress(played, generation):
+    run = played(generation)
+    run.catch(16)
+    first = run.last()
+    for _ in range(3):
+        run.rewind(16)
+        run.catch(16)
+        assert run.last() == first
+
+
+def test_a_restart_counts_the_new_game_from_its_own_start(tmp_path):
+    """An owner restart keeps the old game's progress rows. The new game's counts are lower, and each
+    of its own rises is progress."""
+    adventure = Adventure(tmp_path)
+    for row in RED_STORY:
+        adventure.row(row)
+    restart = RED_STORY[-1][0] + HOUR
+    adventure.db.execute('INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)',
+                         (adventure_records.KEY, json.dumps(adventure_records.fresh(restart))))
+    adventure.row((restart + 60, 0, 1, None, 0, None, None))
+    adventure.row((restart + HOUR, 1, 5, None, 0, None, None))
+    assert progress_sweep.read(tmp_path / 'adventures' / AID / 'pokesim.sqlite', 1).last == restart + HOUR
+
+
+def test_the_sweep_reads_the_restart_under_the_records_key():
+    # The sweep cannot import adventure_records, which needs the game data, so it names the key itself.
+    assert progress_sweep.RECORDS == adventure_records.KEY
 
 
 def test_a_kept_improvement_restarts_the_hour_without_progress(sweep):

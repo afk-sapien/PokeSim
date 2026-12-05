@@ -39,7 +39,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key
+from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
@@ -359,12 +359,16 @@ class Emulator(EmulatorBase):
         # The load clears the pin, which belongs to the moment it was set.
         if metadata:
             self.policy.load_state_dict(metadata["policy_state"])
-            announced = getattr(self, 'mem', RunMemory()).playtime_milestones.copy()
+            before = getattr(self, 'mem', RunMemory())
+            announced = before.playtime_milestones.copy()
             announced.update(self.store.get(PLAYTIME_MILESTONES, []))
             self.mem = RunMemory.from_dict(metadata["run_memory"])
             with self.store.reading() as db:
                 self.mem.championships = max(self.mem.championships, rewards.championship_count(rewards.ledger(db)))
             self.mem.playtime_milestones.update(announced)
+            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
+            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            self.mem.seen_maps |= before.seen_maps
             self.frame = metadata.get("frame", self.frame)
         else:
             # A save from before checkpoint manifests rewinds the cartridge alone. Its policy takes the last kv
@@ -694,7 +698,8 @@ class Emulator(EmulatorBase):
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
                                      battle=lambda: battle_key(snapshot),
-                                     entry=lambda: Emulator._league_entry(self) is not None)
+                                     entry=lambda: Emulator._league_entry(self) is not None,
+                                     place=lambda: snapshot.map_name, played=lambda: self.play_clock.frames)
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
@@ -706,6 +711,11 @@ class Emulator(EmulatorBase):
                 capture.keep(self, 'repeat', why)
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
+            if rung.row:
+                # The battle is marked as having its row in the row's own transaction, so a raise after the
+                # write, as in the push, writes no second row at the next trip.
+                self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
+                                           on_write=lambda: self.supervisor.wrote(rung))], snapshot)
             Emulator._reset_watch(self)
             return
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)

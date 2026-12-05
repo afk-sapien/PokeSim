@@ -95,7 +95,7 @@ def test_reloading_stops_after_the_cap():
     from pokesim.runtime.supervision import MAX_RELOADS, STALL_RELOADS
     from test_supervision import ladder
     reloaded = []
-    emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None,
+    emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None, play_clock=SimpleNamespace(frames=0),
                           store=SimpleNamespace(autosaves=lambda: reloaded.append(1) or []),
                           _reset_watch=lambda: reloaded.append('reset'))
     module.Emulator._unstick(emu, 0.0, 'stuck')

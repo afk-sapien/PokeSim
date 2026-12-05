@@ -277,6 +277,8 @@ class EmulatorBase:
             self.frame += k
             self.executed_frames += k
             self.play_clock.advance(k)
+            if self.manual_mode and getattr(self, 'supervisor', None) is not None:
+                self.supervisor.stood_aside(k)
             n -= k
             if publishing:
                 self._last_publish = time.monotonic()
@@ -504,14 +506,19 @@ class EmulatorBase:
     # ---------------- guards ----------------
     def _check_stall(self, now=None):
         """Report a run that is healthy and moving but has achieved nothing for hours of game time."""
-        snapshot = self.snapshot
+        snapshot, supervisor = self.snapshot, getattr(self, 'supervisor', None)
+        # One actor per pass: a pass whose hold just had its one more try (Supervisor.climb) leaves the
+        # capture and the in-place reload due for the next pass.
+        retried = supervisor is not None and supervisor.retried
+        if retried:
+            supervisor.retried = False
         if snapshot is None or not snapshot.valid or not snapshot.started:
             return
         now = time.time() if now is None else now
         stall, frames = getattr(self, 'stall', None), self.play_clock.frames
         quiet = stall.check(frames, now) if stall else None
         # True once for each quiet stretch, since a reload is never progress.
-        due = stall and stall.capture_due(frames)
+        due = stall and not retried and stall.capture_due(frames)
         if due:
             # Kept as soon as game time says it is a stall. The alert waits for real time as well.
             capture.keep(self, 'quiet', f'no progress for {stall.game_minutes(frames)} game minutes', now)

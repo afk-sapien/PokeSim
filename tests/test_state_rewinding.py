@@ -85,6 +85,22 @@ def test_a_gen1_reload_takes_the_policy_from_the_manifest_and_not_the_kv_copy(tm
         assert emu.store.get('run_memory') is None and emu.store.get('policy_state') == {'goal': 'stale copy'}
 
 
+def test_a_gen1_reload_keeps_the_areas_entered_after_its_save(tmp_path, monkeypatch):
+    # A reload to a save from before an area's first entry replays the walk into it. The journal holds that
+    # area already, and the sweep reads the newest area row as progress before the League.
+    from pokesim import config
+    from pokesim.events import diff
+    from test_events import snap
+    emu = gen1(tmp_path, monkeypatch)
+    with closing(emu.store):
+        emu.mem.seen_maps = {3, 5}
+        path = emu.store.write_checkpoint(b'save', {'rom_sha1': 'rom', 'pyboy_version': '2.7.0', 'policy': config.POLICY,
+                                                    'policy_state': {}, 'run_memory': {'seen_maps': [3]}})
+        emu._load_state_file(path)
+        assert emu.mem.seen_maps == {3, 5}
+        assert 'map' not in [event.type for event in diff(snap(map=3), snap(map=5), emu.mem)]
+
+
 def test_a_gen1_save_with_no_manifest_takes_the_last_kv_copy_of_the_policy(tmp_path, monkeypatch):
     emu = gen1(tmp_path, monkeypatch)
     with closing(emu.store):
@@ -123,6 +139,15 @@ def test_a_gen2_boot_takes_the_history_from_the_manifest(gen2):
     assert gen2.history['maps'] == [7]
     gen2.policy.load_state_dict.assert_called_once_with({'goal': 'saved'})
     assert gen2.store.get('policy_state') is None
+
+
+def test_a_gen2_reload_keeps_the_areas_entered_after_its_save(gen2):
+    saved = {'maps': [7], 'owned': [], 'badges': 0, 'league': 0}
+    gen2._load_state_file(gen2_save(gen2, gen2_history=dict(saved, maps=[7])))
+    gen2.history['maps'].append(9)
+    gen2._load_state_file(gen2_save(gen2, gen2_history=dict(saved, maps=[7])))
+    # The run arrived at 9 after the save, so the replay's arrival there writes no journal row.
+    assert gen2.history['maps'] == [7, 9]
 
 
 def test_a_gen2_boot_on_a_manifest_with_no_history_takes_the_last_kv_copy(gen2):
