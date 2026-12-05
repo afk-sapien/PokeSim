@@ -2215,11 +2215,21 @@ class StrategicPolicy(Policy):
         self.mode = "finding another approach"
         self.reason = "Try nearby paths and interactions, then return to the objective"
         pos = (snapshot.map, snapshot.x, snapshot.y)
-        if self.rng.random() < 0.2:
+        # A press can talk a person out of the way, but a sign only shows its text again. A Fuchsia pen sign opens a
+        # Pokédex page, and the random A read it each time the walk stood facing it.
+        if self.rng.random() < 0.2 and not self._facing_sign(snapshot):
             return tap("a")
         direction = self.nav.explore(pos, snapshot.frame, self.rng)
         self.nav.issued(pos, direction, snapshot.frame)
         return tap(direction, 8, 12)
+
+    def _facing_sign(self, snapshot):
+        """Whether the player faces a sign or other background text of the map (WORLD backgrounds)."""
+        step = None if self.mem is None else next((DIRS[d] for d, byte in FACING.items() if byte == self.mem[W_FACING]), None)
+        if step is None:
+            return False
+        tile = (snapshot.x + step[0], snapshot.y + step[1])
+        return any((x, y) == tile for x, y, _ in WORLD.get(snapshot.map, {}).get('backgrounds', ()))
 
     def _back_out(self, kind, cause):
         """Press B to leave a ``kind`` screen, and note the back-out with its screen, cause and goal for the
