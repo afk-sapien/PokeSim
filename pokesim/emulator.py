@@ -625,12 +625,14 @@ class Emulator(EmulatorBase):
     def _autosave(self, trade_prepare=False):
         if self.store.get("trade_hold") and not trade_prepare:
             return
-        self.store.set("play_clock", self.play_clock.state_dict())
-        # So do the quiet stretch and the running hunt's rate, so a worker restart goes on with both.
-        if (stall := getattr(self, 'stall', None)) is not None:
-            self.store.set(STALL_KEY, stall.state_dict())
-        if (watch := getattr(self, 'goal_watch', None)) is not None:
-            self.store.set(progress_events.WATCH_KEY, watch.state_dict())
+        # So do the quiet stretch and the running hunt's rate, so a worker restart goes on with both. The clock
+        # carries the exempt frames the stretch counts from, so all three commit together or not at all.
+        with self.store.transaction():
+            self.store.set("play_clock", self.play_clock.state_dict())
+            if (stall := getattr(self, 'stall', None)) is not None:
+                self.store.set(STALL_KEY, stall.state_dict())
+            if (watch := getattr(self, 'goal_watch', None)) is not None:
+                self.store.set(progress_events.WATCH_KEY, watch.state_dict())
         # The goals' stand-downs and spent frames sit beside the clock they count on, not in the save.
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()

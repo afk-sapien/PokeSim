@@ -7,6 +7,7 @@ stays healthy through a restart, and the frames it spent from its budget stay no
 """
 import json
 import os
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -124,6 +125,41 @@ def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_rate_beside_the_pl
         assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
         assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
         assert PlayClock(store.get('play_clock')).exempt == 40 * MINUTE
+
+
+def failing_on(store, key):
+    """Make ``store`` raise a database error once it has written ``key``, as a full disk can between two
+    writes."""
+    write = store.set
+
+    def set(name, value):
+        write(name, value)
+        if name == key:
+            raise sqlite3.OperationalError('disk I/O error')
+    store.set = set
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_an_autosave_keeps_the_clock_and_the_stretch_beside_it_together_or_not_at_all(tmp_path, generation):
+    """The PlayClock carries the exempt frames, and the stretch the exempt count where it began. A crash
+    between their writes kept one without the other, so a restart counted a healthy hunt's frames as quiet
+    or took quiet frames away. The clock, the stretch and the hunt's rate commit in one transaction."""
+    from pokesim.gen2.emulator import Emulator as Gen2
+    with closing(Store(tmp_path)) as store:
+        if generation == 1:
+            emu, last = red_shell(store), progress_events.WATCH_KEY
+            emu.goal_watch = GoalWatch()
+        else:
+            emu, last = Gen2.__new__(Gen2), KEY
+            emu.store, emu.play_clock, emu.policy = store, PlayClock(), Mock()
+            emu.snapshot = SimpleNamespace(valid=False)
+        emu.stall = quiet_stretch()
+        emu.play_clock.exempt = 40 * MINUTE
+        failing_on(store, last)
+        with pytest.raises(sqlite3.OperationalError):
+            emu._autosave()
+        assert store.get('play_clock') is None and store.get(KEY) is None
+        assert store.get(progress_events.WATCH_KEY) is None
 
 
 def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tmp_path):

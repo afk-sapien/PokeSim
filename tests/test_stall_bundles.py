@@ -1,6 +1,7 @@
 """A stall keeps the moment it was noticed and the save from before it began."""
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from types import MethodType, SimpleNamespace
 
@@ -85,6 +86,8 @@ def game(tmp_path, **extra):
     store.get = lambda key: None
     store.set = store.prune_events = store.prune_attachments = store.prune_reward_results = lambda *a: None
     store.prune_milestone_saves = store.prune_milestone_shots = lambda *a: None
+    # The autosave writes the clock and the stretch in one store transaction.
+    store.transaction = nullcontext
     playing = SimpleNamespace(store=store, snapshot=snapshot, stall=StallWatch(game_minutes=120, real_minutes=0),
                               play_clock=SimpleNamespace(state_dict=dict, frames=0), policy=SimpleNamespace(state_dict=dict, details=dict),
                               _state_bytes=lambda: b'state', _manifest=lambda: dict(MANIFEST), _shot_png=lambda: b'png',

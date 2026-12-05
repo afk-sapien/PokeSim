@@ -436,10 +436,11 @@ class Emulator(EmulatorBase):
         if getattr(self, '_clock_live', False):
             self._remember_clock(clock_elapsed(self.pb))
         # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
-        self.store.set('play_clock', self.play_clock.state_dict())
-        # So is the quiet stretch, so a worker restart goes on with it.
-        if (stall := getattr(self, 'stall', None)) is not None:
-            self.store.set(STALL_KEY, stall.state_dict())
+        # So is the quiet stretch, so a worker restart goes on with it, in the same transaction as the clock.
+        with self.store.transaction():
+            self.store.set('play_clock', self.play_clock.state_dict())
+            if (stall := getattr(self, 'stall', None)) is not None:
+                self.store.set(STALL_KEY, stall.state_dict())
         # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
         self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
