@@ -11,7 +11,7 @@ grace period are tracked but never announced, so a restart does not repeat old a
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 import json
 import logging
 import os
@@ -22,6 +22,7 @@ import threading
 import time
 import traceback
 
+from ..stalls import ALERT_GAME_MINUTES
 from . import progress_sweep
 from .errors import Conflict
 from .loops import Loop
@@ -50,8 +51,6 @@ class Limits:
     grace: float = 300
     down: float = 120
     stuck: float = 900
-    # Seconds of play, from the worker's PlayClock, so the game's pace and a pause never count.
-    no_progress: float = 3600
     # The one check on real time: how long PlayClock may stand still while the adventure runs.
     not_live: float = 900
     trade_waiting: float = 600
@@ -218,19 +217,14 @@ class Problem:
     adopted: bool = False   # first seen during the startup grace period
 
 
-@dataclass
-class Progress:
-    fingerprint: tuple
-    since: float     # real time, for the problem's date
-    played: int      # PlayClock seconds, which the window counts
-    maps: set = field(default_factory=set)
-    experience: dict = field(default_factory=dict)   # each party Pokémon's highest experience this window saw
+def number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def played(status):
     """The PlayClock seconds a worker's status reports, or None without them."""
     seconds = ((status or {}).get('play_clock') or {}).get('seconds')
-    return seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None
+    return seconds if number(seconds) else None
 
 
 class Watchdog:
@@ -244,7 +238,6 @@ class Watchdog:
         self.problems = {}
         self.alerted_at = {}
         self.down_since = {}
-        self.progress = {}
         self.readings = {}   # adventure id -> (read at, progress_sweep.Reading or None)
         self.held = {}       # adventure id -> the last check that found it stopped, down or held still
         self.moved = {}      # adventure id -> (PlayClock seconds, the real time they last changed)
@@ -338,8 +331,6 @@ class Watchdog:
                 self._adventure(row, now, found)
         for aid in set(self.down_since) - set(names):
             self.down_since.pop(aid, None)
-        for aid in set(self.progress) - set(names):
-            self.progress.pop(aid, None)
         for table in (self.readings, self.held, self.moved):
             for aid in set(table) - set(names):
                 table.pop(aid, None)
@@ -386,7 +377,6 @@ class Watchdog:
         if row['desired_state'] != 'running':
             # The owner stopped it. Nothing about it is a problem until they start it again.
             self.down_since.pop(aid, None)
-            self.progress.pop(aid, None)
             self.moved.pop(aid, None)
             self.held[aid] = now
             return
@@ -399,7 +389,6 @@ class Watchdog:
                     f'down:{aid}', 'down', f'{name} stopped unexpectedly and has not been running for {duration(now - since)}.',
                     since, aid, f'{name} is running again.')
             # A worker that is down is the down alert's, so the clock that it stands still starts again.
-            self.progress.pop(aid, None)
             self.moved.pop(aid, None)
             self.held[aid] = now
             return
@@ -421,7 +410,6 @@ class Watchdog:
                 now, aid, f'{name} rates its PC again.')
         if reserved or status.get('paused') or status.get('manual_mode') or summary.get('trading'):
             # A pause, manual play or a trade holds the game still on purpose.
-            self.progress.pop(aid, None)
             self.moved.pop(aid, None)
             self.held[aid] = now
             return
@@ -435,14 +423,15 @@ class Watchdog:
             found[f'stuck:{aid}'] = Problem(
                 f'stuck:{aid}', 'stuck', f'{name} has been stuck in {place} for {duration(stuck)}.',
                 now - stuck, aid, f'{name} is moving again.')
-        reading = (self.readings.get(aid) or (None, None))[1]
-        if self._quiet(aid, status, now, reading and reading.improved) and not stuck_now:
-            window = self.progress[aid]
+        progress = status.get('progress') or {}
+        quiet, alert_at = progress.get('quiet_game_minutes'), progress.get('alert_at', ALERT_GAME_MINUTES)
+        if number(quiet) and number(alert_at) and quiet >= alert_at and not stuck_now:
+            # The worker's own quiet stretch and the line in force on it (StallWatch.limits): a healthy hunt
+            # holds the line at its budget end, so the watchdog keeps no clock of its own.
             found[f'progress:{aid}'] = Problem(
                 f'progress:{aid}', 'no_progress',
-                f'{name} has made no progress for {duration(played(status) - window.played)} of play. '
-                f'It is still playing in {place}.',
-                window.since, aid, f'{name} is making progress again.')
+                f'{name} has made no progress for {duration(quiet * 60)} of play. It is still playing in {place}.',
+                now, aid, f'{name} is making progress again.')
         help_request = status.get('help_request')
         if isinstance(help_request, dict):
             reason = str(help_request.get('reason') or 'It needs a hand').rstrip('.')
@@ -467,47 +456,6 @@ class Watchdog:
                 f'live:{aid}', 'not_live',
                 f'{name} has stopped playing. Its game clock has not moved for {duration(still)}. Restart it.',
                 last[1], aid, f'{name} is playing again.')
-
-    def _quiet(self, aid, status, now, improved=None):
-        """True when the game played the whole window without doing anything new. The window counts
-        PlayClock seconds, so the game's pace does not change it.
-
-        Moving around does not count, because a game caught in a loop moves too. New events,
-        Pokédex entries, badges, League wins, newly discovered areas, maps not seen during this
-        window and experience do. Each party Pokémon counts against its own best this window, as the
-        supervisor counts it (runtime/supervision.py), so swapping the same Pokémon in and out of the
-        party is no progress, and a level 95 Pokémon that needs hours for its next level still counts
-        each battle it wins. A new improve row does too. Most are catches the collection keeps as
-        improvements (a rarer or shiny copy, a needed copy or a family member), which add no Pokédex
-        entry. The rest are level gains toward the next boss, which the experience counts already.
-        ``improved`` is the time of the newest improve row the progress sweep read.
-        """
-        seconds = played(status)
-        if seconds is None:
-            return False
-        watch = status.get('watch') or {}
-        achievement = (status.get('progress') or {}).get('last_achievement') or {}
-        fingerprint = (achievement.get('id'), watch.get('owned'), watch.get('badges'), watch.get('hall_of_fame'),
-                       (status.get('league_rewards') or {}).get('wins'), status.get('areas_discovered'), improved)
-        place = watch.get('map', (status.get('game') or {}).get('map_name'))
-        experience = watch.get('experience')
-        experience = experience if isinstance(experience, dict) else {}
-        current = self.progress.get(aid)
-        if current is None or current.fingerprint != fingerprint:
-            self.progress[aid] = Progress(fingerprint, now, seconds, {place}, dict(experience))
-            return False
-        trained = False
-        for key, total in experience.items():
-            best = current.experience.get(key)
-            if best is None or total > best:
-                # A Pokémon seen for the first time this window sets its best and counts from there.
-                trained |= best is not None
-                current.experience[key] = total
-        if place not in current.maps or trained:
-            current.maps.add(place)
-            current.since, current.played = now, seconds
-            return False
-        return seconds - current.played >= self.limits.no_progress
 
     def _stalled(self, row, now, found, status=None):
         """Read the adventure's progress table and journal every few minutes (progress_sweep.py). Time

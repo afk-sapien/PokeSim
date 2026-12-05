@@ -154,6 +154,8 @@ def encounter(store, species, dvs):
     watch, at = getattr(store, 'goal_watch', None), frame(store)
     if watch is not None and at is not None:
         watch.pending.append((watch.key or '', at // HOUR, watch.hunt, species, bytes(dvs)))
+        if watch.hunt and watch.hunt[0] in (None, species):
+            watch.found += 1
 
 
 def packed(dvs):
@@ -214,16 +216,27 @@ class GoalWatch:
     ``hunt`` is the goal's target species and rule for the encounter counters, or None. A target of
     None takes any species, and a rule of None takes any DVs. ``pending`` holds the encounters the
     next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
-    species and DV bytes, until one is caught or received (improved).
+    species and DV bytes, until one is caught or received (improved). ``found`` counts the targets met
+    since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
+    # A hunt is healthy while it meets its targets at a quarter of the rate its price expects, or better.
+    SHARE = 4
 
     def __init__(self):
         self.key, self.tier, self.hunt = None, '', None
         self.pending, self.expected = [], {}
+        self.found, self.began = 0, None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
+
+    def healthy(self, at, price):
+        """Whether the running hunt meets its targets at a quarter of the expected rate or better at the
+        PlayClock frame ``at``. ``price`` is the frames it expects to take per target met, or None when it
+        is no priced hunt. A hunt that met none is not healthy (docs/design/progress-and-recovery.md 4.3)."""
+        return (bool(price) and self.found > 0 and self.began is not None and at is not None
+                and self.SHARE * self.found * price >= at - self.began)
 
     def expect(self, species, dvs, found):
         """Note a copy ``found`` (pcvalue.Worth) keeps for an improve reason, under the running goal."""
@@ -255,6 +268,7 @@ class GoalWatch:
                 log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
                 return
         self.key, self.tier, self.hunt = key, tier, hunt
+        self.found, self.began = 0, frame(store)
 
     def flush(self, store):
         """Add the pending encounters to ``encounter_counts``, one row per goal per game hour.
@@ -284,6 +298,7 @@ class GoalWatch:
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
+        self.found = 0
 
 
 def union(seen, flags):

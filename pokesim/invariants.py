@@ -24,10 +24,12 @@ minutes after it trips.
 """
 import functools
 import logging
+import time
 from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
+from .runtime import ledger
 from .runtime.achievement import ACTIVITY, Achievements, durable
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
@@ -173,9 +175,24 @@ class Quiet:
         self.climbs = [0, None]
         # Told of each climb, with its frame and kind, as the progress ledger is in a worker.
         self.acted = None
+        # The PlayClock frame where a healthy hunt's budget runs out, or None (hunt).
+        self.ends = None
 
     def start(self, frame):
-        self.since, self.rung, self.due, self.last = frame, 0, frame + self.limit, None
+        self.since, self.rung, self.due, self.last, self.ends = frame, 0, frame + self.limit, None, None
+
+    def hunt(self, ends, frame):
+        """Hold the next rung at ``ends``, where a healthy hunt's budget runs out, or put it back with None,
+        as stalls.StallWatch.hunt holds the stall. The stretch starts again at an end passed."""
+        if self.since is None:
+            self.start(frame)
+        self._fold(frame)
+        self.ends = ends
+
+    def _fold(self, frame):
+        if self.ends is not None and frame >= self.ends:
+            self.longest = max(self.longest, self.ends - self.since)
+            self.start(max(self.since, self.ends))
 
     def progress(self, frame):
         """End the stretch with durable progress at ``frame`` and start the next."""
@@ -190,6 +207,7 @@ class Quiet:
         rung, and a hold climbs to the last at once. Before the limit it is only measured."""
         if self.since is None:
             self.start(frame)
+        self._fold(frame)
         self.last = frame, kind
         if self.acted is not None:
             self.acted(frame, kind)
@@ -203,10 +221,12 @@ class Quiet:
         overdue by one interval counts once and passes the stretch on to the next rung."""
         if self.since is None:
             self.start(frame)
+        self._fold(frame)
         if trusted and self.achievements is not None and self.durable(snapshot, wins):
             self.progress(frame)
         counted = 0
-        while self.rung < LAST_RUNG and frame > self.due + self.interval:
+        # A healthy hunt holds the rung until its budget end, where the fold above starts the stretch again.
+        while self.ends is None and self.rung < LAST_RUNG and frame > self.due + self.interval:
             self.rung, self.due, counted = self.rung + 1, self.due + self.interval, counted + 1
         self.count += counted
         self.longest = max(self.longest, frame - self.since)
@@ -512,7 +532,25 @@ def decided(host, snapshot, memory, preparation=None):
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot))
+        hunt_lines(host, watch, collection)
     return events
+
+
+def hunt_lines(host, watch, collection):
+    """Hold ``host``'s quiet lines at the running hunt's budget end while its ``watch`` meets the targets at
+    a quarter of the expected rate or better (progress_events.GoalWatch.healthy), and put the defaults back
+    otherwise. StallWatch's alert and stall, the quiet_unclimbed rung (Quiet) and the progress ledger read
+    the same end, and each starts its stretch again there once play passes it. Gold, Silver and Crystal
+    never come here, so they keep the default lines."""
+    frames = host.play_clock.frames
+    price = getattr(collection, 'encounter_frames', None)
+    price = price() if price is not None and watch.found else None
+    ends = frames + max(0, collection.remaining) if watch.healthy(frames, price) else None
+    if (stall := getattr(host, 'stall', None)) is not None:
+        stall.hunt(ends, frames, time.time())
+    if (counters := getattr(host, 'invariants', None)) is not None:
+        counters.quiet.hunt(ends, frames)
+    ledger.of(host).hunt(ends)
 
 
 def help_request(host):

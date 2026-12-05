@@ -988,6 +988,14 @@ class Collection:
             return dex(species), lambda raw: improves(snapshot, species, wild_dvs(raw))
         return dex(species), None
 
+    def encounter_frames(self):
+        """The frames the running hunt expects to take per target met once there, its price without the
+        catch, or None when it is no hunt priced by its place (progress_events.GoalWatch.healthy)."""
+        project = self.project or {}
+        if project.get('method') not in REPEATABLE or project.get('map') is None or not project.get('species'):
+            return None
+        return kind_frames({**project, 'catch_goal': 1}, self.wild) - cost.FRAMES_PER_CATCH
+
     @property
     def remaining(self):
         """Frames left in the project's budget. Training and a marathon keep their own clock here."""

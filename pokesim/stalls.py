@@ -20,6 +20,9 @@ PROGRESS_EVENTS = ('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'tr
 # section 4), and the hunt's encounter rate is what should tell a healthy hunt apart. This setting goes
 # when that rate leaves shadow, in the switch to net rows. Gold, Silver and Crystal never count it.
 GEN1_HELD_RISE = True
+# The library watchdog's no_progress alert line, an hour of play as it always was. The worker sends it in
+# its status with the quiet time, so the watchdog keeps no clock of its own.
+ALERT_GAME_MINUTES = 60
 
 
 class StallWatch:
@@ -27,10 +30,17 @@ class StallWatch:
     repeat, so Max pace does not send one every few minutes.
 
     The frames are PlayClock frames, which a reload never takes back. A reload is not progress, so the
-    quiet stretch goes on through every reload that tries to escape it."""
+    quiet stretch goes on through every reload that tries to escape it.
 
-    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6):
+    Two lines stand on the quiet stretch: the watchdog's alert, ``alert_minutes`` of play, and the stall,
+    ``game_minutes``. While a healthy hunt runs (progress_events.GoalWatch.healthy), both sit at the frame
+    where its budget runs out (``hunt``), and the stretch starts again there: a hunt that stands down on
+    its own budget after a healthy run decided to, so its end is no stall
+    (docs/design/progress-and-recovery.md section 4.3)."""
+
+    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, alert_minutes=ALERT_GAME_MINUTES):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
+        self.alert_frames = alert_minutes * FRAMES_PER_GAME_MINUTE
         self.real_seconds = real_minutes * 60
         self.repeat_seconds = repeat_hours * 3600
         self.frame = self.since = self.alerted = None
@@ -40,9 +50,40 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
+        # The PlayClock frame where a healthy hunt's budget runs out, or None.
+        self.ends = None
 
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
+        self.ends = None
+
+    def hunt(self, ends, frame, now):
+        """Hold both lines at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or put the
+        defaults back with None. Called at each decision, after the stretch starts again at an end passed."""
+        self.fold(frame, now)
+        self.ends = ends
+
+    def fold(self, frame, now):
+        """Start the quiet stretch again at a healthy hunt's budget end once play has passed it. The budget
+        counts at decisions and the guards run between them, so the stretch starts at the end itself, and
+        a guard that runs before the hunt's last decision sees what that decision will."""
+        if self.ends is not None and frame is not None and frame >= self.ends:
+            self.progress(max(self.frame or 0, self.ends), now)
+
+    def start(self, frame):
+        """The frame the quiet stretch starts at as of ``frame``: a healthy hunt's budget end once passed."""
+        if self.ends is not None and frame is not None and self.frame is not None and frame >= self.ends:
+            return max(self.frame, self.ends)
+        return self.frame
+
+    def lines(self, frame):
+        """The alert and stall lines in force at ``frame``, in frames of quiet from ``start(frame)``. A stall
+        line of 0 means no stall."""
+        alert, stall = self.alert_frames, self.game_frames
+        if self.ends is not None and frame is not None and self.frame is not None and frame < self.ends:
+            left = self.ends - self.frame
+            return max(alert, left), stall and max(stall, left)
+        return alert, stall
 
     def attempt(self):
         """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
@@ -65,13 +106,26 @@ class StallWatch:
         """Game minutes and real minutes since the last progress, starting the clocks on first use."""
         if self.frame is None:
             self.frame, self.since, self.alerted = frame, now, None
-        return max(0, frame - self.frame) // FRAMES_PER_GAME_MINUTE, int(now - self.since) // 60
+        return max(0, frame - self.start(frame)) // FRAMES_PER_GAME_MINUTE, int(now - self.since) // 60
 
     def game_minutes(self, frame):
         """Game minutes since the last progress, for the status page. Like ``stalled`` it changes nothing."""
         if frame is None or self.frame is None:
             return 0
-        return max(0, frame - self.frame) // FRAMES_PER_GAME_MINUTE
+        return max(0, frame - self.start(frame)) // FRAMES_PER_GAME_MINUTE
+
+    def limits(self, frame):
+        """The alert and stall lines in force at ``frame`` in game minutes, for the worker's status: the
+        watchdog alerts once the quiet minutes reach the first. The stall line is None when there is no
+        stall. Not rounded, so a line inside a game minute is never met early."""
+        alert, stall = self.lines(frame)
+        return alert / FRAMES_PER_GAME_MINUTE, stall / FRAMES_PER_GAME_MINUTE if stall else None
+
+    def alerting(self, frame):
+        """Whether the quiet stretch has reached the alert line, the watchdog's no_progress as the status
+        reports it. It changes nothing."""
+        return (frame is not None and self.frame is not None
+                and frame - self.start(frame) >= self.lines(frame)[0])
 
     def stalled(self, frame):
         """Whether the game clock has passed the stall limit since the last progress.
@@ -79,11 +133,13 @@ class StallWatch:
         It changes nothing, so the web status thread can ask at any time without moving the clocks
         the emulator thread keeps.
         """
-        return (bool(self.game_frames) and frame is not None and self.frame is not None
-                and frame - self.frame >= self.game_frames)
+        if not self.game_frames or frame is None or self.frame is None:
+            return False
+        return frame - self.start(frame) >= self.lines(frame)[1]
 
     def check(self, frame, now):
         """Return the quiet minutes when an alert is due, otherwise None."""
+        self.fold(frame, now)
         quiet = self.quiet(frame, now)
         if (not self.stalled(frame) or now - self.since < self.real_seconds
                 or self.alerted is not None and now - self.alerted < self.repeat_seconds):
@@ -94,9 +150,9 @@ class StallWatch:
     def capture_due(self, frame):
         """True once for each quiet stretch past the game-minute limit, so its capture never waits
         for the real-minute pacing of the alert. Call it after ``check``, which starts the clocks."""
-        if not self.stalled(frame) or self.captured == self.frame:
+        if not self.stalled(frame) or self.captured == self.start(frame):
             return False
-        self.captured = self.frame
+        self.captured = self.start(frame)
         return True
 
 

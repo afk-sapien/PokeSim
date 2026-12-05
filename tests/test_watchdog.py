@@ -55,11 +55,13 @@ def game(aid=AID, name='Mischievous Badge Hunt', **changes):
             'summary': {}, **changes}
 
 
-def status(stuck=0, map_name='Violet City', **changes):
+def status(stuck=0, map_name='Violet City', quiet=0, alert_at=60, **changes):
+    """A worker's summary. ``quiet`` is its StallWatch quiet time and ``alert_at`` the alert line in force on
+    it, in game minutes, as Supervisor.progress sends them."""
     return {'stuck_seconds': stuck, 'paused': False, 'manual_mode': False, 'help_request': None,
-            'game': {'map_name': map_name}, 'areas_discovered': 4,
-            'watch': {'map': 1, 'owned': 5, 'badges': 1, 'hall_of_fame': 0},
-            'progress': {'last_achievement': {'id': 7}}, 'league_rewards': {'wins': 0}, **changes}
+            'game': {'map_name': map_name}, 'watch': {'boxes_full': False},
+            'progress': {'quiet_game_minutes': quiet, 'alert_at': alert_at, 'stall_at': max(120, alert_at),
+                         'last_achievement': {'id': 7}}, **changes}
 
 
 @pytest.fixture
@@ -197,108 +199,79 @@ def test_a_problem_that_starts_during_the_grace_is_announced_after_it(world):
     assert len(world.sent) == 1 and 'stopped unexpectedly' in world.sent[0][1]
 
 
-def test_a_game_looping_in_place_is_no_progress(world):
+NO_PROGRESS = ('Needs attention', 'Mischievous Badge Hunt has made no progress for 60 minutes of play. '
+                                  'It is still playing in Violet City.')
+
+
+def test_a_plain_goal_alerts_when_the_worker_has_been_quiet_for_an_hour_of_play(world):
+    """The worker's StallWatch judges progress and sends its quiet time with the line in force. A plain goal's
+    line is an hour of play, as before."""
     world.registry.rows = [game()]
-    world.child(seen=status())
+    world.child(seen=status(quiet=59))
     world.tick()
-    for _ in range(59):
-        world.tick(60)
-        # Moving between known spots does not count as progress.
-        world.manager.supervisor.children[AID].watch[1]['stuck_seconds'] = 30
+    world.tick(60)
     assert world.sent == []
-    world.tick(61)
-    assert world.sent == [('Needs attention', 'Mischievous Badge Hunt has made no progress for 60 minutes of play. '
-                                              'It is still playing in Violet City.')]
-    seen = status()
-    seen['watch']['owned'] = 6
-    world.child(seen=seen)
+    world.child(seen=status(quiet=60))
+    world.tick(60)
+    assert world.sent == [NO_PROGRESS]
+    world.child(seen=status(quiet=0))
     world.tick(60)
     assert world.sent[-1] == ('Recovered', 'Mischievous Badge Hunt is making progress again.')
 
 
-def test_a_new_map_or_a_pause_restarts_the_progress_window(world):
+def test_a_healthy_hunt_holds_the_alert_until_its_budget_runs_out(world):
+    """A hosted Seafoam hunt: a 553,217 frame budget, found at a healthy rate, so the worker sends its budget
+    end as the alert line. Its quiet stretch passes an hour and two without an alert."""
     world.registry.rows = [game()]
-    world.child(seen=status())
-    world.tick()
-    world.tick(3000)
-    moved = status()
-    moved['watch']['map'] = 2
-    world.child(seen=moved)
-    world.tick(60)
-    world.tick(3000)
-    assert world.sent == []
-    world.child(seen=status(paused=True))
-    world.tick(60)
-    world.child(seen=status())
-    world.tick(60)
-    world.tick(3000)
-    assert world.sent == []
-
-
-def test_experience_restarts_the_progress_window(world):
-    """Long postgame training gains no entry, badge or map for hours. A level 95 Pokémon can go a
-    whole window without a level-up, but each battle it wins adds experience, which is progress."""
-    world.registry.rows = [game()]
-    trained = status()
-    trained['watch']['experience'] = {'trainee': 800000}
-    world.child(seen=trained)
-    world.tick()
-    for experience in (805000, 810000, 815000):
-        world.tick(3000)
-        trained = status()
-        trained['watch']['experience'] = {'trainee': experience}
-        world.child(seen=trained)
+    line = 553217 / 3600
+    for quiet in (60, 120, 150):
+        world.child(seen=status(quiet=quiet, alert_at=line))
         world.tick(60)
     assert world.sent == []
-    world.tick(3600)
-    assert world.sent[-1][0] == 'Needs attention'
+    # A hunt under a quarter of its expected rate keeps the plain line.
+    world.child(seen=status(quiet=60))
+    world.tick(60)
+    assert world.sent == [NO_PROGRESS]
 
 
-def test_swapping_the_same_pokemon_in_and_out_is_still_no_progress(world):
-    """The same Pokémon leave and rejoin the party with the experience they had. Each counts only
-    above its own best this window, so a deposit and withdraw loop still alerts."""
+def test_the_watchdog_keeps_no_clock_of_its_own(world):
+    """A worker that sends no quiet time is never called quiet, however long it plays. The worker alone
+    judges progress, so a watchdog window cannot disagree with it."""
     world.registry.rows = [game()]
-    for minute in range(62):
-        looping = status()
-        looping['watch']['experience'] = {'kept': 900000, **({'first': 500000} if minute % 2 else {'second': 600000})}
-        world.child(seen=looping)
-        world.tick(60 if minute else 0)
-    assert world.sent == [('Needs attention', 'Mischievous Badge Hunt has made no progress for 60 minutes of play. '
-                                              'It is still playing in Violet City.')]
+    seen = status()
+    del seen['progress']['quiet_game_minutes']
+    world.child(seen=seen)
+    world.tick()
+    for _ in range(130):
+        world.tick(60)
+    assert world.sent == []
 
 
-def test_the_summary_keys_party_experience_by_pokemon_without_eggs():
+def test_a_hunt_whose_worker_stops_answering_still_raises_not_live(world):
+    """The watchdog must not go blind when the worker dies: a healthy hunt's held line covers the alert from
+    its status, never the check that its game clock moves."""
+    world.registry.rows = [game()]
+    world.child(seen=status(quiet=30, alert_at=553217 / 3600))
+    world.tick()
+    world.tick(60)
+    for _ in range(15):
+        world.tick(60, answering=False)
+    assert world.sent == [('Needs attention', NOT_LIVE)]
+
+
+def test_the_summary_sends_only_whether_the_boxes_are_full():
     from pokesim.web.app import status_summary
-    party = [{'species': 6, 'trainer_id': 1234, 'dvs': [15, 14, 13, 12], 'level': 100, 'experience': {'total': 1059860}},
-             {'species': 25, 'trainer_id': 1234, 'dvs': (1, 2, 3, 4), 'level': 57, 'experience': {'total': 185193}},
-             {'species': 133, 'trainer_id': 1234, 'dvs': [0, 0, 0, 0], 'level': 5, 'egg': True,
-              'experience': {'total': 125}},
-             {'species': 7, 'trainer_id': 1234, 'dvs': [9, 9, 9, 9], 'level': 0, 'experience': None}]
-    assert status_summary({'game': {'party': party}})['watch']['experience'] == {
-        '1234/15,14,13,12/6': 1059860, '1234/1,2,3,4/25': 185193}
-    assert status_summary({'game': {}})['watch']['experience'] is None
+    party = [{'species': 6, 'trainer_id': 1234, 'dvs': [15, 14, 13, 12], 'level': 100, 'experience': {'total': 1059860}}]
+    assert status_summary({'game': {'party': party, 'owned': 5, 'map': 1}})['watch'] == {'boxes_full': False}
 
 
 def test_a_stuck_game_is_not_also_reported_as_no_progress(world):
     world.registry.rows = [game()]
     world.child(seen=status(stuck=0))
     world.tick()
-    world.child(seen=status(stuck=4000))
+    world.child(seen=status(stuck=4000, quiet=66))
     world.tick(4000)
     assert [problem['kind'] for problem in world.watchdog.public()['problems']] == ['stuck']
-
-
-def test_a_slow_game_is_quiet_only_after_an_hour_of_play(world):
-    world.registry.rows = [game()]
-    world.child(seen=status())
-    world.tick()
-    for _ in range(119):
-        world.tick(60, pace=0.5)
-    # Two real hours at half pace are not yet an hour of play.
-    assert world.sent == []
-    world.tick(120, pace=0.5)
-    assert world.sent == [('Needs attention', 'Mischievous Badge Hunt has made no progress for 60 minutes of play. '
-                                              'It is still playing in Violet City.')]
 
 
 NOT_LIVE = 'Mischievous Badge Hunt has stopped playing. Its game clock has not moved for 15 minutes. Restart it.'

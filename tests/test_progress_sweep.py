@@ -60,9 +60,9 @@ def sweep(tmp_path):
         supervisor=SimpleNamespace(children={}, worker_output=None),
         coordinator=SimpleNamespace(reserved=lambda aid: False),
         notifications=SimpleNamespace(alert=lambda title, body, adventure_id=None: sent.append((title, body)) and None))
-    # Only the sweep may speak here: the quiet and liveness checks read worker summaries these tests keep still.
-    watchdog = Watchdog(manager, clock=clock, limits=Limits(no_progress=10 ** 9, not_live=10 ** 9, sweep=0),
-                        environ={})
+    # Only the sweep may speak here: the liveness check reads worker summaries these tests keep still, and the
+    # summaries send no quiet time.
+    watchdog = Watchdog(manager, clock=clock, limits=Limits(not_live=10 ** 9, sweep=0), environ={})
     adventure = Adventure(tmp_path)
 
     def start(now, version='red', seen=None):
@@ -326,24 +326,7 @@ def test_the_sweep_reads_the_restart_under_the_records_key():
     assert progress_sweep.RECORDS == adventure_records.KEY
 
 
-def test_a_kept_improvement_restarts_the_hour_without_progress(sweep):
-    """A rarer or shiny copy of a species already owned adds no Pokédex entry, so the worker summary
-    stays the same. Its improve row is progress all the same."""
-    sweep.watchdog.limits = Limits(not_live=10 ** 9, sweep=0)
-    sweep.adventure.row(SILVER)
-    start = SILVER[0]
-    sweep.start(start, 'silver', status(play_clock={'seconds': 0}))
-    sweep.at(start)
-    for minute in (50, 100, 150):
-        sweep.adventure.db.execute("INSERT INTO progress_events(ts, kind, net) VALUES (?, 'improve', 1)",
-                                   (start + minute * 60 - 30,))
-        sweep.at(start + minute * 60, status(play_clock={'seconds': minute * 60}))
-        assert 'no_progress' not in sweep.kinds()
-    sweep.at(start + 211 * 60, status(play_clock={'seconds': 211 * 60}))
-    assert 'no_progress' in sweep.kinds()
-
-
-def test_a_database_from_before_progress_events_reads_no_improvement(tmp_path):
+def test_a_database_from_before_progress_events_still_reads(tmp_path):
     path = tmp_path / 'pokesim.sqlite'
     with closing(sqlite3.connect(path)) as db:
         db.execute('CREATE TABLE progress (ts REAL, badges INTEGER, owned INTEGER, seen INTEGER, league INTEGER, '
@@ -352,7 +335,7 @@ def test_a_database_from_before_progress_events_reads_no_improvement(tmp_path):
         db.execute('INSERT INTO progress VALUES (?,?,?,?,?,?,?)', SILVER)
         db.commit()
     reading = progress_sweep.read(path, 2)
-    assert reading.postgame and reading.improved == 0
+    assert reading.postgame and reading.caught == 0
 
 
 def test_a_library_outside_the_app_reads_the_same_way(tmp_path):
@@ -403,7 +386,7 @@ def test_full_boxes_and_a_day_without_a_catch_alert(sweep):
     sweep.adventure.row(SILVER)
     start = SILVER[0]
     sweep.adventure.event(start, 'catch', 'Caught Golbat!')
-    full = status(watch={'map': 1, 'owned': 251, 'badges': 16, 'hall_of_fame': 3, 'boxes_full': True})
+    full = status(watch={'boxes_full': True})
     sweep.start(start, 'silver')
     sweep.at(start + 23 * HOUR, full)
     assert 'boxes_full' not in sweep.kinds()

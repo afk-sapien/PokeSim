@@ -1,0 +1,147 @@
+"""A healthy hunt holds the quiet lines at its budget end (docs/design/progress-and-recovery.md 4.3 item 3
+and 4.5, the worker half of steps 4 and 5).
+
+The worker's StallWatch, the quiet_unclimbed rung (invariants.Quiet) and the progress ledger read one end,
+and the worker sends its alert and stall lines in its status, so the watchdog's no_progress reads the same
+source (tests/test_watchdog.py). A hunt that stands down on its own budget after a healthy run decided to,
+so each stretch starts again at the budget end itself.
+"""
+from contextlib import closing
+from types import SimpleNamespace
+
+from pokesim import progress_events
+from pokesim.events import RunMemory
+from pokesim.invariants import Invariants, attach, decided
+from pokesim.runtime.ledger import ProgressLedger
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
+from pokesim.store import Store
+
+# A hosted Seafoam hunt: its budget in frames, and the most frames its place prices one target met at.
+BUDGET, PRICE = 553_217, 154_406
+# The game minutes played after a healthy hunt's budget end, past the plain stall line of two game hours.
+AFTER = 150
+
+
+class Hunt:
+    """A Red hunt as a decision reads it (invariants.decided): its key, the frames its budget has left, the
+    frames it expects per target met (Collection.encounter_frames) and its target, any species. Out of
+    budget it stands down, and a plain goal runs next. A ``price`` of None is a plain goal from the start."""
+    repeats = None
+
+    def __init__(self, budget=BUDGET, price=PRICE):
+        self.ends, self.price, self.frame = budget, price, 0
+        self.project_key, self.project = ('hunt', {'method': 'surf'}) if price else ('walk', {'method': 'walk'})
+
+    @property
+    def hunting(self):
+        return self.project_key == 'hunt'
+
+    @property
+    def remaining(self):
+        return self.ends - self.frame if self.hunting else 0
+
+    def encounter_frames(self):
+        return self.price if self.hunting else None
+
+    def hunt(self, snapshot):
+        return (None, None) if self.hunting else None
+
+    def take_activity_events(self):
+        return []
+
+    def decide(self, frame):
+        self.frame = frame
+        if self.hunting and frame >= self.ends:
+            self.project_key, self.project = 'walk', {'method': 'walk'}
+
+
+def worker(store, collection):
+    """A live worker as Emulator wires it, its last progress at frame 0, where the goal began."""
+    host = SimpleNamespace(store=store, policy=SimpleNamespace(collection=collection),
+                           play_clock=SimpleNamespace(frames=0), invariants=Invariants(1), stall=StallWatch())
+    store.clock = lambda: host.play_clock.frames
+    attach(host, host.policy)
+    host.supervisor = SimpleNamespace(ledger=ProgressLedger(store))
+    host.stall.progress(0, 0.0)
+    return host
+
+
+SNAPSHOT = SimpleNamespace(party=(), in_battle=0, valid=True, started=True, money=0, map=1, x=1, y=1)
+
+
+def play(tmp_path, collection, until, meet=None, alerts=False):
+    """Play ``collection``'s goal at 1x pace for ``until`` game minutes, a decision each game minute with
+    the guards' pass before it. A target is met every ``meet`` frames while it hunts. Returns the game
+    minutes each line tripped at: the worker's stall (its capture and reload in place), a quiet_unclimbed
+    rung, a progress ledger rung and, with ``alerts``, the watchdog's alert as it reads the worker's status.
+    Also returns the host as play left it."""
+    with closing(Store(tmp_path)) as store:
+        host, trips, alerting = worker(store, collection), [], False
+        decided(host, SNAPSHOT, RunMemory())
+        ledger, quiet, stall = host.supervisor.ledger, host.invariants.quiet, host.stall
+        rungs = [quiet.count, ledger.rung]
+        for minute in range(1, until + 1):
+            frame = host.play_clock.frames = minute * MINUTE
+            stall.check(frame, frame / 60)
+            if stall.capture_due(frame):
+                trips.append((minute, 'stall'))
+            if meet and collection.hunting and frame // meet > (frame - MINUTE) // meet:
+                progress_events.encounter(store, 1, b'\x00\x00')
+            collection.decide(frame)
+            decided(host, SNAPSHOT, RunMemory())
+            ledger.look(SNAPSHOT)
+            if quiet.count > rungs[0]:
+                trips.append((minute, 'rung'))
+            if ledger.rung > rungs[1]:
+                trips.append((minute, 'ledger'))
+            rungs = [quiet.count, ledger.rung]
+            if alerts:
+                # The watchdog's no_progress, as pokesim/app/watchdog.py reads the worker's status.
+                now = stall.game_minutes(frame) >= stall.limits(frame)[0]
+                if now and not alerting:
+                    trips.append((minute, 'alert'))
+                alerting = now
+        return trips, host
+
+
+# The first game minute each plain line passes, from the hunt's budget end: an hour for the alert and two
+# for the stall.
+END = BUDGET // MINUTE
+ALERT_AFTER_END, STALL_AFTER_END = (BUDGET + 60 * MINUTE) // MINUTE + 1, (BUDGET + 120 * MINUTE) // MINUTE + 1
+
+
+def test_a_healthy_seafoam_hunt_neither_stalls_nor_climbs_a_rung_until_two_game_hours_after_its_budget(tmp_path):
+    """The Seafoam hunt meets its targets at the rate its place prices, so it plays its whole budget, two
+    and a half game hours, with no stall, no reload and no rung. Its stand-down on its own budget is a
+    decision, so nothing trips there either: each stretch starts again at the budget end, and the plain
+    lines pass two game hours later, as for any goal."""
+    trips, host = play(tmp_path, Hunt(), END + AFTER, meet=PRICE)
+    assert trips == [(STALL_AFTER_END, 'stall'), (STALL_AFTER_END, 'ledger')]
+    # The guards' pass after the budget end runs before the stand-down decision, and starts the stretch
+    # again at the end itself, as does each count.
+    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == BUDGET
+    assert host.supervisor.ledger.began == 'hunt'
+
+
+def test_the_worker_sends_a_healthy_hunts_budget_end_as_both_lines(tmp_path):
+    """The status a healthy hunt sends holds the watchdog's alert at the budget end, and once the hunt
+    stands down the plain hour from there."""
+    trips, _ = play(tmp_path, Hunt(), END + AFTER, meet=PRICE, alerts=True)
+    assert trips == [(ALERT_AFTER_END, 'alert'), (STALL_AFTER_END, 'stall'), (STALL_AFTER_END, 'ledger')]
+
+
+# Each run below plays two and a half game hours, inside the Seafoam budget.
+PLAIN = [(60, 'alert'), (120, 'stall'), (120, 'ledger')]
+
+
+def test_a_hunt_that_meets_no_target_keeps_the_plain_lines(tmp_path):
+    assert play(tmp_path, Hunt(), 150, alerts=True)[0] == PLAIN
+
+
+def test_a_hunt_under_a_quarter_of_its_expected_rate_keeps_the_plain_lines(tmp_path):
+    """A target every 100,000 frames where the place prices one every 20,000 is a fifth of the rate."""
+    assert play(tmp_path, Hunt(price=20_000), 150, meet=100_000, alerts=True)[0] == PLAIN
+
+
+def test_a_plain_goal_alerts_at_an_hour_of_play_and_stalls_at_two(tmp_path):
+    assert play(tmp_path, Hunt(price=None), 150, alerts=True)[0] == PLAIN

@@ -280,18 +280,18 @@ def test_cli_reports_the_ledger_beside_the_old_checks(tmp_path):
     assert report['ledger_bar']['pass'] is False and report['constants']['ledger_limit_frames'] == LIMIT
 
 
-def test_the_old_watchdog_counts_an_improve_row_as_main_does(tmp_path):
+def test_the_old_watchdog_reads_the_worker_quiet_stretch_as_main_does(tmp_path):
     # Playtime entries every 10 minutes keep the worker running, and none of them is progress.
     events = [(T0, 'map', 'Found Route 2', '')] + [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 25)]
-    adv = load(store(tmp_path / 'adv', events=events))
-    axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
-    # A kept rarer copy every 50 minutes and no other progress for four hours.
-    improves = [Row(T0 + minute * 60, axis(T0 + minute * 60), 'improve', 1) for minute in range(50, 240, 50)]
+    # A catch every 50 minutes and no other progress for four hours. Red counts each as a held rise.
+    receipts = [(T0 + minute * 60, f'catch-{minute}', 19) for minute in range(50, 240, 50)]
 
-    def quiet(rows):
-        old, *_ = replay(adv, axis, rows, T0, T0 + 4 * 3600)
+    def quiet(name, receipts):
+        adv = load(store(tmp_path / name, events=events, receipts=receipts))
+        axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
+        old, *_ = replay(adv, axis, [], T0, T0 + 4 * 3600)
         return [f for f in old if f.check == 'watchdog']
-    assert quiet([]) and not quiet(improves)
+    assert quiet('none', []) and bool(quiet('caught', receipts)) is not GEN1_HELD_RISE
 
 
 def test_score_counts_false_alarms_and_time_to_detect():

@@ -31,7 +31,7 @@ Four more facts the steps below depend on.
 
 | Guard | Gen | Signal and limit | Action today | Where | Fate |
 |---|---|---|---|---|---|
-| StallWatch | both | no `progressed` high for 120 game minutes and 15 real minutes, repeat every 6 real hours, held during a boss attempt | HIGH alert, one `quiet` bundle, one reload in place | `stalls.py:25-100`, `config.py:44-49`, `runtime/emulator.py:426-468` | kept. Its reset input becomes the ledger's durable tier at the switch step. Its reload becomes rung 2 |
+| StallWatch | both | no `progressed` high for 120 game minutes and 15 real minutes, repeat every 6 real hours, held during a boss attempt. In Red, Blue and Yellow a healthy hunt holds it at its budget end (section 4.3.1) | HIGH alert, one `quiet` bundle, one reload in place | `stalls.py:25-100`, `config.py:44-49`, `runtime/emulator.py:426-468` | kept. Its reset input becomes the ledger's durable tier at the switch step. Its reload becomes rung 2 |
 | Stuck guard | I | no change of position for `STUCK_RELOAD_SECONDS` 600, out of battle | park through `recover_stall` when the supervisor may park, then `_unstick` if the player has still not moved | `emulator.py:756-772`, `policies/strategic.py:2060`, `RELOAD_AFTER_PARK` False at `emulator.py:60` | kept as the frozen signal. Its park is rung 1 and its `_unstick` is rung 2 |
 | Stuck guard | II | no change of position for 600, battle frames count as moving | `_unstick` through the ladder, park first | `gen2/emulator.py:614-615`, `:923`, `RELOAD_AFTER_PARK` True at `:105` | kept as the frozen signal, same rungs |
 | No progress key | II | no new `progress_key` (tiles, maps, flags, badges, owned, items, species, level, experience, egg, friendship, steps while breeding) in 3 × 600 | `_unstick` | `gen2/emulator.py:132-148`, `:925` | becomes an activity reading. Frozen against circling, never a trigger of its own |
@@ -54,7 +54,7 @@ Four more facts the steps below depend on.
 |---|---|---|---|---|
 | Frozen frame count | the worker's frame count stands still while not paused or trading, for `STALE_SECONDS` 60 | stop the worker, its exit schedules a restart | `app/supervisor.py:852-862`, `:893` | kept. It is liveness, not progress |
 | Watchdog `stuck` | `stuck_seconds` at 900 | `stuck` problem | `app/watchdog.py:432-437` | kept, a frozen reading |
-| Watchdog `no_progress` | the `_quiet` fingerprint (last achievement id, owned, badges, Hall of Fame, wins, areas, the improve row time) unchanged for 3600 PlayClock seconds, a new map or any Pokémon's experience above its window best resets it | `no_progress` problem | `app/watchdog.py:54`, `:442`, `:470-509` | replaced by the ledger's rung in status (section 4.5) |
+| Watchdog `no_progress` | since bundle L, the worker's StallWatch quiet time reaching the `alert_at` line its status sends, 60 game minutes for a plain goal and a healthy hunt's budget end while it runs. The `_quiet` fingerprint is gone (section 4.3.1) | `no_progress` problem | `app/watchdog.py` `_adventure`, `runtime/supervision.py` `progress` | replaced by the ledger's rung in status (section 4.5) |
 | Watchdog `not_live` | PlayClock stands still for 900 real seconds | liveness alert, "Restart it" | `app/watchdog.py:56`, `:464` | kept, the one wall-clock check |
 | Progress sweep | story: twice the slowest gap for the stage, at least 3 hours. Postgame: a day with no League win, Pokédex change or level up. Two stalls at one place within 3600 s. Full boxes quiet for 24 hours | `stalled` problem | `app/progress_sweep.py:28-48`, `app/watchdog.py:511-554` | reads the ledger's durable tier. Its stage gaps become the default expected quiet per stage |
 
@@ -155,6 +155,18 @@ A stretch's limit, in PlayClock frames, comes from the kind of the goal running 
 3. `encounter_counts`, one row per goal per game hour, so a hunt's rate for item 3.
 4. Not the goal's own progress. Some of the events that clear the monitor, such as a catch or a map the goal was for, write a net 0 row or no row at all. The kv `goal-time-v1` is lifetime per goal key, not per run.
 
+#### 4.3.1 Built early: a hunt's quiet lines
+
+Bundle L builds item 3 for hunts, and the worker half of steps 4 and 5, ahead of them. The case: a hosted Seafoam hunt met its targets at the rate its place prices, inside its 553,217-frame budget, and still raised the watchdog's `no_progress` at 60 game minutes and a StallWatch reload at 120.
+
+1. **One source.** At each decision `invariants.hunt_lines` asks whether the running hunt is healthy (`GoalWatch.healthy`: a target met, at a quarter or more of the rate `Collection.encounter_frames` expects). If so it gives the PlayClock frame where the hunt's budget runs out, and StallWatch, `Quiet` (`quiet_unclimbed`) and the progress ledger all read that end. A hunt that met no target, or meets them under a quarter of the rate, keeps the plain lines.
+2. **Two lines in status.** The worker sends its quiet time and two lines, `alert_at` and `stall_at` (`Supervisor.progress`). A plain goal sends 60 and 120 game minutes, as before. A healthy hunt sends its budget end as both, so neither fires while it runs. The watchdog alerts when the quiet time reaches `alert_at` and keeps no clock or fingerprint of its own. A worker that stops sending status still raises `not_live` or `down`.
+3. **The restart is the stand-down itself.** A hunt that stands down on its own budget after a healthy run decided to, so its end is no stall and nothing reloads it there. Each stretch starts again at the budget end frame, not at the next goal's first step: the guards run between decisions, so a guard that runs after the end and before the stand-down decision sees the same start as the decision. The plain lines then run from that frame, the alert 60 game minutes later and the stall 120.
+4. **Gen II stays on the default.** Gold, Silver and Crystal never call `invariants.decided`, so they send 60 and 120 for every goal, hunts too. Their watchdog alert now reads their own StallWatch, so a change of map that is no progress to the worker no longer starts the watchdog's hour again. In the Lance loop replay (`tests/test_progress_events.py`) the alert moves from 93.6 to 56.6 game minutes into the run.
+5. **What stays held.** The hard ceiling of item 2, the rung 5 reading of section 4.5, the guards climbing through the ledger (step 4), the Gen II waits and the switch to net rows. A stand-down inside the budget, such as an idle one, is no budget end, so it does not start a stretch again.
+
+The tests are `tests/test_hunt_quiet.py` (the Seafoam numbers trip nothing until two game hours after the budget end, a hunt with no target met or under a quarter of the rate trips at 60 and 120, as does a plain goal) and `tests/test_watchdog.py` (the watchdog alerts on the worker's line, and a worker that stops sending status still alerts).
+
 ### 4.4 One ladder
 
 1. Replan and bench the goal. Today: the Gen I `recover_stall` park, the Gen II PARK through `_parking`, a monitor stand-down, the Gen II `back_out`.
@@ -197,6 +209,8 @@ The rewind needs its own save. `before-stall.state` is kept at the first autosav
 ### 4.5 The watchdog reads the rung
 
 Worker status gains a `progress` block: the stretch's start frame, its limit, its tier (frozen or circling), its rung and the frame it climbed at. The watchdog's quiet problem becomes "rung 5 reached", and its `_quiet` fingerprint goes. Liveness, the frozen frame count and the `stuck` reading stay as they are.
+
+Bundle L built the first half early (section 4.3.1): the fingerprint is gone, and the worker sends its quiet time with the `alert_at` and `stall_at` lines in force, so the watchdog reads the worker's own stretch. The block with the tier and the rung, and the rung 5 reading, stay with step 5.
 
 ## 5. How the ledger is proven before it acts
 
@@ -292,8 +306,8 @@ Each is one PR. Agent time excludes CI and preflight.
 1. Done in #808: the fifth counter and its two failing tests, counted in the gate, the scenarios and soak, with no limit moved on any other class.
 2. Done in #810: the ledger in shadow in both workers, with the `ledger` rows of section 5.1.
 3. Done in #813, scorer fixed in #816: `LedgerChecks` in the replay and the report of section 5.4 over the store copies, the dev data and the bundles.
-4. Held. If the bar is met: the guards and `_unstick` climb through the ledger, with the reload retry, the rewind rung and the restart rung. About 5 hours.
-5. The watchdog reads the rung, its fingerprint goes, and the Gen II idle and waiting resets give way to declared quiet. About 3 hours.
+4. Held. If the bar is met: the guards and `_unstick` climb through the ledger, with the reload retry, the rewind rung and the restart rung. About 5 hours. Its worker half for a healthy hunt was built early in bundle L (section 4.3.1): StallWatch, `Quiet` and the ledger read the hunt's budget end.
+5. The watchdog reads the rung, its fingerprint goes, and the Gen II idle and waiting resets give way to declared quiet. About 3 hours. Bundle L removed the fingerprint and sends the worker's lines in status (section 4.5). The rung reading and the Gen II waits stay held.
 
 What the revision needs before step 4, all in shadow, each a PR for the lead to order or drop:
 
@@ -312,7 +326,7 @@ What the revision needs before step 4, all in shadow, each a PR for the lead to 
 
 ## 9. No behaviour change
 
-The first PR added this note and nothing else, and the revision changes only this note.
+The first PR added this note and nothing else, and the revision changes only this note. Bundle L is the one change in behaviour so far, the hunt's quiet lines of section 4.3.1, built on the lead's ruling for the Seafoam case.
 
 ## 10. What the revision changed
 

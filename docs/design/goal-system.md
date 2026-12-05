@@ -40,7 +40,7 @@ Each row is a rule that one place decides on its own. The goal system replaces e
 | `gen2/emulator.py:624` | Any journal type outside `NOT_PROGRESS` sets `last_achievement` |
 | `gen2/emulator.py:801` `_note_progress`, score at `:805` | A new high in badges, event flags, owned, areas, experience or League wins |
 | `planning/progress.py:43-49` | S4: a held rise is a catch, a held drop is room |
-| `app/watchdog.py:407-427` `_quiet` | A fingerprint of last achievement id, owned, badges, Hall of Fame, League wins and areas, over 3600 real seconds (`Limits.no_progress`, `:42`) |
+| `app/watchdog.py` `_adventure` | No fingerprint since bundle L: the worker's StallWatch quiet time against the `alert_at` line it sends in its status (progress-and-recovery.md section 4.5) |
 
 LoopGuard (`stalls.py:93`) reads journal titles with three regexes, `_RECEIVED`, `_RELEASED` and `_RETURNED` at `:82-85`. Its reload counts live only in memory.
 
@@ -378,7 +378,7 @@ Frames cannot see a hung worker, because a hung worker runs no frames. So there 
 3. The watchdog runs the same check from outside the worker, from the `play_clock` field in status. A worker that stops answering status counts as not moving.
 4. Not live raises one liveness alert. It is not a stall and it does not climb the reload ladder. The fix is a worker restart.
 
-PR 6 runs the check in the watchdog only (`Watchdog._live`, `Limits.not_live`). A worker whose game loop hangs still answers status with a clock that stands still, and a worker that hangs entirely stops answering, so the watchdog sees both. A second copy in the worker would only send the same alert twice. The library's monitor still restarts a worker whose frame count stands still for a minute (`app/supervisor.py` `check`), so the alert means a restart did not help. The watchdog's quiet window, `Limits.no_progress`, counts PlayClock seconds.
+PR 6 runs the check in the watchdog only (`Watchdog._live`, `Limits.not_live`). A worker whose game loop hangs still answers status with a clock that stands still, and a worker that hangs entirely stops answering, so the watchdog sees both. A second copy in the worker would only send the same alert twice. The library's monitor still restarts a worker whose frame count stands still for a minute (`app/supervisor.py` `check`), so the alert means a restart did not help. The watchdog's quiet alert keeps no window of its own: it compares the worker's quiet time, in game minutes of PlayClock, to the `alert_at` line in the same status.
 
 The stall rule in section 4 runs only while the adventure is live. Stalls and liveness are reported as different alert types.
 
