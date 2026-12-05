@@ -43,9 +43,11 @@ GATE_WASTE_POINTS = 2.0
 GATE_FURTHER_POINTS = 10.0
 GATE_TIMEOUT = 1800
 # Three seeds move a rung's wasted share by about three points when a change only adds or renames a goal
-# start, since the goals reseed from there. So a rung that fails on its wasted share alone plays seeds 7 to
-# 29 on the merge base and the head, and passes when the head wastes at most a point more on the mean of
-# the 23 pairs (docs/design/gate-paired-seeds.md). More than five such rungs fail without the pairs.
+# start, since the goals reseed from there, and can turn a won fight into a lost one. So a rung that fails
+# on its wasted share, its story milestones or both, and on nothing else, plays seeds 7 to 29 on the merge
+# base and the head. It passes when the head wastes at most a point more on the mean of the 23 pairs and
+# its mean milestone difference is not below zero by more than its standard error
+# (docs/design/gate-paired-seeds.md). More than five such rungs fail without the pairs.
 GATE_PAIRED_SEEDS = tuple(range(7, 30))
 GATE_PAIRED_POINTS = 1.0
 GATE_PAIRED_RUNGS = 5
@@ -661,11 +663,25 @@ def compare(results, baseline, points=GATE_WASTE_POINTS, further=GATE_FURTHER_PO
     return problems
 
 
-def waste_only(results, baseline, points=GATE_WASTE_POINTS):
-    """The results whose one problem is a wasted share up by more than ``points``, which the paired stage
-    judges again. A rung past the baseline's story milestones keeps its own limit and is not among them."""
-    return [result for result in results
-            if compare([result], baseline, points) and not compare([result], baseline, float('inf'))]
+def level(result, base):
+    """``result`` with ``base``'s story milestones, so ``compare`` judges everything else."""
+    return dict(result, milestones=milestones(base), story=base.get('story'))
+
+
+def pairable(results, baseline, points=GATE_WASTE_POINTS):
+    """The results whose only problems are a wasted share up by more than ``points``, fewer story milestones
+    than the baseline, or both, which the paired stage judges again. A stall, an error, a failed run or a
+    tripped invariant counter never goes there. A rung past the baseline's story milestones keeps its own
+    limit and is not among them."""
+    found = []
+    for result in results:
+        base = baseline.get(f'{result["ladder"]}/{result["rung"]}')
+        if base is None or not compare([result], baseline, points):
+            continue
+        behind = reach(result, base) < 0
+        if not compare([level(result, base) if behind else result], baseline, float('inf')):
+            found.append(result)
+    return found
 
 
 def shares(result):
@@ -694,6 +710,16 @@ def paired(pairs, points=GATE_PAIRED_POINTS):
     error = statistics.stdev(differences) / len(differences) ** 0.5 if len(differences) > 1 else 0.0
     return {'pairs': [list(pair) for pair in pairs], 'mean': mean, 'error': round(error, 2),
             'median': round(statistics.median(differences), 2), 'passed': mean <= points}
+
+
+def paired_milestones(pairs):
+    """The judgment on one rung's story milestones on paired seeds, given as (seed, base count, head count):
+    the mean, standard error and median of the head's difference, how many seeds gained and lost, and whether
+    the mean is not below zero by more than its error. Judged as it prints, to two places."""
+    verdict = paired(pairs)
+    differences = [head - base for _, base, head in pairs]
+    return dict(verdict, gained=sum(difference > 0 for difference in differences),
+                lost=sum(difference < 0 for difference in differences), passed=verdict['mean'] >= -verdict['error'])
 
 
 def agreement(results, bar=PIPELINE_BAR):

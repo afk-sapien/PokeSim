@@ -15,6 +15,8 @@ and the reload went straight back in.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 KEY = 'boss_losses'
 ACES = 'boss_aces'
 # Goal keys an older version kept losses under, by the key that names the same boss now. Red, Blue
@@ -42,6 +44,41 @@ def boss_trainer(snapshot, generation):
         return None
     trainer = getattr(snapshot, 'trainer_class', None)
     return trainer if trainer in BOSS_CLASSES[generation] else None
+
+
+@dataclass(frozen=True)
+class Battle:
+    """The fields of a battle that a blackout is read against, named as the snapshot names them: the kind
+    (1 wild, 2 trainer), the trainer class, the foe and its level, and the map."""
+    in_battle: int
+    trainer_class: int
+    enemy_species: int
+    enemy_level: int
+    map: int
+
+
+class LastBattle:
+    """The battle that just ended, for a blackout that reads after the battle mode has cleared.
+
+    Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout and
+    keep the rest, so the first snapshot with the whole party fainted reads no battle. Red, Blue and
+    Yellow keep the mode until then. The loss note (league.note_loss) and the journal's blackout row
+    both read the lost battle from here. Each feeds its own copy the snapshots it sees: the policy at
+    every decision, the journal at every observation."""
+
+    def __init__(self):
+        self.battle = None
+
+    def observe(self, snapshot):
+        """Keep the battle ``snapshot`` is in. Once the whole party has fainted, return the battle it lost and
+        forget it, so a later blackout never reads it. A new battle replaces it."""
+        if getattr(snapshot, 'in_battle', 0):
+            self.battle = Battle(snapshot.in_battle, snapshot.trainer_class, snapshot.enemy_species,
+                                 snapshot.enemy_level, snapshot.map)
+        if not getattr(snapshot, 'all_fainted', False):
+            return None
+        battle, self.battle = self.battle, None
+        return battle
 
 
 def fighter(mon, power):

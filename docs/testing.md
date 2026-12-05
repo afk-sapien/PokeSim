@@ -239,11 +239,15 @@ far shop never shows as waste and only the restock share sees it. Each gate line
 its move from the baseline, for the reviewer to read. None of the three is judged, since each moves
 more from seed to seed than the one-point paired limit.
 
-A rung whose one problem is a wasted share more than two points up goes to a paired stage. The gate
-checks out the merge base with origin/main in a temporary worktree with its own environment, plays
-the rung there on seeds 7 to 29, and on the head on seeds 10 to 29. The rung passes when the head
-wastes at most one point more on the mean of the 23 pairs, and its baseline stays. A paired failure
-prints the pairs and the frames under each goal on both trees. With more than five such rungs, or
+A rung whose only problems are a wasted share more than two points up, fewer story milestones than
+its baseline, or both goes to a paired stage. A stall, an error, a failed run or a tripped invariant
+counter never does. The gate checks out the merge base with origin/main in a temporary worktree with
+its own environment, plays the rung there on seeds 7 to 29, and on the head on seeds 10 to 29. The
+rung passes when the head wastes at most one point more on the mean of the 23 pairs and its mean
+milestone difference is not below zero by more than its standard error, and its baseline stays.
+Each paired rung prints its milestone difference, error and the seeds that gained and lost, and a
+pass with a negative mean reads "passed inside the error". A paired waste failure prints the pairs
+and the frames under each goal on both trees. With more than five such rungs, or
 on main, where the merge base is the head, the three-seed verdict stands. The pairs take about two
 minutes a rung. `docs/design/gate-paired-seeds.md` has the measurements behind the limit.
 

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from pokesim.app.notifications import CATEGORIES
 from pokesim.gen2 import journal
 from pokesim.gen2.emulator import Event
+from pokesim.planning.losses import LastBattle
 
 DATA = SimpleNamespace(
     species={16: {'name': 'Pidgey'}, 19: {'name': 'Rattata'}, 245: {'name': 'Suicune'}, 152: {'name': 'Chikorita'}},
@@ -18,7 +19,7 @@ def mon(species=152, hp=20, nick='CHIKORITA', egg=False):
 
 def snap(**changes):
     base = dict(valid=True, started=True, seen=frozenset({152}), owned=frozenset({152}), party=(mon(),),
-                in_battle=0, trainer_class=0, enemy_species=0, enemy_level=0, rival_name='???', money=3000,
+                in_battle=0, trainer_class=0, enemy_species=0, enemy_level=0, map=1, rival_name='???', money=3000,
                 playtime=(1, 0, 0), badges=0, map_name='New Bark Town', pockets={'key': (), 'machines': ()})
     base.update(changes)
     party = base['party']
@@ -57,6 +58,40 @@ def test_faint_and_blackout():
                      snap(party=(mon(hp=0),), in_battle=1, enemy_species=19))
     assert blackout.type == 'blackout' and blackout.body == 'The whole party fainted on New Bark Town fighting a Rattata.'
     assert category(blackout) == 'blackouts'
+
+
+def test_a_wild_blackout_read_after_the_battle_mode_clears_names_the_foe_and_is_no_trainer_loss(tmp_path):
+    """The game clears the battle mode before the party's hit points show the blackout, so the observation
+    that first sees the whole party fainted reads no battle. 3 of 4 hosted Gen II blackouts in a wild
+    battle named no foe, and the Stats page counted each one as a lost trainer battle."""
+    from pokesim import adventure_counters
+    from pokesim.store import Store
+    from test_events import snap as gen1_snap
+    battle = LastBattle()
+    fighting = snap(party=(mon(hp=3),), in_battle=1, enemy_species=19, enemy_level=4)
+    out = snap(party=(mon(hp=0),), enemy_species=19, enemy_level=4)
+    entries = [*journal.events(snap(), fighting, {}, DATA, Event, battle),
+               *journal.events(fighting, out, {}, DATA, Event, battle)]
+    [blackout] = [entry for entry in entries if entry.type == 'blackout']
+    assert blackout.body == 'The whole party fainted on New Bark Town fighting a Rattata.'
+    store = Store(tmp_path)
+    store.add_event(blackout, gen1_snap(), None, None)
+    tallies = adventure_counters.status(store)
+    store.close()
+    assert (tallies['blackouts'], tallies['trainer_losses']) == (1, 0)
+
+
+def test_a_wild_blackout_after_a_won_trainer_battle_names_the_wild_foe():
+    battle = LastBattle()
+    won = snap(party=(mon(hp=3),), in_battle=2, trainer_class=22, enemy_species=19)
+    walking = snap(party=(mon(hp=3),))
+    # Gen II has no fainting outside a battle, so the next blackout comes in a new battle, which replaces it.
+    wild = snap(party=(mon(hp=3),), in_battle=1, enemy_species=16)
+    out = snap(party=(mon(hp=0),), enemy_species=16)
+    entries = [entry for before, after in ((snap(), won), (won, walking), (walking, wild), (wild, out))
+               for entry in journal.events(before, after, {}, DATA, Event, battle)]
+    [blackout] = [entry for entry in entries if entry.type == 'blackout']
+    assert blackout.body == 'The whole party fainted on New Bark Town fighting a Pidgey.'
 
 
 def test_trainer_wins_by_rank():

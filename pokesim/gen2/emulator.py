@@ -235,6 +235,9 @@ class Emulator(EmulatorBase):
         self._watch_until = self._last_publish = 0.0
         self.history = new_history()
         self.history_loaded = False
+        from ..planning.losses import LastBattle
+        # The battle the journal's blackout row names (journal.events), kept apart from the policy's own.
+        self.last_battle = LastBattle()
         self.last_achievement = next(iter(store.events(limit=1)), None)
         from .tracking import Tracker
         self.tracker = Tracker(store, self.data, fresh=not bool(store.autosaves()))
@@ -602,7 +605,7 @@ class Emulator(EmulatorBase):
         observe_mew(self.store, snapshot, self.steps.value['total'])
         before = self.previous
         self._note_league_entry(before, snapshot)
-        for event in journal.events(before, snapshot, self.history, self.data, Event):
+        for event in journal.events(before, snapshot, self.history, self.data, Event, self.last_battle):
             self._event(event, snapshot)
         for event in self.releases.observe(self.policy.menu, snapshot, self.data, Event, self._pc_value_text):
             self._event(event, snapshot)
@@ -1021,6 +1024,8 @@ class Emulator(EmulatorBase):
         self.frame = 0
         self.previous = self.snapshot = None
         self.history = new_history()
+        from ..planning.losses import LastBattle
+        self.last_battle = LastBattle()
         # The restart's transaction dropped the old seed, so the new game draws its own starter and choices.
         self.adventure_seed = seeds.adventure_seed(self.store)
         self.policy = Policy(self.data, seed=self.adventure_seed, starter=config.STARTER)
