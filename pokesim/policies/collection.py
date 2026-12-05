@@ -44,11 +44,11 @@ EVOS = {int(sid): rows for sid, rows in DATA['evolutions'].items()}
 # Frames out of battle a project other than training may go without an encounter, a training gain,
 # a new map or another sign of progress before it stands down. Two minutes of play.
 IDLE_BUDGET = 7200
-# Frames a project's support trips may leave uncounted between two progress events, after which they
-# count again (Collection.support_trip). The longest heal a Red hunt finished took 7,823 frames, and a
-# Yellow training trip of 4,011 with the walk back it may take could run 11,211, so two minutes twice
-# cover both.
-SUPPORT_CEILING = 2 * IDLE_BUDGET
+# Frames after a support trip started, battles included, from which its frames count again
+# (Collection.support_trip). A Red hunt on Cerulean Cave B1F took 34,087 for a heal and a box change with
+# the walk back, its longest honest trip. Restocks that never finished ran 72,060 frames and more. Ten
+# minutes of play.
+TRIP_CEILING = 5 * IDLE_BUDGET
 # Frames a project that meets no wild Pokémon is expected to take once there, by kind. A catch is
 # priced from the cartridge's encounter odds in planning/cost.py instead. A project stands down once
 # it spent three times its expected frames, travel included, without progress. Training keeps its own
@@ -1193,18 +1193,19 @@ class Collection:
         the cave. A hunt on Seafoam Islands 1F healed first from B1F, and its search on 1F never ended
         the walk back.
 
-        Past SUPPORT_CEILING frames left uncounted since the project's last progress, the trip ends and
-        frames count again until the next progress. Each heal folded the walk back into the trip, so the
-        Seafoam hunt counted nothing for six game hours.
+        TRIP_CEILING frames after the trip started, its frames count again until it ends where it would
+        have, and no new trip starts before then. A heal on the walk back stays part of the trip it
+        interrupts. Each heal on the way back to Seafoam Islands 1F did, so without the ceiling the hunt
+        counted nothing for six game hours.
         """
         trip = project.get('support_trip')
-        counts = project.get('budget_frames', {})
-        if counts.get('support', 0) + counts.get('walk', 0) >= SUPPORT_CEILING:
-            project.pop('support_trip', None)
+        if trip is not None and trip.get('cut'):
+            if not support and s.map in (trip['map'], project.get('map')):
+                project.pop('support_trip')
             return False
         if support:
             if trip is None:
-                trip = project['support_trip'] = {'map': s.map, 'frames': 0, 'return': 0}
+                trip = project['support_trip'] = {'map': s.map, 'start': s.frame, 'frames': 0, 'return': 0}
             trip['frames'] += trip['return'] + delta
             trip['return'] = 0
         elif trip is None:
@@ -1214,6 +1215,10 @@ class Collection:
             return False
         else:
             trip['return'] += 0 if s.in_battle else delta
+        # A trip saved before it kept its start starts now.
+        if s.frame - trip.setdefault('start', s.frame) >= TRIP_CEILING:
+            trip['cut'] = True
+            return False
         tally(project, 'support' if support else 'walk', delta)
         return True
 
@@ -1340,8 +1345,8 @@ class Collection:
             if budgeted(project):
                 self.spend_budget(project, spent, events)
             if events:
-                # Progress clears the frames the project's clock left uncounted, so its support trips have
-                # their whole ceiling again (support_trip).
+                # Progress clears the frames the project's clock left uncounted, so the next budget line
+                # counts them from here (budget_line).
                 project.pop('budget_frames', None)
             if finished or (self.remaining <= 0 and (project['method'] != 'train' or not s.in_battle)):
                 reason = 'Target reached' if finished else 'Expedition time budget reached'

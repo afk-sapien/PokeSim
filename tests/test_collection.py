@@ -494,21 +494,36 @@ def test_a_walk_back_ends_on_the_hunt_map_when_the_trip_left_from_another():
     assert c.director.monitor.spent('budget:ditto') == 1080 + 3000
 
 
-def test_frames_support_trips_do_not_count_have_a_ceiling_between_progress_events():
-    # Each new heal folded the walk back into the trip, so the frames that did not count grew with what
-    # they limited. Past 14,400 of them since the last progress, a trip's frames count again.
+def test_two_long_trips_from_a_deep_cave_count_nothing():
+    # A Red hunt on Cerulean Cave B1F left for a heal and a restock that took 18,816 frames with the walk
+    # back, searched, then left for a heal and a box change that took 34,087, with no catch between. Both
+    # trips were the hunt's own errands. Cut at 14,400 frames left uncounted since the last progress, the
+    # first one stood the hunt down before it got back.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
-    frame = walk(c, 0, ('ROUTE_2', 120, False), ('ROUTE_1', 14400, True))
-    assert c.director.monitor.spent('budget:ditto') == 0
-    frame = walk(c, frame, ('ROUTE_1', 1200, True), ('ROUTE_1', 1200, False))
-    assert c.director.monitor.spent('budget:ditto') == 2400
-    # A new Pokédex entry is progress, so the next trip does not count again until its own ceiling.
-    frame = walk(c, frame, ('ROUTE_2', 120, False), ('ROUTE_1', 14400, True), owned=frozenset({1, 2}))
+    walk(c, 0, ('ROUTE_2', 1200, False), ('ROUTE_1', 14520, True), ('ROUTE_3', 4320, False),
+         ('ROUTE_2', 1200, False), ('ROUTE_1', 24360, True), ('ROUTE_3', 9600, False), ('ROUTE_2', 120, False))
     assert c.project is not None
-    assert c.director.monitor.spent('budget:ditto') == 0
-    walk(c, frame, ('ROUTE_1', 1200, True), owned=frozenset({1, 2}))
-    assert c.director.monitor.spent('budget:ditto') == 1200
+    # The first step has no frames before it. Each arrival on the hunt's map counts.
+    assert c.director.monitor.spent('budget:ditto') == 1080 + 1200 + 120
+
+
+def test_a_trip_that_heals_again_and_again_away_from_the_hunt_is_cut():
+    # Each heal on the way back to Seafoam Islands 1F stayed part of the trip, so the hunt counted nothing
+    # for six game hours. A trip ends 36,000 frames after it started, a heal on the way back does not
+    # start it over, and no new trip starts before the hunt is back on its map.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    frame = walk(c, 0, ('ROUTE_2', 120, False), *[('ROUTE_1', 2400, True), ('ROUTE_3', 2400, False)] * 8)
+    assert c.project is not None
+    # The trip started at frame 240, so from frame 36,240 to 38,520 its 20 steps count.
+    assert c.director.monitor.spent('budget:ditto') == 2400
+    frame = walk(c, frame, ('ROUTE_1', 1200, True), ('ROUTE_2', 120, False))
+    assert c.director.monitor.spent('budget:ditto') == 2400 + 1200 + 120
+    assert 'support_trip' not in c.project
+    # Back on its map, the hunt's next trip counts nothing again.
+    walk(c, frame, ('ROUTE_1', 1200, True))
+    assert c.director.monitor.spent('budget:ditto') == 3720
 
 
 def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog):
