@@ -162,6 +162,42 @@ def test_sprite_tile_reads_the_map_block_position():
     assert gen1.sprite_tile(raw, 1, version='yellow') == (10, 5)
 
 
+# Each state that holds the player without a wall: its name, the pokered.sym and pokeyellow.sym address, and
+# the byte that sets it.
+HOLDS = [
+    ('a scene ignores the D-pad', 0xCD6B, 0xCD6B, 0x40),
+    ('every button dropped', 0xD730, 0xD72F, 1 << 5),
+    ('simulated pad', 0xD730, 0xD72F, 1 << 7),
+    ('a trainer engaging', 0xD733, 0xD732, 1 << 3),
+    ('a battle about to start', 0xD059, 0xD058, 0x01),
+    ('Safari game over', 0xDA46, 0xDA45, 0x01),
+    ('warp from a map script', 0xD72D, 0xD72C, 1 << 3),
+    ('fly or dungeon warp', 0xD732, 0xD731, 1 << 4),
+]
+
+
+@pytest.mark.parametrize('name, red, yellow, value', HOLDS, ids=[row[0] for row in HOLDS])
+def test_movement_ignored_names_each_hold(name, red, yellow, value):
+    raw = bytearray(65536)
+    assert gen1.movement_ignored(raw) is None
+    raw[red] = value
+    assert gen1.movement_ignored(raw) == name
+    raw = bytearray(65536)
+    raw[yellow] = value
+    assert gen1.movement_ignored(raw, version='yellow') == name
+
+
+def test_movement_ignored_leaves_out_bits_that_hold_nothing():
+    raw = bytearray(65536)
+    # wJoyIgnore's A and B, wStatusFlags5 bit 2 (A only), wStatusFlags7 bit 4 (the map script to run) and
+    # wMovementFlags bit 6.
+    raw[0xCD6B], raw[0xD730], raw[0xD733], raw[0xD736] = 0x03, 1 << 2, 1 << 4, 1 << 6
+    assert gen1.movement_ignored(raw) is None
+    # The Pokémon Tower fight setup: bit 4 with wCurOpponent set, so the loop starts the battle before the pad.
+    raw[0xD059] = 0xC8
+    assert gen1.movement_ignored(raw) == 'a battle about to start'
+
+
 def test_named_addresses_read_yellow_through_the_red_layout():
     from pokecore.yellow import red_layout
     raw = bytearray(65536)

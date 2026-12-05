@@ -168,6 +168,31 @@ BIT_TRAINER_BATTLE = 3
 # wJoyIgnore: the buttons a scene tells the game to ignore. JOY_DPAD is its four D-pad bits.
 W_JOY_IGNORE = 0xCD6B
 JOY_DPAD = 0xF0
+# The other reads that hold the player without a wall (MOVEMENT_HOLDS), by pret/pokered name.
+W_STATUS_FLAGS3 = 0xD72D
+BIT_WARP_FROM_CUR_SCRIPT = 3
+W_STATUS_FLAGS5 = 0xD730
+BIT_DISABLE_JOYPAD = 5
+BIT_SCRIPTED_MOVEMENT_STATE = 7
+W_STATUS_FLAGS6 = 0xD732
+BIT_FLY_WARP = 3
+BIT_DUNGEON_WARP = 4
+W_SAFARI_ZONE_GAME_OVER = 0xDA46
+# Each state in which the game ignores the D-pad, as (name, address, mask). The joypad read drops the D-pad
+# under wJoyIgnore and every button under BIT_DISABLE_JOYPAD, and a simulated pad replaces it
+# (engine/joypad.asm, home/overworld.asm). A trainer who spotted the player holds them until the battle
+# (home/trainers.asm). The rest are branches the overworld loop takes before it reads the pad
+# (home/overworld.asm). A step tried in any of them did not meet a wall.
+MOVEMENT_HOLDS = (
+    ('a scene ignores the D-pad', W_JOY_IGNORE, JOY_DPAD),
+    ('every button dropped', W_STATUS_FLAGS5, 1 << BIT_DISABLE_JOYPAD),
+    ('simulated pad', W_STATUS_FLAGS5, 1 << BIT_SCRIPTED_MOVEMENT_STATE),
+    ('a trainer engaging', W_STATUS_FLAGS7, 1 << BIT_TRAINER_BATTLE),
+    ('a battle about to start', W_CUR_OPPONENT, 0xFF),
+    ('Safari game over', W_SAFARI_ZONE_GAME_OVER, 0xFF),
+    ('warp from a map script', W_STATUS_FLAGS3, 1 << BIT_WARP_FROM_CUR_SCRIPT),
+    ('fly or dungeon warp', W_STATUS_FLAGS6, 1 << BIT_FLY_WARP | 1 << BIT_DUNGEON_WARP),
+)
 # wCompletedInGameTradeFlags: 2 bytes, one bit per in-game trade, set once that trade is done.
 W_COMPLETED_IN_GAME_TRADE_FLAGS = 0xD737
 # hRandomAdd and hRandomSub: the two bytes the random number routine updates.
@@ -336,6 +361,12 @@ def sprite_tile(memory, sprite: int, *, version=None) -> tuple[int, int]:
     memory = red_layout(memory, version)
     base = W_SPRITE_STATE_DATA2 + sprite * SPRITE_STRUCT
     return memory[base + SPRITE_MAP_X] - 4, memory[base + SPRITE_MAP_Y] - 4
+
+
+def movement_ignored(memory, *, version=None) -> str | None:
+    """The name of the MOVEMENT_HOLDS state that makes the game ignore the D-pad now, or None."""
+    memory = red_layout(memory, version)
+    return next((name for name, address, mask in MOVEMENT_HOLDS if memory[address] & mask), None)
 
 
 def event_set(flags, index: int) -> bool:

@@ -16,7 +16,7 @@ from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      useful_capture)
 from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
-from .pickups import Pickups
+from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bicycle_goal, boss_training,
@@ -49,9 +49,9 @@ from .team import (held_requests, next_opponent, potential, readiness, release_n
 from ..pcvalue import VisitTeam
 from ..screen import Screen, W_PLAYER_MON_NUMBER
 from ..ram import W_TILEMAP
-from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, BIT_TRAINER_BATTLE, JOY_DPAD, W_FACING,
-                           W_JOY_IGNORE, W_MOVE_NUM, W_MOVEMENT_FLAGS, W_PLAYER_SELECTED_MOVE, W_STATUS_FLAGS1,
-                           W_STATUS_FLAGS7, W_WALK_BIKE_SURF_STATE, W_WALK_COUNTER, W_WHICH_POKEMON)
+from pokecore.gen1 import (BIT_SPINNING, BIT_STRENGTH_ACTIVE, JOY_DPAD, W_FACING, W_JOY_IGNORE, W_MOVE_NUM,
+                           W_MOVEMENT_FLAGS, W_PLAYER_SELECTED_MOVE, W_STATUS_FLAGS1, W_WALK_BIKE_SURF_STATE,
+                           W_WALK_COUNTER, W_WHICH_POKEMON, movement_ignored)
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set
 from ..pc_list import guarded
 from ..shortcuts import ShortcutRunner, gen1_ui
@@ -65,7 +65,6 @@ TEACH_FRAMES = 1250
 # The HMs whose battle moves ``hm_upgrade`` weighs, Surf and Strength.
 HM_TEACH_ITEMS = frozenset((ITEMS['HM03'], ITEMS['HM04']))
 
-TRAINER_ENGAGING = 1 << BIT_TRAINER_BATTLE
 W_REPEL_STEPS = W_MOVE_NUM - 5  # wRepelRemainingSteps precedes the four-byte wMoves array
 HM_ITEM_MOVES = {ITEMS[f'HM0{number}']: move for number, move in zip(range(1, 6), (15, 19, 57, 70, 148))}
 # The game lets the Bicycle out on Route 23, Indigo Plateau and maps of these tilesets (IsBikeRidingAllowed),
@@ -228,6 +227,9 @@ class StrategicPolicy(Policy):
         self.collection.eevee_choice = choices.choice((134, 135, 136))
         self.collection.dojo_choice = choices.choice((106, 107))
         self.pickups = Pickups()
+        # The bag each item ball in the way was last pressed with (_ball_in_the_way). Not saved, so a restart
+        # costs at most one more press.
+        self.ball_presses = {}
         self.personality = self.rng.choice(('Sociable', 'Collector', 'Explorer'))
         self.starter_setting = starter if starter is not None else config.STARTER
         if self.starter_setting not in (*GAME_STARTERS, 'random'):
@@ -722,8 +724,10 @@ class StrategicPolicy(Policy):
         # meet a wall. Counted as failed steps, they blocked every side of the player while a Route 25 trainer
         # walked up, and the walk to Bill found no route. A scene that ignores the D-pad holds them the same
         # way. In Yellow, Pikachu walks up to Bill on each entry to his house while the player stands still for
-        # about 500 frames, and the steps tried then blocked all four sides of the door.
-        held = bool(mem[W_STATUS_FLAGS7] & TRAINER_ENGAGING) or bool(mem[W_JOY_IGNORE] & JOY_DPAD)
+        # about 500 frames, and the steps tried then blocked all four sides of the door. Every other state in
+        # which the game ignores the D-pad holds them too: a Pokémon Tower fight about to start, with
+        # wCurOpponent set, taught the walk walls beside the ladder (movement_ignored).
+        held = movement_ignored(mem) is not None
         self.nav.observe(pos, frame, walking, interrupted=kind != "overworld" or bool(s.in_battle) or held)
         if walking and kind == "overworld":
             return wait()
@@ -1437,7 +1441,7 @@ class StrategicPolicy(Policy):
                 self.progress_frame = s.frame
             if direction is None and goal.targets and not waiting and s.map not in MANSION_MAPS | VICTORY_MAPS:
                 # The puzzle floors keep their own planners, which wait on switches a route search cannot see.
-                return self._no_route(s, goal)
+                return self._ball_in_the_way(s, mem, goal) or self._no_route(s, goal)
             if direction is None:
                 self.mode = "exploring obstacle"
                 self.reason = "The route is blocked or unknown, explore and learn a reachable path"
@@ -2110,6 +2114,29 @@ class StrategicPolicy(Policy):
     def no_route_waiting(self, goal):
         """Whether ``goal`` found no route lately and waits before it is walked again."""
         return self.unreachable().waiting(goal.key, self._place(goal), goal.targets, self.clock)
+
+    def _ball_in_the_way(self, s, mem, goal):
+        """The step toward a shown item ball that is the only way to ``goal``, or the press that picks it up,
+        or None when no ball opens a route (Navigator.ball_route).
+
+        A ball the bag has no room for stays shut (bag_takes), so the walk does not press A at it. One that a
+        press left in place stays shut while the bag is the same, so one refusal costs one press. Either opens
+        again once the bag changes. With every ball shut the walk has no route (_no_route), as at any wall."""
+        bag = tuple(s.items)
+        found = self.nav.ball_route((s.map, s.x, s.y), goal.targets, s.frame,
+                                    lambda tile, obj: self.ball_presses.get(tile) != bag and bag_takes(s, obj))
+        if found is None:
+            return None
+        direction, ball = found
+        self.mode = 'picking up a ball in the way'
+        self.reason = 'An item ball stands on the only way on, so pick it up'
+        dx, dy = DIRS[direction]
+        if ball != (s.map, s.x + dx, s.y + dy):
+            return self._move(s, mem, direction)
+        if mem[W_FACING] != FACING[direction]:
+            return tap(direction, 4, 12)
+        self.ball_presses[ball] = bag
+        return tap('a')
 
     def _no_route(self, snapshot, goal):
         """End the turn of a walk with no route and record the failed attempt, with its map and targets.

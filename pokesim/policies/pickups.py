@@ -9,6 +9,15 @@ from ..runtime.supervision import PICKUP_DETOUR, PICKUP_RETRY, PICKUP_SCAN
 from ..strategy_data import DATA, WORLD, object_hidden
 
 
+def bag_takes(s, obj):
+    """Whether the game puts item ball ``obj``'s item in the bag: onto its stack while under 99, or into a
+    free entry of the bag's 20. A full bag leaves the ball in place. A TM ball counts as a new entry. Unlike
+    has_space, no entry is kept free, since this is the ball the only way on needs."""
+    bag = dict(s.items)
+    item = ground_item(obj)['item']
+    if item in bag:
+        return bag[item] < 99
+    return len(bag) < 20
 
 
 class Pickups:

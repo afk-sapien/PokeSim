@@ -204,6 +204,9 @@ def test_capabilities_and_static_objects_change_actual_edges(terrain):
     assert ('down', (FIELD, 2, 1)) not in nav.neighbors((FIELD, 2, 0), 0)
     nav.cleared_objects.add((FIELD, 1, 1))
     assert ('down', (FIELD, 2, 1)) in nav.neighbors((FIELD, 2, 0), 0)
+    # A shown item ball stands on its tile like any object, and a collected one does not.
+    assert ('right', (FIELD, 5, 2)) not in nav.neighbors((FIELD, 4, 2), 0)
+    nav.cleared_objects.add((FIELD, 5, 2))
     assert ('right', (FIELD, 5, 2)) in nav.neighbors((FIELD, 4, 2), 0)
 
 
