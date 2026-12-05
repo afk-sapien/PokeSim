@@ -10,13 +10,15 @@ Pokédex change (seen, owned, level 100 species and perfect finds) or a level up
 trainee shows its training. A postgame game stalls after a day without one. Experience alone,
 repeat catches and other journal entries never count. A count is progress only when it passes every
 earlier row of the same game, so a reload that rewinds past a catch, and the replay that makes it again,
-are none.
+are none. A catch of a species the game never had is progress even when the rewind left its count at
+the old high.
 
 `python -m pokesim.app.progress_sweep <data root>` prints the same reading for every adventure of
 a library, as for local sims run outside the hosted app.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from contextlib import closing
 from dataclasses import dataclass
 import json
@@ -84,20 +86,26 @@ def limit(gen, badges, league):
     return max(FLOOR, 2 * SLOWEST.get((gen, badges, bool(league)), 0))
 
 
-def _changed(rows, columns, since=0):
+def _changed(rows, columns, since=0, entries=()):
     """The time of the newest row that raises one of the columns past every older row of this game, or
     of the game's oldest row. ``rows`` come newest first, and the game's are those from ``since``, the
     time an owner restart started it, if any are.
 
     A reload that rewinds past a catch writes a lower row, and the replayed catch writes the old count
-    again. Neither is progress, or every reload round would read as progress."""
+    again. Neither is progress, or every reload round would read as progress. A catch of a species the
+    game never had after such a rewind writes the old count again too, and it is a new Pokédex entry. So a
+    row whose owned count rose over the row before it is progress when one of ``entries``, the sorted times
+    this game first registered a species, falls between the two."""
     game = [row for row in rows if row[0] >= since] or rows
-    last, top = game[-1][0], None
+    last, top, before = game[-1][0], None, None
     for row in reversed(game):
         values = [row[i] or 0 for i in columns]
-        if top is not None and any(value > best for value, best in zip(values, top)):
+        if top is not None and (any(value > best for value, best in zip(values, top))
+                                or ((row[2] or 0) > (before[2] or 0)
+                                    and bisect_right(entries, before[0]) < bisect_right(entries, row[0]))):
             last = row[0]
         top = values if top is None else list(map(max, values, top))
+        before = row
     return last
 
 
@@ -118,14 +126,19 @@ def read(path, gen):
         records = (db.execute('SELECT v FROM kv WHERE k=?', (RECORDS,)).fetchone()
                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='kv'").fetchone() else None)
         since = (json.loads(records[0]) if records else {}).get('started_at') or 0
-        last = _changed(rows, (2, 3, 4, 5, 6) if postgame else (1, 2, 4), since)
+        # The time this game first caught or received each species. A replayed catch has an older one.
+        events = db.execute("SELECT 1 FROM sqlite_master WHERE name='progress_events'").fetchone()
+        entries = sorted(ts for ts, in db.execute(
+            "SELECT MIN(ts) FROM progress_events WHERE kind IN ('catch', 'receive') AND ts >= ? GROUP BY species",
+            (since,))) if events else []
+        last = _changed(rows, (2, 3, 4, 5, 6) if postgame else (1, 2, 4), since, entries)
         kind = 'level' if postgame else 'map'
         event = db.execute('SELECT ts FROM events WHERE type=? ORDER BY id DESC LIMIT 1', (kind,)).fetchone()
         stalls = db.execute("SELECT ts, map FROM events WHERE type='stall' ORDER BY id DESC LIMIT 10").fetchall()
         caught = db.execute("SELECT MAX(ts) FROM events WHERE type='catch'").fetchone()[0]
         # A database from before progress events keeps no improve rows.
         improved = (db.execute("SELECT MAX(ts) FROM progress_events WHERE kind='improve'").fetchone()[0]
-                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='progress_events'").fetchone() else 0)
+                    if events else 0)
     return Reading(max(last, event[0] if event else 0), seconds, postgame, badges,
                    tuple((ts, place or 'the same place') for ts, place in stalls), caught or 0, improved or 0)
 

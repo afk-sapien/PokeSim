@@ -39,6 +39,11 @@ class Adventure:
     def event(self, ts, kind, title='entry', place=''):
         self.db.execute('INSERT INTO events(ts, type, title, map) VALUES (?,?,?,?)', (ts, kind, title, place))
 
+    def caught(self, ts, species):
+        """A catch's progress row, and its journal entry, as a new Pokédex entry writes them."""
+        self.db.execute("INSERT INTO progress_events(ts, kind, species, net) VALUES (?, 'catch', ?, 0)", (ts, species))
+        self.event(ts, 'catch')
+
 
 @pytest.fixture
 def sweep(tmp_path):
@@ -172,6 +177,23 @@ def test_a_reload_that_rewinds_past_a_catch_is_no_progress(tmp_path):
     assert progress_sweep.read(path, 1).last == catch[0]
     adventure.row((catch[0] + 3 * HOUR, 7, 61, None, 0, None, None))
     assert progress_sweep.read(path, 1).last == catch[0] + 3 * HOUR
+
+
+@pytest.mark.parametrize('species, progress', [(19, True), (16, False)])
+def test_a_new_entry_after_a_rewind_is_progress_and_a_replayed_one_is_not(tmp_path, species, progress):
+    """A rewind from 60 owned to 59, then a catch of a species this game never had, writes 60 again, the old
+    high. It is a new Pokédex entry. The replayed catch of the species the rewind took writes the same counts
+    and is not."""
+    adventure = Adventure(tmp_path)
+    start, catch = RED_STORY[0], RED_STORY[1]
+    adventure.row(start)
+    adventure.caught(catch[0], 16)
+    adventure.row(catch)
+    adventure.row((catch[0] + HOUR, *start[1:]))
+    adventure.caught(catch[0] + 2 * HOUR, species)
+    adventure.row((catch[0] + 2 * HOUR, *catch[1:]))
+    path = tmp_path / 'adventures' / AID / 'pokesim.sqlite'
+    assert progress_sweep.read(path, 1).last == (catch[0] + 2 * HOUR if progress else catch[0])
 
 
 def test_a_restart_counts_the_new_game_from_its_own_start(tmp_path):
