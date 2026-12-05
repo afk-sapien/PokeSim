@@ -413,6 +413,28 @@ def test_a_counted_reload_or_park_ends_the_hold_and_its_deadline():
     assert (supervisor.hold, supervisor.until) == (None, None)
 
 
+@pytest.mark.parametrize('worker', [Emulator, Gen2Emulator])
+def test_frames_a_person_plays_spend_none_of_the_grace_period(worker):
+    # The guards stand aside while a person has the game, but its frames still ran the PlayClock, so take
+    # control spent the grace period and the hold reloaded as soon as the policy had the game back.
+    from pokesim.audio import AudioFeed
+    emu = worker.__new__(worker)
+    emu.audio, emu._audio_enabled, emu.stopping, emu.speed = AudioFeed(), False, False, 1
+    emu.play_clock = PlayClock({'frames': 1000, 'initialized': True})
+    emu.frame = emu.executed_frames = 0
+    emu.pb, emu._publish_frame, emu._observe, emu._pace = Mock(), Mock(), Mock(), Mock()
+    emu.supervisor = Supervisor()
+    trip(emu.supervisor, CANNOT_END)
+    holding(emu.supervisor, played=1000)
+    emu.manual_mode = True
+    emu._tick(GRACE_FRAMES)
+    assert emu.supervisor.until == 1000 + 2 * GRACE_FRAMES
+    assert holding(emu.supervisor, played=emu.play_clock.frames).kind == HOLD
+    emu.manual_mode = False
+    emu._tick(GRACE_FRAMES)
+    assert holding(emu.supervisor, played=emu.play_clock.frames).kind == RELOAD
+
+
 def test_the_deadline_is_kept_across_a_worker_restart(tmp_path):
     # The deadline lives with the ladder's record, outside any save, so a restart neither moves nor clears it.
     from pokesim.store import Store

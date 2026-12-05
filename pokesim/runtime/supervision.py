@@ -448,6 +448,13 @@ class Supervisor:
         self._save()
         return True
 
+    def stood_aside(self, frames):
+        """A person played ``frames`` with the guards aside. They spend none of a hold's grace period, so its
+        deadline moves back by as many, kept with the next reading."""
+        if self.until is not None:
+            self.until += frames
+            self.unkept = True
+
     def progressed(self, snapshot, areas, wins, held=None):
         """What the run achieved in ``snapshot`` (Achievements.observe), as a list of reasons. Any but
         more Pokémon held starts the ladder again, and the durable ones end the progress ledger's stretch.

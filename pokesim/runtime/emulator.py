@@ -277,6 +277,8 @@ class EmulatorBase:
             self.frame += k
             self.executed_frames += k
             self.play_clock.advance(k)
+            if self.manual_mode and getattr(self, 'supervisor', None) is not None:
+                self.supervisor.stood_aside(k)
             n -= k
             if publishing:
                 self._last_publish = time.monotonic()
