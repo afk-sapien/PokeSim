@@ -363,6 +363,11 @@ class Supervisor:
                 self.until = None
             if self.until is not None and frames is not None and frames >= self.until:
                 log.warning('%s and the hold waited %d played frames, trying once more', why, GRACE_FRAMES)
+                if capped:
+                    # The cap ends counted reloads, not the retry: inside the League it restarts from the
+                    # entry save as a reload there would, so the call-off still has its turn.
+                    league = bool(in_league()) and bool(entry())
+                    reload = [battle, league if save is None else save]
                 self.until, self.retried = None, True
                 self._save()
                 return self._tripped(why, Rung(RELOAD, self.reloads, league=league,

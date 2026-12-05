@@ -369,6 +369,37 @@ def test_a_deadline_never_reloads_a_battle_its_hold_was_not_in():
     assert holding(supervisor, other, played=1000 + 3 * GRACE_FRAMES).kind == RELOAD
 
 
+def test_a_retry_at_the_cap_inside_the_league_restarts_from_the_entry_save():
+    # A first League run that meets other foes reaches the cap with its entry save there. The retry at the
+    # deadline took a recent save, so the entry save and the call-off that only follows it were skipped.
+    def agatha(foe):
+        return lambda: [MAPS['AGATHAS_ROOM'], 2, foe]
+    supervisor = Supervisor()
+    for foe in range(2, 2 + MAX_RELOADS):
+        supervisor.climb(NEVER_ENDED, never, battle=agatha(foe), in_league=lambda: True)
+    rung = supervisor.climb(NEVER_ENDED, lambda: False, battle=agatha(1), in_league=lambda: True, played=lambda: 0)
+    assert rung.kind == HOLD and supervisor.until == GRACE_FRAMES
+    rung = supervisor.climb(NEVER_ENDED, lambda: False, battle=agatha(1), in_league=lambda: True,
+                            played=lambda: GRACE_FRAMES)
+    assert (rung.kind, rung.league, rung.battle) == (RELOAD, True, [agatha(1)(), True])
+    # Outside the League, or with no entry save, the retry takes the save a reload would.
+    for inside, entry in [(False, True), (True, False)]:
+        supervisor = Supervisor()
+        for foe in range(2, 2 + MAX_RELOADS):
+            supervisor.climb(NEVER_ENDED, never, battle=agatha(foe))
+        supervisor.climb(NEVER_ENDED, lambda: False, battle=agatha(1), played=lambda: 0)
+        rung = supervisor.climb(NEVER_ENDED, lambda: False, battle=agatha(1), in_league=lambda: inside,
+                                entry=lambda: entry, played=lambda: GRACE_FRAMES)
+        assert (rung.kind, rung.league) == (RELOAD, False)
+    # The Red worker restarts from the entry save, where the call-off has its turn.
+    supervisor = Supervisor()
+    for foe in range(2, 2 + MAX_RELOADS):
+        supervisor.climb(NEVER_ENDED, never, battle=agatha(foe), in_league=lambda: True)
+    supervisor.climb(NEVER_ENDED, lambda: False, battle=agatha(1), in_league=lambda: True, played=lambda: 0)
+    steps, _, _ = red_league(project=False, wins=0, stalls=1, same=True, supervisor=supervisor, played=GRACE_FRAMES)
+    assert steps == ['restart']
+
+
 def test_a_counted_reload_or_park_ends_the_hold_and_its_deadline():
     # The run left the held battle by a reload, so a hold after it waits a full grace period.
     supervisor = Supervisor()

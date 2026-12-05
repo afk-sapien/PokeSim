@@ -41,12 +41,12 @@ def restore(steps, path):
 
 
 def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_before=None, stalls=MAX_RELOADS + 2,
-               same=False, entry=lambda stall: 'ok', supervisor=None):
+               same=False, entry=lambda stall: 'ok', supervisor=None, played=0):
     """Each stall of a Red run that loses the same League attempt, until it gives up, stops reloading or
     reaches ``stalls``. ``wins`` is the cartridge's Hall of Fame count and ``championships`` the run's
     own, the same by default. The run wins the League once more before stall number ``win_before``.
     Each stall is with another foe, or with the same one when ``same``. ``entry`` gives the entry save
-    at each stall: 'ok', 'absent', or 'fails' to load."""
+    at each stall: 'ok', 'absent', or 'fails' to load. ``played`` is the PlayClock's frames."""
     from pokesim.emulator import Emulator
     from pokesim.events import RunMemory
     steps, abandoned, at = [], [], [0]
@@ -58,7 +58,7 @@ def red_league(why=NEVER_ENDED, project=True, wins=1, championships=None, win_be
     collection = SimpleNamespace(project={'method': 'league'} if project else None, abandon=abandoned.append)
     policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(title='Challenge Agatha'), on_restore=lambda: None)
     emu = SimpleNamespace(policy=policy, supervisor=supervisor or Supervisor(), reloads=0, input_epoch=0, loop_guard=None,
-                          frame=10 ** 6, play_clock=PlayClock(), adventure_seed=7,
+                          frame=10 ** 6, play_clock=PlayClock({'frames': played}), adventure_seed=7,
                           store=saves(Path(LEAGUE_CHECKPOINT), there=lambda: entry(at[0]) != 'absent'),
                           snapshot=SimpleNamespace(started=True, valid=True, map_name="Agatha's Room", map=MAPS['AGATHAS_ROOM'],
                                                    in_battle=2, trainer_class=1, hall_of_fame_count=wins),
