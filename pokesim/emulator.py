@@ -359,12 +359,16 @@ class Emulator(EmulatorBase):
         # The load clears the pin, which belongs to the moment it was set.
         if metadata:
             self.policy.load_state_dict(metadata["policy_state"])
-            announced = getattr(self, 'mem', RunMemory()).playtime_milestones.copy()
+            before = getattr(self, 'mem', RunMemory())
+            announced = before.playtime_milestones.copy()
             announced.update(self.store.get(PLAYTIME_MILESTONES, []))
             self.mem = RunMemory.from_dict(metadata["run_memory"])
             with self.store.reading() as db:
                 self.mem.championships = max(self.mem.championships, rewards.championship_count(rewards.ledger(db)))
             self.mem.playtime_milestones.update(announced)
+            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
+            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            self.mem.seen_maps |= before.seen_maps
             self.frame = metadata.get("frame", self.frame)
         else:
             # A save from before checkpoint manifests rewinds the cartridge alone. Its policy takes the last kv

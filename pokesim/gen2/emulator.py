@@ -477,7 +477,11 @@ class Emulator(EmulatorBase):
         from .. import rewards
         rewards.rewound(self.store, metadata)
         if 'gen2_history' in metadata:
+            # A reload keeps the areas this game has entered, so a replay journals no area again. The sweep
+            # reads the newest area row as progress before the League (app/progress_sweep.py).
+            entered = getattr(self, 'history', None) or new_history()
             self.history = metadata['gen2_history']
+            self.history['maps'] += [area for area in entered['maps'] if area not in self.history['maps']]
         else:
             if not getattr(self, 'history_loaded', True):
                 # A manifest from before 2026-10-16 carries no history. A rewind keeps the current game's,
