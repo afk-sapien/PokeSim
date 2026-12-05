@@ -158,7 +158,6 @@ class ProgressLedger:
         self.motion = motion
         if durable:
             self._end(durable[0], now)
-        self._fold(now)
         due = self._due(now)
         if due or self.read_at is None or now - self.read_at >= MINUTE:
             self._read_rows(now)
@@ -167,25 +166,30 @@ class ProgressLedger:
         self._keep(now)
 
     def _due(self, now):
-        # A healthy hunt holds the rung until its budget end, where _fold starts the stretch again.
+        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out).
         return self.ends is None and self.rung < LAST_RUNG and now >= self.due
 
     @shadow
     def hunt(self, ends):
         """Hold the next rung at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or put
-        it back with None (invariants.hunt_lines). The stretch starts again at an end passed: a hunt that
-        stands down on its own budget after a healthy run decided to."""
+        it back with None (invariants.hunt_lines)."""
         now = self._ready()
         if now is None:
             return
-        self._fold(now)
         if ends != self.ends:
             self.ends, self.dirty = ends, True
         self._keep(now)
 
-    def _fold(self, now):
-        if self.ends is not None and now >= self.ends:
-            self._end('hunt', max(self.since, self.ends))
+    @shadow
+    def ran_out(self):
+        """Start a held stretch again now, at the decision where a healthy hunt stood down on its own budget
+        (Collection.budget_out): it decided to."""
+        now = self._ready()
+        if now is None:
+            return
+        if self.ends is not None:
+            self._end('hunt', now)
+        self._keep(now)
 
     @shadow
     def durable(self, why, frame=None):
@@ -228,7 +232,6 @@ class ProgressLedger:
         now = self._ready()
         if now is None:
             return
-        self._fold(now)
         self._read_rows(now)
         if self.rung < LAST_RUNG:
             self._climb(now, trigger, guard, loop)

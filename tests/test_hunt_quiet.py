@@ -4,7 +4,8 @@ and 4.5, the worker half of steps 4 and 5).
 The worker's StallWatch, the quiet_unclimbed rung (invariants.Quiet) and the progress ledger read one end,
 and the worker sends its alert and stall lines in its status, so the watchdog's no_progress reads the same
 source (tests/test_watchdog.py). A hunt that stands down on its own budget after a healthy run decided to,
-so each stretch starts again at the budget end itself.
+so each stretch starts again at the decision that reads its budget out (Collection.budget_out). A frame
+past the end a decision read, with budget left, starts nothing.
 """
 from contextlib import closing
 from types import SimpleNamespace
@@ -25,15 +26,17 @@ AFTER = 150
 class Hunt:
     """A Red hunt as a decision reads it (invariants.decided): its key, the frames its budget has left, the
     frames it expects per target met (Collection.encounter_frames), its target, any species, and whether the
-    decision spent its budget (Collection.spent_budget). Out of budget it stands down, and a plain goal runs
-    next. A ``price`` of None is a plain goal from the start. ``away`` is the first and last game minute of a
-    support trip, or a visit that sets the hunt aside, when it meets nothing and its budget counts nothing."""
+    decision spent its budget (Collection.spent_budget). Out of budget it stands down (Collection.budget_out),
+    and a plain goal runs next. A ``price`` of None is a plain goal from the start. ``away`` is the first and
+    last game minute of a support trip, or a visit that sets the hunt aside, when it meets nothing and its
+    budget counts nothing. ``counted`` is the most frames one decision counts, as Collection counts at most
+    120 a read."""
     repeats = None
 
-    def __init__(self, budget=BUDGET, price=PRICE, away=None):
-        self.budget, self.price, self.away = budget, price, away
+    def __init__(self, budget=BUDGET, price=PRICE, away=None, counted=None):
+        self.budget, self.price, self.away, self.counted = budget, price, away, counted
         self.frame = self.spent = 0
-        self.spent_budget = False
+        self.spent_budget = self.budget_out = False
         self.project_key, self.project = ('hunt', {'method': 'surf'}) if price else ('walk', {'method': 'walk'})
 
     @property
@@ -58,21 +61,24 @@ class Hunt:
 
     def decide(self, frame):
         delta, self.frame = frame - self.frame, frame
-        self.spent_budget = self.searching(frame)
+        self.spent_budget, self.budget_out = self.searching(frame), False
         if self.spent_budget:
-            self.spent += delta
+            self.spent += min(delta, self.counted or delta)
             if self.spent >= self.budget:
+                self.budget_out = True
                 self.project_key, self.project = 'walk', {'method': 'walk'}
 
 
 def worker(store, collection):
-    """A live worker as Emulator wires it, its last progress at frame 0, where the goal began."""
+    """A live worker as Emulator wires it, its last progress at frame 0, where the goal began, and an
+    autosave since, so the stretch keeps no fresh save until it starts again."""
     host = SimpleNamespace(store=store, policy=SimpleNamespace(collection=collection),
                            play_clock=SimpleNamespace(frames=0), invariants=Invariants(1), stall=StallWatch())
     store.clock = lambda: host.play_clock.frames
     attach(host, host.policy)
     host.supervisor = SimpleNamespace(ledger=ProgressLedger(store))
     host.stall.progress(0, 0.0)
+    host.stall.fresh = False
     return host
 
 
@@ -114,23 +120,43 @@ def play(tmp_path, collection, until, meet=None, alerts=False):
         return trips, host
 
 
-# The first game minute each plain line passes, from the hunt's budget end: an hour for the alert and two
-# for the stall.
+# The game minute of the decision that reads the hunt's budget out, and the first game minute each plain
+# line passes from there: an hour for the alert and two for the stall.
 END = BUDGET // MINUTE
-ALERT_AFTER_END, STALL_AFTER_END = (BUDGET + 60 * MINUTE) // MINUTE + 1, (BUDGET + 120 * MINUTE) // MINUTE + 1
+STOOD_DOWN = END + 1
+ALERT_AFTER_END, STALL_AFTER_END = STOOD_DOWN + 60, STOOD_DOWN + 120
 
 
 def test_a_healthy_seafoam_hunt_neither_stalls_nor_climbs_a_rung_until_two_game_hours_after_its_budget(tmp_path):
     """The Seafoam hunt meets its targets at the rate its place prices, so it plays its whole budget, two
     and a half game hours, with no stall, no reload and no rung. Its stand-down on its own budget is a
-    decision, so nothing trips there either: each stretch starts again at the budget end, and the plain
-    lines pass two game hours later, as for any goal."""
+    decision, so nothing trips there either: each stretch starts again at the decision that reads the
+    budget out, and the plain lines pass two game hours later, as for any goal."""
     trips, host = play(tmp_path, Hunt(), END + AFTER, meet=PRICE)
     assert trips == [(STALL_AFTER_END, 'stall'), (STALL_AFTER_END, 'ledger')]
-    # The guards' pass after the budget end runs before the stand-down decision, and starts the stretch
-    # again at the end itself, as does each count.
-    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == BUDGET
-    assert host.supervisor.ledger.began == 'hunt'
+    # The guards' pass past the budget end runs before the stand-down decision and holds. The decision
+    # starts each stretch again, with a fresh save to keep.
+    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == STOOD_DOWN * MINUTE
+    assert host.supervisor.ledger.began == 'hunt' and host.stall.fresh
+
+
+def test_a_frame_past_the_hunts_end_with_budget_left_starts_nothing_again(tmp_path):
+    """Collection counts at most 120 frames a read, so play can pass the end a decision read while budget
+    is left. Only the hunt's own verdict, its budget out, starts the stretch again. A hunt with 20 game
+    minutes of budget that counts half of each minute ends its hold at minute 39, where the guards pass, and
+    reads its budget out a decision later. At 39 nothing starts again and no fresh save is kept."""
+    hunt = Hunt(budget=20 * MINUTE, price=4 * MINUTE, counted=MINUTE // 2)
+    trips, host = play(tmp_path, hunt, 39, meet=4 * MINUTE, alerts=True)
+    assert trips == [] and hunt.hunting and not host.stall.fresh
+    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
+    assert host.stall.ends == host.invariants.quiet.ends == host.supervisor.ledger.ends == 39 * MINUTE + MINUTE // 2
+
+
+def test_a_healthy_hunt_sends_its_end_as_the_lines_in_force(tmp_path):
+    """The status says what is in force: a healthy hunt with 20 game minutes of budget left, 10 minutes
+    into its stretch, sends 30 minutes for the alert and the stall, not the plain hour and two."""
+    _, host = play(tmp_path, Hunt(budget=30 * MINUTE, price=10 * MINUTE), 10, meet=10 * MINUTE)
+    assert host.stall.limits(10 * MINUTE) == (30.0, 30.0)
 
 
 def test_the_worker_sends_a_healthy_hunts_budget_end_as_both_lines(tmp_path):
