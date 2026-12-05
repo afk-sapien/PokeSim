@@ -1,0 +1,64 @@
+# A step that did not move is not always a wall
+
+Status: accepted, 2026-12-05, building as one bundle. Every `file:line` is on main at aa2c37d7.
+
+Both generations learn walls from steps. Gen I counts a failure when the player is on the same tile 20 frames after a step, and two failures block that step for 600 frames (`policies/navigation.py:426-432`). Gen II blocks the tile ahead for 180 frames after 24 still frames (`gen2/navigation.py:158-167`). The inference is "a step that did not move met a wall". It is wrong in two classes, and the Pokémon Tower stops on the ladder gate come from both. "route:fuji stood down 4 times in a row" stops 6, 9, 7 and 7 of 23 seeds on the hosted Red save, red/badges_4, blue/badges_4 and yellow/badges_4.
+
+## 1. Objects that stand on a tile
+
+Today `_index_world` counts every STAY object as standing on its tile, except item balls, Oak and Blue (`policies/navigation.py:622-625`). A path then steps into the 6F Rare Candy ball, the step fails twice, and the route learns a wall that is a ball.
+
+Why the three were left out is not recorded. The line came with the first public commit, 3bd87970 on 2026-09-10, which squashed the earlier history. It has no comment and no test. Live object positions and the show and hide read below existed then too.
+
+The rule:
+
+1. Every STAY object blocks its tile while the game shows it. The sprite no longer matters.
+2. A hidden or collected object does not block. `cleared_objects` already reads the game's own show and hide flags for every toggleable object (`policies/navigation.py:368-374`), plus seven event checks (`:375-388`). Yellow reads its own data bundle, so its flags line up.
+3. A path walks round a ball where it can. Pickups and errands already aim at a tile next to the object (`policies/progression.py:48-71`).
+4. Where a shown ball is the only way on, the walk picks it up. A scan of the Red and Yellow map data, with and without Cut and Surf, finds one object whose pickup lets a warp or side reach a warp, object or sign it could not before: the 6F Rare Candy at (6,8), alone in a one-tile corridor between the stairs from 5F and the stairs to 7F. Oak and Blue join nothing. A data test pins this.
+
+The pickup (`Navigator.ball_route`, `StrategicPolicy._ball_in_the_way`):
+
+- It runs only when the guided walk has no route. The search counts each shown ball as a step, takes the route with the fewest balls, walks to the first, faces it and presses A once. Other walks never pick up a ball this way.
+- A ball counts only if the game would put its item in the bag: onto its own stack under 99, or into a free entry of 20 (`pickups.bag_takes`). No entry is kept free, unlike a pickup detour.
+- A full bag: no press. The ball stands like any object, the walk reports no route as at any wall, and the goal waits as any no-route goal does. The ball counts again once the bag has room, from a stack used up, a sale or a PC store. The walk does not go and make that room.
+- One press per bag. The bag at the press is kept per ball. A ball still shown with the same bag stays shut, so a press the game refuses costs one A, never a loop. Any change to the bag opens it again, so it is not a wall forever. The walk never steps into a ball now, so the 600-frame block never learns one.
+- The record is not saved. A restart costs at most one more press.
+
+How today's code passes 6F at all: by luck. In 6 runs on main that reached 7F, the walk stepped into the ball twice, the block left no route, and then an errand pressed A at the ball. Five times the chat errand (a 15% roll per check, `policies/errands.py:241-275`) faced the ball as it would a person. Once a Collector "investigate a nearby item" detour (`:212-235`) picked it up. With a full bag the detour skips the ball, and the chat presses once and never tries that key again, so the walk stands at a wall until the gate stops it.
+
+Gen II: no. `gen2/navigation.py:216-217` blocks every visible object and every remembered one, with no sprite left out, and drops an object whose event hides it (`:148-152`). `gen2/policy/navigation.py` leaves no sprite out either.
+
+## 2. Movement held by the game
+
+Today a step counts unless the player is in battle, off the overworld, or held by one of two reads: wStatusFlags7 bit 3 or a D-pad bit in wJoyIgnore (`policies/strategic.py:721-727`).
+
+The fix is one function, `movement_ignored(memory)` in `pokecore.gen1`. It names the state that makes the game ignore the D-pad now, or returns None. Each state is a branch of pokered's overworld loop or joypad read, and each gets a test.
+
+| State | Read | pokered source |
+|---|---|---|
+| A scene ignores the D-pad | wJoyIgnore & $F0 | engine/joypad.asm:29 |
+| Every button dropped | wStatusFlags5 bit 5 | engine/joypad.asm:23 |
+| Simulated pad | wStatusFlags5 bit 7 | home/overworld.asm:68 |
+| A trainer engaging | wStatusFlags7 bit 3 | home/trainers.asm:141 |
+| A battle about to start | wCurOpponent not 0 | home/overworld.asm:64 |
+| Safari game over | wSafariZoneGameOver | home/overworld.asm:54 |
+| Warp from a map script | wStatusFlags3 bit 3 | home/overworld.asm:58 |
+| Fly or dungeon warp | wStatusFlags6 bit 3 or 4 | home/overworld.asm:62 |
+
+The Tower fight setup rows had wStatusFlags7 bit 4 and wCurOpponent set, with bit 3 and joy-ignore clear. Bit 4 alone holds nothing. With wCurOpponent set, the loop jumps to the battle before it reads the pad. The read is wCurOpponent.
+
+Covered by a row above, with no read of their own: a door step-out and NPC walk scripts set joy-ignore and the simulated pad (`engine/overworld/auto_movement.asm:6-16`, `:84-96`), and a ledge hop sets joy-ignore (`engine/overworld/ledges.asm:42-43`). Spinning tiles already wait at `policies/strategic.py:716`. Not a hold: wStatusFlags5 bit 2 (A only) and wMovementFlags bit 6 (the sprite check only).
+
+Gen II: yes. `gen2/policy/__init__.py:364` passes `script_running`, bit 2 of wScriptFlags (pokecore `gen2/state.py:230-235`). pokecrystal clears that bit while a script waits on a movement or a delay (`engine/overworld/scripting.asm:30-55`), as when a trainer walks up. wScriptRunning stays set until the script ends (`:2259`, `:2309`), and PlayerEvents reads no input while it is set (`engine/overworld/events.asm:244-246`). A step tried in that window blocks a tile for 180 frames. pokecore's `walking()` already reads both (`gen2/state.py:282`). wJoypadDisable and auto input are set only in battle, menus and boot. Not fixed in this bundle.
+
+## 3. Measurement
+
+The gate stop and its limits stay as they are. After both fixes, the same 23 seeds (7 to 29) on the four starts, with the stop on. Per start: fuji stops (now 6, 9, 7, 7), runs reaching 7F and the median frames to 7F. A slower median on a hosted save fails the bundle. Then the walker commits again on top of the bundle, same seeds. No measured gain drops them.
+
+## 4. Open, not fixed
+
+1. Two Yellow rows with nothing on any tile ahead and every hold flag 0.
+2. Blue seed 14, stopped on route:train_soul:26.
+
+If the rerun shows them again, one row each gets traced.
