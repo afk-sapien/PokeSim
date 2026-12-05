@@ -734,9 +734,7 @@ class StrategicPolicy(Policy):
         # way. In Yellow, Pikachu walks up to Bill on each entry to his house while the player stands still for
         # about 500 frames, and the steps tried then blocked all four sides of the door. Every other state in
         # which the game ignores the D-pad holds them too: a Pokémon Tower fight about to start, with
-        # wCurOpponent set, taught the walk walls beside the ladder (movement_ignored). An open text box holds
-        # them as well: in Yellow an A at the walking partner opened its text for about 250 frames, and the
-        # steps tried meanwhile closed the way on the Tower.
+        # wCurOpponent set, taught the walk walls beside the ladder (movement_ignored).
         held = movement_ignored(mem) is not None
         self.nav.observe(pos, frame, walking, interrupted=kind != "overworld" or bool(s.in_battle) or held)
         if walking and kind == "overworld":

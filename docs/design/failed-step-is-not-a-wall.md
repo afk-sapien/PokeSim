@@ -46,9 +46,9 @@ The fix is one function, `movement_ignored(memory)` in `pokecore.gen1`. It names
 | Safari game over | wSafariZoneGameOver | home/overworld.asm:54 |
 | Warp from a map script | wStatusFlags3 bit 3 | home/overworld.asm:58 |
 | Fly or dungeon warp | wStatusFlags6 bit 3 or 4 | home/overworld.asm:62 |
-| A text box open | wFontLoaded bit 0 | engine/menus/display_text_id_init.asm:34, home/text_script.asm:131 |
+| The walking partner's scripted walk (Yellow) | wSpritePlayerStateData1PictureID not 1 | home/reset_player_sprite.asm, pokeyellow's partner movement code |
 
-The text box row came after the Yellow trace (section 5). DisplayTextIDInit sets the bit before any person's or sign's text, the start menu or Yellow's walking partner, and CloseTextDisplay clears it as the box closes. The overworld loop waits inside DisplayTextID meanwhile. In a traced Yellow run the bit was set for the partner's text (text id 212, 252 frames) and a townsperson's (sprite 3, 115 frames), and the player's map and tile never changed while it was set.
+The scripted walk row came after the Yellow rerun (section 5, item 6). A Yellow map script, the Fan Club's among them, can run the walking partner's scripted walk in place of the overworld loop. The walk swaps the player's sprite slot with the partner's as it starts and swaps them back as it ends, so in between the player's slot holds the partner's picture id. Only ResetPlayerSpriteData writes the player's id, 1. Bike and surf change the graphics, not the id. In one replay each, the slot held 1 at all 19,205 Red decisions and at all but 6 of 13,093 Yellow ones, the 6 at the Fan Club door.
 
 The Tower fight setup rows had wStatusFlags7 bit 4 and wCurOpponent set, with bit 3 and joy-ignore clear. Bit 4 alone holds nothing. With wCurOpponent set, the loop jumps to the battle before it reads the pad. The read is wCurOpponent.
 
@@ -58,7 +58,7 @@ Gen II: yes. `gen2/policy/__init__.py:364` passes `script_running`, bit 2 of wSc
 
 ## 3. Measurement
 
-The gate stop and its limits stay as they are. Section 5's fixes were measured against main a55b398f on the same 23 seeds (7 to 29): hosted Red and Blue and red, blue and yellow badges_4 for 432,000 frames with the stop on, and the three hosted Gen II saves to the Azalea rival for 216,000 frames. Stand-downs other than Yellow's boss_guard row (section 4) went from 18 to 4: hosted Red 2 to 1, hosted Blue 2 to 0, blue/badges_4 8 to 1, yellow/badges_4 6 to 2, red/badges_4 0 both. Runs reaching 7F stayed 23, 17, 8 and 23 on hosted Red, hosted Blue, red and blue. Yellow went from 1 to 0. Median frames to 7F: hosted Red 242,914 to 250,785 (1 run faster, 4 slower, 18 the same, which is churn), hosted Blue 318,150 both, blue/badges_4 181,449 to 173,470. The 69 Gen II runs were identical frame for frame.
+The gate stop and its limits stay as they are. Section 5's fixes were measured against main a55b398f on the same 23 seeds (7 to 29): hosted Red and Blue and red, blue and yellow badges_4 for 432,000 frames with the stop on, and the three hosted Gen II saves to the Azalea rival for 216,000 frames. Stand-downs other than Yellow's boss_guard row (section 4) went from 18 to 4: hosted Red 2 to 1, hosted Blue 2 to 0, blue/badges_4 8 to 1, yellow/badges_4 6 to 2, red/badges_4 0 both. Runs reaching 7F stayed 23, 17, 8 and 23 on hosted Red, hosted Blue, red and blue. Yellow went from 1 to 0. Median frames to 7F: hosted Red 242,914 to 250,785 (1 run faster, 4 slower, 18 the same, which is churn), hosted Blue 318,150 both, blue/badges_4 181,449 to 173,470. The 69 Gen II runs were identical frame for frame. These numbers include the text box read, which left the second bundle before it shipped (section 5, item 1).
 
 ## 4. Open, not fixed
 
@@ -71,8 +71,10 @@ The gate stop and its limits stay as they are. Section 5's fixes were measured a
 
 Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A press that talked to the walking partner: twice a curiosity detour pressed at the tile its townsperson had walked off, and the partner had stepped onto it. Once the recovery A (`policies/strategic.py:2195-2197`) faced the partner. The partner's text held the player about 270 frames with every read in section 2 clear, each step tried then counted, and the walk found no route 140 to 180 frames after the A.
 
-1. A text box holds the player. It is the ninth row of section 2.
+1. A text box holds the player. DisplayTextIDInit sets wFontLoaded bit 0 before any person's or sign's text, the start menu or the walking partner's text, and CloseTextDisplay clears it as the box closes (engine/menus/display_text_id_init.asm:34, home/text_script.asm:131). In 60 D-pad tests with the bit set the player never moved. The read is not in this bundle. With it, yellow/badges_4 wasted 2.51 points more than main a55b398f on the 23 paired seeds, over the gate's 1.0 limit, most of it on seeds 8 and 25. So a step counted as a wall there was doing useful work, and that cause is traced before the read comes back.
 2. The partner is no wall. pokeyellow's `CollisionCheckOnLand` (home/overworld.asm:1237-1249) lets a step pass through the following partner once wPikachuCollisionCounter runs out, and only a turn sets it, to 8 frames (`:189`). Its tile is not added to the occupied set, where it would close the tile behind the player on every route.
 3. A curiosity detour reads its townsperson's tile once, when it picks them (`policies/errands.py:211-220`). Before the A it reads the live tile again, and if a townsperson who walks about stands off the tile it faces, the detour ends with no press.
 4. Gen II steps tried while a script waits count no failure (section 2, Gen II).
-5. In the rerun the three no_timed rows next to a walking townsperson (yellow/badges_4 seeds 19 and 26 on map 141, seed 22 in Lavender) are gone, and no stand-down comes from the partner.
+5. In the rerun, with item 1, the three no_timed rows next to a walking townsperson (yellow/badges_4 seeds 19 and 26 on map 141, seed 22 in Lavender) are gone, and no stand-down comes from the partner.
+6. The walking partner's scripted walk holds the player. It is a row of section 2. In 24 D-pad tests at the 6 Yellow decisions where the player's slot held another picture id, none moved.
+7. With a target on the current map, the explorer takes no step off that map (`Navigator.explore`). Held at the Fan Club door with up, left and right counted as failures, it took the exit mat out of the room that held its target.

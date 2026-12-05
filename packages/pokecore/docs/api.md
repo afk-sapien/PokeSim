@@ -230,8 +230,8 @@ game ignores the D-pad now, or None. `MOVEMENT_HOLDS` lists each state as (name,
 mask), read from `W_JOY_IGNORE`, `W_STATUS_FLAGS5` (`BIT_DISABLE_JOYPAD`,
 `BIT_SCRIPTED_MOVEMENT_STATE`), `W_STATUS_FLAGS7`, `W_CUR_OPPONENT`,
 `W_SAFARI_ZONE_GAME_OVER`, `W_STATUS_FLAGS3` (`BIT_WARP_FROM_CUR_SCRIPT`),
-`W_STATUS_FLAGS6` (`BIT_FLY_WARP`, `BIT_DUNGEON_WARP`) and `W_FONT_LOADED`
-(`BIT_FONT_LOADED`, set while a text box is open).
+`W_STATUS_FLAGS6` (`BIT_FLY_WARP`, `BIT_DUNGEON_WARP`) and `W_PLAYER_PICTURE_ID`
+(any id but `PLAYER_PICTURE_ID`, as during Yellow's walking partner's scripted walk).
 For battles it names `W_BATTLE_MON` and `W_ENEMY_MON` (each `BATTLE_STRUCT` bytes),
 their nicknames, `W_BATTLE_MON_HP`, `W_BATTLE_MON_STATUS`, `W_BATTLE_MON_PP`,
 `W_ENEMY_HP`, `W_ENEMY_MAX_HP`, `W_ENEMY_DVS`, `W_TRANSFORMED_ENEMY_DVS`,
