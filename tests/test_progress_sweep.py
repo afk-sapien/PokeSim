@@ -3,11 +3,13 @@
 The rows come from the original games' progress tables and journals.
 """
 from contextlib import closing
+import json
 import sqlite3
 from types import SimpleNamespace
 
 import pytest
 
+from pokesim import adventure_records
 from pokesim.app import progress_sweep
 from pokesim.app.watchdog import Limits, Watchdog
 from pokesim.state import schema
@@ -142,6 +144,40 @@ def test_story_levels_do_not_count_and_a_new_area_does(sweep):
     assert len(sweep.at(last + 3 * HOUR + 60)) == 1
     sweep.adventure.event(last + 3 * HOUR + 90, 'map', 'Found Route 23')
     assert sweep.at(last + 3 * HOUR + 120) == []
+
+
+def test_a_reload_that_rewinds_past_a_catch_is_no_progress(tmp_path):
+    """A reload round goes back to a save from before a catch, so the next row is one lower, and the
+    replay's catch writes the old count again. Neither row is progress."""
+    adventure = Adventure(tmp_path)
+    start, catch = RED_STORY[0], RED_STORY[1]
+    adventure.row(start)
+    adventure.row(catch)
+    adventure.row((catch[0] + HOUR, *start[1:]))
+    adventure.row((catch[0] + 2 * HOUR, *catch[1:]))
+    path = tmp_path / 'adventures' / AID / 'pokesim.sqlite'
+    assert progress_sweep.read(path, 1).last == catch[0]
+    adventure.row((catch[0] + 3 * HOUR, 7, 61, None, 0, None, None))
+    assert progress_sweep.read(path, 1).last == catch[0] + 3 * HOUR
+
+
+def test_a_restart_counts_the_new_game_from_its_own_start(tmp_path):
+    """An owner restart keeps the old game's progress rows. The new game's counts are lower, and each
+    of its own rises is progress."""
+    adventure = Adventure(tmp_path)
+    for row in RED_STORY:
+        adventure.row(row)
+    restart = RED_STORY[-1][0] + HOUR
+    adventure.db.execute('INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)',
+                         (adventure_records.KEY, json.dumps(adventure_records.fresh(restart))))
+    adventure.row((restart + 60, 0, 1, None, 0, None, None))
+    adventure.row((restart + HOUR, 1, 5, None, 0, None, None))
+    assert progress_sweep.read(tmp_path / 'adventures' / AID / 'pokesim.sqlite', 1).last == restart + HOUR
+
+
+def test_the_sweep_reads_the_restart_under_the_records_key():
+    # The sweep cannot import adventure_records, which needs the game data, so it names the key itself.
+    assert progress_sweep.RECORDS == adventure_records.KEY
 
 
 def test_a_kept_improvement_restarts_the_hour_without_progress(sweep):

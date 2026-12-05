@@ -8,7 +8,9 @@ stalls after twice the slowest gap the original Red, Blue, Yellow, Gold, Silver 
 took in the same stage, and never in under three hours. Postgame progress is a League win, any
 Pokédex change (seen, owned, level 100 species and perfect finds) or a level up, which is how a
 trainee shows its training. A postgame game stalls after a day without one. Experience alone,
-repeat catches and other journal entries never count.
+repeat catches and other journal entries never count. A count is progress only when it passes every
+earlier row of the same game, so a reload that rewinds past a catch, and the replay that makes it again,
+are none.
 
 `python -m pokesim.app.progress_sweep <data root>` prints the same reading for every adventure of
 a library, as for local sims run outside the hosted app.
@@ -46,6 +48,9 @@ REPEATS = 2
 REPEAT_WINDOW = 3600
 # Full boxes block every catch, so a day without one is a hunt that cannot finish.
 CATCH_QUIET = 24 * 3600
+# adventure_records.KEY, whose started_at an owner restart sets to the new game's start. Not imported,
+# since that module needs the game data and a library check outside the app may have none.
+RECORDS = 'adventure-records-v1'
 
 
 @dataclass(frozen=True)
@@ -79,12 +84,21 @@ def limit(gen, badges, league):
     return max(FLOOR, 2 * SLOWEST.get((gen, badges, bool(league)), 0))
 
 
-def _changed(rows, columns):
-    """The time of the newest row whose columns differ from the row before it, or of the oldest row."""
-    for newer, older in zip(rows, rows[1:]):
-        if any(newer[i] != older[i] for i in columns):
-            return newer[0]
-    return rows[-1][0]
+def _changed(rows, columns, since=0):
+    """The time of the newest row that raises one of the columns past every older row of this game, or
+    of the game's oldest row. ``rows`` come newest first, and the game's are those from ``since``, the
+    time an owner restart started it, if any are.
+
+    A reload that rewinds past a catch writes a lower row, and the replayed catch writes the old count
+    again. Neither is progress, or every reload round would read as progress."""
+    game = [row for row in rows if row[0] >= since] or rows
+    last, top = game[-1][0], None
+    for row in reversed(game):
+        values = [row[i] or 0 for i in columns]
+        if top is not None and any(value > best for value, best in zip(values, top)):
+            last = row[0]
+        top = values if top is None else list(map(max, values, top))
+    return last
 
 
 def read(path, gen):
@@ -101,7 +115,10 @@ def read(path, gen):
         seconds = limit(gen, badges, league)
         postgame = seconds == POSTGAME
         # Columns: 1 badges, 2 owned, 3 seen, 4 league, 5 level 100 species, 6 perfect finds.
-        last = _changed(rows, (2, 3, 4, 5, 6) if postgame else (1, 2, 4))
+        records = (db.execute('SELECT v FROM kv WHERE k=?', (RECORDS,)).fetchone()
+                   if db.execute("SELECT 1 FROM sqlite_master WHERE name='kv'").fetchone() else None)
+        since = (json.loads(records[0]) if records else {}).get('started_at') or 0
+        last = _changed(rows, (2, 3, 4, 5, 6) if postgame else (1, 2, 4), since)
         kind = 'level' if postgame else 'map'
         event = db.execute('SELECT ts FROM events WHERE type=? ORDER BY id DESC LIMIT 1', (kind,)).fetchone()
         stalls = db.execute("SELECT ts, map FROM events WHERE type='stall' ORDER BY id DESC LIMIT 10").fetchall()
