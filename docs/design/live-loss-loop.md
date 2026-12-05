@@ -1,6 +1,6 @@
 # Ending every hold
 
-Status: proposal, 2026-12-04, revised after review. No code. Every `file:line` is on main at bb578a83.
+Status: approved 2026-12-04 and built: the rule of section 3 and the owner view of section 5. Every `file:line` is on main at bb578a83, from before the build.
 
 A hold is the ladder's last rung for a stretch that reloads cannot end: the run stops reloading and waits, logged once as "not reloading again" (`emulator.py:701-711`, `gen2/emulator.py:818-828`). Today nothing ends a hold but progress or a person. This note gives every hold one fixed grace period of played frames, after which the existing ladder tries once more.
 

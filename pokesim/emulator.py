@@ -699,7 +699,7 @@ class Emulator(EmulatorBase):
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
                                      battle=lambda: battle_key(snapshot),
                                      entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: snapshot.map_name)
+                                     place=lambda: snapshot.map_name, played=lambda: self.play_clock.frames)
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return

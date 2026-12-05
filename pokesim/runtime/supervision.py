@@ -58,6 +58,8 @@ LEAGUE_RELOADS = 2
 LEAGUE_RESTARTS = 3
 # Reloads in a row without new progress after which reloading stops, since it only replays the same trouble.
 MAX_RELOADS = 12
+# Played frames a hold waits, one game hour, before the ladder tries once more (docs/design/live-loss-loop.md).
+GRACE_FRAMES = 216_000
 # The guards' reason for a battle that neither side can finish. Waiting longer cannot help it.
 CANNOT_END = 'battle cannot end'
 # The guards' reason for a battle that outlasted its timeout.
@@ -244,7 +246,7 @@ def report(why, place):
 def hold_report(hold):
     """The title and body of the journal entry for a battle the run stays in (Supervisor.hold)."""
     return (HOLD_TITLE, f'Reloading again would only replay the {hold["kind"]} battle at {hold["place"]}, '
-                        'so the run stays in it.')
+                        'so the run stays in it and tries again after one game hour.')
 
 
 class Supervisor:
@@ -266,6 +268,12 @@ class Supervisor:
         # each battle gets one, until new progress.
         self.hold = saved.get('hold')
         self.noted = saved.get('noted')
+        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None. Progress, a
+        # give-up, a call-off and the held battle's end clear it. A store from before it has none, and the
+        # next hold sets one.
+        self.until = saved.get('until')
+        # Whether this guard pass gave a hold its one more try, so the stall watch's in-place reload waits a pass.
+        self.retried = False
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
         seen, restarts = saved.get('league', (0, 0))
         self.league = (int(seen), int(restarts))
@@ -289,7 +297,7 @@ class Supervisor:
     def reset(self):
         """Start the ladder again from the bottom, after new progress or after giving up on a goal."""
         if self.reloads or self.exhausted:
-            self.reloads, self.exhausted, self.battle, self.hold = 0, False, None, None
+            self.reloads, self.exhausted, self.battle, self.hold, self.until = 0, False, None, None, None
             self._save()
 
     def may_park(self, reload_after_park):
@@ -299,7 +307,7 @@ class Supervisor:
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
               reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False, entry=lambda: True,
-              place=lambda: ''):
+              place=lambda: '', played=lambda: None):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
@@ -319,6 +327,12 @@ class Supervisor:
         ``call_off`` says whether a League run under way can be called off. Gold, Silver and Crystal give
         one up that way, and only from their entry save, which is outside the League, so when the stretch
         ends there the restart goes ahead once more and calls the run off (Rung.call_off).
+
+        No hold waits forever. ``played`` gives the PlayClock's frames, asked only at a hold: the first
+        hold sets a deadline GRACE_FRAMES on, and a hold past it gives one reload rung in its place, to the
+        save a reload would go to. That rung keeps the reload count and the hold's exhausted flag, so it
+        reports and logs nothing again, and if the trouble comes back the next hold waits anew. Without a
+        clock, as in a replay, a hold waits for progress.
         """
         battle = battle() if why in BATTLE_REASONS else None
         capped = self.reloads >= MAX_RELOADS
@@ -341,6 +355,16 @@ class Supervisor:
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if spent or looping():
             first, self.exhausted = not self.exhausted, True
+            frames = played()
+            if self.until is not None and frames is not None and frames >= self.until:
+                log.warning('%s and the hold waited %d played frames, trying once more', why, GRACE_FRAMES)
+                self.until, self.retried = None, True
+                self._save()
+                return self._tripped(why, Rung(RELOAD, self.reloads, league=league,
+                                               battle=reload if battle is not None else None), loop=not spent)
+            starts = self.until is None and frames is not None
+            if starts:
+                self.until = frames + GRACE_FRAMES
             # A hold in a battle keeps it for the status, and the first hold of each battle gets a journal row.
             row = battle is not None and battle != self.noted
             keep = battle is not None and (self.hold is None or row)
@@ -348,7 +372,7 @@ class Supervisor:
                 self.hold = {'kind': 'trainer' if battle[1] == 2 else 'wild', 'place': place()}
             if row:
                 self.noted = battle
-            if first or keep or row:
+            if first or starts or keep or row:
                 self._save()
             return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat, row=row), loop=not spent)
         if park is not None and self.may_park(reload_after_park) and park():
@@ -407,7 +431,7 @@ class Supervisor:
         if not due or not call_off():
             return False
         self.league = (self.league[0], 0)
-        self.reloads, self.exhausted, self.battle, self.hold = 0, False, None, None
+        self.reloads, self.exhausted, self.battle, self.hold, self.until = 0, False, None, None, None
         self._save()
         return True
 
@@ -426,10 +450,11 @@ class Supervisor:
             # The motion of a party the PC is writing is no motion.
             self.ledger.look(snapshot, durable(reasons))
         if restarts_ladder(reasons) and (self.reloads or self.exhausted or self.noted):
-            self.reloads, self.exhausted, self.battle, self.hold, self.noted, self.unkept = 0, False, None, None, None, True
+            self.reloads, self.exhausted, self.battle, self.noted, self.unkept = 0, False, None, None, True
+            self.hold = self.until = None
         elif self.hold is not None and not getattr(snapshot, 'in_battle', 0):
-            # The held battle ended, where the battle clock clears too.
-            self.hold, self.unkept = None, True
+            # The held battle ended, where the battle clock clears too, and its deadline goes with it.
+            self.hold, self.until, self.unkept = None, None, True
         if self.unkept:
             try:
                 self._save()
@@ -549,6 +574,7 @@ class Supervisor:
     def _save(self):
         if self.store is not None:
             self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'battle': self.battle,
-                                 'hold': self.hold, 'noted': self.noted, 'league': list(self.league),
+                                 'hold': self.hold, 'noted': self.noted, 'until': self.until,
+                                 'league': list(self.league),
                                  'losses': self.loss_loop.state_dict()})
         self.unkept = False

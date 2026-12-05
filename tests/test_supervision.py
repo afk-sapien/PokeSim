@@ -141,7 +141,7 @@ def test_the_counts_live_in_the_adventure_store(tmp_path):
     supervisor = Supervisor(store)
     supervisor.climb('no progress', never)
     assert store.get(KEY) == {'reloads': 1, 'exhausted': False, 'battle': None, 'league': [0, 0], 'losses': {},
-                              'hold': None, 'noted': None}
+                              'hold': None, 'noted': None, 'until': None}
     assert Supervisor(store).reloads == 1
 
 

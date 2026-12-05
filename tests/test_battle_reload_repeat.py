@@ -18,8 +18,8 @@ from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
 from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
-from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, HOLD_TITLE, MAX_RELOADS, NEVER_ENDED, RELOAD,
-                                         Supervisor, battle_key, hold_report)
+from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, GRACE_FRAMES, HOLD, HOLD_TITLE, KEY, MAX_RELOADS,
+                                         NEVER_ENDED, RELOAD, Supervisor, battle_key, hold_report)
 from test_league_call_off import crystal_league, red_league
 from test_supervision import never, pokemon, seen
 
@@ -246,9 +246,11 @@ def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(m
     assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled
 
 
-def holding(supervisor, at=None, place='Route 22'):
-    """One guard trip that holds in the battle ``at`` (by default battle()) at ``place``."""
-    return supervisor.climb(CANNOT_END, lambda: False, battle=at or battle(), place=lambda: place)
+def holding(supervisor, at=None, place='Route 22', played=None):
+    """One guard trip that holds in the battle ``at`` (by default battle()) at ``place``, with the PlayClock
+    at ``played`` frames."""
+    return supervisor.climb(CANNOT_END, lambda: False, battle=at or battle(), place=lambda: place,
+                            played=lambda: played)
 
 
 def fighting(*party):
@@ -268,7 +270,7 @@ def test_a_held_battle_gets_one_journal_row_and_the_status_names_it_until_it_end
     supervisor.progressed(fighting(pokemon(900)), 3, 0)
     assert supervisor.hold == hold and supervisor.progress(None, 0, 0)['hold'] == hold
     assert hold_report(hold) == (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 22, '
-                                             'so the run stays in it.')
+                                             'so the run stays in it and tries again after one game hour.')
     # The battle ends, and the status stops naming it. The same battle held again adds no row.
     supervisor.progressed(seen(pokemon(900)), 3, 0)
     assert supervisor.hold is None and supervisor.progress(None, 0, 0)['hold'] is None
@@ -297,6 +299,88 @@ def test_the_held_battle_is_kept_across_a_restart_and_a_give_up_clears_it(tmp_pa
     assert Supervisor(store).hold is None
 
 
+def test_a_hold_tries_once_more_after_one_game_hour_and_then_waits_anew():
+    # The live Route 22 hold lasted 45.6 hours, about 3,200 game hours, until an owner restart. A hold now
+    # waits one game hour of played frames, then gives one reload rung to the save a reload would go to.
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END)
+    assert holding(supervisor, played=1000).kind == HOLD and supervisor.until == 1000 + GRACE_FRAMES
+    assert holding(supervisor, played=1000 + GRACE_FRAMES - 1).kind == HOLD
+    rung = holding(supervisor, played=1000 + GRACE_FRAMES)
+    # The rung keeps the count, so no third-reload report fires again, and the reload goes to the same save.
+    assert (rung.kind, rung.reloads, rung.report, rung.battle) == (RELOAD, 1, False, [battle()(), False])
+    assert supervisor.until is None and supervisor.exhausted and supervisor.retried
+    supervisor.loaded(rung)
+    # The same battle comes back: the hold starts again with no log line, capture or row, and a new deadline.
+    again = holding(supervisor, played=2 * GRACE_FRAMES)
+    assert (again.kind, again.first, again.row) == (HOLD, False, False) and supervisor.until == 3 * GRACE_FRAMES
+
+
+def test_a_deadline_goes_with_progress_a_give_up_a_call_off_and_the_held_battles_end():
+    def held():
+        supervisor = Supervisor()
+        supervisor.progressed(seen(pokemon(900)), 3, 0)
+        trip(supervisor, CANNOT_END)
+        holding(supervisor, played=1000)
+        assert supervisor.until is not None
+        return supervisor
+    supervisor = held()
+    supervisor.progressed(seen(pokemon(1000)), 3, 0)
+    assert supervisor.until is None
+    supervisor = held()
+    supervisor.reset()
+    assert supervisor.until is None
+    supervisor = held()
+    assert supervisor.call_off_league(0, lambda: True, now=True) and supervisor.until is None
+    # The held battle ends, and a hold of the same battle later waits a full grace period from there.
+    supervisor = held()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    assert supervisor.until is None
+    assert holding(supervisor, played=10 ** 6).kind == HOLD and supervisor.until == 10 ** 6 + GRACE_FRAMES
+
+
+def test_a_hold_outside_a_battle_keeps_its_deadline_through_any_battle():
+    # A hold at the cap outside a battle has no battle to end, so only progress, a give-up or a call-off clear it.
+    supervisor = Supervisor()
+    for _ in range(MAX_RELOADS):
+        supervisor.climb('stuck', never)
+    assert supervisor.climb('stuck', lambda: False, played=lambda: 1000).kind == HOLD
+    supervisor.progressed(fighting(pokemon(900)), 3, 0)
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    rung = supervisor.climb('stuck', lambda: False, played=lambda: 1000 + GRACE_FRAMES)
+    assert (rung.kind, rung.reloads, rung.battle) == (RELOAD, MAX_RELOADS, None)
+
+
+def test_the_deadline_is_kept_across_a_worker_restart(tmp_path):
+    # The deadline lives with the ladder's record, outside any save, so a restart neither moves nor clears it.
+    from pokesim.store import Store
+    store = Store(tmp_path / 'adventure')
+    trip(Supervisor(store), CANNOT_END)
+    holding(Supervisor(store), played=1000)
+    assert holding(Supervisor(store), played=1000 + GRACE_FRAMES - 1).kind == HOLD
+    assert Supervisor(store).until == 1000 + GRACE_FRAMES
+    assert holding(Supervisor(store), played=1000 + GRACE_FRAMES).kind == RELOAD
+    assert Supervisor(store).until is None and Supervisor(store).reloads == 1
+
+
+def test_a_hold_kept_from_before_the_deadline_gets_one_at_its_next_guard_trip(tmp_path):
+    # A worker upgraded mid-hold reads a record with no deadline. Its next hold starts a full grace period.
+    from pokesim.store import Store
+    store = Store(tmp_path / 'adventure')
+    store.set(KEY, {'reloads': 1, 'exhausted': True, 'battle': [battle()(), False], 'league': [0, 0], 'losses': {}})
+    supervisor = Supervisor(store)
+    assert (supervisor.until, supervisor.hold) == (None, None)
+    rung = holding(supervisor, played=5000)
+    assert (rung.kind, rung.first, rung.row) == (HOLD, False, True) and supervisor.until == 5000 + GRACE_FRAMES
+    assert holding(Supervisor(store), played=5000 + GRACE_FRAMES).kind == RELOAD
+
+
+def test_a_replay_without_a_clock_holds_as_before():
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END)
+    assert [holding(supervisor).kind for _ in range(3)] == [HOLD] * 3 and supervisor.until is None
+
+
 def test_red_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
     emu, _, _ = red(monkeypatch, TOWER_4F)
     rows = []
@@ -305,16 +389,29 @@ def test_red_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
         Emulator._unstick(emu, 0, NEVER_ENDED)
     place = emu.snapshot.map_name
     assert rows == [('stall', HOLD_TITLE, f'Reloading again would only replay the trainer battle at {place}, '
-                                          'so the run stays in it.')]
+                                          'so the run stays in it and tries again after one game hour.')]
     assert emu.supervisor.hold == {'kind': 'trainer', 'place': place}
 
 
+def test_red_reloads_once_more_when_the_hold_has_waited_one_game_hour(monkeypatch):
+    emu, saves, bundles = red(monkeypatch, TOWER_4F)
+    for _ in range(2):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert saves == [False] and emu.supervisor.until == GRACE_FRAMES
+    emu.play_clock.frames = GRACE_FRAMES
+    Emulator._unstick(emu, 0, NEVER_ENDED)
+    # The same reload path to the same save, with the ladder's count unchanged and no second capture.
+    assert saves == [False, False] and emu.reloads == 2 and emu.supervisor.reloads == 1
+    assert bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.retried
+
+
 def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
+    from test_gen2_park import SAVE as GEN2_SAVE
     from test_gen2_park import hunting
     kept(monkeypatch)
     snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
                                enemy_species=92, hall_of_fame_count=0)
-    emu, _, events = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu, loaded, events = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
     emu.policy.hopeless_battle = lambda snapshot: True
     Gen2Emulator._check_guards(emu)
     for _ in range(3):
@@ -322,7 +419,15 @@ def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
         emu.stuck_frame = emu.battle_frame = emu.frame
         Gen2Emulator._check_guards(emu)
     assert [(event.title, event.body) for event in events if event.type == 'stall'] == [
-        (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 32, so the run stays in it.')]
+        (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 32, so the run stays in it '
+                     'and tries again after one game hour.')]
+    # One game hour of played frames later the hold reloads once more, to the same save.
+    held = emu.play_clock.frames
+    emu.play_clock.frames = held + GRACE_FRAMES
+    emu.frame += 3600
+    emu.stuck_frame = emu.battle_frame = emu.frame
+    Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE, GEN2_SAVE] and emu.supervisor.reloads == 1
 
 
 def test_gold_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):

@@ -489,7 +489,8 @@ def test_gen2_an_unstick_drops_the_pin_and_journals_it():
     run = SimpleNamespace(pin=Pin('hunt:hunt', 'Label hunt'))
     run.drop_pin = lambda: Policy.drop_pin(run)
     emu = SimpleNamespace(policy=run, snapshot=SimpleNamespace(), supervisor=ladder(MAX_RELOADS, exhausted=True),
-                          _reset_watch=lambda: None, _event=lambda event, snapshot: journal.append(event.title))
+                          _reset_watch=lambda: None, _event=lambda event, snapshot: journal.append(event.title),
+                          play_clock=SimpleNamespace(frames=0))
     Gen2._unstick(emu, 0, 'stuck')
     assert run.pin is None and journal == ['Gave up on Label hunt: stuck']
 

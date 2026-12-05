@@ -816,7 +816,7 @@ class Emulator(EmulatorBase):
                                      battle=lambda: battle_key(self.snapshot),
                                      call_off=lambda: league_run_under_way(self.policy),
                                      entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: self.snapshot.map_name)
+                                     place=lambda: self.snapshot.map_name, played=lambda: self.play_clock.frames)
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return

@@ -298,7 +298,8 @@ def test_exhausted_reloads_are_reported_once(caplog):
     from pokesim.gen2.emulator import Emulator
     from pokesim.runtime.supervision import MAX_RELOADS
     from test_supervision import ladder
-    emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None, _reset_watch=lambda: None)
+    emu = SimpleNamespace(supervisor=ladder(MAX_RELOADS), snapshot=None, _reset_watch=lambda: None,
+                          play_clock=SimpleNamespace(frames=0))
     with caplog.at_level('ERROR', logger='pokesim.gen2'):
         for _ in range(3):
             Emulator._unstick(emu, 0, 'stuck')
