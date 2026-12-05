@@ -8,6 +8,7 @@ with one capture. A Red run reloaded the same League battle 40 times in one stre
 run the same Route 7 battle 9 times.
 """
 from pathlib import Path
+import sqlite3
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -248,9 +249,11 @@ def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(m
 
 def holding(supervisor, at=None, place='Route 22', played=None):
     """One guard trip that holds in the battle ``at`` (by default battle()) at ``place``, with the PlayClock
-    at ``played`` frames."""
-    return supervisor.climb(CANNOT_END, lambda: False, battle=at or battle(), place=lambda: place,
+    at ``played`` frames. A row the hold asks for is written, as a worker writes it."""
+    rung = supervisor.climb(CANNOT_END, lambda: False, battle=at or battle(), place=lambda: place,
                             played=lambda: played)
+    supervisor.wrote(rung)
+    return rung
 
 
 def fighting(*party):
@@ -265,7 +268,7 @@ def test_a_held_battle_gets_one_journal_row_and_the_status_names_it_until_it_end
     supervisor.progressed(seen(pokemon(900)), 3, 0)
     trip(supervisor, CANNOT_END)
     rungs = [holding(supervisor) for _ in range(3)]
-    assert [(rung.kind, rung.row) for rung in rungs] == [(HOLD, True), (HOLD, False), (HOLD, False)]
+    assert [(rung.kind, rung.row) for rung in rungs] == [(HOLD, battle()()), (HOLD, None), (HOLD, None)]
     hold = {'kind': 'trainer', 'place': 'Route 22'}
     supervisor.progressed(fighting(pokemon(900)), 3, 0)
     assert supervisor.hold == hold and supervisor.progress(None, 0, 0)['hold'] == hold
@@ -313,7 +316,7 @@ def test_a_hold_tries_once_more_after_one_game_hour_and_then_waits_anew():
     supervisor.loaded(rung)
     # The same battle comes back: the hold starts again with no log line, capture or row, and a new deadline.
     again = holding(supervisor, played=2 * GRACE_FRAMES)
-    assert (again.kind, again.first, again.row) == (HOLD, False, False) and supervisor.until == 3 * GRACE_FRAMES
+    assert (again.kind, again.first, again.row) == (HOLD, False, None) and supervisor.until == 3 * GRACE_FRAMES
 
 
 def test_a_deadline_goes_with_progress_a_give_up_a_call_off_and_the_held_battles_end():
@@ -471,7 +474,7 @@ def test_a_hold_kept_from_before_the_deadline_gets_one_at_its_next_guard_trip(tm
     supervisor = Supervisor(store)
     assert (supervisor.until, supervisor.hold) == (None, None)
     rung = holding(supervisor, played=5000)
-    assert (rung.kind, rung.first, rung.row) == (HOLD, False, True) and supervisor.until == 5000 + GRACE_FRAMES
+    assert (rung.kind, rung.first, rung.row) == (HOLD, False, battle()()) and supervisor.until == 5000 + GRACE_FRAMES
     assert holding(Supervisor(store), played=5000 + GRACE_FRAMES).kind == RELOAD
 
 
@@ -528,6 +531,54 @@ def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
     emu.stuck_frame = emu.battle_frame = emu.frame
     Gen2Emulator._check_guards(emu)
     assert loaded == [GEN2_SAVE, GEN2_SAVE] and emu.supervisor.reloads == 1
+
+
+def failing_once(rows):
+    """A journal write that fails the first time, as on a busy database, then keeps each row's title."""
+    failures = [sqlite3.OperationalError('database is locked')]
+
+    def write(events):
+        if failures:
+            raise failures.pop()
+        rows.extend(event.title for event in events if event.type == 'stall')
+    return write
+
+
+def test_red_a_journal_row_that_failed_to_write_is_written_at_the_next_guard_trip(monkeypatch):
+    # The row is all the journal says of a held battle. A failed write marked the battle as having one anyway,
+    # so no later trip wrote it. The worker's loop goes on past the error to the next trip.
+    emu, _, _ = red(monkeypatch, TOWER_4F)
+    rows = []
+    write = failing_once(rows)
+    emu._handle_events = lambda events, snapshot: write(events)
+    Emulator._unstick(emu, 0, NEVER_ENDED)
+    with pytest.raises(sqlite3.OperationalError):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    for _ in range(2):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert rows == [HOLD_TITLE]
+
+
+def test_gold_a_journal_row_that_failed_to_write_is_written_at_the_next_guard_trip(monkeypatch):
+    from test_gen2_park import hunting
+    kept(monkeypatch)
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0)
+    emu, _, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu.policy.hopeless_battle = lambda snapshot: True
+    rows = []
+    write = failing_once(rows)
+    emu._event = lambda event, snapshot: write([event])
+    Gen2Emulator._check_guards(emu)
+    for trip in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        if trip == 0:
+            with pytest.raises(sqlite3.OperationalError):
+                Gen2Emulator._check_guards(emu)
+        else:
+            Gen2Emulator._check_guards(emu)
+    assert rows == [HOLD_TITLE]
 
 
 def test_gold_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):

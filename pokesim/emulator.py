@@ -713,6 +713,7 @@ class Emulator(EmulatorBase):
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             if rung.row:
                 self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH)], snapshot)
+                self.supervisor.wrote(rung)
             Emulator._reset_watch(self)
             return
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)

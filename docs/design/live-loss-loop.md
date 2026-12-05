@@ -74,7 +74,7 @@ What it does not guarantee:
 Two additions, nothing else:
 
 1. **The stalled status names the battle.** The ladder's record keeps the held battle's kind (trainer or wild) and place with the deadline. The worker's status (`runtime/supervision.py:500-518`) carries them, and the watchdog's stalled message (`app/watchdog.py:551-553`) adds "held in a trainer battle at Route 22". Today neither names the battle.
-2. **One journal row per held battle.** At the HOLD that starts a deadline, a `stall` row: the kind, the place, and that the run tries again after one game hour. The record keeps the last battle that got a row, so the rounds of one battle add no more rows. Progress clears it.
+2. **One journal row per held battle.** At the HOLD that starts a deadline, a `stall` row: the kind, the place, and that the run tries again after one game hour. The record keeps the last battle that got a row, so the rounds of one battle add no more rows. Progress clears it. The battle is kept only once the row is written, so a write that fails is tried again at the next hold.
 
 The rows and alerts a hold or its rounds can repeat, checked against review finding 7:
 

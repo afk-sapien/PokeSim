@@ -831,6 +831,7 @@ class Emulator(EmulatorBase):
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             if rung.row:
                 self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH), self.snapshot)
+                self.supervisor.wrote(rung)
             self._reset_watch()
             return
         if rung.call_off:

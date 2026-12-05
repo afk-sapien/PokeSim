@@ -221,8 +221,9 @@ class Rung:
     # For a battle reload, the battle it leaves and the save it goes to, which the ladder keeps once a save
     # loaded (Supervisor.loaded).
     battle: list | None = None
-    # A hold in a battle that has no journal row yet. The caller writes one (hold_report).
-    row: bool = False
+    # For a hold in a battle that has no journal row yet, that battle. The caller writes one (hold_report), then
+    # passes the rung to Supervisor.wrote, so a write that fails is tried again at the next hold.
+    row: list | None = None
     # A restart from the League entry save that calls the League run under way off, which is how Gold,
     # Silver and Crystal give one up (Supervisor.climb).
     call_off: bool = False
@@ -380,11 +381,10 @@ class Supervisor:
             keep = battle is not None and (self.hold is None or row)
             if keep:
                 self.hold = {'kind': 'trainer' if battle[1] == 2 else 'wild', 'place': place()}
-            if row:
-                self.noted = battle
-            if first or starts or keep or row:
+            if first or starts or keep:
                 self._save()
-            return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat, row=row), loop=not spent)
+            return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat, row=battle if row else None),
+                                 loop=not spent)
         # A counted reload or park leaves the battle a hold was in, so the next hold waits a full grace period.
         if park is not None and self.may_park(reload_after_park) and park():
             self.reloads += 1
@@ -404,6 +404,12 @@ class Supervisor:
         changed nothing, so the next one is no repeat."""
         if rung.battle is not None:
             self.battle = rung.battle if entry is None else [rung.battle[0], entry]
+            self._save()
+
+    def wrote(self, rung):
+        """Keep the battle a hold wrote its journal row for, once the row is written."""
+        if rung.row is not None:
+            self.noted = rung.row
             self._save()
 
     def _tripped(self, why, rung, loop=False):
