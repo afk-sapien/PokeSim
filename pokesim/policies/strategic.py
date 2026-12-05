@@ -741,7 +741,8 @@ class StrategicPolicy(Policy):
             return wait()
         walking_state = mem[W_WALK_BIKE_SURF_STATE] | ((mem[W_STATUS_FLAGS1] >> BIT_STRENGTH_ACTIVE & 1) << 2)
         failure = self.watch.observe(s, kind, scr.cursor, walking_state,
-                                     self.goal.key.startswith(('train_', 'catch_', 'collect_hunt', 'collect_train')) or self.detour.developing)
+                                     self.goal.key.startswith(('train_', 'catch_', 'collect_hunt', 'collect_train')) or self.detour.developing,
+                                     held=held)
         if failure:
             self._remember_failure(s, failure)
             self.intent = None
@@ -998,6 +999,16 @@ class StrategicPolicy(Policy):
                                          and self.nav.open_route(s, VICTORY_SOUTH) is None)
 
     def _overworld(self, s, mem):
+        if movement_ignored(mem) is not None:
+            # The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
+            # or a battle about to start moves the player, not the walk. A walk that planned on found no route
+            # when the scene before the hideout's boss door walked a guard onto its target tile, and recorded
+            # one on every Yellow run. While held, the walk picks no new goal, records nothing against its goal
+            # and presses nothing, and its progress clock waits as in a battle.
+            self.mode = 'held by the game'
+            self.reason = 'The game is moving the player, so wait until it hands control back'
+            self.progress_frame = s.frame
+            return wait()
         self.menu_context = None
         self.intent = None
         self.shop.leave_menu()

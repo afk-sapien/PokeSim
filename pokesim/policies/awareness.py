@@ -23,8 +23,12 @@ class ActionWatch:
         self.expected = {'kind': kind, 'label': label, 'frame': s.frame,
                          'position': (s.map, s.x, s.y), 'value': value}
 
-    def observe(self, s, kind, cursor, walk_state, training=False):
-        if s.in_battle:
+    def observe(self, s, kind, cursor, walk_state, training=False, held=False):
+        # A move waits for no result while the game ignores the D-pad (``held``, pokecore's movement_ignored),
+        # which it had no way to act under. A left press made as a hideout scene began ran out the 480 frames
+        # before the scene's battle, and the failure blocked the step and started a recovery walk while the
+        # game was still talking. A menu press keeps its check: some holds still take A and Start.
+        if s.in_battle or (held and self.expected and self.expected['kind'] == 'move'):
             self.expected = None
         expected = self.expected
         if expected:
