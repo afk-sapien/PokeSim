@@ -89,12 +89,14 @@ class ErrandPart:
         from ..training import walk_goal
         return walk_goal(self, snapshot, Goal, lambda: label, map_name=plan.where)
 
-    def note_boss_loss(self, snapshot):
+    def note_boss_loss(self, snapshot, battle=None):
         """Remember the best fighter level that lost to the boss the goal names (planning/league.note_loss).
 
-        A boss goal's loss counts on its goal's map or anywhere in the League."""
-        league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), self.constant(snapshot),
-                         snapshot, self.move_power, rooms=BOSS_TABLE.league | {getattr(self.goal, 'map_name', None)})
+        A boss goal's loss counts on its goal's map or anywhere in the League. ``battle`` is the battle a
+        blackout lost, which the snapshot no longer reads (losses.LastBattle)."""
+        league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), self.constant(battle or snapshot),
+                         snapshot, self.move_power, rooms=BOSS_TABLE.league | {getattr(self.goal, 'map_name', None)},
+                         battle=battle)
 
     def heal_blocked(self, snapshot):
         """Whether healing stands down here: the League, the transmitter room, Ice Path, the Goldenrod
