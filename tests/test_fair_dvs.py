@@ -216,7 +216,8 @@ def wild_encounters(tmp_path, monkeypatch, count=3, headless=None):
         store.set(fair_dvs.KEY, {'seed': '11' * 32})
         tracker = ShinyTracker(store, hashlib.sha1(ROM.read_bytes()).hexdigest())
         if headless is None:
-            tracker.attach(run.pb)
+            # The run's own tracker holds the storeDVs hook, so it rerolls with the adventure's key.
+            run.shiny_tracker.fair_key = tracker.fair_key
         start = run.frame
         wild = lambda: [written for written, _ in hooked if written]
         while run.frame - start < 216000 and not (len(wild()) >= count and set(wild()) <= battled):
@@ -253,8 +254,11 @@ def test_a_headless_run_with_the_adventure_key_meets_the_adventure_encounters(tm
 
 
 def test_a_headless_run_refuses_fair_dvs_on_an_unverified_cartridge():
+    from pokesim.catches import TRACKED
     with pytest.raises(ValueError, match='only for verified'):
-        fair_dvs.attach(SimpleNamespace(), 'unknown', bytes(32))
+        fair_dvs.verified('unknown')
+    for sha1 in TRACKED:
+        fair_dvs.verified(sha1)
 
 
 def test_the_audit_takes_fair_dvs_as_a_flag_or_an_adventure_key(monkeypatch):
