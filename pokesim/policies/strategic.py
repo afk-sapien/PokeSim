@@ -1003,8 +1003,9 @@ class StrategicPolicy(Policy):
             # The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
             # or a battle about to start moves the player, not the walk. A walk that planned on found no route
             # when the scene before the hideout's boss door walked a guard onto its target tile, and recorded
-            # one on every Yellow run. While held, the walk picks no new goal, records nothing against its goal
-            # and presses nothing, and its progress clock waits as in a battle.
+            # one on every Yellow run. While held, the walk starts no errand or detour, records nothing against
+            # its goal and presses nothing, and its progress clock waits as in a battle. A text box reads as
+            # dialogue, whose press goes out before this step.
             self.mode = 'held by the game'
             self.reason = 'The game is moving the player, so wait until it hands control back'
             self.progress_frame = s.frame
