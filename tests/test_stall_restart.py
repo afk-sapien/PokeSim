@@ -54,6 +54,19 @@ def test_a_restored_stall_watch_goes_on_with_the_stretch_it_kept():
         assert kept(StallWatch().restore(saved)) == kept(StallWatch())
 
 
+def test_a_kept_boss_hold_of_another_shape_is_dropped_so_a_loss_puts_back_nothing():
+    """A boss attempt holds four clocks, and a loss unpacks all four (StallWatch.lost). A kept hold of any
+    other shape, such as three clocks from before the exempt count joined them, raised on the first loss
+    after a restart. Restore drops it, so the stretch goes on and the next attempt holds afresh."""
+    saved = json.loads(json.dumps(quiet_stretch().state_dict()))
+    for wrong in ([90 * MINUTE, 1000.0, None], [90 * MINUTE, 1000.0, None, 0, 0], 'abcd', 7, {}):
+        back = StallWatch().restore({**saved, 'held': wrong})
+        assert back.held is None
+        back.lost()
+        assert (back.frame, back.since, back.base) == (90 * MINUTE, 1000.0, 30 * MINUTE)
+        assert back.attempt() and back.held == (90 * MINUTE, 1000.0, 5000.0, 30 * MINUTE)
+
+
 def test_the_worker_watch_goes_on_with_the_kept_stretch_on_the_configured_lines(tmp_path):
     from pokesim import config
     with closing(Store(tmp_path)) as store:

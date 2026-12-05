@@ -66,13 +66,14 @@ class StallWatch:
         """Go on with the quiet stretch a worker restart left (state_dict). The watchdog reads the quiet
         minutes from the worker's status and keeps no window of its own, so a worker that started the
         stretch again at each restart, more often than the alert line, never alerted. Nothing kept starts
-        the stretch at the first check, as before."""
+        the stretch at the first check, as before. A boss hold of any shape but the four clocks ``attempt``
+        holds is dropped, so a loss after the restart puts back nothing."""
         if isinstance(saved, dict):
             for name in self.KEPT:
                 if name in saved:
                     setattr(self, name, saved[name])
-            if self.held is not None:
-                self.held = tuple(self.held)
+            held = self.held
+            self.held = tuple(held) if isinstance(held, (list, tuple)) and len(held) == 4 else None
         return self
 
     def spent(self):
