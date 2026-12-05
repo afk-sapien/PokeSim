@@ -238,9 +238,12 @@ class GoalWatch:
         self.kept = False
         # The goal a worker restart left and its rate (state_dict), until the first goal after it.
         self.resumed = None
+        # Whether the last decision that spent the running hunt's budget held its lines (invariants.hunt_lines),
+        # and the PlayClock frame a side visit from that hunt began, or None.
+        self.held, self.visit = False, None
 
     def state_dict(self):
-        return {'key': self.key, 'found': self.found, 'began': self.began}
+        return {'key': self.key, 'found': self.found, 'began': self.began, 'held': self.held, 'visit': self.visit}
 
     def restore(self, saved):
         """Resume the rate of the goal a worker restart left (state_dict) if the first goal after it is that
@@ -296,8 +299,10 @@ class GoalWatch:
         resumed, self.resumed = self.resumed, None
         if resumed is not None and resumed['key'] == key:
             self.found, self.began = int(resumed.get('found') or 0), resumed.get('began')
+            self.held, self.visit = bool(resumed.get('held')), resumed.get('visit')
         else:
             self.found, self.began = 0, frame(store)
+            self.held, self.visit = False, None
 
     def flush(self, store):
         """Add the pending encounters to ``encounter_counts``, one row per goal per game hour.
@@ -327,7 +332,7 @@ class GoalWatch:
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
-        self.found, self.resumed = 0, None
+        self.found, self.resumed, self.held, self.visit = 0, None, False, None
 
 
 def union(seen, flags):

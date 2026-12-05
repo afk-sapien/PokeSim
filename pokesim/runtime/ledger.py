@@ -118,7 +118,7 @@ class ProgressLedger:
         self.actions = dict(saved.get('acted') or {})
         self.hiding = {str(kind): list(kept) for kind, kept in (saved.get('hidden') or {}).items()}
         self.after = saved.get('after')
-        self.ends = saved.get('ends')
+        self.ends, self.visit = saved.get('ends'), saved.get('visit')
         self.rows = dict.fromkeys(saved.get('rows') or ())
         self.legacy = {name: saved[name] for name in LEGACY if name in saved}
 
@@ -166,18 +166,21 @@ class ProgressLedger:
         self._keep(now)
 
     def _due(self, now):
-        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out).
-        return self.ends is None and self.rung < LAST_RUNG and now >= self.due
+        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out). A side visit
+        # from it counts the limit from the frame it began.
+        due = self.due if self.visit is None else max(self.due, self.visit + LIMIT)
+        return self.ends is None and self.rung < LAST_RUNG and now >= due
 
     @shadow
-    def hunt(self, ends):
-        """Hold the next rung at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or put
-        it back with None (invariants.hunt_lines)."""
+    def hunt(self, ends, visit=None):
+        """Hold the next rung at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or count
+        it from ``visit``, the frame a side visit from it began, or put it back with both None
+        (invariants.hunt_lines)."""
         now = self._ready()
         if now is None:
             return
-        if ends != self.ends:
-            self.ends, self.dirty = ends, True
+        if (ends, visit) != (self.ends, self.visit):
+            self.ends, self.visit, self.dirty = ends, visit, True
         self._keep(now)
 
     @shadow
@@ -205,7 +208,7 @@ class ProgressLedger:
 
     def _start(self, frame, why):
         self.since, self.began, self.rung, self.due, self.last = frame, why, 0, frame + LIMIT, None
-        self.activity, self.actions, self.hiding, self.ends = frame, {}, {}, None
+        self.activity, self.actions, self.hiding, self.ends, self.visit = frame, {}, {}, None, None
         self.dirty, self.saved_at = True, None
 
     def _read_rows(self, now):
@@ -245,10 +248,16 @@ class ProgressLedger:
         hidden = {kind: {'episodes': episodes, 'first': first, 'last': last, 'game_minutes': round(frames / MINUTE, 1)}
                   for kind, (episodes, first, last, frames) in self.hiding.items()}
         self.unwritten.append({'frame': now, 'rung': self.rung, 'since': self.since, 'began': self.began,
-                               'limit': LIMIT if self.ends is None else max(LIMIT, self.ends - self.since), 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
+                               'limit': self._limit(), 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
                                'quiet_game_minutes': round((now - self.since) / MINUTE, 1),
                                'acted': dict(self.actions), 'guards': guards, 'hidden': hidden})
         self.dirty, self.saved_at = True, None
+
+    def _limit(self):
+        """The stretch's first rung line in force, in frames from its start."""
+        if self.ends is not None:
+            return max(LIMIT, self.ends - self.since)
+        return LIMIT + max(0, self.visit - self.since) if self.visit is not None else LIMIT
 
     def _guards(self, now):
         """The bundles, help requests and restarts of the stretch, counted by what each was about."""
@@ -292,7 +301,8 @@ class ProgressLedger:
     def state(self):
         return {'since': self.since, 'began': self.began, 'rung': self.rung, 'due': self.due,
                 'last': list(self.last) if self.last else None, 'activity': self.activity, 'acted': self.actions,
-                'hidden': self.hiding, 'after': self.after, 'ends': self.ends, 'rows': list(self.rows)}
+                'hidden': self.hiding, 'after': self.after, 'ends': self.ends, 'visit': self.visit,
+                'rows': list(self.rows)}
 
     def _keep(self, now):
         """Keep the stretch once a game minute, and at once when it began or climbed, or when the last save

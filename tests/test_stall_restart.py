@@ -66,14 +66,18 @@ def test_a_goal_watch_resumes_the_rate_of_the_goal_a_restart_left_only_for_that_
         store.clock = lambda: 500 * MINUTE
         watch = GoalWatch()
         watch.key, watch.found, watch.began = 'hunt:surf', 3, 80 * MINUTE
+        # A restart in a side visit from a healthy hunt keeps the frame the visit began.
+        watch.held, watch.visit = True, 450 * MINUTE
         saved = json.loads(json.dumps(watch.state_dict()))
         same = GoalWatch().restore(saved)
         same.observe(store, 'hunt:surf')
         assert (same.key, same.found, same.began) == ('hunt:surf', 3, 80 * MINUTE)
+        assert (same.held, same.visit) == (True, 450 * MINUTE)
         other = GoalWatch().restore(saved)
         other.observe(store, 'walk:x')
         other.observe(store, 'hunt:surf')
         assert other.found == 0 and other.began == 500 * MINUTE
+        assert (other.held, other.visit) == (False, None)
         # A new game keeps nothing of the old one's rate.
         new = GoalWatch().restore(saved)
         new.restart()
@@ -113,7 +117,8 @@ def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_rate_beside_the_pl
         emu._autosave()
     with closing(Store(tmp_path)) as store:
         assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
-        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE,
+                                                        'held': False, 'visit': None}
 
 
 def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tmp_path):

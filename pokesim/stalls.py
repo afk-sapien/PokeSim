@@ -36,10 +36,11 @@ class StallWatch:
 
     Two lines stand on the quiet stretch: the watchdog's alert, ``alert_minutes`` of play, and the stall,
     ``game_minutes``. While a healthy hunt spends its budget (progress_events.GoalWatch.healthy), both sit
-    at the frame where that budget runs out (``hunt``). A hunt that stands down on its own budget after a
-    healthy run decided to, so its end is no stall, and the stretch starts again at that decision
-    (``ran_out``, docs/design/progress-and-recovery.md section 4.3). Play past the end a decision read,
-    with budget left, starts nothing: the next decision reads the budget again."""
+    at the frame where that budget runs out (``hunt``). A side visit from that hunt, a support trip or a
+    visit that sets it aside, has both lines from the frame it began (``visit``). A hunt that stands down
+    on its own budget after a healthy run decided to, so its end is no stall, and the stretch starts again
+    at that decision (``ran_out``, docs/design/progress-and-recovery.md section 4.3). Play past the end a
+    decision read, with budget left, starts nothing: the next decision reads the budget again."""
 
     def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, alert_minutes=ALERT_GAME_MINUTES):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
@@ -55,10 +56,12 @@ class StallWatch:
         self.captured = None
         # The PlayClock frame where a healthy hunt's budget runs out, or None.
         self.ends = None
+        # The PlayClock frame a side visit from a healthy hunt began, or None.
+        self.visit = None
 
     # What a worker restart keeps (state_dict): each is a PlayClock frame, a time.time() or a flag, none of
     # which a restart takes back.
-    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'ends')
+    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'ends', 'visit')
 
     def state_dict(self):
         return {name: getattr(self, name) for name in self.KEPT}
@@ -78,12 +81,13 @@ class StallWatch:
 
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
-        self.ends = None
+        self.ends = self.visit = None
 
-    def hunt(self, ends):
-        """Hold both lines at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or put the
-        defaults back with None. Called at each decision."""
-        self.ends = ends
+    def hunt(self, ends, visit=None):
+        """Hold both lines at ``ends``, the PlayClock frame where a healthy hunt's budget runs out, or count
+        the defaults from ``visit``, the frame a side visit from it began, or put the defaults back with both
+        None. Called at each decision."""
+        self.ends, self.visit = ends, visit
 
     def ran_out(self, frame, now):
         """Start the quiet stretch again at ``frame``, the decision where a healthy hunt stood down on its own
@@ -94,11 +98,14 @@ class StallWatch:
         """The alert and stall lines in force at ``frame``, in frames of quiet. A stall line of 0 means no
         stall. A healthy hunt's are its budget end. Budget counts at most 120 frames a read and the guards
         run between decisions, so play can pass the end the last decision read: the lines hold until the
-        next decision reads the budget again."""
+        next decision reads the budget again. A side visit's are the defaults from the frame it began."""
         alert, stall = self.alert_frames, self.game_frames
         if self.ends is not None and frame is not None and self.frame is not None:
             held = max(self.ends, frame + 1) - self.frame
             return held, stall and held
+        if self.visit is not None and self.frame is not None:
+            late = max(0, self.visit - self.frame)
+            return alert + late, stall and stall + late
         return alert, stall
 
     def attempt(self):

@@ -30,11 +30,12 @@ class Hunt:
     and a plain goal runs next. A ``price`` of None is a plain goal from the start. ``away`` is the first and
     last game minute of a support trip, or a visit that sets the hunt aside, when it meets nothing and its
     budget counts nothing. ``counted`` is the most frames one decision counts, as Collection counts at most
-    120 a read."""
+    120 a read. Several visits are a list of those pairs."""
     repeats = None
 
     def __init__(self, budget=BUDGET, price=PRICE, away=None, counted=None):
-        self.budget, self.price, self.away, self.counted = budget, price, away, counted
+        self.budget, self.price, self.counted = budget, price, counted
+        self.away = [away] if isinstance(away, tuple) else away or []
         self.frame = self.spent = 0
         self.spent_budget = self.budget_out = False
         self.project_key, self.project = ('hunt', {'method': 'surf'}) if price else ('walk', {'method': 'walk'})
@@ -44,7 +45,7 @@ class Hunt:
         return self.project_key == 'hunt'
 
     def searching(self, frame):
-        return self.hunting and not (self.away and self.away[0] <= frame // MINUTE <= self.away[1])
+        return self.hunting and not any(first <= frame // MINUTE <= last for first, last in self.away)
 
     @property
     def remaining(self):
@@ -166,15 +167,47 @@ def test_the_worker_sends_a_healthy_hunts_budget_end_as_both_lines(tmp_path):
     assert trips == [(ALERT_AFTER_END, 'alert'), (STALL_AFTER_END, 'stall'), (STALL_AFTER_END, 'ledger')]
 
 
-def test_a_healthy_hunt_away_from_its_search_keeps_the_plain_lines_from_the_stretch_start(tmp_path):
-    """The hold is the hunt's budget end only while the hunt spends that budget. A support trip, or a visit
-    that sets the hunt aside, spends none, so an end read from it would move a frame forward each frame and
-    never arrive. Away from its search the plain lines count from the stretch start: the Seafoam hunt leaves
-    at game minute 130, past both, so the watchdog's alert and a ledger rung come at the first decision away
-    and the stall at the guards' next pass."""
-    trips, host = play(tmp_path, Hunt(away=(130, 10_000)), 140, meet=PRICE, alerts=True)
-    assert trips == [(130, 'ledger'), (130, 'alert'), (131, 'stall')]
+# The game minute a healthy Seafoam hunt, 100 quiet game minutes in, leaves its search for a side visit.
+LEAVES = 100
+
+
+def test_a_short_side_visit_from_a_healthy_hunt_trips_nothing(tmp_path):
+    """A support trip, or a visit that sets the hunt aside, spends no budget, so an end read there would
+    move a frame forward each frame and never arrive. Its lines are the plain ones from the frame the visit
+    began. A 5 game minute heal from a healthy hunt 100 quiet game minutes in is no alert, and the hold at
+    the budget end returns when the hunt spends again."""
+    hunt = Hunt(away=(LEAVES, LEAVES + 4))
+    trips, host = play(tmp_path, hunt, 200, meet=PRICE, alerts=True)
+    assert trips == []
+    assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == (END + 6) * MINUTE
+
+
+def test_a_stuck_side_visit_from_a_healthy_hunt_alerts_an_hour_after_it_began_and_stalls_at_two(tmp_path):
+    """The same visit stuck: the watchdog alerts 60 game minutes after the visit began, and the stall and a
+    ledger rung come 120 after, never sooner than the plain lines from the stretch start."""
+    trips, host = play(tmp_path, Hunt(away=(LEAVES, 10_000)), LEAVES + 130, meet=PRICE, alerts=True)
+    assert trips == [(LEAVES + 60, 'alert'), (LEAVES + 120, 'stall'), (LEAVES + 120, 'ledger')]
     assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
+    assert host.stall.limits(LEAVES * MINUTE) == (LEAVES + 60, LEAVES + 120)
+    # A restart keeps where the visit began: the stall watch, the ledger and the goal watch save it, and the
+    # next decision gives it to the quiet rung again.
+    assert host.stall.state_dict()['visit'] == host.supervisor.ledger.state()['visit'] == LEAVES * MINUTE
+    assert host.invariants.quiet.visit == host.goal_watch.visit == LEAVES * MINUTE
+
+
+def test_side_visits_with_no_hunt_frame_between_are_one_visit(tmp_path):
+    """A heal, then a release that sets the hunt aside, with no hunt frame between, is one visit: the lines
+    run from the heal's start, so switching from one to the other does not start them again."""
+    hunt = Hunt(away=[(LEAVES, LEAVES + 4), (LEAVES + 5, 10_000)])
+    trips, _ = play(tmp_path, hunt, LEAVES + 70, meet=PRICE, alerts=True)
+    assert trips == [(LEAVES + 60, 'alert')]
+
+
+def test_a_side_visit_after_a_hunt_that_was_not_healthy_keeps_the_plain_lines(tmp_path):
+    """Only a healthy hunt's visit has its own lines. A hunt that met no target keeps the plain lines from
+    the stretch start, away or not."""
+    trips, _ = play(tmp_path, Hunt(away=(30, 10_000)), 150, alerts=True)
+    assert trips == PLAIN
 
 
 # Each run below plays two and a half game hours, inside the Seafoam budget.

@@ -175,18 +175,21 @@ class Quiet:
         self.climbs = [0, None]
         # Told of each climb, with its frame and kind, as the progress ledger is in a worker.
         self.acted = None
-        # The PlayClock frame where a healthy hunt's budget runs out, or None (hunt).
-        self.ends = None
+        # The PlayClock frame where a healthy hunt's budget runs out, and the frame a side visit from it
+        # began, or None (hunt).
+        self.ends = self.visit = None
 
     def start(self, frame):
         self.since, self.rung, self.due, self.last, self.ends = frame, 0, frame + self.limit, None, None
+        self.visit = None
 
-    def hunt(self, ends, frame):
-        """Hold the next rung at ``ends``, where a healthy hunt's budget runs out, or put it back with None,
-        as stalls.StallWatch.hunt holds the stall."""
+    def hunt(self, ends, frame, visit=None):
+        """Hold the next rung at ``ends``, where a healthy hunt's budget runs out, or count it from ``visit``,
+        where a side visit from it began, or put it back with both None, as stalls.StallWatch.hunt holds the
+        stall."""
         if self.since is None:
             self.start(frame)
-        self.ends = ends
+        self.ends, self.visit = ends, visit
 
     def ran_out(self, frame):
         """Start the stretch again at ``frame``, the decision where a healthy hunt stood down on its own
@@ -224,9 +227,12 @@ class Quiet:
         if trusted and self.achievements is not None and self.durable(snapshot, wins):
             self.progress(frame)
         counted = 0
-        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out).
-        while self.ends is None and self.rung < LAST_RUNG and frame > self.due + self.interval:
-            self.rung, self.due, counted = self.rung + 1, self.due + self.interval, counted + 1
+        # A healthy hunt holds the rung until the decision that reads its budget out (ran_out). A side visit
+        # from it counts the limit from the frame it began.
+        due = self.due if self.visit is None else max(self.due, self.visit + self.limit)
+        while self.ends is None and self.rung < LAST_RUNG and frame > due + self.interval:
+            self.rung, counted = self.rung + 1, counted + 1
+            due = self.due = due + self.interval
         self.count += counted
         self.longest = max(self.longest, frame - self.since)
         return counted
@@ -543,26 +549,35 @@ def hunt_lines(host, watch, collection):
 
     The hold applies only on a decision that spent the hunt's budget (Collection.spent_budget). A support
     trip, or a visit that sets the hunt aside, spends none, so an end read there would move a frame forward
-    each frame and never arrive: the defaults are in force, from the stretch start. A held hunt that stands
-    down on its own budget (Collection.budget_out) decided to, so each held stretch starts again at that
-    decision. Play past an end with budget left starts nothing."""
+    each frame and never arrive. A side visit from a held hunt has the default lines from the frame it began
+    (``visit``), never earlier than from the stretch start, so a short heal changes nothing and a stuck one
+    alerts an hour after it began. Side visits with no budget spent between them are one visit. The hunt's
+    health is read where it last spent, since a visit's own frames would drag its rate down. A held hunt that
+    stands down on its own budget (Collection.budget_out) decided to, so each held stretch starts again at
+    that decision with the defaults. Play past an end with budget left starts nothing."""
     frames = host.play_clock.frames
     stall, counters, kept = getattr(host, 'stall', None), getattr(host, 'invariants', None), ledger.of(host)
+    ends = None
     if getattr(collection, 'budget_out', False):
         if stall is not None and stall.ends is not None:
             stall.ran_out(frames, time.time())
         if counters is not None and counters.quiet.ends is not None:
             counters.quiet.ran_out(frames)
         kept.ran_out()
-    price = getattr(collection, 'encounter_frames', None)
-    price = price() if price is not None and watch.found else None
-    held = getattr(collection, 'spent_budget', False) and watch.healthy(frames, price)
-    ends = frames + max(0, collection.remaining) if held else None
+        watch.held, watch.visit = False, None
+    elif getattr(collection, 'spent_budget', False):
+        price = getattr(collection, 'encounter_frames', None)
+        price = price() if price is not None and watch.found else None
+        watch.held, watch.visit = watch.healthy(frames, price), None
+        ends = frames + max(0, collection.remaining) if watch.held else None
+    elif watch.held and watch.visit is None:
+        watch.visit = frames
+    visit = watch.visit if watch.held else None
     if stall is not None:
-        stall.hunt(ends)
+        stall.hunt(ends, visit)
     if counters is not None:
-        counters.quiet.hunt(ends, frames)
-    kept.hunt(ends)
+        counters.quiet.hunt(ends, frames, visit)
+    kept.hunt(ends, visit)
 
 
 def help_request(host):
