@@ -351,6 +351,37 @@ def test_a_hold_outside_a_battle_keeps_its_deadline_through_any_battle():
     assert (rung.kind, rung.reloads, rung.battle) == (RELOAD, MAX_RELOADS, None)
 
 
+def test_a_deadline_never_reloads_a_battle_its_hold_was_not_in():
+    # A deadline outlived the hold that set it: a battle held after a cap hold outside a battle, or a battle an
+    # owner load went to straight from the held one, took the old deadline and reloaded at its first hold.
+    supervisor = Supervisor()
+    for _ in range(MAX_RELOADS):
+        supervisor.climb('stuck', never)
+    assert supervisor.climb('stuck', lambda: False, played=lambda: 1000).kind == HOLD
+    rung = holding(supervisor, played=1000 + GRACE_FRAMES)
+    assert rung.kind == HOLD and supervisor.until == 1000 + 2 * GRACE_FRAMES
+    # Straight into another battle, with no reading outside a battle between them.
+    other = battle(foe=8)
+    rung = holding(supervisor, other, played=1000 + 2 * GRACE_FRAMES)
+    assert rung.kind == HOLD and supervisor.until == 1000 + 3 * GRACE_FRAMES
+    # A trip for another reason in that battle is the same hold, and past its deadline the hold tries once more.
+    assert supervisor.climb('stuck', lambda: False, played=lambda: 1000 + 3 * GRACE_FRAMES - 1).kind == HOLD
+    assert holding(supervisor, other, played=1000 + 3 * GRACE_FRAMES).kind == RELOAD
+
+
+def test_a_counted_reload_or_park_ends_the_hold_and_its_deadline():
+    # The run left the held battle by a reload, so a hold after it waits a full grace period.
+    supervisor = Supervisor()
+    trip(supervisor, CANNOT_END)
+    holding(supervisor, played=1000)
+    assert supervisor.climb('stuck', never).kind == RELOAD
+    assert (supervisor.hold, supervisor.until) == (None, None)
+    assert holding(supervisor, played=1000 + GRACE_FRAMES).kind == HOLD
+    assert supervisor.until == 1000 + 2 * GRACE_FRAMES
+    supervisor.climb('stuck', never, park=lambda: True, reload_after_park=False)
+    assert (supervisor.hold, supervisor.until) == (None, None)
+
+
 def test_the_deadline_is_kept_across_a_worker_restart(tmp_path):
     # The deadline lives with the ladder's record, outside any save, so a restart neither moves nor clears it.
     from pokesim.store import Store

@@ -268,10 +268,12 @@ class Supervisor:
         # each battle gets one, until new progress.
         self.hold = saved.get('hold')
         self.noted = saved.get('noted')
-        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None. Progress, a
-        # give-up, a call-off and the held battle's end clear it. A store from before it has none, and the
-        # next hold sets one.
+        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None, and the battle of
+        # the hold that set it (battle_key), None for a hold outside a battle. A hold in another battle sets its
+        # own. Progress, a give-up, a call-off, a counted reload or park and the held battle's end clear it. A
+        # store from before it has none, and the next hold sets one.
         self.until = saved.get('until')
+        self.until_battle = saved.get('until_battle')
         # Whether this guard pass gave a hold its one more try, so the stall watch's in-place reload waits a pass.
         self.retried = False
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
@@ -356,6 +358,9 @@ class Supervisor:
         if spent or looping():
             first, self.exhausted = not self.exhausted, True
             frames = played()
+            if battle is not None and battle != self.until_battle:
+                # A hold in another battle than the one that set the deadline is a new hold.
+                self.until = None
             if self.until is not None and frames is not None and frames >= self.until:
                 log.warning('%s and the hold waited %d played frames, trying once more', why, GRACE_FRAMES)
                 self.until, self.retried = None, True
@@ -364,7 +369,7 @@ class Supervisor:
                                                battle=reload if battle is not None else None), loop=not spent)
             starts = self.until is None and frames is not None
             if starts:
-                self.until = frames + GRACE_FRAMES
+                self.until, self.until_battle = frames + GRACE_FRAMES, battle
             # A hold in a battle keeps it for the status, and the first hold of each battle gets a journal row.
             row = battle is not None and battle != self.noted
             keep = battle is not None and (self.hold is None or row)
@@ -375,11 +380,14 @@ class Supervisor:
             if first or starts or keep or row:
                 self._save()
             return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat, row=row), loop=not spent)
+        # A counted reload or park leaves the battle a hold was in, so the next hold waits a full grace period.
         if park is not None and self.may_park(reload_after_park) and park():
             self.reloads += 1
+            self.hold = self.until = None
             self._save()
             return self._tripped(why, Rung(PARK, self.reloads))
         self.reloads += 1
+        self.hold = self.until = None
         self._save()
         return self._tripped(why, Rung(RELOAD, self.reloads, league=league, report=self.reloads == STALL_RELOADS,
                                        battle=reload if battle is not None else None, call_off=calls_off))
@@ -575,6 +583,6 @@ class Supervisor:
         if self.store is not None:
             self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'battle': self.battle,
                                  'hold': self.hold, 'noted': self.noted, 'until': self.until,
-                                 'league': list(self.league),
+                                 'until_battle': self.until_battle, 'league': list(self.league),
                                  'losses': self.loss_loop.state_dict()})
         self.unkept = False
