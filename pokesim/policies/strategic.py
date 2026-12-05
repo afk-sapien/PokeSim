@@ -289,6 +289,14 @@ class StrategicPolicy(Policy):
         self.collection.tm_compatible = compatible
 
     @property
+    def hunt_rod(self):
+        """The rod a running fish hunt casts, or None. The invariants leave its casts to the hunt's budget."""
+        project = self.collection.project
+        if getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish':
+            return ITEMS[project['rod']]
+        return None
+
+    @property
     def monitor_tables(self):
         """The director's stand-downs and spent frames (runtime.supervision.Tables), which a reload keeps."""
         return self.collection.director.progress

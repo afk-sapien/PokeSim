@@ -60,6 +60,12 @@ class MenuPart:
         key = getattr(menu, 'key', None)
         return key() if key else (type(menu).__name__,)
 
+    @property
+    def hunt_rod(self):
+        """The rod a running fish hunt casts, or None. The invariants leave its casts to the hunt's budget."""
+        from ..collection import hunt_rod
+        return hunt_rod(self)
+
     def allowed(self, task, snapshot):
         """Whether the game has not refused this shortcut recently, and its PC list can reach the slot.
 

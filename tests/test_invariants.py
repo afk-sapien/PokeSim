@@ -115,8 +115,11 @@ def test_trades_one_after_another_count_their_phases_apart():
 
 
 class Task:
+    """A fake Gold, Silver or Crystal menu task. A Use task holds its item, as gen2/menus.py Use does."""
+
     def __init__(self, *key):
         self._key = key
+        self.item = key[1] if key[0] == 'Use' else None
 
     def key(self):
         return self._key
@@ -143,38 +146,92 @@ def hunting(goal, species):
     return policy
 
 
-def cast(counters, policy, casts, frame):
-    """Cast the Super Rod ``casts`` times, one every half game minute from ``frame``. Returns what tripped
-    and the frame after the last cast."""
+def cast(counters, policy, casts, frame, task=('Use', 61)):
+    """Start ``task``, the Super Rod's cast unless given, ``casts`` times, one every half game minute from
+    ``frame``. Returns what tripped and the frame after the last."""
     tripped = []
     for _ in range(casts):
         policy.menu = None
         tripped += counters.observe(policy, read(LEAD), frame)
-        policy.menu = Task('Use', 61)
+        policy.menu = Task(*task)
         tripped += counters.observe(policy, read(LEAD), frame + MINUTE // 4)
         frame += MINUTE // 2
     return tripped, frame
 
 
-def test_casts_for_different_hunt_targets_count_apart():
-    # Each hunt target ends on its own budget near 50 casts (gen2/collection.py observe_search). A Crystal
-    # replay cast 65 times in one game hour across three targets, three healthy hunts, and tripped at 64.
-    counters, policy = Invariants(2), hunting('collection_fish', 129)
-    tripped, frame = cast(counters, policy, 22, 0)
+HEADBUTT = ('FieldMove', 0, 'HEADBUTT')
+
+
+def test_a_field_hunts_moves_for_different_targets_count_apart():
+    # Each hunt target ends on its own budget (gen2/collection.py observe_search). A Crystal replay cast 65
+    # times in one game hour across three targets, three healthy hunts, and tripped at 64. Casts are now the
+    # hunt's own, and a field hunt's headbutts still count apart by target.
+    counters, policy = Invariants(2), hunting('collection_field', 129)
+    tripped, frame = cast(counters, policy, 22, 0, HEADBUTT)
     for species in (118, 147):
         policy.goal = replace(policy.goal, species=species)
-        more, frame = cast(counters, policy, 22, frame)
+        more, frame = cast(counters, policy, 22, frame, HEADBUTT)
         tripped += more
     assert frame < 60 * MINUTE and tripped == []
-    assert counters.report()['task_repeat'] == [22, 'Use 61 hunt:129']
+    assert counters.report()['task_repeat'] == [22, 'FieldMove 0 HEADBUTT hunt:129']
 
 
-def test_one_hunt_target_cast_past_the_limit_still_trips_task_repeat():
+def gen1_casts(counters, rod, casts, hunt_rod):
+    """Cast ``rod`` ``casts`` times in a Red policy whose fish hunt casts ``hunt_rod``, None with no hunt
+    running, 20 frames apart. Returns what tripped."""
+    policy = SimpleNamespace(shortcut=SimpleNamespace(machine=None, key=None), hunt_rod=hunt_rod)
+    tripped = []
+    for step in range(casts):
+        policy.shortcut.machine, policy.shortcut.key = None, None
+        tripped += counters.observe(policy, read(LEAD), step * 20)
+        policy.shortcut.machine, policy.shortcut.key = SimpleNamespace(item=rod), ('item', rod, None)
+        tripped += counters.observe(policy, read(LEAD), step * 20 + 10)
+    return tripped
+
+
+def test_casts_inside_a_running_fish_hunt_are_left_to_its_budget_in_both_games():
+    # A Red hunt cast its Super Rod 169 times in one game hour, inside its own budget, and tripped task_repeat
+    # at 168. A cast inside a fish hunt is the hunt's budget's to judge, as a battle turn is the battle
+    # timeout's.
+    counters = Invariants(1)
+    assert gen1_casts(counters, 78, 200, hunt_rod=78) == []
+    assert counters.report()['task_repeat'] == [0, None]
     counters, policy = Invariants(2), hunting('collection_fish', 148)
+    policy.hunt_rod = 61
+    tripped, _ = cast(counters, policy, 65, 0)
+    assert tripped == [] and counters.report()['task_repeat'] == [0, None]
+
+
+def test_each_game_names_the_rod_only_its_running_fish_hunt_casts():
+    from pokesim.gen2.collection import hunt_rod
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.strategy_data import ITEMS
+    red = StrategicPolicy(1)
+    red.collection.project = {'method': 'fish', 'species': 129, 'map': 0, 'rod': 'SUPER_ROD', 'key': 'k'}
+    red.goal = SimpleNamespace(key='collect_hunt')
+    assert red.hunt_rod == ITEMS['SUPER_ROD']
+    red.goal = SimpleNamespace(key='collect_train')
+    assert red.hunt_rod is None
+    gold = SimpleNamespace(goal=SimpleNamespace(key='collection_fish'), collection={'target': {'method': 'super rod'}},
+                           data=SimpleNamespace(items={'SUPER_ROD': 61}))
+    assert hunt_rod(gold) == 61
+    gold.goal = SimpleNamespace(key='fish_surf')
+    assert hunt_rod(gold) is None
+
+
+def test_a_cast_with_no_fish_hunt_running_still_counts_in_both_games():
+    counters = Invariants(1)
+    assert gen1_casts(counters, 78, 200, hunt_rod=None) == ['task_repeat']
+    assert counters.tripped['task_repeat'] == 'the item 78 None menu task started 169 times in 60 game minutes, more than 168'
+    # Another item used inside the hunt is no cast of its rod.
+    counters = Invariants(1)
+    assert gen1_casts(counters, 20, 200, hunt_rod=78) == ['task_repeat']
+    # A Gold party that fishes for a Pokémon to teach Surf (goal fish_surf) runs no hunt.
+    counters, policy = Invariants(2), hunting('fish_surf', None)
+    policy.hunt_rod = None
     tripped, _ = cast(counters, policy, 65, 0)
     assert tripped == ['task_repeat']
-    assert counters.tripped['task_repeat'] == ('the Use 61 hunt:148 menu task started 65 times in 60 game minutes, '
-                                               'more than 64')
+    assert counters.tripped['task_repeat'] == 'the Use 61 menu task started 65 times in 60 game minutes, more than 64'
 
 
 def test_a_menu_task_outside_a_hunt_goal_keeps_its_bare_key():

@@ -1568,6 +1568,14 @@ def active_target(policy):
     return running_search(policy)[0] or searching(policy)
 
 
+def hunt_rod(policy):
+    """The rod item the running fish hunt (goal collection_fish) casts, or None while none runs."""
+    if getattr(getattr(policy, 'goal', None), 'key', None) != 'collection_fish':
+        return None
+    row = active_target(policy)
+    return policy.data.items[row['method'].upper().replace(' ', '_')] if row else None
+
+
 # Where the run passes time when nothing else is useful, the last resort of the plan.
 PATROL_MAP, PATROL_HOME = 'ROUTE_29', (12, 8)
 
@@ -1754,8 +1762,7 @@ def arrive(policy, snapshot):
             policy.menu = ChangeBox(box)
             return 'a'
     if key == 'collection_fish':
-        method = active_target(policy)['method']
-        rod = Use(policy.data.items[method.upper().replace(' ', '_')])
+        rod = Use(hunt_rod(policy))
         if not policy.allowed(rod, snapshot):
             return give_up(policy)
         policy.menu = rod
