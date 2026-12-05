@@ -485,3 +485,25 @@ def test_learn_prompt_runs_the_core_shortcut_and_falls_back_to_the_menu():
     pol = StrategicPolicy(1)
     Recorder.on(pol, refuse={'learn_move'})
     assert pol._dispatch(s, Screen(mem), 'learn_move', mem)[0].button in ('a', 'b', 'up', 'down')
+
+
+def test_the_recovery_walk_never_reads_the_sign_it_faces():
+    # A Fuchsia pen sign opens a Pokédex page. The recovery walk's random A read it again each time the walk stood
+    # facing it, and reading a sign never clears the way. A person can still be talked to.
+    import random
+    from pokecore.gen1 import W_FACING
+    from pokesim.policies.navigation import DIRS, FACING
+
+    class Low(random.Random):
+        def random(self):
+            return 0.0
+
+    fuchsia = MAPS['FUCHSIA_CITY']
+    x, y, _ = next(b for b in WORLD[fuchsia]['backgrounds'] if 'SIGN' in b[2])
+    for direction, (dx, dy) in DIRS.items():
+        pol = StrategicPolicy(1)
+        pol.rng, pol.mem = Low(1), bytearray(0x10000)
+        pol.mem[W_FACING] = FACING[direction]
+        assert pol._recovery_step(snap(map=fuchsia, x=x - dx, y=y - dy))[0].button != 'a'
+        pol.mem[W_FACING] = FACING[{'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}[direction]]
+        assert pol._recovery_step(snap(map=fuchsia, x=x - dx, y=y - dy))[0].button == 'a'

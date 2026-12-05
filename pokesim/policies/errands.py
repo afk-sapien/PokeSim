@@ -15,6 +15,7 @@ from ..planning import boss
 from ..planning.errand import Errand
 from ..planning.ledger import PP
 from ..planning.stance import TRAIN
+from ..ground_items import goal_ball
 from ..runtime.supervision import CHAT_REST, DETOUR_REST, LOOK_AROUND, PARTNER_TRAINING
 from ..strategy_data import WORLD
 from .battle import needs_healing
@@ -218,6 +219,9 @@ class Detour(Errand):
         for i, o in enumerate(w.get('objects', [])):
             if o[2] in ('SPRITE_NURSE', 'SPRITE_CLERK', 'SPRITE_BOULDER', 'SPRITE_SNORLAX', 'SPRITE_BLUE', 'SPRITE_OAK') or (s.map, o[0], o[1]) in policy.nav.cleared_objects:
                 continue
+            # A starter or gift ball, or a disguised wild one, is its own goal's pick or battle.
+            if goal_ball(o):
+                continue
             # An item the bag has no room for, including the Safari Zone's kept prize room, is left alone.
             item = ground_item(o)
             if item and not Pickups.has_space(s, item['item']):
@@ -270,7 +274,7 @@ class Detour(Errand):
         candidates = [(*(positions[i] if i < len(positions) else o[:2]), o[4], "talking to locals")
                       for i, o in enumerate(world.get("objects", []))
                       if o[2] not in ("SPRITE_NURSE", "SPRITE_CLERK", "SPRITE_BOULDER", "SPRITE_SNORLAX")
-                      and (snapshot.map, o[0], o[1]) not in policy.nav.cleared_objects]
+                      and not goal_ball(o) and (snapshot.map, o[0], o[1]) not in policy.nav.cleared_objects]
         candidates += [(x, y, name, "reading a sign") for x, y, name in world.get("backgrounds", [])
                        if "SIGN" in name or "TRAINER_TIPS" in name]
         policy.rng.shuffle(candidates)

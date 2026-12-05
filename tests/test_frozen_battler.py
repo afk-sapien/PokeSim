@@ -89,13 +89,14 @@ def test_the_league_shopping_list_includes_a_cure_for_freeze():
 
 
 def test_autosaves_stop_rotating_during_a_battle_that_may_never_end():
+    from contextlib import nullcontext
     from types import SimpleNamespace
     from pokesim import config
     from pokesim.emulator import Emulator
     from pokesim.runtime.reload import FRAMES_PER_SECOND
     writes = []
     store = SimpleNamespace(get=lambda key: None, set=lambda *a: None, write_checkpoint=lambda *a: writes.append(1),
-                            prune_autosaves=lambda n: None, prune_events=lambda n: None)
+                            prune_autosaves=lambda n: None, prune_events=lambda n: None, transaction=nullcontext)
     frame = 10 ** 6
     game = SimpleNamespace(store=store, play_clock=SimpleNamespace(state_dict=dict), snapshot=None, frame=frame,
                            battle_frame=frame - config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND, policy=None)

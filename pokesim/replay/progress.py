@@ -33,18 +33,15 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from pokesim import config, progress_events, state
-from pokesim.app.watchdog import Limits, Watchdog
 from pokesim.progress_events import HOUR, JOURNAL, NET
 from pokesim.runtime.achievement import Achievements, durable
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT, ProgressLedger
 from pokesim.runtime.reload import FRAMES_PER_SECOND
 from pokesim.runtime.supervision import STALL_TITLE
-from pokesim.stalls import (FRAMES_PER_GAME_MINUTE, GEN1_HELD_RISE, LOOP_EVENTS, LOOP_LIMIT, PROGRESS_EVENTS,
+from pokesim.stalls import (ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE, GEN1_HELD_RISE, LOOP_EVENTS, LOOP_LIMIT,
                             REAL_PROGRESS, LossLoop, LoopGuard, StallWatch, _RECEIVED, _RELEASED, species_key)
 
 GEN2 = frozenset({'gold', 'silver', 'crystal'})
-# Gen I's last achievement, emulator.py: the progress events plus a trade.
-ACHIEVEMENTS = (*PROGRESS_EVENTS, 'trade')
 # The stall clock moves on a new high in badges, event flags, Pokédex entries, areas, experience or
 # League wins (Supervisor.progressed, from _note_progress in both emulators). The journal shows these
 # entries for them, and a rise in owned comes from the progress table.
@@ -573,10 +570,7 @@ class Status:
     """What the worker's status would show the watchdog, kept across worker restarts."""
 
     def __init__(self):
-        self.achievement = self.owned = self.badges = self.league = None
-        self.areas, self.place, self.net = 0, None, 0
-        # When the newest improve row was written, as the watchdog's progress sweep reads it.
-        self.improved = None
+        self.place = None
         # Receives and releases since the newest net row, for the new loop check.
         self.cycle = deque(maxlen=LOOP_EVENTS)
         self.catches = 0
@@ -584,20 +578,24 @@ class Status:
         self.held = 0
 
 
-def watchdog():
-    return SimpleNamespace(progress={}, limits=Limits())
+def stall_watch(kept=None):
+    """A worker run's StallWatch on the configured lines, going on with the stretch ``kept`` from the run
+    before (StallWatch.state_dict), as a live worker restart does (progress_events.worker_watch)."""
+    return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
+                      config.STALL_ALERT_REPEAT_HOURS).restore(kept)
 
 
 class OldChecks:
-    """StallWatch, LoopGuard and the watchdog fingerprint as they decide on main, for one worker run."""
+    """StallWatch, LoopGuard and the watchdog as they decide on main, for one worker run. The watchdog alerts
+    on the worker's own quiet stretch (StallWatch.alerting). A replay sees no hunt's budget, so nothing is
+    exempt and every frame counts, which makes its quiet an upper bound on the worker's."""
 
-    def __init__(self, gen2, journal, status, clock):
+    def __init__(self, gen2, journal, status, clock, kept=None):
         self.gen2, self.journal, self.status, self.clock = gen2, journal, status, clock
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        self.stall = stall_watch(kept)
         # The loop guard counts game frames, so ``clock`` holds the frame on the replay axis.
         self.guard = LoopGuard(lambda: clock[0])
-        self.watch, self.loop, self.quiet = watchdog(), None, False
+        self.loop, self.quiet = None, False
 
     def entry(self, entry, frame):
         if entry.type in NEW_HIGH:
@@ -611,6 +609,12 @@ class OldChecks:
     def owned(self, ts, frame):
         self.stall.progress(frame, ts)
 
+    def row(self, row, ts, frame):
+        # A Gen II worker restarts on a copy that wrote an improve row, rewound or not (GoalWatch.take_kept).
+        # A level gain's improve row is keyed 'level' and a Gen I worker reads none.
+        if self.gen2 and row.kind == 'improve' and row.key != 'level':
+            self.stall.progress(frame, ts)
+
     def tick(self, ts, frame):
         flags = []
         reason = self.guard.looping(self.journal)
@@ -619,11 +623,7 @@ class OldChecks:
         self.loop = reason
         if self.stall.check(frame, ts) is not None:
             flags.append(Flag(ts, frame, 'stallwatch', self.stall.frame))
-        s = self.status
-        quiet = Watchdog._quiet(self.watch, 'replay', {
-            'watch': {'owned': s.owned, 'badges': s.badges, 'hall_of_fame': s.league, 'map': s.place},
-            'progress': {'last_achievement': {'id': s.achievement}}, 'league_rewards': {'wins': s.league},
-            'areas_discovered': s.areas, 'play_clock': {'seconds': int(frame // 60)}}, ts, s.improved)
+        quiet = self.stall.alerting(frame)
         if quiet and not self.quiet:
             flags.append(Flag(ts, frame, 'watchdog', self.stall.frame))
         self.quiet = quiet
@@ -645,11 +645,10 @@ class NewChecks:
     """The same three checks reading only net rows, and receive and release rows for the loop, plus
     the loss loop check (stalls.LossLoop) on the journal's blackouts in a boss's room."""
 
-    def __init__(self, status, losses):
+    def __init__(self, status, losses, kept=None):
         self.status = status
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
-        self.watch, self.loop, self.quiet = watchdog(), None, False
+        self.stall = stall_watch(kept)
+        self.loop, self.quiet = None, False
         # The loss loop's counts outlive a worker restart, as the supervisor keeps them in the store.
         self.losses, self.pending = losses, []
 
@@ -673,9 +672,7 @@ class NewChecks:
         self.loop = reason
         if self.stall.check(frame, ts) is not None:
             flags.append(Flag(ts, frame, 'stallwatch', self.stall.frame))
-        quiet = Watchdog._quiet(self.watch, 'replay', {'watch': {'map': self.status.place},
-                                                       'progress': {'last_achievement': {'id': self.status.net}},
-                                                       'play_clock': {'seconds': int(frame // 60)}}, ts)
+        quiet = self.stall.alerting(frame)
         if quiet and not self.quiet:
             flags.append(Flag(ts, frame, 'watchdog', self.stall.frame))
         self.quiet = quiet
@@ -825,8 +822,6 @@ def ledger_variants(adventure, status, clock):
 def replay(adventure, axis, rows, start, end, churn_n=10):
     """Run the three models over the same history. Returns the old flags, the new flags, the churn flags
     and each ledger variant's result (LedgerChecks.result)."""
-    # The journal reads the game data as it loads, so --help works on a machine without game data.
-    from pokesim.gen2.journal import NOT_PROGRESS
     stream = ([(e.ts, 0, 'entry', e) for e in adventure.events]
               + [(r[0], 1, 'receipt', r) for r in adventure.receipts]
               + [(p[0], 2, 'progress', p) for p in adventure.progress]
@@ -838,6 +833,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
     old_flags, new_flags, churn = [], [], []
     position, best_owned = 0, None
     old = new = None
+    # The quiet stretches each worker run kept for the next, so a stopped gap does not start them again.
+    kept = {}
 
     def consume(until):
         nonlocal position, best_owned
@@ -850,10 +847,6 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                 journal.add(item)
                 if item.map:
                     status.place = item.map
-                if item.type == 'map':
-                    status.areas += 1
-                if (item.type not in NOT_PROGRESS) if adventure.gen2 else (item.type in ACHIEVEMENTS):
-                    status.achievement = item.id
                 if item.type == 'trade':
                     # The trade's receive row adds the Pokémon that came, and this takes the one that went.
                     status.held -= 1
@@ -869,19 +862,20 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                     for checks in ledgers.values():
                         checks.receipt(ts)
             elif kind == 'new_game':
+                # The owner's restart empties the kept stretch with the old game.
+                kept.clear()
+                for checks in (old, new):
+                    if checks:
+                        checks.stall = stall_watch()
                 for checks in ledgers.values():
                     checks.new_game(ts)
             elif kind == 'progress':
-                _, badges, owned, league, *_ = item
-                status.badges, status.owned, status.league = badges, owned, league
+                owned = item[2]
                 if best_owned is not None and owned > best_owned and old:
                     old.owned(ts, frame)
                 best_owned = owned if best_owned is None else max(best_owned, owned)
             else:
-                if item.kind == 'improve':
-                    status.improved = item.ts
                 if item.net:
-                    status.net += 1
                     status.cycle.clear()
                     status.catches = 0
                 elif item.kind in ('receive', 'release') and item.key:
@@ -891,6 +885,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                     if status.catches == churn_n and start <= ts <= end:
                         churn.append(Flag(ts, frame, 'churn'))
                 status.held += HELD.get(item.kind, 0)
+                if old:
+                    old.row(item, ts, frame)
                 if new:
                     new.row(item)
                     for checks in ledgers.values():
@@ -900,8 +896,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
         if ended < start - WARMUP or begun > end:
             continue
         consume(begun - 1e-6)
-        old = OldChecks(adventure.gen2, journal, status, clock)
-        new = NewChecks(status, losses)
+        old = OldChecks(adventure.gen2, journal, status, clock, kept.get('old'))
+        new = NewChecks(status, losses, kept.get('new'))
         clock[0] = axis(max(begun, start - WARMUP))
         for checks in ledgers.values():
             checks.restart()
@@ -918,6 +914,7 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                 new_flags += flags_new
             t += TICK
         consume(ended)
+        kept.update(old=old.stall.state_dict(), new=new.stall.state_dict())
         old = new = None
     return old_flags, new_flags, churn, {name: checks.result(start, end) for name, checks in ledgers.items()}
 
@@ -1164,8 +1161,8 @@ AMBIGUITIES = [
     'with no frame, or any row on another axis, is placed at its wall time. A row a reload undid counts no net '
     'progress.',
     'Window: section 4 gives no window for the new stall rule, so it uses the StallWatch clocks, 120 game minutes '
-    'and 15 real minutes with a repeat after 6 hours. The new watchdog keeps its 3600 real seconds and its map rule, '
-    'with the newest net row as its fingerprint.',
+    'and 15 real minutes with a repeat after 6 hours. The new watchdog reads the same quiet stretch at its 60 game '
+    'minute line, as the worker sends it.',
     'Healthy rate: no store keeps an expected encounter rate beside its encounter_counts rows, so the quarter-rate '
     'test of section 5.2, item 4 cannot be measured and nothing is parked. A healthy stretch is only one that ended '
     'in durable progress with no true stall within a game hour and no owner restart inside it.',
@@ -1183,6 +1180,9 @@ AMBIGUITIES = [
     'empties it, while a rewind keeps it. A restart row is no true stall. Section 5.2, item 3 lists restarts among '
     'the truth rows, and this reads a boot or a supervisor restart as the worker being down and an owner\'s as the '
     'owner\'s action that makes a stretch unhealthy.',
+    'Worker runs: a gap of GAP seconds with no entry, receipt or statistics bucket ends a worker run. The next run '
+    'goes on with the quiet stretch the last one kept, as a live worker restart does, and an owner\'s new game '
+    'empties it. The PlayClock stands still in the gap, so it adds no quiet.',
     'Hidden stretches: Gen II\'s idle and waiting resets need the live run, so the report sums the shadow rows the '
     'workers wrote, and an input from before step 2 has none.',
     'Live ledger: the shadow ledger keeps each row the workers wrote and scores those rows against the true stalls '
@@ -1254,7 +1254,7 @@ def main(argv=None, prog=None):
               'constants': {'tick_seconds': TICK, 'gap_seconds': GAP, 'warmup_seconds': WARMUP, 'hour_frames': HOUR,
                             'stall_game_minutes': config.STALL_ALERT_GAME_MINUTES,
                             'stall_real_minutes': config.STALL_ALERT_REAL_MINUTES,
-                            'watchdog_seconds': Limits().no_progress, 'loop_limit': LOOP_LIMIT,
+                            'watchdog_game_minutes': ALERT_GAME_MINUTES, 'loop_limit': LOOP_LIMIT,
                             'ledger_limit_frames': LIMIT, 'ledger_interval_frames': INTERVAL,
                             'ledger_last_rung': LAST_RUNG, 'stuck_reload_seconds': config.STUCK_RELOAD_SECONDS},
               'inputs': [run_input(stores, args.days, labels, args.churn_n, args.rows) for stores in args.stores],

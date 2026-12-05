@@ -280,18 +280,34 @@ def test_cli_reports_the_ledger_beside_the_old_checks(tmp_path):
     assert report['ledger_bar']['pass'] is False and report['constants']['ledger_limit_frames'] == LIMIT
 
 
-def test_the_old_watchdog_counts_an_improve_row_as_main_does(tmp_path):
+def test_the_old_watchdog_reads_the_worker_quiet_stretch_as_main_does(tmp_path):
     # Playtime entries every 10 minutes keep the worker running, and none of them is progress.
     events = [(T0, 'map', 'Found Route 2', '')] + [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 25)]
-    adv = load(store(tmp_path / 'adv', events=events))
-    axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
-    # A kept rarer copy every 50 minutes and no other progress for four hours.
-    improves = [Row(T0 + minute * 60, axis(T0 + minute * 60), 'improve', 1) for minute in range(50, 240, 50)]
+    # A catch every 50 minutes and no other progress for four hours. Red counts each as a held rise.
+    receipts = [(T0 + minute * 60, f'catch-{minute}', 19) for minute in range(50, 240, 50)]
 
-    def quiet(rows):
+    def quiet(name, receipts):
+        adv = load(store(tmp_path / name, events=events, receipts=receipts))
+        axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
+        old, *_ = replay(adv, axis, [], T0, T0 + 4 * 3600)
+        return [f for f in old if f.check == 'watchdog']
+    assert quiet('none', []) and bool(quiet('caught', receipts)) is not GEN1_HELD_RISE
+
+
+def test_the_old_watchdog_restarts_on_a_gold_silver_or_crystal_catch_improve_row_as_the_worker_does(tmp_path):
+    # A Gen II worker restarts its stall clock on a copy that wrote an improve row (GoalWatch.take_kept),
+    # rewound or not. A level gain's improve row and any Gen I improve row restart nothing.
+    events = [(T0, 'map', 'Found Route 29', '')] + [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 25)]
+
+    def quiet(name, version, key):
+        adv = load(store(tmp_path / name, version=version, events=events))
+        axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
+        rows = [Row(T0 + minute * 60, axis(T0 + minute * 60), 'improve', minute % 100 // 50, key)
+                for minute in range(50, 240, 50)]
         old, *_ = replay(adv, axis, rows, T0, T0 + 4 * 3600)
         return [f for f in old if f.check == 'watchdog']
-    assert quiet([]) and not quiet(improves)
+    assert quiet('gold-none', 'gold', 'level') and quiet('red-kept', 'red', '')
+    assert not quiet('gold-kept', 'gold', '') and not quiet('crystal-kept', 'crystal', '')
 
 
 def test_score_counts_false_alarms_and_time_to_detect():
@@ -374,6 +390,28 @@ def test_the_reload_report_the_runtime_journals_is_a_stall(tmp_path):
 def test_segments_split_on_long_gaps(tmp_path):
     events = [(T0, 'map', 'a', ''), (T0 + 600, 'map', 'b', ''), (T0 + 20000, 'map', 'c', '')]
     assert len(segments(load(store(tmp_path / 'adv', events=events)))) == 2
+
+
+def test_a_worker_stopped_for_a_long_gap_goes_on_with_its_quiet_stretch_unless_the_owner_starts_a_new_game(tmp_path):
+    """The live worker keeps its quiet stretch through a restart (STALL_KEY), so the replay's next run does
+    too. 40 game minutes of quiet, two stopped hours, then 50 more reach the watchdog's 60 after 20. An owner's
+    new game empties the kept stretch, as the restart command does."""
+    gap = 7200
+    before = [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 5)]
+    after = [(T0 + 2400 + gap + i * 600, 'playtime', 'Played on', '') for i in range(6)]
+    events = [(T0, 'map', 'Found Route 2', ''), *before, *after]
+    # The PlayClock stands still while the worker is stopped, so the gap holds 10 played minutes.
+    axis = Axis([(ts, (ts - T0 - (gap - 600 if ts > T0 + 2400 else 0)) * 60) for ts, *_ in events], 'playtime')
+
+    def watchdog(name, rows=()):
+        folder = store(tmp_path / name, events=events)
+        adv = load(truth(folder, rows) if rows else folder)
+        assert len(segments(adv)) == 2
+        old, *_ = replay(adv, axis, [], T0, events[-1][0])
+        return [(round((f.frame - f.since) / MINUTE), f.since) for f in old if f.check == 'watchdog']
+    assert watchdog('kept') == [(60, 0)]
+    new_game = (None, T0 + 2400 + gap / 2, 'restart', 'owner', {'action': 'new_game'})
+    assert watchdog('new-game', [new_game]) == []
 
 
 def test_connect_is_read_only(tmp_path):

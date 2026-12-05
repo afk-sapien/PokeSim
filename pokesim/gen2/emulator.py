@@ -28,7 +28,7 @@ from ..planning import decide
 from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
 from ..runtime.supervision import hold_report, report as stuck_report
-from ..stalls import LoopGuard, StallWatch, collected
+from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, worker_watch
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
@@ -220,11 +220,10 @@ class Emulator(EmulatorBase):
         self.progress_frame = 0
         self.progress_key = None
         self.explored = set()
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
+        self.stall = worker_watch(store, store.get(STALL_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 2)
         self.reloads = 0
         self.last_reload = 0.0
         self.supervisor = Supervisor(store)
@@ -436,7 +435,11 @@ class Emulator(EmulatorBase):
         if getattr(self, '_clock_live', False):
             self._remember_clock(clock_elapsed(self.pb))
         # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
-        self.store.set('play_clock', self.play_clock.state_dict())
+        # So is the quiet stretch, so a worker restart goes on with it, in the same transaction as the clock.
+        with self.store.transaction():
+            self.store.set('play_clock', self.play_clock.state_dict())
+            if (stall := getattr(self, 'stall', None)) is not None:
+                self.store.set(STALL_KEY, stall.state_dict())
         # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
         self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
@@ -682,18 +685,20 @@ class Emulator(EmulatorBase):
 
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
-        ladder again. A better copy caught and a catch for a linked adventure restart the stall clock and
-        leave the ladder alone (stalls.collected)."""
+        ladder again. A better copy caught, a catch for a linked adventure (stalls.collected) and any copy
+        that wrote an improve row (GoalWatch.take_kept) restart the stall clock and leave the ladder alone."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
         kept = self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
                                                              getattr(self.policy, 'demand', None) or {}))
-        if kept:
+        watch = getattr(self, 'goal_watch', None)
+        improved = watch is not None and watch.take_kept()
+        if kept or improved:
             # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
             invariants.note_progress(self)
-            progress_ledger.of(self).durable('collected')
-        if reasons or kept:
+            progress_ledger.of(self).durable('collected' if kept else 'improved')
+        if reasons or kept or improved:
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
@@ -1041,8 +1046,7 @@ class Emulator(EmulatorBase):
         # watch clocks still pointed at its frames, which kept the guards and reward checks off.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 2)
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self._reset_watch()

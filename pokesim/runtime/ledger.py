@@ -14,7 +14,9 @@ stretch that circles (``CIRCLING``) from one that is frozen (``FROZEN``).
 
 The first rung is due ``LIMIT`` after the stretch began and each later one ``INTERVAL`` after the last
 climb, up to ``LAST_RUNG``. A guard trip climbs the next rung at once, and a loop hold climbs to the
-last. Every goal has the default limit in this step, so the declared quiet of section 4.3 waits.
+last. Every goal has the default limit, counted in quiet frames: a frame a healthy Red, Blue or Yellow hunt
+spent from its budget is no quiet (PlayClock.exempt, section 4.3.1), so the rungs count the frames played
+less those (``counted``). The rest of the declared quiet waits.
 """
 from __future__ import annotations
 
@@ -116,6 +118,8 @@ class ProgressLedger:
         self.actions = dict(saved.get('acted') or {})
         self.hiding = {str(kind): list(kept) for kind, kept in (saved.get('hidden') or {}).items()}
         self.after = saved.get('after')
+        # The exempt frames when the stretch began (counted).
+        self.base = int(saved.get('base') or 0)
         self.rows = dict.fromkeys(saved.get('rows') or ())
         self.legacy = {name: saved[name] for name in LEGACY if name in saved}
 
@@ -155,12 +159,20 @@ class ProgressLedger:
         self.motion = motion
         if durable:
             self._end(durable[0], now)
-        due = self.rung < LAST_RUNG and now >= self.due
+        due = self._due(now)
         if due or self.read_at is None or now - self.read_at >= MINUTE:
             self._read_rows(now)
-        if self.rung < LAST_RUNG and now >= self.due:
+        if self._due(now):
             self._climb(now, 'quiet', '')
         self._keep(now)
+
+    def _due(self, now):
+        return self.rung < LAST_RUNG and self.counted(now) >= self.due
+
+    def counted(self, now):
+        """The settled PlayClock frame at ``now`` (progress_events.settled) less the frames a healthy hunt spent
+        from its budget since the stretch began, the frame its rungs are due by."""
+        return progress_events.settled(self.store, now) - max(0, progress_events.exempt(self.store) - self.base)
 
     @shadow
     def durable(self, why, frame=None):
@@ -177,6 +189,7 @@ class ProgressLedger:
     def _start(self, frame, why):
         self.since, self.began, self.rung, self.due, self.last = frame, why, 0, frame + LIMIT, None
         self.activity, self.actions, self.hiding = frame, {}, {}
+        self.base = progress_events.exempt(self.store)
         self.dirty, self.saved_at = True, None
 
     def _read_rows(self, now):
@@ -212,12 +225,13 @@ class ProgressLedger:
         tier = CIRCLING if self.activity > (self.last[0] if self.last else self.since) else FROZEN
         guards = self._guards(now)
         self.rung = LAST_RUNG if loop else self.rung + 1
-        self.due, self.last = now + INTERVAL, (now, trigger)
+        at = self.counted(now)
+        self.due, self.last = at + INTERVAL, (now, trigger)
         hidden = {kind: {'episodes': episodes, 'first': first, 'last': last, 'game_minutes': round(frames / MINUTE, 1)}
                   for kind, (episodes, first, last, frames) in self.hiding.items()}
         self.unwritten.append({'frame': now, 'rung': self.rung, 'since': self.since, 'began': self.began,
                                'limit': LIMIT, 'tier': tier, 'trigger': trigger, 'guard': guard, 'loop': loop,
-                               'quiet_game_minutes': round((now - self.since) / MINUTE, 1),
+                               'quiet_game_minutes': round((at - self.since) / MINUTE, 1),
                                'acted': dict(self.actions), 'guards': guards, 'hidden': hidden})
         self.dirty, self.saved_at = True, None
 
@@ -263,7 +277,7 @@ class ProgressLedger:
     def state(self):
         return {'since': self.since, 'began': self.began, 'rung': self.rung, 'due': self.due,
                 'last': list(self.last) if self.last else None, 'activity': self.activity, 'acted': self.actions,
-                'hidden': self.hiding, 'after': self.after, 'rows': list(self.rows)}
+                'hidden': self.hiding, 'after': self.after, 'base': self.base, 'rows': list(self.rows)}
 
     def _keep(self, now):
         """Keep the stretch once a game minute, and at once when it began or climbed, or when the last save

@@ -8,6 +8,7 @@ from pokecore.shortcuts import (BuyItem, ChangeBox, ChooseMove, DayCare, Deposit
                                     ReleasePokemon, ReorderParty, RunAway, SellItem, SwitchPokemon, UseItem, WithdrawPokemon,
                                     item_kind)
 
+from ..ground_items import goal_ball
 from ..runtime.policy import Action, Policy
 from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
@@ -741,7 +742,8 @@ class StrategicPolicy(Policy):
             return wait()
         walking_state = mem[W_WALK_BIKE_SURF_STATE] | ((mem[W_STATUS_FLAGS1] >> BIT_STRENGTH_ACTIVE & 1) << 2)
         failure = self.watch.observe(s, kind, scr.cursor, walking_state,
-                                     self.goal.key.startswith(('train_', 'catch_', 'collect_hunt', 'collect_train')) or self.detour.developing)
+                                     self.goal.key.startswith(('train_', 'catch_', 'collect_hunt', 'collect_train')) or self.detour.developing,
+                                     held=held)
         if failure:
             self._remember_failure(s, failure)
             self.intent = None
@@ -998,6 +1000,17 @@ class StrategicPolicy(Policy):
                                          and self.nav.open_route(s, VICTORY_SOUTH) is None)
 
     def _overworld(self, s, mem):
+        if movement_ignored(mem) is not None:
+            # The game ignores the D-pad (movement_ignored, the hold the step count reads), so a scene, a trainer
+            # or a battle about to start moves the player, not the walk. A walk that planned on found no route
+            # when the scene before the hideout's boss door walked a guard onto its target tile, and recorded
+            # one on every Yellow run. While held, the walk starts no errand or detour, records nothing against
+            # its goal and presses nothing, and its progress clock waits as in a battle. A text box reads as
+            # dialogue, whose press goes out before this step.
+            self.mode = 'held by the game'
+            self.reason = 'The game is moving the player, so wait until it hands control back'
+            self.progress_frame = s.frame
+            return wait()
         self.menu_context = None
         self.intent = None
         self.shop.leave_menu()
@@ -2203,11 +2216,25 @@ class StrategicPolicy(Policy):
         self.mode = "finding another approach"
         self.reason = "Try nearby paths and interactions, then return to the objective"
         pos = (snapshot.map, snapshot.x, snapshot.y)
-        if self.rng.random() < 0.2:
+        # A press can talk a person out of the way, but a sign only shows its text again. A Fuchsia pen sign opens a
+        # Pokédex page, and the random A read it each time the walk stood facing it. A starter or gift ball, or a
+        # disguised wild one, is its own goal's pick or battle, and an A at it never clears the way either.
+        if self.rng.random() < 0.2 and not self._facing_no_way(snapshot):
             return tap("a")
         direction = self.nav.explore(pos, snapshot.frame, self.rng)
         self.nav.issued(pos, direction, snapshot.frame)
         return tap(direction, 8, 12)
+
+    def _facing_no_way(self, snapshot):
+        """Whether the player faces a sign or other background text of the map (WORLD backgrounds), or a ball that
+        holds no supply (goal_ball)."""
+        step = None if self.mem is None else next((DIRS[d] for d, byte in FACING.items() if byte == self.mem[W_FACING]), None)
+        if step is None:
+            return False
+        tile = (snapshot.x + step[0], snapshot.y + step[1])
+        world = WORLD.get(snapshot.map, {})
+        return (any((x, y) == tile for x, y, _ in world.get('backgrounds', ()))
+                or any(tuple(o[:2]) == tile and goal_ball(o) for o in world.get('objects', ())))
 
     def _back_out(self, kind, cause):
         """Press B to leave a ``kind`` screen, and note the back-out with its screen, cause and goal for the

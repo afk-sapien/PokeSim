@@ -7,6 +7,7 @@ the reload cap ends it: the goal is given up when there is one to give up, and t
 with one capture. A Red run reloaded the same League battle 40 times in one stretch this way, and a Blue
 run the same Route 7 battle 9 times.
 """
+from contextlib import nullcontext
 from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
@@ -490,7 +491,8 @@ def test_an_autosave_in_a_held_battle_keeps_the_play_clock(worker):
     # the way out. Gen II skipped the clock too, so a worker restart in a held battle resumed the PlayClock
     # from before the battle, behind the deadline, and the grace period already played was lost.
     kept = {}
-    store = SimpleNamespace(get=lambda key, default=None: kept.get(key, default), set=kept.__setitem__)
+    store = SimpleNamespace(get=lambda key, default=None: kept.get(key, default), set=kept.__setitem__,
+                            transaction=nullcontext)
     held = SimpleNamespace(
         store=store, play_clock=PlayClock({'frames': 10 ** 6, 'initialized': True}), frame=10 ** 7,
         screen_frame=10 ** 7, battle_frame=0, snapshot=SimpleNamespace(valid=True), steps=Mock(),

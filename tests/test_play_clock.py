@@ -48,6 +48,26 @@ def test_loading_older_checkpoints_never_rewinds_played_time():
     assert recovered.status() == clock.status()
 
 
+def test_a_rewind_keeps_the_live_exempt_count_so_no_saved_count_hides_quiet():
+    """The exempt frames are the ones a healthy hunt spent on this timeline. A rewind to a save from before
+    an owner restart took the old game's count by max, so up to that much quiet after it counted as none.
+    A restore keeps the live count, which on the same game is never below a save's."""
+    from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
+    clock = PlayClock()
+    clock.seed(0)
+    clock.advance(200 * MINUTE)
+    stall = StallWatch(exempt=lambda: clock.exempt)
+    stall.progress(195 * MINUTE, 0.0)
+    clock.restore({'frames': 180 * MINUTE, 'initialized': True, 'exempt': 100 * MINUTE})
+    assert clock.frames == 200 * MINUTE and clock.exempt == 0
+    clock.advance(60 * MINUTE)
+    assert stall.game_minutes(clock.frames) == 65 and stall.alerting(clock.frames)
+    # A reload of the same game keeps the live count, which only grows.
+    clock.exempt = 40 * MINUTE
+    clock.restore({'frames': 220 * MINUTE, 'initialized': True, 'exempt': 30 * MINUTE})
+    assert clock.exempt == 40 * MINUTE
+
+
 def test_emulator_ticks_count_simulated_frames_including_manual_play():
     emu = Emulator.__new__(Emulator)
     from pokesim.audio import AudioFeed

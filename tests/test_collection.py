@@ -526,6 +526,35 @@ def test_a_trip_that_heals_again_and_again_away_from_the_hunt_is_cut():
     assert c.director.monitor.spent('budget:ditto') == 3720
 
 
+def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
+    # A frame a healthy hunt spends from its budget is no quiet (invariants.spare), so each read says the
+    # frames it charged. A support trip, the walk back from it and a visit that sets the hunt aside charge
+    # none, and so does the first read, with no frames before it. A charge carries the hunt it was charged
+    # to and that hunt's price at the read, so a goal that runs after it judges nothing. The read that
+    # spends the last of the budget charged its frames at the ended hunt's price, and the read after, with
+    # the project ended, charges none.
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    price = c.encounter_frames()
+    assert price
+    charged, frame = [], 0
+    for route, frames, kw in (('ROUTE_2', 240, {}), ('ROUTE_1', 240, {'support': True}), ('ROUTE_3', 240, {}),
+                              ('ROUTE_2', 240, {}), ('ROUTE_2', 240, {'suspended': True})):
+        for _ in range(frames // 120):
+            frame += 120
+            c.observe(state(frame=frame, map=MAPS[route], x=frame % 20), **kw)
+            charged.append(c.charged)
+    hunt = (120, 'ditto', price)
+    assert charged == [None, hunt] + [None] * 4 + [hunt] * 2 + [None] * 2
+    c.remaining = 120
+    frame += 120
+    c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
+    assert c.project is None and c.charged == hunt
+    frame += 120
+    c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
+    assert c.charged is None
+
+
 def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog):
     # A Red hunt ran 53.5 game minutes against a 31.6 minute budget with no progress, and nothing said where
     # the frames its budget did not count went. A reset and an end each log them by why.

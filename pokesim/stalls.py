@@ -20,6 +20,11 @@ PROGRESS_EVENTS = ('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'tr
 # section 4), and the hunt's encounter rate is what should tell a healthy hunt apart. This setting goes
 # when that rate leaves shadow, in the switch to net rows. Gold, Silver and Crystal never count it.
 GEN1_HELD_RISE = True
+# The library watchdog's no_progress alert line, an hour of quiet as it always was. The watchdog reads the
+# worker's quiet time in its status against it and keeps no clock of its own.
+ALERT_GAME_MINUTES = 60
+# The store key a worker keeps its StallWatch under, beside the PlayClock it counts on (StallWatch.state_dict).
+KEY = 'stall-watch-v1'
 
 
 class StallWatch:
@@ -27,13 +32,23 @@ class StallWatch:
     repeat, so Max pace does not send one every few minutes.
 
     The frames are PlayClock frames, which a reload never takes back. A reload is not progress, so the
-    quiet stretch goes on through every reload that tries to escape it."""
+    quiet stretch goes on through every reload that tries to escape it.
 
-    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6):
+    A frame a healthy hunt spent from its budget is no quiet (PlayClock.exempt, invariants.spare), so the
+    stretch counts the frames played since the last progress less those. ``exempt`` reads that count now,
+    or is None where no hunt is spared, as in Gold, Silver and Crystal. The watchdog's alert comes at
+    ALERT_GAME_MINUTES of quiet and the stall at ``game_minutes`` (docs/design/progress-and-recovery.md
+    section 4.3.1). Every read counts up to the frame ``settled`` gives (progress_events.settled), so no
+    frame a decision still to come can spare is counted, or the frame itself where ``settled`` is None."""
+
+    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, exempt=None, settled=None):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
         self.real_seconds = real_minutes * 60
         self.repeat_seconds = repeat_hours * 3600
+        self.exempt, self.settled = exempt, settled
         self.frame = self.since = self.alerted = None
+        # The exempt frames when the stretch began.
+        self.base = 0
         # True until the next autosave, which is then the save to keep from before any stall.
         self.fresh = True
         # The clocks from before a boss attempt under way, which a loss to the boss puts back.
@@ -41,14 +56,48 @@ class StallWatch:
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
 
+    # What a worker restart keeps (state_dict): each is a PlayClock frame or count, a time.time() or a flag,
+    # none of which a restart takes back. The PlayClock is kept in the same write.
+    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base')
+
+    def state_dict(self):
+        return {name: getattr(self, name) for name in self.KEPT}
+
+    def restore(self, saved):
+        """Go on with the quiet stretch a worker restart left (state_dict). The watchdog reads the quiet
+        minutes from the worker's status and keeps no window of its own, so a worker that started the
+        stretch again at each restart, more often than the alert line, never alerted. Nothing kept starts
+        the stretch at the first check, as before. A boss hold of any shape but the four clocks ``attempt``
+        holds is dropped, so a loss after the restart puts back nothing."""
+        if isinstance(saved, dict):
+            for name in self.KEPT:
+                if name in saved:
+                    setattr(self, name, saved[name])
+            held = self.held
+            self.held = tuple(held) if isinstance(held, (list, tuple)) and len(held) == 4 else None
+        return self
+
+    def spent(self):
+        """The exempt frames now (PlayClock.exempt), 0 where no hunt is spared."""
+        return self.exempt() if self.exempt is not None else 0
+
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
+        self.base = self.spent()
+
+    def counted(self, frame):
+        """Frames of quiet at ``frame``: played since the last progress up to the settled frame, less those a
+        healthy hunt spent from its budget since. 0 before the stretch begins. It changes nothing."""
+        if frame is None or self.frame is None:
+            return 0
+        at = self.settled(frame) if self.settled is not None else frame
+        return max(0, at - self.frame - max(0, self.spent() - self.base))
 
     def attempt(self):
         """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
         if self.held is not None:
             return False
-        self.held = (self.frame, self.since, self.alerted)
+        self.held = (self.frame, self.since, self.alerted, self.base)
         return True
 
     def settle(self):
@@ -58,29 +107,30 @@ class StallWatch:
     def lost(self):
         """Put back the clocks from before a boss attempt that blacked out, so its progress does not count."""
         if self.held is not None:
-            self.frame, self.since, self.alerted = self.held
+            self.frame, self.since, self.alerted, self.base = self.held
             self.held = None
 
     def quiet(self, frame, now):
-        """Game minutes and real minutes since the last progress, starting the clocks on first use."""
+        """Game minutes of quiet and real minutes since the last progress, starting the clocks on first use."""
         if self.frame is None:
-            self.frame, self.since, self.alerted = frame, now, None
-        return max(0, frame - self.frame) // FRAMES_PER_GAME_MINUTE, int(now - self.since) // 60
+            self.frame, self.since, self.alerted, self.base = frame, now, None, self.spent()
+        return self.counted(frame) // FRAMES_PER_GAME_MINUTE, int(now - self.since) // 60
 
     def game_minutes(self, frame):
-        """Game minutes since the last progress, for the status page. Like ``stalled`` it changes nothing."""
-        if frame is None or self.frame is None:
-            return 0
-        return max(0, frame - self.frame) // FRAMES_PER_GAME_MINUTE
+        """Game minutes of quiet, for the status page. Like ``stalled`` it changes nothing."""
+        return self.counted(frame) // FRAMES_PER_GAME_MINUTE
+
+    def alerting(self, frame):
+        """Whether the quiet stretch has reached the watchdog's no_progress line. It changes nothing."""
+        return self.frame is not None and self.counted(frame) >= ALERT_GAME_MINUTES * FRAMES_PER_GAME_MINUTE
 
     def stalled(self, frame):
-        """Whether the game clock has passed the stall limit since the last progress.
+        """Whether the quiet stretch has passed the stall limit.
 
         It changes nothing, so the web status thread can ask at any time without moving the clocks
         the emulator thread keeps.
         """
-        return (bool(self.game_frames) and frame is not None and self.frame is not None
-                and frame - self.frame >= self.game_frames)
+        return bool(self.game_frames) and self.frame is not None and self.counted(frame) >= self.game_frames
 
     def check(self, frame, now):
         """Return the quiet minutes when an alert is due, otherwise None."""
@@ -98,6 +148,16 @@ class StallWatch:
             return False
         self.captured = self.frame
         return True
+
+
+def worker_watch(store, saved=None):
+    """A worker's StallWatch on the configured lines, reading the exempt frames and the settled frame
+    ``store`` gives (progress_events.exempt and settled) and going on with the quiet stretch ``saved``, which
+    a new game leaves None."""
+    from . import config, progress_events
+    return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
+                      config.STALL_ALERT_REPEAT_HOURS, lambda: progress_events.exempt(store),
+                      lambda frame: progress_events.settled(store, frame)).restore(saved)
 
 
 def held(snapshot):

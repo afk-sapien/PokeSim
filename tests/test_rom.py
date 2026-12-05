@@ -51,15 +51,56 @@ def test_strategic_replay_is_repeatable_from_power_on():
     assert game["party"][0]["nick"] in POKEMON_NAMES
 
 
+class _ChatLands:
+    """The policy's generator, except that the chat's roll to talk lands. The roll still draws, so the stream after
+    it is the seeded run's."""
+
+    def __init__(self, rng):
+        self.rng, self.rolled = rng, False
+
+    def random(self):
+        draw = self.rng.random()
+        if self.rolled:
+            return draw
+        self.rolled = True
+        return 0.0
+
+    def __getattr__(self, name):
+        return getattr(self.rng, name)
+
+
+@pytest.mark.parametrize('beside_ball', [False, True], ids=['as-seeded', 'chat-beside-every-ball'])
 @pytest.mark.parametrize('starter,dex', [('bulbasaur', 1), ('charmander', 4), ('squirtle', 7)])
-def test_all_starters_complete_the_opening_with_the_requested_partner(monkeypatch, starter, dex):
+def test_all_starters_complete_the_opening_with_the_requested_partner(monkeypatch, starter, dex, beside_ball):
+    """The seeded run, and the run where the chat rolls to talk and skips its rest at every step beside a ball, both
+    end with the requested starter, so the pick never rests on where a 15% roll happens to fall."""
     from pokesim import config
     from pokesim.benchmark import run
-    from pokesim.strategy_data import SPECIES
+    from pokesim.policies import errands
+    from pokesim.strategy_data import SPECIES, WORLD
     if hashlib.sha1(ROM.read_bytes()).hexdigest() not in config.KNOWN_ROM_SHA1:
         pytest.skip('Opening scenario requires a recognized Red or Blue ROM')
     monkeypatch.setattr(config, 'STARTER', starter)
+    landed = []
+    if beside_ball:
+        chat = errands.Detour.chat
+
+        def landing(self, policy, snapshot, mem):
+            if not any(o[2] == 'SPRITE_POKE_BALL' and abs(o[0] - snapshot.x) + abs(o[1] - snapshot.y) == 1
+                       for o in WORLD.get(snapshot.map, {}).get('objects', ())):
+                return chat(self, policy, snapshot, mem)
+            landed.append(snapshot.frame)
+            self.next_conversation = 0
+            rng = policy.rng
+            policy.rng = _ChatLands(rng)
+            try:
+                return chat(self, policy, snapshot, mem)
+            finally:
+                policy.rng = rng
+
+        monkeypatch.setattr(errands.Detour, 'chat', landing)
     result = run(ROM, 'strategic', 1, 96000, target='pokedex')
+    assert bool(landed) == beside_ball
     assert result['success'], result['final_screen']
     assert SPECIES[result['final']['party'][0]['species']]['dex'] == dex
     assert result['recovery_reloads'] == 0

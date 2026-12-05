@@ -170,7 +170,8 @@ def test_no_menu_task_starts_while_a_scene_walks_the_player():
     """A Yellow League rematch won the Champion's battle with its Pokémon worn down and opened the bag for a
     Max Potion. The game was walking the new Champion to the Hall of Fame and ignored every button, so the
     menu never opened and the use held through the ceremony and the credits, more than 3.6 game minutes.
-    While a scene ignores the D-pad no menu task starts, and the step presses on through the ceremony."""
+    While a scene ignores the D-pad no menu task starts, and the step keeps its goal and waits until the scene
+    hands control back."""
     from pokecore.gen1 import W_JOY_IGNORE
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.runtime.policy import PolicyContext
@@ -180,12 +181,12 @@ def test_no_menu_task_starts_while_a_scene_walks_the_player():
                 event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_BEAT_CHAMPION_RIVAL'),
                 party=(mon(level=60, moves=(15, 75, 76, 22), pp=(30, 0, 2, 0)),),
                 items=((ITEMS['ELIXER'], 1),))
-    policy.goal = story_goal(s)
+    policy.goal = goal = story_goal(s)
     policy.observed_map = s.map
     walking = bytearray(65536)
     walking[W_JOY_IGNORE] = 0xff
-    assert [step.button for step in policy.step(PolicyContext(s, 1000, walking))] == ['a']
-    assert recorder.started == [] and policy.goal.key == 'collect_ceremony'
+    assert [step.button for step in policy.step(PolicyContext(s, 1000, walking))] == [None]
+    assert recorder.started == [] and policy.goal.key == goal.key
 
 
 def test_hidden_guard_opens_robbed_house_after_bill():

@@ -48,33 +48,41 @@ class Gen1Adapter:
                                sound_emulated=False, snapshot=True)
         # The bytes booted, which the run's saves name and its loads compare.
         self.rom_sha256 = run.pb.rom_sha256
-        # Before fair DVs register their hook, so the trace knows it.
+        # Before the trackers register their hooks, so the trace knows them.
         run.tracer = runtime_trace.for_run(trace, 1, run.pb, run.seed)
         run.pb.set_emulation_speed(0)
         # Fair wild DVs, as an adventure with the setting on plays them. True keys the rerolls from
         # the seed, and bytes are a live adventure's own key.
+        key = None
         if fair_wild_dvs:
             from . import fair_dvs
+            fair_dvs.verified(self.sha1)
             key = fair_wild_dvs if isinstance(fair_wild_dvs, bytes) else fair_key(run.seed)
-            fair_dvs.attach(run.pb, self.sha1, key)
         from .events import RunMemory
         run.memory = RunMemory()
-        self._open_store(run)
+        self._open_store(run, key)
 
-    def _open_store(self, run):
+    def _open_store(self, run, fair_key=None):
         """A store of the run's own, for the walked steps, the returns, the Champion counter's offers
         and the Pokédex goals the application keeps in its adventure's (store_observe.py). The policy
         is not attached to it, so losses, trades and League marks stay as a run without an adventure
-        keeps them."""
+        keeps them. ``fair_key`` rerolls wild DVs, or None leaves the cartridge's."""
         from .catches import CatchTracker
         from .legendary import LegendaryRecovery
         from .legendary_returns import StepTracker
         from .milestones import MilestoneTracker
         from .runtime.achievement import Achievements
+        from .shiny import ShinyTracker
         run.open_store()
         # After the trace, which must know every hook.
         run.step_tracker = StepTracker(run.store, self.sha1, clock=lambda: run.frame / 60)
         run.step_tracker.attach(run.pb)
+        # Each wild encounter counts for the running goal's rate (progress_events.encounter), as the
+        # application's tracker counts it, so a healthy hunt holds its quiet lines here too. Its hook
+        # rerolls fair wild DVs first, and only with the run's own key.
+        run.shiny_tracker = ShinyTracker(run.store, self.sha1)
+        run.shiny_tracker.fair_key = fair_key
+        run.shiny_tracker.attach(run.pb)
         # Each catch writes its progress row, as the application's tracker does.
         run.catch_tracker = CatchTracker(run.store, self.sha1)
         run.catch_tracker.attach(run.pb)

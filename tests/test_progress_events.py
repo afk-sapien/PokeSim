@@ -614,14 +614,15 @@ def lance_loop(tmp_path, aim):
 
 def test_a_loop_of_league_losses_is_still_caught_with_level_gains_counted(tmp_path):
     # Every gain is over Lance's Lv 50 ace, the League's target, so none counts and the loop is caught
-    # as before: the watchdog an hour after the last new room and StallWatch two game hours after
-    # Lance's room, both before the live StallWatch at 133 minutes. The sixth blackout in the League
-    # within two game hours is a loss loop, whatever the gains.
-    assert lance_loop(tmp_path, 50) == [('watchdog', 93.6), ('lossloop', 95.9), ('stallwatch', 116.6)]
+    # by both quiet lines of StallWatch's stretch from Lance's room: the watchdog's an hour in and the stall
+    # two game hours in, both before the live StallWatch at 133 minutes. The watchdog keeps no clock of its
+    # own, so a new room no longer starts its hour again. The sixth blackout in the League within two game
+    # hours is a loss loop, whatever the gains.
+    assert lance_loop(tmp_path, 50) == [('watchdog', 56.6), ('lossloop', 95.9), ('stallwatch', 116.6)]
     # A target over every gain would hide the loop from the quiet checks, but not from the loss loop.
     assert lance_loop(tmp_path, 99) == [('lossloop', 95.9)]
-    # With a target of 70 the loop goes quiet after Lv 70 and the quiet checks catch it two game hours on.
-    assert lance_loop(tmp_path, 70) == [('lossloop', 95.9), ('watchdog', 145.6), ('stallwatch', 155.6)]
+    # With a target of 70 the loop goes quiet after Lv 70 and the quiet checks catch it one and two game hours on.
+    assert lance_loop(tmp_path, 70) == [('watchdog', 95.6), ('lossloop', 95.9), ('stallwatch', 155.6)]
 
 
 def test_six_losses_to_one_boss_within_two_game_hours_are_a_loss_loop():

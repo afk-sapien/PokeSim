@@ -153,6 +153,38 @@ def test_the_live_check_restarts_the_stall_clock_and_leaves_the_ladder(monkeypat
     assert restarts == [2.0]
 
 
+def test_a_copy_kept_for_any_improve_reason_restarts_the_stall_clock_once(tmp_path, monkeypatch):
+    """The worth oracle also keeps a family member or a needed copy (pcvalue.IMPROVES), whose catch writes an
+    improve row (progress_events.improved) that stalls.collected does not credit. The stall clock counts the row,
+    as the old watchdog did, and leaves the ladder alone."""
+    from pokesim import progress_events
+    from pokesim.gen2.emulator import Emulator
+    from pokesim.pcvalue import FAMILY, Worth
+    from pokesim.store import Store
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: rarity(mon))
+    emu, restarts = emulator({})
+    store = Store(tmp_path / 'store')
+    store.clock = lambda: 600
+    emu.goal_watch = store.goal_watch = progress_events.GoalWatch()
+    held = [mon(PIKACHU, COMMON)]
+    # As common as the held copy and asked for by no linked adventure, so only the improve row counts it.
+    caught = mon(PIKACHU, COMMON, trainer=2)
+    emu.goal_watch.expect(PIKACHU, caught.dvs, Worth(True, FAMILY))
+    looks = [gen2_look([TEAM], held), gen2_look([TEAM], [*held, caught]), gen2_look([TEAM], [*held, caught])]
+    try:
+        for now, snapshot in enumerate(looks):
+            if now == 1:
+                with store.transaction() as db:
+                    progress_events.improved(store, db, PIKACHU, caught.dvs)
+            emu.supervisor.reloads = 3
+            Emulator._note_progress(emu, snapshot, float(now))
+            emu.previous = snapshot
+            assert emu.supervisor.reloads == 3
+    finally:
+        store.close()
+    assert restarts == [1.0]
+
+
 def test_a_reload_before_the_first_reading_stands_until_the_first_achievement(monkeypatch):
     """A glitched reading of a new adventure climbs the ladder (gen2/emulator.py:922-923 calls _unstick, which
     climbs at 808-810) before any reading set the bests. The first valid reading is no achievement, so the rung

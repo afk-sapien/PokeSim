@@ -37,12 +37,11 @@ from .runtime import battle_clock, capture, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
-from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, worker_watch  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -134,8 +133,9 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get("play_clock", {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        store.exempt = lambda: self.play_clock.exempt
+        store.settled = lambda: self.play_clock.settled
+        self.invariants = invariants.worker(self, 1)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
@@ -144,8 +144,9 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         achievements = store.events(limit=1, types=('badge', 'catch', 'evolve', 'obtain', 'champion', 'item', 'trainer', 'level', 'map', 'trade'))
         self.last_achievement = achievements[0] if achievements else None
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        # A worker restart goes on with the quiet stretch, and the running hunt's rate it is judged on.
+        self.stall = worker_watch(store, store.get(STALL_KEY))
+        self.goal_watch.restore(store.get(progress_events.WATCH_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
         self.supervisor = Supervisor(store)
         self.commands: queue.Queue = queue.Queue()
@@ -623,7 +624,14 @@ class Emulator(EmulatorBase):
     def _autosave(self, trade_prepare=False):
         if self.store.get("trade_hold") and not trade_prepare:
             return
-        self.store.set("play_clock", self.play_clock.state_dict())
+        # So do the quiet stretch and the running hunt's rate, so a worker restart goes on with both. The clock
+        # carries the exempt frames the stretch counts from, so all three commit together or not at all.
+        with self.store.transaction():
+            self.store.set("play_clock", self.play_clock.state_dict())
+            if (stall := getattr(self, 'stall', None)) is not None:
+                self.store.set(STALL_KEY, stall.state_dict())
+            if (watch := getattr(self, 'goal_watch', None)) is not None:
+                self.store.set(progress_events.WATCH_KEY, watch.state_dict())
         # The goals' stand-downs and spent frames sit beside the clock they count on, not in the save.
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()
@@ -1001,8 +1009,7 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 1)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):
@@ -1026,6 +1033,8 @@ class Emulator(EmulatorBase):
         self.legendary_recovery = LegendaryRecovery()
         self.last_achievement = None
         self.play_clock = PlayClock()
+        # The old game's quiet stretch counted on its clock, which the new game starts again at 0.
+        self.stall = worker_watch(self.store)
         # Gift spacing counts on the PlayClock, so the last game's gift frame means nothing on the new clock.
         self._reward_frame = None
         self.snapshot = None
