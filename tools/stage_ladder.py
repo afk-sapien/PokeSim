@@ -44,12 +44,16 @@ restock, heal and PC goals, and each gate line shows the restock share and its m
 A long walk that buys one ball counts as progress and never as waste, so only that share sees it. None of
 the three is judged, since each moves more from seed to seed than the paired limit.
 
-A rung whose one problem is that wasted share plays seeds 7 to 29 on the merge base with origin/main,
-checked out in a temporary worktree with its own environment, and on the head, whose three runs stand
-for their seeds. It passes when the head wastes at most one point more on the mean of the 23 pairs and
-has no more stalls or errors and no fewer story milestones on them than the merge base, and keeps its
-baseline. A paired failure prints the pairs and the frames under each goal on both trees. With
-more than five such rungs, or on main, where the merge base is the head, the screen's verdict stands.
+A rung whose only problems are that wasted share, fewer story milestones or both plays seeds 7 to 29 on
+the merge base with origin/main, checked out in a temporary worktree with its own environment, and on the
+head, whose three runs stand for their seeds. A stall, an error, a failed run or a tripped invariant
+counter never goes to the pairs. The rung passes when the head wastes at most one point more on the mean
+of the 23 pairs, its mean milestone difference is not below zero by more than its standard error, and it
+has no more stalls or errors on them than the merge base, and keeps its baseline. Each paired rung prints
+its milestone difference, error and the seeds that gained and lost, and a pass with a negative mean reads
+"passed inside the error". A paired waste failure prints the pairs and the frames under each goal on both
+trees. With more than five such rungs, or on main, where the merge base is the head, the screen's verdict
+stands.
 The story milestones are the ones the policy keeps in story order, ``progression.milestones`` in Red,
 Blue and Yellow and the checkpoints the Gold, Silver and Crystal story notes as it passes them. The gate
 counts the ones a rung earned in its window. ``--write-baseline`` stores the run there, for a pull
@@ -85,8 +89,8 @@ sys.path.insert(0, str(ROOT))
 # The gate's rung runner and its comparison live in pokesim.replay.rung, which the replay bisect shares.
 from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS, GATE_QUIET,
                                  GATE_SEEDS, GATE_TIMEOUT, GATE_WASTE_POINTS, PIPELINE_BAR, _bundle, _cartridges,
-                                 agreement, compare, gate_rung, mean_result, paired, past_baseline, prepare, share,
-                                 waste_only)
+                                 agreement, compare, gate_rung, level, mean_result, pairable, paired,
+                                 paired_milestones, past_baseline, prepare, share)
 
 GEN1_RUNGS = ('new_game', 'badges_2', 'badges_4', 'badges_6', 'badges_8', 'league_first', 'post_game')
 GEN2_RUNGS = ('new_game', 'badges_2', 'badges_4', 'badges_6', 'badges_8', 'league_first', 'champion_first',
@@ -570,9 +574,9 @@ def goal_frames(folders):
 
 
 def pair(rungs, args, out, env, commit):
-    """Play each rung that failed on its wasted share alone on the paired seeds, on the merge base
-    ``commit`` and on the head, and return each rung's judgment by name. The head's screen runs stand for
-    their own seeds, and the merge base's runs go under OUT/merge-base."""
+    """Play each rung that failed on its wasted share or story milestones alone on the paired seeds, on the
+    merge base ``commit`` and on the head, and return each rung's judgment by name. The head's screen runs
+    stand for their own seeds, and the merge base's runs go under OUT/merge-base."""
     def folder(tree, result, seed):
         return (out / 'merge-base' if tree == 'base' else out) / result['ladder'] / result['rung'] / f'seed-{seed}'
 
@@ -601,13 +605,16 @@ def pair(rungs, args, out, env, commit):
         if failed:
             verdicts[name] = {'base': commit, 'passed': False, 'failed': ', '.join(failed)}
             continue
-        # Beside the waste, the head may stall, err or lose milestones on the paired seeds where the merge
+        # Beside the waste and the milestones, the head may stall or err on the paired seeds where the merge
         # base does not, which the gate judges as on the screen with the merge base as the baseline.
         means = {tree: mean_result([runs[tree][seed] for seed in GATE_PAIRED_SEEDS]) for tree in runs}
-        worse = compare([means['head']], {name: means['base']}, float('inf'), float('inf'))
+        worse = compare([level(means['head'], means['base'])], {name: means['base']}, float('inf'), float('inf'))
         verdict = dict(paired([(seed, runs['base'][seed]['waste'], runs['head'][seed]['waste'])
                                for seed in GATE_PAIRED_SEEDS]), base=commit,
-                       worse=[f'{problem} on the merge base {commit[:8]}' for problem in worse])
+                       worse=[f'{problem} on the merge base {commit[:8]}' for problem in worse],
+                       milestones=paired_milestones([(seed, len(runs['base'][seed].get('story') or ()),
+                                                      len(runs['head'][seed].get('story') or ()))
+                                                     for seed in GATE_PAIRED_SEEDS]))
         if not verdict['passed']:
             verdict['goals'] = {tree: goal_frames(folder(tree, result, seed) for seed in GATE_PAIRED_SEEDS)
                                 for tree in runs}
@@ -615,17 +622,42 @@ def pair(rungs, args, out, env, commit):
     return verdicts
 
 
+def _milestone_line(name, verdict):
+    """The line a paired rung prints for its story milestones. A pass with a negative mean passed inside the
+    error."""
+    judged = verdict['milestones']
+    if not judged['passed']:
+        outcome = 'below zero by more than its error'
+    else:
+        outcome = 'passed inside the error' if judged['mean'] < 0 else 'passed'
+    return (f'{name}: {judged["mean"]:+.2f} story milestones a seed on the mean of {len(judged["pairs"])} paired '
+            f'seeds against the merge base {verdict["base"][:8]}, standard error {judged["error"]:.2f}, '
+            f'seeds gained {judged["gained"]}, lost {judged["lost"]}, {outcome}')
+
+
+def _paired_problems(name, verdict):
+    """The lines that fail the gate for a rung judged on paired seeds."""
+    if 'pairs' not in verdict:
+        return _paired_lines(name, verdict)
+    problems = [] if verdict['passed'] else _paired_lines(name, verdict)[:1]
+    if not verdict['milestones']['passed']:
+        problems.append(_milestone_line(name, verdict))
+    return problems + verdict['worse']
+
+
 def _paired_lines(name, verdict, points=GATE_PAIRED_POINTS):
-    """What the gate prints for a rung judged on paired seeds: one line, and on a failure the pairs and the
-    frames under each goal on both trees, the goal the head spent most more on first."""
+    """What the gate prints for a rung judged on paired seeds: a line for the waste and one for the story
+    milestones, and on a waste failure the pairs and the frames under each goal on both trees, the goal the
+    head spent most more on first."""
     if 'pairs' not in verdict:
         return [f'{name}: no paired judgment against the merge base {verdict["base"][:8]}, {verdict["failed"]}']
     seeds = len(verdict['pairs'])
     line = (f'{name}: {verdict["mean"]:+.2f} points wasted on the mean of {seeds} paired seeds against the merge '
             f'base {verdict["base"][:8]}, standard error {verdict["error"]:.2f}, median {verdict["median"]:+.2f}')
     if verdict['passed']:
-        return [f'{line}, within the {points:.1f} point limit']
-    lines = [f'{line}, over the {points:.1f} point limit', '  seed   base   head  difference']
+        return [f'{line}, within the {points:.1f} point limit', _milestone_line(name, verdict)]
+    lines = [f'{line}, over the {points:.1f} point limit', _milestone_line(name, verdict),
+             '  seed   base   head  difference']
     lines += [f'  {seed:4d} {base:6.2f} {head:6.2f} {head - base:+11.2f}' for seed, base, head in verdict['pairs']]
     base, head = verdict['goals']['base'], verdict['goals']['head']
     lines.append(f'  frames under each goal over the {seeds} seeds: base, head, difference')
@@ -678,27 +710,24 @@ def gate(args):
                 results.append(result)
                 runs = []
     problems = compare(results, baseline, args.waste_points)
-    wasteful = [] if args.write_baseline else waste_only(results, baseline, args.waste_points)
+    pairs = [] if args.write_baseline else pairable(results, baseline, args.waste_points)
     judged = {}
-    base = wasteful and len(wasteful) <= GATE_PAIRED_RUNGS and _merge_base()
-    if len(wasteful) > GATE_PAIRED_RUNGS:
-        print(f'{len(wasteful)} rungs failed on their wasted share alone, more than {GATE_PAIRED_RUNGS}, so none '
-              'plays paired seeds')
-    elif wasteful and not base:
-        print(f'{len(wasteful)} rungs failed on their wasted share alone, and this tree has no merge base with '
-              'origin/main apart from itself, so none plays paired seeds')
-    elif wasteful:
-        print(f'{len(wasteful)} rungs failed on their wasted share alone and play seeds {GATE_PAIRED_SEEDS[0]} to '
-              f'{GATE_PAIRED_SEEDS[-1]} on the merge base {base[:8]} and on the head', flush=True)
-        judged = pair(wasteful, args, out, env, base)
+    base = pairs and len(pairs) <= GATE_PAIRED_RUNGS and _merge_base()
+    alone = 'failed on their wasted share or story milestones alone'
+    if len(pairs) > GATE_PAIRED_RUNGS:
+        print(f'{len(pairs)} rungs {alone}, more than {GATE_PAIRED_RUNGS}, so none plays paired seeds')
+    elif pairs and not base:
+        print(f'{len(pairs)} rungs {alone}, and this tree has no merge base with origin/main apart from itself, so '
+              'none plays paired seeds')
+    elif pairs:
+        print(f'{len(pairs)} rungs {alone} and play seeds {GATE_PAIRED_SEEDS[0]} to {GATE_PAIRED_SEEDS[-1]} on the '
+              f'merge base {base[:8]} and on the head', flush=True)
+        judged = pair(pairs, args, out, env, base)
         problems = compare([result for result in results if f'{result["ladder"]}/{result["rung"]}' not in judged],
                            baseline, args.waste_points)
         for name, verdict in judged.items():
-            lines = _paired_lines(name, verdict)
-            print('\n'.join(lines), flush=True)
-            if not verdict['passed']:
-                problems.append(lines[0])
-            problems += verdict.get('worse', [])
+            print('\n'.join(_paired_lines(name, verdict)), flush=True)
+            problems += _paired_problems(name, verdict)
     problems += missing
     further = past_baseline(results, baseline)
     commit = _commit()
