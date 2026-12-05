@@ -26,7 +26,7 @@ from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
-from ..runtime.supervision import report as stuck_report
+from ..runtime.supervision import hold_report, report as stuck_report
 from ..stalls import LoopGuard, StallWatch, collected
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
@@ -815,7 +815,8 @@ class Emulator(EmulatorBase):
                                      park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
                                      battle=lambda: battle_key(self.snapshot),
                                      call_off=lambda: league_run_under_way(self.policy),
-                                     entry=lambda: Emulator._league_entry(self) is not None)
+                                     entry=lambda: Emulator._league_entry(self) is not None,
+                                     place=lambda: self.snapshot.map_name)
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
@@ -827,6 +828,8 @@ class Emulator(EmulatorBase):
                 capture.keep(self, 'repeat', why)
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
+            if rung.row:
+                self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH), self.snapshot)
             self._reset_watch()
             return
         if rung.call_off:

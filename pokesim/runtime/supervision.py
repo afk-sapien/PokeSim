@@ -49,6 +49,8 @@ MONITOR_KEY = 'supervisor-monitor-v1'
 # Reloads in a row without new progress before the run is reported as stalled, and the report's title.
 STALL_RELOADS = 3
 STALL_TITLE = 'Stuck? The adventure had to reload three times'
+# The journal entry's title for a battle the run stays in, once for each battle.
+HOLD_TITLE = 'Stuck in a battle'
 # The reload from which a run stuck inside the League restarts the attempt from its entry save.
 LEAGUE_RELOADS = 2
 # League attempts restarted from the entry save without a new Hall of Fame entry before the run is
@@ -217,6 +219,8 @@ class Rung:
     # For a battle reload, the battle it leaves and the save it goes to, which the ladder keeps once a save
     # loaded (Supervisor.loaded).
     battle: list | None = None
+    # A hold in a battle that has no journal row yet. The caller writes one (hold_report).
+    row: bool = False
     # A restart from the League entry save that calls the League run under way off, which is how Gold,
     # Silver and Crystal give one up (Supervisor.climb).
     call_off: bool = False
@@ -237,6 +241,12 @@ def report(why, place):
     return STALL_TITLE, f'{why.capitalize()} at {place} and {STALL_RELOADS - 1} reloads did not help.'
 
 
+def hold_report(hold):
+    """The title and body of the journal entry for a battle the run stays in (Supervisor.hold)."""
+    return (HOLD_TITLE, f'Reloading again would only replay the {hold["kind"]} battle at {hold["place"]}, '
+                        'so the run stays in it.')
+
+
 class Supervisor:
     """The reload ladder of one adventure, the same in Red, Blue and Yellow and in Gold, Silver and Crystal.
 
@@ -251,6 +261,11 @@ class Supervisor:
         # The battle the last battle reload left (battle_key) and the save it went to, until new progress
         # starts the ladder again.
         self.battle = saved.get('battle')
+        # The battle a hold leaves the run in, its kind (trainer or wild) and place, for the status, until
+        # the battle ends or the ladder starts again. And the last battle held that got a journal row, so
+        # each battle gets one, until new progress.
+        self.hold = saved.get('hold')
+        self.noted = saved.get('noted')
         # The most Hall of Fame entries seen, and the League restarts since the last new one.
         seen, restarts = saved.get('league', (0, 0))
         self.league = (int(seen), int(restarts))
@@ -274,7 +289,7 @@ class Supervisor:
     def reset(self):
         """Start the ladder again from the bottom, after new progress or after giving up on a goal."""
         if self.reloads or self.exhausted:
-            self.reloads, self.exhausted, self.battle = 0, False, None
+            self.reloads, self.exhausted, self.battle, self.hold = 0, False, None, None
             self._save()
 
     def may_park(self, reload_after_park):
@@ -283,7 +298,8 @@ class Supervisor:
         return not reload_after_park or self.reloads == 0
 
     def climb(self, why, give_up, *, looping=lambda: None, in_league=lambda: False, park=None,
-              reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False, entry=lambda: True):
+              reload_after_park=True, battle=lambda: None, save=None, call_off=lambda: False, entry=lambda: True,
+              place=lambda: ''):
         """The next rung for a run stuck because of ``why``.
 
         ``give_up`` stands down whatever every reload left stuck and says whether there was anything.
@@ -291,7 +307,8 @@ class Supervisor:
         the League, and ``entry`` whether the League entry save can load, else the restart goes to a
         recent save. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
-        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason.
+        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason, and
+        ``place`` its place's name, asked only when a hold keeps it.
 
         The same reload is not repeated: when the last battle reload left this battle, with no progress
         since, and this reload would go to the same save, it changed nothing, so the stretch ends at once
@@ -324,9 +341,16 @@ class Supervisor:
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if spent or looping():
             first, self.exhausted = not self.exhausted, True
-            if first:
+            # A hold in a battle keeps it for the status, and the first hold of each battle gets a journal row.
+            row = battle is not None and battle != self.noted
+            keep = battle is not None and (self.hold is None or row)
+            if keep:
+                self.hold = {'kind': 'trainer' if battle[1] == 2 else 'wild', 'place': place()}
+            if row:
+                self.noted = battle
+            if first or keep or row:
                 self._save()
-            return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat), loop=not spent)
+            return self._tripped(why, Rung(HOLD, self.reloads, first=first, repeat=repeat, row=row), loop=not spent)
         if park is not None and self.may_park(reload_after_park) and park():
             self.reloads += 1
             self._save()
@@ -383,7 +407,7 @@ class Supervisor:
         if not due or not call_off():
             return False
         self.league = (self.league[0], 0)
-        self.reloads, self.exhausted, self.battle = 0, False, None
+        self.reloads, self.exhausted, self.battle, self.hold = 0, False, None, None
         self._save()
         return True
 
@@ -401,8 +425,11 @@ class Supervisor:
         if scored(snapshot):
             # The motion of a party the PC is writing is no motion.
             self.ledger.look(snapshot, durable(reasons))
-        if restarts_ladder(reasons) and (self.reloads or self.exhausted):
-            self.reloads, self.exhausted, self.battle, self.unkept = 0, False, None, True
+        if restarts_ladder(reasons) and (self.reloads or self.exhausted or self.noted):
+            self.reloads, self.exhausted, self.battle, self.hold, self.noted, self.unkept = 0, False, None, None, None, True
+        elif self.hold is not None and not getattr(snapshot, 'in_battle', 0):
+            # The held battle ended, where the battle clock clears too.
+            self.hold, self.unkept = None, True
         if self.unkept:
             try:
                 self._save()
@@ -502,7 +529,8 @@ class Supervisor:
         """The status page's progress line, the same in all six games.
 
         ``achievement`` is the newest journal achievement, ``last_reload`` the real time of the last
-        reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's.
+        reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's, and
+        ``hold`` the battle a hold leaves the run in, which the watchdog's stalled alert names.
         """
         age = max(0, int(now - achievement['ts'])) if achievement else None
         if self.stuck(stall, frames, held=held, waiting=waiting, loop=loop):
@@ -515,11 +543,12 @@ class Supervisor:
             state = 'making_progress' if age is not None and age < FRESH_SECONDS else 'exploring'
         return {'state': state, 'quiet_game_minutes': stall.game_minutes(frames) if stall is not None else 0,
                 'last_achievement': {'id': achievement['id'], 'title': achievement['title'], 'ts': achievement['ts'],
-                                     'age_seconds': age} if achievement else None}
+                                     'age_seconds': age} if achievement else None,
+                'hold': dict(self.hold) if self.hold else None}
 
     def _save(self):
         if self.store is not None:
             self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'battle': self.battle,
-                                 'league': list(self.league),
+                                 'hold': self.hold, 'noted': self.noted, 'league': list(self.league),
                                  'losses': self.loss_loop.state_dict()})
         self.unkept = False

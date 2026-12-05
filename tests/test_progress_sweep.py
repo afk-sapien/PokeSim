@@ -98,6 +98,19 @@ def test_red_at_the_league_is_not_stalled_for_as_long_as_the_original_took(sweep
     assert [title for title, _ in sweep.sent] == ['Needs attention', 'Recovered']
 
 
+def test_the_stalled_alert_names_the_battle_a_hold_leaves_the_game_in(sweep):
+    for row in RED_STORY:
+        sweep.adventure.row(row)
+    sweep.adventure.event(RED_LAST_AREA, 'map')
+    last = RED_STORY[-1][0]
+    held = status(progress={'last_achievement': {'id': 7}, 'hold': {'kind': 'trainer', 'place': 'Route 22'}})
+    sweep.start(last, seen=held)
+    stalled = sweep.at(last + 2 * 15684 + 60)
+    assert [row['message'] for row in stalled] == [
+        'Mischievous Badge Hunt has gone 8 hours and 43 minutes without a badge, a new area, a new Pokédex entry '
+        'or a League win, at 8 badges. It is held in a trainer battle at Route 22.']
+
+
 def test_a_gen2_postgame_that_only_gains_trainee_levels_is_not_stalled(sweep):
     sweep.adventure.row(SILVER)
     start = SILVER[0]

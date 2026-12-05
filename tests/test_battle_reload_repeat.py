@@ -18,8 +18,8 @@ from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
 from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
-from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, MAX_RELOADS, NEVER_ENDED, RELOAD, Supervisor,
-                                         battle_key)
+from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, HOLD_TITLE, MAX_RELOADS, NEVER_ENDED, RELOAD,
+                                         Supervisor, battle_key, hold_report)
 from test_league_call_off import crystal_league, red_league
 from test_supervision import never, pokemon, seen
 
@@ -175,9 +175,9 @@ def test_a_league_entry_save_the_last_restart_could_not_load_is_still_tried(firs
     def entry(stall):
         return first if stall == 0 else 'ok'
     steps, supervisor, _ = red_league(CANNOT_END, project=False, wins=0, same=True, entry=entry)
-    assert steps == ['reload', 'restart'] and supervisor.exhausted
+    assert steps == ['reload', 'restart', 'hold'] and supervisor.exhausted
     steps, supervisor = crystal_league(CANNOT_END, same=True, held='story', entry=entry)
-    assert steps == ['reload', 'restart'] and supervisor.exhausted
+    assert steps == ['reload', 'restart', 'hold'] and supervisor.exhausted
 
 
 def test_a_league_run_whose_entry_save_cannot_load_reloads_to_the_cap_as_before():
@@ -214,7 +214,7 @@ def test_a_crystal_league_repeat_keeps_one_capture_whether_it_is_called_off_or_h
     # kept none.
     bundles = kept(monkeypatch)
     steps, _ = crystal_league(CANNOT_END, same=True, held=held)
-    assert steps[-1] == ('called off' if held == 'league_loop' else 'restart')
+    assert steps[-1] == ('called off' if held == 'league_loop' else 'hold')
     assert bundles == [('repeat', CANNOT_END)]
 
 
@@ -244,6 +244,85 @@ def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(m
         emu.stuck_frame = emu.battle_frame = emu.frame
         Gen2Emulator._check_guards(emu)
     assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled
+
+
+def holding(supervisor, at=None, place='Route 22'):
+    """One guard trip that holds in the battle ``at`` (by default battle()) at ``place``."""
+    return supervisor.climb(CANNOT_END, lambda: False, battle=at or battle(), place=lambda: place)
+
+
+def fighting(*party):
+    """A reading in a trainer battle that achieves nothing new."""
+    return SimpleNamespace(**vars(seen(*party)), in_battle=2)
+
+
+def test_a_held_battle_gets_one_journal_row_and_the_status_names_it_until_it_ends():
+    # Neither the status nor the journal named the battle a hold left the run in. Each guard trip while
+    # held asks the ladder again, and adds no row.
+    supervisor = Supervisor()
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    trip(supervisor, CANNOT_END)
+    rungs = [holding(supervisor) for _ in range(3)]
+    assert [(rung.kind, rung.row) for rung in rungs] == [(HOLD, True), (HOLD, False), (HOLD, False)]
+    hold = {'kind': 'trainer', 'place': 'Route 22'}
+    supervisor.progressed(fighting(pokemon(900)), 3, 0)
+    assert supervisor.hold == hold and supervisor.progress(None, 0, 0)['hold'] == hold
+    assert hold_report(hold) == (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 22, '
+                                             'so the run stays in it.')
+    # The battle ends, and the status stops naming it. The same battle held again adds no row.
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    assert supervisor.hold is None and supervisor.progress(None, 0, 0)['hold'] is None
+    assert not holding(supervisor).row and supervisor.hold == hold
+    # Another battle held adds one.
+    wild = battle(kind=1)
+    trip(supervisor, CANNOT_END, at=wild)
+    assert holding(supervisor, wild, 'Route 2').row and supervisor.hold == {'kind': 'wild', 'place': 'Route 2'}
+    # New progress starts the count again, so the first battle held after it gets a row again.
+    supervisor.progressed(seen(pokemon(1000)), 3, 0)
+    assert supervisor.hold is None
+    trip(supervisor, CANNOT_END)
+    assert holding(supervisor).row
+
+
+def test_the_held_battle_is_kept_across_a_restart_and_a_give_up_clears_it(tmp_path):
+    from pokesim.store import Store
+    store = Store(tmp_path / 'adventure')
+    trip(Supervisor(store), CANNOT_END)
+    assert holding(Supervisor(store)).row
+    supervisor = Supervisor(store)
+    assert supervisor.hold == {'kind': 'trainer', 'place': 'Route 22'}
+    # A worker restart in the same battle adds no row.
+    assert not holding(supervisor).row
+    supervisor.reset()
+    assert Supervisor(store).hold is None
+
+
+def test_red_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
+    emu, _, _ = red(monkeypatch, TOWER_4F)
+    rows = []
+    emu._handle_events = lambda events, snapshot: rows.extend((event.type, event.title, event.body) for event in events)
+    for _ in range(4):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    place = emu.snapshot.map_name
+    assert rows == [('stall', HOLD_TITLE, f'Reloading again would only replay the trainer battle at {place}, '
+                                          'so the run stays in it.')]
+    assert emu.supervisor.hold == {'kind': 'trainer', 'place': place}
+
+
+def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
+    from test_gen2_park import hunting
+    kept(monkeypatch)
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0)
+    emu, _, events = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu.policy.hopeless_battle = lambda snapshot: True
+    Gen2Emulator._check_guards(emu)
+    for _ in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        Gen2Emulator._check_guards(emu)
+    assert [(event.title, event.body) for event in events if event.type == 'stall'] == [
+        (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 32, so the run stays in it.')]
 
 
 def test_gold_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):

@@ -39,7 +39,7 @@ from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key
+from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, LoopGuard, StallWatch, held  # noqa: F401
@@ -698,7 +698,8 @@ class Emulator(EmulatorBase):
                                      looping=lambda: guard and guard.looping(self.store),
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
                                      battle=lambda: battle_key(snapshot),
-                                     entry=lambda: Emulator._league_entry(self) is not None)
+                                     entry=lambda: Emulator._league_entry(self) is not None,
+                                     place=lambda: snapshot.map_name)
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
@@ -710,6 +711,8 @@ class Emulator(EmulatorBase):
                 capture.keep(self, 'repeat', why)
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
+            if rung.row:
+                self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH)], snapshot)
             Emulator._reset_watch(self)
             return
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
