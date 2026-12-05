@@ -28,6 +28,7 @@ from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
+from .runtime import ledger as progress_ledger
 from .runtime.achievement import ACTIVITY, Achievements, durable
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
 from .runtime.ledger import LAST_RUNG
@@ -510,6 +511,15 @@ def attach(host, policy):
         snapshot, key, species, losses=getattr(policy, 'losses', None))
     if hasattr(policy, 'collection'):
         policy.collection.repeats = host.invariants.repeats
+
+
+def worker(host, generation):
+    """The counters of a live worker on ``host``, built at boot and again at an owner restart by this one
+    helper, so the two cannot differ: the progress ledger hears each climb, and the Quiet rung reads the
+    frames a healthy hunt spent from its budget through the host's store (progress_events.exempt), which
+    Gold, Silver and Crystal leave at 0."""
+    return Invariants(generation, acted=lambda frame, kind: progress_ledger.of(host).acted(frame, kind),
+                      supervised=True, exempt=lambda: progress_events.exempt(host.store))
 
 
 def decided(host, snapshot, memory, preparation=None):

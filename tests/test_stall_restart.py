@@ -205,6 +205,20 @@ def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tm
         assert not store.get(KEY) and not store.get(progress_events.WATCH_KEY)
 
 
+def test_the_quiet_rung_after_an_owner_restart_reads_the_exempt_count_as_at_boot(tmp_path):
+    """The counters an owner restart built read no exempt count, so the Quiet rung counted a healthy hunt's
+    frames as quiet until the worker was built again. Boot and restart build them in one helper."""
+    with closing(Store(tmp_path)) as store:
+        emu = red_shell(store)
+        emu._boot, emu.input_epoch = Mock(), 0
+        emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
+        emu.stall = quiet_stretch()
+        store.exempt = lambda: emu.play_clock.exempt
+        emu._handle_command('restart', None)
+        emu.play_clock.exempt = 40 * MINUTE
+        assert emu.invariants.quiet.counted(100 * MINUTE) == 60 * MINUTE
+
+
 def test_a_red_worker_built_again_on_its_store_goes_on_with_the_stretch_and_the_hunts_rate(tmp_path):
     rom = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
     if not rom.exists():

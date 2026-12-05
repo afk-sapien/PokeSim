@@ -37,7 +37,6 @@ from .runtime import battle_clock, capture, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
-from .runtime import ledger as progress_ledger
 from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
@@ -135,8 +134,7 @@ class Emulator(EmulatorBase):
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
         store.exempt = lambda: self.play_clock.exempt
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True, exempt=store.exempt)
+        self.invariants = invariants.worker(self, 1)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None
         self.prev_snapshot: Snapshot | None = None
@@ -1010,8 +1008,7 @@ class Emulator(EmulatorBase):
         from .goal_time import GoalTime
         self.pb.stop(save=False)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(1, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 1)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
         if watch := getattr(self, 'goal_watch', None):

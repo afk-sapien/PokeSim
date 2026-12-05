@@ -223,8 +223,7 @@ class Emulator(EmulatorBase):
         # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
         self.stall = worker_watch(store, store.get(STALL_KEY))
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 2)
         self.reloads = 0
         self.last_reload = 0.0
         self.supervisor = Supervisor(store)
@@ -1047,8 +1046,7 @@ class Emulator(EmulatorBase):
         # watch clocks still pointed at its frames, which kept the guards and reward checks off.
         self.supervisor = Supervisor(self.store)
         self.loop_guard = LoopGuard(lambda: self.play_clock.frames, replaying=lambda: self.supervisor.reloads > 0)
-        self.invariants = invariants.Invariants(2, acted=lambda frame, kind: progress_ledger.of(self).acted(frame, kind),
-                                                supervised=True)
+        self.invariants = invariants.worker(self, 2)
         self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
                                 config.STALL_ALERT_REPEAT_HOURS)
         self._reset_watch()
