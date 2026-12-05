@@ -180,6 +180,10 @@ BIT_DUNGEON_WARP = 4
 W_SAFARI_ZONE_GAME_OVER = 0xDA46
 W_FONT_LOADED = 0xCFC4
 BIT_FONT_LOADED = 0
+# wSpritePlayerStateData1PictureID: the player's picture id (1) in the player's sprite slot. Only
+# ResetPlayerSpriteData writes it (home/reset_player_sprite.asm).
+W_PLAYER_PICTURE_ID = 0xC100
+PLAYER_PICTURE_ID = 0x01
 # Each state in which the game ignores the D-pad, as (name, address, mask). The joypad read drops the D-pad
 # under wJoyIgnore and every button under BIT_DISABLE_JOYPAD, and a simulated pad replaces it
 # (engine/joypad.asm, home/overworld.asm). A trainer who spotted the player holds them until the battle
@@ -187,7 +191,10 @@ BIT_FONT_LOADED = 0
 # (home/overworld.asm). A text box is the overworld loop waiting inside DisplayTextID, which sets
 # BIT_FONT_LOADED before any person's or sign's text, the start menu or, in Yellow, the walking partner's
 # text, and CloseTextDisplay clears it as the box closes (engine/menus/display_text_id_init.asm,
-# home/text_script.asm). A step tried in any of them did not meet a wall.
+# home/text_script.asm). In Yellow a map script can run the walking partner's scripted walk in place of the
+# overworld loop: it swaps the player's sprite slot with the partner's as it starts and swaps them back when
+# done (pokeyellow's partner movement code), so in between the player's slot holds another picture id. The
+# Fan Club's map script is one that runs it. A step tried in any of them did not meet a wall.
 MOVEMENT_HOLDS = (
     ('a scene ignores the D-pad', W_JOY_IGNORE, JOY_DPAD),
     ('every button dropped', W_STATUS_FLAGS5, 1 << BIT_DISABLE_JOYPAD),
@@ -198,6 +205,7 @@ MOVEMENT_HOLDS = (
     ('warp from a map script', W_STATUS_FLAGS3, 1 << BIT_WARP_FROM_CUR_SCRIPT),
     ('fly or dungeon warp', W_STATUS_FLAGS6, 1 << BIT_FLY_WARP | 1 << BIT_DUNGEON_WARP),
     ('a text box open', W_FONT_LOADED, 1 << BIT_FONT_LOADED),
+    ("the walking partner's scripted walk", W_PLAYER_PICTURE_ID, 0xFF ^ PLAYER_PICTURE_ID),
 )
 # wCompletedInGameTradeFlags: 2 bytes, one bit per in-game trade, set once that trade is done.
 W_COMPLETED_IN_GAME_TRADE_FLAGS = 0xD737

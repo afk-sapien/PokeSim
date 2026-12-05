@@ -22,6 +22,7 @@ HOLDS = {
     'warp from a map script': (0xD72D, 1 << 3),
     'fly or dungeon warp': (0xD732, 1 << 3),
     'a text box open': (0xCFC4, 1 << 0),
+    "the walking partner's scripted walk": (0xC100, 0x49),
 }
 # A text box as a Yellow run showed it: wFontLoaded bit 0 set and hTextID naming who speaks. An A at the
 # walking partner opens its text (id 212) and an A at a Lavender townsperson opens theirs (sprite 3). The

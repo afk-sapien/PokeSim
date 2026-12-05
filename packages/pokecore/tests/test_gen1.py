@@ -174,6 +174,8 @@ HOLDS = [
     ('warp from a map script', 0xD72D, 0xD72C, 1 << 3),
     ('fly or dungeon warp', 0xD732, 0xD731, 1 << 4),
     ('a text box open', 0xCFC4, 0xCFC3, 1 << 0),
+    # Sprite data sits below the Yellow shift. 0x49 is the walking partner's picture id, swapped in by its walk.
+    ("the walking partner's scripted walk", 0xC100, 0xC100, 0x49),
 ]
 
 
@@ -193,6 +195,8 @@ def test_movement_ignored_leaves_out_bits_that_hold_nothing():
     # wJoyIgnore's A and B, wStatusFlags5 bit 2 (A only), wStatusFlags7 bit 4 (the map script to run) and
     # wMovementFlags bit 6.
     raw[0xCD6B], raw[0xD730], raw[0xD733], raw[0xD736] = 0x03, 1 << 2, 1 << 4, 1 << 6
+    # The player's own picture id (1) in the player's sprite slot.
+    raw[0xC100] = 0x01
     assert gen1.movement_ignored(raw) is None
     # The Pokémon Tower fight setup: bit 4 with wCurOpponent set, so the loop starts the battle before the pad.
     raw[0xD059] = 0xC8
