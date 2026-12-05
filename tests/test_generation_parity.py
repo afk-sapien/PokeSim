@@ -153,7 +153,7 @@ def common(emu, store):
     emu.started_at, emu.stuck_frame = now - 600, 0
     emu.last_activity, emu.last_reload, emu.fatal_error, emu.reloads = time.monotonic(), 0.0, None, 1
     emu.thread = SimpleNamespace(is_alive=lambda: True)
-    emu.stall = SimpleNamespace(stalled=lambda *_: False, game_minutes=lambda *_: 1)
+    emu.stall = SimpleNamespace(stalled=lambda *_: False, game_minutes=lambda *_: 1, limits=lambda *_: (60, 120))
     # An hour of play, counted in frames.
     emu.play_clock = PlayClock({'frames': 3600 * 60, 'initialized': True})
     emu.last_achievement = {'id': 1, 'title': 'Caught a Pokémon', 'ts': now - 30}
