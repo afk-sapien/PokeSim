@@ -162,6 +162,11 @@ class Detour(Errand):
                     self.next_conversation = DETOUR_REST.until(policy.clock)
                     policy.mode = 'following a curiosity'
                     facing = goal.facing_at(pos)
+                    # A townsperson who walks about may have left the tile the detour set out for. An A at that
+                    # tile talks to no one, or to whoever stepped onto it: in Yellow, the walking partner.
+                    dx, dy = DIRS[facing]
+                    if self.walked_off(policy, s, key, (s.x + dx, s.y + dy)):
+                        return None
                     if mem[W_FACING] != FACING[facing]:
                         self.excursion = (goal, expires, key)
                         return tap(facing, 4, 12)
@@ -237,6 +242,14 @@ class Detour(Errand):
                     self.excursion = (goal, s.frame + 900, key)
                     return self.act(policy, s, mem, main_goal)
         return None
+
+    @staticmethod
+    def walked_off(policy, s, key, tile):
+        """Whether the townsperson the curiosity ``key`` names walks about and stands off ``tile`` now."""
+        name = key.split(':', 1)[1]
+        positions = policy.nav.live_positions if policy.nav.live_map == s.map else []
+        return any(o[4] == name and o[3] == 'WALK' and i < len(positions) and positions[i] != tile
+                   for i, o in enumerate(WORLD.get(s.map, {}).get('objects', [])))
 
     def chat(self, policy, snapshot, mem):
         """The press that talks to a person or reads a sign one step from the path, or None to walk on."""

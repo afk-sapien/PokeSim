@@ -74,3 +74,4 @@ Open item 1 above. Three Yellow rows were traced frame by frame. Each was an A p
 
 1. A text box holds the player. It is the ninth row of section 2.
 2. The partner is no wall. pokeyellow's `CollisionCheckOnLand` (home/overworld.asm:1237-1249) lets a step pass through the following partner once wPikachuCollisionCounter runs out, and only a turn sets it, to 8 frames (`:189`). Its tile is not added to the occupied set, where it would close the tile behind the player on every route.
+3. A curiosity detour reads its townsperson's tile once, when it picks them (`policies/errands.py:211-220`). Before the A it reads the live tile again, and if a townsperson who walks about stands off the tile it faces, the detour ends with no press.
