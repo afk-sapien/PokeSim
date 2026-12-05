@@ -10,6 +10,9 @@ class PlayClock:
         # The frames a healthy hunt spent from its budget (invariants.spare), which count as no quiet. Every
         # quiet clock reads this one count, and it is kept in the same write as the frames.
         self.exempt = int(data.get('exempt', 0))
+        # The frame of the last decision that ran spare, which every quiet threshold reads up to
+        # (progress_events.settled). Not kept: the first read after a restart charges nothing.
+        self.settled = None
 
     def seed(self, cartridge_seconds):
         if not self.initialized:

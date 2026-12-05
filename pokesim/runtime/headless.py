@@ -31,7 +31,7 @@ class RunClock:
     a healthy hunt spent from its budget, which no quiet clock counts (invariants.spare)."""
 
     def __init__(self, run):
-        self.run, self.exempt = run, 0
+        self.run, self.exempt, self.settled = run, 0, None
 
     @property
     def frames(self):
@@ -62,7 +62,8 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.adapter.boot(self, rom, trace=trace, fair_wild_dvs=fair_wild_dvs)
         from ..invariants import Invariants
         # The waste counters the application's worker keeps, counted at each decision (adapter.decided).
-        self.invariants = Invariants(self.generation, exempt=lambda: self.play_clock.exempt)
+        self.invariants = Invariants(self.generation, exempt=lambda: self.play_clock.exempt,
+                                     settled=lambda frame: progress_events.settled(getattr(self, 'store', None), frame))
         self.policy = self.adapter.new_policy(self, seed)
         # The goals' stand-downs count on the run's frames, which a reload keeps, as the PlayClock does live.
         self.policy.monitor_tables = Tables(clock=lambda: self.frame)
@@ -128,6 +129,7 @@ class HeadlessRun(runtime_trace.HeadlessPins):
         self.store = Store(Path(self.store_dir.name))
         self.store.clock = lambda: self.frame
         self.store.exempt = lambda: self.play_clock.exempt
+        self.store.settled = lambda: self.play_clock.settled
 
     def manifest(self):
         """The manifest a checkpoint of this moment carries."""

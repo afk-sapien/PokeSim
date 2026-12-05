@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from pokesim import progress_events
 from pokesim.events import RunMemory
-from pokesim.invariants import Invariants, attach, decided, spare
+from pokesim.invariants import Invariants, attach, decided, note_climb, spare
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.ledger import ProgressLedger
 from pokesim.stalls import ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE as MINUTE, worker_watch
@@ -72,7 +72,9 @@ def worker(store, collection):
     host = SimpleNamespace(store=store, policy=SimpleNamespace(collection=collection), play_clock=PlayClock())
     store.clock = lambda: host.play_clock.frames
     store.exempt = lambda: host.play_clock.exempt
-    host.invariants, host.stall = Invariants(1, exempt=store.exempt), worker_watch(store)
+    store.settled = lambda: host.play_clock.settled
+    host.invariants = Invariants(1, exempt=store.exempt, settled=lambda frame: progress_events.settled(store, frame))
+    host.stall = worker_watch(store)
     attach(host, host.policy)
     host.supervisor = SimpleNamespace(ledger=ProgressLedger(store))
     host.stall.progress(0, 0.0)
@@ -126,8 +128,11 @@ def quiet(host):
 
 def lines(start, before=0):
     """The plain lines of a stretch whose quiet counts on from ``before`` game minutes at game minute
-    ``start``: the alert at 60 quiet game minutes, and the stall and a ledger rung at 120."""
-    return [(start + 60 - before, 'alert'), (start + 120 - before, 'stall'), (start + 120 - before, 'ledger')]
+    ``start``: the alert at 60 quiet game minutes, and the stall and a ledger rung at 120. The guards' pass
+    runs before the minute's decision and reads up to the last one's frame (progress_events.settled), so
+    the alert and the stall trip at the pass after their line. The ledger reads after the decision."""
+    line = start - before
+    return [(line + 61, 'alert'), (line + 120, 'ledger'), (line + 121, 'stall')]
 
 
 # A cheap hunt that meets a target every 5 game minutes, as its place expects. Its first 4 game minutes
@@ -205,6 +210,50 @@ def test_a_hunt_that_spends_its_budget_on_the_first_decision_back_from_a_trip_ra
     trips, host = play(tmp_path, hunt, 150, meet=5 * MINUTE)
     assert not hunt.hunting and host.play_clock.exempt == (30 - FIRST) * MINUTE
     assert trips == lines(40, before=FIRST + 10)
+
+
+def test_a_guard_between_decisions_counts_no_frame_the_next_decision_spares(tmp_path):
+    """The guards run after each action, before the next decision reads the frames it charged
+    (game_loop.act). Ten frames under the lines, a healthy hunt plays 12 more: every threshold reads the
+    frame of the last decision that ran spare, so the guards capture nothing and climb no rung, and the
+    decision spares the 12 frames, which leaves the stretch ten frames under the lines."""
+    line = 120 * MINUTE
+    with closing(Store(tmp_path)) as store:
+        hunt = Hunt(**CHEAP)
+        host = worker(store, hunt)
+        ledger, quiet, stall = host.supervisor.ledger, host.invariants.quiet, host.stall
+        decided(host, SNAPSHOT, RunMemory())
+        ledger.look(SNAPSHOT)
+        # A stretch that charged nothing up to ten frames under the lines, then a healthy hunt.
+        host.play_clock.frames = hunt.frame = line - 10
+        decided(host, SNAPSHOT, RunMemory())
+        ledger.look(SNAPSHOT)
+        host.goal_watch.key, host.goal_watch.found, host.goal_watch.began = 'hunt', 200, 0
+        host.play_clock.frames = frame = line + 2
+        # The guards' pass after the action, a recovery action among them, and a snapshot's ledger read.
+        assert stall.check(frame, frame / 60) is None and not stall.capture_due(frame)
+        assert stall.game_minutes(frame) == 119
+        note_climb(host, 'reload')
+        ledger.look(SNAPSHOT)
+        assert (quiet.rung, ledger.rung) == (0, 0)
+        hunt.decide(frame)
+        decided(host, SNAPSHOT, RunMemory())
+        ledger.look(SNAPSHOT)
+        assert host.play_clock.exempt == 12 and stall.counted(frame) == line - 10
+        assert not stall.stalled(frame) and (quiet.rung, ledger.rung) == (0, 0)
+
+
+def test_a_guard_reads_no_more_than_one_read_behind_where_no_decision_spares(tmp_path):
+    """A trade preparation's decisions run no spare (invariants.decided), and one read charges at most
+    progress_events.READ_FRAMES. So a threshold never reads further back than that, and a stretch with no
+    sparing decision trips its lines as before."""
+    with closing(Store(tmp_path)) as store:
+        host = worker(store, Hunt(price=None))
+        decided(host, SNAPSHOT, RunMemory())
+        frame = host.play_clock.frames = 121 * MINUTE
+        decided(host, SNAPSHOT, RunMemory(), preparation=SimpleNamespace(state=None))
+        assert host.stall.capture_due(frame)
+        assert host.stall.counted(frame) == frame - progress_events.READ_FRAMES
 
 
 def healthy_watch(key):

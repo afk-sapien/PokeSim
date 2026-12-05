@@ -57,6 +57,23 @@ def exempt(store):
     return spent() if spent else 0
 
 
+# The most frames one read charges a hunt's budget (Collection.observe), so the most one decision spares.
+READ_FRAMES = 120
+
+
+def settled(store, frame):
+    """The PlayClock frame every quiet threshold reads at ``frame``: StallWatch's alert, capture and stall,
+    the quiet_unclimbed rung (invariants.Quiet) and the progress ledger's rungs. The guards run between
+    decisions, on frames the next decision's read can charge to a healthy hunt and spare (invariants.spare),
+    and a capture, reload or rung cannot be undone. So a threshold reads the frame of the last decision that
+    ran spare (PlayClock.settled), or READ_FRAMES back where that is later, as no read charges more and a
+    trade preparation's decisions run no spare. ``frame`` before the first such decision and where no hunt is
+    spared, as in Gold, Silver and Crystal."""
+    hook = getattr(store, 'settled', None)
+    at = hook() if hook else None
+    return frame if at is None else min(frame, max(at, frame - READ_FRAMES))
+
+
 def identity(trainer_id, dvs, species):
     """Trainer id, DVs and species, the key that tells two copies of a species apart."""
     return f'{"" if trainer_id is None else trainer_id}:{bytes(dvs).hex()}:{species}'

@@ -134,6 +134,7 @@ class Emulator(EmulatorBase):
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
         store.exempt = lambda: self.play_clock.exempt
+        store.settled = lambda: self.play_clock.settled
         self.invariants = invariants.worker(self, 1)
         invariants.attach(self, self.policy)
         self.snapshot: Snapshot | None = None

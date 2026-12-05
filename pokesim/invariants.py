@@ -165,10 +165,13 @@ class Quiet:
     reading here.
 
     A frame a healthy hunt spent from its budget is no quiet (``exempt``, spare), so the stretch, its rungs
-    and its longest count PlayClock frames less those (``counted``).
+    and its longest count PlayClock frames less those (``counted``). A rung reads up to the frame ``settled``
+    gives (progress_events.settled), so it never counts a frame a decision still to come can spare
+    (``judged``).
     """
 
-    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL, supervised=False, exempt=None):
+    def __init__(self, generation, limit=QUIET_LIMIT, interval=RUNG_INTERVAL, supervised=False, exempt=None,
+                 settled=None):
         self.generation, self.limit, self.interval = generation, limit, interval
         self.since = None
         self.achievements, self.maps = None if supervised else Achievements(), set()
@@ -180,11 +183,17 @@ class Quiet:
         # The frames a healthy hunt spent from its budget now (PlayClock.exempt), or None where no hunt is
         # spared.
         self.exempt = exempt
+        # The frame a rung reads up to at a frame (progress_events.settled), or None to read the frame itself.
+        self.settled = settled
 
     def counted(self, frame):
         """The PlayClock ``frame`` less the frames a healthy hunt spent from its budget by then. Every frame
         the stretch keeps is one of these."""
         return frame - (self.exempt() if self.exempt is not None else 0)
+
+    def judged(self, frame):
+        """The counted frame a rung reads at ``frame``: the settled frame less the exempt frames."""
+        return self.counted(self.settled(frame) if self.settled is not None else frame)
 
     def start(self, at):
         self.since, self.rung, self.due, self.last = at, 0, at + self.limit, None
@@ -209,17 +218,17 @@ class Quiet:
         self.last = at, kind
         if kind == HOLD:
             self.rung = LAST_RUNG
-        elif self.rung < LAST_RUNG and at >= self.since + self.limit:
-            self.rung, self.due = self.rung + 1, at + self.interval
+        elif self.rung < LAST_RUNG and (seen := self.judged(frame)) >= self.since + self.limit:
+            self.rung, self.due = self.rung + 1, seen + self.interval
 
     def look(self, snapshot, trusted, frame, wins=None):
         """Read ``snapshot`` at ``frame``, when the read is ``trusted``, and return the new counts. A rung
         overdue by one interval counts once and passes the stretch on to the next rung."""
-        at = self.counted(frame)
         if self.since is None:
-            self.start(at)
+            self.start(self.counted(frame))
         if trusted and self.achievements is not None and self.durable(snapshot, wins):
             self.progress(frame)
+        at = self.judged(frame)
         counted = 0
         while self.rung < LAST_RUNG and at > self.due + self.interval:
             self.rung, self.due, counted = self.rung + 1, self.due + self.interval, counted + 1
@@ -516,10 +525,11 @@ def attach(host, policy):
 def worker(host, generation):
     """The counters of a live worker on ``host``, built at boot and again at an owner restart by this one
     helper, so the two cannot differ: the progress ledger hears each climb, and the Quiet rung reads the
-    frames a healthy hunt spent from its budget through the host's store (progress_events.exempt), which
-    Gold, Silver and Crystal leave at 0."""
+    frames a healthy hunt spent from its budget and the settled frame through the host's store
+    (progress_events.exempt and settled), which Gold, Silver and Crystal leave at 0 and the frame itself."""
     return Invariants(generation, acted=lambda frame, kind: progress_ledger.of(host).acted(frame, kind),
-                      supervised=True, exempt=lambda: progress_events.exempt(host.store))
+                      supervised=True, exempt=lambda: progress_events.exempt(host.store),
+                      settled=lambda frame: progress_events.settled(host.store, frame))
 
 
 def decided(host, snapshot, memory, preparation=None):
@@ -552,13 +562,16 @@ def spare(host, watch, collection):
 
     A charge carries the key of the project it was charged to and that project's price at the read, so a
     project the decision installs after it judges nothing. The watch judges by the rate of the goal it
-    holds, so a charge to any other project spares nothing."""
+    holds, so a charge to any other project spares nothing.
+
+    Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
+    the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
-    if not charge:
-        return
-    frames, key, price = charge
-    if frames > 0 and key == watch.key and watch.healthy(host.play_clock.frames, price):
-        host.play_clock.exempt += frames
+    if charge:
+        frames, key, price = charge
+        if frames > 0 and key == watch.key and watch.healthy(host.play_clock.frames, price):
+            host.play_clock.exempt += frames
+    host.play_clock.settled = host.play_clock.frames
 
 
 def help_request(host):
@@ -593,15 +606,16 @@ class Invariants:
     once a run but task_repeat, whose four counters each trip on their own and again once their help
     window has passed (REARMED). ``tripped`` maps each tripped class to what last tripped it. ``acted`` is
     told of each recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet).
-    ``exempt`` reads the frames a healthy hunt spent from its budget (Quiet)."""
+    ``exempt`` reads the frames a healthy hunt spent from its budget, ``settled`` the frame a rung reads up
+    to (Quiet)."""
 
-    def __init__(self, generation, limits=None, acted=None, supervised=False, exempt=None):
+    def __init__(self, generation, limits=None, acted=None, supervised=False, exempt=None, settled=None):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
         self.windows = {metric: Window() for metric in ('pc_churn', 'goal_flap', 'task_repeat', 'trade_repeat')}
         self.windows['back_outs'] = Window(back_out_classes)
         self.task = Held(lambda a, b: a is b)
         self.phase = Held(lambda a, b: a == b)
-        self.quiet = Quiet(generation, supervised=supervised, exempt=exempt)
+        self.quiet = Quiet(generation, supervised=supervised, exempt=exempt, settled=settled)
         self.quiet.acted = acted
         # Fed by the live worker (count), and kept over a reload, which is no progress.
         self.repeats = Repeats()

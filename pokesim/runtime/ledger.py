@@ -170,9 +170,9 @@ class ProgressLedger:
         return self.rung < LAST_RUNG and self.counted(now) >= self.due
 
     def counted(self, now):
-        """The PlayClock frame ``now`` less the frames a healthy hunt spent from its budget since the stretch
-        began, the frame its rungs are due by."""
-        return now - max(0, progress_events.exempt(self.store) - self.base)
+        """The settled PlayClock frame at ``now`` (progress_events.settled) less the frames a healthy hunt spent
+        from its budget since the stretch began, the frame its rungs are due by."""
+        return progress_events.settled(self.store, now) - max(0, progress_events.exempt(self.store) - self.base)
 
     @shadow
     def durable(self, why, frame=None):

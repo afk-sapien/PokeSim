@@ -38,13 +38,14 @@ class StallWatch:
     stretch counts the frames played since the last progress less those. ``exempt`` reads that count now,
     or is None where no hunt is spared, as in Gold, Silver and Crystal. The watchdog's alert comes at
     ALERT_GAME_MINUTES of quiet and the stall at ``game_minutes`` (docs/design/progress-and-recovery.md
-    section 4.3.1)."""
+    section 4.3.1). Every read counts up to the frame ``settled`` gives (progress_events.settled), so no
+    frame a decision still to come can spare is counted, or the frame itself where ``settled`` is None."""
 
-    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, exempt=None):
+    def __init__(self, game_minutes=120, real_minutes=15, repeat_hours=6, exempt=None, settled=None):
         self.game_frames = game_minutes * FRAMES_PER_GAME_MINUTE
         self.real_seconds = real_minutes * 60
         self.repeat_seconds = repeat_hours * 3600
-        self.exempt = exempt
+        self.exempt, self.settled = exempt, settled
         self.frame = self.since = self.alerted = None
         # The exempt frames when the stretch began.
         self.base = 0
@@ -85,11 +86,12 @@ class StallWatch:
         self.base = self.spent()
 
     def counted(self, frame):
-        """Frames of quiet at ``frame``: played since the last progress less those a healthy hunt spent from
-        its budget since. 0 before the stretch begins. It changes nothing."""
+        """Frames of quiet at ``frame``: played since the last progress up to the settled frame, less those a
+        healthy hunt spent from its budget since. 0 before the stretch begins. It changes nothing."""
         if frame is None or self.frame is None:
             return 0
-        return max(0, frame - self.frame - max(0, self.spent() - self.base))
+        at = self.settled(frame) if self.settled is not None else frame
+        return max(0, at - self.frame - max(0, self.spent() - self.base))
 
     def attempt(self):
         """Start holding the clocks for a boss attempt. True when this starts a new attempt."""
@@ -149,11 +151,13 @@ class StallWatch:
 
 
 def worker_watch(store, saved=None):
-    """A worker's StallWatch on the configured lines, reading the exempt frames ``store`` gives
-    (progress_events.exempt) and going on with the quiet stretch ``saved``, which a new game leaves None."""
+    """A worker's StallWatch on the configured lines, reading the exempt frames and the settled frame
+    ``store`` gives (progress_events.exempt and settled) and going on with the quiet stretch ``saved``, which
+    a new game leaves None."""
     from . import config, progress_events
     return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                      config.STALL_ALERT_REPEAT_HOURS, lambda: progress_events.exempt(store)).restore(saved)
+                      config.STALL_ALERT_REPEAT_HOURS, lambda: progress_events.exempt(store),
+                      lambda frame: progress_events.settled(store, frame)).restore(saved)
 
 
 def held(snapshot):

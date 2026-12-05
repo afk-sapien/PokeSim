@@ -1237,7 +1237,7 @@ class Collection:
     def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
                 settling=False):
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
-        delta = max(0, min(120, raw))
+        delta = max(0, min(progress_events.READ_FRAMES, raw))
         self.last_frame = s.frame
         self.charged = None
         self.completed_champion |= champion(s)
