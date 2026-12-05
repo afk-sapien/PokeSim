@@ -58,6 +58,7 @@ Each design's status line says what is built. Its "Today" describes main when it
 - [Progress and recovery](design/progress-and-recovery.md): proposed, not built. One progress ledger on the PlayClock with a durable tier and an activity tier, one five-rung recovery ladder that every stall guard climbs, and a fifth invariant counter for a quiet stretch that climbs no rung, proven in shadow on store copies and stall bundles before it acts.
 - [Ending every hold](design/live-loss-loop.md): proposed, not built. Every hold gets one game hour of played frames, then the existing ladder tries once more, so no hold waits for a person.
 - [Nightly postgame soak](design/nightly-soak.md): proposed, not built. The six deep postgame fixtures played 24 game hours each after the nightly suite, niced under the heavy lock and yielding to any heavy run that waits, failing the night on any of the five invariant classes. Measured at 428 game hours per real hour for the batch on the test machine.
+- [Readiness after any trainer loss](design/area-readiness.md): not built. The loss bar after a second loss to any trainer at one place, counting only members able to hurt the foe that won, measured on 23 paired seeds per start. It slows the hosted Gen II saves and gains nothing on the Gen I Tower, since one more try costs less than two levels of training.
 
 ## Historical records
 
