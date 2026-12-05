@@ -172,6 +172,7 @@ def improved(store, db, species, dvs, identity=None):
     noted = watch.expected.pop((species, packed(dvs)), None) if watch is not None else None
     if noted:
         record(db, 'improve', frame=frame(store), goal=noted[0], tier=noted[1], species=species, identity=identity)
+        watch.kept = True
 
 
 def queued(kind, **fields):
@@ -230,6 +231,16 @@ class GoalWatch:
         self.found, self.began = 0, None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
+        # Whether a copy noted in ``expected`` arrived since the last take_kept.
+        self.kept = False
+
+    def take_kept(self):
+        """Whether a copy noted in ``expected`` arrived and wrote its improve row since the last call.
+        Gold, Silver and Crystal count no rise in Pokémon held (stalls.GEN1_HELD_RISE), so their worker
+        restarts its stall clock here for a family member or a needed copy, which stalls.collected does
+        not credit. Red, Blue and Yellow count the catch as a rise in Pokémon held."""
+        kept, self.kept = self.kept, False
+        return kept
 
     def healthy(self, at, price):
         """Whether the running hunt meets its targets at a quarter of the expected rate or better at the

@@ -682,18 +682,20 @@ class Emulator(EmulatorBase):
 
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
-        ladder again. A better copy caught and a catch for a linked adventure restart the stall clock and
-        leave the ladder alone (stalls.collected)."""
+        ladder again. A better copy caught, a catch for a linked adventure (stalls.collected) and any copy
+        that wrote an improve row (GoalWatch.take_kept) restart the stall clock and leave the ladder alone."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
         kept = self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(self.data, mon),
                                                              getattr(self.policy, 'demand', None) or {}))
-        if kept:
+        watch = getattr(self, 'goal_watch', None)
+        improved = watch is not None and watch.take_kept()
+        if kept or improved:
             # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
             invariants.note_progress(self)
-            progress_ledger.of(self).durable('collected')
-        if reasons or kept:
+            progress_ledger.of(self).durable('collected' if kept else 'improved')
+        if reasons or kept or improved:
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
