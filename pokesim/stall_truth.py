@@ -68,18 +68,20 @@ def help_kind(request):
 
 
 class HelpWatch:
-    """Writes a ``help`` row when a request starts, or turns into another kind, between status polls."""
+    """Writes a ``help`` row when a request starts, or turns into another kind, between status polls. A
+    tripped counter's request names the frame it tripped on, so each trip is a new request."""
 
     def __init__(self):
-        self.kind = None
+        self.seen = None
         self.lock = threading.Lock()
 
     def observe(self, store, request):
         kind = help_kind(request)
+        seen = (kind, request.get('trip')) if kind else None
         with self.lock:
-            if kind == self.kind:
+            if seen == self.seen:
                 return
-            self.kind = kind
+            self.seen = seen
         if kind:
             write(store, 'help', request=kind, reason=request.get('reason') or '', action=request.get('action') or '')
 

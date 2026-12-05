@@ -68,6 +68,9 @@ LIMITS = {
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
            'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed', 'pick_repeat': 'pick_repeat'}
+# The four counters of the task_repeat class each trip on their own, and again once their help window has
+# passed, so one false trip does not blind the rest. Every other class trips once a run.
+REARMED = frozenset(metric for metric, kind in CLASSES.items() if kind == 'task_repeat')
 # The back-out classes a trip or the report names, commonest first. The rest are counted together.
 NAMED_CLASSES = 3
 # The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
@@ -541,8 +544,9 @@ def achieved(host, reasons):
 
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
-    once a run. ``tripped`` maps each tripped class to what tripped it. ``acted`` is told of each
-    recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
+    once a run but task_repeat, whose four counters each trip on their own and again once their help
+    window has passed (REARMED). ``tripped`` maps each tripped class to what last tripped it. ``acted`` is
+    told of each recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
 
     def __init__(self, generation, limits=None, acted=None, supervised=False):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
@@ -557,7 +561,8 @@ class Invariants:
         # [picks, method] past the pick_repeat limit while the planner found the adventure finished.
         self.finished = None
         self.names, self.tripped, self.stood = {}, {}, []
-        self.when = {}   # The frame each class tripped on.
+        self.when = {}   # The frame each class last tripped on.
+        self.counter_when = {}   # The frame each counter last tripped on.
         self.reset()
 
     def reset(self):
@@ -572,22 +577,29 @@ class Invariants:
         limit = self.limits.get(metric)
         if metric.endswith('_minutes') and limit is not None:
             limit *= MINUTE
-        return limit is not None and value > limit and CLASSES[metric] not in self.tripped
+        return limit is not None and value > limit and self.armed(metric)
+
+    def armed(self, metric):
+        """Whether counter ``metric`` may trip: a task_repeat counter not tripped in its help window, any
+        other while its class has not tripped."""
+        if metric in REARMED:
+            return metric not in self.counter_when or self.frame - self.counter_when[metric] >= WINDOW
+        return CLASSES[metric] not in self.tripped
 
     def trip(self, metric, message, found):
         self.tripped[CLASSES[metric]] = message
-        self.when[CLASSES[metric]] = self.frame
+        self.when[CLASSES[metric]] = self.counter_when[metric] = self.frame
         found.append(CLASSES[metric])
 
     def help(self, frame):
-        """The help request of the class that tripped last, its reason and its class as ``kind``, until 60
-        game minutes after it tripped. None when no class asks."""
+        """The help request of the class that tripped last, its reason, its class as ``kind`` and the frame
+        it tripped on as ``trip``, until 60 game minutes after it tripped. None when no class asks."""
         if not self.when:
             return None
         kind = max(self.when, key=self.when.get)
         if frame - self.when[kind] >= WINDOW:
             return None
-        return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind}
+        return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind, 'trip': self.when[kind]}
 
     def observe(self, policy, snapshot, frame, trade=None, wins=None):
         """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from pokesim import config, invariants
+from pokesim import config, invariants, stall_truth
 from pokesim.emulator import Emulator as Gen1
 from pokesim.events import RunMemory
 from pokesim.gen2.emulator import Emulator as Gen2
@@ -268,6 +268,35 @@ def test_a_menu_task_held_past_its_budget_trips_task_repeat_and_one_that_ends_do
     assert counters.report()['task_minutes'] == [10.0, 'Slots']
 
 
+def test_each_task_counter_trips_on_its_own():
+    # One false trip must not blind the rest. A task_repeat trip left task_minutes, trade_repeat and
+    # trade_minutes unable to trip for the worker's life, since all four trip the task_repeat class.
+    counters, policy = Invariants(2, limits={'task_repeat': 1, 'task_minutes': 10}), gen2_policy()
+    tripped, frame = cast(counters, policy, 2, 0, ('Slots',))
+    assert tripped == ['task_repeat']
+    policy.menu = Task('Radio',)
+    assert counters.observe(policy, read(LEAD), frame) == []
+    assert counters.observe(policy, read(LEAD), frame + 11 * MINUTE) == ['task_repeat']
+    assert counters.tripped['task_repeat'] == 'the Radio menu task held for more than 10 game minutes in one stretch'
+
+
+def test_a_task_counter_trips_again_once_its_help_window_passes_with_one_help_row_a_trip(tmp_path):
+    # The held task never ends, so no poll between the two trips sees the request end.
+    store = Store(tmp_path)
+    store.clock = lambda: 42
+    counters, policy, watch = Invariants(2, limits={'task_minutes': 10}), gen2_policy(), stall_truth.HelpWatch()
+    try:
+        policy.menu = Task('Slots',)
+        found = []
+        for minute in (0, 11, 12, 70, 71, 72):
+            found.append(counters.observe(policy, read(LEAD), minute * MINUTE))
+            watch.observe(store, counters.help(minute * MINUTE))
+        assert found == [[], ['task_repeat'], [], [], ['task_repeat'], []]
+        assert [row['request'] for row in truth(store, 'help')] == ['task_repeat', 'task_repeat']
+    finally:
+        store.close()
+
+
 def test_a_gen1_shortcut_counts_as_a_menu_task():
     counters = Invariants(1, limits={'task_repeat': 1})
     policy = SimpleNamespace(shortcut=SimpleNamespace(machine=None, key=None))
@@ -417,7 +446,7 @@ def play(host, kind):
 
 @pytest.mark.parametrize('kind', list(METRIC))
 @pytest.mark.parametrize('generation', [1, 2])
-def test_a_live_worker_asks_once_for_help_named_by_the_class_that_tripped(tmp_path, generation, kind):
+def test_a_live_worker_asks_for_help_named_by_the_class_that_tripped(tmp_path, generation, kind):
     store = Store(tmp_path)
     store.clock = lambda: 42
     game = (gen1_game, gen2_game)[generation - 1](store, [None])
@@ -438,9 +467,15 @@ def test_a_live_worker_asks_once_for_help_named_by_the_class_that_tripped(tmp_pa
         game.play_clock.frames += 1
         game.stall.progress(game.play_clock.frames, 0)
         assert ask(game) is None
-        play(game, kind)                                     # each class trips once
-        assert ask(game) is None
-        assert [(row['request'], row['reason']) for row in truth(store, 'help')] == [(kind, request['reason'])]
+        play(game, kind)
+        again = ask(game)
+        rows = [(row['request'], row['reason']) for row in truth(store, 'help')]
+        if kind == 'task_repeat':
+            # Its four counters each trip again once the help window has passed, one help row a trip.
+            assert again['kind'] == kind and rows == [(kind, request['reason'])] * 2
+        else:
+            assert again is None                             # every other class trips once a run
+            assert rows == [(kind, request['reason'])]
     finally:
         store.close()
 
@@ -593,7 +628,8 @@ def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_qui
         assert len(playing.loads) == 1
     rung = 2 if saveable else 1
     tripped = playing.invariants.tripped['quiet_unclimbed']
-    assert request == {'reason': f'{REPEATED} quiet_unclimbed: {tripped}.', 'kind': 'quiet_unclimbed'}
+    assert request == {'reason': f'{REPEATED} quiet_unclimbed: {tripped}.', 'kind': 'quiet_unclimbed',
+                       'trip': playing.invariants.when['quiet_unclimbed']}
     assert tripped.endswith(f'rung {rung} was not climbed within {RUNG_INTERVAL // MINUTE} game minutes of coming due')
 
 
