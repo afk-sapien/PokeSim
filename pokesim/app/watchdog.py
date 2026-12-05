@@ -446,7 +446,8 @@ class Watchdog:
         help_request = status.get('help_request')
         if isinstance(help_request, dict):
             reason = str(help_request.get('reason') or 'It needs a hand').rstrip('.')
-            # The worker already sends a Stuck notification at the same moment, so this only shows.
+            # A help request only shows here and sends nothing. A stall has the worker's own Stuck
+            # notifications, but a tripped invariant counter sends none.
             found[f'help:{aid}'] = Problem(f'help:{aid}', 'help_request', f'{name} asked for help. {reason}.',
                                            now, aid, announce=False)
 

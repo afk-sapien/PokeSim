@@ -4,8 +4,9 @@ Six classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
-- task_repeat: one menu task started outside battle, per 60 game minutes, or one trade preparation phase
-  begun, per preparation, or either held past a game-minute budget in one stretch.
+- task_repeat: one menu task started outside battle and outside a running fish hunt's casts, per 60 game
+  minutes, or one trade preparation phase begun, per preparation, or either held past a game-minute budget
+  in one stretch.
 - back_outs: back-outs of a screen, per 60 game minutes, whatever their screen or cause. A trip names the
   classes in its window, each by screen kind, cause, goal and map.
 - quiet_unclimbed: a rung of the recovery ladder overdue by one rung interval, in a quiet stretch with no
@@ -67,6 +68,9 @@ LIMITS = {
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
            'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed', 'pick_repeat': 'pick_repeat'}
+# The four counters of the task_repeat class each trip on their own, and again once their help window has
+# passed, so one false trip does not blind the rest. Every other class trips once a run.
+REARMED = frozenset(metric for metric, kind in CLASSES.items() if kind == 'task_repeat')
 # The back-out classes a trip or the report names, commonest first. The rest are counted together.
 NAMED_CLASSES = 3
 # The trade preparation phases the run itself drives. A rendezvous waits on the other player and the
@@ -266,6 +270,14 @@ def menu_task(policy):
     shortcut = getattr(policy, 'shortcut', None)
     machine = getattr(shortcut, 'machine', None)
     return (machine, shortcut.key) if machine is not None else (None, None)
+
+
+def hunt_cast(policy, menu):
+    """Whether ``menu`` casts the rod a running fish hunt fishes with, the policy's ``hunt_rod``. The hunt's
+    own budget ends a hunt (policies/collection.py spend_budget, gen2/collection.py observe_search), as the
+    battle timeout ends a battle. A Red hunt cast 169 times inside its budget in one game hour."""
+    rod = getattr(policy, 'hunt_rod', None)
+    return rod is not None and getattr(menu, 'item', None) == rod
 
 
 def label(key):
@@ -532,8 +544,9 @@ def achieved(host, reasons):
 
 class Invariants:
     """The counters of one run. ``observe`` after each step returns the classes that just tripped, each
-    once a run. ``tripped`` maps each tripped class to what tripped it. ``acted`` is told of each
-    recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
+    once a run but task_repeat, whose four counters each trip on their own and again once their help
+    window has passed (REARMED). ``tripped`` maps each tripped class to what last tripped it. ``acted`` is
+    told of each recovery action (Quiet.climbed). A live worker's counters are ``supervised`` (Quiet)."""
 
     def __init__(self, generation, limits=None, acted=None, supervised=False):
         self.generation, self.limits = generation, LIMITS[generation] if limits is None else limits
@@ -548,7 +561,8 @@ class Invariants:
         # [picks, method] past the pick_repeat limit while the planner found the adventure finished.
         self.finished = None
         self.names, self.tripped, self.stood = {}, {}, []
-        self.when = {}   # The frame each class tripped on.
+        self.when = {}   # The frame each class last tripped on.
+        self.counter_when = {}   # The frame each counter last tripped on.
         self.reset()
 
     def reset(self):
@@ -563,22 +577,29 @@ class Invariants:
         limit = self.limits.get(metric)
         if metric.endswith('_minutes') and limit is not None:
             limit *= MINUTE
-        return limit is not None and value > limit and CLASSES[metric] not in self.tripped
+        return limit is not None and value > limit and self.armed(metric)
+
+    def armed(self, metric):
+        """Whether counter ``metric`` may trip: a task_repeat counter not tripped in its help window, any
+        other while its class has not tripped."""
+        if metric in REARMED:
+            return metric not in self.counter_when or self.frame - self.counter_when[metric] >= WINDOW
+        return CLASSES[metric] not in self.tripped
 
     def trip(self, metric, message, found):
         self.tripped[CLASSES[metric]] = message
-        self.when[CLASSES[metric]] = self.frame
+        self.when[CLASSES[metric]] = self.counter_when[metric] = self.frame
         found.append(CLASSES[metric])
 
     def help(self, frame):
-        """The help request of the class that tripped last, its reason and its class as ``kind``, until 60
-        game minutes after it tripped. None when no class asks."""
+        """The help request of the class that tripped last, its reason, its class as ``kind`` and the frame
+        it tripped on as ``trip``, until 60 game minutes after it tripped. None when no class asks."""
         if not self.when:
             return None
         kind = max(self.when, key=self.when.get)
         if frame - self.when[kind] >= WINDOW:
             return None
-        return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind}
+        return {'reason': f'{REPEATED} {kind}: {self.tripped[kind]}.', 'kind': kind, 'trip': self.when[kind]}
 
     def observe(self, policy, snapshot, frame, trade=None, wins=None):
         """Count what the run did up to ``frame``. ``trade`` is the trade preparation's state, if one is
@@ -590,9 +611,11 @@ class Invariants:
         if self.stood:
             self.quiet.climbed(frame, STAND_DOWN)
         menu, key = menu_task(policy)
-        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle.
+        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle. A fish
+        # hunt's cast is its budget's to judge. A cast still held too long trips task_minutes.
         outside = not getattr(snapshot, 'in_battle', 0)
-        self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=outside)
+        counted = outside and not hunt_cast(policy, menu)
+        self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=counted)
         phase = (trade or {}).get('phase')
         self.look_held(self.phase, 'trade', phase, phase, frame, phase in TIMED_PHASES, found)
         if phase is None:
