@@ -603,6 +603,12 @@ class OldChecks:
     def owned(self, ts, frame):
         self.stall.progress(frame, ts)
 
+    def row(self, row, ts, frame):
+        # A Gen II worker restarts on a copy that wrote an improve row, rewound or not (GoalWatch.take_kept).
+        # A level gain's improve row is keyed 'level' and a Gen I worker reads none.
+        if self.gen2 and row.kind == 'improve' and row.key != 'level':
+            self.stall.progress(frame, ts)
+
     def tick(self, ts, frame):
         flags = []
         reason = self.guard.looping(self.journal)
@@ -867,6 +873,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                     if status.catches == churn_n and start <= ts <= end:
                         churn.append(Flag(ts, frame, 'churn'))
                 status.held += HELD.get(item.kind, 0)
+                if old:
+                    old.row(item, ts, frame)
                 if new:
                     new.row(item)
                     for checks in ledgers.values():

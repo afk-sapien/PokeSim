@@ -294,6 +294,22 @@ def test_the_old_watchdog_reads_the_worker_quiet_stretch_as_main_does(tmp_path):
     assert quiet('none', []) and bool(quiet('caught', receipts)) is not GEN1_HELD_RISE
 
 
+def test_the_old_watchdog_restarts_on_a_gold_silver_or_crystal_catch_improve_row_as_the_worker_does(tmp_path):
+    # A Gen II worker restarts its stall clock on a copy that wrote an improve row (GoalWatch.take_kept),
+    # rewound or not. A level gain's improve row and any Gen I improve row restart nothing.
+    events = [(T0, 'map', 'Found Route 29', '')] + [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 25)]
+
+    def quiet(name, version, key):
+        adv = load(store(tmp_path / name, version=version, events=events))
+        axis = Axis([(e.ts, (e.ts - T0 + 3600) * 60) for e in adv.events], 'playtime')
+        rows = [Row(T0 + minute * 60, axis(T0 + minute * 60), 'improve', minute % 100 // 50, key)
+                for minute in range(50, 240, 50)]
+        old, *_ = replay(adv, axis, rows, T0, T0 + 4 * 3600)
+        return [f for f in old if f.check == 'watchdog']
+    assert quiet('gold-none', 'gold', 'level') and quiet('red-kept', 'red', '')
+    assert not quiet('gold-kept', 'gold', '') and not quiet('crystal-kept', 'crystal', '')
+
+
 def test_score_counts_false_alarms_and_time_to_detect():
     episode = Episode(1000, 100 * HOUR, 8200, 102 * HOUR, ['label'])
     flags = [Flag(5000, 101 * HOUR, 'stallwatch'), Flag(5060, 101 * HOUR + 60, 'watchdog'),
