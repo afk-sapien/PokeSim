@@ -712,8 +712,10 @@ class Emulator(EmulatorBase):
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             if rung.row:
-                self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH)], snapshot)
-                self.supervisor.wrote(rung)
+                # The battle is marked as having its row in the row's own transaction, so a raise after the
+                # write, as in the push, writes no second row at the next trip.
+                self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
+                                           on_write=lambda: self.supervisor.wrote(rung))], snapshot)
             Emulator._reset_watch(self)
             return
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)

@@ -409,7 +409,8 @@ class Supervisor:
             self._save()
 
     def wrote(self, rung):
-        """Keep the battle a hold wrote its journal row for, once the row is written."""
+        """Keep the battle a hold wrote its journal row for. The row's write runs it in its own transaction
+        (Event.on_write), so the mark is kept with the row or not at all."""
         if rung.row is not None:
             self.noted = rung.row
             self._save()

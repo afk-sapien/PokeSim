@@ -518,10 +518,18 @@ def test_a_replay_without_a_clock_holds_as_before():
     assert [holding(supervisor).kind for _ in range(3)] == [HOLD] * 3 and supervisor.until is None
 
 
+def wrote(events):
+    """Run each entry's write hook, as the store does in the entry's transaction."""
+    for event in events:
+        if event.on_write is not None:
+            event.on_write()
+
+
 def test_red_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
     emu, _, _ = red(monkeypatch, TOWER_4F)
     rows = []
-    emu._handle_events = lambda events, snapshot: rows.extend((event.type, event.title, event.body) for event in events)
+    emu._handle_events = lambda events, snapshot: rows.extend(
+        (event.type, event.title, event.body) for event in events) or wrote(events)
     for _ in range(4):
         Emulator._unstick(emu, 0, NEVER_ENDED)
     place = emu.snapshot.map_name
@@ -549,6 +557,7 @@ def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
     snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
                                enemy_species=92, hall_of_fame_count=0)
     emu, loaded, events = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
+    emu._event = lambda event, snapshot: events.append(event) or wrote([event])
     emu.policy.hopeless_battle = lambda snapshot: True
     Gen2Emulator._check_guards(emu)
     for _ in range(3):
@@ -575,6 +584,7 @@ def failing_once(rows):
         if failures:
             raise failures.pop()
         rows.extend(event.title for event in events if event.type == 'stall')
+        wrote(events)
     return write
 
 
@@ -613,6 +623,70 @@ def test_gold_a_journal_row_that_failed_to_write_is_written_at_the_next_guard_tr
         else:
             Gen2Emulator._check_guards(emu)
     assert rows == [HOLD_TITLE]
+
+
+def pushing_fails_once(emu):
+    """The push after a journal entry fails the first time, after the entry is in the store."""
+    failures = [RuntimeError('push failed')]
+
+    def push(eid, event, shot):
+        if failures:
+            raise failures.pop()
+    emu._push = push
+
+
+def hold_rows(store):
+    return [row['title'] for row in store.events(limit=20) if row['title'] == HOLD_TITLE]
+
+
+def test_red_a_raise_after_the_hold_row_is_written_writes_no_second_row(monkeypatch, tmp_path):
+    # The battle was marked as having its row only after the write returned, and the push and the rest come
+    # between. A raise there left it unmarked, so the next trip wrote a second row, and two rows in an hour
+    # raise the repeated-stall alert.
+    from pokesim.store import Store
+    emu, _, _ = red(monkeypatch, TOWER_4F)
+    emu.store = Store(tmp_path)
+    emu.supervisor = Supervisor(emu.store)
+    emu._handle_events = lambda events, snapshot: [emu._journal(event, snapshot, None) for event in events]
+    pushing_fails_once(emu)
+    Emulator._unstick(emu, 0, NEVER_ENDED)
+    with pytest.raises(RuntimeError):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    for _ in range(2):
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+    assert hold_rows(emu.store) == [HOLD_TITLE]
+    # A worker that starts again reads the mark with the row.
+    assert Supervisor(emu.store).noted == battle_key(emu.snapshot)
+
+
+def test_gold_a_raise_after_the_hold_row_is_written_writes_no_second_row(monkeypatch, tmp_path):
+    from pokesim.store import Store
+    from test_gen2_park import SAVE as GEN2_SAVE
+    from test_gen2_park import hunting
+    kept(monkeypatch)
+    store = Store(tmp_path)
+    store.autosaves, store.state_path = lambda: [GEN2_SAVE], lambda name: None
+    store.checkpoint_metadata = lambda path: {'frame': 1, 'settled': True}
+    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
+                               enemy_species=92, hall_of_fame_count=0, playtime=(1, 2, 3), badges=0, owned=set(),
+                               seen=set())
+    emu, _, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000, store=store,
+                        supervisor=Supervisor(store))
+    emu.policy.hopeless_battle = lambda snapshot: True
+    emu._event = lambda event, snapshot: Gen2Emulator._journal(emu, event, snapshot, None)
+    emu._note_achievement = lambda event, eid: Gen2Emulator._note_achievement(emu, event, eid)
+    pushing_fails_once(emu)
+    Gen2Emulator._check_guards(emu)
+    for trip in range(3):
+        emu.frame += 3600
+        emu.stuck_frame = emu.battle_frame = emu.frame
+        if trip == 0:
+            with pytest.raises(RuntimeError):
+                Gen2Emulator._check_guards(emu)
+        else:
+            Gen2Emulator._check_guards(emu)
+    assert hold_rows(store) == [HOLD_TITLE]
+    assert Supervisor(store).noted == battle_key(snapshot)
 
 
 def test_gold_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):

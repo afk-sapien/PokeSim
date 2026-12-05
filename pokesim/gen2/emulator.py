@@ -1,6 +1,7 @@
 """Managed Gen II runtime with isolated saves, manual input and policy control."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import io
 import logging
@@ -127,6 +128,8 @@ class Event:
     # For a level gain's row, the Pokémon's identity (progress_events.mon_identity) and its new level.
     identity: str | None = None
     score: int | None = None
+    # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
+    on_write: Callable[[], None] | None = None
 
 
 
@@ -833,8 +836,9 @@ class Emulator(EmulatorBase):
             elif rung.first:
                 log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
             if rung.row:
-                self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH), self.snapshot)
-                self.supervisor.wrote(rung)
+                # Marked in the row's own transaction, as in Red, Blue and Yellow.
+                self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
+                                  on_write=lambda: self.supervisor.wrote(rung)), self.snapshot)
             self._reset_watch()
             return
         if rung.call_off:

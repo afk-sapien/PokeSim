@@ -51,6 +51,8 @@ class Event:
     # For a level gain's row, the Pokémon's identity (progress_events.mon_identity) and its new level.
     identity: str | None = None
     score: int | None = None
+    # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
+    on_write: Callable[[], None] | None = None
 
     def __post_init__(self):
         if self.notable is None:
