@@ -60,7 +60,7 @@ What a wrong firing costs, on a hold that would have ended by itself after more 
 
 ## 4. What it guarantees
 
-- No hold lasts past one grace period without another attempt. Counted in played frames, the bound is 216,000 plus one guard timeout, 270,000 frames (75 game minutes) for a battle. It holds across worker restarts, since the deadline and the PlayClock live outside every save.
+- No hold lasts past one grace period without another attempt. Counted in played frames, the bound is 216,000 plus one guard timeout, 270,000 frames (75 game minutes) for a battle. It holds across worker restarts, since the deadline and the PlayClock live outside every save. Both workers write the clock at each autosave, in a held battle too, so a restart replays at most the frames since the last one (`AUTOSAVE_SECONDS`, 18,000 frames).
 - A paused game, a manual game or a trade spends none of it: the guards stand aside then (`emulator.py:1040-1043`). A paused game or a trade plays no frames. A person playing does, and each moves the deadline back by one (`runtime/emulator.py:280-281`).
 
 What it does not guarantee:

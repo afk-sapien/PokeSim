@@ -429,6 +429,10 @@ class Emulator(EmulatorBase):
         # Remember the clock even when no checkpoint follows, so a crash never resumes before it.
         if getattr(self, '_clock_live', False):
             self._remember_clock(clock_elapsed(self.pb))
+        # So is the PlayClock that a hold's deadline counts, or a restart in a held battle loses its grace.
+        self.store.set('play_clock', self.play_clock.state_dict())
+        # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
+        self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
             return
         # A save taken while backing out of a screen no plan owns would only bring the run back there.
@@ -441,9 +445,6 @@ class Emulator(EmulatorBase):
             return
         self.steps.flush(force=True)
         self.statistics.flush(self.snapshot)
-        self.store.set('play_clock', self.play_clock.state_dict())
-        # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
-        self.policy.monitor_tables.flush()
         return self._write_autosave()
 
     def _load_state_file(self, path):

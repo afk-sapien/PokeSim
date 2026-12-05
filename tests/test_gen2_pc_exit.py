@@ -96,9 +96,11 @@ def test_reload_prefers_a_save_taken_outside_any_menu(tmp_path):
 def test_no_autosave_while_backing_out_of_an_ownerless_screen():
     from pokesim.gen2.emulator import Emulator
     writes = []
-    store = SimpleNamespace(get=lambda key: None, write_checkpoint=lambda *args: writes.append(args))
+    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None,
+                            write_checkpoint=lambda *args: writes.append(args))
     emu = SimpleNamespace(store=store, snapshot=None, frame=10, screen_frame=10, battle_frame=None,
-                          policy=SimpleNamespace(backing_out=True, menu=None))
+                          play_clock=SimpleNamespace(state_dict=dict),
+                          policy=SimpleNamespace(backing_out=True, menu=None, monitor_tables=SimpleNamespace(flush=dict)))
     assert Emulator._autosave(emu) is None
     assert writes == []
 

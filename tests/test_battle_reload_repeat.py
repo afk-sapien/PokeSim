@@ -447,6 +447,22 @@ def test_the_deadline_is_kept_across_a_worker_restart(tmp_path):
     assert Supervisor(store).until is None and Supervisor(store).reloads == 1
 
 
+@pytest.mark.parametrize('worker', [Emulator, Gen2Emulator])
+def test_an_autosave_in_a_held_battle_keeps_the_play_clock(worker):
+    # An autosave in a battle that has run past the timeout writes no save, so the one from before it stays
+    # the way out. Gen II skipped the clock too, so a worker restart in a held battle resumed the PlayClock
+    # from before the battle, behind the deadline, and the grace period already played was lost.
+    kept = {}
+    store = SimpleNamespace(get=lambda key, default=None: kept.get(key, default), set=kept.__setitem__)
+    held = SimpleNamespace(
+        store=store, play_clock=PlayClock({'frames': 10 ** 6, 'initialized': True}), frame=10 ** 7,
+        screen_frame=10 ** 7, battle_frame=0, snapshot=SimpleNamespace(valid=True), steps=Mock(),
+        statistics=Mock(), policy=SimpleNamespace(backing_out=False, monitor_tables=Mock()), _write_autosave=Mock())
+    worker._autosave(held)
+    held._write_autosave.assert_not_called()
+    assert PlayClock(kept.get('play_clock')).frames == 10 ** 6
+
+
 def test_a_hold_kept_from_before_the_deadline_gets_one_at_its_next_guard_trip(tmp_path):
     # A worker upgraded mid-hold reads a record with no deadline. Its next hold starts a full grace period.
     from pokesim.store import Store
