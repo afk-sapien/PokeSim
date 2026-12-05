@@ -368,8 +368,42 @@ def test_a_deadline_never_reloads_a_battle_its_hold_was_not_in():
     rung = holding(supervisor, other, played=1000 + 2 * GRACE_FRAMES)
     assert rung.kind == HOLD and supervisor.until == 1000 + 3 * GRACE_FRAMES
     # A trip for another reason in that battle is the same hold, and past its deadline the hold tries once more.
-    assert supervisor.climb('stuck', lambda: False, played=lambda: 1000 + 3 * GRACE_FRAMES - 1).kind == HOLD
+    assert supervisor.climb('stuck', lambda: False, battle=other, played=lambda: 1000 + 3 * GRACE_FRAMES - 1).kind == HOLD
     assert holding(supervisor, other, played=1000 + 3 * GRACE_FRAMES).kind == RELOAD
+
+
+@pytest.mark.parametrize('why', ['game state glitched', 'a menu task kept failing'])
+def test_a_hold_for_any_reason_waits_out_the_deadline_of_the_battle_it_is_in(why):
+    # The deadline's battle came from the reason alone. An owner load straight into another battle, then a
+    # first trip there for a reason that is no battle's, spent the first battle's deadline in it. A trip for
+    # such a reason inside a battle set a deadline with no battle, which outlived that battle.
+    def capped():
+        supervisor = Supervisor()
+        supervisor.progressed(seen(pokemon(900)), 3, 0)
+        for _ in range(MAX_RELOADS):
+            supervisor.climb('stuck', never)
+        return supervisor
+
+    def trip_at(supervisor, played, at=lambda: None):
+        return supervisor.climb(why, lambda: False, battle=at, played=lambda: played)
+    supervisor = capped()
+    holding(supervisor, played=1000)
+    other = battle(foe=8)
+    assert trip_at(supervisor, 1000 + GRACE_FRAMES, other).kind == HOLD
+    assert supervisor.until == 1000 + 2 * GRACE_FRAMES
+    # A deadline set in a battle for such a reason goes with that battle, to a trip outside any battle.
+    supervisor = capped()
+    assert trip_at(supervisor, 1000, battle()).kind == HOLD
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    assert trip_at(supervisor, 1000 + GRACE_FRAMES).kind == HOLD
+    assert supervisor.until == 1000 + 2 * GRACE_FRAMES
+    # And to a later battle that looks the same.
+    supervisor = capped()
+    assert trip_at(supervisor, 1000, battle()).kind == HOLD
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    supervisor.progressed(fighting(pokemon(900)), 3, 0)
+    assert trip_at(supervisor, 1000 + GRACE_FRAMES, battle()).kind == HOLD
+    assert supervisor.until == 1000 + 2 * GRACE_FRAMES
 
 
 def test_a_retry_at_the_cap_inside_the_league_restarts_from_the_entry_save():

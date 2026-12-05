@@ -269,10 +269,10 @@ class Supervisor:
         # each battle gets one, until new progress.
         self.hold = saved.get('hold')
         self.noted = saved.get('noted')
-        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None, and the battle of
-        # the hold that set it (battle_key), None for a hold outside a battle. A hold in another battle sets its
-        # own. Progress, a give-up, a call-off, a counted reload or park and the held battle's end clear it. A
-        # store from before it has none, and the next hold sets one.
+        # The PlayClock frame at which a hold, in a battle or not, tries once more, or None, and the battle the
+        # run was in at the hold that set it (battle_key), whatever the hold's reason, None outside a battle. A
+        # hold in another battle, or outside it, sets its own. Progress, a give-up, a call-off, a counted reload
+        # or park and the end of that battle clear it. A store from before it has none, and the next hold sets one.
         self.until = saved.get('until')
         self.until_battle = saved.get('until_battle')
         # Whether this guard pass gave a hold its one more try, so the stall watch's in-place reload waits a pass.
@@ -318,7 +318,7 @@ class Supervisor:
         the League, and ``entry`` whether the League entry save can load, else the restart goes to a
         recent save. Each is asked only when the rung depends on it, since a loop scan reads the journal.
         ``park``, when the stall can park, sets the goal that stopped aside and says whether it did.
-        ``battle`` gives the battle the run is in (battle_key), asked only for a battle reason, and
+        ``battle`` gives the battle the run is in (battle_key), asked for a battle reason and at a hold, and
         ``place`` its place's name, asked only when a hold keeps it.
 
         The same reload is not repeated: when the last battle reload left this battle, with no progress
@@ -337,7 +337,7 @@ class Supervisor:
         reports and logs nothing again, and if the trouble comes back the next hold waits anew. Without a
         clock, as in a replay, a hold waits for progress.
         """
-        battle = battle() if why in BATTLE_REASONS else None
+        read_battle, battle = battle, battle() if why in BATTLE_REASONS else None
         capped = self.reloads >= MAX_RELOADS
         inside = not capped and (self.reloads + 1 >= LEAGUE_RELOADS or why == CANNOT_END) and bool(in_league())
         league = inside and bool(entry())
@@ -359,8 +359,10 @@ class Supervisor:
         if spent or looping():
             first, self.exhausted = not self.exhausted, True
             frames = played()
-            if battle is not None and battle != self.until_battle:
-                # A hold in another battle than the one that set the deadline is a new hold.
+            # The deadline goes with the battle the run is in, whatever the reason, so a hold in another battle
+            # than the one that set it, or outside it, is a new hold.
+            seen = battle if why in BATTLE_REASONS else read_battle()
+            if seen != self.until_battle:
                 self.until = None
             if self.until is not None and frames is not None and frames >= self.until:
                 log.warning('%s and the hold waited %d played frames, trying once more', why, GRACE_FRAMES)
@@ -375,7 +377,7 @@ class Supervisor:
                                                battle=reload if battle is not None else None), loop=not spent)
             starts = self.until is None and frames is not None
             if starts:
-                self.until, self.until_battle = frames + GRACE_FRAMES, battle
+                self.until, self.until_battle = frames + GRACE_FRAMES, seen
             # A hold in a battle keeps it for the status, and the first hold of each battle gets a journal row.
             row = battle is not None and battle != self.noted
             keep = battle is not None and (self.hold is None or row)
@@ -478,8 +480,10 @@ class Supervisor:
         if restarts_ladder(reasons) and (self.reloads or self.exhausted or self.noted):
             self.reloads, self.exhausted, self.battle, self.noted, self.unkept = 0, False, None, None, True
             self.hold = self.until = None
-        elif self.hold is not None and not getattr(snapshot, 'in_battle', 0):
-            # The held battle ended, where the battle clock clears too, and its deadline goes with it.
+        elif ((self.hold is not None or self.until is not None and self.until_battle is not None)
+              and not getattr(snapshot, 'in_battle', 0)):
+            # The held battle ended, where the battle clock clears too, and its deadline goes with it, as does a
+            # deadline set in a battle by a hold for any reason.
             self.hold, self.until, self.unkept = None, None, True
         if self.unkept:
             try:
