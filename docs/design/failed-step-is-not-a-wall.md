@@ -21,7 +21,8 @@ The pickup (`Navigator.ball_route`, `StrategicPolicy._ball_in_the_way`):
 
 - It runs only when the guided walk has no route. The search counts each shown ball as a step, takes the route with the fewest balls, walks to the first, faces it and presses A once. Other walks never pick up a ball this way.
 - A ball counts only if the game would put its item in the bag: onto its own stack under 99, or into a free entry of 20 (`pickups.bag_takes`). No entry is kept free, unlike a pickup detour.
-- A full bag: no press. The ball stands like any object, the walk reports no route as at any wall, and the goal waits as any no-route goal does. The ball counts again once the bag has room, from a stack used up, a sale or a PC store. The walk does not go and make that room.
+- A full bag: no press. The ball stands like any object, the walk reports no route as at any wall, and the goal waits as any no-route goal does. The ball counts again once the bag has room. In a dungeon, the Tower included, a bag at 20 of 20 with anything to sell starts a sale trip (`policies/shopping.py:228-233`), and a battle can use up a stack. The PC visit that stores spent key items runs only for gifts (`policies/kinds.py:48-52`). The walk itself does not go and make room.
+- No hosted arrival was full. All 8 hosted Gen I adventures that reached 6F picked up the Rare Candy 0.1 to 4.8 minutes after entering it. The 3 with saves near 6F hold 15 to 18 of 20 entries in all 16 of those saves.
 - One press per bag. The bag at the press is kept per ball. A ball still shown with the same bag stays shut, so a press the game refuses costs one A, never a loop. Any change to the bag opens it again, so it is not a wall forever. The walk never steps into a ball now, so the 600-frame block never learns one.
 - The record is not saved. A restart costs at most one more press.
 
@@ -60,5 +61,6 @@ The gate stop and its limits stay as they are. After both fixes, the same 23 see
 
 1. Two Yellow rows with nothing on any tile ahead and every hold flag 0.
 2. Blue seed 14, stopped on route:train_soul:26.
+3. A full bag, nothing to sell and no stack used up: the 6F ball stays shut and the story goal waits with no owner. Seen 0 times.
 
-If the rerun shows them again, one row each gets traced.
+If the rerun shows the first two again, one row each gets traced. A rerun that waits at the ball reports its bag.
