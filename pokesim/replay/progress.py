@@ -578,15 +578,21 @@ class Status:
         self.held = 0
 
 
+def stall_watch(kept=None):
+    """A worker run's StallWatch on the configured lines, going on with the stretch ``kept`` from the run
+    before (StallWatch.state_dict), as a live worker restart does (progress_events.worker_watch)."""
+    return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
+                      config.STALL_ALERT_REPEAT_HOURS).restore(kept)
+
+
 class OldChecks:
     """StallWatch, LoopGuard and the watchdog as they decide on main, for one worker run. The watchdog alerts
-    on the worker's own quiet stretch (StallWatch.alerting). A replay sees no hunt's budget, so it keeps the
-    plain lines, 60 and 120 game minutes."""
+    on the worker's own quiet stretch (StallWatch.alerting). A replay sees no hunt's budget, so nothing is
+    exempt and every frame counts, which makes its quiet an upper bound on the worker's."""
 
-    def __init__(self, gen2, journal, status, clock):
+    def __init__(self, gen2, journal, status, clock, kept=None):
         self.gen2, self.journal, self.status, self.clock = gen2, journal, status, clock
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        self.stall = stall_watch(kept)
         # The loop guard counts game frames, so ``clock`` holds the frame on the replay axis.
         self.guard = LoopGuard(lambda: clock[0])
         self.loop, self.quiet = None, False
@@ -639,10 +645,9 @@ class NewChecks:
     """The same three checks reading only net rows, and receive and release rows for the loop, plus
     the loss loop check (stalls.LossLoop) on the journal's blackouts in a boss's room."""
 
-    def __init__(self, status, losses):
+    def __init__(self, status, losses, kept=None):
         self.status = status
-        self.stall = StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                                config.STALL_ALERT_REPEAT_HOURS)
+        self.stall = stall_watch(kept)
         self.loop, self.quiet = None, False
         # The loss loop's counts outlive a worker restart, as the supervisor keeps them in the store.
         self.losses, self.pending = losses, []
@@ -828,6 +833,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
     old_flags, new_flags, churn = [], [], []
     position, best_owned = 0, None
     old = new = None
+    # The quiet stretches each worker run kept for the next, so a stopped gap does not start them again.
+    kept = {}
 
     def consume(until):
         nonlocal position, best_owned
@@ -855,6 +862,11 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                     for checks in ledgers.values():
                         checks.receipt(ts)
             elif kind == 'new_game':
+                # The owner's restart empties the kept stretch with the old game.
+                kept.clear()
+                for checks in (old, new):
+                    if checks:
+                        checks.stall = stall_watch()
                 for checks in ledgers.values():
                     checks.new_game(ts)
             elif kind == 'progress':
@@ -884,8 +896,8 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
         if ended < start - WARMUP or begun > end:
             continue
         consume(begun - 1e-6)
-        old = OldChecks(adventure.gen2, journal, status, clock)
-        new = NewChecks(status, losses)
+        old = OldChecks(adventure.gen2, journal, status, clock, kept.get('old'))
+        new = NewChecks(status, losses, kept.get('new'))
         clock[0] = axis(max(begun, start - WARMUP))
         for checks in ledgers.values():
             checks.restart()
@@ -902,6 +914,7 @@ def replay(adventure, axis, rows, start, end, churn_n=10):
                 new_flags += flags_new
             t += TICK
         consume(ended)
+        kept.update(old=old.stall.state_dict(), new=new.stall.state_dict())
         old = new = None
     return old_flags, new_flags, churn, {name: checks.result(start, end) for name, checks in ledgers.items()}
 
@@ -1167,6 +1180,9 @@ AMBIGUITIES = [
     'empties it, while a rewind keeps it. A restart row is no true stall. Section 5.2, item 3 lists restarts among '
     'the truth rows, and this reads a boot or a supervisor restart as the worker being down and an owner\'s as the '
     'owner\'s action that makes a stretch unhealthy.',
+    'Worker runs: a gap of GAP seconds with no entry, receipt or statistics bucket ends a worker run. The next run '
+    'goes on with the quiet stretch the last one kept, as a live worker restart does, and an owner\'s new game '
+    'empties it. The PlayClock stands still in the gap, so it adds no quiet.',
     'Hidden stretches: Gen II\'s idle and waiting resets need the live run, so the report sums the shadow rows the '
     'workers wrote, and an input from before step 2 has none.',
     'Live ledger: the shadow ledger keeps each row the workers wrote and scores those rows against the true stalls '

@@ -392,6 +392,28 @@ def test_segments_split_on_long_gaps(tmp_path):
     assert len(segments(load(store(tmp_path / 'adv', events=events)))) == 2
 
 
+def test_a_worker_stopped_for_a_long_gap_goes_on_with_its_quiet_stretch_unless_the_owner_starts_a_new_game(tmp_path):
+    """The live worker keeps its quiet stretch through a restart (STALL_KEY), so the replay's next run does
+    too. 40 game minutes of quiet, two stopped hours, then 50 more reach the watchdog's 60 after 20. An owner's
+    new game empties the kept stretch, as the restart command does."""
+    gap = 7200
+    before = [(T0 + i * 600, 'playtime', 'Played on', '') for i in range(1, 5)]
+    after = [(T0 + 2400 + gap + i * 600, 'playtime', 'Played on', '') for i in range(6)]
+    events = [(T0, 'map', 'Found Route 2', ''), *before, *after]
+    # The PlayClock stands still while the worker is stopped, so the gap holds 10 played minutes.
+    axis = Axis([(ts, (ts - T0 - (gap - 600 if ts > T0 + 2400 else 0)) * 60) for ts, *_ in events], 'playtime')
+
+    def watchdog(name, rows=()):
+        folder = store(tmp_path / name, events=events)
+        adv = load(truth(folder, rows) if rows else folder)
+        assert len(segments(adv)) == 2
+        old, *_ = replay(adv, axis, [], T0, events[-1][0])
+        return [(round((f.frame - f.since) / MINUTE), f.since) for f in old if f.check == 'watchdog']
+    assert watchdog('kept') == [(60, 0)]
+    new_game = (None, T0 + 2400 + gap / 2, 'restart', 'owner', {'action': 'new_game'})
+    assert watchdog('new-game', [new_game]) == []
+
+
 def test_connect_is_read_only(tmp_path):
     folder = churning(tmp_path)
     db = connect(folder / 'pokesim.sqlite')
