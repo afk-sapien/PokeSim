@@ -1,8 +1,9 @@
-"""A Gen II trainee whose held item the full bag cannot take back gets room made in the bag, then the share.
+"""A Gen II trainee that holds an item gets the share from a full bag in one give.
 
 The replay needs a private Gold checkpoint, kept as a stuck scenario under the data folder: the postgame
 Goldenrod Pokémon Center with Shellder in training, holding a Pearl, and an items pocket with every entry
-taken. The game refuses the Exp. Share swap there, and the plan used to name it again after every refusal.
+taken. The game once refused the Exp. Share swap there, and the plan used to name it again after every refusal.
+The share's last copy leaves the bag before the held item comes back, so the held item takes its entry.
 """
 from collections import Counter
 import os
@@ -24,7 +25,7 @@ SHELLDER = 90
 
 
 @pytest.mark.slow
-def test_a_full_bag_makes_room_for_the_exp_share_swap_from_a_real_checkpoint():
+def test_a_full_bag_takes_the_share_swap_in_one_give_from_a_real_checkpoint():
     if not os.environ.get('GEN2_CARTRIDGE_DIR'):
         pytest.skip('Set GEN2_CARTRIDGE_DIR to private extracted cartridges')
     if not (FOLDER / 'scenario.json').is_file():
@@ -43,8 +44,9 @@ def test_a_full_bag_makes_room_for_the_exp_share_swap_from_a_real_checkpoint():
         frames[goal.key if goal else run.policy.mode] += run.frame - before
         if goal:
             labels.add(goal.label)
-    # The swap loop took most of these frames before. Now a spare item goes to the PC and the swap succeeds.
-    assert frames['collection_tidy'], frames.most_common(5)
+    # The swap loop took most of these frames before. The share's last copy frees its entry, so no spare goes to
+    # the PC first and the swap succeeds.
+    assert not frames['collection_tidy'], frames.most_common(5)
     assert frames['collection_equip'] < FRAMES // 8, frames.most_common(5)
     share = run.policy.data.items['EXP_SHARE']
     assert any(mon.held_item == share for mon in run.read().party if mon.species == SHELLDER), labels
