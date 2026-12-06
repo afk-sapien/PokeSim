@@ -1,5 +1,6 @@
 """Raise collected partners through normal battles, held items and evolution."""
 from dataclasses import replace
+import json
 
 from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
 from pokecore.gen2.ram import calculated_stats, experience_at
@@ -8,8 +9,8 @@ from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
 from .ledger import fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
-from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
-                        stand_down, standing_down, train_key)
+from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, project_scope, site_key,
+                        spend, stand_down, standing_down, train_key)
 from . import kinds
 
 # Mt. Silver provides renewable experience for the trained champion and its partner.
@@ -848,8 +849,14 @@ def arrive(policy, snapshot):
 def ask(policy, project, task):
     """Start the menu ``task`` for the training ``project``, marked as its request, so a refusal of it counts
     against the project (MenuPart.block, held_back)."""
-    task.asked_by = train_key(project['identity'])
+    task.asked_by = asker(project)
     policy.menu = task
+
+
+def asker(project):
+    """The mark of a request the training ``project`` made: its trainee and goal (standdown.project_scope), the
+    scope an egg refusal is charged against, so another goal for the same trainee never pays for it."""
+    return 'project:' + json.dumps(project_scope(project))
 
 
 def held_back(policy, task, project, egg=False, box=None):
@@ -863,7 +870,7 @@ def held_back(policy, task, project, egg=False, box=None):
     """
     key = block_key(task, box)
     until = policy.blocked[key]
-    if getattr(policy, 'refused_by', {}).get(key) != train_key(project['identity']):
+    if getattr(policy, 'refused_by', {}).get(key) != asker(project):
         return 'wait'
     refused = project.setdefault('refused', [])
     if until in refused:

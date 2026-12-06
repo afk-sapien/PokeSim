@@ -1069,6 +1069,26 @@ def test_a_refusal_counts_only_against_the_project_that_asked(data):
     assert held_back(policy, give, project, egg=True) == 'wait' and project['refused'] == [refused]
 
 
+def test_a_refusal_counts_only_against_the_goal_that_asked_for_the_same_trainee(data):
+    """A request was marked with the trainee alone, while an egg refusal is charged to the trainee's project for
+    one goal. A rewind from one goal to another for the same trainee charged the other goal's egg for a give it
+    never asked for. The mark names the project's trainee and goal now, so only the project that asked pays."""
+    from pokesim.gen2.menus import Give, block_key
+    from pokesim.gen2.standdown import project_scope
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    project = policy.collection['training']
+    tower = {**{key: value for key, value in project.items() if key != 'refused'}, 'terminal': True, 'level_goal': 99}
+    assert project_scope(tower) != project_scope(project)
+    give = Give(data.items['LUCKY_EGG'], 1)
+    ask(policy, project, give)
+    policy.block(give, None)
+    policy.menu = None
+    assert held_back(policy, give, tower, egg=True) == 'wait' and not tower.get('refused')
+    assert held_back(policy, give, project, egg=True) == 'wait'
+    assert project['refused'] == [policy.blocked[block_key(give, None)]]
+
+
 def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
     """With only eggs whose pull the game refused left, each step named a blocked pull again, which spent the
     trip's budget and stood hatching down while the blocks lasted. Such eggs wait in the box now: no trip starts
