@@ -200,6 +200,27 @@ def test_a_full_bag_is_tidied_before_the_egg_in_it_goes_on(data):
     assert plan(policy, snapshot).key == 'collection_equip'
 
 
+@pytest.mark.parametrize('where', ['bag', 'box'])
+@pytest.mark.parametrize('key', ['buy_balls', 'collection_train_pc', 'collection_tidy', 'collection_equip'])
+def test_a_share_holder_waiting_on_a_full_bag_keeps_its_slot_under_any_goal(data, key, where):
+    """Gold moved a tall trainee holding the share to the front and back four times before one walk: a bought
+    entry filled the bag before the egg swap, and the full bag read the share holder as a trainee without a
+    share, which leads under every goal (Policy.level_lead)."""
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.training import trainee_slot
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(4, 50, position=1), mon(5, 50, position=2), mon(3, tall(data), held=share, position=3)]
+    if where == 'bag':
+        policy, snapshot = setup(data, party, 3, bag=[(lucky, 1)] + spare(data, 19))
+    else:
+        policy, snapshot = setup(data, party, 3, stored=[mon(7, 40, held=lucky, box=2, position=4)],
+                                 bag=spare(data, 20))
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    assert trainee_slot(policy, snapshot) is None
+    policy.goal = Goal(key, key, 'GOLDENROD_POKECENTER_1F', 1, 1)
+    assert policy.level_lead(snapshot) is None
+
+
 def test_a_full_bag_with_nothing_to_put_away_keeps_the_share_on_the_trainee(data):
     """G3: the egg that cannot go on costs the bonus, never the project, and the walk does not try again."""
     from pokesim.gen2.standdown import train_key, standing_down

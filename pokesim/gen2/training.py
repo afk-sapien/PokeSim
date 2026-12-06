@@ -164,7 +164,10 @@ def trainee_index(policy, snapshot):
 
 
 def trainee_slot(policy, snapshot):
-    """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle."""
+    """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle.
+
+    A trainee that holds the share is never one, even while a full bag holds up its swap for the Lucky Egg:
+    it keeps its slot, and only the training walk's lead rule moves it (training_lead)."""
     project = policy.collection.get('training')
     if not project or project.get('item'):
         return None
@@ -172,6 +175,8 @@ def trainee_slot(policy, snapshot):
     if slot is None:
         return None
     mon = snapshot.party[slot]
+    if mon.held_item == policy.data.items['EXP_SHARE']:
+        return None
     if not (shareless(policy.data, snapshot)
             or share_room(policy.data, snapshot, mon, held_wanted(policy, snapshot, project, mon))):
         return None
