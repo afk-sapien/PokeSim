@@ -324,6 +324,56 @@ def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
     assert plan(policy, snapshot).key == 'collection_equip'
 
 
+def test_a_last_given_item_frees_no_entry_for_a_full_stack(data):
+    """The shortcut refuses a give that would put a 100th copy of the held item in the bag before it looks for an
+    entry, so a full stack of it goes to the PC first, as on main, though the share's last copy leaves its entry."""
+    share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
+    trainee = mon(3, tall(data) - 1, held=pearl, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, 18))
+    assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == pearl
+    tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', share, 1))
+
+
+def test_a_last_copy_is_counted_over_every_entry(data):
+    """The shortcut counts the given item over all its bag entries, so an egg split over two keeps an entry and
+    the share needs another."""
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + spare(data, 18) + [(egg, 1)])
+    assert plan(policy, snapshot).key == 'collection_tidy'
+
+
+@pytest.mark.parametrize('case', ['last copy', 'two copies', 'split copies', 'other pocket', 'full stack', 'stack'])
+def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
+    """ledger.fits finds room for the item a give hands back exactly when Core's check_room lets that give go on,
+    so the planner never plans a give the shortcut refuses."""
+    from pokecore.shortcuts.actions import GameShortcut
+    from pokecore.shortcuts.machine import Abort
+    from pokesim.gen2.ledger import fits, quantity
+    share, egg, pearl = data.items['EXP_SHARE'], data.items['LUCKY_EGG'], data.items['PEARL']
+    ball = next(item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL')
+    given, held, items, balls = {
+        'last copy': (share, egg, [(share, 1)] + spare(data, 19), []),
+        'two copies': (share, egg, [(share, 2)] + spare(data, 19), []),
+        'split copies': (egg, share, [(egg, 1)] + spare(data, 18) + [(egg, 1)], []),
+        'other pocket': (ball, egg, spare(data, 20), [(ball, 1)]),
+        'full stack': (share, pearl, [(share, 1), (pearl, 99)] + spare(data, 18), []),
+        'stack': (share, pearl, [(share, 1), (pearl, 50)] + spare(data, 18), []),
+    }[case]
+    snapshot = SimpleNamespace(items=(*items, *balls), pockets={'items': items, 'balls': balls})
+    shortcut = SimpleNamespace(gen=2, version=data.game, item_id=held, amount=1, before=quantity(snapshot, held),
+                               pockets=lambda: snapshot.pockets, quantity=lambda item: quantity(snapshot, item))
+    try:
+        GameShortcut.check_room(shortcut, leaving=given)
+        refused = False
+    except Abort:
+        refused = True
+    assert refused is (case not in ('last copy', 'stack'))
+    assert fits(data, snapshot, held, leaving=given) is not refused
+
+
 def test_an_egg_taken_into_a_full_bag_costs_one_tidy(data):
     """Gold put a spare in the PC to take the egg from a partner into a full bag, then walked back to put
     another away before the give, though the egg's last copy frees the entry the share goes back to."""

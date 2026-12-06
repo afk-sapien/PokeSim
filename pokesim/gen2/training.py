@@ -7,7 +7,7 @@ from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import fight_room, fits, kept_item, members_room, pocket, room, tidy_goal
+from .ledger import fight_room, fits, kept_item, members_room, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
                         stand_down, standing_down, train_key)
 from . import kinds
@@ -145,14 +145,14 @@ def share_room(data, snapshot, mon, item=None):
     another party member puts it there. The Lucky Egg sends the share to the bag from whoever holds it, since
     a partner holding the share takes half of what the egg pays the trainee (held_wanted). Each one needs
     room the ledger has to find. The game takes the given item out of the bag before it puts the held one
-    back, so a last copy of the given item leaves its entry free for it when both belong to one pocket.
+    back, so a last copy of the given item leaves its entry free for it when both belong to one pocket, by the
+    rule Core's shortcut checks (ledger.fits).
     """
     share = data.items['EXP_SHARE']
     item = item or share
     moving = {item, share}
     swap = mon.held_item if mon.held_item and mon.held_item != item else None
-    freed = pocket(data, item) if dict(snapshot.items).get(item) == 1 else None
-    if swap and not fits(data, snapshot, swap, freed):
+    if swap and not fits(data, snapshot, swap, leaving=item):
         return swap
     taken = [row.held_item for row in snapshot.party if row is not mon and row.held_item in moving]
     return next((entry for entry in dict.fromkeys(taken) if not fits(data, snapshot, entry)), None)

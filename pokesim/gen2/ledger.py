@@ -489,10 +489,20 @@ def room(data, snapshot, goal, item):
     return books.make_room(answer) or None
 
 
-def fits(data, snapshot, item, freed=None):
-    """Whether the bag takes one more ``item`` as it stands: a stack below 99 or a free pocket entry. ``freed``
-    names a pocket that loses an entry first, as a give's last copy of the given item does (training.share_room)."""
-    return all(len(snapshot.pockets.get(name, ())) - (name == freed) + count <= POCKET_SLOTS[name]
+def quantity(snapshot, item):
+    """Copies of ``item`` in the bag over all its entries, as Core's shortcuts count them."""
+    return sum(count for entry, count in snapshot.items if entry == item)
+
+
+def fits(data, snapshot, item, leaving=None):
+    """Whether the bag takes one more ``item`` as it stands: a stack below 99 or a free pocket entry.
+
+    ``leaving`` is an item a give takes out of the bag before ``item`` comes back (training.share_room). Its last
+    copy frees its entry in the same pocket for an ``item`` the bag holds none of. A full stack of ``item`` gets
+    no entry, since Core's check_room refuses a 100th copy before it looks for one. This is check_room's rule."""
+    freed = (leaving is not None and not quantity(snapshot, item) and quantity(snapshot, leaving) == 1
+             and pocket(data, leaving) == pocket(data, item))
+    return all(len(snapshot.pockets.get(name, ())) - freed + count <= POCKET_SLOTS[name]
                for name, count in needs(data, snapshot, item).pocket_slots.items())
 
 
