@@ -99,3 +99,13 @@ The `no_progress` alert fired twice on that Silver adventure on the Dec 6 aftern
 Predicted hosted counts with the fix, Dec 4 to 6, on the 14 counted reloads: no-progress reloads 14 to 0 to 7, reloads to the previous save in the afternoon loop 4 to 0, repeated Marathon finishes 3 to 0, and Silver's Dec 6 afternoon `no_progress` alerts 2 to 0 to 2. Any reload left writes a `reload` row (item 5). The 107-minute stop becomes training.
 
 Order: item 5 first and alone, so the next unexplained reload can be read. Then item 1 with section 6 (one PR, `spare` for Gen II), then 2, 3 and 4, one commit each with its test.
+
+## 9. Open for ruling: the words after a give-up
+
+After a give-up for a third load of one save (section 2, part 5), play goes on, but the status counts the run as stalled until the rung's stand-down ends (`Supervisor.stuck`, `pokesim/runtime/supervision.py:586-599`). That is `STAND_DOWN`, 1,000,000 PlayClock frames, about 4.6 game hours, since `BACKOFF` never doubles (`pokesim/gen2/standdown.py:24-25`, `pokesim/planning/monitor.py:60-63`). For that whole time a user sees:
+
+1. On the main page: "(adventure name) asked for help. The policy has stopped making game progress." `help_request` gives `STOPPED` (`pokesim/runtime/supervision.py:78,612-613`) and the watchdog words it (`pokesim/app/watchdog.py:435-441`). It sends nothing.
+2. On the adventure's progress line: "Stuck?" (`pokesim/web/static/app.js:396`).
+3. Once, as the give-up's journal row and notification: it gave up on the goal for now, and "it waits while other goals run" (`pokesim/gen2/emulator.py:770-772`). This one is true.
+
+So the first two say the adventure stopped while it plays. Nothing changes in bundle Q. This is open for the lead's ruling.
