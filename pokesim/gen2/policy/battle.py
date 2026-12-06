@@ -829,7 +829,12 @@ class BattlePart:
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
             received = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
             if received and (not dealt or math.ceil(snapshot.enemy_hp / dealt) >= math.ceil(mon.hp / received)):
-                return fighter
+                # A partner that cannot damage this foe would be sent straight back for the trainee by the
+                # zero-score switch (battle), so only one that can goes in, and with none the trainee stays.
+                damaging = {i: room for i, room in others.items()
+                            if any(pp and self.move_score(move, snapshot.party[i], opponent)
+                                   for move, pp in zip(snapshot.party[i].moves, snapshot.party[i].pp))}
+                return max(damaging, key=damaging.get, default=None)
         if mon.level >= snapshot.enemy_level + LEAD_MARGIN and mon.hp * 2 > mon.max_hp:
             return None
         if fighter is not None:
