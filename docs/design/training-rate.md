@@ -220,6 +220,57 @@ Silver's project after the Marathon ends with about the same experience in both 
 
 Base silver/8 had not ended its project by frame 432,000.
 
+#### Arm 3, `arm-n/arm3`
+
+Arm 3's base is arm 2's tree. Each base run matches arm 2's arm run to the frame, and arm 2's base runs match arm 1's arm runs, so the arms chain back to main.
+
+Net trainee experience per elapsed frame:
+
+| Game | Over | Seed 7 | Seed 8 | Seed 9 | Pooled |
+|---|---|---|---|---|---|
+| Gold | arm 2 | 1.03 | 1.08 | 1.02 | 1.05 |
+| Silver | arm 2 | 0.98 | 1.01 | 1.01 | 1.00 |
+| Crystal | arm 2 | 1.06 | 0.90 | 0.87 | 0.95 |
+| Gold | main | 2.00 | 2.13 | 1.97 | 2.03 |
+| Silver | main | 1.04 | 1.08 | 1.10 | 1.08 |
+| Crystal | main | 1.99 | 1.10 | 1.45 | 1.47 |
+
+Whole trainee levels over arm 2, summed over the three seeds: Gold 1.04, Silver 1.03, Crystal 1.00.
+
+Arm 3 beats arm 2 on Gold only. It is flat on Silver and loses on two of three Crystal seeds.
+
+Against the model (3.3), the full rule so far lands at 2.03x on Gold and 1.47x on Crystal over main. Both clear the second-look lines. Crystal seed 8 alone is 1.10x.
+
+The Room 2 smoke (3.4) passes on all 9 runs. From the first step out of Room 1 into Room 2 to the end of the first won wild battle there: Gold 1,818 to 2,368 frames, Silver 2,286 to 6,766, Crystal 3,268 to 8,741.
+
+Where the time goes:
+
+- Gold: a Room 2 win pays 1.16x to 1.19x a Room 1 win, at about the same 1,460 frames per battle. The model said 1.20x. Room 2 holds 40 to 42 percent of the window. Each walk back from a heal crosses Room 1 and fights there, so 47 to 49 of the 123 to 128 training wins stay in Room 1. The median heal trip grows from 2,498 to 5,539 frames.
+- Crystal: Room 2 holds 1 to 6 percent of the window. Room 1 battles run 3,000 to 3,400 frames and wear the trainee, so the walk turns back to heal before it reaches Room 2. That happens 13 times on crystal/7 and twice on crystal/9 before the first entry, which comes 222,043 and 59,763 frames after the site moves to Room 2. The median heal trip grows from 2,188 to 2,951 frames.
+- Silver: the project after the Marathon ends 185,160, 181,661 and 181,478 frames after the Marathon's end on seeds 7, 8 and 9, against 172,849, 195,288 and 191,679 on arm 2. Arm 2 over arm 3 is 0.93, 1.08 and 1.06.
+
+Other measures, arm 2 then arm 3, summed over the three seeds (medians and dry stretches are means of the seeds):
+
+| Game | Heal trips | Median frames per trip | Trainee faints | Blackouts | Stand-downs | Splits | Longest dry stretch |
+|---|---|---|---|---|---|---|---|
+| Gold | 39, 36 | 2,498, 5,539 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 45,617, 45,573 |
+| Silver | 6, 9 | 3,099, 5,594 | 0, 0 | 0, 0 | 0, 0 | 78, 80 | 112,600, 112,585 |
+| Crystal | 96, 91 | 2,188, 2,951 | 17, 19 | 0, 0 | 0, 0 | 71, 67 | 30,671, 29,645 |
+
+A trainee faint here is a battle the trainee starts up and ends down. The trace's in-battle faint flag misses a Crystal case where the trainee is the only one sent out and the party still stands at the end. The flag caught 4 of the 17 and 7 of the 19. Gold and Silver have no such case. The Crystal faint counts reported for arms 1 and 2 came from the flag.
+
+Gold and Crystal kept one trainee in all 12 runs. Silver changed trainee in all 6. Silver's arm 3 parts (its base parts are the arm 2 rows above):
+
+| Seed | Part | From frame | Frames | Battles | Splits | Experience |
+|---|---|---|---|---|---|---|
+| 7 | 1 | 0 | 376,274 | 90 | 0 | 139,422 |
+| 7 | 2 | 376,274 | 55,716 | 19 | 19 | 7,685 |
+| 8 | 1 | 0 | 355,563 | 84 | 0 | 139,522 |
+| 8 | 2 | 355,563 | 76,420 | 27 | 27 | 12,135 |
+| 9 | 1 | 0 | 166,394 | 7 | 0 | 5,737 |
+| 9 | 2 | 166,394 | 163,566 | 79 | 0 | 128,145 |
+| 9 | 3 | 329,960 | 102,024 | 35 | 34 | 15,215 |
+
 ## 4. The heal trip
 
 Measured, `pg-trace/trip/{gold,crystal}/post_game/seed-{7,8,9}/trip.jsonl`, with HP loss from the win2 files. A heal trip runs from the heal check to the nurse.
