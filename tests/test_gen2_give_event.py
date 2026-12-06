@@ -21,10 +21,10 @@ def data(request):
     return GameData.load(directory, request.param)
 
 
-def mon(species, held_item=0):
-    return SimpleNamespace(species=species, nick=str(species), trainer_id=4321, dvs=(10, 10, 10, 10), level=40,
-                           experience=60000, moves=(33, 0, 0, 0), hp=100, status=0, pp=(35, 0, 0, 0), egg=False,
-                           held_item=held_item)
+def mon(species, held_item=0, **extra):
+    return SimpleNamespace(**{'species': species, 'nick': str(species), 'trainer_id': 4321, 'dvs': (10, 10, 10, 10),
+                              'level': 40, 'experience': 60000, 'moves': (33, 0, 0, 0), 'hp': 100, 'status': 0,
+                              'pp': (35, 0, 0, 0), 'egg': False, 'held_item': held_item, **extra})
 
 
 def snapshot(party, items):
@@ -67,6 +67,22 @@ def test_an_item_left_in_hand_or_a_new_partner_gains_nothing(data):
     assert events(holding, holding) == []
     swapped = snapshot([mon(157), mon(19, egg)], [])
     assert events(snapshot([mon(157), mon(16)], []), swapped) == []
+
+
+def test_each_pokemon_is_compared_with_itself_not_with_its_slot(data):
+    # A deposit closed the party's gap, so a holder of the same species moved into the slot of an empty-handed
+    # one. Compared by slot, that read as a give and as levels gained, and credited a trip whose give failed.
+    egg = data.items['LUCKY_EGG']
+    empty, holder = mon(16, dvs=(1, 2, 3, 4), level=30), mon(16, egg, dvs=(5, 6, 7, 8), level=45)
+    before = snapshot([mon(157), empty, holder], [])
+    after = snapshot([mon(157), holder], [])
+    after.box_counts = (6,) + (5,) * 13
+    assert events(before, after) == []
+    # A give in the same window as a lead swap is still the give, and so is the level the trainee gained.
+    trainee = mon(16, dvs=(1, 2, 3, 4), level=30)
+    given = mon(16, egg, dvs=(1, 2, 3, 4), level=31)
+    swapped = kinds(events(snapshot([mon(157), trainee], [(egg, 1)]), snapshot([given, mon(157)], [])))
+    assert swapped == [('item', (egg,)), ('level', 1)]
 
 
 def test_a_give_that_hands_back_the_item_it_just_took_still_trips_task_repeat(data):
