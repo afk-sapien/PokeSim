@@ -114,7 +114,7 @@ def test_a_leading_trainee_leaves_a_foe_that_would_trap_it_in_a_lost_fight(data)
     policy, top = walk(data)
     party = [mon(data, 3, top + 20), mon(data, 1, top + 10, hp=70), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 0)
-    snapshot.enemy_level = top
+    snapshot.enemy_level, snapshot.in_battle = top, 1
     # Far above an ordinary foe it fights the battle out.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
@@ -151,7 +151,7 @@ def self_ko_walk(data):
     policy, top = walk(data)
     party = [mon(data, 3, top + 20), mon(data, 1, top + 10, hp=70), mon(data, 2, top + 10)]
     snapshot = train(policy, party, 0)
-    snapshot.enemy_level, snapshot.enemy_hp = top + 15, 300
+    snapshot.enemy_level, snapshot.enemy_hp, snapshot.in_battle = top + 15, 300, 1
     return policy, party, snapshot
 
 
@@ -162,6 +162,16 @@ def test_a_leading_trainee_leaves_a_foe_that_would_knock_itself_out_on_it_first(
     # fighter with the most room.
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) == 2
+
+
+def test_the_race_runs_only_in_a_wild_battle(data):
+    """A trainer that stops the walk is no wild battle of the map, so the race leaves it to the usual rule."""
+    policy, party, snapshot = self_ko_walk(data)
+    foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
+    snapshot.in_battle = 2
+    assert policy.trainee_switch(snapshot, 0) is None
+    foe(policy, 'EFFECT_CONFUSE', 'EFFECT_MEAN_LOOK', 'EFFECT_NORMAL_HIT')
+    assert policy.trainee_switch(snapshot, 0) is None
 
 
 def test_a_lost_race_sends_only_a_partner_that_can_damage_the_foe(data):

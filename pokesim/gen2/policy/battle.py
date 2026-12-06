@@ -792,8 +792,8 @@ class BattlePart:
         trainee still levels without an Exp. Share. It only happens while the trainee is out, so it never repeats.
         A trainee that leads the training walk with its Exp. Share (training_lead) switches out the same way.
 
-        On the training walk a leading trainee also leaves a foe that can trap it in a fight it would lose, since
-        a trapped trainee cannot leave once its HP runs low. It compares the turns each side needs to knock the
+        On the training walk a leading trainee also leaves a wild foe that can trap it in a fight it would lose,
+        since a trapped trainee cannot leave once its HP runs low. It compares the turns each side needs to knock the
         other out (move_score), and a tie goes to the foe. A Machoke at full HP fell twice to a Golbat's Mean
         Look, Confuse Ray and Wing Attack, six and four turns from knocking it out against three and four. A
         Kingler one or two turns from knocking out each Golbat fought 165 of them and never fell below half,
@@ -823,7 +823,9 @@ class BattlePart:
         fighter = max(others, key=others.get, default=None)
         foe = self.reads.enemy if fighter is not None else None
         race = EFFECTS.self_ko | {'EFFECT_MEAN_LOOK'}
-        if foe is not None and any(self.data.moves.get(move, {}).get('effect') in race for move in foe.moves):
+        # The race is for the map's wild foes. A trainer that stops the walk is left to the rule below.
+        if (foe is not None and any(self.data.moves.get(move, {}).get('effect') in race for move in foe.moves)
+                and snapshot.in_battle == 1):
             opponent = self.battle_target(snapshot)
             dealt = max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
