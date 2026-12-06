@@ -171,6 +171,55 @@ If the project changes trainee inside the window, the report gives each trainee'
 1. A unit test on each cartridge's own map data: from the Silver Cave Pokémon Center, the training walk goal for Room 2 has a route to an encounter tile.
 2. A replay smoke: the trainee reaches Room 2 and wins a wild battle there within 20,000 frames of leaving Room 1.
 
+### 3.5 Results
+
+Each arm's raw rows are `arm-n/<arm>/{base,arm}/{gold,silver,crystal}/post_game/seed-{7,8,9}/arm.jsonl`, one row per battle and one final row.
+
+From arm 2 on, each run reports each trainee's part (3.2). A new trainee shows as a battle whose experience before differs from the last trainee battle's experience after, since experience moves only in battles. A part runs from its first battle's start to the next part's first battle, and the first part from the window's start. Parts count finished battles, so a part can sit a little under the run's net total (by 94 on base silver/8).
+
+#### Arm 2, `arm-n/arm2-bound`
+
+Net trainee experience per elapsed frame, arm 2 over base:
+
+| Game | Seed 7 | Seed 8 | Seed 9 | Pooled |
+|---|---|---|---|---|
+| Gold | 1.45 | 1.38 | 1.42 | 1.41 |
+| Silver | 1.07 | 1.07 | 1.09 | 1.08 |
+| Crystal | 1.88 | 1.22 | 1.66 | 1.55 |
+
+Gold and Crystal kept one trainee in all 12 runs. Silver changed trainee in all 6, so its row mixes trainees. Silver's parts:
+
+| Seed | Side | Part | From frame | Frames | Battles | Splits | Experience |
+|---|---|---|---|---|---|---|---|
+| 7 | base | 1 | 0 | 415,899 | 107 | 0 | 139,554 |
+| 7 | base | 2 | 415,899 | 16,068 | 5 | 5 | 1,806 |
+| 7 | arm 2 | 1 | 0 | 363,963 | 83 | 0 | 141,825 |
+| 7 | arm 2 | 2 | 363,963 | 68,018 | 23 | 23 | 8,865 |
+| 8 | base | 1 | 0 | 431,990 | 120 | 0 | 139,722 |
+| 8 | arm 2 | 1 | 0 | 369,190 | 88 | 1 | 140,889 |
+| 8 | arm 2 | 2 | 369,190 | 62,791 | 21 | 21 | 8,684 |
+| 9 | base | 1 | 0 | 157,206 | 7 | 0 | 5,737 |
+| 9 | base | 2 | 157,206 | 262,684 | 108 | 2 | 127,566 |
+| 9 | base | 3 | 419,890 | 12,095 | 4 | 4 | 1,958 |
+| 9 | arm 2 | 1 | 0 | 166,446 | 7 | 0 | 5,737 |
+| 9 | arm 2 | 2 | 166,446 | 173,715 | 73 | 1 | 127,963 |
+| 9 | arm 2 | 3 | 340,161 | 91,827 | 32 | 32 | 14,150 |
+
+- The Marathon goal holds training up with no trainee, at the same frames in base and arm 2 (5.8).
+- On seed 9 the trainee of the TM errand before the Marathon is not the project's trainee after it (part 1).
+- Each last part is the next trainee, under the Room 1 line with no share. Every one of its battles splits (5.9).
+- The trace counts a second trainee on base silver/8 at the window's end, with no finished battle.
+
+Silver's project after the Marathon ends with about the same experience in both arms, so its frames from the Marathon's end to the project's end compare the arms directly:
+
+| Seed | Marathon ends | Base project frames | Arm 2 project frames | Base over arm 2 |
+|---|---|---|---|---|
+| 7 | 191,114 | 224,785 | 172,849 | 1.30 |
+| 8 | 173,902 | 258,088 or more | 195,288 | 1.32 or more |
+| 9 | 148,482 | 271,408 | 191,679 | 1.42 |
+
+Base silver/8 had not ended its project by frame 432,000.
+
 ## 4. The heal trip
 
 Measured, `pg-trace/trip/{gold,crystal}/post_game/seed-{7,8,9}/trip.jsonl`, with HP loss from the win2 files. A heal trip runs from the heal check to the nurse.
@@ -218,11 +267,30 @@ It pays more per win than Room 1, 989 against 862 full pay in Gold and Silver, n
 
 ### 5.6 Crystal leaves the Silver Cave late
 
-Measured, `pg-trace/trip/crystal/post_game/seed-{7,8,9}/trip.jsonl`: in all three runs the walk moved to Union Cave late in the window, from frame 93,031, 104,457 and 94,525. Those are the 15 Union Cave battles of section 4. Why it left (a room stand-down, a trainee change or something else) is not traced. It gets traced before arm 3, since G4 and G5 are where a stand-down cause would land. The 432,000-frame runs report stand-downs and maps per arm (3.2).
+Measured, `pg-trace/trip/crystal/post_game/seed-{7,8,9}/trip.jsonl`: in all three runs the walk moved to Union Cave late in the window, from frame 93,031, 104,457 and 94,525. Those are the 15 Union Cave battles of section 4. Traced before arm 3: the move is the walk out after the TM errand. Closed, not in N. The 432,000-frame runs report stand-downs and maps per arm (3.2).
 
 ### 5.7 Where eggs get walked
 
 Hatching on the training walk is slow by nature: about 35,000 frames per cycle, most of them in battle (2.2 step 4). Where eggs get walked is open, not in N. N only bounds how long a fetch waits on a carried egg.
+
+### 5.8 The Marathon runs with no trainee
+
+Measured, `arm-n/arm2-silver-trace/arm/silver/post_game/seed-{7,8,9}/arm.jsonl` and the arm 2 runs of 3.5:
+
+- On all three Silver seeds the Marathon goal takes over after the TM errand, at frame 73,868, 73,061 and 61,547. It runs with no trainee until 191,114, 173,902 and 148,482. On silver/7 that is 47 battles and no trainee experience.
+- Training waits for it, and so does the egg. The egg is on the trainee 16,396, 22,208 and 15,088 frames after the Marathon ends, the PC fetch.
+- Fetching the egg ahead of the TM errand was weighed and not built. It is worth at most half the errand's experience, about 6 percent of one project.
+
+Open, not in N.
+
+### 5.9 A trainee under the line with no share switches out of every battle
+
+Measured, same files:
+
+- After a Silver project ends, the next trainee is under the Room 1 line and no share exists (5.2). It leads, as 2.3 keeps, and the losing branch of `trainee_switch` sends a partner in. So every battle splits: 23 of 23, 21 of 21 and 32 of 32 in arm 2, and 5 of 5 and 4 of 4 on base once its project ends.
+- In the 78 Silver splits of arm 2 that branch fired every time, 76 times with the trainee under the line and 2 times over it at half its HP or less.
+
+Open, not in N.
 
 ## 6. Cartridge facts
 
