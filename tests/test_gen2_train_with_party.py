@@ -191,6 +191,66 @@ def test_a_trainee_leading_the_walk_with_its_share_heals_on_its_own_wear(data):
     assert training_spent(policy, snapshot) is False
 
 
+def wins(policy, snapshot, slot, count):
+    """``count`` battles won on the walk, each paying the trainee in ``slot`` experience."""
+    from pokesim.gen2.training import observe
+    for _ in range(count):
+        observe(policy, snapshot)
+        snapshot.party[slot].experience += 10
+        observe(policy, snapshot)
+
+
+def heal_trip(policy, snapshot, worn, hp):
+    """The worn member falls to ``hp``, the walk sends the party to heal, and the nurse heals it."""
+    worn.hp = hp
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is not None and goal.key == 'heal'
+    worn.hp = 100
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is None
+
+
+def test_a_trainee_that_falls_twice_hands_the_lead_back_for_its_project(data):
+    from pokesim.gen2.menus import Lead
+    from pokesim.gen2.training import training_lead, training_spent
+    policy, top = walk(data)
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    snapshot = train(policy, party, 0)
+    for _ in range(2):
+        assert training_lead(policy, snapshot) == 0
+        heal_trip(policy, snapshot, party[0], 0)
+        wins(policy, snapshot, 0, 2)
+    # The partner leads again, and the trainee heals only once it faints, as it did before it led.
+    assert training_lead(policy, snapshot) == 1
+    assert policy.level_lead(snapshot) == Lead(1, (1, (1, 0, 0, 0)))
+    party[0].hp = 30
+    assert training_spent(policy, snapshot) is False
+
+
+def test_two_heal_trips_with_one_win_between_hand_the_lead_back(data):
+    from pokesim.gen2.training import training_lead
+    policy, top = walk(data)
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    snapshot = train(policy, party, 0)
+    # Two wins between its trips keep the lead with the trainee.
+    heal_trip(policy, snapshot, party[0], 30)
+    wins(policy, snapshot, 0, 2)
+    heal_trip(policy, snapshot, party[0], 30)
+    assert training_lead(policy, snapshot) == 0
+    # One win between the next two hands it back to the partner.
+    wins(policy, snapshot, 0, 1)
+    heal_trip(policy, snapshot, party[0], 30)
+    assert training_lead(policy, snapshot) == 1
+    # Trips the partner's wear calls for, while the trainee is too low to lead, count nothing against it.
+    policy, top = walk(data)
+    party = [mon(data, 3, top), mon(data, 1, top + 30)]
+    snapshot = train(policy, party, 0)
+    for _ in range(2):
+        heal_trip(policy, snapshot, party[1], 30)
+    party[0].level = top + 6
+    assert training_lead(policy, snapshot) == 0
+
+
 @pytest.mark.parametrize('lead', ['roam', 'tower', 'legend', 'static_lead', 'quest', 'release', 'box'])
 def test_the_training_walk_keeps_each_deliberate_lead(data, lead):
     from pokesim.gen2.policy import Goal

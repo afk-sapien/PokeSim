@@ -68,6 +68,11 @@ def train_key(identity):
     return 'train:' + json.dumps(identity)
 
 
+def lead_key(project):
+    """A trainee that gave the lead of the training walk back to a partner for its project (training.heal_trip)."""
+    return 'lead:' + json.dumps([project['identity'], project.get('target')])
+
+
 def goal_key(policy):
     """The running goal's key and tier, for the goal rows in progress_events.
 
