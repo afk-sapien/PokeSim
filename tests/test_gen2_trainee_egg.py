@@ -275,6 +275,20 @@ def test_a_fetch_is_not_ended_by_a_party_copy_holding_the_other_item(data, fetch
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
 
 
+def test_with_the_pc_sealed_the_trainee_is_given_the_share_in_the_bag(data):
+    """A full party with every box full and nothing to release cannot bring a boxed egg out, so the plan gives
+    the share in the bag, and the arrival gives that share rather than an egg the bag does not have."""
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=2, position=4)
+    party = [mon(1, 100), mon(3, tall(data), position=1), *fielders(2), mon(10, 50, position=5)]
+    policy, snapshot = setup(data, party, 1, stored=[holder], bag=[(share, 1)])
+    snapshot.box_counts, snapshot.can_catch = (20,) * 14, False
+    policy.storage_target = lambda snapshot: None
+    assert policy.no_room(snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', share, 1))
+
+
 def test_a_new_tall_trainee_takes_the_egg_from_the_old_one(data):
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(2, tall(data), held=egg, position=1), mon(3, tall(data), held=share, position=2)]

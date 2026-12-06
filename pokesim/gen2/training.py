@@ -207,7 +207,13 @@ def share_lead(policy, snapshot, slot):
     return not standing_down(policy, lead_key(policy.collection['training']))
 
 
-def held_wanted(policy, snapshot, project, mon, sealed=False):
+def sealed(policy, snapshot):
+    """Whether a full party with every box full and nothing to release keeps the PC from swapping anyone in, so
+    stored Pokémon and what they hold are out of reach."""
+    return len(snapshot.party) >= 6 and bool(getattr(policy, 'no_room', lambda snapshot: False)(snapshot))
+
+
+def held_wanted(policy, snapshot, project, mon):
     """The item the trainee ``mon`` holds on the walk: the Lucky Egg once it stands tall enough to lead, else
     the Exp. Share.
 
@@ -215,7 +221,7 @@ def held_wanted(policy, snapshot, project, mon, sealed=False):
     (share_lead), so the egg pays it half again while the share pays it nothing more, and the share goes to
     the bag. Below that line a partner leads and the trainee only holds an item, which only the share pays.
     The egg goes on only when it can be had: in the bag, on a party member, or on a boxed Pokémon the PC can
-    bring out (not ``sealed``). It stays off once the trainee gave the lead back (heal_trip), once the egg
+    bring out (not sealed). It stays off once the trainee gave the lead back (heal_trip), once the egg
     stood down, and while the bag has no room for what the swap hands back and nothing in it can go to the PC
     to make some. A bag the PC can make room in is tidied first (journey).
     """
@@ -224,7 +230,7 @@ def held_wanted(policy, snapshot, project, mon, sealed=False):
     if egg is None or not project.get('site'):
         return share
     if not (dict(snapshot.items).get(egg) or any(row.held_item == egg for row in snapshot.party)
-            or not sealed and any(row.held_item == egg for row in snapshot.stored)):
+            or not sealed(policy, snapshot) and any(row.held_item == egg for row in snapshot.stored)):
         return share
     top = wild_levels(policy).get(data.map_ids[project['site']])
     if top is None or mon.level < top + LEAD_MARGIN:
@@ -488,7 +494,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     # A full party with every box full and nothing to release cannot swap anyone in at the PC, so
     # stored partners and a stored Exp. Share are out of reach. Plan only around the party then,
     # instead of walking to the PC to stand each stored partner down in turn.
-    sealed = len(snapshot.party) >= 6 and bool(getattr(policy, 'no_room', lambda snapshot: False)(snapshot))
+    closed = sealed(policy, snapshot)
     if project is None:
         choices = kept_projects(policy, snapshot, current_time)
         terminal_project = False
@@ -498,7 +504,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
                         mon.box is not None, mon.species, identity(mon), mon.species, None)
                        for mon in snapshot.party + snapshot.stored if not mon.egg and mon.level < 100]
         choices = [row for row in choices if not standing_down(policy, train_key(row[3]))
-                   and not (row[1] and sealed)]
+                   and not (row[1] and closed)]
         if not choices:
             return None
         _, _, species, key, target, item = min(choices)
@@ -536,7 +542,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         if mon.box is None:
             return tidy_goal(policy, snapshot, Goal, mon.held_item) or Goal(
                 'collection_take', 'Remove Everstone before evolution', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    if mon.box is not None and sealed:
+    if mon.box is not None and closed:
         state['training'] = None
         return None
     # A carried egg with no spare beside it hatches first, so the swap never stores a field move holder.
@@ -549,7 +555,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         return replace(goal, key='collection_train_pc', label=f'Prepare {mon.name} for training')
     if project['item']:
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    item = held_wanted(policy, snapshot, project, mon, sealed)
+    item = held_wanted(policy, snapshot, project, mon)
     blocked = share_room(data, snapshot, mon, item)
     if blocked and not (missing and item == share):
         # The bag has no entry for the item that moving the share or the egg hands back. Put a spare item in the
@@ -580,7 +586,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         if not inventory.get(item):
             # The share stays on the trainee until a boxed egg is in hand.
             holder = next((row for row in snapshot.stored if row.held_item == item), None)
-            if holder and sealed:
+            if holder and closed:
                 return None
             if holder:
                 # Named from the start of the wait, so the hatching trip keeps the slot a hatched egg frees for it.
