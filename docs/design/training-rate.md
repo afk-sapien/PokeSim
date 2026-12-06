@@ -380,6 +380,15 @@ Measured, same files:
 
 Open, not in N.
 
+### 5.11 Review items left for later
+
+From the third outside review of N. Each is open, not in N.
+
+1. The TM and key item pockets follow other capacity rules than `ledger.pocket` uses. Main has this too.
+2. Two lookalikes of one family at the same level cap can share a training key.
+3. A trainee that can hit stays in against a trapping foe when every fit partner is immune.
+4. A spare entry split over two bag entries is put away by the last entry's count, while Core deposits from the first entry. Main has this too. A full stack gives one copy, which any entry has.
+
 ## 6. Cartridge facts
 
 Checked against the pokecrystal and pokegold disassemblies, `engine/battle/core.asm`. Gold and Silver match Crystal here except one check: Crystal tests `wInBattleTowerBattle` first and gives no experience in the Battle Tower. Training never runs there.
