@@ -489,9 +489,10 @@ def room(data, snapshot, goal, item):
     return books.make_room(answer) or None
 
 
-def fits(data, snapshot, item):
-    """Whether the bag takes one more ``item`` as it stands: a stack below 99 or a free pocket entry."""
-    return all(len(snapshot.pockets.get(name, ())) + count <= POCKET_SLOTS[name]
+def fits(data, snapshot, item, freed=None):
+    """Whether the bag takes one more ``item`` as it stands: a stack below 99 or a free pocket entry. ``freed``
+    names a pocket that loses an entry first, as a give's last copy of the given item does (training.share_room)."""
+    return all(len(snapshot.pockets.get(name, ())) - (name == freed) + count <= POCKET_SLOTS[name]
                for name, count in needs(data, snapshot, item).pocket_slots.items())
 
 

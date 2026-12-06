@@ -191,13 +191,60 @@ def test_a_full_bag_is_tidied_before_a_boxed_egg_comes_out(data):
     assert plan(policy, snapshot).key == 'collection_train_pc'
 
 
-def test_a_full_bag_is_tidied_before_the_egg_in_it_goes_on(data):
+def test_a_last_egg_in_a_full_bag_goes_on_in_one_give(data):
+    """The game takes a last copy of the given item out of the bag before it puts the held one back, so the share
+    takes the egg's entry and a full Items pocket needs no tidy first."""
+    from pokesim.gen2.training import trainee_slot
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
     policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + spare(data, 19))
+    assert plan(policy, snapshot).key == 'collection_equip' and trainee_slot(policy, snapshot) is None
+    assert task(policy, snapshot) == ('wait', ('Give', egg, 1))
+
+
+def test_a_full_bag_is_tidied_before_one_of_two_eggs_goes_on(data):
+    """A second copy keeps the egg's entry, so the share needs another."""
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(egg, 2)] + spare(data, 19))
     assert plan(policy, snapshot).key == 'collection_tidy'
     tidied(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_equip'
+
+
+def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
+    """The share's last copy leaves the Items pocket, but a held ball goes back to the Balls pocket, where a full
+    stack of its kind leaves it no entry."""
+    from pokesim.gen2.training import share_room
+    share = data.items['EXP_SHARE']
+    balls = [item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL']
+    trainee = mon(3, tall(data) - 1, held=balls[0], position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1)] + spare(data, 19))
+    snapshot.pockets['balls'] = [(balls[0], 99)] + [(ball, 1) for ball in balls[1:12]]
+    snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
+    assert share_room(data, snapshot, trainee, share) == balls[0]
+    assert plan(policy, snapshot).key != 'collection_equip'
+    snapshot.pockets['balls'] = snapshot.pockets['balls'][:-1]
+    snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
+    assert share_room(data, snapshot, trainee, share) is None
+    assert plan(policy, snapshot).key == 'collection_equip'
+
+
+def test_an_egg_taken_into_a_full_bag_costs_one_tidy(data):
+    """Gold put a spare in the PC to take the egg from a partner into a full bag, then walked back to put
+    another away before the give, though the egg's last copy frees the entry the share goes back to."""
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=egg, position=2)
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1), holder]
+    policy, snapshot = setup(data, party, 1, bag=spare(data, 20))
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_take' and policy.collection['take_slot'] == 2
+    holder.held_item = 0
+    snapshot.items = (*snapshot.items, (egg, 1))
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', egg, 1))
 
 
 @pytest.mark.parametrize('where', ['bag', 'box'])
@@ -211,7 +258,8 @@ def test_a_share_holder_waiting_on_a_full_bag_keeps_its_slot_under_any_goal(data
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(4, 50, position=1), mon(5, 50, position=2), mon(3, tall(data), held=share, position=3)]
     if where == 'bag':
-        policy, snapshot = setup(data, party, 3, bag=[(lucky, 1)] + spare(data, 19))
+        # Two copies, so the give frees no entry and the swap waits on a tidy.
+        policy, snapshot = setup(data, party, 3, bag=[(lucky, 2)] + spare(data, 19))
     else:
         policy, snapshot = setup(data, party, 3, stored=[mon(7, 40, held=lucky, box=2, position=4)],
                                  bag=spare(data, 20))
