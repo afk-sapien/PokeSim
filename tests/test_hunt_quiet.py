@@ -346,6 +346,26 @@ def test_each_hunt_spares_at_most_its_cap_and_a_load_does_not_refill_it():
     assert host.play_clock.hunts == 10 and sorted(host.play_clock.spared) == list(range(3, 11))
 
 
+def test_a_hunt_older_than_the_kept_numbers_counts_as_capped():
+    """The PlayClock keeps the newest 8 numbers, so what an older hunt spared is gone. A hunt taken up
+    again from a save older than those 8 counts as capped: it spares nothing and ends at its next read,
+    never starting over from 0. The oldest kept number still goes on from what it spared."""
+    host, watch = healthy_watch('hunt')
+    records = [{} for _ in range(10)]
+    for record in records:
+        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE, record)))
+    assert sorted(host.play_clock.spared) == list(range(3, 11))
+    spared = host.play_clock.exempt
+    old = {'hunt_number': 2}
+    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE, old)))
+    assert old['capped'] and host.play_clock.exempt == spared
+    assert sorted(host.play_clock.spared) == list(range(3, 11)) and host.play_clock.hunts == 10
+    oldest = {'hunt_number': 3}
+    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE, oldest)))
+    assert not oldest.get('capped') and host.play_clock.spared[3] == 2 * MINUTE
+    assert host.play_clock.exempt == spared + MINUTE
+
+
 def test_a_charge_judged_unhealthy_numbers_nothing():
     """Only a charge that spares frames numbers its hunt, so a hunt that never ran healthy holds no number."""
     host, watch = healthy_watch('hunt')

@@ -615,11 +615,15 @@ def allowance(clock, record, frames):
     each of the newest KEPT_HUNTS numbers spared. A load rewinds neither (PlayClock.restore), and a save
     keeps the number in the record, so a hunt taken up again from an older save goes on from what it spared
     and a reload or a restart never refills it. The charge that reaches the cap marks the record
-    ``capped``, and the hunt ends at its next read as at its budget."""
+    ``capped``, and the hunt ends at its next read as at its budget. A number older than the kept ones
+    left them with its count, so that hunt counts as capped and spares nothing, never as a new hunt."""
     number = record.get('hunt_number')
     if number is None:
         clock.hunts += 1
         number = record['hunt_number'] = clock.hunts
+    elif len(clock.spared) >= KEPT_HUNTS and number < min(clock.spared):
+        record['capped'] = True
+        return 0
     spent = clock.spared.get(number, 0)
     granted = max(0, min(frames, HUNT_CAP - spent))
     clock.spared[number] = spent + granted
