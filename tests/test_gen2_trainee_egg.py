@@ -1120,10 +1120,57 @@ def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
         policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
     assert plan(policy, snapshot).key != 'collection_hatch_pc'
     for trip in range(HATCH_REFUSALS):
+        # Each trip that ends this way met a refusal of its own, so its blocks end on a later frame.
+        policy.clock += 1
+        for row in eggs:
+            policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
         policy.collection['hatch_fill'] = True
         assert hatch_arrive(policy, snapshot) == 'b' and policy.menu is None
         assert 'hatch_fill' not in policy.collection and 'hatch_ops' not in policy.collection
         assert standing_down(policy, HATCH_KEY) is (trip == HATCH_REFUSALS - 1)
+
+
+def test_a_hatching_trip_replayed_from_a_restored_save_counts_its_refusal_once(data):
+    """Restoring a save made while a trip was filling replayed the trip's one refusal, and the live count survives
+    a load, so restoring the same save twice could stand all hatching down after one refusal. Each block counts
+    once, by the frame it ends on, however often a restored save replays it."""
+    import json
+    from pokesim.gen2.breeding import HATCH_KEY, hatch_arrive
+    from pokesim.gen2.menus import Storage, block_key
+    from pokesim.gen2.standdown import standing_down
+    eggs = [egg(30, box=0, position=0), egg(31, box=3, position=0)]
+    policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    policy.collection['hatch_fill'] = True
+    saved = json.loads(json.dumps(policy.state_dict()))
+    for row in eggs:
+        policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
+    for load in range(3):
+        if load:
+            policy.load_state_dict(json.loads(json.dumps(saved)))
+            assert policy.collection['hatch_fill']
+        assert hatch_arrive(policy, snapshot) == 'b' and 'hatch_fill' not in policy.collection
+    assert not standing_down(policy, HATCH_KEY)
+
+
+def test_a_give_refusal_replayed_from_a_restored_save_counts_once(data):
+    """The same hole on the training side: a project restored from a save made before a refusal lacks that
+    refusal in its record, so each restore counted the one live block again until the egg stood down."""
+    import json
+    from pokesim.gen2.menus import Give
+    from pokesim.gen2.standdown import egg_key, standing_down
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    ask(policy, policy.collection['training'], Give(data.items['LUCKY_EGG'], 1))
+    saved = json.loads(json.dumps(policy.state_dict()))
+    give = policy.menu
+    policy.block(give, None)
+    for load in range(3):
+        if load:
+            policy.load_state_dict(json.loads(json.dumps(saved)))
+        project = policy.collection['training']
+        assert held_back(policy, give, project, egg=True) == 'wait'
+    assert not standing_down(policy, egg_key(project))
 
 
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):

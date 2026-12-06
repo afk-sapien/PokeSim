@@ -863,19 +863,16 @@ def held_back(policy, task, project, egg=False, box=None):
     """Wait out a refused item task, and stand the project down once the game keeps refusing it.
 
     The policy blocks a refused shortcut for a minute, and the plan would otherwise name it again the moment
-    the block ends. Each block counts once, by the frame it ends on, and only when the refused request was the
-    project's own (ask). A block names the task and, for a withdrawal, the box and slot (menus.block_key), not
+    the block ends. Each block counts once, by the frame it ends on, even when a restored save replays it
+    (MenuPart.charge), and only when the refused request was the project's own (ask). A block names the task and, for a withdrawal, the box and slot (menus.block_key), not
     the Pokémon, so one left by another errand or another project is waited out free. A task that moves the
     Lucky Egg (``egg``) stands only the egg down, and the trainee trains on with the Exp. Share (held_wanted).
     """
     key = block_key(task, box)
     until = policy.blocked[key]
-    if getattr(policy, 'refused_by', {}).get(key) != asker(project):
+    if getattr(policy, 'refused_by', {}).get(key) != asker(project) or not policy.charge(key):
         return 'wait'
-    refused = project.setdefault('refused', [])
-    if until in refused:
-        return 'wait'
-    refused.append(until)
+    project.setdefault('refused', []).append(until)
     if egg:
         if exhausted(policy, 'refused:' + egg_key(project), ITEM_REFUSALS):
             stand_down(policy, egg_key(project))

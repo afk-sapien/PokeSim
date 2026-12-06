@@ -318,9 +318,10 @@ def hatching(policy, snapshot, Goal):
     stored = getattr(snapshot, 'stored', ())
     # Only eggs that add something get a trip, and only ones whose pull the game did not refuse lately. The rest
     # stay boxed rather than hold up training.
-    boxed = any(not pull_blocked(policy, snapshot, mon) for mon in _hatches(policy, snapshot, stored))
-    if not boxed and carried < HATCH_BATCH and state.get('hatch_fill') and any(_hatches(policy, snapshot, stored)):
-        refused_trip(policy)
+    hatches = list(_hatches(policy, snapshot, stored))
+    boxed = any(not pull_blocked(policy, snapshot, mon) for mon in hatches)
+    if not boxed and carried < HATCH_BATCH and state.get('hatch_fill') and hatches:
+        refused_trip(policy, snapshot, hatches)
     # A Battle Tower run or a Time Capsule restore needs an exact party, so the eggs wait for it.
     if (not boxed or carried >= HATCH_BATCH or state.get('breeding') or state.get('tower')
             or state.get('time_capsule_restore') or standing_down(policy, HATCH_KEY) or carried and not state.get('hatch_fill')):
@@ -388,12 +389,15 @@ def pull_blocked(policy, snapshot, mon):
     return until is not None and until > policy.clock
 
 
-def refused_trip(policy):
-    """End a hatching trip whose every egg left the game refused lately, so they wait in the box (pull_blocked).
-    Each such end counts, and HATCH_REFUSALS of them stand hatching down."""
+def refused_trip(policy, snapshot, eggs):
+    """End a hatching trip when the game refused the pull of every egg left (``eggs``) lately, so they wait in
+    the box (pull_blocked). Such an end counts when one of its refusals is new to the count (MenuPart.charge), so
+    a trip replayed from a restored save counts once, and HATCH_REFUSALS of them stand hatching down."""
     from .standdown import exhausted, stand_down
     state = policy.collection
-    if state.pop('hatch_fill', None) and exhausted(policy, 'refused:' + HATCH_KEY, HATCH_REFUSALS):
+    keys = [block_key(pull(snapshot, mon), mon.box) for mon in eggs]
+    fresh = state.pop('hatch_fill', None) and [key for key in keys if policy.charge(key)]
+    if fresh and exhausted(policy, 'refused:' + HATCH_KEY, HATCH_REFUSALS):
         stand_down(policy, HATCH_KEY)
     state.pop('hatch_ops', None)
 
@@ -423,7 +427,7 @@ def hatch_arrive(policy, snapshot):
     else:
         holder = None
     if pending and not eggs:
-        refused_trip(policy)
+        refused_trip(policy, snapshot, pending)
         return 'b'
     if not eggs or state['hatch_ops'] > HATCH_OPS:
         # Nothing left to bring, or the trip keeps failing. Leave the PC and let other work go on.
