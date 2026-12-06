@@ -11,7 +11,7 @@ from pokecore.gen2.breeding import branch_parents, descendants_wanted, egg_lines
 from .menus import ChangeBox, DayCare, Storage
 from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
 from ..planning.ledger import FIELD_MOVES
-from .training import identity, level_lead_slot
+from .training import identity, level_lead_slot, stored_holder
 
 
 # Eggs carried at once while hatching the ones stored in the PC. The rest of the party stays free for
@@ -320,14 +320,21 @@ def hatching(policy, snapshot, Goal):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee, or the holder of the item its training fetches, waiting in the PC needs the party slot, so the
-    # eggs wait for it. With no training left the holder's name stands for no fetch.
+    # A trainee waiting in the PC needs the party slot, so the eggs wait for it. The holder of the item its walk
+    # fetches comes out ahead of the eggs instead (hatch_arrive).
     project = state.get('training') or {}
-    waiting = [key for key in (project.get('identity'), project and state.get('share_holder')) if key]
-    if waiting and any(identity(mon) in waiting for mon in getattr(snapshot, 'stored', ())):
+    if project and any(identity(mon) == project['identity'] for mon in getattr(snapshot, 'stored', ())):
         return None
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
+        # Once the holder is out the trip ends with the party full. The give makes the holder a spare, and
+        # going back to the PC to swap it for one more egg would be a second visit. The eggs left in the box
+        # come out with the next trip, once the carried ones hatch.
+        if project and any(identity(mon) == state.get('share_holder') for mon in snapshot.party):
+            state.pop('hatch_fill', None)
+            state.pop('hatch_ops', None)
         return None
+    if project and 'share_holder' not in state and (holder := stored_holder(policy, snapshot)) is not None:
+        state['share_holder'] = identity(holder)
     state['hatch_fill'] = True
     goal = policy.storage_goal(snapshot)
     return replace(goal, key='collection_hatch_pc', label='Bring eggs from storage to hatch')
@@ -363,11 +370,15 @@ def hatch_store(policy, snapshot):
 
 
 def hatch_arrive(policy, snapshot):
-    """Withdraw a stored egg, or deposit a spare partner first when the party is full."""
+    """Withdraw the holder named for the trainee's item fetch (hatching) and then a stored egg, or deposit a spare
+    partner first when the party is full."""
     from .standdown import stand_down
     state = policy.collection
     state['hatch_ops'] = state.get('hatch_ops', 0) + 1
     eggs = sorted(_hatches(policy, snapshot, snapshot.stored), key=lambda mon: (mon.box != snapshot.active_box, mon.box))
+    holder = stored_holder(policy, snapshot)
+    if holder is not None and identity(holder) == state.get('share_holder'):
+        eggs.insert(0, holder)
     if not eggs or state['hatch_ops'] > HATCH_OPS:
         # Nothing left to bring, or the trip keeps failing. Leave the PC and let other work go on.
         stand_down(policy, HATCH_KEY)
@@ -375,14 +386,13 @@ def hatch_arrive(policy, snapshot):
         state.pop('hatch_ops', None)
         return 'b'
     if len(snapshot.party) < 6:
-        egg = eggs[0]
-        if egg.box != snapshot.active_box:
-            policy.menu = ChangeBox(egg.box)
+        mon = eggs[0]
+        if mon.box != snapshot.active_box:
+            policy.menu = ChangeBox(mon.box)
         else:
-            brought = state.setdefault('hatching', [])
-            if egg_key(egg) not in brought:
-                brought.append(egg_key(egg))
-            policy.menu = Storage('WITHDRAW', egg.position, len(snapshot.party))
+            if mon.egg and egg_key(mon) not in state.setdefault('hatching', []):
+                state['hatching'].append(egg_key(mon))
+            policy.menu = Storage('WITHDRAW', mon.position, len(snapshot.party))
         return 'a'
     spares = hatch_spares(policy, snapshot)
     if snapshot.box_counts[snapshot.active_box] >= 20:

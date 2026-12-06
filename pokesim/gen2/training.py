@@ -296,6 +296,25 @@ def egg_fetch(policy, snapshot):
     return mon is not None and mon.held_item == policy.data.items.get('LUCKY_EGG')
 
 
+def stored_holder(policy, snapshot):
+    """The boxed Pokémon the walk of the party's trainee will fetch its item from (journey), or None.
+
+    A trip to hatch eggs brings it out in the same box session (breeding.hatching), so the walk needs no trip of
+    its own. That trip can come before journey picks the walk's map, and then the map the walk tries first
+    (site) stands for it.
+    """
+    project = policy.collection.get('training')
+    if not project or project.get('item'):
+        return None
+    mon = find(snapshot.party, project['identity'], project.get('species'))
+    if mon is None:
+        return None
+    item = held_wanted(policy, snapshot, {**project, 'site': project.get('site') or SITE}, mon)
+    if dict(snapshot.items).get(item) or any(row.held_item == item for row in snapshot.party):
+        return None
+    return next((row for row in snapshot.stored if row.held_item == item), None)
+
+
 # Faints, or heal trips in a row with fewer wins between them, after which a trainee that leads the walk with
 # its share gives the lead back to a partner (heal_trip).
 LEAD_FALLS = 2
@@ -633,7 +652,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
             if holder and closed:
                 return None
             if holder:
-                # Named from the start of the wait, so the hatching trip keeps the slot a hatched egg frees for it.
+                # Named from the start of the wait, so the hatching trip brings it out in the slot a hatched egg
+                # frees.
                 state['share_holder'] = identity(holder)
             if holder and walk:
                 return walk_goal(policy, snapshot, Goal, lambda: f'Walk to hatch the egg before fetching {name}', **spot)

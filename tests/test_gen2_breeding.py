@@ -395,9 +395,10 @@ def test_a_boxed_exp_share_holder_comes_out_once_a_carried_egg_hatches(real_data
     monkeypatch.setattr('pokesim.gen2.collection.encounter_points', lambda *args: [(9, 31, 0)])
     goal = journey(policy, state, clock, Goal)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
-    # The hatched partner is a spare, and it makes room for the holder rather than for another egg.
+    # The hatched partner is a spare, and the hatching trip brings the holder out in its slot ahead of the
+    # boxed egg.
     state.party = (*party[:5], mon(215, box=None, level=5))
-    assert journey(policy, state, clock, Goal).key == 'collection_train_pc'
+    assert journey(policy, state, clock, Goal).key == 'collection_hatch_pc'
     assert policy.collection['share_holder'] == identity(holder)
 
 
