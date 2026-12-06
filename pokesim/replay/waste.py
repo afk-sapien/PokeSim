@@ -6,8 +6,9 @@ and goal key, its start and end as frames into the run, its frames, its goal eve
 progressed bit, the story objective it served and the frame it showed that objective done.
 
 The objective is the first row of the goal's story key whose done_when does not hold when the span opens.
-A goal outside the story tables, a row with no done_when, and a done_when the snapshot cannot read have
-none, and the bounded join credits nothing there.
+A goal outside the story tables and a done_when the snapshot cannot read have none, and the bounded join
+credits nothing there. A step the game marks with no flag, item or badge is done by where the player
+stands ("at" and "off"), as the policy reads it to move past the step.
 """
 from __future__ import annotations
 
@@ -28,6 +29,17 @@ def story_game(generation, game):
     return game
 
 
+def places(need, on, x, y):
+    """The checks of a done_when that names places: "at" holds on any one of its maps, inside the bounds
+    it gives, and "off" holds on none of its maps. ``on(name)`` says whether the read is on map ``name``."""
+    checks = []
+    if 'at' in need:
+        checks.append(any(on(spot['map']) and spot.get('x_min', 0) <= x <= spot.get('x_max', 255)
+                          and spot.get('y_min', 0) <= y <= spot.get('y_max', 255) for spot in need['at']))
+    checks += [not on(name) for name in need.get('off', ())]
+    return checks
+
+
 def _gen1(need, snapshot):
     from ..strategy_data import EVENTS, ITEMS, MAPS, event_set, object_hidden
     held = {item for item, _ in snapshot.items}
@@ -41,6 +53,8 @@ def _gen1(need, snapshot):
     checks += [object_hidden(snapshot, MAPS[name], index) for name, index in need.get('hidden', ())]
     if 'saffron' in need:
         checks.append(bool(snapshot.saffron_open) == need['saffron'])
+    if 'at' in need or 'off' in need:
+        checks += places(need, lambda name: snapshot.map == MAPS[name], snapshot.x, snapshot.y)
     return checks
 
 
@@ -53,6 +67,8 @@ def _gen2(need, snapshot, cards):
         if cards is None:
             return None
         checks.append(cards & need['pokegear'] == need['pokegear'])
+    if 'at' in need or 'off' in need:
+        checks += places(need, lambda name: snapshot.map == snapshot.data.map_ids[name], snapshot.x, snapshot.y)
     return checks
 
 
