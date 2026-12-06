@@ -251,6 +251,52 @@ def test_two_heal_trips_with_one_win_between_hand_the_lead_back(data):
     assert training_lead(policy, snapshot) == 0
 
 
+def electric_walk(data, partner_electric):
+    """A wild battle on the training walk: the trainee leads with only a damaging Electric move against a Ground
+    and Water foe, which takes no damage from it. Both are picked by their types from the cartridge data."""
+    from battle_fakes import reading
+    policy, top = walk(data)
+    policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
+    policy.needed_move = lambda snapshot: 0
+    policy.remedy = lambda *args, **kwargs: False
+    electric = next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['ELECTRIC']
+                    and entry.get('power') and entry.get('effect') == 'EFFECT_PARALYZE_HIT')
+    ground_water = {data.types['GROUND'], data.types['WATER']}
+    foe_species = next(sid for sid, entry in sorted(data.species.items()) if set(entry['types']) == ground_water)
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    for member in party[:2 if partner_electric else 1]:
+        member.moves, member.pp = (electric,), (data.moves[electric]['pp'],)
+    snapshot = train(policy, party, 0)
+    for name, value in dict(text='FIGHT', tiles=(), in_battle=1, enemy_species=foe_species, enemy_level=top,
+                            enemy_max_hp=100, owned=frozenset({foe_species}), can_catch=False, money=0,
+                            pockets={'balls': []}, box_counts=(0,) * 14, active_box=0, enemy_shiny=False,
+                            bug_contest=False).items():
+        setattr(snapshot, name, value)
+    mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: bytes(size))
+    reading(policy, mem)
+    return policy, snapshot, mem
+
+
+def test_a_trainee_that_cannot_damage_the_foe_gives_the_battle_to_one_that_can(data):
+    # The zero-score switch already sends the member that can damage the foe, on the walk as anywhere.
+    from pokesim.gen2.menus import Send
+    policy, snapshot, mem = electric_walk(data, partner_electric=False)
+    assert policy.battle(snapshot, mem).button == Send(1).key()
+
+
+def test_the_walk_runs_from_a_foe_no_member_can_damage(data):
+    from pokesim.gen2.menus import Flee
+    policy, snapshot, mem = electric_walk(data, partner_electric=True)
+    assert policy.battle(snapshot, mem).button == Flee().key()
+    assert policy.flees['attempts'] == 1
+    # Once two runs failed the battle is fought out, as every other run is.
+    policy.flee_tries = 2
+    assert policy.battle(snapshot, mem).button != Flee().key()
+    # Off the training walk the usual rule decides.
+    policy.flee_tries, policy.fleeing, policy.goal = 0, False, None
+    assert policy.battle(snapshot, mem).button != Flee().key()
+
+
 @pytest.mark.parametrize('lead', ['roam', 'tower', 'legend', 'static_lead', 'quest', 'release', 'box'])
 def test_the_training_walk_keeps_each_deliberate_lead(data, lead):
     from pokesim.gen2.policy import Goal
