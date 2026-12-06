@@ -2164,16 +2164,17 @@ def test_exp_share_goes_to_training_partner_after_storage_retrieval(real_data):
     from pokesim.gen2.menus import Give
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(real_data)
-    partner = SimpleNamespace(trainer_id=1, dvs=(1,) * 5, box=None)
-    holder = SimpleNamespace(trainer_id=1, dvs=(2,) * 5, box=None)
+    partner = SimpleNamespace(trainer_id=1, dvs=(1,) * 5, box=None, held_item=0)
+    holder = SimpleNamespace(trainer_id=1, dvs=(2,) * 5, box=None, held_item=0)
     policy.collection.update(training={'identity': [1, [1] * 5]}, share_holder=[1, [2] * 5])
     policy.goal = Goal('collection_equip', 'Equip the training partner', 'OLIVINE_POKECENTER_1F', 5, 6)
-    assert arrive(policy, SimpleNamespace(party=(partner, holder), stored=(), frame=0)) == 'wait'
+    assert arrive(policy, SimpleNamespace(party=(partner, holder), stored=(), items=(), frame=0)) == 'wait'
     assert isinstance(policy.menu, Give)
     assert policy.menu.slot == 0
     # Once the game refused the swap, the plan waits instead of starting it again at once.
     policy.blocked[policy.task_key(policy.menu)], policy.menu = 3600, None
-    assert arrive(policy, SimpleNamespace(party=(partner, holder), stored=(), frame=0)) == 'wait' and policy.menu is None
+    snapshot = SimpleNamespace(party=(partner, holder), stored=(), items=(), frame=0)
+    assert arrive(policy, snapshot) == 'wait' and policy.menu is None
 
 
 def test_the_exp_share_fetch_withdraws_the_copy_that_holds_it(real_data):
@@ -2189,7 +2190,8 @@ def test_the_exp_share_fetch_withdraws_the_copy_that_holds_it(real_data):
     holder = SimpleNamespace(trainer_id=1, dvs=dvs, box=9, position=0, held_item=real_data.items['EXP_SHARE'])
     policy.collection.update(training={'identity': [1, list(dvs)]}, share_holder=[1, list(dvs)])
     policy.goal = Goal('collection_train_pc', 'Retrieve Exp. Share from storage', 'CHERRYGROVE_POKECENTER_1F', 3, 3)
-    snapshot = SimpleNamespace(party=(lead, twin), stored=(holder,), active_box=0, box_counts=[0] * 14, frame=0)
+    snapshot = SimpleNamespace(party=(lead, twin), stored=(holder,), items=(), active_box=0, box_counts=[0] * 14,
+                               frame=0)
     assert arrive(policy, snapshot) == 'a'
     assert isinstance(policy.menu, ChangeBox) and policy.menu.box == 9
     assert policy.collection['share_holder'] == [1, list(dvs)]
@@ -2198,7 +2200,7 @@ def test_the_exp_share_fetch_withdraws_the_copy_that_holds_it(real_data):
     assert isinstance(policy.menu, Storage) and (policy.menu.operation, policy.menu.slot) == ('WITHDRAW', 0)
     # Once the holder is in the party the fetch is done.
     holder.box, policy.menu = None, None
-    assert arrive(policy, SimpleNamespace(party=(lead, twin, holder), stored=(), frame=0)) == 'b'
+    assert arrive(policy, SimpleNamespace(party=(lead, twin, holder), stored=(), items=(), frame=0)) == 'b'
     assert 'share_holder' not in policy.collection
 
 

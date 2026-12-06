@@ -249,6 +249,8 @@ def held_wanted(policy, snapshot, project, mon):
     A trainee LEAD_MARGIN over the top wild level of its project's map leads and wins its battles alone
     (share_lead), so the egg pays it half again while the share pays it nothing more, and the share goes to
     the bag. Below that line a partner leads and the trainee only holds an item, which only the share pays.
+    Until journey picks the map, the map the walk tries first (SITE) stands for it, so a hatching trip that
+    comes first fetches and hands over the item the walk will want.
     The egg goes on only when it can be had: in the bag, on a party member, or on a boxed Pokémon the PC can
     bring out (not sealed). It stays off once the trainee gave the lead back (heal_trip), once the egg
     stood down, and while the bag has no room for what the swap hands back and nothing in it can go to the PC
@@ -256,12 +258,12 @@ def held_wanted(policy, snapshot, project, mon):
     """
     data = policy.data
     share, egg = data.items['EXP_SHARE'], data.items.get('LUCKY_EGG')
-    if egg is None or not project.get('site'):
+    if egg is None:
         return share
     if not (dict(snapshot.items).get(egg) or any(row.held_item == egg for row in snapshot.party)
             or not sealed(policy, snapshot) and any(row.held_item == egg for row in snapshot.stored)):
         return share
-    top = wild_levels(policy).get(data.map_ids[project['site']])
+    top = wild_levels(policy).get(data.map_ids[project.get('site') or SITE])
     if top is None or mon.level < top + LEAD_MARGIN:
         return share
     if standing_down(policy, lead_key(project)) or standing_down(policy, egg_key(project)):
@@ -279,13 +281,25 @@ def holder_out(policy, snapshot):
     return bool(wanted and state.get('training')) and any(identity(row) == wanted for row in snapshot.party)
 
 
+def giving(policy, snapshot):
+    """Whether the give of the trainee's item is under way and its item has not landed. The game takes a given
+    item out of the bag a moment before the trainee holds it, so for the give's last frames the item is in
+    neither place and held_wanted reads the other one."""
+    give, current = getattr(policy, 'menu', None), getattr(policy, 'goal', None)
+    return (current is not None and current.key == 'collection_equip' and isinstance(give, Give)
+            and not give.finished(snapshot))
+
+
 def handing_over(policy, snapshot):
-    """Whether the Take and the give of the trainee's item come next (journey): the named holder is in the
-    party, and the item the trainee wants (held_wanted) is on it or, once taken, in the bag.
+    """Whether the Take and the give of the trainee's item come next or run (journey): the give is under way
+    (giving), or the named holder is in the party and the item the trainee wants (held_wanted) is on it or,
+    once taken, in the bag.
 
     It goes by the item as well as the name, as item_holder does. A copy alike in trainer and DVs that holds
     something else hands nothing over, and neither does the Lucky Egg holder once the egg stood down.
     """
+    if giving(policy, snapshot):
+        return True
     if not holder_out(policy, snapshot):
         return False
     state = policy.collection
@@ -326,8 +340,8 @@ def stored_holder(policy, snapshot):
     """The boxed Pokémon the walk of the party's trainee will fetch its item from (journey), or None.
 
     A trip to hatch eggs brings it out in the same box session (breeding.hatching), so the walk needs no trip of
-    its own. That trip can come before journey picks the walk's map, and then the map the walk tries first
-    (site) stands for it.
+    its own. That trip can come before journey picks the walk's map, and held_wanted then reads the map the walk
+    tries first.
     """
     project = policy.collection.get('training')
     if not project or project.get('item'):
@@ -335,7 +349,7 @@ def stored_holder(policy, snapshot):
     mon = find(snapshot.party, project['identity'], project.get('species'))
     if mon is None:
         return None
-    item = held_wanted(policy, snapshot, {**project, 'site': project.get('site') or SITE}, mon)
+    item = held_wanted(policy, snapshot, project, mon)
     if dict(snapshot.items).get(item) or any(row.held_item == item for row in snapshot.party):
         return None
     return next((row for row in snapshot.stored if row.held_item == item), None)
@@ -547,12 +561,9 @@ def kept_projects(policy, snapshot, current_time):
 
 def journey(policy, snapshot, mem, Goal, *, terminal=False):
     data, state = policy.data, policy.collection
-    # The game takes a given item out of the bag a moment before the trainee holds it, so for the give's last
-    # frames the item is in neither place and held_wanted reads the other one. The give keeps its goal until the
-    # item lands.
-    give, current = getattr(policy, 'menu', None), getattr(policy, 'goal', None)
-    if current is not None and current.key == 'collection_equip' and isinstance(give, Give) and not give.finished(snapshot):
-        return current
+    # The give keeps its goal until the item lands (giving).
+    if giving(policy, snapshot):
+        return policy.goal
     from .breeding import hatching
     # Training is the walking time that hatches eggs, so stored eggs join the party first.
     goal = hatching(policy, snapshot, Goal)
