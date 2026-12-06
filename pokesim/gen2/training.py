@@ -28,9 +28,15 @@ def begin(policy, project):
     The holder named for an item fetch (share_holder) belongs to the trainee it was named for, so a project
     for another trainee, or one after a project ended, starts without one and journey names its own. A name
     left from a project that ended on the walk to hatch an egg sent the next trainee's trip to the PC for the
-    old holder first.
+    old holder first. Two Pokémon of different families can share trainer and DVs (find), so the trainee is its
+    identity and its family root, which stays the same through evolution, as in the stand-down keys
+    (standdown.project_scope).
     """
-    if (project or {}).get('identity') != (policy.collection.get('training') or {}).get('identity'):
+    def trainee(record):
+        record = record or {}
+        return [record.get('identity'), family(record.get('species'))]
+
+    if trainee(project) != trainee(policy.collection.get('training')):
         policy.collection.pop('share_holder', None)
     policy.collection['training'] = project
     return project

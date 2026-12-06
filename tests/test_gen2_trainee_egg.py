@@ -258,6 +258,27 @@ def test_two_trainees_alike_in_trainer_and_dvs_keep_their_own_keys(data):
     assert lead_key(project(16)) == lead_key(project(evolved)) and egg_key(project(16)) == egg_key(project(evolved))
 
 
+def test_a_project_for_a_lookalike_of_another_family_starts_without_the_holder(data):
+    """A holder named for an item fetch belongs to the trainee it was named for (training.begin). Two Pokémon of
+    different families can share trainer and DVs, so the next project compares the family root beside them, as
+    the stand-down keys do, and keeps the holder only for the same trainee, evolved or not."""
+    from pokesim.gen2 import kinds
+    from pokesim.gen2.training import begin, identity
+    trainee = mon(3, tall(data))
+    policy, _ = setup(data, [mon(1, 100), trainee], 1)
+
+    def project(species):
+        return kinds.project({'identity': identity(trainee), 'target': species, 'item': None, 'species': species,
+                              'terminal': True, 'level_goal': 60, 'postgame': True})
+
+    evolved = data.species[16]['evolutions'][0]['species']
+    for species, kept in ((evolved, True), (7, False)):
+        policy.collection['training'] = project(16)
+        policy.collection['share_holder'] = [4321, [7, 7, 7, 7, 7]]
+        assert begin(policy, project(species)) == project(species)
+        assert ('share_holder' in policy.collection) is kept, species
+
+
 def test_without_an_egg_the_tall_trainee_keeps_the_share(data):
     share = data.items['EXP_SHARE']
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
