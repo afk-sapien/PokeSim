@@ -253,6 +253,60 @@ def test_a_loaded_plan_whose_item_stood_down_after_its_save_waits_out_the_backof
     assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
 
 
+@pytest.fixture
+def supplies(monkeypatch):
+    """No TM is worth buying, so the plan is a supply that takes an items-pocket entry."""
+    monkeypatch.setattr(shop, 'ground_tm', lambda *args: None)
+    monkeypatch.setattr(shop, 'best_tm', lambda *args, **kwargs: None)
+
+
+def bag_of(snapshot, entries):
+    """Fill the items pocket with ``entries`` entries."""
+    snapshot.pockets['items'] = [(1000 + entry, 1) for entry in range(entries)]
+    return snapshot
+
+
+def test_no_purchase_is_planned_while_the_trainee_item_is_handed_over(real_data, on, supplies):
+    """Gold planned a champion shop purchase right after the hatch trip brought out the holder of the trainee's
+    Lucky Egg. The purchase took the bag entry the Take needed, so the Take waited for a trip to put an item in
+    the PC, about 4,120 frames each time. While the holder is in the party the Take and the give go first."""
+    from pokesim.gen2.training import identity
+    trainee = mon(154)
+    holder = mon(18, level=60, moves=(17,), held_item=real_data.items['LUCKY_EGG'], trainer_id=2, position=1)
+    policy = policy_for(real_data)
+    policy.collection.update(training={'identity': identity(trainee), 'species': 154}, share_holder=identity(holder))
+    # Named while still boxed, the holder takes no bag entry yet, so the purchase is planned.
+    boxed = bag_of(snap(real_data, [trainee], stored=[holder]), 18)
+    assert shop.journey(policy, boxed, None).key == 'collection_champion_shop'
+    policy.collection.pop(shop.PLAN)
+    policy.collection.pop('champion_check')
+    snapshot = bag_of(snap(real_data, [trainee, holder]), 18)
+    assert shop.journey(policy, snapshot, None) is None
+    assert shop.PLAN not in policy.collection and 'champion_check' not in policy.collection
+    # Once the give is done training drops the holder's name, and the plan is made on the next decision.
+    policy.collection.pop('share_holder')
+    policy.decisions += 1
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+
+
+def test_a_full_bag_refuses_the_plan_once_per_check_and_makes_it_again_with_room(real_data, on, supplies,
+                                                                                  monkeypatch):
+    """After the give the bag has no entry to spare, so the plan is refused. It is looked for once per check, not
+    on every decision, and made again once an entry frees. This guard passes before the change too."""
+    snapshot = bag_of(snap(real_data, [mon(154)]), 19)
+    policy = policy_for(real_data)
+    calls, choose = [], shop.choose
+    monkeypatch.setattr(shop, 'choose', lambda *args: calls.append(policy.decisions) or choose(*args))
+    start = policy.decisions
+    for _ in range(shop.CHECK_DECISIONS):
+        assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
+        policy.decisions += 1
+    assert calls == [start]
+    snapshot.pockets['items'].pop()
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+    assert calls == [start, start + shop.CHECK_DECISIONS]
+
+
 def test_supplies_follow_the_capped_offers_then_held_items(real_data, on):
     ball, candy = real_data.items['MASTER_BALL'], real_data.items['RARE_CANDY']
     leftovers, egg = real_data.items['LEFTOVERS'], real_data.items['LUCKY_EGG']

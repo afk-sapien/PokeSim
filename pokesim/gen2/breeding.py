@@ -11,7 +11,7 @@ from pokecore.gen2.breeding import branch_parents, descendants_wanted, egg_lines
 from .menus import ChangeBox, DayCare, Storage
 from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
 from ..planning.ledger import FIELD_MOVES
-from .training import identity, level_lead_slot, stored_holder
+from .training import handing_over, identity, level_lead_slot, stored_holder
 
 
 # Eggs carried at once while hatching the ones stored in the PC. The rest of the party stays free for
@@ -329,7 +329,7 @@ def hatching(policy, snapshot, Goal):
         # Once the holder is out the trip ends with the party full. The give makes the holder a spare, and
         # going back to the PC to swap it for one more egg would be a second visit. The eggs left in the box
         # come out with the next trip, once the carried ones hatch.
-        if project and any(identity(mon) == state.get('share_holder') for mon in snapshot.party):
+        if handing_over(policy, snapshot):
             state.pop('hatch_fill', None)
             state.pop('hatch_ops', None)
         return None

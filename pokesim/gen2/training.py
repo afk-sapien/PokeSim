@@ -270,6 +270,14 @@ def held_wanted(policy, snapshot, project, mon):
     return share if blocked and not room(data, snapshot, 'collection_tidy', blocked) else egg
 
 
+def handing_over(policy, snapshot):
+    """Whether the holder named for the trainee's item is in the party, so the Take and the give come next
+    (journey). The name goes once the trainee holds the item."""
+    state = policy.collection
+    wanted = state.get('share_holder')
+    return bool(wanted and state.get('training')) and any(identity(row) == wanted for row in snapshot.party)
+
+
 def item_holder(policy, snapshot):
     """The Pokémon the running trip to the PC fetches the trainee's item from, or None.
 

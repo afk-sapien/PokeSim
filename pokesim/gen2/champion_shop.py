@@ -420,7 +420,10 @@ def journey(policy, snapshot, Goal):
     if plan and plan.get('bought'):
         return None
     if plan is None:
-        if policy.decisions < state.get('champion_check', 0):
+        from .training import handing_over
+        # A purchase would take the bag entry that the Take of the trainee's item needs, and the Take would wait for
+        # a trip to the PC to put an item away. The Take and the give go first.
+        if policy.decisions < state.get('champion_check', 0) or handing_over(policy, snapshot):
             return None
         state['champion_check'] = policy.decisions + CHECK_DECISIONS
         plan = choose(data, snapshot, offers)
