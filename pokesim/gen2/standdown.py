@@ -107,9 +107,13 @@ def hunt(policy, snapshot):
     return rules.counters(policy, snapshot, record) if rules else None
 
 
-def site_key(mid):
-    """A training site that gave a whole stint without experience."""
-    return f'site:{int(mid)}'
+def site_key(mid, identity):
+    """A training site that gave the trainee ``identity`` a whole stint without experience.
+
+    The next trainee finds the site open. A save's older ``site:<map>`` keys, which closed a site for every
+    trainee, are no longer read.
+    """
+    return 'site:' + json.dumps([int(mid), identity])
 
 
 def rung_key(name):
@@ -188,7 +192,7 @@ def stalled_objectives(policy, source=None, snapshot=None):
         keys.add(train_key(training['identity']))
         if training.get('site') and not training.get('gained'):
             # A reload for lack of progress ends the stint, and a stint with no experience fails its site.
-            keys.add(site_key(policy.data.map_ids[training['site']]))
+            keys.add(site_key(policy.data.map_ids[training['site']], training['identity']))
     from .postgame import stall_key
     search = stall_key(policy) if source == 'postgame' or source is None and not target else None
     if search:

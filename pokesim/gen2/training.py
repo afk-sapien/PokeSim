@@ -14,7 +14,11 @@ from . import kinds
 
 # Mt. Silver provides renewable experience for the trained champion and its partner.
 SITE = 'SILVER_CAVE_ROOM_1'
-# Maps beside the project's own that a training project may fall back on.
+# A trainee LEAD_MARGIN over this room's top wild level walks it instead, for more experience per win.
+ROOM_2 = 'SILVER_CAVE_ROOM_2'
+# No training walk heads here, not even as a fallback.
+DROPPED = 'SILVER_CAVE_ROOM_3'
+# Maps beside the project's own, or the two rooms, that a training project may fall back on.
 SITES = 8
 
 
@@ -92,23 +96,29 @@ def walk_points(policy, snapshot, mid):
 def site(policy, snapshot, project, mon):
     """The map a training project walks, or None when no map can still train ``mon``.
 
-    The project's own map comes first, then every other map with walking encounters in the cartridge's
-    wild table, the highest wild level the party's best member still outlevels first. Every wild battle
-    a Gen II party wins pays experience, so a map can train any trainee under level 100. A map is left out
-    once a whole stint there gave no experience (observe), or when none of its encounter tiles can be
-    reached from here.
+    The project's own map comes first. Without one that is Room 1, or Room 2 once ``mon`` stands LEAD_MARGIN
+    over Room 2's top wild level, with Room 1 after it. Then comes every other map with walking encounters in
+    the cartridge's wild table but DROPPED, the highest wild level ``mon`` still outlevels first. Every wild
+    battle a Gen II party wins pays experience, so a map can train any trainee under level 100. A map is left
+    out once a whole stint there gave ``mon`` no experience (observe), or when none of its encounter tiles can
+    be reached from here.
     """
     if mon.level >= 100:
         return None
     data = policy.data
     top = wild_levels(policy)
-    usable =lambda mid: mid in top and not standing_down(policy, site_key(mid))
-    first = data.map_ids[project.get('map') or SITE]
-    # On the map itself, the walk waits there while its collision loads (walk_goal).
-    if usable(first) and (snapshot.map == first or walk_points(policy, snapshot, first)):
-        return data.maps[first]['constant']
-    best = max((row.level for row in snapshot.party if not row.egg), default=0)
-    others = sorted((mid for mid in top if mid != first), key=lambda mid: (top[mid] > best, -top[mid]))
+    key = identity(mon)
+    usable = lambda mid: mid in top and not standing_down(policy, site_key(mid, key))
+    rooms = [data.map_ids[project.get('map') or SITE]]
+    room_2 = data.map_ids[ROOM_2]
+    if not project.get('map') and room_2 in top and mon.level >= top[room_2] + LEAD_MARGIN:
+        rooms.insert(0, room_2)
+    for mid in rooms:
+        # On the map itself, the walk waits there while its collision loads (walk_goal).
+        if usable(mid) and (snapshot.map == mid or walk_points(policy, snapshot, mid)):
+            return data.maps[mid]['constant']
+    left_out = {*rooms, data.map_ids[DROPPED]}
+    others = sorted((mid for mid in top if mid not in left_out), key=lambda mid: (top[mid] > mon.level, -top[mid]))
     return next((data.maps[mid]['constant'] for mid in others[:SITES]
                  if usable(mid) and walk_points(policy, snapshot, mid)), None)
 
@@ -516,7 +526,10 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     if place is None and not project['item']:
         state['training'] = None
         return None
-    project = state['training'] = project.replace(site=place)
+    # A walk in another room is a new stint. What the trainee gained in the last room says nothing of this one,
+    # so a whole stint here without experience fails this room (observe).
+    moved = {} if place == project.get('site') else {'gained': False}
+    project = state['training'] = project.replace(site=place, **moved)
     spot = {'map_name': place} if place else {}
     evo = next((evo for evo in data.species[mon.species]['evolutions'] if evo['species'] == project['target']), None)
     if (evo and not project.get('terminal') and wrong_time(evo, current_time)
@@ -783,6 +796,6 @@ def observe(policy, snapshot):
 
 
 def site_failed(policy, project):
-    """Stand down the site of a training stint that gained no experience at all."""
+    """Stand down the site of a training stint that gained no experience at all, for its trainee only."""
     if project.get('site') and not project.get('gained'):
-        stand_down(policy, site_key(policy.data.map_ids[project['site']]))
+        stand_down(policy, site_key(policy.data.map_ids[project['site']], project['identity']))
