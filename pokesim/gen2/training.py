@@ -685,15 +685,17 @@ def arrive(policy, snapshot):
                     state.pop('share_holder', None)
                     return 'b'
                 return 'a'
-            from .breeding import carried
+            from .breeding import carried, hatch_store
             counts = {move: sum(move in row.moves for row in snapshot.party) for move in FIELD_MOVES}
             # An egg only hatches in the party, so only the sole holder of a field move stays ahead of it,
-            # and an egg brought out to hatch never goes back. The trainee stays too, or fetching its Exp.
-            # Share would send it to the PC.
+            # and an egg brought out to hatch goes back only when it is far from hatching and nothing else
+            # can (hatch_walk). The trainee stays too, or fetching its Exp. Share would send it to the PC.
             keep = (project['identity'], wanted)
-            slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, snapshot.party[i]), identity(snapshot.party[i]) in keep,
-                                                   sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
-                                                   snapshot.party[i].held_item == data.items['EXP_SHARE'], snapshot.party[i].level))
+            slot = hatch_store(policy, snapshot)
+            if slot is None:
+                slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, snapshot.party[i]), identity(snapshot.party[i]) in keep,
+                                                       sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
+                                                       snapshot.party[i].held_item == data.items['EXP_SHARE'], snapshot.party[i].level))
             policy.menu = Storage('DEPOSIT', slot, 6)
         elif snapshot.active_box != mon.box:
             policy.menu = ChangeBox(mon.box)

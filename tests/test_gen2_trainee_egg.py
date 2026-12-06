@@ -40,9 +40,10 @@ def mon(trainer_id, level, held=0, box=None, position=0):
                            position=position)
 
 
-def egg(trainer_id, box=None, position=0):
+def egg(trainer_id, box=None, position=0, cycles=20):
+    """An egg with ``cycles`` egg cycles left, which the game keeps in the friendship byte."""
     row = mon(trainer_id, 5, box=box, position=position)
-    row.egg = True
+    row.egg, row.friendship = True, cycles
     return row
 
 
@@ -328,12 +329,13 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     from pokesim.gen2.training import identity
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     holder = mon(7, 40, held=lucky, box=2, position=4)
-    carried = egg(30, position=5)
+    carried = egg(30, position=5, cycles=1)
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1), *fielders(2), carried]
     policy, snapshot = setup(data, party, 1, stored=[holder, egg(31, box=0)])
     # The eggs' species is not registered yet, so each one is worth hatching.
     snapshot.owned = snapshot.owned - {carried.species}
     policy.collection['hatching'] = [egg_key(carried)]
+    # The carried egg is a cycle from hatching, so the fetch waits for it.
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
     # The hatched partner is a spare, and it makes room for the holder rather than for another egg.
@@ -354,6 +356,93 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
     # With the egg on the trainee the holder is a spare again, and the boxed eggs come out to hatch.
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
+
+
+def menu(policy, snapshot):
+    """What arriving at the planned PC goal hands the menu, as its kind and fields."""
+    from pokesim.gen2.breeding import arrive as hatch_arrive
+    from pokesim.gen2.training import arrive
+    result = (hatch_arrive if policy.goal.key == 'collection_hatch_pc' else arrive)(policy, snapshot)
+    task = policy.menu
+    return result, (type(task).__name__, *[getattr(task, name) for name in ('operation', 'slot', 'box')
+                                            if hasattr(task, name)])
+
+
+def far_egg_party(data, fetched, cycles):
+    """A full party whose only spare slots hold carried eggs ``cycles`` from hatching, with the item the
+    trainee's ``fetched`` trip wants on a boxed holder."""
+    from pokesim.gen2.breeding import egg_key
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    held = lucky if fetched == 'egg' else share
+    holder = mon(7, 40, held=held, box=2, position=4)
+    eggs = [egg(30 + i, position=6 - len(cycles) + i, cycles=count) for i, count in enumerate(cycles)]
+    trainee = mon(3, tall(data), held=share if fetched == 'egg' else 0, position=1)
+    party = [mon(1, 100), trainee, *fielders(2)[:4 - len(eggs)], *eggs]
+    policy, snapshot = setup(data, party, 1, stored=[holder])
+    # The eggs' species is not registered yet, so each one is worth hatching.
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    policy.collection['hatching'] = [egg_key(row) for row in eggs]
+    return policy, snapshot, holder, eggs
+
+
+@pytest.mark.parametrize('fetched', ['egg', 'share'])
+def test_a_carried_egg_far_from_hatching_goes_to_the_pc_for_the_holder(data, fetched):
+    """Crystal walked one carried egg all run while the egg fetch waited for it to hatch: the training walk
+    takes about 35,000 frames a cycle, mostly in battle, and the egg had 20 cycles. Only an egg a cycle from
+    hatching holds a fetch up, for the egg and the share alike."""
+    from pokesim.gen2.training import identity
+    policy, snapshot, holder, eggs = far_egg_party(data, fetched, [2])
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder)
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
+    # A cycle from hatching, the egg holds the fetch up.
+    eggs[0].friendship = 1
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+
+
+def test_a_party_carrying_two_eggs_sends_only_the_one_furthest_from_hatching(data):
+    policy, snapshot, holder, eggs = far_egg_party(data, 'egg', [3, 12])
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
+    # With the one slot the fetch needs free, the trip goes for the holder and the other egg stays.
+    snapshot.party = snapshot.party[:5]
+    eggs[1].box, eggs[1].position = 0, 5
+    snapshot.stored = (*snapshot.stored, eggs[1])
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
+    # Either egg a cycle from hatching holds the fetch up.
+    snapshot.party, snapshot.stored = (*snapshot.party, eggs[1]), snapshot.stored[:1]
+    eggs[1].box, eggs[1].position, eggs[0].friendship = None, 5, 1
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+
+
+def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    policy, snapshot, holder, eggs = far_egg_party(data, 'egg', [20])
+    party = list(snapshot.party)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
+    # The egg goes to the current box, and the holder comes out in its slot.
+    eggs[0].box, eggs[0].position = 0, 5
+    holder.box, holder.position = None, 5
+    snapshot.party, snapshot.stored = (*party[:5], holder), (eggs[0],)
+    assert plan(policy, snapshot).key == 'collection_take'
+    holder.held_item = 0
+    snapshot.items = ((lucky, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    party[1].held_item = lucky
+    snapshot.items = ((share, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
+    # The holder is a spare now, so the hatching trip stores it and brings the egg back.
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
+    snapshot.party, snapshot.stored = tuple(party[:5]), (eggs[0], holder)
+    holder.box, holder.position = 0, 6
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 5))
 
 
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):

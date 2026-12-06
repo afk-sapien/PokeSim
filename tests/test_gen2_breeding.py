@@ -176,8 +176,9 @@ def test_eevee_waits_without_exp_share_for_the_time_of_day(real_data):
     assert policy.collection['training']['target'] == 197
 
 
-def egg(species, **extra):
-    return mon(species, egg=True, level=5, friendship=20, **extra)
+def egg(species, cycles=20, **extra):
+    """An egg with ``cycles`` egg cycles left, which the game keeps in the friendship byte."""
+    return mon(species, egg=True, level=5, friendship=cycles, **extra)
 
 
 def hatcher(data, party, stored, *, boxes=(5,) * 14, daycare=(None, None), release=None, owned=None):
@@ -293,14 +294,14 @@ def test_training_sends_an_egg_to_the_pc_last(real_data):
     assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 5, 6)
 
 
-def test_an_egg_brought_out_to_hatch_never_goes_back_to_the_pc(real_data):
+def test_an_egg_brought_out_to_hatch_goes_back_to_the_pc_only_far_from_hatching(real_data):
     """Gold traded one Sneasel egg between hatching and training at the PC for the whole replay."""
     from pokesim.gen2.breeding import egg_key, hatching
     from pokesim.gen2.menus import Storage
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.training import arrive
     trainee = mon(124, box=3, position=4, dvs=(2, 10, 8, 13, 8), level=48)
-    carried = egg(215, box=None, dvs=(13, 5, 7, 10, 3))
+    carried = egg(215, cycles=1, box=None, dvs=(13, 5, 7, 10, 3))
     # Besides the lead and the egg, every member is the only holder of a field move.
     party = (lead(), carried, mon(72, box=None, moves=(148, 0, 0, 0), level=40), mon(18, box=None, moves=(19, 0, 0, 0), level=51),
              mon(40, box=None, moves=(70, 0, 0, 0), level=45), mon(54, box=None, moves=(127, 0, 0, 0), level=30))
@@ -308,9 +309,15 @@ def test_an_egg_brought_out_to_hatch_never_goes_back_to_the_pc(real_data):
     policy.collection['training'] = {'identity': [4321, [2, 10, 8, 13, 8]]}
     policy.collection['hatching'] = [egg_key(carried)]
     policy.goal = SimpleNamespace(key='collection_train_pc')
+    # A cycle from hatching, the egg stays and a field move holder goes.
     assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 5, 6)
+    # Further from hatching, the egg goes back for the trainee.
+    carried.friendship = 2
+    assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 1, 6)
     # The trainee waiting in the PC keeps the freed slot, so no egg trip fills it first.
-    state.party = party[:5]
+    state.party = (party[0], *party[2:])
+    state.stored = (*state.stored, carried)
+    carried.box = 0
     policy.collection['hatch_fill'] = True
     assert hatching(policy, state, Goal) is None
 
@@ -322,7 +329,7 @@ def test_fetching_the_exp_share_keeps_the_trainee_beside_a_carried_egg(real_data
     from pokesim.gen2.training import arrive
     holder = mon(12, box=3, position=4, dvs=(7, 7, 7, 7, 7), level=30)
     trainee = mon(93, box=None, dvs=(2, 10, 8, 13, 8), level=26)
-    carried = egg(32, box=None, dvs=(9, 1, 6, 4, 9))
+    carried = egg(32, cycles=1, box=None, dvs=(9, 1, 6, 4, 9))
     party = (lead(), carried, trainee, mon(18, box=None, moves=(19, 0, 0, 0), level=51),
              mon(40, box=None, moves=(70, 0, 0, 0), level=45), mon(54, box=None, moves=(127, 0, 0, 0), level=30))
     policy, state = hatcher(real_data, party, [holder])
@@ -331,10 +338,14 @@ def test_fetching_the_exp_share_keeps_the_trainee_beside_a_carried_egg(real_data
     policy.collection['hatching'] = [egg_key(carried)]
     policy.goal = SimpleNamespace(key='collection_train_pc')
     assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 5, 6)
+    # Further from hatching, the egg goes in place of the field move holder, and the trainee still stays.
+    carried.friendship = 2
+    assert arrive(policy, state) == 'a' and policy.menu == Storage('DEPOSIT', 1, 6)
 
 
 def test_a_carried_egg_hatches_before_the_next_trainee_swaps_in(real_data, monkeypatch):
-    """Gold has one spare beside its field move holders, so the egg takes it and the swap waits."""
+    """Gold has one spare beside its field move holders, so the egg takes it and the swap waits while the egg
+    is a cycle from hatching."""
     from pokesim.gen2 import kinds
     from pokesim.gen2.breeding import egg_key, hatching
     from pokesim.gen2.policy import Goal
@@ -343,7 +354,7 @@ def test_a_carried_egg_hatches_before_the_next_trainee_swaps_in(real_data, monke
              mon(40, box=None, moves=(70, 0, 0, 0)), mon(54, box=None, moves=(127, 0, 0, 0)), mon(143, box=None, level=50)]
     policy, state = hatcher(real_data, party, [egg(215)])
     assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
-    carried = egg(215, box=None)
+    carried = egg(215, cycles=1, box=None)
     trainee = mon(93, box=3, position=4, dvs=(2, 10, 8, 13, 8), level=26)
     policy, state = hatcher(real_data, [*party[:5], carried], [trainee, egg(215, box=0, dvs=(3,) * 5)])
     policy.collection['training'] = kinds.project({'identity': [4321, [2, 10, 8, 13, 8]], 'target': 93, 'item': None,
@@ -354,6 +365,10 @@ def test_a_carried_egg_hatches_before_the_next_trainee_swaps_in(real_data, monke
     monkeypatch.setattr('pokesim.gen2.collection.encounter_points', lambda *args: [(9, 31, 0)])
     goal = journey(policy, state, clock, Goal)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+    # Further from hatching, the walk would cost the trainee more than a PC trip, so the egg goes back.
+    carried.friendship = 2
+    assert journey(policy, state, clock, Goal).key == 'collection_train_pc'
+    carried.friendship = 1
     # Once the egg hatches, the new partner is a spare and the trainee swaps in.
     state.party = (*party[:5], mon(215, box=None, level=5))
     assert journey(policy, state, clock, Goal).key == 'collection_train_pc'
@@ -368,7 +383,7 @@ def test_a_boxed_exp_share_holder_comes_out_once_a_carried_egg_hatches(real_data
     from pokesim.gen2.training import identity, journey
     holder = mon(12, box=3, position=4, dvs=(7,) * 5, held_item=real_data.items['EXP_SHARE'])
     trainee = mon(93, box=None, dvs=(2, 10, 8, 13, 8), level=26)
-    carried = egg(215, box=None)
+    carried = egg(215, cycles=1, box=None)
     # Besides the lead, the trainee and the egg, every member is the only holder of a field move.
     party = [lead(), trainee, mon(72, box=None, moves=(250, 0, 0, 0)), mon(18, box=None, moves=(19, 0, 0, 0)),
              mon(40, box=None, moves=(70, 0, 0, 0)), carried]
