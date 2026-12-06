@@ -57,6 +57,9 @@ BUSY_NOTE = 'Busy with a trade. Your trade will wait in line.'
 # A preparation error carries the adventure that raised it, so the Trading page can name that game.
 FAILED_TAG = re.compile(r'\(adventure ([0-9a-f]{32})\)')
 PC_FULL = 'Every PC box is full'
+# Gen II preparation stops here when a Pokémon in the exchange holds an item the save keeps and the bag has
+# no entry left for it (preparation.kept_take).
+NO_BAG_ROOM = 'the bag has no room to take it off'
 # Gen I and Gen II preparation word the same refusal differently.
 NO_PARTY_ROOM = ('No safe unprotected reserve can leave the party', 'The party has no safe reserve to deposit')
 # A game that cannot reach the Cable Club in time is usually stuck, whichever Pokémon it offers.
@@ -489,6 +492,9 @@ class Coordinator:
             return 'An adventure was paused or under manual control, so it could not prepare its Pokémon.'
         if PC_FULL in error:
             return 'An adventure has a full PC and no spare duplicate it can safely release to make room for this trade.'
+        if NO_BAG_ROOM in error:
+            return ('An adventure has a Pokémon in this exchange holding an item the game keeps, and its bag has no '
+                    'room to take the item off. To go on, free a bag slot in that game and try again.')
         if 'route to the Cable Club needs a partner with Strength' in error:
             return 'An adventure needs a partner with Strength to reach the Cable Club.'
         if 'Cable Club preparation stopped making progress' in error:

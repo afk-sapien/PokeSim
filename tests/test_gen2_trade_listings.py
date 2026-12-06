@@ -18,7 +18,7 @@ def emu(monkeypatch):
     monkeypatch.setattr(trading, 'compatible', lambda *args: True)
     monkeypatch.setattr(trading, 'evolved_species', lambda *args: None)
     monkeypatch.setattr(breeding, 'breeding_stock', lambda data, species: {2})
-    stored = tuple(SimpleNamespace(box=0, position=i) for i in range(8))
+    stored = tuple(SimpleNamespace(box=0, position=i, held_item=0) for i in range(8))
     policy = SimpleNamespace(collection={}, in_league=lambda snapshot: False)
     return SimpleNamespace(snapshot=SimpleNamespace(items=(), stored=stored), policy=policy, data=None)
 

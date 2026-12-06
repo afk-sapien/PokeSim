@@ -7,7 +7,7 @@ from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import fight_room, fits, members_room, tidy_goal
+from .ledger import fight_room, fits, kept_item, members_room, tidy_goal
 from .standdown import TRAINING_DECISIONS, exhausted, site_key, spend, stand_down, standing_down, train_key
 from . import kinds
 
@@ -260,7 +260,7 @@ def requested(policy, snapshot, demand, species, *, source=None):
     if species in single_source(data) and len(copies) <= demand[species]:
         return True
     return (source is not None and could_travel(source)
-            and not any(spare_copy(data, mon) for mon in copies)
+            and not any(spare_copy(data, snapshot, mon) for mon in copies)
             and not any(snapshot.party[slot].species == species
                         for slot in peer_store_slots(policy, snapshot, trainee=False)))
 
@@ -271,9 +271,10 @@ def could_travel(mon):
     return not mon.shiny and tuple(mon.dvs) != (15,) * 5 and sum(mon.stat_exp) < 20000
 
 
-def spare_copy(data, mon):
-    """Whether automatic trading could offer this copy, the rules of trading._kept that a snapshot shows."""
-    return mon.box is not None and mon.held_item != data.items['EXP_SHARE'] and could_travel(mon)
+def spare_copy(data, snapshot, mon):
+    """Whether automatic trading could offer this copy, the rules of trading._kept and trading.offers that a
+    snapshot shows: offers skip a Pokémon holding an item the save keeps (ledger.kept_item)."""
+    return mon.box is not None and kept_item(data, snapshot, mon, trade=True) is None and could_travel(mon)
 
 
 def stone_needed(data, snapshot, item, keep):

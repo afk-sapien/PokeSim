@@ -1389,8 +1389,8 @@ def test_a_time_capsule_deposit_ahead_of_a_copy_followed_by_its_slot_moves_the_s
     monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(
         byte=lambda name: 4 if name == 'wPlayerDirection' else 0))
     monkeypatch.setattr(timecapsule, 'compatible', lambda mon, data: mon.species != 152)
-    pikachu = SimpleNamespace(species=25, hp=40, egg=False, status=0, moves=(84,))
-    chikorita = SimpleNamespace(species=152, hp=30, egg=False, status=0, moves=(33,))
+    pikachu = SimpleNamespace(species=25, hp=40, egg=False, status=0, moves=(84,), held_item=0)
+    chikorita = SimpleNamespace(species=152, hp=30, egg=False, status=0, moves=(33,), held_item=0)
 
     def selected(snapshot, preferences, key, copies=None, slot=None):
         if snapshot.party[slot:slot + 1] != (pikachu,):
