@@ -37,6 +37,9 @@ OFFERS = {'MASTER_BALL': 1, 'RARE_CANDY': 5}
 NAMES = {'PP_UP': 'PP Up', 'RARE_CANDY': 'Rare Candy', 'MASTER_BALL': 'Master Ball', 'ELIXER': 'Elixir',
          'MAX_ELIXER': 'Max Elixir', 'LEFTOVERS': 'Leftovers', 'LUCKY_EGG': 'Lucky Egg'}
 HELD = ('LEFTOVERS', 'LUCKY_EGG')
+# On a training walk the partner leading the walk spends these, and the walk heals at the Center for nothing,
+# so the plan offers them only while no training project is active (valid_plan).
+PP_MEDICINE = ('MAX_ELIXER', 'ELIXER')
 # Capped walking offers come first, as in Gen I. PP Up waits for Core to drive the Gen II move list.
 ORDER = ('MASTER_BALL', 'RARE_CANDY', 'LEFTOVERS', 'LUCKY_EGG', 'MAX_ELIXER', 'ELIXER')
 TM_MARTS = tuple(f'MART_GOLDENROD_5F_{index}' for index in range(1, 5))
@@ -332,7 +335,7 @@ def wants_item_entry(data, snapshot, plan):
             and not dict(snapshot.items).get(item))
 
 
-def best_supply(data, snapshot, offers):
+def best_supply(data, snapshot, offers, *, training=False):
     if not champion(snapshot):
         return None
     for name in ORDER:
@@ -342,13 +345,14 @@ def best_supply(data, snapshot, offers):
             continue
         plan = {'item': item, 'target': target, 'signature': signature(snapshot.party[target]),
                 'replace': None, 'quantity': OFFERS.get(name, 1), 'supply': True}
-        if valid_plan(data, snapshot, plan, offers):
+        if valid_plan(data, snapshot, plan, offers, training=training):
             return plan
     return None
 
 
-def valid_plan(data, snapshot, plan, offers):
-    """Whether a purchase plan still makes sense before the item is bought."""
+def valid_plan(data, snapshot, plan, offers, *, training=False):
+    """Whether a purchase plan still makes sense before the item is bought. ``training`` says a training
+    project is active, and then no PP medicine is bought (PP_MEDICINE)."""
     item, target = plan['item'], plan['target']
     price = offer_price(data, item)
     if (price is None or not champion(snapshot) or not 0 <= target < len(snapshot.party)
@@ -365,6 +369,8 @@ def valid_plan(data, snapshot, plan, offers):
         return False
     elif name == 'RARE_CANDY' and not 30 <= mon.level < 100:
         return False
+    elif name in PP_MEDICINE and training:
+        return False
     elif recipient(data, snapshot, name) is None:
         return False
     # A ball on the ground costs nothing, so it only has to be there still.
@@ -373,9 +379,10 @@ def valid_plan(data, snapshot, plan, offers):
             and paid and plan.get('quantity') == quantity(data, item))
 
 
-def choose(data, snapshot, offers):
+def choose(data, snapshot, offers, *, training=False):
     # A TM still on the ground is free, so it comes before one the counter sells.
-    return ground_tm(data, snapshot) or best_tm(data, snapshot, owned=False) or best_supply(data, snapshot, offers)
+    return (ground_tm(data, snapshot) or best_tm(data, snapshot, owned=False)
+            or best_supply(data, snapshot, offers, training=training))
 
 
 # The errand -------------------------------------------------------------------------------------
@@ -401,6 +408,7 @@ def journey(policy, snapshot, Goal):
         return None
     data = policy.data
     offers = getattr(policy, 'shop_offers', None) or set()
+    training = bool(state.get('training'))
     plan = state.get(PLAN)
     if plan and not plan.get('bought') and standing_down(policy, plan_key(plan['item'])):
         # A load brought back a plan that stood down after its save. The retry tables outlive the load
@@ -411,7 +419,7 @@ def journey(policy, snapshot, Goal):
         if dict(snapshot.items).get(plan['item'], 0) > plan.get('initial', 0):
             plan = state[PLAN] = {**plan, 'bought': True}
         elif (policy.decisions - plan['started'] > PLAN_DECISIONS
-              or not valid_plan(data, snapshot, plan, offers)):
+              or not valid_plan(data, snapshot, plan, offers, training=training)):
             if policy.decisions - plan['started'] > PLAN_DECISIONS:
                 stand_down(policy, plan_key(plan['item']))
             state.pop(PLAN, None)
@@ -426,7 +434,7 @@ def journey(policy, snapshot, Goal):
         if policy.decisions < state.get('champion_check', 0) or handing_over(policy, snapshot):
             return None
         state['champion_check'] = policy.decisions + CHECK_DECISIONS
-        plan = choose(data, snapshot, offers)
+        plan = choose(data, snapshot, offers, training=training)
         if plan is None or standing_down(policy, plan_key(plan['item'])):
             return None
         # A ball keeps and a race clock runs, so a race past its starting line finishes first.
@@ -533,4 +541,4 @@ def elixir(data, snapshot, mon):
                                          for move, pp in zip(mon.moves, mon.pp)):
         return None
     bag = dict(snapshot.items)
-    return next((data.items[name] for name in ('MAX_ELIXER', 'ELIXER') if bag.get(data.items[name])), None)
+    return next((data.items[name] for name in PP_MEDICINE if bag.get(data.items[name])), None)

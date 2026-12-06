@@ -296,7 +296,7 @@ def test_a_full_bag_refuses_the_plan_once_per_check_and_makes_it_again_with_room
     snapshot = bag_of(snap(real_data, [mon(154)]), 19)
     policy = policy_for(real_data)
     calls, choose = [], shop.choose
-    monkeypatch.setattr(shop, 'choose', lambda *args: calls.append(policy.decisions) or choose(*args))
+    monkeypatch.setattr(shop, 'choose', lambda *args, **kwargs: calls.append(policy.decisions) or choose(*args, **kwargs))
     start = policy.decisions
     for _ in range(shop.CHECK_DECISIONS):
         assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
@@ -305,6 +305,33 @@ def test_a_full_bag_refuses_the_plan_once_per_check_and_makes_it_again_with_room
     snapshot.pockets['items'].pop()
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
     assert calls == [start, start + shop.CHECK_DECISIONS]
+
+
+def test_no_pp_medicine_is_planned_while_a_training_project_is_active(real_data, on, supplies):
+    """In a Gold replay past the Champion every Max Elixir bought on a training walk went to the partner leading
+    the walk, never the trainee, and the walks that held none healed at the Center and gained more exp per frame.
+    Whether the trip was made hung on whether the bag held 18 entries or 19. While a training project is active
+    the plan offers no PP medicine, with room in the bag or without. The plan outside training, and every other
+    supply, are as before."""
+    from pokesim.gen2.training import identity
+    leftovers, egg, candy = (real_data.items[name] for name in ('LEFTOVERS', 'LUCKY_EGG', 'RARE_CANDY'))
+    trainee = mon(154, held_item=egg)
+    partner = mon(18, level=60, moves=(17,), held_item=leftovers, trainer_id=2, position=1)
+    snapshot = bag_of(snap(real_data, [trainee, partner]), 18)
+    policy = policy_for(real_data)
+    # With no project the plan buys a Max Elixir for the highest level partner, as before.
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+    assert policy.collection[shop.PLAN]['item'] == real_data.items['MAX_ELIXER']
+    # A project starts before the purchase: the plan is dropped, and no PP medicine is planned on later checks.
+    policy.collection['training'] = {'identity': identity(trainee), 'species': 154}
+    assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
+    policy.decisions += shop.CHECK_DECISIONS
+    assert shop.journey(policy, snapshot, None) is None and shop.PLAN not in policy.collection
+    # Another supply is still bought on the walk.
+    policy.shop_offers = {candy}
+    policy.decisions += shop.CHECK_DECISIONS
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+    assert policy.collection[shop.PLAN]['item'] == candy
 
 
 def test_supplies_follow_the_capped_offers_then_held_items(real_data, on):
