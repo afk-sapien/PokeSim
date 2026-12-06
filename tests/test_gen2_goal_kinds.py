@@ -217,3 +217,24 @@ def test_a_give_held_over_from_the_last_decision_names_its_wait_once():
     for _ in range(3):
         policy.goal = labelled(training.journey(policy, snapshot, None, Goal), wait)
     assert policy.goal.label == 'Give Lucky Egg to Pidgey while the night window opens'
+
+
+def test_a_give_held_over_from_the_last_decision_names_the_wait_of_this_decision():
+    """The held give kept any label that named a wait, so once the wait changed it still named the old one,
+    as in a give that went on waiting for Friday after the day turned. The wait part is replaced each decision,
+    and goes once nothing is named."""
+    from pokesim.gen2 import training
+    from pokesim.gen2.collection import labelled
+    from pokesim.gen2.menus import Give
+    from pokesim.gen2.policy.state import Goal
+    trainee = SimpleNamespace(species=16, trainer_id=4321, dvs=(10, 10, 10, 10), held_item=0)
+    snapshot = SimpleNamespace(party=(SimpleNamespace(species=157, trainer_id=4321, dvs=(1, 2, 3, 4)), trainee))
+    give = Goal('collection_equip', 'Give Lucky Egg to Pidgey', 'ROUTE_29', 10, 8)
+    policy = SimpleNamespace(data=None, collection={}, goal=labelled(give, 'Lapras waits for Friday'),
+                             menu=Give(126, 1))
+    for wait, label in (('the night window opens', 'Give Lucky Egg to Pidgey while the night window opens'),
+                        (None, 'Give Lucky Egg to Pidgey')):
+        policy.goal = labelled(training.journey(policy, snapshot, None, Goal), wait)
+        assert policy.goal.label == label
+    # A goal that names nothing and gets nothing is the goal itself.
+    assert labelled(give, None) is give

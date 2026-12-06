@@ -103,12 +103,15 @@ def labelled(goal, wait):
     """``goal`` with the named clock wait in its label, or ``goal`` itself when nothing is named. Only the
     label changes, so a training goal keeps its kind and still fights its wild battles (planning/stance.py).
 
-    A label names one wait. The give keeps the goal it started with for its last frames (training.journey),
-    and that goal named its wait on an earlier decision, so it keeps its label as it is.
+    A label names one wait, the current one. The give keeps the goal it started with for its last frames
+    (training.giving), and that goal named its wait on an earlier decision, so the wait it named is replaced,
+    never kept or named twice, and dropped once nothing is named.
     """
-    if goal is None or not wait or ' while ' in goal.label:
+    if goal is None:
         return goal
-    return replace(goal, label=f'{goal.label} while {wait}')
+    base = goal.label.split(' while ', 1)[0]
+    label = f'{base} while {wait}' if wait else base
+    return goal if label == goal.label else replace(goal, label=label)
 
 
 def tree_score(x, y, trainer_id):
