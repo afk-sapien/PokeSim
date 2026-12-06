@@ -240,24 +240,25 @@ def journey(policy, snapshot, Goal):
             policy.completed['tower'] = snapshot.frame
             record_result(policy, state['cap'], state.get('wins', 0))
         if 'previous_training' in state:
-            policy.collection['training'] = state['previous_training']
+            from .training import begin
+            begin(policy, state['previous_training'])
         policy.collection.pop('tower', None)
         return None
     if not state.get('trained') and 'previous_training' in state:
-        from .training import identity, journey as train
+        from .training import begin, identity, journey as train
         mons = snapshot.party + snapshot.stored
         partner = next((mon for mon, value in zip(mons, keys(mons, state['team']))
                         if value in state['team'] and mon.level < state['cap']), None)
         if partner:
-            policy.collection['training'] = kinds.project({'identity': identity(partner), 'target': partner.species,
-                'item': None, 'species': partner.species, 'terminal': True, 'level_goal': state['cap']})
+            begin(policy, kinds.project({'identity': identity(partner), 'target': partner.species,
+                'item': None, 'species': partner.species, 'terminal': True, 'level_goal': state['cap']}))
             goal = train(policy, snapshot, mem, Goal)
             if goal:
                 return goal
             if policy.menu:
                 return Goal('tower_training_menu', 'Finish preparing the Tower training partner', name, snapshot.x, snapshot.y)
         state['trained'] = True
-        policy.collection['training'] = state['previous_training']
+        begin(policy, state['previous_training'])
     if not state.get('preparation_center'):
         if name == 'OLIVINE_POKECENTER_1F':
             state['preparation_center'] = True

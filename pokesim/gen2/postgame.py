@@ -506,9 +506,9 @@ def train(policy, snapshot, mem, Goal, activity):
     project = policy.collection.get('training')
     fresh = not project or not project.get('postgame')
     if fresh:
-        policy.collection['training'] = kinds.start(kinds.TERMINAL, {
+        training.begin(policy, kinds.start(kinds.TERMINAL, {
             'identity': activity['identity'], 'target': activity['species'], 'item': None, 'species': activity['species'],
-            'terminal': True, 'level_goal': activity['level_goal'], 'postgame': True})
+            'terminal': True, 'level_goal': activity['level_goal'], 'postgame': True}))
     goal = training.journey(policy, snapshot, mem, Goal, terminal=True)
     if goal is None and fresh:
         # The trainee could not even start, so it waits before it is picked again.

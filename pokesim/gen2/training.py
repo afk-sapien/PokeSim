@@ -22,6 +22,20 @@ def identity(mon):
     return [mon.trainer_id, list(mon.dvs)]
 
 
+def begin(policy, project):
+    """Make ``project`` the training project and return it.
+
+    The holder named for an item fetch (share_holder) belongs to the trainee it was named for, so a project
+    for another trainee, or one after a project ended, starts without one and journey names its own. A name
+    left from a project that ended on the walk to hatch an egg sent the next trainee's trip to the PC for the
+    old holder first.
+    """
+    if (project or {}).get('identity') != (policy.collection.get('training') or {}).get('identity'):
+        policy.collection.pop('share_holder', None)
+    policy.collection['training'] = project
+    return project
+
+
 def find(mons, key, species=None):
     """The first of ``mons`` with the trainer ID and DVs in ``key``, or None.
 
@@ -508,8 +522,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         if not choices:
             return None
         _, _, species, key, target, item = min(choices)
-        project = state['training'] = kinds.project(
-            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project})
+        project = begin(policy, kinds.project(
+            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}))
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     if (mon is None or mon.species != project['species'] and not project.get('terminal')
             or not project.get('item') and mon.level >= project.get('level_goal', 100)):

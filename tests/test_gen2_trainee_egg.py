@@ -392,6 +392,38 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
 
 
+def test_a_holder_named_for_a_project_that_ended_on_the_hatch_walk_is_not_fetched_for_the_next(data):
+    """The holder is named before the walk that hatches a carried egg. A project that ends on that walk left the
+    name behind, and the next trainee's trip to the PC fetched the old holder first."""
+    from pokesim.gen2 import postgame
+    from pokesim.gen2.breeding import egg_key
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.training import identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=2, position=4)
+    nextone = mon(40, tall(data), box=0, position=3)
+    carried = egg(30, position=5, cycles=1)
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1), *fielders(2), carried]
+    policy, snapshot = setup(data, party, 1, stored=[holder, nextone])
+    # The egg's species is not registered yet, so it is worth hatching.
+    snapshot.owned = snapshot.owned - {carried.species}
+    policy.collection['hatching'] = [egg_key(carried)]
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+    assert policy.collection['share_holder'] == identity(holder)
+    # The trainee reaches its goal on the walk as the egg hatches, and the project ends.
+    party[1].level = 100
+    snapshot.party = (*party[:5], mon(30, 5, position=5))
+    assert plan(policy, snapshot) is None and policy.collection['training'] is None
+    # The next project raises a boxed trainee, and its trip to the PC brings that trainee out.
+    activity = {'identity': identity(nextone), 'species': nextone.species, 'level_goal': 100}
+    policy.goal = postgame.train(policy, snapshot, clock(), Goal, activity)
+    assert policy.goal.key == 'collection_train_pc'
+    snapshot.party = snapshot.party[:5]
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 3))
+    assert 'share_holder' not in policy.collection
+
+
 def menu(policy, snapshot):
     """What arriving at the planned PC goal hands the menu, as its kind and fields."""
     from pokesim.gen2.breeding import arrive as hatch_arrive
