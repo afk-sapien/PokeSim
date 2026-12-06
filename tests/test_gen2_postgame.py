@@ -197,6 +197,22 @@ def test_a_hunt_running_dry_ends_before_its_stand_down_budget_and_is_not_picked_
     assert postgame.quality(policy, state, 'day') is None
 
 
+def test_a_search_that_spared_its_cap_is_done(data, monkeypatch):
+    """A postgame search whose record invariants.spare marked capped is done, so it finishes as at any
+    other end and the arbiter picks again (docs/design/trained-out-adventure.md item 1 part 4)."""
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [dict(row(5, 16), chance=30)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy = expedition(data)
+    policy.decisions = 1000
+    state = snapshot([lead()], [mon(16, dvs=(0, 12, 12, 12, 12))])
+    hunt = postgame.quality(policy, state, 'day')
+    postgame.state(policy)['activity'] = hunt
+    assert not postgame.done(policy, state, hunt, 'day')
+    hunt['capped'] = True
+    assert postgame.done(policy, state, hunt, 'day')
+
+
 def test_a_better_dv_hunt_ends_at_its_first_better_copy(data):
     from pokesim.gen2 import postgame
     policy = expedition(data)

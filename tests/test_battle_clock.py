@@ -76,6 +76,7 @@ def test_gen2_a_throw_holds_the_battle_timeout_and_the_reload_still_goes_before_
     emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                           frame=start, last_reload_frame=0, policy=policy, failure_streak=0, invalid_frame=None,
                           battle_frame=None, throws=None, stall=SimpleNamespace(frame=None), waiting=False,
+                          play_clock=SimpleNamespace(exempt=0), progress_exempt=0,
                           _unstick=Mock(), _check_stall=lambda: None)
 
     def step(frame, balls):

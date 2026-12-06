@@ -11,6 +11,7 @@ from ..planning.arbiter import Candidate, Tier
 from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
+from ..progress_events import READ_FRAMES
 from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
@@ -278,7 +279,15 @@ def observe_search(policy, snapshot):
     A wild battle on the way to the hunt's map costs nothing too. A Gold hunt fishing for Goldeen in
     Silver Cave Room 2 went back through Room 1 after each trip to the PC, and its cave battles there
     spent the whole budget, so the hunt stood down with its species biting at 70%.
+
+    A read that spends also charges the PlayClock frames since the last read, at most READ_FRAMES, to the
+    running goal's key with its price in frames per target met and its record (policy.charged), as Red,
+    Blue and Yellow's Collection.charged does, for invariants.spare. A target spare marked capped stands
+    down as one out of budget does. A capped postgame search is done (kinds.Activity.done).
     """
+    previous, policy.search_clock = getattr(policy, 'search_clock', None), policy.clock
+    frames = 0 if previous is None else max(0, min(READ_FRAMES, policy.clock - previous))
+    policy.charged = None
     goal = getattr(policy, 'goal', None)
     if goal is None or goal.key not in HUNT_GOALS:
         return
@@ -288,12 +297,18 @@ def observe_search(policy, snapshot):
         return
     if activity is None:
         # The Pokédex hunt's target.
+        key = hunt_key(row['species'])
+        if row.get('capped'):
+            # A healthy hunt waits the base time, as one that made progress does.
+            standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
+            return
         if 'expected' not in row:
             row['expected'] = target_expected(policy, snapshot, row)
         if travelling(snapshot, row) or (catching(snapshot, row['species'])
                                          and row['species'] not in item_hunts(policy, snapshot)):
             return
-        spend(policy, hunt_key(row['species']), row['expected'])
+        spend(policy, key, row['expected'])
+        charge(policy, frames, key, row['expected'] * DECISION_FRAMES, row)
         return
     if travelling(snapshot, row):
         return
@@ -303,6 +318,7 @@ def observe_search(policy, snapshot):
         activity['counted'] = caught
         expected = activity.get('expected') or search_expected(row.get('chance', 10))
         spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0)
+        charge(policy, frames, 'quality', expected * DECISION_FRAMES, activity)
     elif activity['kind'] == 'shiny':
         # A shiny search is for any wild battle on its map, so each one met is its progress. It stands
         # down only when its map stops giving battles, as when its grass cannot be reached.
@@ -312,6 +328,14 @@ def observe_search(policy, snapshot):
         activity['counted'] = met
         spend(policy, f'shiny:{activity["row"]["map"]}', search_expected(100, activity.get('maps', 0)), events,
               progressed=met > 0)
+        charge(policy, frames, 'shiny', FRAMES_PER_BATTLE, activity)
+
+
+def charge(policy, frames, key, price, record):
+    """Charge ``frames`` of a search read to the goal ``key``, priced at ``price`` frames per target met, for
+    invariants.spare. The key is the one the goal watch holds (standdown.goal_key)."""
+    if frames:
+        policy.charged = (frames, key, price, record)
 
 
 PEER_STORE = 'peer_store'

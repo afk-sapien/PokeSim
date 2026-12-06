@@ -304,6 +304,50 @@ def test_wild_encounters_count_per_goal_and_game_hour(tmp_path, caplog):
         store.close()
 
 
+def test_a_hunt_counts_targets_only_on_its_own_map_and_starts_its_rate_again_when_its_binding_changes(tmp_path):
+    """A hunt's binding is its target, place and kind (hunt[0] and hunt[2:]). A target met off the hunt's
+    map counts as an encounter and not as a target met (docs/design/trained-out-adventure.md section 6),
+    judged by the map at the last decision. A new binding under the same goal key starts the hunt's rate
+    again, from the PlayClock frame it changed at, so a key held across two places, targets or kinds never
+    lends one's rate to the other. A new rule alone, as a DV hunt's catch rule changes with the box, keeps it."""
+    at = [10]
+    store = Store(tmp_path)
+    store.clock = lambda: at[0]
+    watch = store.goal_watch = progress_events.GoalWatch()
+    try:
+        watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=7)
+        progress_events.encounter(store, 16, b'\x00\x00')
+        assert watch.found == 1
+        at[0] = 20
+        watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=8)
+        progress_events.encounter(store, 16, b'\x00\x00')
+        assert (watch.found, watch.began) == (1, 10)
+        watch.observe(store, 'shiny', hunt=(None, lambda raw: True, 7, 'shiny'), place=7)
+        progress_events.encounter(store, 16, b'\x00\x00')
+        assert (watch.found, watch.began) == (2, 10)
+        # The hunt moves to another map under the same key.
+        at[0] = 30
+        watch.observe(store, 'shiny', hunt=(None, None, 9, 'shiny'), place=9)
+        assert (watch.found, watch.began) == (0, 30)
+        progress_events.encounter(store, 19, b'\x00\x00')
+        # Another target, and another kind, under the same key.
+        at[0] = 40
+        watch.observe(store, 'shiny', hunt=(19, None, 9, 'shiny'), place=9)
+        assert (watch.found, watch.began) == (0, 40)
+        at[0] = 50
+        watch.observe(store, 'shiny', hunt=(19, None, 9, 'quality'), place=9)
+        assert (watch.found, watch.began) == (0, 50)
+        # A hunt with no map of its own counts its targets anywhere.
+        watch.observe(store, 'shiny', hunt=(19, None, None, 'quality'), place=4)
+        progress_events.encounter(store, 19, b'\x00\x00')
+        assert watch.found == 1
+        watch.flush(store)
+        # The off-map encounter is a row with no target met.
+        assert counts(store) == [('shiny', 0, 5, 4, 4)]
+    finally:
+        store.close()
+
+
 @contextmanager
 def held(store):
     """Another connection in the middle of a write, as a legacy pair trade writes a worker's store, so the
@@ -437,17 +481,20 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
     assert reasons == ['row battle cannot end', 'battle cannot end', 'row stuck', 'stuck']
 
 
-def test_the_hunt_helpers_name_the_target_and_rule():
+def test_the_hunt_helpers_name_the_target_rule_map_and_kind():
     from pokesim.gen2.standdown import hunt
     from pokesim.policies.collection import Collection
     from test_duplicates import snapshot, stored
     policy = SimpleNamespace(collection={'target': None})
     assert hunt(policy, None) is None
     policy.collection['target'] = {'species': 16}
-    assert hunt(policy, None) == (16, None)
-    policy.collection['postgame'] = {'activity': {'kind': 'shiny'}}
-    species, rule = hunt(policy, None)
+    assert hunt(policy, None) == (16, None, None, 'hunt')
+    policy.collection['target'] = {'species': 16, 'map': 3}
+    assert hunt(policy, None) == (16, None, 3, 'hunt')
+    policy.collection['postgame'] = {'activity': {'kind': 'shiny', 'row': {'map': 5}}}
+    species, rule, place, kind = hunt(policy, None)
     assert species is None and rule(b'\x2a\xaa') and not rule(b'\x22\x22')
+    assert (place, kind) == (5, 'postgame.shiny')
     policy.collection['postgame'] = {'activity': {'kind': 'marathon'}}
     assert hunt(policy, None) is None
     collection = Collection()
@@ -455,10 +502,12 @@ def test_the_hunt_helpers_name_the_target_and_rule():
     collection.project = {'method': 'gift', 'species': sid(133)}
     assert collection.hunt(None) is None
     collection.project = {'method': 'grass', 'species': sid(16)}
-    assert collection.hunt(None) == (16, None)
+    assert collection.hunt(None) == (16, None, None, 'grass')
+    collection.project = {'method': 'grass', 'species': sid(16), 'map': 12}
+    assert collection.hunt(None) == (16, None, 12, 'grass')
     # A DV hunt's rule is the catch rule: a shiny is kept, a copy as plain as the one held is not.
     collection.project = {'method': 'grass', 'species': 0x99, 'dv_hunt': True}
-    species, rule = collection.hunt(snapshot([stored(0, dvs=(0, 8, 8, 8, 8))]))
+    species, rule, _, _ = collection.hunt(snapshot([stored(0, dvs=(0, 8, 8, 8, 8))]))
     assert species == 1 and rule(b'\x2a\xaa') and not rule(b'\x22\x22')
 
 

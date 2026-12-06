@@ -504,7 +504,7 @@ def test_a_loop_or_a_stall_asks_before_a_tripped_counter(tmp_path):
 def test_a_reload_that_brings_back_an_older_party_moves_nothing(generation):
     # A reload restores the save's party. Each worker's reload restarts its watch, and the counters' reads.
     worker = (Gen1, Gen2)[generation - 1]
-    host = SimpleNamespace(frame=0, play_clock=SimpleNamespace(frames=0), policy=quiet(), explored=set(),
+    host = SimpleNamespace(frame=0, play_clock=SimpleNamespace(frames=0, exempt=0), policy=quiet(), explored=set(),
                            invariants=Invariants(generation, limits={'pc_churn': 0}))
     for party in (read(LEAD, KAKUNA), read(LEAD, KAKUNA)):
         count(host, party)

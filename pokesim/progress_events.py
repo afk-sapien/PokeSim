@@ -180,8 +180,10 @@ def encounter(store, species, dvs):
     """Count a wild encounter for the running goal. It stays in memory until the next decision."""
     watch, at = getattr(store, 'goal_watch', None), frame(store)
     if watch is not None and at is not None:
-        watch.pending.append((watch.key or '', at // HOUR, watch.hunt, species, bytes(dvs)))
-        if watch.hunt and watch.hunt[0] in (None, species):
+        # Only an encounter on the hunt's own map, as the last decision read it, can be its target.
+        hunt = watch.hunt if watch.hunt and watch.on_map() else None
+        watch.pending.append((watch.key or '', at // HOUR, hunt, species, bytes(dvs)))
+        if hunt and hunt[0] in (None, species):
             watch.found += 1
 
 
@@ -241,11 +243,12 @@ class GoalWatch:
     """The running goal as the shadow writers see it, kept on the store as ``store.goal_watch``.
 
     It writes a ``goal`` row when the running goal ends, seen as its key changing between decisions.
-    ``hunt`` is the goal's target species and rule for the encounter counters, or None. A target of
-    None takes any species, and a rule of None takes any DVs. ``pending`` holds the encounters the
+    ``hunt`` is the goal's target species and rule for the encounter counters, then its map and kind
+    when it names them, or None. A target of None takes any species, a rule of None takes any DVs and a
+    map of None any map. ``place`` is the map at the last decision. ``pending`` holds the encounters the
     next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
     species and DV bytes, until one is caught or received (improved). ``found`` counts the targets met
-    since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
+    on the hunt's map since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
@@ -253,7 +256,7 @@ class GoalWatch:
     SHARE = 4
 
     def __init__(self):
-        self.key, self.tier, self.hunt = None, '', None
+        self.key, self.tier, self.hunt, self.place = None, '', None, None
         self.pending, self.expected = [], {}
         self.found, self.began = 0, None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
@@ -301,14 +304,23 @@ class GoalWatch:
         while len(self.expected) > self.EXPECTED:
             del self.expected[next(iter(self.expected))]
 
-    def observe(self, store, key, tier='', hunt=None):
-        """Called at each decision: write the encounters so far, then take the goal now running.
+    def on_map(self):
+        """Whether the last decision was on the running hunt's map, or the hunt names none."""
+        return len(self.hunt) < 3 or self.hunt[2] is None or self.hunt[2] == self.place
+
+    def observe(self, store, key, tier='', hunt=None, place=None):
+        """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
+        running.
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
-        its row.
+        its row. A hunt bound to another target, map or kind under the same key starts its rate again, so
+        one key held across two hunts never lends one's rate to the other. A new rule alone keeps it.
         """
         self.flush(store)
+        self.place = place
         if key == self.key:
+            if bound(hunt) != bound(self.hunt):
+                self.found, self.began = 0, frame(store)
             self.hunt = hunt
             return
         if self.key:
@@ -355,6 +367,11 @@ class GoalWatch:
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
         self.found, self.resumed = 0, None
+
+
+def bound(hunt):
+    """What a hunt is bound to, its target, map and kind, without the rule its DVs are judged by."""
+    return None if not hunt else (hunt[0], tuple(hunt[2:]))
 
 
 def union(seen, flags):

@@ -61,15 +61,15 @@ class MenuPart:
         if len(self.blocked) > 64:
             self.blocked = {key: frame for key, frame in self.blocked.items() if frame > self.clock}
             self.refused_by = {key: who for key, who in self.refused_by.items() if key in self.blocked}
-            self.charged = {key: frame for key, frame in self.charged.items() if key in self.blocked}
+            self.counted = {key: frame for key, frame in self.counted.items() if key in self.blocked}
 
     def charge(self, key):
         """Whether the refusal that blocks ``key`` is new to a count. Each block counts once, by the frame it ends
         on, so a step replayed from a restored save (whose blocks the live policy keeps) never counts it again."""
         until = self.blocked.get(key)
-        if until is None or self.charged.get(key) == until:
+        if until is None or self.counted.get(key) == until:
             return False
-        self.charged[key] = until
+        self.counted[key] = until
         return True
 
     REFUSAL_LIMIT = 20

@@ -205,6 +205,8 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get('play_clock', {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
+        store.exempt = lambda: self.play_clock.exempt
+        store.settled = lambda: self.play_clock.settled
         from ..progress_events import GoalWatch
         self.goal_watch = store.goal_watch = self.policy.goal_watch = GoalWatch()
         from ..planning.league import gain_band
@@ -218,6 +220,8 @@ class Emulator(EmulatorBase):
         self.started_at = time.time()
         self.last_activity = time.monotonic()
         self.progress_frame = 0
+        # The PlayClock's exempt count when the progress clock last restarted (_check_guards).
+        self.progress_exempt = self.play_clock.exempt
         self.progress_key = None
         self.explored = set()
         # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
@@ -519,7 +523,9 @@ class Emulator(EmulatorBase):
     def _report_marathon(self, snapshot):
         """Write the Johto Marathon's start and finish to the journal, each with a screenshot.
 
-        Checkpoint rows in the same queue go to progress_events instead.
+        Checkpoint rows in the same queue go to progress_events instead. Then, as after a Red, Blue or
+        Yellow decision (invariants.decided), the search read's charge goes to the goal the watch still
+        holds (invariants.spare) before the watch takes the goal now running.
         """
         from ..events import Event
         from ..progress_events import drain
@@ -528,7 +534,9 @@ class Emulator(EmulatorBase):
             self._event(Event(**row), snapshot)
         if watch := getattr(self, 'goal_watch', None):
             from .standdown import goal_key, hunt
-            watch.observe(self.store, *goal_key(self.policy), hunt=hunt(self.policy, snapshot))
+            invariants.spare(self, watch, self.policy)
+            watch.observe(self.store, *goal_key(self.policy), hunt=hunt(self.policy, snapshot),
+                          place=getattr(snapshot, 'map', None))
 
     def _event(self, event, snapshot):
         shot = self._shot_png()
@@ -713,6 +721,7 @@ class Emulator(EmulatorBase):
         key = progress_key(len(self.explored), len(self.history['maps']), snapshot)
         if key != self.progress_key:
             self.progress_key, self.progress_frame = key, self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stuck_frame = self.frame
             self.failure_streak = 0
             # A new key is activity, not durable progress, for the progress ledger.
@@ -725,6 +734,7 @@ class Emulator(EmulatorBase):
         if counters := getattr(self, 'invariants', None):
             counters.reset()
         self.progress_frame = self.screen_frame = self.stuck_frame = self.last_reload_frame = self.frame
+        self.progress_exempt = self.play_clock.exempt
         self.screen_key = self.progress_key = None
         self.invalid_frame = self.battle_frame = self.throws = None
         self._reward_check_frame = self.frame
@@ -948,6 +958,7 @@ class Emulator(EmulatorBase):
         """Escalate from a gentle policy reset, to exploratory buttons, to reloading an older save."""
         if self.paused or self.manual_mode or self.preparation or self.store.get('trade_hold'):
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             return
         if guard := getattr(self, 'loop_guard', None):
             guard.looping(self.store)
@@ -960,6 +971,7 @@ class Emulator(EmulatorBase):
             # Standing still until the cartridge clock reaches another day is the plan, not a
             # stuck run. Reloading cannot hurry the clock and only rewinds the adventure.
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stall.frame = None
             self.waiting = True
             progress_ledger.of(self).hidden('idle')
@@ -969,6 +981,7 @@ class Emulator(EmulatorBase):
         self.waiting = bool(self.policy.waiting(snapshot))
         if self.waiting:
             self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stall.frame = None
             progress_ledger.of(self).hidden('waiting')
         limit, frame = config.STUCK_RELOAD_SECONDS * 60, self.frame
@@ -987,7 +1000,8 @@ class Emulator(EmulatorBase):
             self._unstick(self.battle_frame, CANNOT_END)
         elif frame - self.stuck_frame > limit:
             self._unstick(self.stuck_frame, 'stuck')
-        elif frame - self.progress_frame > 3 * limit:
+        elif frame - self.progress_frame - (self.play_clock.exempt - self.progress_exempt) > 3 * limit:
+            # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
         elif frame - self.screen_frame >= SCREEN_FRAMES:
             level = back_out(self.policy)

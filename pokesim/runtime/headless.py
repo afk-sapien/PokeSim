@@ -28,10 +28,12 @@ from .supervision import Tables
 
 class RunClock:
     """The run's frames as the PlayClock the counters read, which a reload never takes back, and the frames
-    a healthy hunt spent from its budget, which no quiet clock counts (invariants.spare)."""
+    a healthy hunt spent from its budget, which no quiet clock counts (invariants.spare), with each hunt's
+    share of them (invariants.allowance)."""
 
     def __init__(self, run):
         self.run, self.exempt, self.settled = run, 0, None
+        self.hunts, self.spared = 0, {}
 
     @property
     def frames(self):

@@ -28,6 +28,7 @@ from collections import Counter, deque
 
 from . import progress_events
 from .events import league_wins
+from .gen2.standdown import DECISION_FRAMES, MOST_DECISIONS
 from .runtime import ledger as progress_ledger
 from .runtime.achievement import ACTIVITY, Achievements, durable
 from .runtime.ledger import INTERVAL as RUNG_INTERVAL
@@ -43,6 +44,11 @@ from .state.schema import busy
 log = logging.getLogger(__name__)
 
 WINDOW = 60 * MINUTE
+# The most frames one healthy hunt spares over its whole life (spare), 280,000: the most any Gold, Silver
+# or Crystal goal may spend without progress (gen2/standdown.py MOST_DECISIONS).
+HUNT_CAP = MOST_DECISIONS * DECISION_FRAMES
+# The hunts whose spared frames the PlayClock keeps, newest first.
+KEPT_HUNTS = 8
 # The start of the reason of a help request for a tripped class.
 REPEATED = 'The run keeps repeating work a healthy run never does.'
 # A quiet stretch's first rung is due at its limit and each later rung one interval after the last
@@ -526,7 +532,7 @@ def worker(host, generation):
     """The counters of a live worker on ``host``, built at boot and again at an owner restart by this one
     helper, so the two cannot differ: the progress ledger hears each climb, and the Quiet rung reads the
     frames a healthy hunt spent from its budget and the settled frame through the host's store
-    (progress_events.exempt and settled), which Gold, Silver and Crystal leave at 0 and the frame itself."""
+    (progress_events.exempt and settled)."""
     return Invariants(generation, acted=lambda frame, kind: progress_ledger.of(host).acted(frame, kind),
                       supervised=True, exempt=lambda: progress_events.exempt(host.store),
                       settled=lambda frame: progress_events.settled(host.store, frame))
@@ -547,31 +553,57 @@ def decided(host, snapshot, memory, preparation=None):
         # The read charged the goal that ran since the last decision, which the watch still holds.
         spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
-        watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot))
+        watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot),
+                      place=getattr(snapshot, 'map', None))
     return events
 
 
 def spare(host, watch, collection):
-    """Count the frames this decision charged to the running hunt's budget (Collection.charged) as no quiet
-    when its ``watch`` meets the targets at a quarter of the expected rate or better
-    (progress_events.GoalWatch.healthy). They go on ``host``'s PlayClock.exempt, which StallWatch, the
-    quiet_unclimbed rung (Quiet) and the progress ledger all read. Every other frame is quiet: a side trip,
-    a hunt that is not healthy, and a hunt from the decision that finds it no longer healthy. Health is
-    judged on spending decisions only. Gold, Silver and Crystal never come here, so they spare nothing. A
-    charge is taken once, so a decision whose read charged nothing new spares nothing.
+    """Count the frames this decision charged to the running hunt's budget as no quiet when its ``watch``
+    meets the targets at a quarter of the expected rate or better (progress_events.GoalWatch.healthy).
+    ``collection`` is Red, Blue or Yellow's Collection or the Gold, Silver or Crystal policy, whose search
+    read charged them (Collection.charged, gen2/collection.py observe_search). They go on ``host``'s
+    PlayClock.exempt, which StallWatch, the quiet_unclimbed rung (Quiet), the progress ledger and the Gold,
+    Silver and Crystal no-progress guard all read. Every other frame is quiet: a side trip, a hunt that is
+    not healthy, and a hunt from the decision that finds it no longer healthy. Health is judged on spending
+    decisions only. A charge is taken once, so a decision whose read charged nothing new spares nothing.
 
-    A charge carries the key of the project it was charged to and that project's price at the read, so a
-    project the decision installs after it judges nothing. The watch judges by the rate of the goal it
-    holds, so a charge to any other project spares nothing.
+    A charge carries the key of the project it was charged to, that project's price at the read and its
+    record, so a project the decision installs after it judges nothing. The watch judges by the rate of the
+    goal it holds, so a charge to any other project spares nothing. One hunt spares at most HUNT_CAP
+    frames (allowance).
 
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
+    clock = host.play_clock
     if charge:
-        frames, key, price = charge
-        if frames > 0 and key == watch.key and watch.healthy(host.play_clock.frames, price):
-            host.play_clock.exempt += frames
-    host.play_clock.settled = host.play_clock.frames
+        frames, key, price, record = charge
+        if frames > 0 and key == watch.key and watch.healthy(clock.frames, price):
+            clock.exempt += allowance(clock, record, frames)
+    clock.settled = clock.frames
+
+
+def allowance(clock, record, frames):
+    """The part of ``frames`` the hunt kept as ``record`` may still spare, at most HUNT_CAP over its life.
+
+    A hunt takes the next number from the PlayClock the first time it spares, and the PlayClock keeps what
+    each of the newest KEPT_HUNTS numbers spared. A load rewinds neither (PlayClock.restore), and a save
+    keeps the number in the record, so a hunt taken up again from an older save goes on from what it spared
+    and a reload or a restart never refills it. The charge that reaches the cap marks the record
+    ``capped``, and the hunt ends at its next read as at its budget."""
+    number = record.get('hunt_number')
+    if number is None:
+        clock.hunts += 1
+        number = record['hunt_number'] = clock.hunts
+    spent = clock.spared.get(number, 0)
+    granted = max(0, min(frames, HUNT_CAP - spent))
+    clock.spared[number] = spent + granted
+    while len(clock.spared) > KEPT_HUNTS:
+        del clock.spared[min(clock.spared)]
+    if spent + granted >= HUNT_CAP:
+        record['capped'] = True
+    return granted
 
 
 def help_request(host):

@@ -979,18 +979,18 @@ class Collection:
         return self.project.get('key', self.project['method']) if self.project else None
 
     def hunt(self, snapshot):
-        """The project's target species and DV rule for the encounter counters, or None.
+        """The project's target species, DV rule, map and kind for the encounter counters, or None.
 
         Only a project that catches wild Pokémon over and over is a hunt. A DV hunt's rule is the
-        catch rule it throws a ball by (improves). Any other hunt takes any DVs.
+        catch rule it throws a ball by (improves). Any other hunt takes any DVs. A project with no map
+        param counts its targets on any map (progress_events.GoalWatch).
         """
         project = self.project or {}
         species = project.get('species')
         if not kinds.rules(project.get('method')).wild or not species:
             return None
-        if project.get('dv_hunt'):
-            return dex(species), lambda raw: improves(snapshot, species, wild_dvs(raw))
-        return dex(species), None
+        rule = (lambda raw: improves(snapshot, species, wild_dvs(raw))) if project.get('dv_hunt') else None
+        return dex(species), rule, project.get('map'), project.get('method')
 
     def encounter_frames(self):
         """The frames the running hunt expects to take per target met once there, its price without the
@@ -1358,13 +1358,17 @@ class Collection:
             if budgeted(project):
                 self.spend_budget(project, spent, events)
                 # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe). The
-                # charge keeps this project's key and price, which a project that ends in this read loses.
-                self.charged = None if events or not spent else (spent, self.project_key, self.encounter_frames())
+                # charge keeps this project's key, price and record, which a project that ends in this read
+                # loses, and invariants.allowance numbers the record and marks it capped.
+                self.charged = (None if events or not spent
+                                else (spent, self.project_key, self.encounter_frames(), project))
             if events:
                 # Progress clears the frames the project's clock left uncounted, so the next budget line
                 # counts them from here (budget_line).
                 project.pop('budget_frames', None)
-            if finished or (self.remaining <= 0 and (project['method'] != 'train' or not s.in_battle)):
+            # A hunt that spared its cap (invariants.allowance) ends as one out of budget.
+            out = self.remaining <= 0 or project.get('capped')
+            if finished or (out and (project['method'] != 'train' or not s.in_battle)):
                 reason = 'Target reached' if finished else 'Expedition time budget reached'
                 self.log_budget_end(project, reason)
                 # A project done or out of budget starts its next turn with the whole budget.

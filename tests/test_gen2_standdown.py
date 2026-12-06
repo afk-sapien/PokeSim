@@ -177,6 +177,51 @@ def test_battles_on_the_way_do_not_spend_a_hunt_budget():
     assert not standing_down(policy, hunt_key(147))
 
 
+def test_each_search_read_charges_its_frames_to_the_running_hunt():
+    """Each read that spends a hunt's budget hands invariants.spare the PlayClock frames since the last
+    read, at most READ_FRAMES, with the running goal's key, its price in frames per target met and the
+    hunt's record, as Collection.charged does in Red, Blue and Yellow. The first read after a start charges
+    nothing, and so does a read that spends nothing. A shiny search's target is any wild encounter on its map."""
+    from pokesim.planning.cost import FRAMES_PER_BATTLE
+    from pokesim.progress_events import READ_FRAMES
+    policy = Policy('collection_hunt')
+    row = {'species': 147, 'map': 50, 'chance': 10, 'expected': search_expected(10)}
+    policy.collection['target'] = row
+    collection.observe_search(policy, SimpleNamespace(map=50))
+    assert policy.charged is None
+    policy.clock += 60
+    collection.observe_search(policy, SimpleNamespace(map=50))
+    assert policy.charged == (60, hunt_key(147), row['expected'] * DECISION_FRAMES, row)
+    policy.clock += 10 * READ_FRAMES
+    collection.observe_search(policy, SimpleNamespace(map=50))
+    assert policy.charged[0] == READ_FRAMES
+    policy.clock += 60
+    collection.observe_search(policy, SimpleNamespace(map=49, in_battle=1, enemy_species=20))
+    assert policy.charged is None
+    activity = {'kind': 'quality', 'species': 40, 'row': {'chance': 50}, 'caught': 0, 'expected': 9}
+    policy.collection['postgame'] = {'activity': activity}
+    policy.clock += 60
+    collection.observe_search(policy, SimpleNamespace())
+    assert policy.charged == (60, 'quality', 9 * DECISION_FRAMES, activity)
+    activity = {'kind': 'shiny', 'row': {'map': 50}}
+    policy.collection['postgame'] = {'activity': activity}
+    policy.clock += 60
+    collection.observe_search(policy, SimpleNamespace())
+    assert policy.charged == (60, 'shiny', FRAMES_PER_BATTLE, activity)
+
+
+def test_a_pokedex_target_that_spared_its_cap_stands_down():
+    """A Pokédex hunt's target that invariants.spare marked capped stands down at the next read, as at its
+    budget, so the ladder drops it (standing_down)."""
+    policy = Policy('collection_hunt')
+    policy.collection['target'] = {'species': 147, 'map': 50, 'chance': 10, 'expected': search_expected(10)}
+    collection.observe_search(policy, SimpleNamespace(map=50))
+    assert not standing_down(policy, hunt_key(147))
+    policy.collection['target']['capped'] = True
+    collection.observe_search(policy, SimpleNamespace(map=50))
+    assert standing_down(policy, hunt_key(147))
+
+
 def test_an_older_save_moves_its_counts_onto_the_monitor():
     policy = Policy(None)
     policy.collection = {'carrier_decisions': {'61': 500}, 'activity_team': ['a'], 'activity_blocked': 5,

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from pokesim import progress_events
 from pokesim.events import RunMemory
-from pokesim.invariants import Invariants, attach, decided, note_climb, spare
+from pokesim.invariants import HUNT_CAP, Invariants, attach, decided, note_climb, spare
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.ledger import ProgressLedger
 from pokesim.stalls import ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE as MINUTE, worker_watch
@@ -61,8 +61,9 @@ class Hunt:
         delta, self.frame = frame - self.frame, frame
         spent = delta if self.searching(frame) else 0
         self.spent += spent
-        self.charged = (spent, self.project_key, self.encounter_frames()) if spent else None
-        if self.hunting and self.spent >= self.budget:
+        self.charged = (spent, self.project_key, self.encounter_frames(), self.project) if spent else None
+        # A hunt that spared its cap ends at the next read as at its budget (Collection.observe).
+        if self.hunting and (self.spent >= self.budget or self.project.get('capped')):
             self.project_key, self.project = 'walk', {'method': 'walk'}
 
 
@@ -140,29 +141,32 @@ def lines(start, before=0):
 CHEAP = dict(price=5 * MINUTE)
 FIRST = 4
 # The game minute of a healthy hunt's last decision on its search before a side trip.
-LEAVES = 100
+LEAVES = 50
 
 
 def test_a_healthy_hunt_counts_only_the_minutes_before_its_first_target(tmp_path):
-    trips, host = play(tmp_path, Hunt(**CHEAP), 150, meet=5 * MINUTE)
+    trips, host = play(tmp_path, Hunt(**CHEAP), 80, meet=5 * MINUTE)
     assert trips == [] and quiet(host) == FIRST
-    assert host.play_clock.exempt == (150 - FIRST) * MINUTE
+    assert host.play_clock.exempt == (80 - FIRST) * MINUTE
 
 
-def test_a_healthy_seafoam_hunt_plays_its_budget_and_the_plain_lines_go_on_after_it_stands_down(tmp_path):
-    """The Seafoam hunt meets its targets at the rate its place prices, so it plays its whole budget, two
-    and a half game hours, with no alert, stall or rung. Its 42 game minutes before the first target count.
-    The read that spends its budget ends the hunt and is judged at the hunt's own rate, so it counts as no
-    quiet. The stand-down starts nothing, and the walk after it counts on from there."""
-    first = PRICE // MINUTE
-    stood_down = BUDGET // MINUTE + 1
-    trips, host = play(tmp_path, Hunt(), stood_down + 120, meet=PRICE)
-    assert trips == lines(stood_down, before=first)
+def test_a_healthy_seafoam_hunt_spares_its_cap_then_ends_and_the_plain_lines_go_on(tmp_path):
+    """The Seafoam hunt meets its targets at the rate its place prices, so it spares every frame after its
+    first target, 42 game minutes in, up to its cap of HUNT_CAP frames, 77 7/9 game minutes, at game minute
+    120. The next read ends it, as at its budget, and counts as quiet like every frame after the cap. So the
+    stretch counts as if it began at the cap's 77 7/9 game minutes, and its lines fall inside a minute: 60
+    quiet game minutes at 137 7/9 and 120 at 197 7/9. A pass reads up to READ_FRAMES before its own frame
+    (progress_events.settled), past each line, so the alert trips at the pass at 138 and the stall at the
+    pass at 198, then the ledger rung after that minute's decision."""
+    hunt = Hunt()
+    trips, host = play(tmp_path, hunt, 200, meet=PRICE)
+    assert host.play_clock.exempt == HUNT_CAP and not hunt.hunting
+    assert trips == [(138, 'alert'), (198, 'stall'), (198, 'ledger')]
     assert host.stall.frame == host.invariants.quiet.since == host.supervisor.ledger.since == 0
 
 
 def test_a_short_side_trip_from_a_healthy_hunt_trips_nothing(tmp_path):
-    """A 5 game minute heal from a healthy hunt 100 game minutes in counts its 5 minutes and no more."""
+    """A 5 game minute heal from a healthy hunt 50 game minutes in counts its 5 minutes and no more."""
     trips, host = play(tmp_path, Hunt(**CHEAP, away=(LEAVES + 1, LEAVES + 5)), LEAVES + 30, meet=5 * MINUTE)
     assert trips == [] and quiet(host) == FIRST + 5
 
@@ -270,7 +274,7 @@ def test_a_charge_is_judged_at_the_rate_of_the_hunt_it_was_charged_to():
     the charge. The charge keeps its hunt's key and price from the read (Collection.charged), so the next
     goal's price, or its lack of one, judges nothing."""
     host, watch = healthy_watch('hunt')
-    collection = SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE), project_key='walk',
+    collection = SimpleNamespace(charged=(MINUTE, 'hunt', 5 * MINUTE, {}), project_key='walk',
                                  encounter_frames=lambda: None)
     spare(host, watch, collection)
     assert host.play_clock.exempt == MINUTE and collection.charged is None
@@ -283,7 +287,7 @@ def test_a_charge_to_a_hunt_the_watch_does_not_hold_spares_nothing():
     """The watch judges by the rate of the hunt it holds, so another hunt's charge, even one priced as
     healthy, spares nothing."""
     host, watch = healthy_watch('hunt:a')
-    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE, {})))
     assert host.play_clock.exempt == 0
 
 
@@ -296,8 +300,55 @@ def test_a_new_hunts_charge_spares_nothing_while_a_busy_database_keeps_the_old_o
         with held(store):
             watch.observe(store, 'hunt:b')
         assert watch.key == 'hunt:a'
-        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE, {})))
         assert host.play_clock.exempt == 0
         watch.observe(store, 'hunt:b')
-        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE)))
+        spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt:b', 5 * MINUTE, {})))
         assert watch.key == 'hunt:b' and host.play_clock.exempt == 0
+
+
+def test_each_hunt_spares_at_most_its_cap_and_a_load_does_not_refill_it():
+    """A healthy hunt spares at most HUNT_CAP frames over its whole life. The PlayClock numbers each hunt
+    the first time it spares and keeps what each number spared, and a load rewinds neither, so a hunt
+    taken up again from an older save, a copy of its record with the same number, starts from what it
+    spared already. The charge that reaches the cap marks the record capped, and the hunt ends there.
+    Only the newest 8 numbers are kept."""
+    from pokesim.play_clock import PlayClock
+    host, watch = healthy_watch('hunt')
+    record = {}
+
+    def charge(frames, record):
+        spare(host, watch, SimpleNamespace(charged=(frames, 'hunt', 5 * MINUTE, record)))
+
+    charge(HUNT_CAP - MINUTE, record)
+    assert record == {'hunt_number': 1} and host.play_clock.exempt == HUNT_CAP - MINUTE
+    # The save this hunt goes back to was written before its last charges, so its copy of the record
+    # is the one the hunt had then.
+    saved = dict(record)
+    charge(2 * MINUTE, record)
+    assert record['capped'] and host.play_clock.exempt == HUNT_CAP
+    charge(MINUTE, record)
+    assert host.play_clock.exempt == HUNT_CAP
+    # A load keeps the clock's counts (PlayClock.restore) and hands the hunt its saved record back.
+    state = host.play_clock.state_dict()
+    host.play_clock.restore(state)
+    charge(MINUTE, saved)
+    assert host.play_clock.exempt == HUNT_CAP and saved['capped']
+    # The counts go into the clock's store entry and come back from it.
+    clock = PlayClock(state)
+    assert clock.hunts == 1 and clock.spared == {1: HUNT_CAP}
+    # A new hunt has its own number and its own cap.
+    fresh = {}
+    charge(MINUTE, fresh)
+    assert fresh == {'hunt_number': 2} and host.play_clock.exempt == HUNT_CAP + MINUTE
+    for _ in range(8):
+        charge(MINUTE, {})
+    assert host.play_clock.hunts == 10 and sorted(host.play_clock.spared) == list(range(3, 11))
+
+
+def test_a_charge_judged_unhealthy_numbers_nothing():
+    """Only a charge that spares frames numbers its hunt, so a hunt that never ran healthy holds no number."""
+    host, watch = healthy_watch('hunt')
+    record = {}
+    spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', MINUTE // 10, record)))
+    assert record == {} and host.play_clock.exempt == 0 and host.play_clock.hunts == 0

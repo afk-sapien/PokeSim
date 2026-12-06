@@ -344,7 +344,7 @@ def make_emulator(**extra):
                   snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 29'), frame=100000,
                   last_reload_frame=0, policy=policy, failure_streak=0, invalid_frame=None, battle_frame=None,
                   stuck_frame=100000, screen_frame=100000, progress_frame=100000,
-                  stall=SimpleNamespace(check=lambda frame, now: None))
+                  play_clock=PlayClock(), progress_exempt=0, stall=SimpleNamespace(check=lambda frame, now: None))
     values.update(extra)
     emu = SimpleNamespace(**values)
     emu._unstick = lambda since, why: reloads.append(why)
