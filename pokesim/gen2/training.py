@@ -578,10 +578,12 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
             holder = next((row for row in snapshot.stored if row.held_item == item), None)
             if holder and sealed:
                 return None
+            if holder:
+                # Named from the start of the wait, so the hatching trip keeps the slot a hatched egg frees for it.
+                state['share_holder'] = identity(holder)
             if holder and walk:
                 return walk_goal(policy, snapshot, Goal, lambda: f'Walk to hatch the egg before fetching {name}', **spot)
             if holder:
-                state['share_holder'] = identity(holder)
                 goal = policy.storage_goal(snapshot)
                 return replace(goal, key='collection_train_pc', label=f'Retrieve {name} from storage')
             return None

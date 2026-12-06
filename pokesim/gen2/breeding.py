@@ -317,9 +317,10 @@ def hatching(policy, snapshot, Goal):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee or the Exp. Share holder waiting in the PC needs the party slot, so the eggs wait for it.
+    # A trainee, or the holder of the item its training fetches, waiting in the PC needs the party slot, so the
+    # eggs wait for it. With no training left the holder's name stands for no fetch.
     project = state.get('training') or {}
-    waiting = [key for key in (project.get('identity'), state.get('share_holder')) if key]
+    waiting = [key for key in (project.get('identity'), project and state.get('share_holder')) if key]
     if waiting and any(identity(mon) in waiting for mon in getattr(snapshot, 'stored', ())):
         return None
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):

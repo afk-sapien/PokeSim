@@ -359,6 +359,46 @@ def test_a_carried_egg_hatches_before_the_next_trainee_swaps_in(real_data, monke
     assert journey(policy, state, clock, Goal).key == 'collection_train_pc'
 
 
+def test_a_boxed_exp_share_holder_comes_out_once_a_carried_egg_hatches(real_data, monkeypatch):
+    """The walk before an Exp. Share fetch hatched its egg, and the hatching trip filled the freed slot with the
+    next boxed egg before the fetch could use it, so the fetch waited for as long as eggs stayed boxed."""
+    from pokesim.gen2 import kinds
+    from pokesim.gen2.breeding import egg_key
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.training import identity, journey
+    holder = mon(12, box=3, position=4, dvs=(7,) * 5, held_item=real_data.items['EXP_SHARE'])
+    trainee = mon(93, box=None, dvs=(2, 10, 8, 13, 8), level=26)
+    carried = egg(215, box=None)
+    # Besides the lead, the trainee and the egg, every member is the only holder of a field move.
+    party = [lead(), trainee, mon(72, box=None, moves=(250, 0, 0, 0)), mon(18, box=None, moves=(19, 0, 0, 0)),
+             mon(40, box=None, moves=(70, 0, 0, 0)), carried]
+    policy, state = hatcher(real_data, party, [holder, egg(215, box=0, dvs=(3,) * 5)])
+    policy.collection['training'] = kinds.project({'identity': identity(trainee), 'target': 93, 'item': None,
+                                                   'species': 93, 'terminal': True, 'level_goal': 54})
+    policy.collection['hatching'] = [egg_key(carried)]
+    clock = SimpleNamespace(byte=lambda name: 1)
+    monkeypatch.setattr('pokesim.gen2.collection.encounter_points', lambda *args: [(9, 31, 0)])
+    goal = journey(policy, state, clock, Goal)
+    assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+    # The hatched partner is a spare, and it makes room for the holder rather than for another egg.
+    state.party = (*party[:5], mon(215, box=None, level=5))
+    assert journey(policy, state, clock, Goal).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder)
+
+
+def test_a_holder_named_for_a_project_that_ended_does_not_hold_back_the_eggs(real_data):
+    """The walk now names the boxed holder before it hatches anything, and the trainee can reach its level on
+    that walk. With no training left, the name no longer stands for a fetch, so the eggs come out."""
+    from pokesim.gen2.breeding import hatching
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.training import identity
+    holder = mon(12, box=3, position=4, dvs=(7,) * 5, held_item=real_data.items['EXP_SHARE'])
+    policy, state = hatcher(real_data, [lead()], [holder, egg(215, box=0, dvs=(3,) * 5)])
+    policy.collection['share_holder'] = identity(holder)
+    policy.collection['training'] = None
+    assert hatching(policy, state, Goal).key == 'collection_hatch_pc'
+
+
 def test_eggs_of_a_registered_species_never_hold_up_training(real_data, monkeypatch):
     """Gold boxed 28 Sneasel eggs, and fetching them one by one kept Crobat in the PC for about 110 game hours."""
     from pokesim.gen2 import kinds
