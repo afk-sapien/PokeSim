@@ -146,6 +146,43 @@ def test_a_trainee_that_gave_the_lead_back_keeps_the_share(data):
     assert task(policy, snapshot) == ('wait', ('Give', share, 1))
 
 
+def test_a_trainee_that_gave_the_lead_back_keeps_the_share_after_it_evolves(data):
+    """A terminal project's target follows its Pokémon through evolution, and a stand-down keyed by the target
+    ended there, in the middle of the project."""
+    from pokesim.gen2.standdown import lead_key, stand_down
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), held=egg, position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(share, 1)])
+    stand_down(policy, lead_key(policy.collection['training']))
+    party[1].species = data.species[16]['evolutions'][0]['species']
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert policy.collection['training']['target'] == party[1].species
+    assert task(policy, snapshot) == ('wait', ('Give', share, 1))
+
+
+def test_each_ten_level_project_keeps_its_own_counts(data):
+    """One copy trains through many ten-level projects toward the same species, and a lead given back on the way
+    to one level held for the next project too while the keys named only the trainee and its target."""
+    from pokesim.gen2 import kinds
+    from pokesim.gen2.standdown import egg_key, lead_key, stand_down
+    from pokesim.gen2.training import begin, identity
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), held=egg, position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(share, 1)])
+
+    def project(level):
+        return kinds.project({'identity': identity(party[1]), 'target': 16, 'item': None, 'species': 16,
+                              'terminal': True, 'level_goal': level, 'postgame': True})
+
+    low = (tall(data) // 10 + 1) * 10
+    assert lead_key(project(low)) != lead_key(project(low + 10)) and egg_key(project(low)) != egg_key(project(low + 10))
+    begin(policy, project(low))
+    stand_down(policy, lead_key(policy.collection['training']))
+    assert plan(policy, snapshot).key == 'collection_equip'
+    begin(policy, project(low + 10))
+    assert plan(policy, snapshot).key == 'collection_train'
+
+
 def test_without_an_egg_the_tall_trainee_keeps_the_share(data):
     share = data.items['EXP_SHARE']
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]

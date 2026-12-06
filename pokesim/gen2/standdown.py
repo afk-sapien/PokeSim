@@ -68,15 +68,27 @@ def train_key(identity):
     return 'train:' + json.dumps(identity)
 
 
+def project_scope(project):
+    """The trainee and the goal that name one training project, for the counts kept over the whole project.
+
+    A terminal project trains its Pokémon up to a level and follows it through evolution, so its level goal
+    names it, and the next ten-level project for the same Pokémon starts its counts afresh. Any other project
+    trains toward the species its Pokémon evolves into, and ends when it does. A project dropped and picked
+    again for the same goal is the same project, so it keeps what it counted.
+    """
+    goal = ['level', project.get('level_goal', 100)] if project.get('terminal') else ['species', project.get('target')]
+    return [project['identity'], goal]
+
+
 def lead_key(project):
     """A trainee that gave the lead of the training walk back to a partner for its project (training.heal_trip)."""
-    return 'lead:' + json.dumps([project['identity'], project.get('target')])
+    return 'lead:' + json.dumps(project_scope(project))
 
 
 def egg_key(project):
     """A trainee that goes without the Lucky Egg for its project, after the game kept refusing to move the egg
     or no box could make room to fetch it (training.held_wanted). The project trains on with the Exp. Share."""
-    return 'egg:' + json.dumps([project['identity'], project.get('target')])
+    return 'egg:' + json.dumps(project_scope(project))
 
 
 def goal_key(policy):
