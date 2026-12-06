@@ -197,7 +197,7 @@ def test_a_gen2_quiet_stretch_keeps_a_bundle_from_the_first_autosave_after_progr
 def test_a_gen2_give_up_keeps_a_bundle_before_the_rung_stands_down(tmp_path, monkeypatch):
     stood = []
     monkeypatch.setattr(standdown, 'rung_key', lambda rung: rung)
-    monkeypatch.setattr(standdown, 'stalled_objectives', lambda policy: {'keys': []})
+    monkeypatch.setattr(standdown, 'stalled_objectives', lambda policy, snapshot=None: {'keys': []})
     monkeypatch.setattr(standdown, 'stand_down', lambda policy, key: stood.append(key))
     playing = gen2(tmp_path, [], supervisor=ladder(5), _reset_watch=lambda: None)
     playing.policy.ladder_rung, playing.policy.goal, playing.policy.menu = 'dex_10', None, None
