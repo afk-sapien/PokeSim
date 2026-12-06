@@ -102,6 +102,19 @@ def test_an_automatic_offer_skips_a_boxed_pokemon_holding_the_only_lucky_egg(rea
     assert offered(((egg, 1),)) == ['k']
 
 
+def test_the_peer_planner_counts_no_holder_the_offers_skip_as_a_copy_that_could_travel(real_data):
+    from pokecore.gen2.breeding import single_source
+    from pokesim.gen2.training import requested
+    egg = real_data.items['LUCKY_EGG']
+    species = next(species for species in sorted(real_data.species) if species not in single_source(real_data))
+    holder, source = mon(species, egg, box=0, position=0, shiny=False), mon(species, shiny=False)
+    policy = SimpleNamespace(data=real_data)
+    # The only boxed copy holds the only Lucky Egg, so no copy here travels and a peer needs a new one.
+    assert requested(policy, state(real_data, stored=(holder,)), {species: 1}, species, source=source)
+    # With a second Lucky Egg in the bag the holder may be offered, so it is the copy that travels.
+    assert not requested(policy, state(real_data, stored=(holder,), bag=((egg, 1),)), {species: 1}, species, source=source)
+
+
 def preparing(real_data, monkeypatch, party, slot, **saved):
     """A preparation one step from the Cable Club with ``party[slot]`` chosen, walking while nothing is held."""
     monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
