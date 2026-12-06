@@ -175,6 +175,25 @@ def test_a_cable_club_session_takes_kept_items_off_every_party_member(real_data,
     assert isinstance(controller.menu, Take) and controller.menu.slot == 2
 
 
+def test_a_session_counts_a_copy_on_another_member_as_leaving(real_data, monkeypatch):
+    # The owner may send both holders in two exchanges, so neither copy stays in the save.
+    share = real_data.items['EXP_SHARE']
+    species = plain_species(real_data)
+    party = (mon(species), mon(species, share), mon(species, share))
+    controller = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
+    snapshot = state(real_data, party=party, map=real_data.map_ids['VIOLET_POKECENTER_1F'])
+    controller.advance(snapshot)
+    assert isinstance(controller.menu, Take) and controller.menu.slot == 1
+    # Once one copy is in the bag, the other holder may go and the session walks on.
+    controller.menu = None
+    off = state(real_data, party=(party[0], mon(species), party[2]), bag=((share, 1),), map=snapshot.map)
+    assert controller.advance(off).button == 'down' and controller.menu is None
+    # A copy on a boxed Pokémon stays home, so both holders may go as they are.
+    home = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
+    boxed = state(real_data, party=party, stored=(mon(species, share, box=0, position=0),), map=snapshot.map)
+    assert home.advance(boxed).button == 'down' and home.menu is None
+
+
 def rated(record, score):
     entry = SimpleNamespace(slot=(record.box, record.position), record=record, requested='', dvs=record.dvs,
                             experience=record.experience, level=record.level)

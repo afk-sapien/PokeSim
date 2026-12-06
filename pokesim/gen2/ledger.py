@@ -70,15 +70,16 @@ def wanted_items(data):
     return wanted
 
 
-def kept_item(data, snapshot, mon, trade=False):
+def kept_item(data, snapshot, mon, trade=False, group=()):
     """The item ``mon`` holds that must stay in the save, or None when it may leave with ``mon``.
 
     It is an item some plan wants (wanted_items) with no other copy in the bag or on another Pokémon, the
     rule box_units releases a holder by. A Cable Club trade (``trade``) spends the item the species of
-    ``mon`` evolves by on the other side, so that one may go. Every way a Pokémon leaves the save asks this
-    first: a release (release.may_release), an automatic offer (trading.offers) and the walk to the Cable
-    Club or the Time Capsule (preparation.Preparation.advance). An NPC trade takes only a Pokémon that
-    holds nothing (npc_trades.candidate).
+    ``mon`` evolves by on the other side, so that one may go. ``group`` lists every Pokémon that may leave
+    with ``mon``, the whole party in a Cable Club session, so a copy on one of them does not stay. Every way
+    a Pokémon leaves the save asks this first: a release (release.may_release), an automatic offer
+    (trading.offers) and the walk to the Cable Club or the Time Capsule (preparation.Preparation.advance).
+    An NPC trade takes only a Pokémon that holds nothing (npc_trades.candidate).
     """
     item = mon.held_item
     if not item or item not in wanted_items(data):
@@ -92,7 +93,8 @@ def kept_item(data, snapshot, mon, trade=False):
     # ``mon`` itself is one of the holders, and a record the PC rating kept from an earlier step is the same
     # Pokémon as its copy in this snapshot, so the holders are counted rather than matched.
     holders = sum(row.held_item == item for row in snapshot.party + snapshot.stored)
-    return item if holders <= 1 else None
+    leaving = sum(row.held_item == item for row in group) if group else 1
+    return item if holders <= leaving else None
 
 
 def units(data, snapshot):

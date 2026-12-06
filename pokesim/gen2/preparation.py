@@ -211,9 +211,10 @@ class Preparation:
         from ..runtime.ledger import pokemon_key
         from .ledger import POCKET_SLOTS, kept_item, needs, pocket
         data = self.emu.data
+        group = [snapshot.party[slot] for slot in leaving]
         for slot in leaving:
             mon = snapshot.party[slot]
-            item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'))
+            item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'), group=group)
             if item is None:
                 continue
             name = pocket(data, item)
