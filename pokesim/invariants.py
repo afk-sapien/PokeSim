@@ -579,7 +579,7 @@ def spare(host, watch, collection):
     A charge carries the key of the project it was charged to, that project's price at the read and its
     record, so a project the decision installs after it judges nothing. The watch judges by the rate of the
     goal it holds, so a charge to any other project spares nothing. One hunt spares at most HUNT_CAP
-    frames (allowance).
+    frames (allowance), counted on the record as the decision left it (live).
 
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
@@ -588,8 +588,24 @@ def spare(host, watch, collection):
     if charge:
         frames, key, price, record = charge
         if frames > 0 and key == watch.key and watch.healthy(clock.frames, price):
-            clock.exempt += allowance(clock, record, frames)
+            clock.exempt += allowance(clock, live(collection, record), frames)
     clock.settled = clock.frames
+
+
+def live(collection, record):
+    """The copy of the goal run ``record`` that ``collection`` holds now, or ``record`` once that run ended.
+
+    The read charges the record it reads, and a build later in the decision may replace it with a copy, as
+    each Gold, Silver or Crystal journey does with the postgame activity (gen2/postgame.py own). Every copy
+    of a run shares its spec (GoalSpec.__copy__, GoalRun.replace), so the spec names the run, and the number
+    and the cap land on the copy the state keeps whatever the decision copied. A record that is no goal run
+    is its own copy."""
+    spec = getattr(record, 'spec', None)
+    if spec is not None:
+        for run in collection.hunt_runs():
+            if getattr(run, 'spec', None) is spec:
+                return run
+    return record
 
 
 def allowance(clock, record, frames):

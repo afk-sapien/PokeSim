@@ -352,6 +352,12 @@ def running(collection):
     return None, None
 
 
+def runs(collection):
+    """Every goal run the state holds now, any of them None: the postgame activity, the hunt target and the
+    training project (invariants.live)."""
+    return (collection.get('postgame') or {}).get('activity'), collection.get('target'), collection.get('training')
+
+
 def adopt(collection):
     """Make the goal records in a loaded collection state GoalRuns, after standdown.migrate tidied them."""
     if collection.get('target'):

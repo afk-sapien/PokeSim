@@ -978,6 +978,10 @@ class Collection:
     def project_key(self):
         return self.project.get('key', self.project['method']) if self.project else None
 
+    def hunt_runs(self):
+        """The goal runs a search read may have charged, as they stand now (invariants.live)."""
+        return (self.project,)
+
     def hunt(self, snapshot):
         """The project's target species, DV rule, map and kind for the encounter counters, or None.
 

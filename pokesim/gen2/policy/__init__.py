@@ -254,6 +254,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         ``Memory`` wrapper a step builds over it."""
         return None if self.memory is None else current_screen(self.memory, self.data.game)
 
+    def hunt_runs(self):
+        """The goal runs a search read may have charged, as the state holds them now (invariants.live)."""
+        from ..kinds import runs
+        return runs(self.collection)
+
     def on_restore(self):
         objects = self.nav.objects
         self.nav = Navigator(self.data)
