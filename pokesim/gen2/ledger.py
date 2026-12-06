@@ -479,7 +479,12 @@ def storage_unit(policy, snapshot, direct=False):
 
 
 def room(data, snapshot, goal, item):
-    """The bag entries to put away before ``item`` fits: [] when it fits, None when nothing can go."""
+    """The bag entries to put away before ``item`` fits: [] when it fits, None when nothing can go.
+
+    No free entry takes a 100th copy (fits), so a full stack of ``item`` is the entry that goes, unless a plan
+    uses it or it is outside the items pocket, which nothing puts away."""
+    if quantity(snapshot, item) >= STACK:
+        return [unit for unit in units(data, snapshot) if unit.detail == item and unit.value != PRICELESS][:1] or None
     need = needs(data, snapshot, item)
     books = ledger(data)
     books.snapshot(snapshot, kinds=tuple(need.pocket_slots))
@@ -498,9 +503,13 @@ def fits(data, snapshot, item, leaving=None):
     """Whether the bag takes one more ``item`` as it stands: a stack below 99 or a free pocket entry.
 
     ``leaving`` is an item a give takes out of the bag before ``item`` comes back (training.share_room). Its last
-    copy frees its entry in the same pocket for an ``item`` the bag holds none of. A full stack of ``item`` gets
-    no entry, since Core's check_room refuses a 100th copy before it looks for one. This is check_room's rule."""
-    freed = (leaving is not None and not quantity(snapshot, item) and quantity(snapshot, leaving) == 1
+    copy frees its entry in the same pocket for an ``item`` the bag holds none of. A full stack of ``item``, over
+    all its entries, never fits, whatever the pocket has free, since Core's check_room refuses a 100th copy before
+    it looks for an entry. This is check_room's rule."""
+    held = quantity(snapshot, item)
+    if held >= STACK:
+        return False
+    freed = (leaving is not None and not held and quantity(snapshot, leaving) == 1
              and pocket(data, leaving) == pocket(data, item))
     return all(len(snapshot.pockets.get(name, ())) - freed + count <= POCKET_SLOTS[name]
                for name, count in needs(data, snapshot, item).pocket_slots.items())
@@ -525,7 +534,8 @@ def catch_room(policy, snapshot, goal):
 
 
 def tidy_goal(policy, snapshot, Goal, item):
-    """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or None."""
+    """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or the full stack of
+    ``item`` when it holds 99 (room), or None."""
     data = policy.data
     plan = room(data, snapshot, 'collection_tidy', item)
     if not plan:

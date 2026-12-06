@@ -326,13 +326,13 @@ def test_a_full_bag_is_tidied_before_one_of_two_eggs_goes_on(data):
 
 def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
     """The share's last copy leaves the Items pocket, but a held ball goes back to the Balls pocket, where a full
-    stack of its kind leaves it no entry."""
+    pocket leaves it no entry. Nothing puts a ball away, so the give waits."""
     from pokesim.gen2.training import share_room
     share = data.items['EXP_SHARE']
     balls = [item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL']
     trainee = mon(3, tall(data) - 1, held=balls[0], position=1)
     policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1)] + spare(data, 19))
-    snapshot.pockets['balls'] = [(balls[0], 99)] + [(ball, 1) for ball in balls[1:12]]
+    snapshot.pockets['balls'] = [(balls[1 + n % (len(balls) - 1)], 1) for n in range(12)]
     snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
     assert share_room(data, snapshot, trainee, share) == balls[0]
     assert plan(policy, snapshot).key != 'collection_equip'
@@ -342,12 +342,30 @@ def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
     assert plan(policy, snapshot).key == 'collection_equip'
 
 
-def test_a_last_given_item_frees_no_entry_for_a_full_stack(data):
+def test_a_full_ball_stack_waits_whatever_the_pocket_has_free(data):
+    """A held ball whose kind holds 99 in the bag gets no entry, even with entries free (ledger.fits). Nothing puts a
+    ball away, so the give waits, and a stack below 99 takes it."""
+    from pokesim.gen2.training import share_room
+    share = data.items['EXP_SHARE']
+    balls = [item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL']
+    trainee = mon(3, tall(data) - 1, held=balls[0], position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1)] + spare(data, 19))
+    for count, blocked in ((99, balls[0]), (98, None)):
+        snapshot.pockets['balls'] = [(balls[0], count)]
+        snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
+        assert share_room(data, snapshot, trainee, share) == blocked
+        assert (plan(policy, snapshot).key == 'collection_equip') is (blocked is None)
+
+
+@pytest.mark.parametrize('others', [18, 10])
+def test_a_last_given_item_frees_no_entry_for_a_full_stack(data, others):
     """The shortcut refuses a give that would put a 100th copy of the held item in the bag before it looks for an
-    entry, so a full stack of it goes to the PC first, as on main, though the share's last copy leaves its entry."""
+    entry, so a full stack of it goes to the PC first, though the share's last copy leaves its entry. That holds
+    whatever the pocket has free: main put the stack away only from a full pocket, and with entries free it planned
+    the give the shortcut refuses."""
     share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
     trainee = mon(3, tall(data) - 1, held=pearl, position=1)
-    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, 18))
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, others))
     assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == pearl
     tidied(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_equip'
@@ -363,10 +381,11 @@ def test_a_last_copy_is_counted_over_every_entry(data):
     assert plan(policy, snapshot).key == 'collection_tidy'
 
 
-@pytest.mark.parametrize('case', ['last copy', 'two copies', 'split copies', 'other pocket', 'full stack', 'stack'])
+@pytest.mark.parametrize('case', ['last copy', 'two copies', 'split copies', 'other pocket', 'full stack', 'stack',
+                                  'full stack with room', 'split full stack', 'full ball stack with room', 'room'])
 def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
     """ledger.fits finds room for the item a give hands back exactly when Core's check_room lets that give go on,
-    so the planner never plans a give the shortcut refuses."""
+    so the planner never plans a give the shortcut refuses. Any case where the two differ fails here."""
     from pokecore.shortcuts.actions import GameShortcut
     from pokecore.shortcuts.machine import Abort
     from pokesim.gen2.ledger import fits, quantity
@@ -379,6 +398,10 @@ def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
         'other pocket': (ball, egg, spare(data, 20), [(ball, 1)]),
         'full stack': (share, pearl, [(share, 1), (pearl, 99)] + spare(data, 18), []),
         'stack': (share, pearl, [(share, 1), (pearl, 50)] + spare(data, 18), []),
+        'full stack with room': (share, pearl, [(share, 1), (pearl, 99)] + spare(data, 10), []),
+        'split full stack': (share, pearl, [(share, 1), (pearl, 99)] + spare(data, 5) + [(pearl, 1)], []),
+        'full ball stack with room': (share, ball, [(share, 1)] + spare(data, 5), [(ball, 99)]),
+        'room': (share, egg, [(share, 2)] + spare(data, 10), []),
     }[case]
     snapshot = SimpleNamespace(items=(*items, *balls), pockets={'items': items, 'balls': balls})
     shortcut = SimpleNamespace(gen=2, version=data.game, item_id=held, amount=1, before=quantity(snapshot, held),
@@ -388,8 +411,9 @@ def test_a_give_into_a_full_pocket_fits_by_cores_rule(data, case):
         refused = False
     except Abort:
         refused = True
-    assert refused is (case not in ('last copy', 'stack'))
-    assert fits(data, snapshot, held, leaving=given) is not refused
+    assert fits(data, snapshot, held, leaving=given) is not refused, (
+        f'fits and check_room differ: check_room {"refuses" if refused else "lets the give go on"}')
+    assert refused is (case not in ('last copy', 'stack', 'room'))
 
 
 def test_an_egg_taken_into_a_full_bag_costs_one_tidy(data):
