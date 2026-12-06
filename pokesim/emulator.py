@@ -737,6 +737,7 @@ class Emulator(EmulatorBase):
         if rung.report and snapshot is not None and snapshot.valid and snapshot.started:
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
+        capture.reload_row(self, why, target)
         progress_events.reload(self.store, why)
         if target:
             log.warning("%s for %.1f game minutes, reloading %s", why,

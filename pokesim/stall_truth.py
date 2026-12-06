@@ -4,10 +4,12 @@ Each stall bundle, help request and restart writes one row to ``stall_truth`` in
 pokesim.sqlite. A bundle folder is pruned to the newest few, but its row stays. A new game keeps every
 row, since the replay reads the whole history of the adventure. Nothing reads the rows for a decision.
 
-``kind`` is ``bundle``, ``help``, ``restart`` or ``ledger``. ``source`` says who caused a restart:
-``owner`` for an action on a page, ``supervisor`` when a worker that exited is started again, and
-``boot`` when the app starts the adventures that were running. Other details go in ``detail_json``.
-A ``ledger`` row is a rung the progress ledger would climb in shadow (runtime/ledger.py).
+``kind`` is ``bundle``, ``help``, ``restart``, ``ledger`` or ``reload``. ``source`` says who caused a
+restart: ``owner`` for an action on a page, ``supervisor`` when a worker that exited is started again,
+and ``boot`` when the app starts the adventures that were running. Other details go in ``detail_json``.
+A ``ledger`` row is a rung the progress ledger would climb in shadow (runtime/ledger.py). A ``reload``
+row is what the worker held when a stuck guard went back to an older save (runtime/capture.py,
+``reload_row``). Only the newest ``KEEP_RELOADS`` of those are kept.
 """
 from __future__ import annotations
 
@@ -23,7 +25,9 @@ from .state import connect, journal, kv
 
 log = logging.getLogger(__name__)
 
-KINDS = frozenset({'bundle', 'help', 'restart', 'ledger'})
+KINDS = frozenset({'bundle', 'help', 'restart', 'ledger', 'reload'})
+# The most reload rows an adventure keeps, about 2 KB each. The other kinds keep every row.
+KEEP_RELOADS = 200
 # Both generations ask for help with these words, so the start of the reason names the request.
 LOOP = 'The run is caught in a loop'
 
@@ -34,6 +38,8 @@ def record(db, kind, *, frame=None, source='', **detail):
     if kind not in KINDS:
         raise ValueError(f'Unknown stall truth kind {kind!r}')
     journal.add_stall_truth(db, frame, time.time(), kind, source or '', json.dumps(detail, sort_keys=True, default=str))
+    if kind == 'reload':
+        journal.trim_stall_truth(db, kind, KEEP_RELOADS)
 
 
 def write(store, kind, *, source='', **detail):

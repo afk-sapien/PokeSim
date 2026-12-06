@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import asdict, is_dataclass
 
-from .. import config
+from .. import config, stall_truth
 from ..checkpoints import fresh_folder, write_bundle
 from ..stalls import BEFORE_STALL_CHECKPOINT
 from .trace import pin_state
@@ -64,6 +65,55 @@ def report(host, snapshot, kind, why='', now=None):
             'reloads': getattr(host, 'reloads', 0),
             'party': [[getattr(mon, 'name', None) or getattr(mon, 'nick', None), mon.level, mon.hp, mon.status]
                       for mon in snapshot.party]}
+
+
+def _plain(value):
+    """A dataclass as its fields, anything else as it is."""
+    return asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+
+
+def reload_detail(host, why, target):
+    """What the worker holds as its stuck guard goes back to ``target``, all of it read from memory: the
+    stall's report, the goal, the screen, the menu task, the decision in force, the guard ages and the last
+    few decisions. Red, Blue and Yellow keep no tile map, so their screen is None."""
+    snapshot, policy, frame = host.snapshot, getattr(host, 'policy', None), getattr(host, 'frame', None)
+    found = report(host, snapshot, 'reload', why)
+    del found['kind']
+    tiles, shown = getattr(snapshot, 'tiles', None), getattr(host, 'screen_frame', None)
+
+    def age(name):
+        mark = getattr(host, name, None)
+        return None if mark is None or frame is None else frame - mark
+    menu = getattr(policy, 'menu', None)
+    labels = getattr(policy, 'ladder_labels', None) or {}
+    offers = [[getattr(offer, 'key', None), getattr(getattr(offer, 'tier', None), 'name', None),
+               labels.get(getattr(offer, 'key', None))] for offer in getattr(policy, 'ladder_offers', None) or ()]
+    collection = getattr(policy, 'collection', None)
+    postgame = collection.get('postgame') if isinstance(collection, dict) else None
+    tracer = getattr(host, 'tracer', None)
+    return {'report': found, 'goal': policy.goal_record() if hasattr(policy, 'goal_record') else None,
+            'screen': None if tiles is None or shown is None else {'tiles': list(tiles), 'unchanged_frames': age('screen_frame')},
+            'menu': {'kind': type(menu).__name__, 'state': _plain(menu)} if menu else None,
+            'ladder': {'record': getattr(policy, 'ladder_record', None), 'rung': getattr(policy, 'ladder_rung', None),
+                       'pick': getattr(policy, 'ladder_pick', None), 'offers': offers},
+            'activity': postgame.get('activity') if isinstance(postgame, dict) else None,
+            'pin': pin_state(policy), 'decisions': getattr(policy, 'decisions', None),
+            'failure_streak': getattr(host, 'failure_streak', None),
+            'last_battle': _plain(getattr(getattr(host, 'last_battle', None), 'battle', None)),
+            'ages': {'progress': age('progress_frame'), 'stuck': age('stuck_frame'), 'battle': age('battle_frame')},
+            'target': getattr(target, 'name', None),
+            'recent': None if tracer is None else [list(step) for step in tracer.recent]}
+
+
+def reload_row(host, why, target):
+    """Write the stall truth's ``reload`` row as ``_unstick`` goes back to ``target``, before the load
+    replaces what it reads. A failure is logged and never stops the reload."""
+    try:
+        detail = reload_detail(host, why, target)
+    except Exception:
+        log.exception('cannot build the reload row')
+        return
+    stall_truth.write(host.store, 'reload', **detail)
 
 
 def _segments(tracer, state, manifest, held, policy=None):

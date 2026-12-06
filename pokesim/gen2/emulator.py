@@ -871,6 +871,7 @@ class Emulator(EmulatorBase):
         stalled = stalled_objectives(self.policy, snapshot=self.snapshot)
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
+        capture.reload_row(self, why, target)
         progress_events.reload(self.store, why)
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)

@@ -411,8 +411,11 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
     from pokesim.gen2.emulator import Emulator as Gen2
     from pokesim.play_clock import PlayClock
     from pokesim.runtime.supervision import Supervisor
+    from pokesim.runtime import capture
     reasons = []
     monkeypatch.setattr(progress_events, 'reload', lambda store, why: reasons.append(why))
+    # The stall truth's reload row goes first, before the load, while the worker still holds the stall.
+    monkeypatch.setattr(capture, 'reload_row', lambda host, why, target: reasons.append(f'row {why}'))
     store = CheckpointStore(tmp_path)
     store.write_checkpoint(b'recent', {'policy_state': {}, 'run_memory': {}})
     game = SimpleNamespace(store=SimpleNamespace(autosaves=store.autosaves, state_path=store.state_path,
@@ -431,7 +434,7 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
                            _reset_watch=lambda: None, _boot=lambda **_: SimpleNamespace(), _sync_clock=lambda: None,
                            pb=SimpleNamespace(stop=lambda save: None), _event=lambda event, snapshot: None)
     Gen2._unstick(gen2, 0.0, 'stuck')
-    assert reasons == ['battle cannot end', 'stuck']
+    assert reasons == ['row battle cannot end', 'battle cannot end', 'row stuck', 'stuck']
 
 
 def test_the_hunt_helpers_name_the_target_and_rule():

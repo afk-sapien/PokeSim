@@ -114,6 +114,12 @@ def add_stall_truth(db, frame, ts, kind, source, detail_json):
                (frame, ts, kind, source, detail_json))
 
 
+def trim_stall_truth(db, kind, keep):
+    """Delete the rows of ``kind`` older than its newest ``keep``."""
+    db.execute('DELETE FROM stall_truth WHERE kind=? AND id NOT IN '
+               '(SELECT id FROM stall_truth WHERE kind=? ORDER BY id DESC LIMIT ?)', (kind, kind, keep))
+
+
 def stall_truth(db, kind=None):
     """(id, frame, ts, kind, source, detail_json) of every row, or of one kind, oldest first."""
     sql = 'SELECT id, frame, ts, kind, source, detail_json FROM stall_truth'
