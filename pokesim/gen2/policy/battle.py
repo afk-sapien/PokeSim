@@ -7,7 +7,7 @@ import re
 from types import SimpleNamespace
 
 from ...planning.ledger import LEARN_KEPT
-from ...planning.stance import FLEE, STORY, Encounter, stance
+from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...runtime.ledger import pokemon_key
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
@@ -232,6 +232,14 @@ class BattlePart:
             if (switch is None and not catch and not trapped and scores
                     and scores[min(active, len(scores) - 1)] == 0 and max(scores) > 0):
                 switch = max(range(len(scores)), key=scores.__getitem__)
+            from ..training import walk_top
+            if (switch is None and not catch and can_escape and snapshot.in_battle == 1 and not battle.from_script
+                    and scores and max(scores) == 0 and self.flee_tries < FLEE_TRIES and walk_top(self) is not None):
+                # On the training walk a foe no member can damage pays no experience, so the party runs rather than
+                # spend PP and HP on it. A trainee that cannot damage it gives way to a member that can (above).
+                action = self.run_away(snapshot, mem)
+                if action:
+                    return action
             if switch is None and not catch and not trapped and not self.collection.get('tower'):
                 switch = self.trainee_switch(snapshot, active)
             action = switch is not None and self.battle_task(Send(switch), snapshot, mem)
@@ -427,6 +435,11 @@ class BattlePart:
         if stance(kind, encounter, books, goal=getattr(self.goal, 'key', kind),
                   resources=lambda: books.snapshot(snapshot)) is not FLEE:
             return None
+        return self.run_away(snapshot, mem)
+
+    def run_away(self, snapshot, mem):
+        """Start a run from this battle, which stance_flee counts as a failed try if the FIGHT menu comes back,
+        or None when the game refused it recently."""
         action = self.battle_task(Flee(), snapshot, mem)
         if action:
             self.fleeing = True
