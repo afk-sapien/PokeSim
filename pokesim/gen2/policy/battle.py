@@ -798,7 +798,7 @@ class BattlePart:
         Look, Confuse Ray and Wing Attack, six and four turns from knocking it out against three and four. A
         Kingler one or two turns from knocking out each Golbat fought 165 of them and never fell below half,
         where leaving gave half of each battle's experience to partners at level 100, which gain none.
-        A foe that knows a move that knocks out its user (EFFECTS.self_ko) runs the same race, since that move
+        A wild foe that knows a move that knocks out its user (EFFECTS.self_ko) runs the same race, since that move
         takes the trainee from over half its HP to none before it can leave at half. A trainee from 0.65 of its
         HP to full fell 11 times in 14 meetings with one such foe in Crystal, which needed five to seven turns
         to knock it out against the trainee's one or two.
@@ -822,10 +822,10 @@ class BattlePart:
         others = {i: room for i, room in (able or {}).items() if i != active}
         fighter = max(others, key=others.get, default=None)
         foe = self.reads.enemy if fighter is not None else None
-        race = EFFECTS.self_ko | {'EFFECT_MEAN_LOOK'}
-        # The race is for the map's wild foes. A trainer that stops the walk is left to the rule below.
-        if (foe is not None and any(self.data.moves.get(move, {}).get('effect') in race for move in foe.moves)
-                and snapshot.in_battle == 1):
+        effects = {self.data.moves.get(move, {}).get('effect') for move in foe.moves} if foe is not None else set()
+        # Mean Look traps the trainee in any battle. The self-KO race is for the map's wild foes, and a trainer
+        # that stops the walk is left to the rule below.
+        if 'EFFECT_MEAN_LOOK' in effects or (effects & EFFECTS.self_ko and snapshot.in_battle == 1):
             opponent = self.battle_target(snapshot)
             dealt = max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
