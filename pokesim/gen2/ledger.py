@@ -88,7 +88,7 @@ def kept_item(data, snapshot, mon, trade=False, group=()):
                      for evolution in data.species.get(mon.species, {}).get('evolutions', ())
                      for requirement in evolution['requirements']):
         return None
-    if dict(snapshot.pockets.get('items', ())).get(item):
+    if dict(snapshot.pockets.get(pocket(data, item), ())).get(item):
         return None
     # ``mon`` itself is one of the holders, and a record the PC rating kept from an earlier step is the same
     # Pokémon as its copy in this snapshot, so the holders are counted rather than matched.

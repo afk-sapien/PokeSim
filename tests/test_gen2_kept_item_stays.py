@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import preparation, release, timecapsule, trading
-from pokesim.gen2.ledger import kept_item, wanted_items
+from pokesim.gen2.ledger import kept_item, pocket, wanted_items
 from pokesim.gen2.menus import Release, Take
 from pokesim.gen2.policy.storage import StoragePart
 
@@ -45,10 +45,10 @@ def mon(species, held=0, box=None, position=None, **extra):
                               'experience': 1000, 'stat_exp': (0,) * 5, 'nick': '', **extra})
 
 
-def state(data, party=(), stored=(), bag=(), **extra):
-    """A snapshot with ``bag`` as the items pocket, (item, count) pairs."""
+def state(data, party=(), stored=(), bag=(), balls=(), **extra):
+    """A snapshot with ``bag`` as the items pocket and ``balls`` as the balls pocket, (item, count) pairs."""
     bag = tuple(bag)
-    return SimpleNamespace(**{'party': tuple(party), 'stored': tuple(stored), 'pockets': {'items': bag, 'balls': ()},
+    return SimpleNamespace(**{'party': tuple(party), 'stored': tuple(stored), 'pockets': {'items': bag, 'balls': tuple(balls)},
                               'items': bag, 'box_counts': (1,) + (0,) * 13, 'active_box': 0, 'in_battle': False,
                               'text': '', 'tiles': [''] * 18, 'badges': 0, 'x': 3, 'y': 3, **extra})
 
@@ -74,6 +74,13 @@ def test_a_kept_item_is_one_a_plan_wants_with_no_other_copy(real_data):
     snapshot = state(real_data, party=(carrier,))
     assert kept_item(real_data, snapshot, carrier, trade=True) is None
     assert kept_item(real_data, snapshot, carrier) == item
+
+
+def test_a_bag_copy_is_read_from_the_pocket_the_item_belongs_to(real_data):
+    ball = next(item for item in sorted(wanted_items(real_data)) if pocket(real_data, item) == 'balls')
+    holder = mon(plain_species(real_data), ball, box=0, position=0)
+    assert kept_item(real_data, state(real_data, stored=(holder,)), holder) == ball
+    assert kept_item(real_data, state(real_data, stored=(holder,), balls=((ball, 1),)), holder) is None
 
 
 def test_an_automatic_offer_skips_a_boxed_pokemon_holding_the_only_lucky_egg(real_data, monkeypatch):
