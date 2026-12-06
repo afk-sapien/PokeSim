@@ -486,6 +486,22 @@ def test_the_shares_of_a_run_count_restock_heal_and_pc_goals_by_their_key():
                                                                           'pc': 0.0}
 
 
+def test_the_bounded_and_unresolved_shares_are_reported_per_run_and_judge_nothing():
+    # The design note's bounded join and the frames in the open and paused spans go on the gate line, seed by
+    # seed, so the lead can rule on them. A run file from before has neither.
+    result = {'frames': 1000, 'wasted': {'elevator': 125}, 'frames_by_goal': {'elevator': 1000},
+              'bounded': {'wasted': 50, 'credited': [0], 'shown': 0}, 'unresolved': 200}
+    assert shares(result) == {'waste': 12.5, 'restock': 0.0, 'heal': 0.0, 'pc': 0.0, 'bounded': 5.0,
+                              'unresolved': 20.0}
+    runs = [dict(_run(7, 10.0), bounded=5.0, unresolved=20.0), dict(_run(8, 12.0), bounded=7.5, unresolved=0.0)]
+    mean = stage_ladder.mean_result(runs)
+    base = {'gold/badges_6': {'stall': None, 'errors': 0, 'waste': 11.0}}
+    assert stage_ladder._gate_line(mean, base['gold/badges_6']).endswith(
+        ', not judged: seed 7 5.0% bounded, 20.0% unresolved, seed 8 7.5% bounded, 0.0% unresolved')
+    assert stage_ladder.compare([mean], base) == []
+    assert 'not judged' not in stage_ladder._gate_line(stage_ladder.mean_result([_run(7, 10.0)]), None)
+
+
 def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None, head_waste=13.0, short=None,
                  worse_seed=12):
     """A gate over red/badges_2 and red/badges_4 that plays no game. The head wastes 10% on badges_2 and
