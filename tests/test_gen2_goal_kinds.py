@@ -200,3 +200,20 @@ def test_a_clock_wait_in_the_label_keeps_a_training_goal_fighting():
     # Once the walk's HP or PP is spent a story goal flees wild battles, and a training goal still fights them.
     spent = SimpleNamespace(reserve=lambda *args: SimpleNamespace(ok=False))
     assert stance(waited.kind, Encounter(wild=True), spent, waited) is FIGHT
+
+
+def test_a_give_held_over_from_the_last_decision_names_its_wait_once():
+    """The give keeps the goal it started with for its last frames (training.journey), and that goal already
+    names the clock wait. The ladder named the wait again on each decision, so the label grew a 'while'."""
+    from pokesim.gen2 import training
+    from pokesim.gen2.collection import labelled
+    from pokesim.gen2.menus import Give
+    from pokesim.gen2.policy.state import Goal
+    wait = 'the night window opens'
+    trainee = SimpleNamespace(species=16, trainer_id=4321, dvs=(10, 10, 10, 10), held_item=0)
+    snapshot = SimpleNamespace(party=(SimpleNamespace(species=157, trainer_id=4321, dvs=(1, 2, 3, 4)), trainee))
+    give = Goal('collection_equip', 'Give Lucky Egg to Pidgey', 'ROUTE_29', 10, 8)
+    policy = SimpleNamespace(data=None, collection={}, goal=labelled(give, wait), menu=Give(126, 1))
+    for _ in range(3):
+        policy.goal = labelled(training.journey(policy, snapshot, None, Goal), wait)
+    assert policy.goal.label == 'Give Lucky Egg to Pidgey while the night window opens'
