@@ -65,6 +65,9 @@ Room 3 is out of the walk and out of the fallback scan (G5).
 2. Lead: `training_lead` already puts the trainee first while it has fight room, so with heal trips on its own wear the trainee leads every battle. The partner still leads when the trainee cannot (fainted, or G1 and G2 below).
 3. Held item (arm 2): with the egg owned, the trainee holds the egg and the share goes to the bag. Without the egg, the trainee keeps the share. Leading alone with the share pays about the same as holding nothing (section 6), so there is no menu trip for the share alone.
 4. In all three post_game fixtures the egg sits on a boxed Pokémon (measured, `data/ladder/{gold,silver,crystal}/post_game/start.state`), so the first swap fetches it from the PC the way the share fetch does (`gen2/training.py:476-485`).
+   - With a full party and a carried egg, the fetch waits on the hatch walk only while that egg has at most 1 cycle left (`HATCH_WAIT`). Otherwise the PC visit stores the carried egg furthest from hatching and fetches the holder. The egg keeps its cycles in the box, and the hatching trip brings it back out once the holder is a spare.
+   - The same rule serves the share fetch and a boxed trainee joining, through one path. It reads only the snapshot, so it adds no saved state.
+   - Measured pace before the bound, `arm-n/egg-cycles/crystal/seed-{7,8,9}/probe.jsonl`: the carried egg joined at 20 cycles and ended each 432,000-frame run at 8, after 2,991 to 3,196 steps. That is about 35,000 frames per cycle on the training walk, with 72 percent of walk frames in battle. A whole hatch from 20 cycles would take about 700,000 frames, so the fetch waited all run.
 5. Room (arm 3): Room 2 from its line, Room 1 below it.
 
 ### 2.3 Below the Room 1 line
@@ -216,6 +219,10 @@ It pays more per win than Room 1, 989 against 862 full pay in Gold and Silver, n
 ### 5.6 Crystal leaves the Silver Cave late
 
 Measured, `pg-trace/trip/crystal/post_game/seed-{7,8,9}/trip.jsonl`: in all three runs the walk moved to Union Cave late in the window, from frame 93,031, 104,457 and 94,525. Those are the 15 Union Cave battles of section 4. Why it left (a room stand-down, a trainee change or something else) is not traced. It gets traced before arm 3, since G4 and G5 are where a stand-down cause would land. The 432,000-frame runs report stand-downs and maps per arm (3.2).
+
+### 5.7 Where eggs get walked
+
+Hatching on the training walk is slow by nature: about 35,000 frames per cycle, most of them in battle (2.2 step 4). Where eggs get walked is open, not in N. N only bounds how long a fetch waits on a carried egg.
 
 ## 6. Cartridge facts
 
