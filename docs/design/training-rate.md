@@ -110,6 +110,7 @@ N adds no saved field. Room, lead and items are derived from the snapshot and th
 - Room: `site` already runs at each decision (`gen2/training.py:421-425`) and writes its answer onto the project, where only the stand-down reads it (`:653`, `gen2/standdown.py:174`). Arm 3 adds the line test inside `site`, from the trainee's level in the snapshot.
 - Lead: `training_lead` and `walk_fighters` run at each decision. G2 reads its monitor count (2.4).
 - Items: from the trainee's level, the line, and whether the egg is owned (bag, party, boxes).
+- The saved key `share_holder` keeps its name and its place. It now names the boxed holder of the item the fetch brings, the share or the egg, and it is set when the fetch first waits on a hatch walk, not when the PC trip starts. Hatching waits on it only while a training project runs. A save written by main names a share holder there, and it reads the same: the fetch withdraws that holder and a stall still sets the project aside.
 
 A rewind below a line, a reload to a save from before the trainee crossed it:
 
