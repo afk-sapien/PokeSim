@@ -117,11 +117,17 @@ def test_a_league_attempt_is_checkpointed_on_entry_and_restarted_when_a_battle_r
     assert store.checkpoint_metadata(store.state_path(emulator.LEAGUE_CHECKPOINT))['sha256']
     recent = store.write_checkpoint(b'doomed', {'policy_state': {}, 'run_memory': {}})
     restored = []
+
+    def restore(paths):
+        # As the real one does, return the save that loaded.
+        restored.append(paths[0].name)
+        return paths[0]
+
     game = SimpleNamespace(store=SimpleNamespace(autosaves=store.autosaves, state_path=store.state_path,
                                                  checkpoint_metadata=store.checkpoint_metadata),
                            snapshot=SimpleNamespace(map=emulator.MAPS['LANCES_ROOM']), reloads=0, frame=10 ** 6,
                            play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor(), mem=RunMemory(),
-                           _restore_first_valid=lambda paths: restored.append(paths[0].name), _tick=lambda n: None,
+                           _restore_first_valid=restore, _tick=lambda n: None,
                            _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'')
     emulator.Emulator._unstick(game, game.frame, 'battle never ended')
     emulator.Emulator._unstick(game, game.frame, 'battle never ended')

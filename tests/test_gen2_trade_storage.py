@@ -79,7 +79,10 @@ def unstick_emulator(saves, barrier='trade-2'):
 
 def test_unstick_skips_saves_from_before_a_completed_trade():
     """Regression: the watchdog picked an autosave from before the trade, the load was refused, and
-    every other reload alternated between it and the trade checkpoint until all 12 were spent."""
+    every other reload alternated between it and the trade checkpoint until all 12 were spent.
+
+    Each reload goes to the trade checkpoint. A third load of that one save with no progress between would
+    replay the same trouble, so the third reload loads nothing and goes back to no older save."""
     from pokesim.gen2.emulator import Emulator
     saves = {Path('auto-old'): {'frame': 300000, 'trade_id': 'trade-1', 'settled': True},
              Path('auto-before'): {'frame': 440000, 'trade_id': 'trade-1', 'settled': True},
@@ -88,8 +91,8 @@ def test_unstick_skips_saves_from_before_a_completed_trade():
     emu, loads, stops = unstick_emulator(saves)
     for _ in range(3):
         Emulator._unstick(emu, 495000, 'stuck')
-    assert loads == [Path('auto-link')] * 3
-    assert emu.reloads == 3 and not stops
+    assert loads == [Path('auto-link')] * 2
+    assert emu.reloads == 2 and not stops
 
 
 def test_unstick_does_not_power_cycle_past_a_trade_when_every_save_predates_it():
