@@ -46,6 +46,13 @@ def events(previous, snapshot):
         found.append(ProgressEvent('room', before - held))
     bag = dict(previous.items)
     gained = [item for item, count in snapshot.items if count > bag.get(item, 0)]
+    # A give leaves the bag no richer, yet the held item is the whole of its goal. Only a slot that keeps
+    # its Pokémon and holds an item it did not hold before gained one. Red, Blue and Yellow hold nothing.
+    for before, after in zip(previous.party, snapshot.party):
+        held = getattr(after, 'held_item', None)
+        if held and before.species == after.species and held != getattr(before, 'held_item', None) \
+                and held not in gained:
+            gained.append(held)
     if gained:
         found.append(ProgressEvent('item', tuple(gained)))
     levels = [after.level - before.level for before, after in zip(previous.party, snapshot.party)
