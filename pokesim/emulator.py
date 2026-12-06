@@ -692,7 +692,7 @@ class Emulator(EmulatorBase):
         ``since_frame`` is the frame the trouble started on. The target is picked by the frame each
         autosave records, not by file time, so a replay picks the same save at any pace.
         """
-        Emulator._drop_pin(self, pin.STUCK)
+        pinned = Emulator._drop_pin(self, pin.STUCK)
         note = getattr(getattr(self, 'policy', None), 'note_boss_loss', None)
         snapshot = getattr(self, 'snapshot', None)
         if note is not None and snapshot is not None and (why == CANNOT_END or getattr(snapshot, 'in_battle', 0) == 2):
@@ -739,7 +739,7 @@ class Emulator(EmulatorBase):
         if rung.report and snapshot is not None and snapshot.valid and snapshot.started:
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
-        capture.reload_row(self, why, target)
+        capture.reload_row(self, why, target, pinned)
         progress_events.reload(self.store, why)
         if target:
             log.warning("%s for %.1f game minutes, reloading %s", why,

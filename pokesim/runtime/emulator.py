@@ -169,11 +169,15 @@ class EmulatorBase:
         self.policy.unpin_goal()
 
     def _drop_pin(self, reason):
-        """Drop the manager's pin before a recovery, and journal it here since a reload loses any note."""
-        drop = getattr(getattr(self, 'policy', None), 'drop_pin', None)
+        """Drop the manager's pin before a recovery, and journal it here since a reload loses any note.
+        Returns the pin that was in force as plain data, or None, for the reload row (capture.reload_row)."""
+        policy = getattr(self, 'policy', None)
+        pinned = trace.pin_state(policy)
+        drop = getattr(policy, 'drop_pin', None)
         label = drop() if drop else None
         if label is not None and getattr(self, 'snapshot', None) is not None:
             self._event(Event(**pin.gave_up(label, reason)), self.snapshot)
+        return pinned
 
     def _headroom(self, snapshot) -> int:
         """The free storage space a PC value weighs a release against."""

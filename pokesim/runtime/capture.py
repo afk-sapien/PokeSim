@@ -72,10 +72,11 @@ def _plain(value):
     return asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
 
 
-def reload_detail(host, why, target):
+def reload_detail(host, why, target, pin):
     """What the worker holds as its stuck guard goes back to ``target``, all of it read from memory: the
     stall's report, the goal, the screen, the menu task, the decision in force, the guard ages and the last
-    few decisions. Red, Blue and Yellow keep no tile map, so their screen is None."""
+    few decisions. Red, Blue and Yellow keep no tile map, so their screen is None. ``pin`` is the pin that
+    was in force at the stall (``_drop_pin`` returns it), since ``_unstick`` drops it before this row."""
     snapshot, policy, frame = host.snapshot, getattr(host, 'policy', None), getattr(host, 'frame', None)
     found = report(host, snapshot, 'reload', why)
     del found['kind']
@@ -97,7 +98,7 @@ def reload_detail(host, why, target):
             'ladder': {'record': getattr(policy, 'ladder_record', None), 'rung': getattr(policy, 'ladder_rung', None),
                        'pick': getattr(policy, 'ladder_pick', None), 'offers': offers},
             'activity': postgame.get('activity') if isinstance(postgame, dict) else None,
-            'pin': pin_state(policy), 'decisions': getattr(policy, 'decisions', None),
+            'pin': pin, 'decisions': getattr(policy, 'decisions', None),
             'failure_streak': getattr(host, 'failure_streak', None),
             'last_battle': _plain(getattr(getattr(host, 'last_battle', None), 'battle', None)),
             'ages': {'progress': age('progress_frame'), 'stuck': age('stuck_frame'), 'battle': age('battle_frame')},
@@ -105,11 +106,12 @@ def reload_detail(host, why, target):
             'recent': None if tracer is None else [list(step) for step in tracer.recent]}
 
 
-def reload_row(host, why, target):
+def reload_row(host, why, target, pin):
     """Write the stall truth's ``reload`` row as ``_unstick`` goes back to ``target``, before the load
-    replaces what it reads. A failure is logged and never stops the reload."""
+    replaces what it reads, with ``pin``, the pin in force before ``_unstick`` dropped it. A failure is
+    logged and never stops the reload."""
     try:
-        detail = reload_detail(host, why, target)
+        detail = reload_detail(host, why, target, pin)
     except Exception:
         log.exception('cannot build the reload row')
         return

@@ -449,17 +449,12 @@ def test_a_reload_writes_a_plan_row_that_names_its_reason(tmp_path):
     progress_events.reload(SimpleNamespace(), 'stuck')
 
 
-def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
+def reloading(tmp_path):
+    """A Red and a Gold worker whose stuck guard goes back to a save, with what each ``_unstick`` reads."""
     from pokesim import emulator
     from pokesim.checkpoints import CheckpointStore
-    from pokesim.gen2.emulator import Emulator as Gen2
     from pokesim.play_clock import PlayClock
     from pokesim.runtime.supervision import Supervisor
-    from pokesim.runtime import capture
-    reasons = []
-    monkeypatch.setattr(progress_events, 'reload', lambda store, why: reasons.append(why))
-    # The stall truth's reload row goes first, before the load, while the worker still holds the stall.
-    monkeypatch.setattr(capture, 'reload_row', lambda host, why, target: reasons.append(f'row {why}'))
     store = CheckpointStore(tmp_path)
     store.write_checkpoint(b'recent', {'policy_state': {}, 'run_memory': {}})
     game = SimpleNamespace(store=SimpleNamespace(autosaves=store.autosaves, state_path=store.state_path,
@@ -468,8 +463,7 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
                            play_clock=PlayClock(), adventure_seed=7, supervisor=Supervisor(),
                            _restore_first_valid=lambda paths: paths[0], _tick=lambda n: None,
                            _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'')
-    emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
-    gen2 = SimpleNamespace(supervisor=Supervisor(), snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 29'),
+    gen2 =SimpleNamespace(supervisor=Supervisor(), snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 29'),
                            store=SimpleNamespace(autosaves=lambda: []), play_clock=PlayClock(), adventure_seed=7,
                            policy=SimpleNamespace(recoveries=4, menu=None, on_restore=lambda: None, collection={},
                                                   goal=None, decisions=0, in_league=lambda snapshot: False),
@@ -477,8 +471,49 @@ def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
                            statistics=SimpleNamespace(previous=None), options_written=(True, True), _tick=lambda n: None,
                            _reset_watch=lambda: None, _boot=lambda **_: SimpleNamespace(), _sync_clock=lambda: None,
                            pb=SimpleNamespace(stop=lambda save: None), _event=lambda event, snapshot: None)
+    return game, gen2
+
+
+def test_both_reloads_write_the_reload_row(tmp_path, monkeypatch):
+    from pokesim import emulator
+    from pokesim.gen2.emulator import Emulator as Gen2
+    from pokesim.runtime import capture
+    reasons = []
+    monkeypatch.setattr(progress_events, 'reload', lambda store, why: reasons.append(why))
+    # The stall truth's reload row goes first, before the load, while the worker still holds the stall.
+    monkeypatch.setattr(capture, 'reload_row', lambda host, why, target, pin: reasons.append(f'row {why}'))
+    game, gen2 = reloading(tmp_path)
+    emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
     Gen2._unstick(gen2, 0.0, 'stuck')
     assert reasons == ['row battle cannot end', 'battle cannot end', 'row stuck', 'stuck']
+
+
+class Pinned(SimpleNamespace):
+    """A policy that holds a manager's pin until ``drop_pin``."""
+
+    def drop_pin(self):
+        label, self.pin = self.pin.label, None
+        return label
+
+
+def test_the_reload_row_records_the_pin_that_was_in_force(tmp_path, monkeypatch):
+    """``_unstick`` drops the manager's pin before it goes back to a save, so the row the reload writes
+    names the pin that held at the stall, not the none left after the drop."""
+    from pokesim import emulator, stall_truth
+    from pokesim.gen2.emulator import Emulator as Gen2
+    from pokesim.runtime import capture
+    pins = []
+    monkeypatch.setattr(progress_events, 'reload', lambda store, why: None)
+    monkeypatch.setattr(capture, 'report', lambda host, snapshot, kind, why='': {'kind': kind})
+    monkeypatch.setattr(stall_truth, 'write', lambda store, kind, **detail: pins.append(detail['pin']))
+    game, gen2 = reloading(tmp_path)
+    held = SimpleNamespace(label='Hunt', to_dict=lambda: {'key': 'hunt:16', 'started': True})
+    game.policy, game._event = Pinned(pin=held), lambda event, snapshot: None
+    gen2.policy = Pinned(pin=held, **vars(gen2.policy))
+    emulator.Emulator._unstick(game, game.frame, 'battle cannot end')
+    Gen2._unstick(gen2, 0.0, 'stuck')
+    assert pins == [{'key': 'hunt:16', 'started': True}] * 2
+    assert game.policy.pin is None and gen2.policy.pin is None
 
 
 def test_the_hunt_helpers_name_the_target_rule_map_and_kind():

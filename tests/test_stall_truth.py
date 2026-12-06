@@ -293,7 +293,9 @@ def test_a_reload_writes_a_row_with_what_the_worker_held(tmp_path):
     store = Store(tmp_path)
     store.clock = lambda: 900
     try:
-        capture.reload_row(reload_host(store, tmp_path), 'no progress', Path('auto-3.state'))
+        host = reload_host(store, tmp_path)
+        # _unstick passes the pin it dropped just before (Emulator._drop_pin).
+        capture.reload_row(host, 'no progress', Path('auto-3.state'), host.policy.pin.to_dict())
         assert truth(store) == [{
             'frame': 900, 'kind': 'reload', 'source': '',
             'report': {'why': 'no progress', 'quiet_game_minutes': None, 'quiet_real_minutes': None,
@@ -329,7 +331,7 @@ def test_a_red_blue_or_yellow_reload_row_has_no_screen(tmp_path):
         for name in ('menu', 'ladder_record', 'ladder_rung', 'ladder_pick', 'ladder_offers', 'ladder_labels'):
             delattr(policy, name)
         policy.collection = SimpleNamespace(pin=None)
-        capture.reload_row(host, 'stuck', None)
+        capture.reload_row(host, 'stuck', None, None)
         [row] = truth(store, 'reload')
         assert (row['screen'], row['menu'], row['activity'], row['last_battle'], row['target'], row['recent']) == (
             None, None, None, None, None, None)
@@ -356,7 +358,7 @@ def test_a_reload_row_that_cannot_be_built_never_reaches_the_caller(tmp_path, ca
     from pokesim.runtime import capture
     store = Store(tmp_path)
     try:
-        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None)
+        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None, None)
         assert truth(store) == [] and 'reload row' in caplog.text
     finally:
         store.close()

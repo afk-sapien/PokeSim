@@ -834,7 +834,7 @@ class Emulator(EmulatorBase):
         started, or power-cycle a game still in its intro when there is none."""
         from ..planning.pin import STUCK
         from .collection import league_run_under_way
-        Emulator._drop_pin(self, STUCK)
+        pinned = Emulator._drop_pin(self, STUCK)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
         self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
@@ -890,7 +890,7 @@ class Emulator(EmulatorBase):
         kind = stalled_kind(self.policy, stalled['keys'])
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
-        capture.reload_row(self, why, target)
+        capture.reload_row(self, why, target, pinned)
         progress_events.reload(self.store, why)
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
