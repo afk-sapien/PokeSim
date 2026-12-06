@@ -185,6 +185,16 @@ def idle(run, frames):
         run.frame += frames
 
 
+def _moves(rows):
+    """The moves the party rows know together."""
+    return {move for mon in rows for move in getattr(mon, 'moves', ())} - {0}
+
+
+def _pp(rows):
+    """The PP the party rows have left together."""
+    return sum(sum(getattr(mon, 'pp', ())) for mon in rows)
+
+
 def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     """The progress events of ``current`` for goal ``key``. Any goal also progresses on experience. A level
     can take many battles, and a training detour fights its battles while the policy reports the goal it
@@ -192,7 +202,7 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     before and after, or None where the run has no Pokégear. ``opened`` is the read the goal's span opened
     on, or None where the caller keeps none."""
     from pokesim.planning.monitor import ProgressEvent
-    from pokesim.planning.progress import _held, events
+    from pokesim.planning.progress import _held, _kept, events
     from pokesim.policies.storage import FIELD_MOVE_GOALS
     from pokesim.stalls import evolved_for_peer
     found = events(previous, current)
@@ -201,10 +211,13 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     if found == [] and previous is not None and current is not None and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True) and _held(current) < _held(previous):
         found.append(ProgressEvent('room', _held(previous) - _held(current)))
+    # The experience, move and heal reads below compare each party Pokémon with itself (_kept), as the level
+    # event does, so a lead swap or a deposit that closes the party's gap neither hides a gain nor reads one
+    # Pokémon's gain off another of its species.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
-        gained = sum(after.experience - before.experience for before, after in zip(previous.party, current.party)
-                     if before.species == after.species and after.experience > before.experience)
+        gained = sum(max(0, sum(mon.experience for mon in now) - sum(mon.experience for mon in rows))
+                     for rows, now in _kept(previous, current))
         if gained:
             found.append(ProgressEvent('experience', gained))
     # A taught move changes only the party member's moves. An HM stays in the bag, so no other event
@@ -212,17 +225,17 @@ def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     # Center, and all 2502 frames of it read as wasted.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
-        learned = sum(len(set(getattr(after, 'moves', ())) - set(getattr(before, 'moves', ())) - {0})
-                      for before, after in zip(previous.party, current.party) if before.species == after.species)
+        learned = sum(len(_moves(now) - _moves(rows)) for rows, now in _kept(previous, current))
         if learned:
             found.append(ProgressEvent('move', learned))
     # A heal that restores HP, status or PP was needed, so its trip is support for the goal behind it.
     # A heal that loops or repeats with nothing to restore gains nothing and stays wasted.
     if key == 'heal' and previous is not None and current is not None and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True):
-        restored = sum(1 for before, after in zip(previous.party, current.party) if before.species == after.species
-                       and (after.hp > before.hp or before.status and not after.status
-                            or sum(getattr(after, 'pp', ())) > sum(getattr(before, 'pp', ()))))
+        restored = sum(1 for rows, now in _kept(previous, current)
+                       if sum(mon.hp for mon in now) > sum(mon.hp for mon in rows)
+                       or sum(bool(mon.status) for mon in now) < sum(bool(mon.status) for mon in rows)
+                       or _pp(now) > _pp(rows))
         if restored:
             found.append(ProgressEvent('healed', restored))
     # A PC visit that makes another box the current one keeps the held count, so no other event shows it,

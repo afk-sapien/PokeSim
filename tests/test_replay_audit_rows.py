@@ -119,6 +119,24 @@ def test_a_pc_swap_that_brings_the_trainee_into_the_party_is_progress_for_its_pr
     assert [event.kind for event in _goal_events('collection_train_pc', full, deposited)] == ['trainee']
 
 
+def test_experience_moves_and_heals_compare_each_party_pokemon_with_itself():
+    """The experience, taught move and heal reads paired party slots. A lead swap put each Pokémon against
+    another, so the trainee's gain went unread, and two of one species in swapped slots read one's experience,
+    moves or HP as the other's gain. Each Pokémon is compared with itself, as the level event does."""
+    def mon(dvs, **extra):
+        row = _mon('Mankey', dvs=dvs)
+        vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
+        return row
+    lead, trainee = _mon('Golem'), mon((9, 9, 9, 9))
+    trained = mon((9, 9, 9, 9), experience=9000)
+    found = _goal_events('collection_train', _snapshot([lead, trainee], []), _snapshot([trained, lead], []))
+    assert [(event.kind, event.detail) for event in found] == [('experience', 1000)]
+    for key, extra in (('collection_train', {'experience': 20000}), ('collection_hunt', {'moves': (10, 20)}),
+                       ('heal', {'hp': 80})):
+        one, two = mon((1, 1, 1, 1)), mon((2, 2, 2, 2), **extra)
+        assert _goal_events(key, _snapshot([one, two], []), _snapshot([two, one], [])) == [], key
+
+
 def _egg(species, dvs):
     egg = _mon(species, dvs=dvs)
     egg.egg = True
