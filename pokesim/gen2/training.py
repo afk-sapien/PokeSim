@@ -8,7 +8,8 @@ from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
 from .ledger import fight_room, fits, members_room, tidy_goal
-from .standdown import TRAINING_DECISIONS, exhausted, site_key, spend, stand_down, standing_down, train_key
+from .standdown import (TRAINING_DECISIONS, exhausted, forget, lead_key, monitor, site_key, spend, stand_down,
+                        standing_down, train_key)
 from . import kinds
 
 # Mt. Silver provides renewable experience for the trained champion and its partner.
@@ -192,9 +193,40 @@ def walk_fighters(policy, snapshot):
 
 def share_lead(policy, snapshot, slot):
     """Whether the trainee in ``slot`` leads the training walk with its Exp. Share: it stands LEAD_MARGIN over
-    the map's top wild level, as every fighter there does (walk_fighters)."""
+    the map's top wild level, as every fighter there does (walk_fighters), and has not given the lead back to
+    a partner for its project (heal_trip)."""
     top = walk_top(policy)
-    return top is not None and snapshot.party[slot].level >= top + LEAD_MARGIN
+    if top is None or snapshot.party[slot].level < top + LEAD_MARGIN:
+        return False
+    return not standing_down(policy, lead_key(policy.collection['training']))
+
+
+# Faints, or heal trips in a row with fewer wins between them, after which a trainee that leads the walk with
+# its share gives the lead back to a partner (heal_trip).
+LEAD_FALLS = 2
+
+
+def heal_trip(policy, snapshot):
+    """Count a trip to a Pokémon Center that a trainee leading the walk with its share (share_lead) called for.
+
+    After LEAD_FALLS faints, or LEAD_FALLS trips in a row with fewer than LEAD_FALLS wins between them, it
+    gives the lead back to a partner for its project, which leads as it did before the trainee stood tall
+    enough. The trainee then heals only once it faints. A trip another member's wear called for counts nothing.
+    The counts and the stand-down live in the monitor's tables, so a reload or an owner's rewind keeps them,
+    and the partner leads until the stand-down's wait runs out.
+    """
+    slot = trainee_index(policy, snapshot)
+    if slot is None or slot == trainee_slot(policy, snapshot) or not share_lead(policy, snapshot, slot):
+        return
+    mon = snapshot.party[slot]
+    if 0 not in members_room(policy.data, [mon]).values():
+        return
+    key = lead_key(policy.collection['training'])
+    fell = not mon.hp and exhausted(policy, 'fell:' + key, LEAD_FALLS)
+    forget(policy, 'win:' + key)
+    short = exhausted(policy, 'trip:' + key, LEAD_FALLS)
+    if fell or short:
+        stand_down(policy, key)
 
 
 def training_spent(policy, snapshot):
@@ -224,16 +256,20 @@ def training_lead(policy, snapshot):
     """The party slot that leads the training walk, or None to leave the lead to the usual rule.
 
     The trainee leads while it is a fighter (walk_fighters), so it gains a participant's share of each
-    battle on top of the Exp. Share's. Otherwise the lead keeps its place while it is a fighter, and a worn
-    lead gives way to the fighter with the most room. None off the training walk and once no fighter is
-    left, when the party is due at a Pokémon Center.
+    battle on top of the Exp. Share's, until it gives the lead back to a partner (heal_trip). Otherwise the
+    lead keeps its place while it is a fighter, and a worn lead gives way to the fighter with the most room.
+    None off the training walk and once no fighter is left, when the party is due at a Pokémon Center.
     """
     able = walk_fighters(policy, snapshot)
     if not able:
         return None
     trainee = trainee_index(policy, snapshot)
     if trainee in able:
-        return trainee
+        if share_lead(policy, snapshot, trainee):
+            return trainee
+        able = {slot: room for slot, room in able.items() if slot != trainee}
+        if not able:
+            return None
     if 0 in able:
         return 0
     return max(able, key=able.get)
@@ -654,6 +690,10 @@ def observe(policy, snapshot):
     project['experience'] = mon.experience
     if events:
         project['gained'] = True
+        # LEAD_FALLS wins clear the trips in a row of a trainee that leads with its share (heal_trip).
+        key = lead_key(project)
+        if monitor(policy).spent('trip:' + key) and exhausted(policy, 'win:' + key, LEAD_FALLS):
+            forget(policy, 'trip:' + key)
     if spend(policy, train_key(project['identity']), TRAINING_DECISIONS, events, progressed=project.get('gained', False)):
         # A whole stint without experience means the site cannot train, so the next trainee
         # does not take the same walk. The stand-down counts as one failed attempt there.
