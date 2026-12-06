@@ -747,7 +747,7 @@ class Emulator(EmulatorBase):
         if rung is None or not getattr(snapshot, 'started', False):
             return False
         capture.keep(self, 'give_up', why)
-        for key in [rung_key(rung), *stalled_objectives(policy)['keys']]:
+        for key in [rung_key(rung), *stalled_objectives(policy, snapshot=snapshot)['keys']]:
             stand_down(policy, key)
         label = goal.label if goal is not None else rung
         reloads = self.supervisor.reloads
@@ -780,7 +780,7 @@ class Emulator(EmulatorBase):
         if getattr(snapshot, 'in_battle', 0) or policy.in_league(snapshot):
             return None
         from .standdown import stalled_objectives
-        stalled = stalled_objectives(policy, picked[0])
+        stalled = stalled_objectives(policy, picked[0], snapshot)
         if not stalled['keys']:
             return None
         return lambda: Emulator._park(self, failure, stalled)
@@ -868,7 +868,7 @@ class Emulator(EmulatorBase):
             note = getattr(self.policy, 'note_boss_loss', None)
             if note is not None:
                 note(self.snapshot)
-        stalled = stalled_objectives(self.policy)
+        stalled = stalled_objectives(self.policy, snapshot=self.snapshot)
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
         progress_events.reload(self.store, why)
