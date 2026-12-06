@@ -19,6 +19,9 @@ from .training import identity, level_lead_slot
 HATCH_BATCH = 3
 # PC operations a hatching trip may take before it stands down instead of looping at the PC.
 HATCH_OPS = 30
+# Egg cycles left at most on a carried egg a PC swap waits for. Each cycle is 256 steps, about 35,000 frames
+# on the training walk, most of them in battle, so a longer wait costs a trainee more than one PC trip.
+HATCH_WAIT = 1
 HATCH_KEY = 'hatch'
 BREED_KEY = 'breed'
 
@@ -259,9 +262,9 @@ def carried(policy, snapshot, mon):
     """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching, or a
     copy another rung withdrew for its own work (release.CLAIMS).
 
-    Every PC deposit ranks such a member last of all, so an egg taken out to hatch never goes back and a
-    withdrawn copy stays until its work ends. An egg that adds nothing may go back to make room for a
-    trainee.
+    Every PC deposit ranks such a member last of all, so an egg taken out to hatch stays out and a withdrawn
+    copy stays until its work ends. An egg that adds nothing may go back to make room for a trainee, and so
+    may one far from hatching when nothing else can (hatch_store).
     """
     from .release import claimed
     state = getattr(policy, 'collection', {})
@@ -330,16 +333,33 @@ def hatching(policy, snapshot, Goal):
     return replace(goal, key='collection_hatch_pc', label='Bring eggs from storage to hatch')
 
 
+def _held_up(policy, snapshot):
+    """The slots of the carried eggs in a full party with no spare beside them, which hold a PC swap up."""
+    party = snapshot.party
+    if len(party) < 6:
+        return []
+    eggs = [i for i, mon in enumerate(party) if mon.egg and carried(policy, snapshot, mon)]
+    return eggs if eggs and not hatch_spares(policy, snapshot) else []
+
+
 def hatch_walk(policy, snapshot):
     """Whether a PC swap should wait while the party walks an egg to hatching.
 
-    An egg brought out to hatch never goes back, so with a full party and no spare beside it the swap
-    could only store the sole holder of a field move, which the next route fetches straight back. The
-    walk is bounded, since every step counts the egg down and the hatched partner becomes a spare.
+    An egg brought out to hatch stays out, so with a full party and no spare beside it the swap could only
+    store the sole holder of a field move, which the next route fetches straight back. The swap waits only
+    for an egg HATCH_WAIT cycles from hatching, whose hatched partner soon becomes a spare. Otherwise it
+    stores an egg (hatch_store), which keeps its cycles in the box and comes back out to hatch (hatching).
     """
-    party = snapshot.party
-    return (len(party) >= 6 and any(mon.egg and carried(policy, snapshot, mon) for mon in party)
-            and not hatch_spares(policy, snapshot))
+    return any(snapshot.party[i].friendship <= HATCH_WAIT for i in _held_up(policy, snapshot))
+
+
+def hatch_store(policy, snapshot):
+    """The party slot of the carried egg a PC swap stores rather than wait on, the furthest from hatching, or
+    None when no carried egg holds the swap up or one is about to hatch (hatch_walk)."""
+    eggs = _held_up(policy, snapshot)
+    if not eggs or any(snapshot.party[i].friendship <= HATCH_WAIT for i in eggs):
+        return None
+    return max(eggs, key=lambda i: snapshot.party[i].friendship)
 
 
 def hatch_arrive(policy, snapshot):
