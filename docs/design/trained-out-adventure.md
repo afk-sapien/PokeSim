@@ -1,6 +1,6 @@
 # The trained-out adventure
 
-Status: proposed for bundle Q, no code. Revised after an outside review, and again after the lead's review of 03945153. Every `file:line` is on main at a4410832. Evidence is read only from the hosted stores, 2026-12-04 to 2026-12-06.
+Status: approved on 2026-12-06 and built in bundle Q, items 5, 1, 2, 3 and 4 in that order. Section 9 is open for ruling. Revised after an outside review, and again after the lead's review of 03945153. Every `file:line` is on main at a4410832. Evidence is read only from the hosted stores, 2026-12-04 to 2026-12-06.
 
 On 2026-12-06 a hosted Silver adventure finished a training step at 15:46 UTC and had no training offer for about 107 real minutes. A shiny search ran instead. The Gen II no-progress guard reloaded it 7 times in 67 minutes, 4 of them to the save the previous reload had loaded, and the Marathon's last checkpoint and finish were written again after 3 of them. Training came back at 17:33, after a better-DV hunt ran. The same loop came back from 18:49 to 19:14, 4 more reloads under a shiny search, and training came back after the last.
 
