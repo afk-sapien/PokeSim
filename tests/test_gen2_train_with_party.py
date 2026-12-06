@@ -137,6 +137,42 @@ def test_a_leading_trainee_leaves_a_foe_that_would_trap_it_in_a_lost_fight(data)
     assert policy.trainee_switch(snapshot, 0) is None
 
 
+def self_ko_walk(data):
+    """A trainee far above a foe LEAD_MARGIN below it, with more HP than the trainee takes in the turns the foe
+    needs, and two partners that can fight on the walk."""
+    policy, top = walk(data)
+    party = [mon(data, 3, top + 20), mon(data, 1, top + 10, hp=70), mon(data, 2, top + 10)]
+    snapshot = train(policy, party, 0)
+    snapshot.enemy_level, snapshot.enemy_hp = top + 15, 300
+    return policy, party, snapshot
+
+
+def test_a_leading_trainee_leaves_a_foe_that_would_knock_itself_out_on_it_first(data):
+    policy, _, snapshot = self_ko_walk(data)
+    # A foe that knows a move that knocks out its user can take it from over half its HP to none in one move,
+    # before it could leave at half, so it runs the race as against a trap, loses it, and gives way to the
+    # fighter with the most room.
+    foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
+    assert policy.trainee_switch(snapshot, 0) == 2
+
+
+def test_a_leading_trainee_still_fights_out_a_foe_it_beats_or_has_no_one_to_leave_to(data):
+    """Guards that pass before the self-KO race too: it changes nothing in these cases."""
+    policy, party, snapshot = self_ko_walk(data)
+    # Over half HP and far enough above the foe, it fights an ordinary foe out and can still leave once low.
+    foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
+    assert policy.trainee_switch(snapshot, 0) is None
+    # It knocks out a weak foe first, so it stays and keeps all the experience.
+    foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
+    snapshot.enemy_hp = 20
+    assert policy.trainee_switch(snapshot, 0) is None
+    # With no partner that can fight on the walk, the race has no one to send, and the rule below decides as it
+    # did before: it fights out.
+    snapshot.enemy_hp = 300
+    party[1].hp = party[2].hp = 0
+    assert policy.trainee_switch(snapshot, 0) is None
+
+
 def test_a_trainee_losing_on_the_walk_hands_the_battle_to_the_fighter_with_most_room(data):
     policy, top = walk(data)
     foe(policy)

@@ -798,11 +798,16 @@ class BattlePart:
         Look, Confuse Ray and Wing Attack, six and four turns from knocking it out against three and four. A
         Kingler one or two turns from knocking out each Golbat fought 165 of them and never fell below half,
         where leaving gave half of each battle's experience to partners at level 100, which gain none.
+        A foe that knows a move that knocks out its user (EFFECTS.self_ko) runs the same race, since that move
+        takes the trainee from over half its HP to none before it can leave at half. A trainee from 0.65 of its
+        HP to full fell 11 times in 14 meetings with one such foe in Crystal, which needed five to seven turns
+        to knock it out against the trainee's one or two.
         Any other member there LEAD_MARGIN above the foe that runs out of HP or
         strong PP mid battle (walk_fighters) gives way to the fighter with the most room, where a spent
         Electrode had used Explosion. A low sleeper that leads on purpose is never above the foe, so it stays.
         Every switch on the walk sends that fighter, so the member sent in is one the walk keeps in.
         """
+        from ..ledger import EFFECTS
         from ..training import LEAD_MARGIN, trainee_index, trainee_slot, walk_fighters
         able = walk_fighters(self, snapshot)
         slot = trainee_slot(self, snapshot)
@@ -817,8 +822,8 @@ class BattlePart:
         others = {i: room for i, room in (able or {}).items() if i != active}
         fighter = max(others, key=others.get, default=None)
         foe = self.reads.enemy if fighter is not None else None
-        if foe is not None and any(self.data.moves.get(move, {}).get('effect') == 'EFFECT_MEAN_LOOK'
-                                   for move in foe.moves):
+        race = EFFECTS.self_ko | {'EFFECT_MEAN_LOOK'}
+        if foe is not None and any(self.data.moves.get(move, {}).get('effect') in race for move in foe.moves):
             opponent = self.battle_target(snapshot)
             dealt = max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
