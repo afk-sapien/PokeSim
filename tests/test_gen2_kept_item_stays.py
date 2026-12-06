@@ -197,6 +197,26 @@ def test_a_trade_with_no_bag_room_for_the_kept_item_fails_and_says_why(real_data
     assert not isinstance(controller.menu, Take)
 
 
+@pytest.mark.parametrize('kind', ['cable_session', 'cable_trade'])
+def test_a_full_bag_stop_tells_the_owner_to_free_a_bag_slot(real_data, monkeypatch, kind):
+    # The stop read as the generic "could not finish safely", which gave the owner nothing to do.
+    from pokesim.app.coordinator import Coordinator
+    share = real_data.items['EXP_SHARE']
+    species = plain_species(real_data)
+    party = (mon(species), mon(species, share))
+    if kind == 'cable_session':
+        controller = preparing(real_data, monkeypatch, party, 0, manual=True, session=True, trade_key=None)
+    else:
+        controller = preparing(real_data, monkeypatch, party, 1, manual=True)
+    full = tuple((item, 1) for item, attributes in sorted(real_data.item_attributes.items())
+                 if attributes.get('pocket') == 'ITEM' and item != share)[:20]
+    controller.step(state(real_data, party=party, bag=full, map=real_data.map_ids['VIOLET_POKECENTER_1F']))
+    assert controller.state['phase'] == 'failed'
+    row = {'plan': {'kind': kind}, 'error': controller.state['error'] + ' (adventure ' + 'a' * 32 + ')'}
+    reason = Coordinator._generic_failure_reason(row)
+    assert reason.startswith('An adventure') and 'free a bag slot' in reason
+
+
 def test_a_time_capsule_trade_takes_off_even_the_item_a_trade_would_spend(real_data, monkeypatch):
     # Nothing evolves through the Time Capsule, so the held item would only leave the save.
     evolver, item = trade_item_species(real_data)
