@@ -75,10 +75,12 @@ class StoragePart:
     def trade_spare(self, snapshot, protect=(), wished=()):
         """The spare to release so a trade can be prepared with every box full, or None.
 
-        It is the lowest-value Pokémon that may go (pcvalue.py). The ``protect`` trade keys, hand-picked
-        for a trade, stay as if set to Keep, and a ``wished`` species counts as stock.
+        It is the lowest-value Pokémon that may go (pcvalue.py) and holds no item the save must keep
+        (ledger.kept_item). The ``protect`` trade keys, hand-picked for a trade, stay as if set to Keep, and
+        a ``wished`` species counts as stock.
         """
         from ...pcvalue import queue
+        from ..ledger import kept_item
         from ..release import _keys, release_rated
         from pokecore.identity import same
         from ...trade.preferences import base
@@ -91,7 +93,8 @@ class StoragePart:
                 if any(same(own, base(key)) for key in protect):
                     preferences[own] = {'state': 'locked'}
         return next((row.entry.record for row in queue(release_rated(self, snapshot, wished, preferences))
-                     if self.allowed(Release(row.entry.record.box, row.entry.record.position), snapshot)), None)
+                     if kept_item(self.data, snapshot, row.entry.record) is None
+                     and self.allowed(Release(row.entry.record.box, row.entry.record.position), snapshot)), None)
 
     def no_room(self, snapshot):
         """Every box is full and nothing can be released, so a catch has nowhere to go."""

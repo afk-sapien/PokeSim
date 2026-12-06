@@ -259,10 +259,13 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
 
 def may_release(policy, snapshot, box, position):
     """Whether the one release rule (pcvalue.may_go) lets the boxed Pokémon at ``box``, ``position`` go.
-    Every Gen II release asks it before its first press, however its spare was chosen."""
+    Every Gen II release asks it before its first press, however its spare was chosen. A Pokémon holding an
+    item the save must keep (ledger.kept_item) stays until the item is off."""
     from ..pcvalue import may_go
+    from .ledger import kept_item
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    return any(row.entry.slot == (box, position) and may_go(row) for row in rated)
+    return any(row.entry.slot == (box, position) and may_go(row) and kept_item(policy.data, snapshot, row.entry.record) is None
+               for row in rated)
 
 
 def refill_takes(policy, snapshot, box, position):

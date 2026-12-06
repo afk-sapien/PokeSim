@@ -19,8 +19,6 @@ from ..trade.preferences import answers, apply, base, find, name as setting_name
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
 from .preparation import begin, reserves
 from pokecore.gen2.ram import Memory, read_snapshot
-# The Exp. Share item number, as release.EXP_SHARE (kept local so this module imports without Gen I data).
-EXP_SHARE = 0x39
 from .web import live_status
 from .timecapsule import compatible, unlocked
 from .timecapsule_conversion import convert
@@ -86,9 +84,6 @@ def _kept(mon, stock):
     reason = protected(preference, mon.get('dvs', ()), mon.get('shiny'))
     if reason:
         return reason
-    if mon.get('held_item') == EXP_SHARE:
-        # The cartridge's only Exp. Share would leave with the trade, and training needs it.
-        return 'Holds the Exp. Share'
     if preference == 'offered':
         return ''
     if mon['species'] in stock:
@@ -115,6 +110,7 @@ def offers(emu, payload):
     # A trade gives what the PC's own rows let go (trade/worth.py), the last copy of a species, which
     # the coordinator sends only for a new Pokédex entry, or a Pokémon set to Prefer to trade.
     from ..trade.worth import given
+    from .ledger import kept_item
     gives = given(emu.policy.pc_rated(snapshot)) if hasattr(emu.policy, 'pc_rated') else None
     result = []
     # A boxed twin that shares its key with a party copy is not offered: a trade of that key picks
@@ -130,6 +126,9 @@ def offers(emu, payload):
                                      held_species={row['species'] for row in party + stored if not row.get('egg')})
         raw = bytes([mon['species'], equip or mon.get('held_item', 0)])
         actual = next(member for member in snapshot.stored if member.box + 1 == mon['box'] and member.position + 1 == mon['position'])
+        if kept_item(emu.data, snapshot, actual, trade=True) is not None:
+            # The item would leave with the trade, and a plan needs it.
+            continue
         result.append({**mon, 'time_capsule_compatible': compatible(actual, emu.data), 'last_copy': held[mon['species']] == 1,
                        'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result

@@ -453,8 +453,8 @@ def test_without_exp_share_a_stone_evolution_still_runs(data):
 
 
 def test_the_exp_share_holder_is_a_spare_but_never_traded(data):
+    from pokesim.gen2.ledger import kept_item
     from pokesim.gen2.release import EXP_SHARE, spares
-    from pokesim.gen2.trading import _kept
     assert data.items['EXP_SHARE'] == EXP_SHARE
     holder = mon(16, box=0, position=0, held_item=EXP_SHARE, dvs=(3, 3, 3, 3, 3))
     other = mon(16, box=0, position=1, held_item=data.items['POTION'], dvs=(2, 2, 2, 2, 2))
@@ -462,7 +462,8 @@ def test_the_exp_share_holder_is_a_spare_but_never_traded(data):
     state = snapshot([lead()], [holder, other, best])
     # The holder may go, but the Exp. Share is a wanted item, so the ledger takes it off first.
     assert spares(state) == [other, holder]
-    assert _kept({'species': 16, 'held_item': EXP_SHARE, 'trade_key': 'k', 'dvs': [3] * 5}, set()) == 'Holds the Exp. Share'
+    # Nor does it leave by a trade or a release while it holds the only share (ledger.kept_item).
+    assert kept_item(data, state, holder) == EXP_SHARE
 
 
 def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monkeypatch):

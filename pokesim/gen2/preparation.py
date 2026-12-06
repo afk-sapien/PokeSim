@@ -4,7 +4,7 @@ from ..trade.preferences import TWIN, answers, apply, stamped, tagged
 from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
-from .menus import ChangeBox, Give, Release, Storage
+from .menus import ChangeBox, Give, Release, Storage, Take
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
@@ -200,6 +200,29 @@ class Preparation:
             from .emulator import Event
             log(Event('release', title, body, priority=3, species=spare.species), snapshot)
 
+    def kept_take(self, snapshot, leaving):
+        """A menu that takes off an item the save must keep (ledger.kept_item) from the first party slot in
+        ``leaving`` that holds one, or None.
+
+        ``leaving`` lists the party slots that go into the exchange: the selected one, or the whole party for
+        a session. Every trade, automatic or the owner's own, takes the item off and goes on. A Cable Club
+        trade spends the item its species evolves by, so that one stays on. The Time Capsule spends nothing.
+        """
+        from ..runtime.ledger import pokemon_key
+        from .ledger import POCKET_SLOTS, kept_item, needs, pocket
+        data = self.emu.data
+        for slot in leaving:
+            mon = snapshot.party[slot]
+            item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'))
+            if item is None:
+                continue
+            name = pocket(data, item)
+            if needs(data, snapshot, item).pocket_slots and len(snapshot.pockets.get(name, ())) >= POCKET_SLOTS[name]:
+                raise ValueError('A Pokémon in this exchange holds an item the adventure keeps, and the bag has no room '
+                                 'to take it off')
+            return Take(slot, pokemon_key(mon))
+        return None
+
     def walk(self, snapshot, path):
         """The next press along ``path``.
 
@@ -306,6 +329,11 @@ class Preparation:
             from .timecapsule import compatible
             incompatible = next((i for i, member in enumerate(snapshot.party) if not compatible(member, data)), None)
             needs_storage = location != 'party' or state.get('time_capsule') and incompatible is not None
+        take = self.kept_take(snapshot, range(len(snapshot.party)) if state.get('session')
+                              else [slot] if location == 'party' and mon is not None else [])
+        if take is not None:
+            self.menu = take
+            return Action(None, 0, 24)
         if location == 'party' and not state.get('time_capsule') and mon is not None:
             from .cable_verification import available_trade_item
             held = {member.species for member in [*snapshot.party, *snapshot.stored] if not member.egg}
