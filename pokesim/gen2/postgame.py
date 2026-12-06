@@ -405,8 +405,11 @@ def actionable(policy, snapshot, current_time):
     A held species qualifies when an encounter row lists it at this time of day, its next catch earns
     at least WORTH, searches for it remain, it is not standing down and not wanted, and a row is
     reachable. Only the six that earn the most per decision are tried. ``quality`` offers the first,
-    and ``trainee`` holds a copy back only for one of them.
+    and ``trainee`` holds a copy back only for one of them. While the quality kind stands down (offers),
+    none can start, so the list is empty and no copy waits on a hunt that is not offered.
     """
+    if standing_down(policy, kind_key('quality')):
+        return
     from .collection import wanted
     searches = state(policy)['searches']
     rows = huntable(policy, snapshot, current_time)

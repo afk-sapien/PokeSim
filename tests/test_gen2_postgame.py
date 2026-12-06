@@ -115,10 +115,12 @@ def test_a_copy_waits_only_for_a_hunt_that_can_start_at_this_time_of_day(data, m
     assert offered['quality']['species'] == 16 and 'train' not in offered
 
 
-@pytest.mark.parametrize('blocked', ['out of reach', 'standing down', 'wanted'])
+@pytest.mark.parametrize('blocked', ['out of reach', 'standing down', 'wanted', 'kind standing down'])
 def test_a_copy_never_waits_for_a_hunt_that_cannot_be_offered(data, monkeypatch, blocked):
+    # A stood-down quality kind (docs/design/trained-out-adventure.md item 2) offers no hunt for a million
+    # frames, so a copy that waited on one then waited on nothing.
     from pokesim.gen2 import collection, postgame
-    from pokesim.gen2.standdown import hunt_key
+    from pokesim.gen2.standdown import hunt_key, kind_key
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
     monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: None if blocked == 'out of reach' else rows[0])
     if blocked == 'standing down':
@@ -127,6 +129,8 @@ def test_a_copy_never_waits_for_a_hunt_that_cannot_be_offered(data, monkeypatch,
     if blocked == 'wanted':
         monkeypatch.setattr(collection, 'wanted', lambda policy, snapshot, species: species == 16)
     policy = expedition(data)
+    if blocked == 'kind standing down':
+        postgame.stand_down(policy, kind_key('quality'))
     offered = postgame.offers(policy, snapshot([lead()], [mon(16, level=50)]), 'day', shiny_search=False)
     assert 'quality' not in offered and offered['train']['species'] == 16
 
