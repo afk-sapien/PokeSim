@@ -1,14 +1,15 @@
 """Raise collected partners through normal battles, held items and evolution."""
 from dataclasses import replace
 
-from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, Take, Toss
+from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import fight_room, fits, kept_item, members_room, tidy_goal
-from .standdown import TRAINING_DECISIONS, exhausted, site_key, spend, stand_down, standing_down, train_key
+from .ledger import fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
+from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
+                        stand_down, standing_down, train_key)
 from . import kinds
 
 # Mt. Silver provides renewable experience for the trained champion and its partner.
@@ -19,6 +20,26 @@ SITES = 8
 
 def identity(mon):
     return [mon.trainer_id, list(mon.dvs)]
+
+
+def begin(policy, project):
+    """Make ``project`` the training project and return it.
+
+    The holder named for an item fetch (share_holder) belongs to the trainee it was named for, so a project
+    for another trainee, or one after a project ended, starts without one and journey names its own. A name
+    left from a project that ended on the walk to hatch an egg sent the next trainee's trip to the PC for the
+    old holder first. Two Pokémon of different families can share trainer and DVs (find), so the trainee is its
+    identity and its family root, which stays the same through evolution, as in the stand-down keys
+    (standdown.project_scope).
+    """
+    def trainee(record):
+        record = record or {}
+        return [record.get('identity'), family(record.get('species'))]
+
+    if trainee(project) != trainee(policy.collection.get('training')):
+        policy.collection.pop('share_holder', None)
+    policy.collection['training'] = project
+    return project
 
 
 def find(mons, key, species=None):
@@ -122,19 +143,25 @@ def shareless(data, snapshot):
 ITEM_REFUSALS = 3
 
 
-def share_room(data, snapshot, mon):
-    """The item that moving the Exp. Share to ``mon`` hands back and the bag has no room for, or None.
+def share_room(data, snapshot, mon, item=None):
+    """The item that moving ``item``, the Exp. Share unless given, to ``mon`` hands back and the bag has no room
+    for, or None.
 
-    Giving the share to a Pokémon that holds something else puts that item in the bag, and taking the share
-    from another party member puts the share there. Either one needs room the ledger has to find.
+    Giving an item to a Pokémon that holds something else puts that item in the bag, and taking it from
+    another party member puts it there. The Lucky Egg sends the share to the bag from whoever holds it, since
+    a partner holding the share takes half of what the egg pays the trainee (held_wanted). Each one needs
+    room the ledger has to find. The game takes the given item out of the bag before it puts the held one
+    back, so a last copy of the given item leaves its entry free for it when both belong to one pocket, by the
+    rule Core's shortcut checks (ledger.fits).
     """
     share = data.items['EXP_SHARE']
-    if mon.held_item == share:
-        return None
-    back = [mon.held_item] if mon.held_item else []
-    if any(row is not mon and row.held_item == share for row in snapshot.party):
-        back.append(share)
-    return next((item for item in back if not fits(data, snapshot, item)), None)
+    item = item or share
+    moving = {item, share}
+    swap = mon.held_item if mon.held_item and mon.held_item != item else None
+    if swap and not fits(data, snapshot, swap, leaving=item):
+        return swap
+    taken = [row.held_item for row in snapshot.party if row is not mon and row.held_item in moving]
+    return next((entry for entry in dict.fromkeys(taken) if not fits(data, snapshot, entry)), None)
 
 
 def trainee_index(policy, snapshot):
@@ -147,12 +174,21 @@ def trainee_index(policy, snapshot):
 
 
 def trainee_slot(policy, snapshot):
-    """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle."""
+    """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle.
+
+    A trainee that holds the share is never one, even while a full bag holds up its swap for the Lucky Egg:
+    it keeps its slot, and only the training walk's lead rule moves it (training_lead)."""
     project = policy.collection.get('training')
     if not project or project.get('item'):
         return None
     slot = trainee_index(policy, snapshot)
-    if slot is None or not (shareless(policy.data, snapshot) or share_room(policy.data, snapshot, snapshot.party[slot])):
+    if slot is None:
+        return None
+    mon = snapshot.party[slot]
+    if mon.held_item == policy.data.items['EXP_SHARE']:
+        return None
+    if not (shareless(policy.data, snapshot)
+            or share_room(policy.data, snapshot, mon, held_wanted(policy, snapshot, project, mon))):
         return None
     return slot
 
@@ -160,6 +196,14 @@ def trainee_slot(policy, snapshot):
 # Levels a fighter on the training walk keeps over the site's top wild level. A trainee this far above its
 # opponent fights the battle out rather than switch (Policy.trainee_switch).
 LEAD_MARGIN = 5
+
+
+def walk_top(policy):
+    """The top wild level of the map the training walk trains on, or None off the training walk."""
+    goal = policy.goal
+    if goal is None or goal.key != 'collection_train' or not policy.collection.get('training'):
+        return None
+    return wild_levels(policy).get(policy.data.map_ids.get(goal.map_name))
 
 
 def walk_fighters(policy, snapshot):
@@ -171,14 +215,10 @@ def walk_fighters(policy, snapshot):
     stands that far above the map, where any member's wear still sends the party to heal (ledger.battle_room).
     Callers pass the party as the field cures in the bag leave it (ledger.cured), as the heal check reads it.
     """
-    goal = policy.goal
-    if goal is None or goal.key != 'collection_train' or not policy.collection.get('training'):
-        return None
-    data = policy.data
-    top = wild_levels(policy).get(data.map_ids.get(goal.map_name))
+    top = walk_top(policy)
     if top is None:
         return None
-    party = snapshot.party
+    data, party = policy.data, snapshot.party
     tall = [i for i, mon in enumerate(party) if not mon.egg and mon.level >= top + LEAD_MARGIN]
     if not tall:
         return None
@@ -186,12 +226,112 @@ def walk_fighters(policy, snapshot):
     return {i: room for i, room in rooms.items() if room}
 
 
+def share_lead(policy, snapshot, slot):
+    """Whether the trainee in ``slot`` leads the training walk with its Exp. Share: it stands LEAD_MARGIN over
+    the map's top wild level, as every fighter there does (walk_fighters), and has not given the lead back to
+    a partner for its project (heal_trip)."""
+    top = walk_top(policy)
+    if top is None or snapshot.party[slot].level < top + LEAD_MARGIN:
+        return False
+    return not standing_down(policy, lead_key(policy.collection['training']))
+
+
+def sealed(policy, snapshot):
+    """Whether a full party with every box full and nothing to release keeps the PC from swapping anyone in, so
+    stored Pokémon and what they hold are out of reach."""
+    return len(snapshot.party) >= 6 and bool(getattr(policy, 'no_room', lambda snapshot: False)(snapshot))
+
+
+def held_wanted(policy, snapshot, project, mon):
+    """The item the trainee ``mon`` holds on the walk: the Lucky Egg once it stands tall enough to lead, else
+    the Exp. Share.
+
+    A trainee LEAD_MARGIN over the top wild level of its project's map leads and wins its battles alone
+    (share_lead), so the egg pays it half again while the share pays it nothing more, and the share goes to
+    the bag. Below that line a partner leads and the trainee only holds an item, which only the share pays.
+    The egg goes on only when it can be had: in the bag, on a party member, or on a boxed Pokémon the PC can
+    bring out (not sealed). It stays off once the trainee gave the lead back (heal_trip), once the egg
+    stood down, and while the bag has no room for what the swap hands back and nothing in it can go to the PC
+    to make some. A bag the PC can make room in is tidied first (journey).
+    """
+    data = policy.data
+    share, egg = data.items['EXP_SHARE'], data.items.get('LUCKY_EGG')
+    if egg is None or not project.get('site'):
+        return share
+    if not (dict(snapshot.items).get(egg) or any(row.held_item == egg for row in snapshot.party)
+            or not sealed(policy, snapshot) and any(row.held_item == egg for row in snapshot.stored)):
+        return share
+    top = wild_levels(policy).get(data.map_ids[project['site']])
+    if top is None or mon.level < top + LEAD_MARGIN:
+        return share
+    if standing_down(policy, lead_key(project)) or standing_down(policy, egg_key(project)):
+        return share
+    blocked = share_room(data, snapshot, mon, egg)
+    return share if blocked and not room(data, snapshot, 'collection_tidy', blocked) else egg
+
+
+def item_holder(policy, snapshot):
+    """The Pokémon the running trip to the PC fetches the trainee's item from, or None.
+
+    The trip goes by the holder's name (share_holder) and by the item the trainee wants (held_wanted). Copies
+    alike in trainer and DVs all answer to the name, and one already in the party ended each fetch before the
+    holder came out: a Silver run went back to the PC for three days for an Exp. Share on one of four such
+    Aerodactyl (issue #113). A copy holding the other of the two items ended it the same way, and one holding
+    the Lucky Egg made a stalled fetch of the Exp. Share read as a trip for the egg.
+    """
+    state, goal = policy.collection, policy.goal
+    wanted, project = state.get('share_holder'), state.get('training')
+    if not wanted or not project or goal is None or goal.key != 'collection_train_pc':
+        return None
+    trainee = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
+    item = trainee is not None and held_wanted(policy, snapshot, project, trainee)
+    return next((row for row in snapshot.party + snapshot.stored
+                 if item and row.held_item == item and identity(row) == wanted), None)
+
+
+def egg_fetch(policy, snapshot):
+    """Whether the running trip to the PC fetches the Lucky Egg for the trainee rather than the trainee itself
+    or its Exp. Share. A stall there costs the egg, never the project (standdown.stalled_objectives)."""
+    mon = item_holder(policy, snapshot)
+    return mon is not None and mon.held_item == policy.data.items.get('LUCKY_EGG')
+
+
+# Faints, or heal trips in a row with fewer wins between them, after which a trainee that leads the walk with
+# its share gives the lead back to a partner (heal_trip).
+LEAD_FALLS = 2
+
+
+def heal_trip(policy, snapshot):
+    """Count a trip to a Pokémon Center that a trainee leading the walk with its share (share_lead) called for.
+
+    After LEAD_FALLS faints, or LEAD_FALLS trips in a row with fewer than LEAD_FALLS wins between them, it
+    gives the lead back to a partner for its project, which leads as it did before the trainee stood tall
+    enough. The trainee then heals only once it faints. A trip another member's wear called for counts nothing.
+    The counts and the stand-down live in the monitor's tables, so a reload or an owner's rewind keeps them,
+    and the partner leads until the stand-down's wait runs out.
+    """
+    slot = trainee_index(policy, snapshot)
+    if slot is None or slot == trainee_slot(policy, snapshot) or not share_lead(policy, snapshot, slot):
+        return
+    mon = snapshot.party[slot]
+    if 0 not in members_room(policy.data, [mon]).values():
+        return
+    key = lead_key(policy.collection['training'])
+    fell = not mon.hp and exhausted(policy, 'fell:' + key, LEAD_FALLS)
+    forget(policy, 'win:' + key)
+    short = exhausted(policy, 'trip:' + key, LEAD_FALLS)
+    if fell or short:
+        stand_down(policy, key)
+
+
 def training_spent(policy, snapshot):
     """Whether the training walk needs a Pokémon Center, or None to leave it to the usual rule (walk_fighters).
 
     It does once no fighter is left, or once the trainee has fainted, since a fainted Pokémon gains no
-    experience. A trainee that leads without an Exp. Share (trainee_slot) gains only from its own battles,
-    so its own wear still sends the party to heal. A partner's wear alone does not while another can fight.
+    experience. A trainee that leads, with an Exp. Share (share_lead) or without one (trainee_slot), fights
+    every battle first, so its own wear sends the party to heal: worn, it would lose the participant's share
+    to a partner or faint for nothing. A partner's wear alone does not while another can fight, and neither
+    does the wear of a trainee too low to lead, which only holds the share.
     """
     able = walk_fighters(policy, snapshot)
     if able is None:
@@ -202,7 +342,7 @@ def training_spent(policy, snapshot):
     if slot is None:
         return False
     mon = snapshot.party[slot]
-    if slot == trainee_slot(policy, snapshot):
+    if slot == trainee_slot(policy, snapshot) or share_lead(policy, snapshot, slot):
         return 0 in members_room(policy.data, [mon]).values()
     return not mon.hp
 
@@ -211,16 +351,20 @@ def training_lead(policy, snapshot):
     """The party slot that leads the training walk, or None to leave the lead to the usual rule.
 
     The trainee leads while it is a fighter (walk_fighters), so it gains a participant's share of each
-    battle on top of the Exp. Share's. Otherwise the lead keeps its place while it is a fighter, and a worn
-    lead gives way to the fighter with the most room. None off the training walk and once no fighter is
-    left, when the party is due at a Pokémon Center.
+    battle on top of the Exp. Share's, until it gives the lead back to a partner (heal_trip). Otherwise the
+    lead keeps its place while it is a fighter, and a worn lead gives way to the fighter with the most room.
+    None off the training walk and once no fighter is left, when the party is due at a Pokémon Center.
     """
     able = walk_fighters(policy, snapshot)
     if not able:
         return None
     trainee = trainee_index(policy, snapshot)
     if trainee in able:
-        return trainee
+        if share_lead(policy, snapshot, trainee):
+            return trainee
+        able = {slot: room for slot, room in able.items() if slot != trainee}
+        if not able:
+            return None
     if 0 in able:
         return 0
     return max(able, key=able.get)
@@ -394,7 +538,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     # A full party with every box full and nothing to release cannot swap anyone in at the PC, so
     # stored partners and a stored Exp. Share are out of reach. Plan only around the party then,
     # instead of walking to the PC to stand each stored partner down in turn.
-    sealed = len(snapshot.party) >= 6 and bool(getattr(policy, 'no_room', lambda snapshot: False)(snapshot))
+    closed = sealed(policy, snapshot)
     if project is None:
         choices = kept_projects(policy, snapshot, current_time)
         terminal_project = False
@@ -404,12 +548,12 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
                         mon.box is not None, mon.species, identity(mon), mon.species, None)
                        for mon in snapshot.party + snapshot.stored if not mon.egg and mon.level < 100]
         choices = [row for row in choices if not standing_down(policy, train_key(row[3]))
-                   and not (row[1] and sealed)]
+                   and not (row[1] and closed)]
         if not choices:
             return None
         _, _, species, key, target, item = min(choices)
-        project = state['training'] = kinds.project(
-            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project})
+        project = begin(policy, kinds.project(
+            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}))
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     if (mon is None or mon.species != project['species'] and not project.get('terminal')
             or not project.get('item') and mon.level >= project.get('level_goal', 100)):
@@ -442,7 +586,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         if mon.box is None:
             return tidy_goal(policy, snapshot, Goal, mon.held_item) or Goal(
                 'collection_take', 'Remove Everstone before evolution', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    if mon.box is not None and sealed:
+    if mon.box is not None and closed:
         state['training'] = None
         return None
     # A carried egg with no spare beside it hatches first, so the swap never stores a field move holder.
@@ -455,37 +599,50 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         return replace(goal, key='collection_train_pc', label=f'Prepare {mon.name} for training')
     if project['item']:
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    blocked = share_room(data, snapshot, mon)
-    if not missing and blocked:
-        # The bag has no entry for the item that moving the share hands back. Put a spare item in the PC first.
+    item = held_wanted(policy, snapshot, project, mon)
+    blocked = share_room(data, snapshot, mon, item)
+    if blocked and not (missing and item == share):
+        # The bag has no entry for the item that moving the share or the egg hands back. Put a spare item in the
+        # PC first.
         goal = tidy_goal(policy, snapshot, Goal, blocked)
         if goal:
             return goal
-    if missing or blocked:
+    if missing and item == share or blocked:
         # The cartridge's only Exp. Share is gone for good, or nothing in the full bag can be put away to make
         # room for the item that moving the share hands back, so the partner leads instead: the policy keeps
         # it in front and switches it out on the first turn of a battle it cannot win, which still splits the
-        # experience with it.
+        # experience with it. A trainee tall enough for the egg leads alone and needs no share, so it goes on.
         target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
         return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target} in the lead', **spot)
-    if mon.held_item != share:
-        other = next((i for i, row in enumerate(snapshot.party) if row.held_item == share), None)
+    # With the Lucky Egg on the trainee, a partner holding the share would take half of each battle, so the
+    # share goes to the bag. A new trainee takes the egg from the one before.
+    moving = (item, share) if item != share else (share,)
+    other = next((i for i, row in enumerate(snapshot.party) if row is not mon and row.held_item in moving), None)
+    if mon.held_item != item or other is not None:
+        name = data.item_names.get(item, 'the item')
         if other is not None:
             state['take_slot'] = other
-            return tidy_goal(policy, snapshot, Goal, share) or Goal(
-                'collection_take', 'Pass Exp. Share to the next partner', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-        if not inventory.get(share):
-            holder = next((row for row in snapshot.stored if row.held_item == share), None)
-            if holder and sealed:
+            taken = snapshot.party[other].held_item
+            label = ('Pass Exp. Share to the next partner' if item == share
+                     else f'Take {data.item_names.get(taken, "the item")} for {mon.name}')
+            return tidy_goal(policy, snapshot, Goal, taken) or Goal(
+                'collection_take', label, data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+        if not inventory.get(item):
+            # The share stays on the trainee until a boxed egg is in hand.
+            holder = next((row for row in snapshot.stored if row.held_item == item), None)
+            if holder and closed:
                 return None
-            if holder and walk:
-                return walk_goal(policy, snapshot, Goal, lambda: 'Walk to hatch the egg before fetching Exp. Share', **spot)
             if holder:
+                # Named from the start of the wait, so the hatching trip keeps the slot a hatched egg frees for it.
                 state['share_holder'] = identity(holder)
+            if holder and walk:
+                return walk_goal(policy, snapshot, Goal, lambda: f'Walk to hatch the egg before fetching {name}', **spot)
+            if holder:
                 goal = policy.storage_goal(snapshot)
-                return replace(goal, key='collection_train_pc', label='Retrieve Exp. Share from storage')
+                return replace(goal, key='collection_train_pc', label=f'Retrieve {name} from storage')
             return None
-        return Goal('collection_equip', f'Give Exp. Share to {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+        # Giving the egg to a trainee that holds the share hands the share back to the bag in the same step.
+        return Goal('collection_equip', f'Give {name} to {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
     state.pop('share_holder', None)
     target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
     return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target}', **spot)
@@ -524,12 +681,10 @@ def arrive(policy, snapshot):
     if not project:
         return None
     wanted = state.get('share_holder') if policy.goal.key == 'collection_train_pc' else None
-    # The fetch goes by the item as well. Copies alike in trainer and DVs all answer to the holder's
-    # identity, and one already in the party ended each fetch before the holder came out: a Silver run
-    # went back to the PC for three days for an Exp. Share on one of four such Aerodactyl (issue #113).
-    share = data.items['EXP_SHARE']
-    mon = next((row for row in snapshot.party + snapshot.stored
-                if wanted and row.held_item == share and identity(row) == wanted), None)
+    share, egg = data.items['EXP_SHARE'], data.items.get('LUCKY_EGG')
+    mon = item_holder(policy, snapshot)
+    # A trip for the Lucky Egg that cannot go on costs the egg, never the project (held_wanted).
+    egg_trip = mon is not None and mon.held_item == egg
     species = None if wanted else project.get('species')
     wanted = wanted or project['identity']
     mon = mon or find(snapshot.party + snapshot.stored, wanted, species)
@@ -539,14 +694,22 @@ def arrive(policy, snapshot):
         count = dict(snapshot.items).get(item)
         if not count:
             state.pop('tidy_item', None)
+            state.pop('tidy_one', None)
             return 'b'
-        # A full item PC refuses the deposit, and the policy then blocks it for a while. The item goes in
-        # the bin instead, since it is the one worth least that no plan uses.
-        task = PutAway(item, count)
-        if not getattr(policy, 'allowed', lambda task, snapshot: True)(task, snapshot):
-            task = Toss(item, count)
-            if not policy.allowed(task, snapshot):
-                return held_back(policy, task, project)
+        # A full stack of the item coming back makes room by putting one copy away, never in the bin
+        # (ledger.room, tidy_goal). A spare entry picked to free an entry goes whole, even one of 99, and when a
+        # full item PC refuses it, which the policy then blocks for a while, it goes in the bin instead, since it
+        # is the one worth least that no plan uses.
+        if state.get('tidy_one'):
+            tasks = (StoreOne(item, quantity(snapshot, item)),)
+        else:
+            tasks = (PutAway(item, count), Toss(item, count))
+        allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
+        task = next((task for task in tasks if allowed(task, snapshot)), None)
+        if task is None:
+            # A tidy that makes room for the Lucky Egg's swap is the egg's task.
+            egg_tidy = mon is not None and held_wanted(policy, snapshot, project, mon) == egg
+            return held_back(policy, tasks[-1], project, egg=egg_tidy)
         policy.menu = task
         return 'a'
     if key == 'collection_train_pc' and mon:
@@ -562,6 +725,11 @@ def arrive(policy, snapshot):
                 elif spare is not None:
                     policy.menu = (ChangeBox(spare.box) if spare.box != snapshot.active_box
                                    else Release(spare.box, spare.position, [spare.species, spare.trainer_id, list(spare.dvs)]))
+                elif egg_trip:
+                    # No box has room and nothing can be released, so the trainee trains on with the share.
+                    stand_down(policy, egg_key(project))
+                    state.pop('share_holder', None)
+                    return 'b'
                 else:
                     # No box has room and nothing can be released, so this partner cannot join the party.
                     stand_down(policy, train_key(project['identity']))
@@ -569,15 +737,17 @@ def arrive(policy, snapshot):
                     state.pop('share_holder', None)
                     return 'b'
                 return 'a'
-            from .breeding import carried
+            from .breeding import carried, hatch_store
             counts = {move: sum(move in row.moves for row in snapshot.party) for move in FIELD_MOVES}
             # An egg only hatches in the party, so only the sole holder of a field move stays ahead of it,
-            # and an egg brought out to hatch never goes back. The trainee stays too, or fetching its Exp.
-            # Share would send it to the PC.
+            # and an egg brought out to hatch goes back only when it is far from hatching and nothing else
+            # can (hatch_walk). The trainee stays too, or fetching its Exp. Share would send it to the PC.
             keep = (project['identity'], wanted)
-            slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, snapshot.party[i]), identity(snapshot.party[i]) in keep,
-                                                   sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
-                                                   snapshot.party[i].held_item == data.items['EXP_SHARE'], snapshot.party[i].level))
+            slot = hatch_store(policy, snapshot)
+            if slot is None:
+                slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, snapshot.party[i]), identity(snapshot.party[i]) in keep,
+                                                       sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
+                                                       snapshot.party[i].held_item == data.items['EXP_SHARE'], snapshot.party[i].level))
             policy.menu = Storage('DEPOSIT', slot, 6)
         elif snapshot.active_box != mon.box:
             policy.menu = ChangeBox(mon.box)
@@ -587,9 +757,15 @@ def arrive(policy, snapshot):
     if mon and mon.box is None:
         slot = snapshot.party.index(mon)
         if key == 'collection_equip':
-            task = Give(data.items['EXP_SHARE'], slot)
+            item = held_wanted(policy, snapshot, project, mon)
+            task, egg_trip = Give(item, slot), item == egg
         elif key == 'collection_take':
-            task = Take(state['take_slot'])
+            other = state['take_slot']
+            task = Take(other)
+            taken = snapshot.party[other].held_item if other < len(snapshot.party) else None
+            # Taking the egg, or the share off a partner so the trainee can hold the egg, is the egg's task.
+            egg_trip = taken == egg or (taken == share and other != slot
+                                        and held_wanted(policy, snapshot, project, mon) == egg)
         elif key == 'collection_evolve_item':
             count = dict(snapshot.items).get(project['item'])
             if not count:
@@ -600,23 +776,29 @@ def arrive(policy, snapshot):
         else:
             return 'wait' if key == 'collection_train' else None
         if not getattr(policy, 'allowed', lambda task, snapshot: True)(task, snapshot):
-            return held_back(policy, task, project)
+            return held_back(policy, task, project, egg=egg_trip)
         policy.menu = task
         return 'wait'
     return None
 
 
-def held_back(policy, task, project):
+def held_back(policy, task, project, egg=False):
     """Wait out a refused item task, and stand the project down once the game keeps refusing it.
 
     The policy blocks a refused shortcut for a minute, and the plan would otherwise name it again the moment
-    the block ends. Each block counts once, by the frame it ends on.
+    the block ends. Each block counts once, by the frame it ends on. A task that moves the Lucky Egg (``egg``)
+    stands only the egg down, and the trainee trains on with the Exp. Share (held_wanted).
     """
     until = policy.blocked[policy.task_key(task)]
     refused = project.setdefault('refused', [])
     if until in refused:
         return 'wait'
     refused.append(until)
+    if egg:
+        if exhausted(policy, 'refused:' + egg_key(project), ITEM_REFUSALS):
+            stand_down(policy, egg_key(project))
+            return 'b'
+        return 'wait'
     if exhausted(policy, refusal_key(project['identity']), ITEM_REFUSALS):
         stand_down(policy, train_key(project['identity']))
         policy.collection['training'] = None
@@ -642,6 +824,10 @@ def observe(policy, snapshot):
     project['experience'] = mon.experience
     if events:
         project['gained'] = True
+        # LEAD_FALLS wins clear the trips in a row of a trainee that leads with its share (heal_trip).
+        key = lead_key(project)
+        if monitor(policy).spent('trip:' + key) and exhausted(policy, 'win:' + key, LEAD_FALLS):
+            forget(policy, 'trip:' + key)
     if spend(policy, train_key(project['identity']), TRAINING_DECISIONS, events, progressed=project.get('gained', False)):
         # A whole stint without experience means the site cannot train, so the next trainee
         # does not take the same walk. The stand-down counts as one failed attempt there.

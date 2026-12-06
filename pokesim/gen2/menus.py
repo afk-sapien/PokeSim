@@ -349,6 +349,25 @@ class PutAway(CoreTask):
 
 
 @dataclass
+class StoreOne(CoreTask):
+    """Store one copy of a full stack in the player's PC, so the bag takes back the copy a give hands back.
+
+    ``initial`` is the copies over all the item's entries at the start. Core deposits from the first entry, and one
+    copy comes from any entry."""
+    item: int
+    initial: int
+
+    start = ('pc', 'players_pc')
+    leave = True
+
+    def finished(self, snapshot):
+        return sum(count for entry, count in snapshot.items if entry == self.item) < self.initial
+
+    def build(self, snapshot):
+        return DepositItem(self.item, 1, **self.options(snapshot))
+
+
+@dataclass
 class Toss(CoreTask):
     """Toss every copy of a bag item, for when the item PC has no room left."""
     item: int
@@ -655,5 +674,5 @@ class Flee(CoreTask):
         return RunAway(**self.options(snapshot))
 
 
-TASKS = {cls.__name__: cls for cls in (Teach, Buy, Sell, PutAway, Toss, Use, Register, UseOn, Storage, Remedy, Lead, FieldMove, Fly, Give, Take,
+TASKS = {cls.__name__: cls for cls in (Teach, Buy, Sell, PutAway, StoreOne, Toss, Use, Register, UseOn, Storage, Remedy, Lead, FieldMove, Fly, Give, Take,
                                        Throw, Send, Attack, Flee, Forget, ChangeBox, Release, Learn, Radio, DayCare, ShowPartner)}

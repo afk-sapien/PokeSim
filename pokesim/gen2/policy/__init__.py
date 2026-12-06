@@ -18,7 +18,7 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, Take, Teach, Toss, Use, choose, close_pc, restore)
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose, close_pc, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
@@ -392,7 +392,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                           DayCare: 'Manage the Day Care partners', Lead: 'Prepare the lead Pokémon',
                           Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
                           FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
-                          PutAway: 'Store a spare item in the PC', Toss: 'Toss a spare item'}
+                          PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
+                          Toss: 'Toss a spare item'}
                 self.mode = labels.get(type(self.menu), 'Manage the team')
                 return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
             self.menu = None

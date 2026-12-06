@@ -113,7 +113,7 @@ class Heal(Errand):
         from ..planning.ledger import PP
         from .ledger import battle_room, cured, walk_spent
         from .policy import Goal
-        from .training import training_spent
+        from .training import heal_trip, training_spent
         if policy.heal_blocked(snapshot):
             if any(not mon.egg for mon in getattr(snapshot, 'party', ())):
                 # No walk out from here, so a boss ahead is met as the party stands.
@@ -143,6 +143,9 @@ class Heal(Errand):
         mid, nurse = center
         if self.map is None and not surveying:
             self.pp = spent and battle_room(data, snapshot)[PP] == 0
+            if training:
+                # A trip the trainee that leads with its share called for counts toward giving the lead back.
+                heal_trip(policy, party)
         self.map = mid
         return Goal('heal', 'Restore the team at a Pokémon Center', data.maps[mid]['constant'],
                     nurse['x'], nurse['y'] + 2, 'up'), None

@@ -9,6 +9,8 @@ reload keeps. A stand-down waits on the PlayClock and a budget counts decisions.
 """
 import json
 
+from pokecore.identity import family
+
 # search_expected is shared now. Hunts and the postgame still take it from here.
 from ..planning.cost import DECISIONS_PER_BATTLE, DECISIONS_PER_MAP, FRAMES_PER_BATTLE
 from ..planning.cost import search_expected as search_expected
@@ -66,6 +68,31 @@ def hunt_key(species):
 
 def train_key(identity):
     return 'train:' + json.dumps(identity)
+
+
+def project_scope(project):
+    """The trainee and the goal that name one training project, for the counts kept over the whole project.
+
+    Two Pokémon of different families can share trainer and DVs (training.find), so the trainee is its
+    identity and its family root, which stays the same through evolution. A terminal project trains its
+    Pokémon up to a level and follows it through evolution, so its level goal names it, and the next ten-level
+    project for the same Pokémon starts its counts afresh. Any other project trains toward the species its
+    Pokémon evolves into, and ends when it does. A project dropped and picked again for the same goal is the
+    same project, so it keeps what it counted.
+    """
+    goal = ['level', project.get('level_goal', 100)] if project.get('terminal') else ['species', project.get('target')]
+    return [project['identity'], family(project.get('species')), goal]
+
+
+def lead_key(project):
+    """A trainee that gave the lead of the training walk back to a partner for its project (training.heal_trip)."""
+    return 'lead:' + json.dumps(project_scope(project))
+
+
+def egg_key(project):
+    """A trainee that goes without the Lucky Egg for its project, after the game kept refusing to move the egg
+    or no box could make room to fetch it (training.held_wanted). The project trains on with the Exp. Share."""
+    return 'egg:' + json.dumps(project_scope(project))
 
 
 def goal_key(policy):
@@ -153,13 +180,14 @@ def migrate(policy, decisions):
     policy.monitor_tables.adopt(saved, decisions, DECISION_FRAMES)
 
 
-def stalled_objectives(policy, source=None):
+def stalled_objectives(policy, source=None, snapshot=None):
     """Keys of the objectives in progress, which a reload for lack of progress stands down.
 
     A park passes ``source``, the pipeline source of the goal that stopped, and gets only that goal's keys,
     so it never sets aside another goal while the one that stopped comes straight back. An activity that
     holds the collection, such as the box goal, goes by its own key (hold_key), the hunt rung by its
-    target and the postgame rung by its search.
+    target and the postgame rung by its search. A stalled trip for the Lucky Egg, which ``snapshot`` shows,
+    sets only the egg aside, never the training project.
     """
     state, goal = policy.collection, policy.goal
     if source == 'holds':
@@ -169,7 +197,10 @@ def stalled_objectives(policy, source=None):
     if target and source in (None, 'hunt'):
         keys.add(hunt_key(target['species']))
     training = state.get('training')
-    if training and goal is not None and goal.key.startswith('collection_train'):
+    from .training import egg_fetch
+    if training and goal is not None and snapshot is not None and egg_fetch(policy, snapshot):
+        keys.add(egg_key(training))
+    elif training and goal is not None and goal.key.startswith('collection_train'):
         keys.add(train_key(training['identity']))
         if training.get('site') and not training.get('gained'):
             # A reload for lack of progress ends the stint, and a stint with no experience fails its site.

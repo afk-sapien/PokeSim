@@ -375,20 +375,26 @@ def test_a_trainee_holding_an_item_the_full_bag_cannot_take_back_trains_in_the_l
     policy.demand, policy.decisions, policy.no_room = {}, 1000, lambda snapshot: False
     policy.storage_goal = pc_goal
     state.map = data.map_ids['GOLDENROD_POKECENTER_1F']
-    state.pockets['items'] = full_bag(data)
+    two = [(data.items['EXP_SHARE'], 2)]
+    state.pockets['items'] = two + full_bag(data)[1:]
     state.items = tuple(state.pockets['items'])
-    # Giving the share would hand the Pearl back to a pocket with no free entry, which the game refuses,
-    # so a spare item goes to the PC first.
+    # Giving one of two shares would hand the Pearl back to a pocket with no free entry, which the game
+    # refuses, so a spare item goes to the PC first.
     goal = journey(policy, state, clock(), Goal, terminal=True)
     assert goal.key == 'collection_tidy' and policy.collection['tidy_item'] in dict(state.items)
     # A bag of items some plan uses has nothing to put away, so the trainee leads instead.
-    state.pockets['items'] = kept_bag(data)
+    state.pockets['items'] = two + kept_bag(data)[1:]
     state.items = tuple(state.pockets['items'])
     goal = journey(policy, state, clock(), Goal, terminal=True)
     assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
     assert trainee_slot(policy, state) == 1
     # One free entry lets the swap through.
     state.pockets['items'] = state.pockets['items'][:-1]
+    state.items = tuple(state.pockets['items'])
+    assert journey(policy, state, clock(), Goal, terminal=True).key == 'collection_equip'
+    assert trainee_slot(policy, state) is None
+    # So does a last copy of the share: the game takes it out of the bag before it puts the Pearl back.
+    state.pockets['items'] = kept_bag(data)
     state.items = tuple(state.pockets['items'])
     assert journey(policy, state, clock(), Goal, terminal=True).key == 'collection_equip'
     assert trainee_slot(policy, state) is None

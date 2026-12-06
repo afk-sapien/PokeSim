@@ -7,7 +7,7 @@ import re
 from types import SimpleNamespace
 
 from ...planning.ledger import LEARN_KEPT
-from ...planning.stance import FLEE, STORY, Encounter, stance
+from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...runtime.ledger import pokemon_key
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
@@ -232,6 +232,14 @@ class BattlePart:
             if (switch is None and not catch and not trapped and scores
                     and scores[min(active, len(scores) - 1)] == 0 and max(scores) > 0):
                 switch = max(range(len(scores)), key=scores.__getitem__)
+            from ..training import walk_top
+            if (switch is None and not catch and can_escape and snapshot.in_battle == 1 and not battle.from_script
+                    and scores and max(scores) == 0 and self.flee_tries < FLEE_TRIES and walk_top(self) is not None):
+                # On the training walk a foe no member can damage pays no experience, so the party runs rather than
+                # spend PP and HP on it. A trainee that cannot damage it gives way to a member that can (above).
+                action = self.run_away(snapshot, mem)
+                if action:
+                    return action
             if switch is None and not catch and not trapped and not self.collection.get('tower'):
                 switch = self.trainee_switch(snapshot, active)
             action = switch is not None and self.battle_task(Send(switch), snapshot, mem)
@@ -427,6 +435,11 @@ class BattlePart:
         if stance(kind, encounter, books, goal=getattr(self.goal, 'key', kind),
                   resources=lambda: books.snapshot(snapshot)) is not FLEE:
             return None
+        return self.run_away(snapshot, mem)
+
+    def run_away(self, snapshot, mem):
+        """Start a run from this battle, which stance_flee counts as a failed try if the FIGHT menu comes back,
+        or None when the game refused it recently."""
         action = self.battle_task(Flee(), snapshot, mem)
         if action:
             self.fleeing = True
@@ -779,17 +792,22 @@ class BattlePart:
         trainee still levels without an Exp. Share. It only happens while the trainee is out, so it never repeats.
         A trainee that leads the training walk with its Exp. Share (training_lead) switches out the same way.
 
-        On the training walk a leading trainee also leaves a foe that can trap it in a fight it would lose, since
-        a trapped trainee cannot leave once its HP runs low. It compares the turns each side needs to knock the
+        On the training walk a leading trainee also leaves a wild foe that can trap it in a fight it would lose,
+        since a trapped trainee cannot leave once its HP runs low. It compares the turns each side needs to knock the
         other out (move_score), and a tie goes to the foe. A Machoke at full HP fell twice to a Golbat's Mean
         Look, Confuse Ray and Wing Attack, six and four turns from knocking it out against three and four. A
         Kingler one or two turns from knocking out each Golbat fought 165 of them and never fell below half,
         where leaving gave half of each battle's experience to partners at level 100, which gain none.
+        A wild foe that knows a move that knocks out its user (EFFECTS.self_ko) runs the same race, since that move
+        takes the trainee from over half its HP to none before it can leave at half. A trainee from 0.65 of its
+        HP to full fell 11 times in 14 meetings with one such foe in Crystal, which needed five to seven turns
+        to knock it out against the trainee's one or two.
         Any other member there LEAD_MARGIN above the foe that runs out of HP or
         strong PP mid battle (walk_fighters) gives way to the fighter with the most room, where a spent
         Electrode had used Explosion. A low sleeper that leads on purpose is never above the foe, so it stays.
         Every switch on the walk sends that fighter, so the member sent in is one the walk keeps in.
         """
+        from ..ledger import EFFECTS
         from ..training import LEAD_MARGIN, trainee_index, trainee_slot, walk_fighters
         able = walk_fighters(self, snapshot)
         slot = trainee_slot(self, snapshot)
@@ -804,14 +822,22 @@ class BattlePart:
         others = {i: room for i, room in (able or {}).items() if i != active}
         fighter = max(others, key=others.get, default=None)
         foe = self.reads.enemy if fighter is not None else None
-        if foe is not None and any(self.data.moves.get(move, {}).get('effect') == 'EFFECT_MEAN_LOOK'
-                                   for move in foe.moves):
+        effects = {self.data.moves.get(move, {}).get('effect') for move in foe.moves} if foe is not None else set()
+        # Mean Look traps the trainee in any battle. The self-KO race is for the map's wild foes, and a trainer
+        # that stops the walk is left to the rule below.
+        if 'EFFECT_MEAN_LOOK' in effects or (effects & EFFECTS.self_ko and snapshot.in_battle == 1):
             opponent = self.battle_target(snapshot)
             dealt = max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
             attacker, target = foe_attacker(snapshot, foe), party_target(mon)
             received = max((self.move_score(move, attacker, target) for move in foe.moves), default=0)
             if received and (not dealt or math.ceil(snapshot.enemy_hp / dealt) >= math.ceil(mon.hp / received)):
-                return fighter
+                # A partner that cannot damage this foe would be sent straight back for a trainee that can by the
+                # zero-score switch (battle), so only one that can goes in, and with none that trainee stays. A
+                # trainee that cannot damage it either is never sent back, so the fighter with the most room goes.
+                damaging = {i: room for i, room in others.items()
+                            if any(pp and self.move_score(move, snapshot.party[i], opponent)
+                                   for move, pp in zip(snapshot.party[i].moves, snapshot.party[i].pp))}
+                return max(damaging, key=damaging.get, default=None) if damaging or dealt else fighter
         if mon.level >= snapshot.enemy_level + LEAD_MARGIN and mon.hp * 2 > mon.max_hp:
             return None
         if fighter is not None:

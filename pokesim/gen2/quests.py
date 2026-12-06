@@ -284,7 +284,7 @@ def prepare_lead(policy, snapshot, wanted, Goal):
     from .menus import Lead
     from pokecore.gen2.ram import Memory
     from .teams import assemble, key
-    from .training import identity, journey as train
+    from .training import begin, identity, journey as train
     state, data = policy.collection, policy.data
     choice = roam_lead(policy, snapshot, wanted)
     if choice is None:
@@ -297,8 +297,8 @@ def prepare_lead(policy, snapshot, wanted, Goal):
         if policy.memory is None:
             return None
         if not state.get('training'):
-            state['training'] = kinds.project({'identity': identity(mon), 'target': mon.species, 'item': None,
-                                               'species': mon.species, 'terminal': True, 'level_goal': level})
+            begin(policy, kinds.project({'identity': identity(mon), 'target': mon.species, 'item': None,
+                                         'species': mon.species, 'terminal': True, 'level_goal': level}))
         return train(policy, snapshot, Memory(policy.memory, data), Goal)
     state['roam_lead'] = identity(mon)
     if mon.box is not None:
