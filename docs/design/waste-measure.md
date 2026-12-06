@@ -1,25 +1,25 @@
 # What the ladder gate calls wasted
 
-Status: proposal, 2026-12-06, revised after review. It changes no gate verdict and no baseline. Every `file:line` is on main at 9ad1695c.
+Status: proposal, 2026-12-06, revised after review. It changes no gate verdict and no baseline. Every `file:line` is on this branch: main at 9ad1695c with bundle M's reporting (section 6).
 
-The gate fails a rung whose wasted share rises more than 2 points over the baseline (`replay/rung.py:42`, `:660-662`). This note says how a span becomes found or wasted, lists the cases where a faster run scores as more waste, proposes a bounded rule, and says which controls must pass before any baseline is written under it.
+The gate fails a rung whose wasted share rises more than 2 points over the baseline (`replay/rung.py:42`, `:678-680`). This note says how a span becomes found or wasted, lists the cases where a faster run scores as more waste, proposes a bounded rule, and says which controls must pass before any baseline is written under it.
 
 ## 1. How a span is labelled today
 
-A gate run plays one rung on seeds 7, 8 and 9 (`replay/rung.py:39-40`) while fewer than 108,000 frames have passed (`:381`), so its last step can cross the budget. It stops sooner on either of these:
+A gate run plays one rung on seeds 7, 8 and 9 (`replay/rung.py:39-40`) while fewer than 108,000 frames have passed (`:387`), so its last step can cross the budget. It stops sooner on either of these:
 
-1. `GateWatch` (`:524-542`): nothing achieved for 20 game minutes, one battle running for 20 game minutes, or a retry loop. `GATE_QUIET` is both limits (`tools/stage_ladder.py:821-822`). In Gold, Silver and Crystal a step where the run waits on the game also restarts the quiet clock (`replay/rung.py:529-530`).
-2. More than 50 errors (`:390-392`).
+1. `GateWatch` (`:541-559`): nothing achieved for 20 game minutes, one battle running for 20 game minutes, or a retry loop. `GATE_QUIET` is both limits (`tools/stage_ladder.py:831-832`). In Gold, Silver and Crystal a step where the run waits on the game also restarts the quiet clock (`replay/rung.py:546-547`).
+2. More than 50 errors (`:396-398`).
 
 How a run's frames become a share:
 
-1. **Row.** After each step the policy's goal is read, and the row is its key, or `none` when there is no goal (`:399-403`). Hunts split by kind and target, and training by trainee, when the description reads as one (`:101-108`). Otherwise the row is the key alone. A shiny hunt names no target, so its row is the key and `shiny`.
-2. **Span.** A span is `[row, frames, progressed]` (`:356`). A row switch closes the span, with one pause slot for battles (`:362`). A switch while the pre-step snapshot is in battle puts the old span in the slot when the slot is empty, and that span goes on when its row comes back (`:406-419`). With the slot taken, a switch in battle closes the current span (`:414-415`). A switch outside battle to any row but the paused one closes the paused span (`:416-418`).
-3. **Found.** A span is found if any step in it has a goal event (`:405`, `:427`). `progress.events` (`planning/progress.py:30-62`) gives dex, catch, room, item, level, badge, league and event-flag events, and nothing when either read is invalid (`:32-34`). `_goal_events` (`replay/rung.py:188-279`) then adds at most one more kind, each only when nothing was found before it and both reads are valid: room after a release (`:200-202`), experience on any goal (`:203-208`), a learned move (`:212-217`), restored HP, status or PP on `heal` (`:220-226`), a new current box (`:229-232`), one bag entry fewer or more money on `restock`, `sell_supplies` and `bag_room` (`:240-244`), a smaller party on `party_collection_space` and `collection_peer_store` (`:249-253`), a change in who is in the party on `collection_train_pc` and the field-move goals (`:259-265`), with peer demand an evolution that makes a wanted copy (`:270-272`), and a new Pokégear card (`:276-278`). A read that fails keeps the last good snapshot (`:394-397`, `:438-439`), so the next comparison spans the missed read.
-4. **Wasted.** A closed span that is not found adds all its frames to its row's waste (`:364-367`). The span open at the end, and a span still in the pause slot, count in the run's frames but neither as wasted nor as found (`:449-451`). The export keeps only the open span (`:451`).
-5. **Share.** A run's waste is wasted frames over all its frames, in percent (`:687-701`). A rung's waste is the plain mean over its seeds, so a run the watch stopped early weighs as much as a full one (`:586`). A failed run fails the rung (`:575-578`).
+1. **Row.** After each step the policy's goal is read, and the row is its key, or `none` when there is no goal (`:405-413`). Hunts split by kind and target, and training by trainee, when the description reads as one (`:101-108`). Otherwise the row is the key alone. A shiny hunt names no target, so its row is the key and `shiny`.
+2. **Span.** A span is `[row, frames, progressed]` plus its record in the span trace of section 6 (`:357`). A row switch closes the span, with one pause slot for battles (`:366`). A switch while the pre-step snapshot is in battle puts the old span in the slot when the slot is empty, and that span goes on when its row comes back (`:416-429`). With the slot taken, a switch in battle closes the current span (`:424-425`). A switch outside battle to any row but the paused one closes the paused span (`:426-428`).
+3. **Found.** A span is found if any step in it has a goal event (`:415`, `:437`). `progress.events` (`planning/progress.py:30-62`) gives dex, catch, room, item, level, badge, league and event-flag events, and nothing when either read is invalid (`:32-34`). `_goal_events` (`replay/rung.py:188-279`) then adds at most one more kind, each only when nothing was found before it and both reads are valid: room after a release (`:200-202`), experience on any goal (`:203-208`), a learned move (`:212-217`), restored HP, status or PP on `heal` (`:220-226`), a new current box (`:229-232`), one bag entry fewer or more money on `restock`, `sell_supplies` and `bag_room` (`:240-244`), a smaller party on `party_collection_space` and `collection_peer_store` (`:249-253`), a change in who is in the party on `collection_train_pc` and the field-move goals (`:259-265`), with peer demand an evolution that makes a wanted copy (`:270-272`), and a new Pokégear card (`:276-278`). A read that fails keeps the last good snapshot (`:400-403`, `:449-450`), so the next comparison spans the missed read.
+4. **Wasted.** A closed span that is not found adds all its frames to its row's waste (`:368-372`). The span open at the end, and a span still in the pause slot, count in the run's frames but neither as wasted nor as found (`:459-467`). The export keeps both as `[row, frames, progressed]` (`:466-467`).
+5. **Share.** A run's waste is wasted frames over all its frames, in percent (`:705-725`). A rung's waste is the plain mean over its seeds, so a run the watch stopped early weighs as much as a full one (`:603`). A failed run fails the rung (`:592-595`).
 
-The gate judges a rung in two stages. The screen compares the seed 7 to 9 mean to `tools/ladder/gate-baseline.json`: wasted share up at most 2 points at the baseline's milestone count, 10 when ahead (`:42-43`, `:660`). Stalls, errors, milestones and invariant counters are judged on their own (`:644-659`). A rung that fails the screen on waste or milestones alone goes to the paired stage, which plays seeds 7 to 29 on the merge base with its own Python and script (`tools/stage_ladder.py:583-591`) and passes when the head's mean difference is at most 1.0 point (`replay/rung.py:704-712`).
+The gate judges a rung in two stages. The screen compares the seed 7 to 9 mean to `tools/ladder/gate-baseline.json`: wasted share up at most 2 points at the baseline's milestone count, 10 when ahead (`:42-43`, `:678`). Stalls, errors, milestones and invariant counters are judged on their own (`:662-677`). A rung that fails the screen on waste or milestones alone goes to the paired stage, which plays seeds 7 to 29 on the merge base with its own Python and script (`tools/stage_ladder.py:594-602`) and passes when the head's mean difference is at most 1.0 point (`replay/rung.py:728-736`).
 
 The baseline file's `"commit": "5db7dacc"` is a label kept from an earlier write, not the tree every row was measured on. The file at 5db7dacc had 59 rungs and its label read d8996787. Later changes added rungs and rewrote rows (9aa03663 added red-deep/post_game at 4.06). It has 65 rungs today.
 
@@ -69,11 +69,11 @@ Seed 43, `fuji`:
 | base | 87,144 | 20,615 | 400 |
 | head | 69,221 | 37,945 | 5,652 |
 
-The head got there 17,923 frames sooner and had 17,330 more frames to spend on a goal neither arm finished. Story milestones are compared by count (`replay/rung.py:623-630`) and kept with no frame, so the gate cannot see that the head was sooner.
+The head got there 17,923 frames sooner and had 17,330 more frames to spend on a goal neither arm finished. Story milestones are compared by count (`replay/rung.py:641-648`), so the gate cannot see that the head was sooner. Bundle M keeps each milestone's first-hit frame in the run file, and the gate judges nothing on it.
 
 ### 2.5 The open span is never counted
 
-The span open when the window ends, and a span still in the pause slot, count neither way (`replay/rung.py:449-451`), though their frames are in the share's denominator. A run that is stuck at the end in one long span scores 0 for it. A run that moves on and opens new spans has its later spans judged.
+The span open when the window ends, and a span still in the pause slot, count neither way (`replay/rung.py:459-467`), though their frames are in the share's denominator. A run that is stuck at the end in one long span scores 0 for it. A run that moves on and opens new spans has its later spans judged.
 
 gold-randomized/new_game seed 7: the span open at the end is `collection_train`, 13,224 frames, 11,788 of them in battle, with no event yet. It counts neither way. The run's closed wasted frames are 264. Across the sweep the open span holds 13.42% of a run's frames on the mean, and none of them is judged.
 
@@ -81,12 +81,12 @@ gold-randomized/new_game seed 7: the span open at the end is `collection_train`,
 
 The first version of this note proposed a row join: a wasted span was found whenever its row came back and progressed. Review refused it. One return credited every earlier failed try, which hides the waste the gate exists to catch. This section replaces it.
 
-**A closed span with no goal event is found only when it is the single dry approach to an objective, the next span of the same row shows that objective done, and no row outside the supply stops progresses in between.**
+**A closed span with no goal event is found only when it is the single dry approach to an objective, the next span of the same row shows that objective done, and no row outside the supply stops progresses before it does.**
 
 1. **Objective.** For a story goal, a key in `pokesim/story/gen1.json` or `gen2.json`, the objective is the first row of that key for the game whose `done_when` does not hold when the span opens.
 2. **Shown done.** The objective is shown done when its `done_when` holds after a step of the span: every flag set, every `clear` flag unset, the items held and the dropped items gone, the badges, a party, each move known by a party member, each named object hidden (the guard gone), Saffron open, the Hall of Fame count, the Pokégear cards. An event of any other kind on the row shows nothing: an item while fishing credits no earlier try.
-3. **Single dry approach.** Count the closed spans of the objective with no goal event, from the run's start or the step after the objective was last shown done. With two or more before the success, none is credited. The return must be the row's very next span. If that span ends without showing the objective done, the dry span stays wasted, whatever a later span does.
-4. **Nothing else progresses in between.** From the dry span's close to the return's start, no goal event may land in a span of another row, except a supply stop: `restock`, `buy_balls` and `sell_supplies` (`RESTOCK_GOALS`, `replay/rung.py:57`), and `heal`. A supply stop neither credits nor resets: it is never the return and never ends the join.
+3. **Single dry approach.** Count the closed spans of the row and objective with no goal event, from the run's start or the step after the objective was last shown done. With two or more before the success, none is credited. The return must be the row's very next span. If that span ends without showing the objective done, the dry span stays wasted, whatever a later span does.
+4. **Nothing else progresses first.** From the dry span's close to the step where the return shows the objective done, no goal event may land in a span of another row, except a supply stop. A battle that pauses the return and earns experience is such an event. The supply stops are `restock`, `buy_balls` and `sell_supplies` (`RESTOCK_GOALS`, `replay/rung.py:57`), and `heal`. A supply stop neither credits nor resets: it is never the return and never ends the join.
 5. **Everything else as today.** A span with an event is found. A span that shows its own objective done with no goal event keeps today's label, and the report counts these spans. The open span and the paused span are not judged. Shares and the rung mean are as in section 1.
 
 Where the trace cannot tell the objective, nothing is credited:
@@ -97,7 +97,7 @@ Where the trace cannot tell the objective, nothing is credited:
 
 What the rule credits and refuses on rows already in this note:
 
-1. **Credited.** The item 1 walks of 2.1 and 2.2, when the next `poster_guard` span ends with the guard gone and no other row's event lands in between. A curiosity in 2.2 that picks up an item ends the join, and the walk stays wasted.
+1. **Credited.** The item 1 walks of 2.1 and 2.2, when the next `poster_guard` span shows the guard gone and no other row's event lands first. A curiosity in 2.2 that picks up an item ends the join, and the walk stays wasted.
 2. **Refused.** red/badges_4 seed 8, `hideout_elevator` spans 12, 15, 17, 19 and 21 (54 to 3,964 frames), each wasted today and found by span 23 under the row join. The row has no `done_when`, and five dry tries came before the success. All stay wasted.
 3. **Refused.** gold/red seed 9, `super_rod` spans 4 (4,209 frames) and 6 (1,364 frames), found by span 10's item, flag and experience under the row join. Fishing has no completion the trace can read, and there are two dry tries. Both stay wasted.
 
