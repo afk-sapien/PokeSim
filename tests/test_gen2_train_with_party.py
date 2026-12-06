@@ -122,17 +122,9 @@ def test_a_leading_trainee_leaves_a_foe_that_would_trap_it_in_a_lost_fight(data)
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_MEAN_LOOK', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
     # Its Tackle cannot touch a Gastly, so the trap would hold it in a fight it loses, and it gives way to the
-    # fighter with the most room among those whose Water move can.
+    # fighter with the most room.
     snapshot.enemy_species = next(sid for sid, entry in data.species.items() if entry['constant'] == 'GASTLY')
-    water = next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['WATER']
-                 and entry.get('power') and entry.get('effect') == 'EFFECT_NORMAL_HIT')
-    for partner in party[1:]:
-        partner.moves, partner.pp = (water,), (data.moves[water]['pp'],)
     assert policy.trainee_switch(snapshot, 0) == 2
-    # A partner that cannot touch it either would be sent straight back, so with none that can it stays.
-    for partner in party[1:]:
-        partner.moves, partner.pp = party[0].moves, party[0].pp
-    assert policy.trainee_switch(snapshot, 0) is None
     # Without Mean Look it can still leave once its HP runs low, so it fights on.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
     assert policy.trainee_switch(snapshot, 0) is None
@@ -178,8 +170,9 @@ def test_the_self_ko_race_runs_only_in_a_wild_battle_and_the_trap_race_in_any(da
 
 
 def test_a_lost_race_sends_only_a_partner_that_can_damage_the_foe(data):
-    """A partner that cannot damage the foe would be sent straight back for the trainee by the zero-score switch
-    on the next turn, so the race sends only one that can, else the trainee stays in."""
+    """A partner that cannot damage the foe would be sent straight back for a trainee that can by the zero-score
+    switch on the next turn, so the race sends only one that can, else that trainee stays in. A trainee that
+    cannot damage it either gives way to the fighter with the most room (the trap test above)."""
     from pokesim.gen2.ledger import fight_room
     policy, party, snapshot = self_ko_walk(data)
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
