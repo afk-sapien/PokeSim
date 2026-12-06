@@ -349,7 +349,8 @@ class Supervisor:
 
         Outside a battle and the League, ``target`` gives the name of the save a reload would load. When the
         streak (``reloaded``) has loaded that save REPEAT_LOADS times with no durable progress between, a third
-        load would replay the same trouble, so the stretch ends at once the same way. Any give-up stands down
+        load would replay the same trouble, so the stretch ends at once the same way. A target the last load
+        aimed at and fell back from counts as the save that loaded in its place. Any give-up stands down
         what those loads replayed, so the count starts again at 0 and the next stall loads the save again.
         """
         read_battle, battle = battle, battle() if why in BATTLE_REASONS else None
@@ -363,7 +364,8 @@ class Supervisor:
         repeat = not capped and battle is not None and reload == self.battle and (league or not inside)
         calls_off = repeat and league and bool(call_off())
         same = (not capped and battle is None and not inside and self.streak is not None
-                and self.streak['loads'] >= REPEAT_LOADS and target() == self.streak['save'])
+                and self.streak['loads'] >= REPEAT_LOADS
+                and target() in (self.streak['save'], self.streak.get('aim', self.streak['save'])))
         spent = capped or repeat and not calls_off or same
         gave = spent and give_up()
         if gave:
@@ -432,13 +434,16 @@ class Supervisor:
             self.battle = rung.battle if entry is None else [rung.battle[0], entry]
             self._save()
 
-    def reloaded(self, name):
+    def reloaded(self, name, aim=None):
         """Count a load of the save ``name`` by a reload outside a battle and the League, and return how many
         times in a row it has loaded with no durable progress between. ``name`` is the save that loaded, after
-        any fallback, never the one the reload aimed at. A stand-down's end the streak keeps stays with it."""
+        any fallback, never the one the reload aimed at. ``aim`` is that one, when it differs. The streak keeps
+        it, since a reload aimed there again falls back to the same save (``climb``). A stand-down's end the
+        streak keeps stays with it."""
         streak = self.streak
         loads = streak['loads'] + 1 if streak is not None and streak['save'] == name else 1
-        self.streak = {'save': name, 'loads': loads, 'until': streak['until'] if streak is not None else None}
+        self.streak = {'save': name, 'aim': aim or name, 'loads': loads,
+                       'until': streak['until'] if streak is not None else None}
         self._save()
         return loads
 

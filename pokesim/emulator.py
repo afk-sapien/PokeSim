@@ -759,7 +759,7 @@ class Emulator(EmulatorBase):
                 return
             self.supervisor.loaded(rung, entry is not None and restored == entry)
             if rung.battle is None and entry is None:
-                self.supervisor.reloaded(restored.name)
+                self.supervisor.reloaded(restored.name, target.name)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.

@@ -911,7 +911,8 @@ class Emulator(EmulatorBase):
         called_off = False
         if restored:
             self.supervisor.loaded(rung, entry is not None and restored == entry)
-            if rung.battle is None and entry is None and self.supervisor.reloaded(restored.name) >= REPEAT_LOADS and kind:
+            if (rung.battle is None and entry is None
+                    and self.supervisor.reloaded(restored.name, target.name) >= REPEAT_LOADS and kind):
                 # A second load of one save with no durable progress between stands the search's kind down, so
                 # the next pick takes another kind in place of a new map of the same one.
                 stalled['keys'].append(kind_key(kind))

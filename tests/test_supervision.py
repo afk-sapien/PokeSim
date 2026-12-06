@@ -279,6 +279,16 @@ def test_a_third_load_of_the_same_save_gives_up_and_shows_the_help_request_until
     assert not supervisor.stuck(None, 4999)
 
 
+def test_a_reload_aimed_at_a_save_that_falls_back_gives_up_at_the_third_load_too():
+    """A save that fails to load passes the reload on to the next one. The streak counts the save that loaded,
+    and a third reload aimed the same way would load it again, so it gives up the same way."""
+    supervisor = Supervisor()
+    for _ in range(supervision.REPEAT_LOADS):
+        assert supervisor.climb('no progress', never, target=lambda: 'auto-2').kind == RELOAD
+        supervisor.reloaded('auto-1', 'auto-2')
+    assert supervisor.climb('no progress', lambda: 5000, target=lambda: 'auto-2').kind == GIVE_UP
+
+
 def test_a_third_load_with_nothing_to_give_up_holds_and_a_battle_or_league_reload_keeps_its_own_check():
     supervisor = Supervisor()
     stalled_twice(supervisor)
@@ -303,5 +313,5 @@ def test_the_streak_and_its_stand_down_survive_a_worker_restart():
     supervisor.climb('no progress', lambda: 5000, target=lambda: 'auto-1')
     again = Supervisor(store)
     # The give-up starts the count again, and its stand-down's end stays.
-    assert again.streak == {'save': 'auto-1', 'loads': 0, 'until': 5000}
+    assert again.streak == {'save': 'auto-1', 'aim': 'auto-1', 'loads': 0, 'until': 5000}
     assert again.stuck(None, 4999)
