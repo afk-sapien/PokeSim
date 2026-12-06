@@ -482,7 +482,7 @@ def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monk
     journey_of_postgame = postgame.journey
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(postgame, 'journey', journey_of_postgame)
-    monkeypatch.setattr(postgame, 'trainee', lambda policy, snapshot: None)
+    monkeypatch.setattr(postgame, 'trainee', lambda policy, snapshot, current_time: None)
     party = [mon(157 + i, box=None, position=i, level=100) for i in range(6)]
     state = snapshot(party)
     state.pockets = {'balls': []}
