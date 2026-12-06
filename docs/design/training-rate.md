@@ -1,6 +1,6 @@
 # Gen II training rate: one rule for the trainee
 
-Status: revised 2026-12-05 for the lead's ruling on 82b4e20a and the outside review. Bundle N. Code comes arm by arm (section 3), each piece with its failing tests first. Every `file:line` is on main at 7292214e. Arm 3 (Room 2) was measured and dropped as built on 2026-12-06 (3.5, 5.10).
+Status: revised 2026-12-05 for the lead's ruling on 82b4e20a and the outside review. Bundle N. Code comes arm by arm (section 3), each piece with its failing tests first. Every `file:line` is on main at 7292214e. Arm 3 (Room 2) was measured and dropped as built on 2026-12-06 (3.5, 5.10). The self-KO race fix passed and arm 4 changed nothing, both on 2026-12-06 (3.5).
 
 **Pass line.** Per arm, measured on trainee levels and net trainee experience per all elapsed game frames (section 3): Gold rises, Silver and Crystal do not fall, and trainee faints and the longest stretch with no trainee experience do not get worse. Each piece ships only if its own arm beats the arm before it. If Gold lands at 1.0x or below, N does not merge and the trace goes to the lead.
 
@@ -141,7 +141,8 @@ Each arm is the arm before it plus one piece, on the same start state.
 | 1 | the wear check: a tall share trainee heals on its own spent fight room (2.2 step 1) | G1, G2 |
 | 2 | the egg on a tall trainee, the share to the bag | G3 |
 | 3 | Room 2 by the trainee's level. Dropped, so arm 4 builds on arm 2 | G4, G5, the Room 2 walk tests |
-| 4 | (b): a tall trainee's fight room counts the PP of every damaging move the room's foes do not resist, not only strong moves. Built only if arm 1 gains | none new |
+| fix | the self-KO turn race (3.5), on arm 2 | its own tests |
+| 4 | (b): a tall trainee's fight room counts the PP of every damaging move the room's foes do not resist, not only strong moves. Built on the fix. No effect, so not in N (3.5) | none new |
 
 Crystal and Silver should not move in arm 1, since their trainee holds no share. A move there comes from a guard and the report says which.
 
@@ -270,6 +271,32 @@ Gold and Crystal kept one trainee in all 12 runs. Silver changed trainee in all 
 | 9 | 1 | 0 | 166,394 | 7 | 0 | 5,737 |
 | 9 | 2 | 166,394 | 163,566 | 79 | 0 | 128,145 |
 | 9 | 3 | 329,960 | 102,024 | 35 | 34 | 15,215 |
+
+#### The self-KO race fix, `arm-n/g2fix`
+
+16 of arm 2's 17 Crystal faints came from one foe kind that knows a self-KO move. The trainee stood far enough over it to fight the battle out, so it took the blast. The fix runs the trainee's turn race (the one it already runs against a foe that traps) against a foe that knows a self-KO move too: a partner comes in when the foe could move first.
+
+Base is arm 2's tree with the hatch bound, and its rows match arm 2's arm rows. Per seed 7, 8 and 9, base then fix:
+
+| Game | Faints | Partner faints | Blackouts | Net experience | Over base |
+|---|---|---|---|---|---|
+| Gold | 0, 0, 0 then the same | 0 | 0 | the same on every seed | 1.00 |
+| Silver | 0, 0, 0 then the same | 0 | 0 | the same on every seed | 1.00 |
+| Crystal | 2, 12, 3 then 1, 0, 1 | 0, 1, 1 then 0, 0, 0 | 0 | 110,504, 97,737, 109,491 then 134,985, 118,249, 112,332 | 1.22, 1.21, 1.03 |
+
+- The two faints left are to an ordinary foe, not one that knows a self-KO move.
+- The fix switched 30 times against such a foe. In 5 the foe knocked itself out on the partner, in 25 the partner knocked it out. The trainee earned its share in all 30 and no partner went down.
+- Gold and Silver match base to the frame. The race changed no decision there.
+
+#### Arm 4, `arm-n/arm4`
+
+Arm 4 on the fix changes nothing. All 9 runs match the fix's runs byte for byte, so arm 4 is not in N.
+
+A probe on the arm 4 tree read each heal check on the walk with a tall trainee (2,658 to 2,796 per Gold run, 940 to 1,186 per Silver run, 2,203 to 2,420 per Crystal run). The rule is live there: it reads the map's wild type lists every time. It never finds an attack to add:
+
+- Gold: besides its strong attack and a move with no power, the trainee has two attacks, and one of the map's three wild type lists resists each of them. One resisting list is enough to leave an attack out.
+- Silver: where the trainee has an attack outside the strong ones, one of the three lists resists it too. Otherwise it has only a move with no power.
+- Crystal: every move outside the strong ones has no power.
 
 ## 4. The heal trip
 
