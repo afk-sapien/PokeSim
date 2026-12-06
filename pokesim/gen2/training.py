@@ -1,13 +1,13 @@
 """Raise collected partners through normal battles, held items and evolution."""
 from dataclasses import replace
 
-from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, Take, Toss
+from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import fight_room, fits, kept_item, members_room, room, tidy_goal
+from .ledger import STACK, fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
                         stand_down, standing_down, train_key)
 from . import kinds
@@ -695,15 +695,17 @@ def arrive(policy, snapshot):
         if not count:
             state.pop('tidy_item', None)
             return 'b'
-        # A full item PC refuses the deposit, and the policy then blocks it for a while. The item goes in
-        # the bin instead, since it is the one worth least that no plan uses.
-        task = PutAway(item, count)
-        if not getattr(policy, 'allowed', lambda task, snapshot: True)(task, snapshot):
-            task = Toss(item, count)
-            if not policy.allowed(task, snapshot):
-                # A tidy that makes room for the Lucky Egg's swap is the egg's task.
-                egg_tidy = mon is not None and held_wanted(policy, snapshot, project, mon) == egg
-                return held_back(policy, task, project, egg=egg_tidy)
+        # A full stack makes room by putting one copy away, never in the bin (ledger.room). Any other spare
+        # entry goes whole, and when a full item PC refuses it, which the policy then blocks for a while, it
+        # goes in the bin instead, since it is the one worth least that no plan uses.
+        total = quantity(snapshot, item)
+        tasks = (StoreOne(item, total),) if total >= STACK else (PutAway(item, count), Toss(item, count))
+        allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
+        task = next((task for task in tasks if allowed(task, snapshot)), None)
+        if task is None:
+            # A tidy that makes room for the Lucky Egg's swap is the egg's task.
+            egg_tidy = mon is not None and held_wanted(policy, snapshot, project, mon) == egg
+            return held_back(policy, tasks[-1], project, egg=egg_tidy)
         policy.menu = task
         return 'a'
     if key == 'collection_train_pc' and mon:

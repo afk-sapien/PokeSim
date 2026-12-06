@@ -481,8 +481,9 @@ def storage_unit(policy, snapshot, direct=False):
 def room(data, snapshot, goal, item):
     """The bag entries to put away before ``item`` fits: [] when it fits, None when nothing can go.
 
-    No free entry takes a 100th copy (fits), so a full stack of ``item`` is the entry that goes, unless a plan
-    uses it or it is outside the items pocket, which nothing puts away."""
+    No free entry takes a 100th copy (fits), so a full stack of ``item`` makes room, unless a plan uses it or it
+    is outside the items pocket, which nothing puts away. It gives one copy to the PC and never goes in the bin
+    (training.arrive), so a stack a plan spends later keeps 98."""
     if quantity(snapshot, item) >= STACK:
         return [unit for unit in units(data, snapshot) if unit.detail == item and unit.value != PRICELESS][:1] or None
     need = needs(data, snapshot, item)
@@ -534,8 +535,8 @@ def catch_room(policy, snapshot, goal):
 
 
 def tidy_goal(policy, snapshot, Goal, item):
-    """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or the full stack of
-    ``item`` when it holds 99 (room), or None."""
+    """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or one copy of ``item``
+    when it holds 99 (room), or None."""
     data = policy.data
     plan = room(data, snapshot, 'collection_tidy', item)
     if not plan:

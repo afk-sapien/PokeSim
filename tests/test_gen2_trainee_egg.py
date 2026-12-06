@@ -305,11 +305,42 @@ def wanted(data, count):
     return rows[:count]
 
 
-def tidied(policy, snapshot):
-    """The bag once the planned tidy put its spare in the PC."""
-    gone = policy.collection['tidy_item']
-    snapshot.items = tuple(row for row in snapshot.items if row[0] != gone)
-    snapshot.pockets['items'] = list(snapshot.items)
+def tidied(policy, snapshot, pc=None):
+    """Arrive at the planned tidy and do on the fakes what Core's shortcut does with the menu task handed over, from
+    the task's own fields and the shortcut it builds. Say whether the game did it.
+
+    The deposit or toss goes through Core's own checks, with ``pc`` as the item PC's (item, count) rows. Core takes
+    the amount from the item's first entry in its pocket (bag_index), and its quantity box tops out at that entry's
+    count, so it cannot take more than that entry holds. A refusal blocks the task for a while, as the policy does.
+    """
+    from pokecore.shortcuts.machine import Abort
+    from pokesim.gen2.ledger import quantity
+    from pokesim.gen2.training import arrive
+    pc = [] if pc is None else pc
+    assert arrive(policy, snapshot) == 'a'
+    task = policy.menu
+    shortcut = task.build(SimpleNamespace(data=policy.data))
+    shortcut.quantity = lambda item, obs=None: quantity(snapshot, item)
+    shortcut.pockets = lambda obs=None: snapshot.pockets
+    shortcut.pc_items = lambda obs=None: pc
+    deposit = type(task).__name__ != 'Toss'
+    try:
+        shortcut.check_pc(None) if deposit else shortcut.check(SimpleNamespace(battle=False))
+        rows = next(rows for rows in snapshot.pockets.values() if task.item in dict(rows))
+        index = shortcut.bag_index(task.item)
+        if rows[index][1] < shortcut.amount:
+            raise Abort('The quantity box never reaches the amount.')
+    except Abort:
+        policy.blocked[policy.task_key(task)] = REFUSED_SHORTCUT.until(policy.clock)
+        return False
+    left = rows[index][1] - shortcut.amount
+    rows[index:index + 1] = [(task.item, left)] if left else []
+    snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
+    if deposit:
+        stored = dict(pc).get(task.item, 0)
+        pc[:] = [row for row in pc if row[0] != task.item] + [(task.item, stored + shortcut.amount)]
+    assert task.finished(snapshot)
+    return True
 
 
 def test_a_full_bag_is_tidied_before_a_boxed_egg_comes_out(data):
@@ -389,6 +420,52 @@ def test_a_last_given_item_frees_no_entry_for_a_full_stack(data, others):
     policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, others))
     assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == pearl
     tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', share, 1))
+
+
+def test_a_full_stack_with_one_in_the_pc_stores_one_copy_and_tosses_none(data):
+    """The PC holds 99 at most, so with one copy already there it refuses a deposit of the whole stack. Main then
+    tossed the stack. A full stack makes room by putting one copy away, which the PC takes, and nothing is tossed."""
+    from pokesim.gen2.ledger import quantity
+    share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
+    trainee = mon(3, tall(data) - 1, held=pearl, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (pearl, 99)] + wanted(data, 18))
+    pc = [(pearl, 1)]
+    for _ in range(3):
+        if plan(policy, snapshot).key != 'collection_tidy':
+            break
+        tidied(policy, snapshot, pc)
+    assert (quantity(snapshot, pearl), pc) == (98, [(pearl, 2)])
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', share, 1)) and play(policy, snapshot)
+    assert quantity(snapshot, pearl) == 99 and trainee.held_item == share
+
+
+def test_a_full_stack_of_a_medicine_keeps_all_but_one_copy(data):
+    """A full stack of a medicine the League plan spends goes to the PC one copy at a time, so the bag keeps 98."""
+    from pokesim.gen2.ledger import quantity
+    share, ether = data.items['EXP_SHARE'], data.items['ETHER']
+    trainee = mon(3, tall(data) - 1, held=ether, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1), (ether, 99)] + wanted(data, 18))
+    assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == ether
+    pc = []
+    assert tidied(policy, snapshot, pc)
+    assert (quantity(snapshot, ether), pc) == (98, [(ether, 1)])
+    assert plan(policy, snapshot).key == 'collection_equip'
+
+
+def test_a_full_stack_over_two_entries_goes_on_after_one_deposit(data):
+    """Core deposits from the item's first entry and its quantity box stops at that entry's count. Main asked for
+    the last entry's count, which the first entry cannot give. One copy comes from any entry."""
+    from pokesim.gen2.ledger import quantity
+    share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
+    trainee = mon(3, tall(data) - 1, held=pearl, position=1)
+    bag = [(share, 1), (pearl, 20)] + wanted(data, 17) + [(pearl, 79)]
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=bag)
+    assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == pearl
+    assert tidied(policy, snapshot)
+    assert quantity(snapshot, pearl) == 98 and snapshot.pockets['items'][1] == (pearl, 19)
     assert plan(policy, snapshot).key == 'collection_equip'
     assert task(policy, snapshot) == ('wait', ('Give', share, 1))
 
