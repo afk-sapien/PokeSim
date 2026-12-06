@@ -1,42 +1,51 @@
 # Gen II training rate: one rule for the trainee
 
-Status: proposed, 2026-12-05, bundle N. Code follows in the same PR once the lead accepts this note. Every `file:line` is on main at 7292214e.
+Status: revised 2026-12-05 for the lead's ruling on 82b4e20a and the outside review. Bundle N. Code comes arm by arm (section 3), each piece with its failing tests first. Every `file:line` is on main at 7292214e.
 
-**Pass line.** Gold levels per training game hour must rise, and Crystal must not fall. If Gold lands at 1.0x or below, N does not merge and the trace goes to the lead.
-
-N is one rule in four parts: the lead fix (a), measured against (a)+(b), the egg with the lead fix, and Room 2 by trainee level. Not in N: Room 3, the heal line, the missing Crystal and Silver share, and the open Gen I cases (section 5).
+**Pass line.** Per arm, measured on trainee levels and net trainee experience per all elapsed game frames (section 3): Gold rises, Silver and Crystal do not fall, and trainee faints and the longest stretch with no trainee experience do not get worse. Each piece ships only if its own arm beats the arm before it. If Gold lands at 1.0x or below, N does not merge and the trace goes to the lead.
 
 Words used here:
 
 - The share: the Gen II held item that splits a battle's experience with its holder.
 - The egg: the held item that pays its holder 1.5x.
 - Full pay: what one participant earns from a battle with no share held in the party (section 6).
+- Fight room: what `fight_room` (`gen2/ledger.py:134`) counts, the lesser of HP above the heal line and strong-move PP.
+- Tall: a trainee at or above a room's line (section 2.1), the `walk_fighters` test (`gen2/training.py:182`).
+
+How numbers are marked:
+
+- **Measured** is a number from a run, with its trace. Traces under `pg-trace/` are scratch files kept outside the repo: `win2/<game>/post_game/seed-N/win.jsonl` has one row per training battle, `trip/<game>/post_game/seed-N/trip.jsonl` has goal, map and battle per step plus each heal check. Both come from 108,000-frame replays of gate 20261205-191654, about 107,150 traced frames each.
+- **Nominal** is cartridge arithmetic without the game's integer rounding (section 6).
+- **Model** is an estimate, not yet run.
+
+A battle count means training battles that ended inside the window. The trip trace counts one more start on gold/7, gold/9 and crystal/7, where a battle began on the last traced frame and never ended. So Gold has 109 battles (35, 37, 37) and Crystal 43 (14, 11, 18).
 
 ## 1. The cause N fixes first
 
 On the post_game replays Gold's trainee earns half of full pay in most training battles, where Crystal's earns all of it or more. The share decides who leads.
 
-- A trainee that holds the share leads only while it has room (`training_lead`, `gen2/training.py:210-226`). Room is the lesser of its HP above the heal line and its strong-move PP (`fight_room`, `gen2/ledger.py:134-146`).
+- A trainee that holds the share leads only while it has fight room (`training_lead`, `gen2/training.py:210-226`).
 - Once its strong PP runs out, a partner leads and the trainee earns only the holder's half.
 - Its own wear never sends the party to heal while a partner can fight. Only fainting does (`gen2/training.py:207`).
-- A trainee without the share leads every battle and heals on its own wear (`trainee_slot`, `gen2/training.py:149-157`, and `:205-206`). That is every Crystal and Silver trainee today.
+- A trainee without the share, or one the share cannot reach because the bag has no room (`share_room`, `:125-137`), leads every battle and heals on its own wear (`trainee_slot`, `:149-157`, and `:205-206`). That is the Crystal and Silver post_game fixtures today (section 5.2).
 
-Gate replays of the post_game rung, training battles only:
+Measured, `pg-trace/win2/{gold,crystal}/post_game/seed-{7,8,9}/win.jsonl`:
 
 | Seed | Trainee led | Not led | Median pay |
 |---|---|---|---|
 | gold/7 | 23 of 35 | 12 | 0.99 |
 | gold/8 | 10 of 37 | 27 | 0.5 |
 | gold/9 | 11 of 37 | 26 | 0.5 |
-| crystal/7, 8, 9 | 43 of 43 | 0 | 1.5 alone, 0.75 in the 19 battles a switch split |
+| crystal/7, 8, 9 | 43 of 43 | 0 | 1.5 alone (24 battles), 0.75 in the 19 a switch split |
 
-- Every Gold battle the trainee did not lead had the same reason: strong PP out, HP above the line.
-- No Gold battle was split by a switch.
-- Crystal's trainees are traded, which pays 1.5x (section 6).
+- Every one of the 65 Gold battles the trainee did not lead had the same state: strong PP out, HP at or above the heal line.
+- The Gold trainee held the share in all 109. No Gold battle was split by a switch.
+- The Crystal trainee held nothing and was traded in all 43, which pays 1.5x (section 6).
+- The 19 split Crystal battles are a scope question for the lead (section 5.1).
 
 ## 2. The rule
 
-The trainee's level decides the room and the held item. Above the line all three games walk the same way.
+The trainee's level decides the room, the lead and the held item. Above the line all three games walk the same way.
 
 ### 2.1 Lines
 
@@ -48,100 +57,174 @@ A line is the room's top wild level plus `LEAD_MARGIN` (5, `gen2/training.py:162
 | Silver Cave Room 2 | 48 | 53 | 48 | 53 |
 | Silver Cave Room 3 | 51 | dropped | 53 | dropped |
 
-On gold/9 and crystal/9 the trainee is above every line from the first step, so the head runs train in Room 2 at once.
+Room 3 is out of the walk and out of the fallback scan (G5).
 
 ### 2.2 At or above the Room 1 line
 
-1. Room: Room 2 from its line, Room 1 below it.
-2. The trainee leads every battle, whatever it holds.
-3. Its own wear sends the party to heal: HP under the heal line, a status, or no strong PP left. That is the check the shareless path makes today (`gen2/training.py:205-206`). A partner's wear alone does not, while another fighter has room.
-4. Held item. With the egg owned, the trainee holds the egg and the share goes to the bag. Without the egg, the trainee keeps the share. Leading alone with the share pays the same as holding nothing (section 6), so there is no menu trip.
-5. In all three post_game fixtures the egg sits on a boxed Pokémon, so the first swap fetches it from the PC the way the share fetch does (`gen2/training.py:476-485`).
+1. Heal (arm 1): a tall trainee's own wear sends the party to heal: HP under the heal line, a status, or no strong PP left. That is the check `:205-206` makes for a trainee without the share today, extended to a tall trainee that holds it. Items and room stay as they are. A partner's wear alone does not send the party to heal while another fighter has room.
+2. Lead: `training_lead` already puts the trainee first while it has fight room, so with heal trips on its own wear the trainee leads every battle. The partner still leads when the trainee cannot (fainted, or G1 and G2 below).
+3. Held item (arm 2): with the egg owned, the trainee holds the egg and the share goes to the bag. Without the egg, the trainee keeps the share. Leading alone with the share pays about the same as holding nothing (section 6), so there is no menu trip for the share alone.
+4. In all three post_game fixtures the egg sits on a boxed Pokémon (measured, `data/ladder/{gold,silver,crystal}/post_game/start.state`), so the first swap fetches it from the PC the way the share fetch does (`gen2/training.py:476-485`).
+5. Room (arm 3): Room 2 from its line, Room 1 below it.
 
 ### 2.3 Below the Room 1 line
 
 - With the share: the walk of today. The trainee holds the share, a partner leads, Room 1.
-- Without the share, missing for good or blocked by a full bag: the walk of today. The trainee leads and switches out of a battle it would lose (`gen2/training.py:463-469`, `trainee_switch` at `gen2/policy/battle.py:775`).
-- The egg when no trainee leads: N does not put it on the trainee. There it would replace the share and pay nothing in every battle a partner leads. On gold/8 that is a 36 percent loss (27 of 37 battles at 0 instead of 0.5).
+- Without the share in the bag, the party or the boxes, or with the share blocked by a full bag: the walk of today. The trainee leads and switches out of a battle it would lose (`gen2/training.py:463-469`, `trainee_switch` at `gen2/policy/battle.py:775`). `shareless` (`:115-118`) does not look in the item PC or the Day Care, so a share there reads as missing. Not changed in N.
+- The egg when no trainee leads: N does not put it on the trainee. There it would replace the share and pay nothing in every battle a partner leads. On gold/8 that is 27 of 37 battles at 0 instead of 0.5 (measured, `pg-trace/win2/gold/post_game/seed-8/win.jsonl`).
 - If the egg already sits on the trainee, the share hand-off swaps it into the bag as it does today (`gen2/training.py:470-487`).
 - With no training project the shop's rule stands: the egg goes to the lowest level (`gen2/champion_shop.py:310-312`).
 
-### 2.4 Events
+### 2.4 Guards
 
-1. Level up across the Room 1 line: the trainee leads from the next battle. With the egg owned, the next goal is the item swap.
-2. Level up across the Room 2 line: the walk moves on to Room 2.
-3. A room that stands down (a whole stint there gave no experience): the walk falls back to the next room whose line the trainee meets, then to the fallback list. The fallback orders maps by the trainee's level, not the party's best (`gen2/training.py:109-110` reads the party's best today).
-4. A losing fight: `trainee_switch` swaps the trainee out before the foe moves. The trainee stays a participant and splits that battle with the partner sent in. After the battle its own room decides the heal, as in 2.2.
-5. A fainted trainee: the party heals, as today (`gen2/training.py:207`).
+Each guard gets a failing test before its code. A guard that already holds on base gets a test that passes on base, and the PR says so.
 
-### 2.5 (a) and (a)+(b)
+| Guard | Rule | Ships with |
+|---|---|---|
+| G1 | The trainee leads only with a move that damages the foe in front of it, for example a Ground and Water foe against a trainee with only Electric damaging moves | arm 1 |
+| G2 | After 2 trainee faints in one project, or 2 heal trips in a row with one win or fewer between them, the partner leads again for that project | arm 1 |
+| G3 | An egg that cannot be moved costs the bonus, never the project, and the share stays on the trainee until the egg is in hand | arm 2 |
+| G4 | A room change resets the per-room experience baseline, and a stand-down for one trainee does not close the room for the next | arm 3 |
+| G5 | Room 3 is out of the fallback scan, and the fallback orders maps by the trainee's level, not the party's best (`:109-110` reads the party's best today) | arm 3 |
 
-- (a) is section 2.2 as written.
-- (b), measured on top of (a): above the line the trainee's room counts the PP of every damaging move the room's foes do not resist, not only its strong moves. Gold's trainee runs out of strong PP with HP to spare (section 1), so (b) cuts Gold's heal trips. It touches no Crystal heal (section 4).
+Notes per guard:
+
+- G1. On base the zero-score switch (`gen2/policy/battle.py:230-234`) already sends a partner that can score, when the party is not trapped. The test covers that case, which may pass on base, and the case with no partner that can damage the foe, where the party runs instead of fighting on.
+- G2. Faints count over the whole project. The count lives in the stand-down monitor (`gen2/standdown.py:36-55`), which already persists across reloads, under one key per trainee and project. That adds a key kind, not a table or field. **For the lead:** if a new key kind counts as new saved state, the count moves to memory and a reload re-arms the trainee lead.
+- G3. Today three refusals of a project's item task stand the project down (`gen2/training.py:121-122`). The egg task must not count toward that. Tests: an egg the walk cannot fetch three times running leaves the project training with the share on, and a still-boxed egg leaves the share on the trainee.
+- G4. Today `observe` sets `gained` once per project (`gen2/training.py:640-643`) and `site_failed` closes `site:<map>` for every later trainee (`:651-654`, `gen2/standdown.py:99-101`). The fix resets `gained` when the derived room changes and puts the trainee in the site key. Old `site:<map>` counters in saved runs stop being read.
+- G5. Tests: with Room 1 and Room 2 standing down the fallback never returns Room 3, and among the rest it picks the highest wild level the trainee outlevels.
+
+### 2.5 Events
+
+1. Level up across the Room 1 line: from the next decision the trainee is tall, leads, and heals on its own wear. With arm 2 and the egg owned, the next goal is the item swap.
+2. Level up across the Room 2 line (arm 3): the walk moves on to Room 2.
+3. A room stands down (a whole stint there gave no experience): the walk falls back to the next room whose line the trainee meets, then to the fallback list (G4, G5).
+4. A losing fight: `trainee_switch` swaps the trainee out before the foe moves. The trainee stays a participant and splits that battle with the partner sent in. After the battle its own fight room decides the heal, as in 2.2.
+5. A fainted trainee: the party heals, as today (`gen2/training.py:207`), and the faint counts toward G2.
+
+### 2.6 State
+
+N adds no saved field. Room, lead and items are derived from the snapshot and the current project at each decision.
+
+- Room: `site` already runs at each decision (`gen2/training.py:421-425`) and writes its answer onto the project, where only the stand-down reads it (`:653`, `gen2/standdown.py:174`). Arm 3 adds the line test inside `site`, from the trainee's level in the snapshot.
+- Lead: `training_lead` and `walk_fighters` run at each decision. G2 reads its monitor count (2.4).
+- Items: from the trainee's level, the line, and whether the egg is owned (bag, party, boxes).
+
+A rewind below a line, a reload to a save from before the trainee crossed it:
+
+- The next decision sees the lower level. It picks Room 1 and the below-line walk of 2.3.
+- If the egg sits on the trainee, the share hand-off puts the share back on and the egg goes to the bag (`gen2/training.py:470-487`). That can mean one menu trip back at the line.
+- A reload drops the running menu task (`runtime/reload.py:16`), so a swap the rewind cut restarts from the snapshot.
+- The G2 count is in the monitor, so it survives the reload.
+
+A trainee change, a new project:
+
+- The project identity changes. Room, lead and items follow the new trainee's level.
+- Under the line the new trainee takes the share as today. The egg stays where it is.
+- Tall, the new trainee takes the egg from the old one through the arm 2 swap.
+- G2 and G4 keys carry the identity, so the new trainee starts with no back-off and every room open.
 
 ## 3. Measure
 
-Replays of gold/8 and crystal/9, post_game rung, 432,000 frames each, on three trees: base (main), (a), and (a)+(b). Both heads carry the egg and Room 2.
+### 3.1 Arms
 
-Per run, by trainee band of 10 levels:
+Each arm is the arm before it plus one piece, on the same start state.
 
-1. Levels per training game hour. Levels are experience gained over each level's size, so part levels count. A training game hour is 216,000 frames under the training goal, its heal trips included.
-2. Wins per level.
-3. Losses per hour and heal trips per hour.
-
-The replay picks (a) or (a)+(b) by levels per training game hour.
-
-Expected, against base:
-
-| Arm | gold/8 | crystal/9 |
+| Arm | Adds | Guards |
 |---|---|---|
-| (a) | about 2.0x: 1.37x from leading every battle at 1 heal trip per 10 wins instead of 1 per 37, times 1.5 from the egg | about 1.5x, from the egg alone. Crystal's lead and heal check do not change |
-| (a)+(b) | up to 2.4x, if (b) brings Gold's heal trips back toward 1 per 37 | the same as (a) |
+| base | main at 7292214e | none |
+| 1 | the wear check: a tall share trainee heals on its own spent fight room (2.2 step 1) | G1, G2 |
+| 2 | the egg on a tall trainee, the share to the bag | G3 |
+| 3 | Room 2 by the trainee's level | G4, G5, the Room 2 walk tests |
+| 4 | (b): a tall trainee's fight room counts the PP of every damaging move the room's foes do not resist, not only strong moves. Built only if arm 1 gains | none new |
 
-Room 2 is not in those numbers. Its full pay per win is 1.20x Room 1's in Gold and Silver and 1.17x in Crystal, but its frames per win and its wear are unmeasured.
+Crystal and Silver should not move in arm 1, since their trainee holds no share. A move there comes from a guard and the report says which.
 
-A miss is Gold under 1.6x or Crystal under 1.2x. The counters above then say which part of the model is wrong, and one more run with Room 2 off separates the room from the rest.
+### 3.2 Runs and metric
 
-Room 2 walk test, before the replays trust it:
+Replays of gold/8, silver/9 and crystal/9, post_game rung, 432,000 frames each, every arm from the same start.
+
+Per run:
+
+1. Trainee levels per all elapsed game frames. Levels are experience gained over each level's size, so part levels count.
+2. Net trainee experience per all elapsed game frames.
+3. Heal, the return walk, item fetches, tidying and errands all count in the frames.
+4. Trainee faints (even when the party wins), blackouts, heal trips and frames per trip.
+5. The longest stretch with no trainee experience, and stand-downs (kind and map).
+
+If the project changes trainee inside the window, the report gives each trainee's part and says so.
+
+### 3.3 Model, not a pass line
+
+- Arm 1, gold/8: if the trainee leads all 37 battles, pay per battle rises 1.57x (10 at 1.0 and 27 at 0.5 today, measured, `pg-trace/win2/gold/post_game/seed-8/win.jsonl`). Heal trips take some back. At 1 trip per 10 wins it is about 1.37x.
+- Arm 2: about 1.5x on top, nominal, for a lone trainee with the share in the bag.
+- Arm 3: Room 2's full pay per win is 1.20x Room 1's in Gold and Silver and 1.17x in Crystal, nominal. Its frames per win and its wear are unmeasured.
+- For the full rule that is about 2.0x on Gold and 1.5x on Crystal. If arm 3 lands under 1.6x on Gold or 1.2x on Crystal against base, that triggers a second look at which part of the model is off. It is not a second pass line.
+
+### 3.4 Room 2 walk tests, before the arm 3 replays
 
 1. A unit test on each cartridge's own map data: from the Silver Cave Pokémon Center, the training walk goal for Room 2 has a route to an encounter tile.
 2. A replay smoke: the trainee reaches Room 2 and wins a wild battle there within 20,000 frames of leaving Room 1.
 
 ## 4. The heal trip
 
-Traced on the gold and crystal post_game seeds 7 to 9, 107,000 frames each:
+Measured, `pg-trace/trip/{gold,crystal}/post_game/seed-{7,8,9}/trip.jsonl`, with HP loss from the win2 files. A heal trip runs from the heal check to the nurse.
 
-- Every heal uses the nearest Pokémon Center.
-- Crystal, Room 1 to healed: 8 heals, 1,576 to 5,397 frames, median about 3,300. Back to the next training battle: about 1,400 more.
-- Three Crystal heals were followed by a `fetch_tm` errand, 18,000 to 20,400 frames before training resumed. That is the errand, not the heal.
-- Registering the bicycle costs 1,380 frames, once per run.
-- Crystal: 12 heals in 44 training battles, 1 per 3.7. 28 of those battles were in the Silver Cave, so there it is 1 heal per 2.3. Eleven heals were at the HP line and 1 on a status, each with strong PP left. Crystal's trainee lost 0.3 or more of its HP in 9 of 43 battles.
-- Gold: 1 heal in 111 training battles. Its trainee lost no HP in the 44 battles it led.
+- Every heal used the nearest Pokémon Center.
+- Crystal: 12 heal trips in 43 battles, 1 per 3.6. All 12 began in the Silver Cave, 8 in Room 1 and 4 Outside, where 28 of the 43 battles were. That is 1 per 2.3 there. The other 15 battles were in Union Cave (section 5.6).
+- Crystal causes, from the trace's heal check rows: 10 at the HP line, 1 on a status, 1 after the trainee fainted (crystal/7). Strong PP was left in all 12.
+- Crystal, Room 1 to healed: 8 trips, 1,576 to 5,397 frames, median 3,306. Outside to healed: 4 trips, 876 to 1,972 frames. Back to the next training battle: about 1,100 to 1,700 frames.
+- Once per Crystal run the heal walk stops on Silver Cave Outside and the training goal runs about 1,380 frames before the heal check fires again. On crystal/7 the trainee was fainted through it. The step inside it is not traced. This trace counts the trip as one, from the first check to the nurse.
+- Errands after Crystal heals: 3 were followed by a TM fetch, 18,068 to 20,359 frames before training resumed. 2 were followed by a hatch, box and TM fetch chain, 25,695 and 29,141 frames.
+- Crystal's trainee lost 0.3 or more of its HP in 9 of 43 battles. It fainted once, on crystal/7.
+- Gold: 1 heal trip in 109 battles, on gold/7, 4,234 frames, then a shop errand, 11,616 frames to the next battle. Gold's trainee lost no HP in the 44 battles it led.
 
 ## 5. Open, not in N
 
-1. The heal line. `HEAL_LINE = 0.6` (`gen2/ledger.py:25`) is a safety line for the whole party and gets its own measured look later. It is the open lever for Crystal's trip count: 1 heal per 2.3 to 3.7 training battles, 11 of 12 at this line.
-2. No share in Crystal and Silver. In a real run the share comes from an exchange for the trade item, which the Lake of Rage story step gives (`story/gen2.json:77`, exchange at `gen2/training.py:377-380`).
-   - Hosted, read only, newest save of each: neither holds a share in the bag, the item PC, the party, all 14 boxes or the Day Care, nor the trade item.
-   - The story step is done in both. The trade item is a key item that cannot be sold or tossed, so the exchange ran and the share left later. How it left is not traced.
-   - Hosted Gold holds its share on a party member. The Crystal and Silver fixtures match the hosted saves.
-   - No fix in N.
-3. Silver Cave Outside pays more per win than Room 1 (989 against 862 full pay in Gold and Silver). Its frames per win are unmeasured. Not in N.
-4. Gen I, Cerulean Cave: not built, under 3 percent of Gen I training hours. Both Gen I training map lists leave the cave out (`policies/collection.py:618` and `:629`). The filter came with the first public source (3bd87970), and its reason is unknown.
-5. Gen I, battles that pay no one. On the yellow-deep post_game replay, seed 7, 12 of 43 training battles paid no one.
-   - The foe ended each with an escape move. Such moves fill 6 of the 9 grass slots of map 18.
-   - They cost 13,485 frames, 15 percent of training frames. Not fixed in N.
-   - The partner's 49 percent of the pay on that seed, with the trainee at a fifth of its HP and not healed, is by design. A trainee within two foe hits of fainting is not productive, so a partner with a far better matchup comes in and carries the battle (`policies/battle.py:642-646`).
+### 5.1 Scope question for the lead: switch splits
+
+- Measured, `pg-trace/win2/crystal/post_game/seed-{7,8,9}/win.jsonl`: in 19 of 43 Crystal battles a partner came in and the trainee earned 0.75 instead of 1.5.
+- At the start of all 19 the trainee was out first, 5 or more levels over the foe and over half its HP. So the switch came later in the battle.
+- Which check sent the partner in, the zero-score switch (`gen2/policy/battle.py:230-234`) or `trainee_switch` (`:775-821`), is not traced.
+- N keeps both. Arm 1's trace records which check fires, so the lead can rule with that count. Once Gold's trainee leads every battle, Gold can split too.
+
+### 5.2 No share in Crystal and Silver
+
+- Fixtures, measured, `data/ladder/{gold,silver,crystal}/post_game/start.state`, counted in the bag, the item PC, the party, all 14 boxes and the Day Care: Gold's share sits on a party member. Silver and Crystal have no share and no trade item anywhere.
+- Live saves, measured by a read-only scan of the newest Crystal and Silver saves for the first version of this note: the same, no share and no trade item in any of those places.
+- In both live saves the share left in a trade (the share trace, sent to the lead on 2026-12-05). Bundle O closes that class.
+- A done story step is not proof the exchange ran, and the share is not missing for good. The radio lottery can award one. That is the open route. The bot has no lottery goal today. Not in N or O.
+
+### 5.3 The heal line
+
+`HEAL_LINE = 0.6` (`gen2/ledger.py:25`) is a safety line for the whole party and gets its own measured look later. It is the open lever for Crystal's trip count: 1 heal per 2.3 to 3.6 training battles, 10 of 12 at this line (section 4).
+
+### 5.4 Silver Cave Outside
+
+It pays more per win than Room 1, 989 against 862 full pay in Gold and Silver, nominal. Its frames per win are unmeasured.
+
+### 5.5 Gen I
+
+1. Cerulean Cave: not built. Both Gen I training map lists leave the cave out (`policies/collection.py:618` and `:629`). The filter came with the first public source (3bd87970), and its reason is unknown.
+2. Battles that pay no one. Measured, `pg-trace/win/yellow-deep/post_game/seed-7/win.jsonl`: 12 of 43 training battles paid no one.
+   - The foe ended each with an escape move. Such moves fill 6 of the 9 grass slots of map 18 (cartridge data).
+   - They cost 13,485 frames, 15 percent of training frames (measured, same file).
+   - The partner took 49 percent of the pay on that seed, with the trainee at a fifth of its HP and not healed (measured, same file). That is by design. A trainee within two foe hits of fainting is not productive, so a partner with a far better matchup comes in and carries the battle (`policies/battle.py:642-646`).
+
+### 5.6 Crystal leaves the Silver Cave late
+
+Measured, `pg-trace/trip/crystal/post_game/seed-{7,8,9}/trip.jsonl`: in all three runs the walk moved to Union Cave late in the window, from frame 93,031, 104,457 and 94,525. Those are the 15 Union Cave battles of section 4. Why it left (a room stand-down, a trainee change or something else) is not traced. It gets traced before arm 3, since G4 and G5 are where a stand-down cause would land. The 432,000-frame runs report stand-downs and maps per arm (3.2).
 
 ## 6. Cartridge facts
 
-Checked against the pokecrystal and pokegold disassemblies, `engine/battle/core.asm`. The two match line for line here.
+Checked against the pokecrystal and pokegold disassemblies, `engine/battle/core.asm`. Gold and Silver match Crystal here except one check: Crystal tests `wInBattleTowerBattle` first and gives no experience in the Battle Tower. Training never runs there.
 
-1. With any party member that has HP holding the share, the foe's base stats and base experience are halved first (the loop after `IsAnyMonHoldingExpShare` in the win handler).
+1. With any party member that has HP holding the share, the foe's base stats and base experience are halved first (the any-holder check in the win handler).
 2. `GiveExperiencePoints` then runs twice. The participant pass divides the halved base by the participant count (`.EvenlyDivideExpAmongParticipants`). The holder pass divides it by the holder count.
 3. Each pass pays base times foe level over 7, then 1.5x for a traded Pokémon, 1.5x in a trainer battle and 1.5x for the egg holder, multiplied (`BoostExp` for each).
 
-What a trainee earns from one wild battle, as a share of full pay:
+What a trainee earns from one wild battle, as a share of full pay. These are nominal. The game divides with integers before the level multiply and again at each boost, so real pay runs a little under: one example is 880 for a lone participant against 874 (two halves of 437) for the same battle with the share.
 
 | Trainee | Pay |
 |---|---|
@@ -150,5 +233,7 @@ What a trainee earns from one wild battle, as a share of full pay:
 | leads alone, holds the egg, no share held in the party | 1.5 |
 | leads alone, holds the egg, a partner holds the share | 0.75 |
 | holds the egg, a partner leads | 0 |
+| traded, leads alone, holds nothing, no share held | 1.5 |
+| traded, leads alone, holds the egg, no share held | 2.25 |
 
-So above the line the share goes to the bag when the egg comes.
+The measured medians sit on or just under these (section 1). So above the line the share goes to the bag when the egg comes.
