@@ -240,6 +240,24 @@ def test_each_ten_level_project_keeps_its_own_counts(data):
     assert plan(policy, snapshot).key == 'collection_train'
 
 
+def test_two_trainees_alike_in_trainer_and_dvs_keep_their_own_keys(data):
+    """Two Pokémon of different families can share trainer and DVs (training.find), and keys naming only the
+    trainee and its level goal set one aside for the other's project. The family root tells them apart, and it
+    stays the same through evolution."""
+    from pokesim.gen2 import kinds
+    from pokesim.gen2.standdown import egg_key, lead_key
+    from pokesim.gen2.training import identity
+    trainee = mon(3, tall(data))
+
+    def project(species):
+        return kinds.project({'identity': identity(trainee), 'target': species, 'item': None, 'species': species,
+                              'terminal': True, 'level_goal': 60, 'postgame': True})
+
+    evolved = data.species[16]['evolutions'][0]['species']
+    assert lead_key(project(16)) != lead_key(project(7)) and egg_key(project(16)) != egg_key(project(7))
+    assert lead_key(project(16)) == lead_key(project(evolved)) and egg_key(project(16)) == egg_key(project(evolved))
+
+
 def test_without_an_egg_the_tall_trainee_keeps_the_share(data):
     share = data.items['EXP_SHARE']
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
@@ -576,6 +594,27 @@ def test_a_stalled_egg_fetch_sets_the_egg_aside_not_the_project(data):
     holder.held_item, party[1].held_item = share, 0
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert train_key(identity(party[1])) in stalled_objectives(policy, snapshot=snapshot)['keys']
+
+
+def test_a_stalled_share_fetch_is_not_charged_to_an_egg_on_a_lookalike(data):
+    """Copies alike in trainer and DVs all answer to the holder's name, and one of another family holding the
+    Lucky Egg made a stalled fetch of the Exp. Share read as a trip for the egg, which set only the egg aside.
+    The trip goes by the item the trainee wants, as arrival picks the holder."""
+    from pokesim.gen2.standdown import egg_key, stalled_objectives, train_key
+    from pokesim.gen2.training import egg_fetch, identity
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=share, box=2, position=4)
+    lookalike = mon(7, 40, held=egg, box=2, position=5)
+    lookalike.species = 7
+    party = [mon(1, 100), mon(3, tall(data) - 1, position=1)]
+    policy, snapshot = setup(data, party, 1, stored=[lookalike, holder])
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder) == identity(lookalike)
+    assert not egg_fetch(policy, snapshot)
+    keys = stalled_objectives(policy, snapshot=snapshot)['keys']
+    assert train_key(identity(party[1])) in keys and egg_key(policy.collection['training']) not in keys
+    # Arrival fetches the share's holder by the same rule.
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
 
 
 def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_after(data):

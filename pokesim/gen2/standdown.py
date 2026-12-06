@@ -9,6 +9,8 @@ reload keeps. A stand-down waits on the PlayClock and a budget counts decisions.
 """
 import json
 
+from pokecore.identity import family
+
 # search_expected is shared now. Hunts and the postgame still take it from here.
 from ..planning.cost import DECISIONS_PER_BATTLE, DECISIONS_PER_MAP, FRAMES_PER_BATTLE
 from ..planning.cost import search_expected as search_expected
@@ -71,13 +73,15 @@ def train_key(identity):
 def project_scope(project):
     """The trainee and the goal that name one training project, for the counts kept over the whole project.
 
-    A terminal project trains its Pokémon up to a level and follows it through evolution, so its level goal
-    names it, and the next ten-level project for the same Pokémon starts its counts afresh. Any other project
-    trains toward the species its Pokémon evolves into, and ends when it does. A project dropped and picked
-    again for the same goal is the same project, so it keeps what it counted.
+    Two Pokémon of different families can share trainer and DVs (training.find), so the trainee is its
+    identity and its family root, which stays the same through evolution. A terminal project trains its
+    Pokémon up to a level and follows it through evolution, so its level goal names it, and the next ten-level
+    project for the same Pokémon starts its counts afresh. Any other project trains toward the species its
+    Pokémon evolves into, and ends when it does. A project dropped and picked again for the same goal is the
+    same project, so it keeps what it counted.
     """
     goal = ['level', project.get('level_goal', 100)] if project.get('terminal') else ['species', project.get('target')]
-    return [project['identity'], goal]
+    return [project['identity'], family(project.get('species')), goal]
 
 
 def lead_key(project):
