@@ -1,5 +1,5 @@
 {
- "commit": "3cf2fd0b",
+ "commit": "57ef8a25",
  "attempt": 2,
  "taken": "2026-12-06",
  "frames": 108000,
@@ -186,7 +186,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.63,
+   "waste": 4.72,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -574,7 +574,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.02,
+   "waste": 0.0,
    "restock": 4.99,
    "milestones": 0.0,
    "story": []
