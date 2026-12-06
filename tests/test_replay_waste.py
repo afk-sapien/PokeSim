@@ -1,0 +1,103 @@
+"""The span trace and the bounded join of docs/design/waste-measure.md, which the gate reports and never judges."""
+from types import SimpleNamespace
+
+from pokesim.replay import waste
+from pokesim.replay.waste import SpanTrace, bounded, met, objective, unresolved
+
+
+def _span(row, start, frames, objective=0, done=None, events=(), closed='switch', key=None):
+    return {'row': row, 'key': key or row.split(' ', 1)[0], 'start': start, 'end': start + frames, 'frames': frames,
+            'events': [list(event) for event in events], 'progressed': bool(events), 'closed': closed,
+            'objective': objective, 'done': done}
+
+
+def _back(row, start, frames, done, objective=0):
+    """A return of ``row`` whose goal event shows its objective done at frame ``done``."""
+    return _span(row, start, frames, objective, done, events=[(done, 'flag')])
+
+
+def test_a_single_dry_try_is_found_when_its_row_returns_and_shows_the_objective_done():
+    # A hideout elevator span that closed with no event, then the same row came back and the guard was gone.
+    spans = [_span('elevator', 0, 500), _back('elevator', 600, 300, 850)]
+    assert bounded(spans) == (0, [0], 0)
+
+
+def test_two_dry_tries_before_the_success_credit_neither():
+    spans = [_span('elevator', 0, 500), _span('elevator', 600, 400), _back('elevator', 1100, 300, 1300)]
+    assert bounded(spans) == (900, [], 0)
+
+
+def test_a_return_that_does_not_show_the_objective_done_credits_nothing():
+    # An item picked up while fishing is a goal event on the row, but the fish is not caught.
+    spans = [_span('rod', 0, 500), _span('rod', 600, 300, events=[(700, 'item')])]
+    assert bounded(spans) == (500, [], 0)
+    # A return to another objective of the same key credits nothing either.
+    assert bounded([_span('rod', 0, 500), _back('rod', 600, 300, 800, objective=1)]) == (500, [], 0)
+
+
+def test_a_dry_span_with_no_objective_is_never_credited():
+    # A goal outside the story tables, a row with no done_when, or one the read cannot judge.
+    spans = [_span('hunt', 0, 500, objective=None), _span('hunt', 600, 300, objective=None, events=[(700, 'dex')])]
+    assert bounded(spans) == (500, [], 0)
+
+
+def test_a_supply_stop_in_between_neither_credits_nor_resets_and_another_row_that_progresses_blocks():
+    heal = _span('heal', 500, 100, objective=None, events=[(550, 'healed')])
+    spans = [_span('elevator', 0, 500), heal, _back('elevator', 600, 300, 850)]
+    assert bounded(spans) == (0, [0], 0)
+    battle = _span('train', 500, 100, objective=None, events=[(550, 'experience')])
+    spans = [_span('elevator', 0, 500), battle, _back('elevator', 600, 300, 850)]
+    assert bounded(spans) == (500, [], 0)
+
+
+def test_a_battle_that_pauses_the_return_and_progresses_blocks_the_credit():
+    # The return opens, a wild battle pauses it and earns experience, and the objective shows done after.
+    back = _back('elevator', 600, 300, 880)
+    spans = [_span('elevator', 0, 500), back, _span('wild', 700, 100, objective=None, events=[(750, 'experience')],
+                                                    closed='resume')]
+    assert bounded(spans) == (500, [], 0)
+
+
+def test_a_try_after_the_objective_was_last_shown_done_counts_alone():
+    spans = [_span('elevator', 0, 100, done=80, events=[(80, 'flag')]), _span('elevator', 200, 300, objective=0),
+             _back('elevator', 600, 300, 850)]
+    # The first span showed objective 0 done, so the next try at objective 0 is the only one since.
+    assert bounded(spans) == (0, [1], 0)
+
+
+def test_the_open_and_paused_spans_stay_unjudged_and_a_dry_span_shown_done_keeps_its_label():
+    spans = [_span('elevator', 0, 500, done=400), _span('walk', 500, 200, closed='paused'),
+             _span('heal', 700, 100, closed='open')]
+    assert bounded(spans) == (500, [], 1)
+    assert unresolved(spans) == 300
+
+
+def _read(badges, valid=True):
+    return SimpleNamespace(badges=badges, party=(), items=(), valid=valid)
+
+
+def test_the_objective_is_the_first_story_row_not_yet_done(monkeypatch):
+    rows = ({'done_when': {'badges': 1}}, {'done_when': {'badges': 2}}, {'done_when': {'badges': 4}})
+    monkeypatch.setattr(waste.story, 'rows', lambda generation, game, key: rows if key == 'gym' else
+                        (_ for _ in ()).throw(KeyError(key)))
+    assert objective(2, 'gold', 'gym', _read(1)) == 1
+    assert objective(2, 'gold', 'gym', _read(7)) is None
+    assert objective(2, 'gold', 'hunt', _read(1)) is None
+    # A read that failed, or a row the read cannot judge, leaves the span with no objective.
+    assert objective(2, 'gold', 'gym', _read(1, valid=False)) is None
+    assert met(2, {'pokegear': 2}, _read(0)) is None
+    assert met(1, {'flags': ['{fossil}']}, _read(0)) is None
+    assert met(2, {}, _read(0)) is None
+
+
+def test_the_trace_marks_the_frame_its_objective_shows_done(monkeypatch):
+    rows = ({'done_when': {'badges': 1}}, {'done_when': {'badges': 2}})
+    monkeypatch.setattr(waste.story, 'rows', lambda generation, game, key: rows)
+    trace = SpanTrace(2, 'gold', 1000)
+    record = trace.open('gym', 'gym', 1000, _read(1))
+    trace.step(record, 1100, 100, [], _read(1))
+    trace.step(record, 1250, 150, [SimpleNamespace(kind='badge')], _read(3))
+    trace.step(record, 1300, 50, [], _read(0))
+    trace.close(record, 'switch')
+    assert record == {'row': 'gym', 'key': 'gym', 'start': 0, 'end': 300, 'frames': 300, 'events': [[250, 'badge']],
+                      'progressed': True, 'closed': 'switch', 'objective': 1, 'done': 250}

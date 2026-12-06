@@ -304,6 +304,39 @@ def test_a_run_counts_only_the_story_milestones_it_earned_after_its_first_goal(m
     result = _audit(monkeypatch, tmp_path / 'story.json', steps, completed)
     assert result['story'] == ['cascade', 'thunder']
     assert _audit(monkeypatch, tmp_path / 'none.json', steps)['story'] == []
+    # Each milestone keeps the frame into the run where the policy first held it, for the paired first-hit
+    # report of docs/design/waste-measure.md.
+    assert result['story_frames'] == {'cascade': 300, 'thunder': 400}
+
+
+def _spans(result):
+    return [(span['row'], span['start'], span['frames'], span['closed']) for span in result['span_list']]
+
+
+def test_the_run_file_keeps_every_span_in_order_with_how_it_closed(monkeypatch, tmp_path):
+    # The design note's bounded join reads each span's start, frames, events and close. A return to the
+    # paused errand closes the battle's span, and the span still open at the end stays unjudged.
+    battle, won = _walk(in_battle=1), _walk(experience=8100)
+    trip = [('restock', _walk()), ('restock', battle), ('party_surf', battle), ('party_surf', won),
+            ('restock', won), ('restock', _walk(experience=8100, items=((17, 5),))), ('story', won), ('story', won)]
+    result = _audit(monkeypatch, tmp_path / 'trip.json', trip)
+    assert _spans(result) == [('restock', 0, 400, 'switch'), ('party_surf', 200, 200, 'resume'),
+                              ('story', 600, 200, 'open')]
+    assert [span['events'][0][0] for span in result['span_list'][:2]] == [600, 400]
+    assert result['open_span'] == ['story', 200, False] and result['paused_span'] is None
+    assert result['unresolved'] == 200 and result['bounded']['wasted'] == 0
+
+
+def test_a_switch_in_battle_with_the_slot_taken_closes_the_span_and_the_paused_one_is_reported(monkeypatch,
+                                                                                                 tmp_path):
+    battle = _walk(in_battle=1)
+    steps = [('restock', battle), ('party_surf', battle), ('story', battle), ('story', battle)]
+    result = _audit(monkeypatch, tmp_path / 'slot.json', steps)
+    assert _spans(result) == [('restock', 0, 100, 'paused'), ('party_surf', 100, 100, 'battle'),
+                              ('story', 200, 200, 'open')]
+    assert result['open_span'] == ['story', 200, False] and result['paused_span'] == ['restock', 100, False]
+    assert result['wasted'] == {'party_surf': 100} and result['bounded']['wasted'] == 100
+    assert result['unresolved'] == 300
 
 
 def test_a_new_pokegear_card_is_progress_and_one_already_held_is_not():

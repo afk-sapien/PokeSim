@@ -498,7 +498,18 @@ def _gate_line(result, base):
               f'{pipeline["decisions"]} decisions, {share(pipeline["frames_agreed"], pipeline["frames"]):.1f}% '
               'of frames' if pipeline else '')
     return (f'{name:<30} {result["waste"]:5.1f}% wasted ({change}){restock}, {result["errors"]:g} errors{story}{stall}'
-            f'{agrees}')
+            f'{agrees}{_unjudged(result)}')
+
+
+def _unjudged(result):
+    """Each run's wasted share under the design note's bounded join and its unresolved share, the frames in
+    the open and paused spans. The gate reports both and judges neither."""
+    runs = [run for run in result.get('runs', ()) if run.get('bounded') is not None]
+    if not runs:
+        return ''
+    seeds = ', '.join(f'seed {run["seed"]} {run["bounded"]:.1f}% bounded, {run["unresolved"]:.1f}% unresolved'
+                      for run in runs)
+    return f', not judged: {seeds}'
 
 
 def attempt(folder, commit):

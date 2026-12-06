@@ -338,6 +338,7 @@ def run_one(args, watch=None):
     the run early when it returns true, as the ladder gate does on a stall."""
     randomizer = randomize(args.randomizer, args.rom)
     from pokesim.planning.monitor import Monitor
+    from .waste import SpanTrace, bounded, unresolved
     run, read, game = _open(Path(args.rom), Path(args.state), args.data_root, args.seed, args.fair_wild_dvs)
     idle(run, args.lead_in)
     seeds = GoalSeeds(Path(args.state).name, args.seed) if args.reseed_goals else None
@@ -353,7 +354,10 @@ def run_one(args, watch=None):
     invariants = run.invariants
     cards = _cards(run)
     party = [_levels(snapshot)]
-    span = None  # [row, frames, progressed]
+    span = None  # [row, frames, progressed, its record in the span trace]
+    # Every span in order with its frames, events and story objective, for the design note's bounded join.
+    # It is reported and never judged.
+    trace = SpanTrace(run.generation, game, start)
     # A Red, Blue or Yellow errand keeps its label only outside battle, so a wild battle on the way runs
     # under the pick behind the errand, and the row turns back to the errand after it. The errand's span
     # waits through the battle and goes on after it. A Yellow restock after Surf met three Safari Zone
@@ -361,16 +365,18 @@ def run_one(args, watch=None):
     # counter, counted.
     paused = None
 
-    def close(done):
+    def close(done, how):
         spans[done[0]] += 1
         if not done[2]:
             wasted[done[0]] += done[1]
+        trace.close(done[3], how)
     seeded = None  # The goal key the last reseed was for. Seeds follow goal keys, not rows.
     # The story milestones held when the policy first read them, so the run counts what it earned after.
     # Gold, Silver and Crystal note every milestone a checkpoint state holds before their story picks
     # the first goal. Red, Blue and Yellow start on a boot goal and read every milestone at once on
     # their first decision after it.
     held = None
+    first = {}  # The frame into the run each milestone earned after ``held`` was first held.
     released = []
     # The shadow arbiter's picks, read only (planner design S3): frames by the kind it would have chosen.
     shadow = getattr(run.policy, 'shadow', None)
@@ -399,6 +405,10 @@ def run_one(args, watch=None):
         goal = run.policy.goal
         if held is None and goal is not None and (run.generation == 2 or getattr(run.policy, 'completed', None)):
             held = story_milestones(run.policy)
+        if held is not None:
+            for milestone in story_milestones(run.policy):
+                if milestone not in held:
+                    first.setdefault(milestone, run.frame - start)
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
         titles.setdefault(line, title)
@@ -406,17 +416,17 @@ def run_one(args, watch=None):
         if span is None or span[0] != line:
             fighting = bool(getattr(snapshot, 'in_battle', 0))
             if paused is not None and paused[0] == line:
-                close(span)
+                close(span, 'resume')
                 span, paused = paused, None
             else:
                 if span is not None and fighting and paused is None:
                     paused = span
                 elif span is not None:
-                    close(span)
+                    close(span, 'battle' if fighting else 'switch')
                 if paused is not None and not fighting:
-                    close(paused)
+                    close(paused, 'dropped')
                     paused = None
-                span = [line, 0, False]
+                span = [line, 0, False, trace.open(line, key, before, snapshot, cards)]
             monitor.start(line)
         if seeds is not None and seeded != key:
             seeds.start(run, key)
@@ -425,6 +435,7 @@ def run_one(args, watch=None):
         monitor.observe(line, spent, found)
         span[1] += spent
         span[2] = span[2] or bool(found)
+        trace.step(span[3], run.frame, spent, found, current, cards_now)
         if shadow is not None:
             would[shadow.pick or 'none'] += spent
         now = Counter(getattr(run.policy, 'flees', None) or {})
@@ -445,10 +456,16 @@ def run_one(args, watch=None):
     party.append(_levels(snapshot))
     story = story_milestones(run.policy)
     frames = dict(monitor.frames)
+    for left, how in ((span, 'open'), (paused, 'paused')):
+        if left is not None:
+            trace.close(left[3], how)
+    dry, credited, shown = bounded(trace.spans)
     result = {
         'state': str(args.state), 'game': game, 'frames': sum(frames.values()), 'errors': errors,
         'shares': monitor.shares(), 'frames_by_goal': frames, 'titles': titles,
-        'spans': dict(spans), 'wasted': dict(wasted), 'open_span': span,
+        'spans': dict(spans), 'wasted': dict(wasted), 'open_span': span and span[:3],
+        'paused_span': paused and paused[:3], 'span_list': trace.spans, 'story_frames': first,
+        'bounded': {'wasted': dry, 'credited': credited, 'shown': shown}, 'unresolved': unresolved(trace.spans),
         'stand_downs': stand_downs, 'reloads': 0, 'party_levels': party,
         'recoveries': getattr(run.policy, 'recoveries', 0) - recoveries,
         'released': released, 'reseed_goals': bool(seeds), 'lead_in': args.lead_in, 'rows': True,
@@ -586,7 +603,8 @@ def mean_result(runs):
               'stalls': len(stalled), 'waste': _mean(run['waste'] for run in runs),
               **{kind: _mean(run[kind] for run in runs) for kind in SUPPORT},
               'milestones': _mean(len(run.get('story', [])) for run in runs), 'story': story,
-              'runs': [{key: run.get(key) for key in ('seed', 'frames', 'errors', 'stall', 'waste', *SUPPORT, 'story')}
+              'runs': [{key: run.get(key) for key in ('seed', 'frames', 'errors', 'stall', 'waste', *SUPPORT, 'story',
+                                                      'bounded', 'unresolved')}
                        for run in runs]}
     pipelines = [run['pipeline'] for run in runs if run.get('pipeline')]
     if len(pipelines) == len(runs):
@@ -697,8 +715,14 @@ def shares(result):
         elif key in PC_GOALS or (key.startswith('collection_') and key.endswith('_pc')):
             under['pc'] += frames
     whole = max(result['frames'], 1)
-    return {'waste': round(100 * sum(result['wasted'].values()) / whole, 2),
-            **{kind: round(100 * under[kind] / whole, 2) for kind in SUPPORT}}
+    found = {'waste': round(100 * sum(result['wasted'].values()) / whole, 2),
+             **{kind: round(100 * under[kind] / whole, 2) for kind in SUPPORT}}
+    # Reported and never judged: the wasted share under the design note's bounded join, and the share of
+    # frames in the open and paused spans, which neither rule judges. A run file from before has neither.
+    if 'bounded' in result:
+        found['bounded'] = round(100 * result['bounded']['wasted'] / whole, 2)
+        found['unresolved'] = round(100 * result['unresolved'] / whole, 2)
+    return found
 
 
 def paired(pairs, points=GATE_PAIRED_POINTS):
