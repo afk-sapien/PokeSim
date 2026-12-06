@@ -22,7 +22,7 @@ def mon(data, trainer_id, level, hp=100, held=0):
     tackle = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'TACKLE')
     return SimpleNamespace(egg=False, species=16, dex=16, level=level, hp=hp, max_hp=100, status=0, moves=(tackle,),
                            pp=(data.moves[tackle]['pp'],), held_item=held, trainer_id=trainer_id,
-                           dvs=(trainer_id, 0, 0, 0), stats=(100, 50, 50, 50, 50, 50), name=str(trainer_id))
+                           dvs=(trainer_id, 0, 0, 0), stats=(100, 50, 50, 50, 50, 50), name=str(trainer_id), experience=0)
 
 
 def walk(data):
@@ -171,6 +171,24 @@ def test_a_spent_member_gives_way_mid_battle_on_the_walk(data):
     party[0].level = top + 30
     policy.goal = None
     assert policy.trainee_switch(snapshot, 0) is None
+
+
+def test_a_trainee_leading_the_walk_with_its_share_heals_on_its_own_wear(data):
+    from pokesim.gen2.training import training_spent
+    policy, top = walk(data)
+    # The trainee stands far enough above the map to lead the walk, and it holds the Exp. Share.
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    snapshot = train(policy, party, 0)
+    assert training_spent(policy, snapshot) is False
+    # Worn below the heal line it fights on at a loss, so the party heals while the partner is still fresh.
+    party[0].hp = 30
+    assert training_spent(policy, snapshot) is True
+    # So it does once its strong PP is gone.
+    party[0].hp, party[0].pp = 100, (0,)
+    assert training_spent(policy, snapshot) is True
+    # A trainee too low for the map never leads, so its wear alone keeps the party on the walk.
+    party[0].level, party[0].hp, party[0].pp = top, 30, (35,)
+    assert training_spent(policy, snapshot) is False
 
 
 @pytest.mark.parametrize('lead', ['roam', 'tower', 'legend', 'static_lead', 'quest', 'release', 'box'])

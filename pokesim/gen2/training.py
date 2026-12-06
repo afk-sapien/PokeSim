@@ -162,6 +162,14 @@ def trainee_slot(policy, snapshot):
 LEAD_MARGIN = 5
 
 
+def walk_top(policy):
+    """The top wild level of the map the training walk trains on, or None off the training walk."""
+    goal = policy.goal
+    if goal is None or goal.key != 'collection_train' or not policy.collection.get('training'):
+        return None
+    return wild_levels(policy).get(policy.data.map_ids.get(goal.map_name))
+
+
 def walk_fighters(policy, snapshot):
     """The party slots that can fight on the training walk, each with its room (ledger.fight_room), or
     None to leave the heal walk and the lead to their usual rules.
@@ -171,14 +179,10 @@ def walk_fighters(policy, snapshot):
     stands that far above the map, where any member's wear still sends the party to heal (ledger.battle_room).
     Callers pass the party as the field cures in the bag leave it (ledger.cured), as the heal check reads it.
     """
-    goal = policy.goal
-    if goal is None or goal.key != 'collection_train' or not policy.collection.get('training'):
-        return None
-    data = policy.data
-    top = wild_levels(policy).get(data.map_ids.get(goal.map_name))
+    top = walk_top(policy)
     if top is None:
         return None
-    party = snapshot.party
+    data, party = policy.data, snapshot.party
     tall = [i for i, mon in enumerate(party) if not mon.egg and mon.level >= top + LEAD_MARGIN]
     if not tall:
         return None
@@ -186,12 +190,21 @@ def walk_fighters(policy, snapshot):
     return {i: room for i, room in rooms.items() if room}
 
 
+def share_lead(policy, snapshot, slot):
+    """Whether the trainee in ``slot`` leads the training walk with its Exp. Share: it stands LEAD_MARGIN over
+    the map's top wild level, as every fighter there does (walk_fighters)."""
+    top = walk_top(policy)
+    return top is not None and snapshot.party[slot].level >= top + LEAD_MARGIN
+
+
 def training_spent(policy, snapshot):
     """Whether the training walk needs a Pokémon Center, or None to leave it to the usual rule (walk_fighters).
 
     It does once no fighter is left, or once the trainee has fainted, since a fainted Pokémon gains no
-    experience. A trainee that leads without an Exp. Share (trainee_slot) gains only from its own battles,
-    so its own wear still sends the party to heal. A partner's wear alone does not while another can fight.
+    experience. A trainee that leads, with an Exp. Share (share_lead) or without one (trainee_slot), fights
+    every battle first, so its own wear sends the party to heal: worn, it would lose the participant's share
+    to a partner or faint for nothing. A partner's wear alone does not while another can fight, and neither
+    does the wear of a trainee too low to lead, which only holds the share.
     """
     able = walk_fighters(policy, snapshot)
     if able is None:
@@ -202,7 +215,7 @@ def training_spent(policy, snapshot):
     if slot is None:
         return False
     mon = snapshot.party[slot]
-    if slot == trainee_slot(policy, snapshot):
+    if slot == trainee_slot(policy, snapshot) or share_lead(policy, snapshot, slot):
         return 0 in members_room(policy.data, [mon]).values()
     return not mon.hp
 
