@@ -102,6 +102,31 @@ def test_an_automatic_offer_skips_a_boxed_pokemon_holding_the_only_lucky_egg(rea
     assert offered(((egg, 1),)) == ['k']
 
 
+def full_pocket(data, keep):
+    """An items pocket with no free entry and no copy of ``keep``."""
+    return tuple((item, 1) for item, attributes in sorted(data.item_attributes.items())
+                 if attributes.get('pocket') == 'ITEM' and item != keep)[:20]
+
+
+def test_an_offer_is_no_time_capsule_match_when_its_kept_item_cannot_come_off(real_data, monkeypatch):
+    # A trade spends the item the species evolves by, but the Time Capsule walk takes it off and needs room.
+    monkeypatch.setattr(trading, 'compatible', lambda mon, data: True)
+    evolver, item = trade_item_species(real_data)
+    boxed = mon(evolver, item, box=0, position=0)
+    row = {'species': evolver, 'box': 1, 'position': 1, 'trade_key': 'k', 'held_item': item, 'dvs': [9] * 5,
+           'shiny': False, 'stat_exp': [0] * 5, 'trade_preference': 'offered'}
+    payload = {'party': [], 'storage': {'pokemon': [row]}}
+    policy = SimpleNamespace(collection={}, in_league=lambda snapshot: False)
+
+    def capsule(bag):
+        emu = SimpleNamespace(snapshot=state(real_data, stored=(boxed,), bag=bag), policy=policy, data=real_data)
+        return [offer['time_capsule_compatible'] for offer in trading.offers(emu, payload)]
+
+    assert capsule(()) == [True]
+    # The Cable Club offer stands, since that trade spends the item.
+    assert capsule(full_pocket(real_data, item)) == [False]
+
+
 def test_the_peer_planner_counts_no_holder_the_offers_skip_as_a_copy_that_could_travel(real_data):
     from pokecore.gen2.breeding import single_source
     from pokesim.gen2.training import requested

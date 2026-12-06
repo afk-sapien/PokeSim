@@ -110,7 +110,7 @@ def offers(emu, payload):
     # A trade gives what the PC's own rows let go (trade/worth.py), the last copy of a species, which
     # the coordinator sends only for a new Pokédex entry, or a Pokémon set to Prefer to trade.
     from ..trade.worth import given
-    from .ledger import kept_item
+    from .ledger import fits, kept_item
     gives = given(emu.policy.pc_rated(snapshot)) if hasattr(emu.policy, 'pc_rated') else None
     result = []
     # A boxed twin that shares its key with a party copy is not offered: a trade of that key picks
@@ -129,7 +129,10 @@ def offers(emu, payload):
         if kept_item(emu.data, snapshot, actual, trade=True) is not None:
             # The item would leave with the trade, and a plan needs it.
             continue
-        result.append({**mon, 'time_capsule_compatible': compatible(actual, emu.data), 'last_copy': held[mon['species']] == 1,
+        # The Time Capsule spends no item, so its walk takes a kept one off and needs bag room for it.
+        kept = kept_item(emu.data, snapshot, actual)
+        capsule = compatible(actual, emu.data) and (kept is None or fits(emu.data, snapshot, kept))
+        result.append({**mon, 'time_capsule_compatible': capsule, 'last_copy': held[mon['species']] == 1,
                        'arrived_dex': evolved_species(raw), 'equip_item': equip, 'cartridge_generation': 2})
     return result
 

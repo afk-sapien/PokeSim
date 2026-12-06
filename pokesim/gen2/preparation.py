@@ -209,7 +209,7 @@ class Preparation:
         trade spends the item its species evolves by, so that one stays on. The Time Capsule spends nothing.
         """
         from ..runtime.ledger import pokemon_key
-        from .ledger import POCKET_SLOTS, kept_item, needs, pocket
+        from .ledger import fits, kept_item
         data = self.emu.data
         group = [snapshot.party[slot] for slot in leaving]
         for slot in leaving:
@@ -217,8 +217,8 @@ class Preparation:
             item = kept_item(data, snapshot, mon, trade=not self.state.get('time_capsule'), group=group)
             if item is None:
                 continue
-            name = pocket(data, item)
-            if needs(data, snapshot, item).pocket_slots and len(snapshot.pockets.get(name, ())) >= POCKET_SLOTS[name]:
+            # trading.offers reads the same room before it calls a boxed offer Time Capsule compatible.
+            if not fits(data, snapshot, item):
                 raise ValueError('A Pokémon in this exchange holds an item the adventure keeps, and the bag has no room '
                                  'to take it off')
             return Take(slot, pokemon_key(mon))
