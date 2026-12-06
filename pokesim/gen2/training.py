@@ -7,7 +7,7 @@ from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import fight_room, fits, members_room, tidy_goal
+from .ledger import fight_room, fits, members_room, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
                         stand_down, standing_down, train_key)
 from . import kinds
@@ -216,7 +216,8 @@ def held_wanted(policy, snapshot, project, mon, sealed=False):
     the bag. Below that line a partner leads and the trainee only holds an item, which only the share pays.
     The egg goes on only when it can be had: in the bag, on a party member, or on a boxed Pokémon the PC can
     bring out (not ``sealed``). It stays off once the trainee gave the lead back (heal_trip), once the egg
-    stood down, and while the bag has no room for what the swap hands back.
+    stood down, and while the bag has no room for what the swap hands back and nothing in it can go to the PC
+    to make some. A bag the PC can make room in is tidied first (journey).
     """
     data = policy.data
     share, egg = data.items['EXP_SHARE'], data.items.get('LUCKY_EGG')
@@ -230,7 +231,8 @@ def held_wanted(policy, snapshot, project, mon, sealed=False):
         return share
     if standing_down(policy, lead_key(project)) or standing_down(policy, egg_key(project)):
         return share
-    return share if share_room(data, snapshot, mon, egg) else egg
+    blocked = share_room(data, snapshot, mon, egg)
+    return share if blocked and not room(data, snapshot, 'collection_tidy', blocked) else egg
 
 
 def egg_fetch(policy, snapshot):
@@ -548,8 +550,9 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
     item = held_wanted(policy, snapshot, project, mon, sealed)
     blocked = share_room(data, snapshot, mon, item)
-    if not missing and blocked:
-        # The bag has no entry for the item that moving the share hands back. Put a spare item in the PC first.
+    if blocked and not (missing and item == share):
+        # The bag has no entry for the item that moving the share or the egg hands back. Put a spare item in the
+        # PC first.
         goal = tidy_goal(policy, snapshot, Goal, blocked)
         if goal:
             return goal
@@ -651,7 +654,9 @@ def arrive(policy, snapshot):
         if not getattr(policy, 'allowed', lambda task, snapshot: True)(task, snapshot):
             task = Toss(item, count)
             if not policy.allowed(task, snapshot):
-                return held_back(policy, task, project)
+                # A tidy that makes room for the Lucky Egg's swap is the egg's task.
+                egg_tidy = mon is not None and held_wanted(policy, snapshot, project, mon) == egg
+                return held_back(policy, task, project, egg=egg_tidy)
         policy.menu = task
         return 'a'
     if key == 'collection_train_pc' and mon:

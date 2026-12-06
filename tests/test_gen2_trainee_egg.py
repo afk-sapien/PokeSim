@@ -152,13 +152,89 @@ def test_without_an_egg_the_tall_trainee_keeps_the_share(data):
     assert plan(policy, snapshot).key == 'collection_train'
 
 
-def test_a_bag_with_no_room_for_the_share_keeps_it_on_the_trainee(data):
-    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+def spare(data, count):
+    """``count`` Items pocket entries of one each that no plan uses, so the PC may take any of them."""
+    from pokesim.gen2.ledger import wanted_items
+    keep = wanted_items(data) | {data.items['EXP_SHARE'], data.items['LUCKY_EGG']}
     rows = [(item, 1) for item, attributes in sorted(data.item_attributes.items())
-            if attributes['pocket'] == 'ITEM' and item not in (share, egg)]
+            if attributes['pocket'] == 'ITEM' and item not in keep]
+    assert len(rows) >= count
+    return rows[:count]
+
+
+def wanted(data, count):
+    """``count`` Items pocket entries of one each that some plan uses, so none of them may go to the PC."""
+    from pokesim.gen2.ledger import wanted_items
+    rows = [(item, 1) for item in sorted(wanted_items(data) - {data.items['EXP_SHARE'], data.items['LUCKY_EGG']})
+            if data.item_attributes[item]['pocket'] == 'ITEM']
+    assert len(rows) >= count
+    return rows[:count]
+
+
+def tidied(policy, snapshot):
+    """The bag once the planned tidy put its spare in the PC."""
+    gone = policy.collection['tidy_item']
+    snapshot.items = tuple(row for row in snapshot.items if row[0] != gone)
+    snapshot.pockets['items'] = list(snapshot.items)
+
+
+def test_a_full_bag_is_tidied_before_a_boxed_egg_comes_out(data):
+    """Gold kept the share on a tall trainee for the rest of the run once its Items pocket filled, though the PC
+    could take a spare entry: the room check gave up on the egg before the tidy had its chance."""
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=egg, box=2, position=4)
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
-    policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + rows[:19])
-    assert plan(policy, snapshot).key == 'collection_train'
+    policy, snapshot = setup(data, party, 1, stored=[holder], bag=spare(data, 20))
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+
+
+def test_a_full_bag_is_tidied_before_the_egg_in_it_goes_on(data):
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + spare(data, 19))
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+
+
+def test_a_full_bag_with_nothing_to_put_away_keeps_the_share_on_the_trainee(data):
+    """G3: the egg that cannot go on costs the bonus, never the project, and the walk does not try again."""
+    from pokesim.gen2.standdown import train_key, standing_down
+    from pokesim.gen2.training import identity
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=egg, box=2, position=4)
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    policy, snapshot = setup(data, party, 1, stored=[holder], bag=wanted(data, 20))
+    for _ in range(3):
+        goal = plan(policy, snapshot)
+        assert goal.key == 'collection_train' and not goal.label.endswith('in the lead')
+    assert policy.collection['training'] is not None and not standing_down(policy, train_key(identity(party[1])))
+
+
+def test_a_tidy_for_the_egg_the_game_keeps_refusing_costs_the_egg_never_the_project(data):
+    from pokesim.gen2.menus import PutAway, Toss
+    from pokesim.gen2.standdown import egg_key, standing_down, train_key
+    from pokesim.gen2.training import arrive, identity
+    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=egg, box=2, position=4)
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    policy, snapshot = setup(data, party, 1, stored=[holder], bag=spare(data, 20))
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    project, item = policy.collection['training'], policy.collection['tidy_item']
+    results = []
+    for _ in range(3):
+        until = REFUSED_SHORTCUT.until(policy.clock)
+        for task in (PutAway(item, 1), Toss(item, 1)):
+            policy.blocked[policy.task_key(task)] = until
+        results.append(arrive(policy, snapshot))
+        policy.clock = until
+    # The third refusal in a row sets the egg aside, and the project trains on with the share.
+    assert results == ['wait', 'wait', 'b']
+    assert policy.collection['training'] is not None and standing_down(policy, egg_key(project))
+    assert not standing_down(policy, train_key(identity(party[1])))
+    assert plan(policy, snapshot).key == 'collection_train' and party[1].held_item == share
 
 
 def test_a_boxed_egg_is_fetched_while_the_share_stays_on_the_trainee(data):
@@ -298,6 +374,17 @@ def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
     snapshot.pockets['items'] = list(snapshot.items)
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
+
+
+def test_with_no_share_in_the_save_a_full_bag_is_tidied_before_the_egg_comes_out(data):
+    lucky = data.items['LUCKY_EGG']
+    rows = spare(data, 21)
+    holder = mon(7, 40, held=lucky, box=2, position=4)
+    party = [mon(1, 100), mon(3, tall(data), held=rows[0][0], position=1)]
+    policy, snapshot = setup(data, party, 1, stored=[holder], bag=rows[1:])
+    assert plan(policy, snapshot).key == 'collection_tidy'
+    tidied(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
 
 
 def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
