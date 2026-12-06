@@ -65,10 +65,10 @@ def test_a_try_after_the_objective_was_last_shown_done_counts_alone():
     assert bounded(spans) == (0, [1], 0)
 
 
-def test_the_open_and_paused_spans_stay_unjudged_and_a_dry_span_shown_done_keeps_its_label():
+def test_the_open_and_paused_spans_stay_unjudged_and_a_span_that_shows_its_objective_done_is_found():
     spans = [_span('elevator', 0, 500, done=400), _span('walk', 500, 200, closed='paused'),
              _span('heal', 700, 100, closed='open')]
-    assert bounded(spans) == (500, [], 1)
+    assert bounded(spans) == (0, [], 1)
     assert unresolved(spans) == 300
 
 
