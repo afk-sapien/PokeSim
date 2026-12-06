@@ -451,6 +451,14 @@ class Storage(CoreTask):
         self.box_full = not done.completed and 'box is full' in done.outcome.lower()
 
 
+def block_key(task, box):
+    """The key a refusal of ``task`` is blocked under (policy.menus). A withdrawal takes its slot from the box
+    open at the time (``box``), and a refusal of a slot in one box says nothing of the same slot in another, so
+    the key names the box. The task_repeat count keeps the task's own key, as a repeat is one in any box."""
+    key = task.key() if hasattr(task, 'key') else (type(task).__name__,)
+    return (*key, box) if isinstance(task, Storage) and task.operation != 'DEPOSIT' else key
+
+
 @dataclass
 class Remedy(CoreTask):
     item: int

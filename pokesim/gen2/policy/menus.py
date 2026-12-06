@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ...runtime.supervision import REFUSED_SHORTCUT
-from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage
+from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage, block_key
 
 
 class MenuPart:
@@ -17,13 +17,14 @@ class MenuPart:
         name = type(menu).__name__
         if menu is not self.menu_ref:
             self.menu_ref, self.menu_steps = menu, 0
-            if hasattr(menu, 'key') and self.blocked.get(menu.key(), -1) > self.clock:
+            box = getattr(snapshot, 'active_box', None)
+            if hasattr(menu, 'key') and self.blocked.get(block_key(menu, box), -1) > self.clock:
                 # The game refused this shortcut recently, so it is not tried again yet.
                 return self.refused(f'The game keeps refusing the {name} shortcut')
             from ..release import may_release
             if isinstance(menu, Release) and not may_release(self, snapshot, menu.box, menu.position):
                 # The one release rule refuses it, as a team member or a Keep, so it waits as a refused shortcut.
-                self.blocked[self.task_key(menu)] = REFUSED_SHORTCUT.until(self.clock)
+                self.block(menu, box)
                 self.menu = None
                 return self.refused('A release chose a Pokémon the PC values keep')
         self.menu_steps += 1
@@ -45,13 +46,21 @@ class MenuPart:
             elif getattr(menu, 'battle', False) and not isinstance(menu, Remedy) and not snapshot.in_battle:
                 pass  # The battle ended under the shortcut, which is no refusal.
             elif not getattr(menu, 'box_full', False):
-                self.blocked[self.task_key(menu)] = REFUSED_SHORTCUT.until(self.clock)
-                if len(self.blocked) > 64:
-                    self.blocked = {key: frame for key, frame in self.blocked.items() if frame > self.clock}
+                self.block(menu, getattr(snapshot, 'active_box', None))
                 self.refused(f'The game keeps refusing the {name} shortcut')
                 if self.menu is not menu:
                     return None
         return button
+
+    def block(self, menu, box):
+        """Block the refused shortcut ``menu`` for a minute by its key (menus.block_key, ``box`` the one open),
+        and note who asked for it (training.ask), so a refusal counts only against the errand that asked."""
+        key = block_key(menu, box)
+        self.blocked[key] = REFUSED_SHORTCUT.until(self.clock)
+        self.refused_by[key] = getattr(menu, 'asked_by', None)
+        if len(self.blocked) > 64:
+            self.blocked = {key: frame for key, frame in self.blocked.items() if frame > self.clock}
+            self.refused_by = {key: who for key, who in self.refused_by.items() if key in self.blocked}
 
     REFUSAL_LIMIT = 20
 
@@ -74,7 +83,7 @@ class MenuPart:
         """
         if getattr(self, 'sp', None) is None and self.unlisted_box(task, snapshot):
             return False
-        return self.blocked.get(self.task_key(task), -1) <= self.clock
+        return self.blocked.get(block_key(task, getattr(snapshot, 'active_box', None)), -1) <= self.clock
 
     @staticmethod
     def unlisted_box(task, snapshot):

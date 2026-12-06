@@ -1,7 +1,7 @@
 """Raise collected partners through normal battles, held items and evolution."""
 from dataclasses import replace
 
-from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss
+from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
@@ -762,7 +762,7 @@ def arrive(policy, snapshot):
             # A tidy that makes room for the Lucky Egg's swap is the egg's task.
             egg_tidy = mon is not None and held_wanted(policy, snapshot, project, mon) == egg
             return held_back(policy, tasks[-1], project, egg=egg_tidy)
-        policy.menu = task
+        ask(policy, project, task)
         return 'a'
     if key == 'collection_train_pc' and mon:
         if mon.box is None:
@@ -804,7 +804,7 @@ def arrive(policy, snapshot):
         elif snapshot.active_box != mon.box:
             policy.menu = ChangeBox(mon.box)
         else:
-            policy.menu = Storage('WITHDRAW', mon.position, len(snapshot.party))
+            ask(policy, project, Storage('WITHDRAW', mon.position, len(snapshot.party)))
         return 'a'
     if mon and mon.box is None:
         slot = snapshot.party.index(mon)
@@ -829,19 +829,31 @@ def arrive(policy, snapshot):
             return 'wait' if key == 'collection_train' else None
         if not getattr(policy, 'allowed', lambda task, snapshot: True)(task, snapshot):
             return held_back(policy, task, project, egg=egg_trip)
-        policy.menu = task
+        ask(policy, project, task)
         return 'wait'
     return None
 
 
-def held_back(policy, task, project, egg=False):
+def ask(policy, project, task):
+    """Start the menu ``task`` for the training ``project``, marked as its request, so a refusal of it counts
+    against the project (MenuPart.block, held_back)."""
+    task.asked_by = train_key(project['identity'])
+    policy.menu = task
+
+
+def held_back(policy, task, project, egg=False, box=None):
     """Wait out a refused item task, and stand the project down once the game keeps refusing it.
 
     The policy blocks a refused shortcut for a minute, and the plan would otherwise name it again the moment
-    the block ends. Each block counts once, by the frame it ends on. A task that moves the Lucky Egg (``egg``)
-    stands only the egg down, and the trainee trains on with the Exp. Share (held_wanted).
+    the block ends. Each block counts once, by the frame it ends on, and only when the refused request was the
+    project's own (ask). A block names the task and, for a withdrawal, the box and slot (menus.block_key), not
+    the Pokémon, so one left by another errand or another project is waited out free. A task that moves the
+    Lucky Egg (``egg``) stands only the egg down, and the trainee trains on with the Exp. Share (held_wanted).
     """
-    until = policy.blocked[policy.task_key(task)]
+    key = block_key(task, box)
+    until = policy.blocked[key]
+    if getattr(policy, 'refused_by', {}).get(key) != train_key(project['identity']):
+        return 'wait'
     refused = project.setdefault('refused', [])
     if until in refused:
         return 'wait'

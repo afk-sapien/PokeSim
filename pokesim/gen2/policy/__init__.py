@@ -97,8 +97,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.naming = Naming(seed)
         self.learning = False
         self.refusals = {}
-        # Core shortcuts the game refused, by key, with the PlayClock frame they may be tried again.
+        # Core shortcuts the game refused, by key, with the PlayClock frame they may be tried again, and who asked
+        # for each (MenuPart.block). Never saved.
         self.blocked = {}
+        self.refused_by = {}
         # The PlayClock frame of the latest decision, which the decider passes to step. Never saved.
         self.clock = 0
         # The emulator replaces this with the store's trade preferences. Locked and offered partners are never released.

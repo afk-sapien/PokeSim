@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import ledger
-from pokesim.gen2.menus import ChangeBox, Release, Storage, Take
+from pokesim.gen2.menus import ChangeBox, Release, Storage, Take, block_key
 from pokesim.gen2.release import BOX_CAPACITY
 from pokesim.runtime.ledger import pokemon_key
 
@@ -324,7 +324,7 @@ def test_a_refused_withdrawal_moves_the_kept_pick_past_the_stood_down_spare():
     view = snapshot([BEST, berry, other], PARTY)
     first = policy.storage_target(view)
     assert first.action == 'unequip'
-    policy.blocked[policy.task_key(Storage('WITHDRAW', first.detail.position, len(PARTY)))] = 10**6
+    policy.blocked[block_key(Storage('WITHDRAW', first.detail.position, len(PARTY)), view.active_box)] = 10**6
     assert ledger.release_step(policy, view) == 'wait'
     second, fresh = policy.storage_target(view), ledger.storage_unit(policy, view)
     assert (second.action, second.detail) == (fresh.action, fresh.detail) != ('unequip', first.detail)
