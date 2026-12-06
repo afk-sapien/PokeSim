@@ -434,8 +434,11 @@ def run_one(args, watch=None):
         spent = run.frame - before
         monitor.observe(line, spent, found)
         span[1] += spent
-        span[2] = span[2] or bool(found)
         trace.step(span[3], run.frame, spent, found, current, cards_now)
+        # A span is found by a goal event, or when its own story objective, not done when it opened,
+        # shows done inside it (docs/design/waste-measure.md, ruling A). The record keeps its events alone
+        # as "progressed", so the rule before this one can be read back from the run file.
+        span[2] = span[2] or bool(found) or span[3]['done'] is not None
         if shadow is not None:
             would[shadow.pick or 'none'] += spent
         now = Counter(getattr(run.policy, 'flees', None) or {})

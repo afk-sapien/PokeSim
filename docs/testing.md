@@ -253,9 +253,11 @@ minutes a rung. `docs/design/gate-paired-seeds.md` has the measurements behind t
 
 The gate compares with the tracked `tools/ladder/gate-baseline.json`, so a branch compares with the
 baseline of the main it was branched from or last merged. `--write-baseline` rewrites that file, and
-the pull request that carries it names the behaviour change it accepts. A rung that gets worse goes on
-record in a dated list beside the baseline before the move, such as
-`tools/ladder/regressions-suspected-20261109.md`.
+the pull request that carries it names the behaviour change it accepts. Each merged bundle rewrites it
+as its last commit, and the commit text names every rung worse by more than 1
+point with its cause, so small steps cannot add up unseen across rewrites. The gate stops on a baseline
+more than 10 commits touching `pokesim/` or `packages/` behind main, counted from the commit that last
+wrote the file to the head's merge base with origin/main, so a branch's own commits never count.
 
 ## Bisecting a rung
 

@@ -6,8 +6,9 @@ and goal key, its start and end as frames into the run, its frames, its goal eve
 progressed bit, the story objective it served and the frame it showed that objective done.
 
 The objective is the first row of the goal's story key whose done_when does not hold when the span opens.
-A goal outside the story tables, a row with no done_when, and a done_when the snapshot cannot read have
-none, and the bounded join credits nothing there.
+A goal outside the story tables and a done_when the snapshot cannot read have none, and the bounded join
+credits nothing there. A step the game marks with no flag, item or badge is done by where the player
+stands ("at" and "off"), as the policy reads it to move past the step.
 """
 from __future__ import annotations
 
@@ -28,6 +29,17 @@ def story_game(generation, game):
     return game
 
 
+def places(need, on, x, y):
+    """The checks of a done_when that names places: "at" holds on any one of its maps, inside the bounds
+    it gives, and "off" holds on none of its maps. ``on(name)`` says whether the read is on map ``name``."""
+    checks = []
+    if 'at' in need:
+        checks.append(any(on(spot['map']) and spot.get('x_min', 0) <= x <= spot.get('x_max', 255)
+                          and spot.get('y_min', 0) <= y <= spot.get('y_max', 255) for spot in need['at']))
+    checks += [not on(name) for name in need.get('off', ())]
+    return checks
+
+
 def _gen1(need, snapshot):
     from ..strategy_data import EVENTS, ITEMS, MAPS, event_set, object_hidden
     held = {item for item, _ in snapshot.items}
@@ -41,6 +53,8 @@ def _gen1(need, snapshot):
     checks += [object_hidden(snapshot, MAPS[name], index) for name, index in need.get('hidden', ())]
     if 'saffron' in need:
         checks.append(bool(snapshot.saffron_open) == need['saffron'])
+    if 'at' in need or 'off' in need:
+        checks += places(need, lambda name: snapshot.map == MAPS[name], snapshot.x, snapshot.y)
     return checks
 
 
@@ -53,6 +67,8 @@ def _gen2(need, snapshot, cards):
         if cards is None:
             return None
         checks.append(cards & need['pokegear'] == need['pokegear'])
+    if 'at' in need or 'off' in need:
+        checks += places(need, lambda name: snapshot.map == snapshot.data.map_ids[name], snapshot.x, snapshot.y)
     return checks
 
 
@@ -130,17 +146,22 @@ class SpanTrace:
         self._needs.pop(id(record), None)
 
 
-def bounded(spans):
-    """Wasted frames under the bounded join, the indexes of the dry spans it credits, and how many dry
-    spans showed their own objective done.
+def found(span):
+    """Whether a span is found on its own: it has a goal event, or it showed its own objective done."""
+    return span['progressed'] or span['done'] is not None
 
-    A closed span with no goal event is found only when it is the single closed dry span of its objective
+
+def bounded(spans):
+    """Wasted frames under the bounded join, the indexes of the dry spans it credits, and how many spans
+    with no goal event showed their own objective done, which the gate counts as found.
+
+    A closed span that is not found is credited only when it is the single closed dry span of its objective
     since that objective was last shown done, the next span of its row shows the same objective done, and
     no span of another row outside the supply stops has a goal event after the dry span ends and before the
     objective shows done. A battle that pauses the return and earns experience is such an event."""
     credited = []
     for index, dry in enumerate(spans):
-        if dry['closed'] in UNJUDGED or dry['progressed'] or dry['objective'] is None or dry['done'] is not None:
+        if dry['closed'] in UNJUDGED or found(dry) or dry['objective'] is None:
             continue
         back = next((later for later in spans[index + 1:] if later['row'] == dry['row']), None)
         if back is None or back['objective'] != dry['objective'] or back['done'] is None:
@@ -149,7 +170,7 @@ def bounded(spans):
                 and span['start'] < back['start']]
         since = max((span['done'] for span in same if span['done'] is not None), default=-1)
         tries = [span for span in same if span['start'] > since and span['closed'] not in UNJUDGED
-                 and not span['progressed'] and span['done'] is None]
+                 and not found(span)]
         if len(tries) != 1:
             continue
         if any(dry['end'] < frame <= back['done'] for span in spans
@@ -157,7 +178,7 @@ def bounded(spans):
             continue
         credited.append(index)
     wasted = sum(span['frames'] for index, span in enumerate(spans)
-                 if span['closed'] not in UNJUDGED and not span['progressed'] and index not in credited)
+                 if span['closed'] not in UNJUDGED and not found(span) and index not in credited)
     shown = sum(1 for span in spans if span['closed'] not in UNJUDGED and not span['progressed']
                 and span['done'] is not None)
     return wasted, credited, shown

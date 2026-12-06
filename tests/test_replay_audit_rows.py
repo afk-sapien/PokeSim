@@ -339,6 +339,26 @@ def test_a_switch_in_battle_with_the_slot_taken_closes_the_span_and_the_paused_o
     assert result['unresolved'] == 300
 
 
+def test_a_span_whose_own_objective_goes_done_inside_it_is_found(monkeypatch, tmp_path):
+    # Ruling A of docs/design/waste-measure.md: the lift ride to the hideout's fourth floor reaches its story
+    # step with no goal event, and every such ride read as wasted. A span that opens with its objective
+    # already done credits nothing, so standing in place earns nothing.
+    from pokesim.replay import waste
+    monkeypatch.setattr(waste.story, 'rows', lambda generation, game, key: {'lift': ({'done_when': {'at': []}},)}[key])
+    monkeypatch.setattr(waste, 'met', lambda generation, need, snapshot, cards=None: getattr(snapshot, 'there', False))
+    there = _walk()
+    there.there = True
+    ride = _audit(monkeypatch, tmp_path / 'ride.json', [('lift', _walk()), ('lift', there), ('story', there),
+                                                        ('story', there)])
+    assert ride['wasted'] == {} and ride['spans'] == {'lift': 1}
+    # The span keeps its events alone as progressed, so the rule before can be read back from the run file.
+    assert [(span['row'], span['progressed'], span['done']) for span in ride['span_list']] == \
+        [('lift', False, 200), ('story', False, None)]
+    stand = _audit(monkeypatch, tmp_path / 'stand.json', [('story', there), ('lift', there), ('lift', there),
+                                                         ('story', there)])
+    assert stand['wasted'] == {'story': 100, 'lift': 200}
+
+
 def test_a_new_pokegear_card_is_progress_and_one_already_held_is_not():
     # The story fetches the Radio Card before the S.S. Aqua. Only wPokegearFlags holds it, and all 5,544
     # frames of a Gold run's Radio Card span read as wasted.

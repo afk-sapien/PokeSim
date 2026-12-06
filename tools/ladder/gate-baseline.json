@@ -1,9 +1,7 @@
 {
- "commit": "5db7dacc",
+ "commit": "4bce7ba1",
  "attempt": 1,
- "taken": "2026-11-25",
- "restock_commit": "f74674f2",
- "restock_taken": "2026-11-26",
+ "taken": "2026-12-05",
  "frames": 108000,
  "seeds": [
   7,
@@ -15,8 +13,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.6,
-   "restock": 5.87,
+   "waste": 1.84,
+   "restock": 3.66,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -28,8 +26,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 6.08,
-   "restock": 0.0,
+   "waste": 4.7,
+   "restock": 1.17,
    "milestones": 0.0,
    "story": []
   },
@@ -37,8 +35,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 12.92,
-   "restock": 10.07,
+   "waste": 6.49,
+   "restock": 14.28,
    "milestones": 0.0,
    "story": []
   },
@@ -46,8 +44,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.77,
-   "restock": 10.95,
+   "waste": 4.51,
+   "restock": 3.42,
    "milestones": 0.0,
    "story": []
   },
@@ -55,8 +53,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.51,
-   "restock": 2.94,
+   "waste": 0.06,
+   "restock": 3.0,
    "milestones": 0.0,
    "story": []
   },
@@ -73,8 +71,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.97,
-   "restock": 0.6,
+   "waste": 2.16,
+   "restock": 5.85,
    "milestones": 0.0,
    "story": []
   },
@@ -82,8 +80,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.49,
-   "restock": 1.03,
+   "waste": 0.98,
+   "restock": 1.04,
    "milestones": 0.0,
    "story": []
   },
@@ -91,9 +89,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.39,
-   "restock": 7.27,
-   "milestones": 2.67,
+   "waste": 2.47,
+   "restock": 7.8,
+   "milestones": 3.0,
    "story": [
     "starter",
     "mystery_egg",
@@ -104,9 +102,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.86,
-   "restock": 13.85,
-   "milestones": 0.67,
+   "waste": 0.61,
+   "restock": 17.17,
+   "milestones": 0.33,
    "story": [
     "cut"
    ]
@@ -115,8 +113,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 5.18,
-   "restock": 1.16,
+   "waste": 0.0,
+   "restock": 2.27,
    "milestones": 0.0,
    "story": []
   },
@@ -125,7 +123,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 6.25,
+   "restock": 4.63,
    "milestones": 0.0,
    "story": []
   },
@@ -142,8 +140,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.35,
-   "restock": 0.97,
+   "waste": 0.0,
+   "restock": 1.17,
    "milestones": 0.0,
    "story": []
   },
@@ -153,10 +151,11 @@
    "errors": 0.0,
    "waste": 1.05,
    "restock": 0.0,
-   "milestones": 2.0,
+   "milestones": 3.0,
    "story": [
     "kanto",
-    "surge"
+    "surge",
+    "sabrina"
    ]
   },
   "crystal/kanto_entry": {
@@ -176,9 +175,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.66,
-   "restock": 5.39,
-   "milestones": 0.33,
+   "waste": 1.06,
+   "restock": 11.72,
+   "milestones": 0.67,
    "story": [
     "red"
    ]
@@ -187,7 +186,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.95,
+   "waste": 1.57,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -196,7 +195,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.1,
+   "waste": 6.29,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -205,8 +204,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.13,
-   "restock": 3.51,
+   "waste": 1.23,
+   "restock": 6.75,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -218,8 +217,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
-   "restock": 6.23,
+   "waste": 0.05,
+   "restock": 0.84,
    "milestones": 0.67,
    "story": [
     "cut"
@@ -230,7 +229,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.68,
+   "restock": 1.65,
    "milestones": 0.0,
    "story": []
   },
@@ -239,7 +238,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 3.99,
-   "restock": 6.31,
+   "restock": 8.85,
    "milestones": 0.0,
    "story": []
   },
@@ -248,7 +247,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.0,
+   "restock": 0.69,
    "milestones": 0.0,
    "story": []
   },
@@ -292,9 +291,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
-   "restock": 6.08,
-   "milestones": 0.67,
+   "waste": 2.86,
+   "restock": 12.27,
+   "milestones": 1.0,
    "story": [
     "red"
    ]
@@ -303,7 +302,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.7,
+   "waste": 1.42,
    "restock": 0.92,
    "milestones": 0.0,
    "story": []
@@ -312,8 +311,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 22.4,
-   "restock": 3.66,
+   "waste": 3.7,
+   "restock": 3.1,
    "milestones": 0.0,
    "story": []
   },
@@ -321,8 +320,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.87,
-   "restock": 2.85,
+   "waste": 0.24,
+   "restock": 4.76,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -334,8 +333,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 9.04,
-   "restock": 6.11,
+   "waste": 4.52,
+   "restock": 0.52,
    "milestones": 0.0,
    "story": []
   },
@@ -361,8 +360,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.6,
-   "restock": 5.87,
+   "waste": 1.84,
+   "restock": 3.66,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -374,8 +373,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.12,
-   "restock": 2.42,
+   "waste": 4.98,
+   "restock": 3.51,
    "milestones": 0.0,
    "story": []
   },
@@ -383,8 +382,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 13.53,
-   "restock": 7.75,
+   "waste": 7.79,
+   "restock": 9.66,
    "milestones": 0.0,
    "story": []
   },
@@ -392,8 +391,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.91,
-   "restock": 17.23,
+   "waste": 8.5,
+   "restock": 25.33,
    "milestones": 0.0,
    "story": []
   },
@@ -402,7 +401,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.06,
-   "restock": 3.23,
+   "restock": 4.51,
    "milestones": 0.0,
    "story": []
   },
@@ -419,8 +418,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.28,
-   "restock": 2.01,
+   "waste": 2.02,
+   "restock": 3.2,
    "milestones": 0.0,
    "story": []
   },
@@ -428,7 +427,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.06,
+   "waste": 3.46,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -437,8 +436,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.28,
-   "restock": 5.94,
+   "waste": 1.23,
+   "restock": 5.38,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -450,8 +449,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 13.74,
-   "restock": 16.7,
+   "waste": 5.27,
+   "restock": 19.89,
    "milestones": 0.0,
    "story": []
   },
@@ -477,9 +476,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.58,
-   "restock": 2.73,
-   "milestones": 2.67,
+   "waste": 3.75,
+   "restock": 7.89,
+   "milestones": 3.0,
    "story": [
     "starter",
     "mystery_egg",
@@ -491,8 +490,8 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.8,
-   "milestones": 0.33,
+   "restock": 1.94,
+   "milestones": 0.67,
    "story": [
     "cut"
    ]
@@ -501,8 +500,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.57,
-   "restock": 7.05,
+   "waste": 0.0,
+   "restock": 0.0,
    "milestones": 0.0,
    "story": []
   },
@@ -511,7 +510,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 10.31,
+   "restock": 11.79,
    "milestones": 0.0,
    "story": []
   },
@@ -519,8 +518,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.07,
-   "restock": 39.66,
+   "waste": 0.0,
+   "restock": 43.64,
    "milestones": 0.0,
    "story": []
   },
@@ -528,8 +527,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
-   "restock": 0.31,
+   "waste": 0.57,
+   "restock": 0.0,
    "milestones": 0.0,
    "story": []
   },
@@ -539,11 +538,12 @@
    "errors": 0.0,
    "waste": 1.01,
    "restock": 0.0,
-   "milestones": 3.0,
+   "milestones": 3.33,
    "story": [
     "kanto",
     "surge",
-    "sabrina"
+    "sabrina",
+    "erika"
    ]
   },
   "silver/kanto_entry": {
@@ -563,8 +563,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
-   "restock": 3.96,
+   "waste": 0.42,
+   "restock": 8.56,
    "milestones": 0.67,
    "story": [
     "red"
@@ -575,7 +575,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.0,
+   "restock": 4.99,
    "milestones": 0.0,
    "story": []
   },
@@ -583,7 +583,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
+   "waste": 1.01,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -592,8 +592,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.21,
-   "restock": 4.91,
+   "waste": 1.17,
+   "restock": 4.17,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -605,8 +605,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.49,
-   "restock": 0.49,
+   "waste": 3.4,
+   "restock": 1.33,
    "milestones": 0.0,
    "story": []
   },
@@ -614,8 +614,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 13.07,
-   "restock": 12.88,
+   "waste": 8.38,
+   "restock": 21.32,
    "milestones": 0.0,
    "story": []
   },
@@ -623,8 +623,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 9.59,
-   "restock": 17.36,
+   "waste": 7.11,
+   "restock": 12.02,
    "milestones": 0.0,
    "story": []
   },
@@ -633,7 +633,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.06,
-   "restock": 3.78,
+   "restock": 3.8,
    "milestones": 0.0,
    "story": []
   },
@@ -641,17 +641,19 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
+   "waste": 1.05,
    "restock": 0.0,
-   "milestones": 0.0,
-   "story": []
+   "milestones": 0.67,
+   "story": [
+    "champion"
+   ]
   },
   "yellow/post_game": {
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.86,
-   "restock": 1.89,
+   "waste": 2.48,
+   "restock": 6.51,
    "milestones": 0.0,
    "story": []
   },
@@ -659,8 +661,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.02,
-   "restock": 1.73,
+   "waste": 2.33,
+   "restock": 0.0,
    "milestones": 0.0,
    "story": []
   }
