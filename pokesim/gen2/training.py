@@ -7,7 +7,7 @@ from pokecore.identity import family
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from .facts import facts
-from .ledger import STACK, fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
+from .ledger import fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, site_key, spend,
                         stand_down, standing_down, train_key)
 from . import kinds
@@ -694,12 +694,16 @@ def arrive(policy, snapshot):
         count = dict(snapshot.items).get(item)
         if not count:
             state.pop('tidy_item', None)
+            state.pop('tidy_one', None)
             return 'b'
-        # A full stack makes room by putting one copy away, never in the bin (ledger.room). Any other spare
-        # entry goes whole, and when a full item PC refuses it, which the policy then blocks for a while, it
-        # goes in the bin instead, since it is the one worth least that no plan uses.
-        total = quantity(snapshot, item)
-        tasks = (StoreOne(item, total),) if total >= STACK else (PutAway(item, count), Toss(item, count))
+        # A full stack of the item coming back makes room by putting one copy away, never in the bin
+        # (ledger.room, tidy_goal). A spare entry picked to free an entry goes whole, even one of 99, and when a
+        # full item PC refuses it, which the policy then blocks for a while, it goes in the bin instead, since it
+        # is the one worth least that no plan uses.
+        if state.get('tidy_one'):
+            tasks = (StoreOne(item, quantity(snapshot, item)),)
+        else:
+            tasks = (PutAway(item, count), Toss(item, count))
         allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
         task = next((task for task in tasks if allowed(task, snapshot)), None)
         if task is None:

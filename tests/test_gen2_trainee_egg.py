@@ -470,6 +470,21 @@ def test_a_full_stack_over_two_entries_goes_on_after_one_deposit(data):
     assert task(policy, snapshot) == ('wait', ('Give', share, 1))
 
 
+def test_a_full_spare_entry_picked_to_free_an_entry_goes_whole_in_one_trip(data):
+    """Only a full stack of the item a give hands back makes room by one copy. A spare entry of 99 that the tidy
+    picks to free an entry goes to the PC whole in one trip, as any other spare entry does."""
+    from pokesim.gen2.ledger import quantity
+    share, pearl = data.items['EXP_SHARE'], data.items['PEARL']
+    extra = next(item for item, _ in spare(data, 2) if item != pearl)
+    trainee = mon(3, tall(data) - 1, held=pearl, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 2)] + wanted(data, 18) + [(extra, 99)])
+    assert plan(policy, snapshot).key == 'collection_tidy' and policy.collection['tidy_item'] == extra
+    pc = []
+    assert tidied(policy, snapshot, pc)
+    assert (quantity(snapshot, extra), pc) == (0, [(extra, 99)])
+    assert plan(policy, snapshot).key == 'collection_equip'
+
+
 def test_a_last_copy_is_counted_over_every_entry(data):
     """The shortcut counts the given item over all its bag entries, so an egg split over two keeps an entry and
     the share needs another."""

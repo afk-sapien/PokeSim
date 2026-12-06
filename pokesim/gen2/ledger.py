@@ -543,6 +543,8 @@ def tidy_goal(policy, snapshot, Goal, item):
         return None
     spare = plan[0].detail
     policy.collection['tidy_item'] = spare
+    # The reason room named the entry sets the amount. A spare entry goes whole, even one of 99 (training.arrive).
+    policy.collection['tidy_one'] = quantity(snapshot, item) >= STACK
     goal = policy.storage_goal(snapshot)
     return replace(goal, key='collection_tidy', label=f'Store {data.item_names.get(spare, "a spare item")} in the PC to make room')
 
