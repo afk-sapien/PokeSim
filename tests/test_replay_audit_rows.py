@@ -137,6 +137,31 @@ def test_experience_moves_and_heals_compare_each_party_pokemon_with_itself():
         assert _goal_events(key, _snapshot([one, two], []), _snapshot([two, one], [])) == [], key
 
 
+def test_identical_copies_pair_up_so_one_copys_gain_is_never_hidden_by_the_other():
+    """Copies with the same trainer, DVs and species are one group (progress._kept), and the group's moves were
+    read as a union and its HP and experience as sums. A move taught to one copy that the other knew read as
+    nothing, and one copy's loss hid another's heal. The group's members pair up now, and a gain counts when
+    every pairing shows it, so a swap of identical copies still reads as nothing."""
+    def mon(**extra):
+        row = _mon('Mankey')
+        vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
+        return row
+    knows, learner = mon(moves=(10, 20)), mon()
+    found = _goal_events('collection_hunt', _snapshot([knows, learner], []),
+                         _snapshot([knows, mon(moves=(10, 20))], []))
+    assert [(event.kind, event.detail) for event in found] == [('move', 1)]
+    found = _goal_events('heal', _snapshot([mon(hp=30), mon(hp=10)], []), _snapshot([mon(hp=20), mon(hp=20)], []))
+    assert [(event.kind, event.detail) for event in found] == [('healed', 1)]
+    found = _goal_events('heal', _snapshot([mon(hp=10), mon(hp=10)], []), _snapshot([mon(hp=30), mon(hp=30)], []))
+    assert [(event.kind, event.detail) for event in found] == [('healed', 2)]
+    found = _goal_events('collection_train', _snapshot([mon(experience=100), mon(experience=300)], []),
+                         _snapshot([mon(experience=200), mon(experience=200)], []))
+    assert [(event.kind, event.detail) for event in found] == [('experience', 100)]
+    one, two = mon(hp=30, moves=(10, 20), experience=900), mon()
+    for key in ('collection_train', 'collection_hunt', 'heal'):
+        assert _goal_events(key, _snapshot([one, two], []), _snapshot([two, one], [])) == [], key
+
+
 def _egg(species, dvs):
     egg = _mon(species, dvs=dvs)
     egg.egg = True
