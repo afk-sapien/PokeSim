@@ -96,10 +96,17 @@ def racing(policy):
     return bool(checkpoint(policy))
 
 
+def race(policy):
+    """The running race's activity, which keeps the race's number (policies.marathon.written), or None outside
+    a race."""
+    activity = (policy.collection.get('postgame') or {}).get('activity')
+    return activity if activity and activity['kind'] == 'marathon' else None
+
+
 def checkpoint(policy):
     """The checkpoints the current race has reached, counting the starting line, or None outside a race."""
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    return activity['checkpoint'] if activity and activity['kind'] == 'marathon' else None
+    activity = race(policy)
+    return activity['checkpoint'] if activity else None
 
 
 def observe(policy, snapshot, activity):
@@ -117,8 +124,8 @@ def observe(policy, snapshot, activity):
     if progressed or walked or snapshot.in_battle or not overworld:
         activity['progress_frame'] = snapshot.frame
     if before == 0 and activity['checkpoint'] == 1:
-        events(policy).append(engine.start_event(course(policy.data)))
-    events(policy).extend(progress_events.checkpoints(before, activity['checkpoint'], 'marathon'))
+        events(policy).append(engine.start_event(course(policy.data), activity))
+    events(policy).extend(progress_events.checkpoints(before, activity['checkpoint'], 'marathon', activity.get('race')))
 
 
 def done(policy, snapshot, activity):

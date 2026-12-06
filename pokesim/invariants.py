@@ -548,7 +548,7 @@ def decided(host, snapshot, memory, preparation=None):
     collection = getattr(host.policy, 'collection', None)
     if preparation or collection is None:
         return []
-    events = progress_events.drain(host.store, collection.take_activity_events())
+    events = write_activity_rows(host, collection)
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         # The read charged the goal that ran since the last decision, which the watch still holds.
         spare(host, watch, collection)
@@ -556,6 +556,14 @@ def decided(host, snapshot, memory, preparation=None):
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot),
                       place=getattr(snapshot, 'map', None))
     return events
+
+
+def write_activity_rows(host, collection):
+    """Write the progress rows a Red, Blue or Yellow ``collection`` queued and return its journal entries, less
+    the Marathon rows a reload to a save taken during the race already wrote (policies.marathon.written)."""
+    from .policies.marathon import written
+    project = collection.project if (collection.project or {}).get('method') == 'marathon' else None
+    return progress_events.drain(host.store, written(host.store, collection.take_activity_events(), project))
 
 
 def spare(host, watch, collection):

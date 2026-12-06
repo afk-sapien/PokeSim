@@ -365,7 +365,8 @@ class ReturnFossil(Kind):
 
 class Marathon(Kind):
     kind = 'marathon'
-    run = BASE_RUN | {'checkpoint', 'race_frames', 'healed_here'}
+    # 'race' is the race's number (marathon.written), taken when its first row is written.
+    run = BASE_RUN | {'checkpoint', 'race_frames', 'healed_here', 'race'}
     category = 'recreation'
     clock = marathon.BUDGET
     about = 'run the sightseeing race around the region'

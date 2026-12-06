@@ -1278,8 +1278,9 @@ class Collection:
                 if progressed:
                     self.idle_frames = 0
                 if before == 0 and project['checkpoint'] == 1:
-                    self.activity_events.append(marathon.start_event())
-                self.activity_events += progress_events.checkpoints(before, project['checkpoint'], self.project_key)
+                    self.activity_events.append(marathon.start_event(project=project))
+                self.activity_events += progress_events.checkpoints(before, project['checkpoint'], self.project_key,
+                                                                    project.get('race'))
             if project['method'] == 'marathon':
                 self.remaining -= delta
             if len(self.project_flags) != len(s.event_flags):

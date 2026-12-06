@@ -212,7 +212,10 @@ def queued(kind, **fields):
 def drain(store, rows):
     """Write the queued rows and return the journal entries left.
 
-    A busy database costs the queued rows, never the journal entries that came with them.
+    A busy database costs the queued rows, never the journal entries that came with them. A row's
+    ``on_write`` runs in the transaction that writes it, so what it keeps lands with the row or not at
+    all. A Marathon row's mark is for policies.marathon.written, so a row that did not pass there is
+    written without it.
     """
     rows = list(rows)
     progress = [row for row in rows if isinstance(row, dict) and 'progress' in row]
@@ -221,7 +224,11 @@ def drain(store, rows):
             with store.transaction() as db:
                 for row in progress:
                     fields = dict(row)
+                    on_write = fields.pop('on_write', None)
+                    fields.pop('race', None)
                     record(db, fields.pop('progress'), frame=frame(store), **fields)
+                    if on_write is not None:
+                        on_write()
         except Exception as error:
             if not busy(error):
                 raise
@@ -229,13 +236,14 @@ def drain(store, rows):
     return [row for row in rows if not (isinstance(row, dict) and 'progress' in row)]
 
 
-def checkpoints(before, after, goal):
+def checkpoints(before, after, goal, race=None):
     """A ``checkpoint`` row for each marathon checkpoint reached past the starting line.
 
     ``before`` and ``after`` count the starting line, as the race's own counter does. The score is the
-    checkpoints reached so far.
+    checkpoints reached so far. Each row is marked with ``race``, the race's number or None before it
+    has one, and its checkpoint (policies.marathon.place).
     """
-    return [queued('checkpoint', goal=goal, tier='RACE', score=point - 1)
+    return [queued('checkpoint', goal=goal, tier='RACE', score=point - 1, race=[race, 'checkpoint', point])
             for point in range(max(before, 1) + 1, after + 1)]
 
 

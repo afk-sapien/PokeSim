@@ -53,6 +53,8 @@ class Event:
     score: int | None = None
     # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
     on_write: Callable[[], None] | None = None
+    # A Marathon row's mark (policies.marathon.place), which marathon.written turns into an on_write.
+    race: list | None = None
 
     def __post_init__(self):
         if self.notable is None:

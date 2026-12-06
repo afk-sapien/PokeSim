@@ -264,3 +264,53 @@ def test_marathon_details_distinguish_preparation_running_and_inactive():
     assert details['total_checkpoints'] == 11
     c.project = None
     assert c.details()['marathon']['current'] is None
+
+
+def run(emu, c, indexes, monkeypatch):
+    """Reach the checkpoints at ``indexes``, writing what each decision queued as the worker does
+    (invariants.decided). The decision count is not under test."""
+    from types import SimpleNamespace
+
+    from pokesim import invariants
+    monkeypatch.setattr(invariants, 'count', lambda *args: None)
+    host = SimpleNamespace(store=emu.store, policy=SimpleNamespace(collection=c))
+    for index in indexes:
+        c.observe(checkpoint(index, index * 60))
+        emu._handle_events(invariants.decided(host, checkpoint(index), SimpleNamespace(championships=0)),
+                           checkpoint(index))
+
+
+def written(emu):
+    """The race's journal titles and checkpoint scores, oldest first."""
+    titles = [row['title'] for row in reversed(emu.store.events())]
+    scores = [score for (score,) in emu.store.db.execute(
+        "SELECT score FROM progress_events WHERE kind = 'checkpoint' ORDER BY id")]
+    return titles, scores
+
+
+def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(tmp_path, monkeypatch):
+    """The race keeps its number in the save, so the rows it wrote before the reload are not written again. Its
+    records still count the finish (docs/design/trained-out-adventure.md, item 3)."""
+    emu = game(tmp_path, [scene()])
+    c = race()
+    run(emu, c, range(3), monkeypatch)
+    save = json.loads(json.dumps(c.state_dict()))
+    run(emu, c, range(3, len(marathon.COURSE)), monkeypatch)
+    restored = Collection()
+    restored.load(save)
+    run(emu, restored, range(3, len(marathon.COURSE)), monkeypatch)
+    assert written(emu) == (['The Kanto Marathon is on!', 'Kanto Marathon finished!'],
+                            list(range(1, len(marathon.COURSE))))
+    assert restored.marathon_records['completed'] == 1
+
+
+def test_a_reload_to_before_the_start_runs_a_new_race_that_writes_its_own_rows(tmp_path, monkeypatch):
+    emu = game(tmp_path, [scene()])
+    c = race()
+    save = json.loads(json.dumps(c.state_dict()))
+    run(emu, c, range(len(marathon.COURSE)), monkeypatch)
+    restored = Collection()
+    restored.load(save)
+    run(emu, restored, range(len(marathon.COURSE)), monkeypatch)
+    assert written(emu) == (['The Kanto Marathon is on!', 'Kanto Marathon finished!'] * 2,
+                            list(range(1, len(marathon.COURSE))) * 2)
