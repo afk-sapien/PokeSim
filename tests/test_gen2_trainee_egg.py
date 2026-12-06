@@ -959,6 +959,55 @@ def test_the_first_hatch_trip_brings_the_egg_holder_out_so_no_second_visit_follo
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
 
 
+def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_come_out(data):
+    """The hatching trip brings the egg's holder out ahead of the eggs. A pull the game refused named the holder
+    again on every step, so the trip spent its whole budget on it, stood hatching down and brought no egg out.
+    Each refused pull now costs the egg, as a refused give does, and an egg comes out while the block lasts."""
+    from pokesim.gen2.breeding import HATCH_KEY
+    from pokesim.gen2.standdown import egg_key, standing_down, train_key
+    from pokesim.gen2.training import ITEM_REFUSALS, identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=9, position=0)
+    eggs = [egg(30 + i, box=0, position=1 + i) for i in range(ITEM_REFUSALS)]
+    trainee = mon(3, first_tall(data), held=share, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, stored=[holder, *eggs])
+    # The eggs' species is not registered yet, so each one is worth hatching.
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    project = policy.collection['training']
+    steps = []
+    while (goal := plan(policy, snapshot)).key == 'collection_hatch_pc':
+        result, step = menu(policy, snapshot)
+        assert result == 'a' and len(steps) < 4 * ITEM_REFUSALS
+        steps.append(step)
+        if step == ('Storage', 'WITHDRAW', 0):
+            # The game refuses the holder's pull and blocks it for a minute.
+            policy.blocked[policy.task_key(policy.menu)] = REFUSED_SHORTCUT.until(policy.clock)
+            policy.menu = None
+        else:
+            assert play(policy, snapshot)
+        # Each step at the PC takes a third of the block.
+        policy.clock += REFUSED_SHORTCUT.frames // 3
+    assert steps == [('ChangeBox', 9), ('Storage', 'WITHDRAW', 0), ('ChangeBox', 0), ('Storage', 'WITHDRAW', 1)] * 3
+    assert snapshot.party[2:] == tuple(eggs) and holder in snapshot.stored
+    # The third refusal sets the egg aside. Hatching and the project go on, and the trainee keeps the share.
+    assert standing_down(policy, egg_key(project)) and not standing_down(policy, HATCH_KEY)
+    assert policy.collection['training']['identity'] == identity(trainee)
+    assert not standing_down(policy, train_key(identity(trainee)))
+    assert goal.key == 'collection_train' and trainee.held_item == share
+
+
+def test_an_egg_in_the_slot_of_a_refused_pull_comes_out_after_the_others(data):
+    """The game's refusal blocks a pull by its slot, whatever the box, so an egg in a refused slot was refused
+    at once and named again on every step until the block ended. It comes out after the other eggs."""
+    from pokesim.gen2.menus import Storage
+    eggs = [egg(30, box=0, position=0), egg(31, box=0, position=1)]
+    policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    policy.blocked[policy.task_key(Storage('WITHDRAW', 0, 2))] = REFUSED_SHORTCUT.until(policy.clock)
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 1))
+
+
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
     """Silver and Crystal lost their share, and the walk for a save without one returned before the egg."""
     lucky = data.items['LUCKY_EGG']

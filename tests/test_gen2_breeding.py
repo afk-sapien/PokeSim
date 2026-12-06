@@ -45,7 +45,7 @@ def snapshot(stored, *, owned=None, boxes=(5,) * 14):
 def planner(data, demand):
     storage = Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up')
     return SimpleNamespace(data=data, collection={}, monitor_tables={}, clock=0, demand=demand,
-                           storage_goal=lambda snapshot: storage)
+                           storage_goal=lambda snapshot: storage, blocked={}, task_key=lambda menu: menu.key())
 
 
 def test_gift_and_static_families_have_no_wild_source(real_data):
