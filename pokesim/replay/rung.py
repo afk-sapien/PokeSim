@@ -185,11 +185,12 @@ def idle(run, frames):
         run.frame += frames
 
 
-def _goal_events(key, previous, current, cards=None, demand=None):
+def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     """The progress events of ``current`` for goal ``key``. Any goal also progresses on experience. A level
     can take many battles, and a training detour fights its battles while the policy reports the goal it
     detoured from, so a span that gained experience was not wasted. ``cards`` is the run's Pokégear cards
-    before and after, or None where the run has no Pokégear."""
+    before and after, or None where the run has no Pokégear. ``opened`` is the read the goal's span opened
+    on, or None where the caller keeps none."""
     from pokesim.planning.monitor import ProgressEvent
     from pokesim.planning.progress import _held, events
     from pokesim.policies.storage import FIELD_MOVE_GOALS
@@ -263,6 +264,21 @@ def _goal_events(key, previous, current, cards=None, demand=None):
         moved = sum((after - before).values()) or sum((before - after).values())
         if moved:
             found.append(ProgressEvent('trainee', moved))
+    # A hatch trip with a full party sends a Pokémon to the box, after a hatch the one that hatched, and
+    # brings a stored egg into the slot it freed. The trip keeps the held count, so no other event shows it,
+    # yet the egg is the whole of its goal. Neither half alone gains anything: the egg counts on the read
+    # that brings it, once the party is back to its size on the read the span opened on and a Pokémon of
+    # that party is in the box. A Gold run past the League hatched an egg with a full party, and all 8,298
+    # frames of the trip that swapped it for the next egg read as wasted.
+    if key == 'collection_hatch_pc' and opened is not None and previous is not None and current is not None \
+            and not found and all(getattr(read, 'valid', True) for read in (opened, previous, current)) \
+            and len(current.party) == len(opened.party):
+        party, stored = set(map(_identity, previous.party)), set(map(_identity, getattr(previous, 'stored', ())))
+        now, boxed = set(map(_identity, current.party)), set(map(_identity, getattr(current, 'stored', ())))
+        eggs = sum(1 for mon in current.party if getattr(mon, 'egg', False) and _identity(mon) in stored - party)
+        left = sum(1 for mon in opened.party if not getattr(mon, 'egg', False) and _identity(mon) in boxed - now)
+        if eggs and left:
+            found.append(ProgressEvent('egg', min(eggs, left)))
     # An evolution keeps the held count, so no other event shows one that makes a copy a linked adventure
     # wants (stalls.evolved_for_peer), yet it is the whole of a stone's goal. ``demand`` is the run's peer
     # demand. A Crystal run past the League whose stones went only to spare copies made nine of them, and
@@ -412,7 +428,6 @@ def run_one(args, watch=None):
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
         titles.setdefault(line, title)
-        found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None))
         if span is None or span[0] != line:
             fighting = bool(getattr(snapshot, 'in_battle', 0))
             if paused is not None and paused[0] == line:
@@ -426,8 +441,10 @@ def run_one(args, watch=None):
                 if paused is not None and not fighting:
                     close(paused, 'dropped')
                     paused = None
-                span = [line, 0, False, trace.open(line, key, before, snapshot, cards)]
+                # The read the span opens on stays with it, so a goal event can see a step before this one.
+                span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
+        found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
         if seeds is not None and seeded != key:
             seeds.start(run, key)
         seeded = key
