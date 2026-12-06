@@ -111,14 +111,16 @@ DOMAINS = (
     Domain('goal-time-v1', 'pokesim.goal_time', RESETS_ON_RESTART),
     # A reload keeps the story flags seen, so the replay after it writes no event row for them.
     Domain('goal-watch-flags-v1', 'pokesim.progress_events', RESETS_ON_RESTART),
-    # A reload keeps the Marathon rows written, so the race it restores writes none of them again.
-    Domain('marathon-marks-v1', 'pokesim.policies.marathon', RESETS_ON_RESTART),
     # A reload and a worker restart keep the quiet stretch, as neither is progress, and a Red, Blue or Yellow
     # hunt's rate, so a healthy hunt stays healthy and its budget's frames stay no quiet (PlayClock.exempt).
     Domain('stall-watch-v1', 'pokesim.stalls', RESETS_ON_RESTART),
     Domain('goal-watch-rate-v1', 'pokesim.progress_events', RESETS_ON_RESTART, GEN1),
 
     Domain(RESTART_PENDING, 'pokesim.store', SURVIVES),
+    # A reload keeps the Marathon rows written, so the race it restores writes none of them again. They live as
+    # long as the journal that holds those rows: a restart keeps the game before it as a save to rewind to, so
+    # a number never comes back for a new race and drops the rows of the old one.
+    Domain('marathon-marks-v1', 'pokesim.policies.marathon', SURVIVES),
 
     # The trade and reward barriers, and the trade journal.
     Domain('trade_hold', 'pokesim.runtime.participant', SURVIVES, policy_reads=True),

@@ -304,6 +304,24 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(tmp_path, 
     assert restored.marathon_records['completed'] == 1
 
 
+def test_a_rewind_past_a_restart_writes_the_rest_of_its_race(tmp_path, monkeypatch):
+    """An owner restart keeps the journal and the game before it as a save to rewind to, so it keeps the race
+    marks too. Marks the restart emptied gave the new game's first race the old race's number, and the rows
+    that race wrote under it dropped the rest of the old race's rows after a rewind to it."""
+    emu = game(tmp_path, [scene()])
+    c = race()
+    run(emu, c, range(3), monkeypatch)
+    save = json.loads(json.dumps(c.state_dict()))
+    emu.store.restart(1, {})
+    run(emu, race(), range(len(marathon.COURSE)), monkeypatch)
+    restored = Collection()
+    restored.load(save)
+    run(emu, restored, range(3, len(marathon.COURSE)), monkeypatch)
+    # The restart empties the checkpoint scores, and the journal keeps every race's titles.
+    assert written(emu) == (['The Kanto Marathon is on!'] * 2 + ['Kanto Marathon finished!'] * 2,
+                            list(range(1, len(marathon.COURSE))) + list(range(3, len(marathon.COURSE))))
+
+
 def test_a_reload_to_before_the_start_runs_a_new_race_that_writes_its_own_rows(tmp_path, monkeypatch):
     emu = game(tmp_path, [scene()])
     c = race()

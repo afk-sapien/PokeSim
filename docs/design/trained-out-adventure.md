@@ -39,7 +39,7 @@ Cause. The start row (`pokesim/gen2/marathon.py:120`), the checkpoint rows (`:12
 
 Proposal.
 
-1. A durable race id. When the runner crosses the starting line, the race takes the next number of a counter kept in the store, outside the save, and keeps it in its activity. A reload to a mid-race save keeps the id. A reload to before the start runs a new race with a new id.
+1. A durable race id. When the runner crosses the starting line, the race takes the next number of a counter kept in the store, outside the save, and keeps it in its activity. A reload to a mid-race save keeps the id. A reload to before the start runs a new race with a new id. The counter and the marks survive an owner restart, as the journal does, since the game before a restart stays a save the owner can rewind to and a number given again would skip that race's rows.
 2. One mark per row. Each row is marked by race id, row kind (start, checkpoint or finish) and checkpoint number. The mark is inserted in the row's own transaction, as a hold's row and its mark are (`pokesim/runtime/supervision.py:411`), so a row and its mark land together or not at all. A row whose mark exists is skipped. A missing later checkpoint or a finish still writes.
 3. The race state keeps running. `records['completed']` (`pokesim/policies/marathon.py:165`) and the next race time (`pokesim/gen2/marathon.py:136`) update whether or not the row was skipped. Only the output is deduplicated.
 
