@@ -107,6 +107,61 @@ def task(policy, snapshot):
     return result, (type(menu).__name__, *[getattr(menu, name) for name in ('item', 'slot') if hasattr(menu, name)])
 
 
+def play(policy, snapshot):
+    """Do on the fakes what the cartridge does with the menu task the policy handed over, from the task's own fields
+    and the Core shortcut it builds, so each step a test follows is one the policy asked for. Say whether the game
+    did it, which the task then reads as finished.
+
+    A Give to a Pokémon that holds an item goes through only when the shortcut swaps. The given item comes out of
+    the bag before the held one goes back in, at the end of the pocket unless it has an entry, as Gold and Crystal
+    did on the cartridge. A Take puts the held item in the bag the same way. ChangeBox makes its box current. A
+    deposit puts the party slot at the end of the current box, and a withdrawal brings the current box's slot to
+    the end of the party.
+    """
+    task = policy.menu
+    kind = type(task).__name__
+    if kind in ('Give', 'Take'):
+        mon, bag = snapshot.party[task.slot], dict(snapshot.items)
+        held = mon.held_item
+        if kind == 'Give':
+            if held and not task.build(SimpleNamespace(data=policy.data)).swap:
+                return False
+            bag[task.item] -= 1
+            if not bag[task.item]:
+                del bag[task.item]
+        mon.held_item = task.item if kind == 'Give' else 0
+        if held:
+            bag[held] = bag.get(held, 0) + 1
+        snapshot.items = tuple(bag.items())
+        snapshot.pockets['items'] = list(snapshot.items)
+    elif kind == 'ChangeBox':
+        snapshot.active_box = task.box
+    elif kind == 'Storage':
+        counts, box = list(snapshot.box_counts), snapshot.active_box
+        if task.operation == 'DEPOSIT':
+            mon = snapshot.party[task.slot]
+            mon.box, mon.position = box, counts[box]
+            counts[box] += 1
+            snapshot.party = tuple(row for row in snapshot.party if row is not mon)
+            for slot, row in enumerate(snapshot.party):
+                row.position = slot
+            snapshot.stored = (*snapshot.stored, mon)
+        else:
+            mon = next(row for row in snapshot.stored if (row.box, row.position) == (box, task.slot))
+            for row in snapshot.stored:
+                if row.box == box and row.position > task.slot:
+                    row.position -= 1
+            counts[box] -= 1
+            mon.box, mon.position = None, len(snapshot.party)
+            snapshot.stored = tuple(row for row in snapshot.stored if row is not mon)
+            snapshot.party = (*snapshot.party, mon)
+        snapshot.box_counts = tuple(counts)
+    else:
+        raise AssertionError(f'no fake for {kind}')
+    assert task.finished(snapshot)
+    return True
+
+
 def test_a_tall_trainee_swaps_its_share_for_the_egg_in_one_give(data):
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
@@ -114,9 +169,7 @@ def test_a_tall_trainee_swaps_its_share_for_the_egg_in_one_give(data):
     assert plan(policy, snapshot).key == 'collection_equip'
     # Giving the egg hands the share back to the bag, so no menu trip takes the share off first.
     assert task(policy, snapshot) == ('wait', ('Give', egg, 1))
-    party[1].held_item = egg
-    snapshot.items = ((share, 1),)
-    snapshot.pockets['items'] = list(snapshot.items)
+    assert play(policy, snapshot) and party[1].held_item == egg and snapshot.items == ((share, 1),)
     assert plan(policy, snapshot).key == 'collection_train'
 
 
@@ -135,13 +188,17 @@ def test_below_the_line_the_trainee_keeps_the_share_and_gives_the_egg_back(data)
 
 
 def test_a_trainee_that_gave_the_lead_back_keeps_the_share(data):
-    from pokesim.gen2.standdown import lead_key, stand_down
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(3, tall(data), held=egg, position=1)]
     policy, snapshot = setup(data, party, 1, bag=[(share, 1)])
     assert plan(policy, snapshot).key == 'collection_train'
     # After two faints the partner leads (training.heal_trip), where the egg pays a trainee that only holds it nothing.
-    stand_down(policy, lead_key(policy.collection['training']))
+    for _ in range(2):
+        party[1].hp = 0
+        goal, _ = policy.heal.offer(policy, snapshot)
+        assert goal is not None and goal.key == 'heal'
+        party[1].hp = 100
+        assert policy.heal.offer(policy, snapshot) == (None, None)
     assert plan(policy, snapshot).key == 'collection_equip'
     assert task(policy, snapshot) == ('wait', ('Give', share, 1))
 
@@ -353,12 +410,16 @@ def test_a_boxed_egg_is_fetched_while_the_share_stays_on_the_trainee(data):
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train_pc' and policy.collection['share_holder'] == identity(holder)
     # The trip withdraws the holder, and nothing takes the share off the trainee before the egg is in hand.
-    assert task(policy, snapshot)[1][0] == 'ChangeBox' and party[1].held_item == share
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 2)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 4)) and play(policy, snapshot)
+    assert snapshot.party[2] is holder and party[1].held_item == share
     # Once the holder is in the party its egg comes off, then goes to the trainee.
-    holder.box, holder.position = None, 2
-    snapshot.party, snapshot.stored = (*party, holder), ()
     assert plan(policy, snapshot).key == 'collection_take' and policy.collection['take_slot'] == 2
-    assert task(policy, snapshot) == ('wait', ('Take', 2))
+    assert task(policy, snapshot) == ('wait', ('Take', 2)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', egg, 1)) and play(policy, snapshot)
+    assert party[1].held_item == egg and plan(policy, snapshot).key == 'collection_train'
 
 
 @pytest.mark.parametrize('fetched', ['egg', 'share'])
@@ -400,6 +461,11 @@ def test_a_new_tall_trainee_takes_the_egg_from_the_old_one(data):
     party = [mon(1, 100), mon(2, tall(data), held=egg, position=1), mon(3, tall(data), held=share, position=2)]
     policy, snapshot = setup(data, party, 2)
     assert plan(policy, snapshot).key == 'collection_take' and policy.collection['take_slot'] == 1
+    assert task(policy, snapshot) == ('wait', ('Take', 1)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', egg, 2)) and play(policy, snapshot)
+    assert (party[1].held_item, party[2].held_item, snapshot.items) == (0, egg, ((share, 1),))
+    assert plan(policy, snapshot).key == 'collection_train'
 
 
 def refuse(policy, snapshot, times):
@@ -593,28 +659,30 @@ def test_a_party_carrying_two_eggs_sends_only_the_one_furthest_from_hatching(dat
 def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
     share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     policy, snapshot, holder, eggs = far_egg_party(data, 'egg', [20])
-    party = list(snapshot.party)
+    trainee = snapshot.party[1]
     assert plan(policy, snapshot).key == 'collection_train_pc'
-    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
     # The egg goes to the current box, and the holder comes out in its slot.
-    eggs[0].box, eggs[0].position = 0, 5
-    holder.box, holder.position = None, 5
-    snapshot.party, snapshot.stored = (*party[:5], holder), (eggs[0],)
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5)) and play(policy, snapshot)
+    assert (eggs[0].box, eggs[0].position) == (0, 5)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 2)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 4)) and play(policy, snapshot)
+    assert snapshot.party[5] is holder
     assert plan(policy, snapshot).key == 'collection_take'
-    holder.held_item = 0
-    snapshot.items = ((lucky, 1),)
-    snapshot.pockets['items'] = list(snapshot.items)
+    assert task(policy, snapshot) == ('wait', ('Take', 5)) and play(policy, snapshot)
     assert plan(policy, snapshot).key == 'collection_equip'
-    party[1].held_item = lucky
-    snapshot.items = ((share, 1),)
-    snapshot.pockets['items'] = list(snapshot.items)
+    assert task(policy, snapshot) == ('wait', ('Give', lucky, 1)) and play(policy, snapshot)
+    assert trainee.held_item == lucky and snapshot.items == ((share, 1),)
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
     # The holder is a spare now, so the hatching trip stores it and brings the egg back.
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
-    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5))
-    snapshot.party, snapshot.stored = tuple(party[:5]), (eggs[0], holder)
-    holder.box, holder.position = 0, 6
-    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 5))
+    assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 0)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 5)) and play(policy, snapshot)
+    assert snapshot.party[5] is eggs[0]
 
 
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):

@@ -361,9 +361,11 @@ def test_the_walk_runs_from_a_foe_no_member_can_damage(data):
     policy, snapshot, mem = electric_walk(data, partner_electric=True)
     assert policy.battle(snapshot, mem).button == Flee().key()
     assert policy.flees['attempts'] == 1
+    # The FIGHT menu comes back, so the run failed, and the walk runs again.
+    assert policy.battle(snapshot, mem).button == Flee().key()
     # Once two runs failed the battle is fought out, as every other run is.
-    policy.flee_tries = 2
     assert policy.battle(snapshot, mem).button != Flee().key()
+    assert (policy.flees['attempts'], policy.flees['failures'], policy.flee_tries) == (2, 2, 2)
     # Off the training walk the usual rule decides.
     policy.flee_tries, policy.fleeing, policy.goal = 0, False, None
     assert policy.battle(snapshot, mem).button != Flee().key()
