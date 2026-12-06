@@ -1089,6 +1089,23 @@ def test_a_refusal_counts_only_against_the_goal_that_asked_for_the_same_trainee(
     assert project['refused'] == [policy.blocked[block_key(give, None)]]
 
 
+def test_a_request_resumed_from_a_save_still_names_the_project_that_asked(data):
+    """The request's mark was kept on the task outside its fields, and a menu restored from a save keeps only its
+    fields, so a give the worker resumed from its autosave lost the mark and a real refusal of it was waited out
+    without counting. The mark is a saved field of the task now."""
+    import json
+    from pokesim.gen2.menus import Give, block_key
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    ask(policy, policy.collection['training'], Give(data.items['LUCKY_EGG'], 1))
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    project, give = policy.collection['training'], policy.menu
+    policy.block(give, None)
+    policy.menu = None
+    assert held_back(policy, give, project, egg=True) == 'wait'
+    assert project.get('refused') == [policy.blocked[block_key(give, None)]]
+
+
 def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
     """With only eggs whose pull the game refused left, each step named a blocked pull again, which spent the
     trip's budget and stood hatching down while the blocks lasted. Such eggs wait in the box now: no trip starts

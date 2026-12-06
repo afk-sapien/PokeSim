@@ -4,7 +4,7 @@ Item, mart, PC, party, box change, Move Deleter and battle menus run Core shortc
 input per policy step. The tasks kept here cover menus Core has no shortcut for: the radio, the
 Day Care and showing a Pokémon to a person.
 """
-from dataclasses import KW_ONLY, dataclass, fields
+from dataclasses import KW_ONLY, dataclass, field, fields
 import re
 
 from pokecore.shortcuts import (BuyItem, ChangeBox as CoreChangeBox, ChooseMove, DeleteMove, DepositItem, DepositPokemon,
@@ -188,6 +188,8 @@ class CoreTask:
     phase: str = 'start'
     steps: int = 0
     exit_steps: int = 0
+    # The project that asked for this task (training.ask), saved with it so a resumed request still names it.
+    asked_by: str | None = field(default=None, compare=False)
 
     battle = False
     # Screens the machine starts from. None lets the machine open the menus itself.
