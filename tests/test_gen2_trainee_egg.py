@@ -979,6 +979,33 @@ def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
     assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
 
 
+def test_a_give_keeps_its_goal_while_the_egg_is_in_neither_place(data):
+    """The game takes a given item out of the bag a moment before the trainee holds it, 84 to 192 frames on
+    Crystal and Silver. The picker read the bag in that window, found the egg nowhere and planned the walk, so
+    the give's last frames went to the walk and the held item it handed over counted for neither goal."""
+    from pokesim.gen2.training import stored_holder, trainee_slot
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    # A trainee that swaps its share for the egg, and one in a save with no share.
+    for held in (share, 0):
+        party = [mon(1, 100), mon(3, tall(data), held=held, position=1)]
+        policy, snapshot = setup(data, party, 1, bag=[(lucky, 1)])
+        assert plan(policy, snapshot).key == 'collection_equip'
+        assert task(policy, snapshot) == ('wait', ('Give', lucky, 1))
+        readers = trainee_slot(policy, snapshot), stored_holder(policy, snapshot)
+        # The egg is out of the bag and the held byte is not written yet.
+        snapshot.items = ()
+        snapshot.pockets['items'] = []
+        assert plan(policy, snapshot).key == 'collection_equip'
+        # The other readers of the wanted item answer as they did before the give.
+        assert (trainee_slot(policy, snapshot), stored_holder(policy, snapshot)) == readers
+        party[1].held_item = lucky
+        if held:
+            snapshot.items = ((share, 1),)
+            snapshot.pockets['items'] = list(snapshot.items)
+        assert policy.menu.finished(snapshot)
+        assert plan(policy, snapshot).key == 'collection_train'
+
+
 def test_with_no_share_in_the_save_a_full_bag_is_tidied_before_the_egg_comes_out(data):
     lucky = data.items['LUCKY_EGG']
     rows = spare(data, 21)

@@ -521,6 +521,12 @@ def kept_projects(policy, snapshot, current_time):
 
 def journey(policy, snapshot, mem, Goal, *, terminal=False):
     data, state = policy.data, policy.collection
+    # The game takes a given item out of the bag a moment before the trainee holds it, so for the give's last
+    # frames the item is in neither place and held_wanted reads the other one. The give keeps its goal until the
+    # item lands.
+    give, current = policy.menu, policy.goal
+    if current is not None and current.key == 'collection_equip' and isinstance(give, Give) and not give.finished(snapshot):
+        return current
     from .breeding import hatching
     # Training is the walking time that hatches eggs, so stored eggs join the party first.
     goal = hatching(policy, snapshot, Goal)
