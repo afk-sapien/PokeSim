@@ -36,7 +36,23 @@ def walk(monkeypatch):
 def mon(trainer_id, level, held=0, box=None, position=0):
     return SimpleNamespace(egg=False, species=16, name=str(trainer_id), gender='Male', level=level, hp=100,
                            max_hp=100, status=0, moves=(33,), pp=(35,), held_item=held, trainer_id=trainer_id,
-                           dvs=(trainer_id, 0, 0, 0), friendship=70, experience=0, box=box, position=position)
+                           dvs=(trainer_id, 0, 0, 0), friendship=70, experience=0, stat_exp=(0,) * 5, box=box,
+                           position=position)
+
+
+def egg(trainer_id, box=None, position=0):
+    row = mon(trainer_id, 5, box=box, position=position)
+    row.egg = True
+    return row
+
+
+def fielders(start):
+    """Three party members that each know the only copy of a field move, so the PC never takes one."""
+    from pokesim.planning.ledger import FIELD_MOVES
+    rows = [mon(20 + i, 50, position=start + i) for i in range(3)]
+    for row, move in zip(rows, sorted(FIELD_MOVES)):
+        row.moves = (move,)
+    return rows
 
 
 def clock():
@@ -227,3 +243,83 @@ def test_a_stalled_egg_fetch_sets_the_egg_aside_not_the_project(data):
     holder.held_item, party[1].held_item = share, 0
     assert plan(policy, snapshot).key == 'collection_train_pc'
     assert train_key(identity(party[1])) in stalled_objectives(policy, snapshot=snapshot)['keys']
+
+
+def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_after(data):
+    """All three games walked a carried egg before the egg fetch, and each hatch let the hatching trip fill the
+    freed slot with the next boxed egg, so the fetch never came."""
+    from pokesim.gen2.breeding import egg_key
+    from pokesim.gen2.training import identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=2, position=4)
+    carried = egg(30, position=5)
+    party = [mon(1, 100), mon(3, tall(data), held=share, position=1), *fielders(2), carried]
+    policy, snapshot = setup(data, party, 1, stored=[holder, egg(31, box=0)])
+    # The eggs' species is not registered yet, so each one is worth hatching.
+    snapshot.owned = snapshot.owned - {carried.species}
+    policy.collection['hatching'] = [egg_key(carried)]
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
+    # The hatched partner is a spare, and it makes room for the holder rather than for another egg.
+    snapshot.party = (*party[:5], mon(30, 5, position=5))
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder)
+    # The holder comes out, its egg goes to the trainee and the share to the bag.
+    holder.box, holder.position = None, 5
+    snapshot.party, snapshot.stored = (*party[:5], holder), snapshot.stored[1:]
+    assert plan(policy, snapshot).key == 'collection_take'
+    holder.held_item = 0
+    snapshot.items = ((lucky, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    party[1].held_item = lucky
+    snapshot.items = ((share, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
+    # With the egg on the trainee the holder is a spare again, and the boxed eggs come out to hatch.
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+
+
+def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
+    """Silver and Crystal lost their share, and the walk for a save without one returned before the egg."""
+    lucky = data.items['LUCKY_EGG']
+    party = [mon(1, 100), mon(3, tall(data), position=1)]
+    policy, snapshot = setup(data, party, 1, bag=[(lucky, 1)])
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', lucky, 1))
+    party[1].held_item = lucky
+    snapshot.items = ()
+    snapshot.pockets['items'] = []
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and not goal.label.endswith('in the lead')
+    # Below the line the walk is the one a save without a share always had.
+    party[1].held_item, party[1].level = 0, tall(data) - 1
+    snapshot.items = ((lucky, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    goal = plan(policy, snapshot)
+    assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
+
+
+def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
+    """A save from before the egg named only an Exp. Share holder under share_holder, and it reads the same."""
+    from pokesim.gen2.training import egg_fetch, identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=share, box=2, position=4)
+    party = [mon(1, 100), mon(3, tall(data) - 1, position=1)]
+    policy, snapshot = setup(data, party, 1, stored=[holder])
+    policy.collection['share_holder'] = identity(holder)
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder)
+    # The trip withdraws that holder, and a stall there still sets the project aside, as before.
+    assert not egg_fetch(policy, snapshot)
+    assert task(policy, snapshot)[1][0] == 'ChangeBox'
+    # A trainee tall enough for an egg in the bag takes it instead, and the old key clears once it holds it.
+    policy.menu = None
+    party[1].level = tall(data)
+    snapshot.items = ((lucky, 1),)
+    snapshot.pockets['items'] = list(snapshot.items)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    party[1].held_item = lucky
+    snapshot.items = ()
+    snapshot.pockets['items'] = []
+    assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection

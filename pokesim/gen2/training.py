@@ -554,11 +554,11 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         goal = tidy_goal(policy, snapshot, Goal, blocked)
         if goal:
             return goal
-    if missing or blocked:
+    if missing and item == share or blocked:
         # The cartridge's only Exp. Share is gone for good, or nothing in the full bag can be put away to make
         # room for the item that moving the share hands back, so the partner leads instead: the policy keeps
         # it in front and switches it out on the first turn of a battle it cannot win, which still splits the
-        # experience with it.
+        # experience with it. A trainee tall enough for the egg leads alone and needs no share, so it goes on.
         target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
         return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target} in the lead', **spot)
     # With the Lucky Egg on the trainee, a partner holding the share would take half of each battle, so the
