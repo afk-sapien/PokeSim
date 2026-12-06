@@ -270,11 +270,12 @@ def test_no_purchase_is_planned_while_the_trainee_item_is_handed_over(real_data,
     """Gold planned a champion shop purchase right after the hatch trip brought out the holder of the trainee's
     Lucky Egg. The purchase took the bag entry the Take needed, so the Take waited for a trip to put an item in
     the PC, about 4,120 frames each time. While the holder is in the party the Take and the give go first."""
-    from pokesim.gen2.training import identity
+    from pokesim.gen2.training import SITE, identity
     trainee = mon(154)
     holder = mon(18, level=60, moves=(17,), held_item=real_data.items['LUCKY_EGG'], trainer_id=2, position=1)
     policy = policy_for(real_data)
-    policy.collection.update(training={'identity': identity(trainee), 'species': 154}, share_holder=identity(holder))
+    policy.collection.update(training={'identity': identity(trainee), 'species': 154, 'site': SITE},
+                             share_holder=identity(holder))
     # Named while still boxed, the holder takes no bag entry yet, so the purchase is planned.
     boxed = bag_of(snap(real_data, [trainee], stored=[holder]), 18)
     assert shop.journey(policy, boxed, None).key == 'collection_champion_shop'
@@ -283,9 +284,35 @@ def test_no_purchase_is_planned_while_the_trainee_item_is_handed_over(real_data,
     snapshot = bag_of(snap(real_data, [trainee, holder]), 18)
     assert shop.journey(policy, snapshot, None) is None
     assert shop.PLAN not in policy.collection and 'champion_check' not in policy.collection
+    # After the Take the egg waits in the bag for the give.
+    taken = mon(18, level=60, moves=(17,), trainer_id=2, position=1)
+    in_bag = bag_of(snap(real_data, [trainee, taken], items=[(real_data.items['LUCKY_EGG'], 1)]), 18)
+    assert shop.journey(policy, in_bag, None) is None
     # Once the give is done training drops the holder's name, and the plan is made on the next decision.
     policy.collection.pop('share_holder')
     policy.decisions += 1
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+
+
+def test_a_lookalike_or_a_holder_of_a_stood_down_egg_keeps_no_purchase_waiting(real_data, on, supplies):
+    """The shop waited while any party Pokémon answered to the holder's name. A copy alike in trainer and DVs
+    that holds nothing, or the Lucky Egg holder once the egg stood down, kept every offer waiting with no Take or
+    give to come. The shop waits only for a holder with the item the trainee wants."""
+    from pokesim.gen2.standdown import egg_key, stand_down
+    from pokesim.gen2.training import SITE, identity
+    trainee = mon(154)
+    holder = mon(18, level=60, moves=(17,), held_item=real_data.items['LUCKY_EGG'], trainer_id=2, position=1)
+    lookalike = mon(18, level=60, moves=(17,), trainer_id=2, position=1)
+    policy = policy_for(real_data)
+    project = {'identity': identity(trainee), 'species': 154, 'site': SITE}
+    policy.collection.update(training=project, share_holder=identity(holder))
+    snapshot = bag_of(snap(real_data, [trainee, lookalike], stored=[holder]), 18)
+    assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
+    policy.collection.pop(shop.PLAN)
+    policy.collection.pop('champion_check')
+    # The game kept refusing the egg, so the trainee trains on with the Exp. Share and the holder keeps the egg.
+    stand_down(policy, egg_key(project))
+    snapshot = bag_of(snap(real_data, [trainee, holder]), 18)
     assert shop.journey(policy, snapshot, None).key == 'collection_champion_shop'
 
 

@@ -270,12 +270,30 @@ def held_wanted(policy, snapshot, project, mon):
     return share if blocked and not room(data, snapshot, 'collection_tidy', blocked) else egg
 
 
-def handing_over(policy, snapshot):
-    """Whether the holder named for the trainee's item is in the party, so the Take and the give come next
-    (journey). The name goes once the trainee holds the item."""
+def holder_out(policy, snapshot):
+    """Whether the holder named for the trainee's item is in the party, by name alone. The name goes once the
+    trainee holds the item, so a hatching trip that brought the holder out ends there (breeding.hatching), as
+    the give makes it a spare."""
     state = policy.collection
     wanted = state.get('share_holder')
     return bool(wanted and state.get('training')) and any(identity(row) == wanted for row in snapshot.party)
+
+
+def handing_over(policy, snapshot):
+    """Whether the Take and the give of the trainee's item come next (journey): the named holder is in the
+    party, and the item the trainee wants (held_wanted) is on it or, once taken, in the bag.
+
+    It goes by the item as well as the name, as item_holder does. A copy alike in trainer and DVs that holds
+    something else hands nothing over, and neither does the Lucky Egg holder once the egg stood down.
+    """
+    if not holder_out(policy, snapshot):
+        return False
+    state = policy.collection
+    wanted, project = state['share_holder'], state['training']
+    trainee = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
+    item = trainee is not None and held_wanted(policy, snapshot, project, trainee)
+    return bool(item) and (bool(dict(snapshot.items).get(item))
+                           or any(row.held_item == item and identity(row) == wanted for row in snapshot.party))
 
 
 def item_holder(policy, snapshot):
