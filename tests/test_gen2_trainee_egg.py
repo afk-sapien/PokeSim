@@ -255,6 +255,26 @@ def test_a_boxed_egg_is_fetched_while_the_share_stays_on_the_trainee(data):
     assert task(policy, snapshot) == ('wait', ('Take', 2))
 
 
+@pytest.mark.parametrize('fetched', ['egg', 'share'])
+def test_a_fetch_is_not_ended_by_a_party_copy_holding_the_other_item(data, fetched):
+    """Copies alike in trainer and DVs answer to one identity, and a party copy holding the other item ended the
+    fetch before the holder came out."""
+    from pokesim.gen2.training import identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    if fetched == 'egg':
+        # The tall trainee holds the share, and its boxed copy holds the egg.
+        holder = mon(3, 40, held=lucky, box=2, position=4)
+        party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
+    else:
+        # The trainee below the line wants the share, and the holder's copy in the party holds the egg.
+        holder = mon(7, 40, held=share, box=2, position=4)
+        party = [mon(1, 100), mon(3, tall(data) - 1, position=1), mon(7, 40, held=lucky, position=2)]
+    policy, snapshot = setup(data, party, 1, stored=[holder])
+    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert policy.collection['share_holder'] == identity(holder)
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 2))
+
+
 def test_a_new_tall_trainee_takes_the_egg_from_the_old_one(data):
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
     party = [mon(1, 100), mon(2, tall(data), held=egg, position=1), mon(3, tall(data), held=share, position=2)]

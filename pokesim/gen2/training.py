@@ -631,12 +631,15 @@ def arrive(policy, snapshot):
     if not project:
         return None
     wanted = state.get('share_holder') if policy.goal.key == 'collection_train_pc' else None
-    # The fetch goes by the item as well. Copies alike in trainer and DVs all answer to the holder's
-    # identity, and one already in the party ended each fetch before the holder came out: a Silver run
-    # went back to the PC for three days for an Exp. Share on one of four such Aerodactyl (issue #113).
+    # The fetch goes by the item the trainee wants as well. Copies alike in trainer and DVs all answer to the
+    # holder's identity, and one already in the party ended each fetch before the holder came out: a Silver
+    # run went back to the PC for three days for an Exp. Share on one of four such Aerodactyl (issue #113).
+    # A copy holding the other of the two items ended it the same way.
     share, egg = data.items['EXP_SHARE'], data.items.get('LUCKY_EGG')
+    trainee = find(snapshot.party + snapshot.stored, project['identity'], project.get('species')) if wanted else None
+    item = trainee is not None and held_wanted(policy, snapshot, project, trainee)
     mon = next((row for row in snapshot.party + snapshot.stored
-                if wanted and row.held_item in (share, egg) and identity(row) == wanted), None)
+                if item and row.held_item == item and identity(row) == wanted), None)
     # A trip for the Lucky Egg that cannot go on costs the egg, never the project (held_wanted).
     egg_trip = mon is not None and mon.held_item == egg
     species = None if wanted else project.get('species')
