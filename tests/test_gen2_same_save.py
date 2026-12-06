@@ -70,6 +70,46 @@ def test_a_suspended_search_never_stands_its_kind_down():
     assert not standdown.standing_down(emu.policy, standdown.kind_key('shiny'))
 
 
+def test_a_stall_while_an_errand_runs_never_stands_the_search_down():
+    """The search's goal builds each decision, so the search is not suspended while an errand the pick put
+    first runs, such as a restock. A stall then is the errand's, so neither the search nor its kind stands
+    down, however often the save loads."""
+    emu, loaded, _ = searching()
+    policy = emu.policy
+    errand = Goal('shop', 'Restock at the Poke Mart', 'Cherrygrove City', 1, 1)
+    policy.goal, policy.picked = errand, ('supplies', errand.key)
+    Emulator._check_guards(emu)
+    quiet_again(emu, 'Route 33')
+    policy.goal, policy.picked = errand, ('supplies', errand.key)
+    Emulator._check_guards(emu)
+    assert loaded == [SAVE, SAVE] and emu.supervisor.streak['loads'] == supervision.REPEAT_LOADS
+    assert not standdown.standing_down(policy, 'shiny:Route 32')
+    assert not standdown.standing_down(policy, 'shiny:Route 33')
+    assert not standdown.standing_down(policy, standdown.kind_key('shiny'))
+
+
+def test_after_a_give_up_the_next_stall_loads_the_save_again():
+    """A give-up stands down what the loads of the save replayed, so the count starts again at 0. The next
+    stall, of another goal, loads the save once more rather than giving up at once with no reload tried.
+    The stand-down's end stays with the count, so the status asks for help until it runs out."""
+    emu, loaded, events = searching()
+    policy = emu.policy
+    for place in ('Route 33', 'Route 34'):
+        Emulator._check_guards(emu)
+        quiet_again(emu, place)
+    Emulator._check_guards(emu)
+    assert loaded == [SAVE, SAVE] and events[-1].title.startswith('Gave up')
+    until = emu.supervisor.streak['until']
+    # The next pick walks the Day Care eggs on another rung, and it makes no progress either.
+    policy.ladder_rung = 'hatching'
+    policy.goal = Goal('collection_hatch', 'Walk to hatch the eggs', 'Route 34', 1, 1)
+    emu.frame += 3 * STUCK_FRAMES + 2
+    emu.stuck_frame = emu.frame
+    Emulator._check_guards(emu)
+    assert loaded == [SAVE, SAVE, SAVE] and emu.supervisor.streak['loads'] == 1
+    assert emu.supervisor.streak['until'] == until
+
+
 def test_a_stood_down_kind_is_not_offered_until_its_stand_down_runs_out(monkeypatch):
     emu, _, _ = searching()
     policy = emu.policy

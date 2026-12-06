@@ -195,7 +195,8 @@ def stalled_objectives(policy, source=None, snapshot=None):
     so it never sets aside another goal while the one that stopped comes straight back. An activity that
     holds the collection, such as the box goal, goes by its own key (hold_key), the hunt rung by its
     target and the postgame rung by its search. A stalled trip for the Lucky Egg, which ``snapshot`` shows,
-    sets only the egg aside, never the training project.
+    sets only the egg aside, never the training project. A search is not what stalled while an errand the
+    last pick put first ran (``policy.picked``, pipeline.ERRANDS), so it stays.
     """
     state, goal = policy.collection, policy.goal
     if source == 'holds':
@@ -213,8 +214,11 @@ def stalled_objectives(policy, source=None, snapshot=None):
         if training.get('site') and not training.get('gained'):
             # A reload for lack of progress ends the stint, and a stint with no experience fails its site.
             keys.add(site_key(policy.data.map_ids[training['site']]))
+    from .pipeline import ERRANDS
     from .postgame import stall_key
-    search = stall_key(policy) if source == 'postgame' or source is None and not target else None
+    picked = getattr(policy, 'picked', None)
+    errand = picked is not None and picked[0] in ERRANDS
+    search = stall_key(policy) if source == 'postgame' or source is None and not target and not errand else None
     if search:
         keys.add(search)
     team = state.get('activity_team') if goal is not None and goal.key == 'collection_activity_team' else None

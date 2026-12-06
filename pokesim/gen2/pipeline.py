@@ -45,6 +45,8 @@ FORCED = frozenset({'sudowoodo', 'well_boulder'})
 NEEDS = decide.needs(SITES)
 SOURCES = {site: source for site, source, _ in SITES}
 SERVES = {site: serves for site, _, serves in SITES}
+# The sources of errands, the goals that serve a need of the goal behind them.
+ERRANDS = frozenset(source for _, source, serves in SITES if serves)
 
 
 def offer(site, goal, candidate, source=None, commit=None):

@@ -302,5 +302,6 @@ def test_the_streak_and_its_stand_down_survive_a_worker_restart():
     stalled_twice(supervisor)
     supervisor.climb('no progress', lambda: 5000, target=lambda: 'auto-1')
     again = Supervisor(store)
-    assert again.streak == {'save': 'auto-1', 'loads': supervision.REPEAT_LOADS, 'until': 5000}
+    # The give-up starts the count again, and its stand-down's end stays.
+    assert again.streak == {'save': 'auto-1', 'loads': 0, 'until': 5000}
     assert again.stuck(None, 4999)

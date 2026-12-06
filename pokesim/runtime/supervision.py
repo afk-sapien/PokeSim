@@ -349,7 +349,8 @@ class Supervisor:
 
         Outside a battle and the League, ``target`` gives the name of the save a reload would load. When the
         streak (``reloaded``) has loaded that save REPEAT_LOADS times with no durable progress between, a third
-        load would replay the same trouble, so the stretch ends at once the same way.
+        load would replay the same trouble, so the stretch ends at once the same way. Any give-up stands down
+        what those loads replayed, so the count starts again at 0 and the next stall loads the save again.
         """
         read_battle, battle = battle, battle() if why in BATTLE_REASONS else None
         capped = self.reloads >= MAX_RELOADS
@@ -372,8 +373,11 @@ class Supervisor:
                 # attempt counts its restarts from the start (call_off_league).
                 self.league = (self.league[0], 0)
             self.reset()
-            if same:
-                self.streak['until'] = None if gave is True else gave
+            if self.streak is not None:
+                # The give-up stood down what the loads replayed, so the next load of the save is a first.
+                self.streak['loads'] = 0
+                if same:
+                    self.streak['until'] = None if gave is True else gave
                 self._save()
             return self._tripped(why, Rung(GIVE_UP, reloads))
         if spent or looping():
