@@ -57,7 +57,9 @@ stands.
 The story milestones are the ones the policy keeps in story order, ``progression.milestones`` in Red,
 Blue and Yellow and the checkpoints the Gold, Silver and Crystal story notes as it passes them. The gate
 counts the ones a rung earned in its window. ``--write-baseline`` stores the run there, for a pull
-request that names the play change it accepts. The runs, bundles and gate-report.json go under
+request that names the play change it accepts. Each merged bundle rewrites the baseline as its last commit,
+and the gate stops on one more than ten commits touching pokesim/ or packages/ behind main, counted from the
+commit that last wrote it. The runs, bundles and gate-report.json go under
 ROOT/gate/<time>.
 
 Red, Blue and Yellow pick their game data from the cartridge, so no POKESIM_GEN1_VARIANT is needed.
@@ -118,6 +120,10 @@ GATE_JOBS = 6
 GATE_HELD = 'POKESIM_LADDER_GATE_HELD'
 # The baseline is tracked, so it moves only in a pull request, and a branch compares with its own base.
 GATE_BASELINE = ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
+# Each merged bundle rewrites the baseline as its last commit. A baseline more than this many commits touching
+# the play code behind main stops the gate, so a rung that drifted on main is never read against an old number.
+GATE_BASELINE_AGE = 10
+PLAY_CODE = ('pokesim', 'packages')
 
 
 def private(path):
@@ -556,6 +562,27 @@ def _merge_base():
     return None if base == head else base
 
 
+def baseline_age(path, root=ROOT):
+    """How many commits touching pokesim/ or packages/ the baseline at ``path`` is behind main: from the last
+    commit that wrote it to the merge base of HEAD with origin/main, or to HEAD with no origin/main. A squash
+    merge drops the branch commit the file names, so the count starts at the file's own last commit, and a
+    branch's own commits are what its gate judges, so they never count. None for a file outside the checkout
+    or never committed."""
+    def git(*command):
+        done = subprocess.run(['git', '-C', str(root), *command], check=False, capture_output=True, text=True)
+        return done.stdout.strip() if done.returncode == 0 else ''
+
+    path = Path(path).resolve()
+    if not path.is_relative_to(Path(root).resolve()):
+        return None
+    written = git('log', '-1', '--format=%H', '--', str(path))
+    if not written:
+        return None
+    git('fetch', '--quiet', 'origin', 'main')
+    end = git('merge-base', 'HEAD', 'origin/main') or 'HEAD'
+    return int(git('rev-list', '--count', f'{written}..{end}', '--', *PLAY_CODE) or 0)
+
+
 @contextmanager
 def merge_base(commit):
     """``commit`` checked out in a temporary worktree with an environment of its own, as (python, script).
@@ -691,6 +718,10 @@ def gate(args):
     if stored is not None and stored.get('seeds', [7]) != list(args.seeds) and not args.write_baseline:
         raise SystemExit(f'{baseline_path} was taken on seeds {", ".join(map(str, stored.get("seeds", [7])))}, '
                          f'not {", ".join(map(str, args.seeds))}')
+    age = stored is not None and not args.write_baseline and baseline_age(baseline_path)
+    if age and age > GATE_BASELINE_AGE:
+        raise SystemExit(f'{baseline_path} is {age} commits touching pokesim/ or packages/ behind main, more than '
+                         f'{GATE_BASELINE_AGE}. Take a fresh one with --write-baseline as the last commit of a bundle.')
     baseline = (stored or {}).get('rungs', {})
     jobs = [(ladder, rung, seed) for ladder in sorted(path.parent for path in args.root.glob('*/ladder.json'))
             for rung in rungs_for(*_ladder_kind(ladder)) if (ladder / rung / 'start.state').exists()

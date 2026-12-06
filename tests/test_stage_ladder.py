@@ -418,6 +418,70 @@ def test_the_gate_fails_and_names_a_baseline_rung_whose_save_is_missing(tmp_path
     assert main(args + ['--ladder', 'red']) == 0
 
 
+def _git(root, *command):
+    return subprocess.run(['git', '-C', str(root), '-c', 'user.name=gate test', '-c', 'user.email=gate@example.com',
+                           '-c', 'commit.gpgsign=false', *command], check=True, capture_output=True, text=True)
+
+
+def _commit_file(root, name, text='x'):
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    _git(root, 'add', name)
+    _git(root, 'commit', '-q', '-m', name)
+
+
+def test_the_baseline_age_counts_play_code_commits_on_main_since_the_baseline_was_written(tmp_path):
+    # A squash merge drops the branch commit the baseline names, so the age starts at the commit that last wrote
+    # the file. A branch's own commits are what its gate judges, so only main's count.
+    root = tmp_path / 'repo'
+    root.mkdir()
+    _git(root, 'init', '-q', '-b', 'main')
+    baseline = root / 'tools' / 'ladder' / 'gate-baseline.json'
+    _commit_file(root, 'tools/ladder/gate-baseline.json', '{}')
+    assert stage_ladder.baseline_age(baseline, root) == 0
+    for name in ('pokesim/a.py', 'tools/b.py', 'docs/c.md', 'packages/pokecore/d.py'):
+        _commit_file(root, name)
+    assert stage_ladder.baseline_age(baseline, root) == 2
+    _git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    _git(root, 'checkout', '-q', '-b', 'bundle')
+    _commit_file(root, 'pokesim/e.py')
+    assert stage_ladder.baseline_age(baseline, root) == 2
+    # The bundle's last commit rewrites the baseline.
+    _commit_file(root, 'tools/ladder/gate-baseline.json', '{"rungs": {}}')
+    assert stage_ladder.baseline_age(baseline, root) == 0
+    # A baseline outside the checkout or never committed has no age.
+    assert stage_ladder.baseline_age(tmp_path / 'gate-baseline.json', root) is None
+    (root / 'tools' / 'ladder' / 'other.json').write_text('{}', encoding='utf-8')
+    assert stage_ladder.baseline_age(root / 'tools' / 'ladder' / 'other.json', root) is None
+
+
+def test_the_gate_stops_on_a_baseline_more_than_ten_play_code_commits_behind_main(tmp_path, monkeypatch):
+    root = tmp_path / 'ladders'
+    _ladder(root, 'red', 1, '', ['badges_2'])
+    rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
+    (root / 'gate-baseline.json').write_text(json.dumps({
+        'frames': stage_ladder.GATE_FRAMES, 'seeds': [7, 8, 9], 'rungs': {'red/badges_2': rung}}), encoding='utf-8')
+
+    def fake(command, env, **_):
+        at = command.index('gate-rung')
+        summary = dict(_result(command[at + 2], ladder='red'), frames=stage_ladder.GATE_FRAMES)
+        Path(command[at + 3], 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(stage_ladder.subprocess, 'run', fake)
+    monkeypatch.setattr(stage_ladder, 'GATE_BASELINE', root / 'gate-baseline.json')
+    monkeypatch.setenv(stage_ladder.GATE_HELD, '1')
+    monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: 11)
+    args = ['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / 'out')]
+    with pytest.raises(SystemExit, match='11 commits touching pokesim/ or packages/ behind main, more than 10'):
+        main(args)
+    # A fresh baseline is the way out, so writing one never stops on the age.
+    assert main(args + ['--write-baseline']) == 0
+    monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: 10)
+    assert main(args) == 0
+
+
 def test_the_paired_judgment_passes_a_mean_rise_of_at_most_one_point():
     # The battle goal fix on blue/badges_4 moved the mean by +0.56 on 23 pairs, the first Mt. Moon
     # version red/badges_6 by +1.65. These pairs give the same means.
