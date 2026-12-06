@@ -1,6 +1,6 @@
 # Gen II training rate: one rule for the trainee
 
-Status: revised 2026-12-05 for the lead's ruling on 82b4e20a and the outside review. Bundle N. Code comes arm by arm (section 3), each piece with its failing tests first. Every `file:line` is on main at 7292214e.
+Status: revised 2026-12-05 for the lead's ruling on 82b4e20a and the outside review. Bundle N. Code comes arm by arm (section 3), each piece with its failing tests first. Every `file:line` is on main at 7292214e. Arm 3 (Room 2) was measured and dropped as built on 2026-12-06 (3.5, 5.10).
 
 **Pass line.** Per arm, measured on trainee levels and net trainee experience per all elapsed game frames (section 3): Gold rises, Silver and Crystal do not fall, and trainee faints and the longest stretch with no trainee experience do not get worse. Each piece ships only if its own arm beats the arm before it. If Gold lands at 1.0x or below, N does not merge and the trace goes to the lead.
 
@@ -57,7 +57,7 @@ A line is the room's top wild level plus `LEAD_MARGIN` (5, `gen2/training.py:162
 | Silver Cave Room 2 | 48 | 53 | 48 | 53 |
 | Silver Cave Room 3 | 51 | dropped | 53 | dropped |
 
-Room 3 is out of the walk and out of the fallback scan (G5).
+The Room 2 and Room 3 lines are for reference. Arm 3 walked Room 2 from its line and took Room 3 out of the fallback (G5). It was dropped (3.5), so N keeps today's rooms.
 
 ### 2.2 At or above the Room 1 line
 
@@ -68,7 +68,7 @@ Room 3 is out of the walk and out of the fallback scan (G5).
    - With a full party and a carried egg, the fetch waits on the hatch walk only while that egg has at most 1 cycle left (`HATCH_WAIT`). Otherwise the PC visit stores the carried egg furthest from hatching and fetches the holder. The egg keeps its cycles in the box, and the hatching trip brings it back out once the holder is a spare.
    - The same rule serves the share fetch and a boxed trainee joining, through one path. It reads only the snapshot, so it adds no saved state.
    - Measured pace before the bound, `arm-n/egg-cycles/crystal/seed-{7,8,9}/probe.jsonl`: the carried egg joined at 20 cycles and ended each 432,000-frame run at 8, after 2,991 to 3,196 steps. That is about 35,000 frames per cycle on the training walk, with 72 percent of walk frames in battle. A whole hatch from 20 cycles would take about 700,000 frames, so the fetch waited all run.
-5. Room (arm 3): Room 2 from its line, Room 1 below it.
+5. Room: Room 1, as today. Arm 3 (Room 2 from its line) was dropped (3.5, 5.10).
 
 ### 2.3 Below the Room 1 line
 
@@ -87,8 +87,8 @@ Each guard gets a failing test before its code. A guard that already holds on ba
 | G1 | The trainee leads only with a move that damages the foe in front of it, for example a Ground and Water foe against a trainee with only Electric damaging moves | arm 1 |
 | G2 | After 2 trainee faints in one project, or 2 heal trips in a row with one win or fewer between them, the partner leads again for that project | arm 1 |
 | G3 | An egg that cannot be moved costs the bonus, never the project, and the share stays on the trainee until the egg is in hand | arm 2 |
-| G4 | A room change resets the per-room experience baseline, and a stand-down for one trainee does not close the room for the next | arm 3 |
-| G5 | Room 3 is out of the fallback scan, and the fallback orders maps by the trainee's level, not the party's best (`:109-110` reads the party's best today) | arm 3 |
+| G4 | A room change resets the per-room experience baseline, and a stand-down for one trainee does not close the room for the next | arm 3, dropped |
+| G5 | Room 3 is out of the fallback scan, and the fallback orders maps by the trainee's level, not the party's best (`:109-110` reads the party's best today) | arm 3, dropped |
 
 Notes per guard:
 
@@ -101,7 +101,7 @@ Notes per guard:
 ### 2.5 Events
 
 1. Level up across the Room 1 line: from the next decision the trainee is tall, leads, and heals on its own wear. With arm 2 and the egg owned, the next goal is the item swap.
-2. Level up across the Room 2 line (arm 3): the walk moves on to Room 2.
+2. Level up across the Room 2 line: nothing changes, since arm 3 was dropped.
 3. A room stands down (a whole stint there gave no experience): the walk falls back to the next room whose line the trainee meets, then to the fallback list (G4, G5).
 4. A losing fight: `trainee_switch` swaps the trainee out before the foe moves. The trainee stays a participant and splits that battle with the partner sent in. After the battle its own fight room decides the heal, as in 2.2.
 5. A fainted trainee: the party heals, as today (`gen2/training.py:207`), and the faint counts toward G2.
@@ -110,7 +110,7 @@ Notes per guard:
 
 N adds no saved field. Room, lead and items are derived from the snapshot and the current project at each decision.
 
-- Room: `site` already runs at each decision (`gen2/training.py:421-425`) and writes its answer onto the project, where only the stand-down reads it (`:653`, `gen2/standdown.py:174`). Arm 3 adds the line test inside `site`, from the trainee's level in the snapshot.
+- Room: `site` already runs at each decision (`gen2/training.py:421-425`) and writes its answer onto the project, where only the stand-down reads it (`:653`, `gen2/standdown.py:174`). Arm 3 added a line test inside `site` and was dropped.
 - Lead: `training_lead` and `walk_fighters` run at each decision. G2 reads its monitor count (2.4).
 - Items: from the trainee's level, the line, and whether the egg is owned (bag, party, boxes).
 - The saved key `share_holder` keeps its name and its place. It now names the boxed holder of the item the fetch brings, the share or the egg, and it is set when the fetch first waits on a hatch walk, not when the PC trip starts. Hatching waits on it only while a training project runs. A save written by main names a share holder there, and it reads the same: the fetch withdraws that holder and a stall still sets the project aside.
@@ -140,7 +140,7 @@ Each arm is the arm before it plus one piece, on the same start state.
 | base | main at 7292214e | none |
 | 1 | the wear check: a tall share trainee heals on its own spent fight room (2.2 step 1) | G1, G2 |
 | 2 | the egg on a tall trainee, the share to the bag | G3 |
-| 3 | Room 2 by the trainee's level | G4, G5, the Room 2 walk tests |
+| 3 | Room 2 by the trainee's level. Dropped, so arm 4 builds on arm 2 | G4, G5, the Room 2 walk tests |
 | 4 | (b): a tall trainee's fight room counts the PP of every damaging move the room's foes do not resist, not only strong moves. Built only if arm 1 gains | none new |
 
 Crystal and Silver should not move in arm 1, since their trainee holds no share. A move there comes from a guard and the report says which.
@@ -237,7 +237,7 @@ Net trainee experience per elapsed frame:
 
 Whole trainee levels over arm 2, summed over the three seeds: Gold 1.04, Silver 1.03, Crystal 1.00.
 
-Arm 3 beats arm 2 on Gold only. It is flat on Silver and loses on two of three Crystal seeds.
+Arm 3 beats arm 2 on Gold only. It is flat on Silver and loses on two of three Crystal seeds. The lead dropped it as built.
 
 Against the model (3.3), the full rule so far lands at 2.03x on Gold and 1.47x on Crystal over main. Both clear the second-look lines. Crystal seed 8 alone is 1.10x.
 
@@ -257,7 +257,7 @@ Other measures, arm 2 then arm 3, summed over the three seeds (medians and dry s
 | Silver | 6, 9 | 3,099, 5,594 | 0, 0 | 0, 0 | 0, 0 | 78, 80 | 112,600, 112,585 |
 | Crystal | 96, 91 | 2,188, 2,951 | 17, 19 | 0, 0 | 0, 0 | 71, 67 | 30,671, 29,645 |
 
-A trainee faint here is a battle the trainee starts up and ends down. The trace's in-battle faint flag misses a Crystal case where the trainee is the only one sent out and the party still stands at the end. The flag caught 4 of the 17 and 7 of the 19. Gold and Silver have no such case. The Crystal faint counts reported for arms 1 and 2 came from the flag.
+A trainee faint here is a battle the trainee starts up and ends down. The trace's in-battle faint flag misses a Crystal case where the trainee is the only one sent out and the party still stands at the end. The flag caught 4 of the 17 and 7 of the 19. Gold and Silver have no such case. The Crystal faint counts reported for arms 1 and 2 came from the flag. Recounted this way from the arm 1 and arm 2 runs, Crystal faints on seeds 7, 8 and 9 are 11, 5 and 7 on main (23), the same on arm 1, and 2, 12 and 3 on arm 2 (17). Arm 2 is worse on seed 8.
 
 Gold and Crystal kept one trainee in all 12 runs. Silver changed trainee in all 6. Silver's arm 3 parts (its base parts are the arm 2 rows above):
 
@@ -323,6 +323,15 @@ Measured, `pg-trace/trip/crystal/post_game/seed-{7,8,9}/trip.jsonl`: in all thre
 ### 5.7 Where eggs get walked
 
 Hatching on the training walk is slow by nature: about 35,000 frames per cycle, most of them in battle (2.2 step 4). Where eggs get walked is open, not in N. N only bounds how long a fetch waits on a carried egg.
+
+### 5.10 Room 2
+
+Measured in arm 3 (3.5), then dropped from N.
+
+- A Room 2 win pays about 1.16x to 1.19x a Room 1 win in Gold, at the same frames per battle.
+- Each heal walk back to Room 2 crosses Room 1 and fights there again.
+- Crystal's Room 1 battles run 3,000 frames or more and wear the trainee, so the walk heals before it reaches Room 2.
+- Why Crystal's battles run that long is worth a cause of its own.
 
 ### 5.8 The Marathon runs with no trainee
 
