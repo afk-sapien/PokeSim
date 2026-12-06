@@ -1,8 +1,8 @@
 # What the ladder gate calls wasted
 
-Status: proposal, 2026-12-06, revised after review. It changes no gate verdict and no baseline. Every `file:line` is on this branch: main at 9ad1695c with bundle M's reporting (section 6).
+Status: 2026-12-06, revised after review. The bounded join of section 3 was proposed and is held after the controls of section 5: the gate report prints it and no verdict reads it. This note changes no gate verdict and no baseline. Every `file:line` is on this branch: main at 9ad1695c with bundle M's reporting (section 6).
 
-The gate fails a rung whose wasted share rises more than 2 points over the baseline (`replay/rung.py:42`, `:678-680`). This note says how a span becomes found or wasted, lists the cases where a faster run scores as more waste, proposes a bounded rule, and says which controls must pass before any baseline is written under it.
+The gate fails a rung whose wasted share rises more than 2 points over the baseline (`replay/rung.py:42`, `:678-680`). This note says how a span becomes found or wasted, lists the cases where a faster run scores as more waste, describes a bounded rule, and gives the controls that held it.
 
 ## 1. How a span is labelled today
 
@@ -77,9 +77,11 @@ The span open when the window ends, and a span still in the pause slot, count ne
 
 gold-randomized/new_game seed 7: the span open at the end is `collection_train`, 13,224 frames, 11,788 of them in battle, with no event yet. It counts neither way. The run's closed wasted frames are 264. Across the sweep the open span holds 13.42% of a run's frames on the mean, and none of them is judged.
 
-## 3. Proposed rule: the bounded join
+## 3. Proposed and held: the bounded join
 
 The first version of this note proposed a row join: a wasted span was found whenever its row came back and progressed. Review refused it. One return credited every earlier failed try, which hides the waste the gate exists to catch. This section replaces it.
+
+**Held.** The controls of section 5 ran on 2026-12-06. The rule moves the bad control's paired difference by 0.02 points (+1.65 to +1.67) and leaves item 1 failing both stages (paired +2.20 to +1.89). It is not the missing piece, so no verdict reads it. `replay/waste.py` computes it, and the gate report prints it beside today's share.
 
 **A closed span with no goal event is found only when it is the single dry approach to an objective, the next span of the same row shows that objective done, and no row outside the supply stops progresses before it does.**
 
@@ -105,7 +107,20 @@ The rule does not touch 2.4 and 2.5. The window and the open span are not span l
 
 ## 4. Effect on every rung
 
-To come from the candidate baseline sweep (section 5): 65 rungs on seeds 7 to 9 at main with bundle M, each run scored under today's rule and the bounded join from the same step trace.
+From the candidate baseline sweep of section 5: 65 rungs on seeds 7 to 9 at main with bundle M, each run scored under today's rule and the bounded join from the same step trace.
+
+The bounded join moves 10 of 65 rungs, every one down, by a mean of -0.15 points over all 65:
+
+| rung | today | bounded join |
+|---|---|---|
+| gold/badges_6 | 3.99 | 0.00 |
+| yellow/badges_4 | 12.97 | 10.98 |
+| gold/new_game | 1.23 | 0.24 |
+| gold/post_game | 1.42 | 0.72 |
+| blue/new_game | 1.84 | 1.18 |
+| red/new_game | 1.84 | 1.18 |
+
+The other four move less than 0.3 points. The gold/badges_6 move is one span: seed 9's dry span of a story row, 12,918 frames, closed by a row switch, with a heal between it and the return that shows the objective done.
 
 ## 5. Before any baseline is written
 
@@ -119,6 +134,23 @@ Reported, never judged, in this bundle:
 
 1. **Unresolved share.** The open and paused spans' frames over the run's frames, for every run.
 2. **First hits.** Per pair, the difference in the frame each story milestone was first held, with a milestone one arm missed censored at that arm's stop.
+
+### 5.1 Results, 2026-12-06
+
+Both controls fail under both rules, and the candidate diff stops the baseline write.
+
+| control | stage | today's rule | bounded join | verdict |
+|---|---|---|---|---|
+| bad, red/badges_6 | screen, head minus base | +7.67 | +7.67 | fails both |
+| bad, red/badges_6 | paired, 23 seeds | +1.65 (error 0.98) | +1.67 (error 0.97) | fails both |
+| good, yellow/badges_4 | screen, head minus base | +7.04 | +4.53 | fails both |
+| good, yellow/badges_4 | paired, 23 seeds | +2.20 (error 1.01) | +1.89 (error 0.87) | fails both |
+
+1. **Credited spans.** The bad control's base has 5 (1,800 frames) and its head 4 (1,260 frames). Item 1's base and head have 15 each (13,652 and 21,372 frames), all `poster_guard`, `rocket_boss` or one hideout row. Head seed 8, span 5: `poster_guard`, 5,194 frames, one dry curiosity span of 138 frames before the return showed the guard gone.
+2. **Item 1's remaining difference** under the bounded join, head minus base in points: no objective the trace can read +0.66 (mostly `hideout_elevator`), a return that does not show the guard gone +0.65, two or more dry tries +0.46, a row that never returns +0.11.
+3. **Same play.** Bundle M changes no step: the 46 good-control runs match the same trees without it, and all 195 candidate runs match the gate run of 652b5d63, whose `pokesim/` and `packages/` equal 9ad1695c.
+4. **Candidate diff.** No stall or error changes. Milestones change on 9 rungs, 8 up and crystal/badges_2 down (0.67 to 0.33), and three rungs gain a story kind. These come from main's commits since the baseline was written, not from bundle M, so they stop this write and a refresh at main goes first.
+5. **Reported only.** Unresolved share, mean (max): bad base 6.08% (17.26%), bad head 6.47% (17.44%), item 1 base 11.77% (47.04%), item 1 head 7.86% (24.98%), candidate 13.42% (gold/post_game 58.8%). Neither control rung earns a story milestone in 108,000 frames on any seed, so the first-hit report is empty there.
 
 ## 6. What bundle M adds
 
