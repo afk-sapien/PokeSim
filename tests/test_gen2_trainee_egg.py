@@ -331,7 +331,7 @@ def tidied(policy, snapshot, pc=None):
         if rows[index][1] < shortcut.amount:
             raise Abort('The quantity box never reaches the amount.')
     except Abort:
-        policy.blocked[policy.task_key(task)] = REFUSED_SHORTCUT.until(policy.clock)
+        policy.block(task, snapshot.active_box)
         return False
     left = rows[index][1] - shortcut.amount
     rows[index:index + 1] = [(task.item, left)] if left else []
@@ -591,13 +591,16 @@ def test_a_tidy_for_the_egg_the_game_keeps_refusing_costs_the_egg_never_the_proj
     party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
     policy, snapshot = setup(data, party, 1, stored=[holder], bag=spare(data, 20))
     assert plan(policy, snapshot).key == 'collection_tidy'
-    project, item = policy.collection['training'], policy.collection['tidy_item']
+    project = policy.collection['training']
     results = []
     for _ in range(3):
+        # The tidy asks to put the item away, then to toss it, and the game refuses both.
         until = REFUSED_SHORTCUT.until(policy.clock)
-        for task in (PutAway(item, 1), Toss(item, 1)):
-            policy.blocked[policy.task_key(task)] = until
-        results.append(arrive(policy, snapshot))
+        while (result := arrive(policy, snapshot)) == 'a':
+            assert isinstance(policy.menu, (PutAway, Toss))
+            policy.block(policy.menu, None)
+            policy.menu = None
+        results.append(result)
         policy.clock = until
     # The third refusal in a row sets the egg aside, and the project trains on with the share.
     assert results == ['wait', 'wait', 'b']
@@ -674,14 +677,16 @@ def test_a_new_tall_trainee_takes_the_egg_from_the_old_one(data):
 
 
 def refuse(policy, snapshot, times):
-    """What arriving answers each time the game refuses the planned item task, ``times`` blocks in a row."""
+    """What arriving answers each time the game refuses the planned item task, ``times`` blocks in a row. Each
+    round the project asks for the task once the last block ended, and the game refuses it."""
+    from pokesim.gen2.menus import block_key
     from pokesim.gen2.training import arrive
-    assert arrive(policy, snapshot) == 'wait'
-    key = policy.task_key(policy.menu)
     results = []
     for _ in range(times):
+        assert arrive(policy, snapshot) == 'wait' and policy.menu is not None
+        key = block_key(policy.menu, snapshot.active_box)
+        policy.block(policy.menu, snapshot.active_box)
         policy.menu = None
-        policy.blocked[key] = REFUSED_SHORTCUT.until(policy.clock)
         results.append(arrive(policy, snapshot))
         policy.clock = policy.blocked[key]
     return results
@@ -770,9 +775,10 @@ def test_a_boxed_egg_comes_out_once_a_carried_egg_hatches_and_hatching_goes_on_a
     # The carried egg is a cycle from hatching, so the fetch waits for it.
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.startswith('Walk to hatch the egg')
-    # The hatched partner is a spare, and it makes room for the holder rather than for another egg.
+    # The hatched partner is a spare, and the hatching trip brings the holder out in its slot ahead of the
+    # boxed egg.
     snapshot.party = (*party[:5], mon(30, 5, position=5))
-    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert policy.collection['share_holder'] == identity(holder)
     # The holder comes out, its egg goes to the trainee and the share to the bag.
     holder.box, holder.position = None, 5
@@ -890,9 +896,10 @@ def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
     # The egg goes to the current box, and the holder comes out in its slot.
     assert menu(policy, snapshot) == ('a', ('Storage', 'DEPOSIT', 5)) and play(policy, snapshot)
     assert (eggs[0].box, eggs[0].position) == (0, 5)
-    assert plan(policy, snapshot).key == 'collection_train_pc'
+    # With an egg in the box, the hatching trip takes the fetch over and brings the holder out first.
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('ChangeBox', 2)) and play(policy, snapshot)
-    assert plan(policy, snapshot).key == 'collection_train_pc'
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 4)) and play(policy, snapshot)
     assert snapshot.party[5] is holder
     assert plan(policy, snapshot).key == 'collection_take'
@@ -909,6 +916,261 @@ def test_the_egg_sent_to_the_pc_for_the_fetch_comes_back_out_to_hatch(data):
     assert plan(policy, snapshot).key == 'collection_hatch_pc'
     assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 5)) and play(policy, snapshot)
     assert snapshot.party[5] is eggs[0]
+
+
+def first_tall(data):
+    """A level tall enough to lead on the map a walk tries first (training.site), which stands for the walk's map
+    until journey picks it."""
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2 import training
+    top = training.wild_levels(Policy(data, seed=1, starter='cyndaquil'))[data.map_ids[training.SITE]]
+    return top + training.LEAD_MARGIN
+
+
+def test_the_first_hatch_trip_brings_the_egg_holder_out_so_no_second_visit_follows(data):
+    """Gold's first PC visit of a project brought two eggs out, the egg fetch then sent one back to the PC to
+    make room for the holder, and a second visit after the give brought it out again, 4,812 to 4,836 frames on
+    every seed. The holder now comes out in the first visit's box session, and the egg left in the box waits for
+    the next hatch, whose visit happens anyway."""
+    from pokesim.gen2.training import identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=9, position=0)
+    far, near = egg(30, box=2, position=0, cycles=17), egg(31, box=0, position=0, cycles=5)
+    trainee = mon(3, first_tall(data), held=share, position=1)
+    party = [mon(1, 100), trainee, *fielders(2)[:2], mon(50, 30, position=4), mon(51, 30, position=5)]
+    policy, snapshot = setup(data, party, 1, stored=[holder, far, near])
+    snapshot.active_box = 2
+    # The eggs' species is not registered yet, so each one is worth hatching.
+    snapshot.owned = snapshot.owned - {far.species}
+    steps = []
+    while (goal := plan(policy, snapshot)).key == 'collection_hatch_pc':
+        result, step = menu(policy, snapshot)
+        assert result == 'a' and play(policy, snapshot) and len(steps) < 10
+        steps.append(step)
+    # The holder comes out first, then one egg in the slot the next spare frees.
+    assert steps == [('Storage', 'DEPOSIT', 4), ('ChangeBox', 9), ('Storage', 'WITHDRAW', 0),
+                     ('Storage', 'DEPOSIT', 4), ('ChangeBox', 0), ('Storage', 'WITHDRAW', 0)]
+    assert snapshot.party[4:] == (holder, near) and policy.collection['share_holder'] == identity(holder)
+    # The egg comes off the holder and goes to the trainee, and the share goes to the bag.
+    assert goal.key == 'collection_take'
+    assert task(policy, snapshot) == ('wait', ('Take', 4)) and play(policy, snapshot)
+    assert plan(policy, snapshot).key == 'collection_equip'
+    assert task(policy, snapshot) == ('wait', ('Give', lucky, 1)) and play(policy, snapshot)
+    assert trainee.held_item == lucky and snapshot.items == ((share, 1),)
+    # No second visit: the carried egg walks, and the boxed one comes out once it hatches.
+    assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
+    assert plan(policy, snapshot).key == 'collection_train'
+    snapshot.party = (*snapshot.party[:5], mon(31, 5, position=5))
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+
+
+def test_a_holder_the_pc_will_not_hand_over_costs_the_egg_and_the_eggs_still_come_out(data):
+    """The hatching trip brings the egg's holder out ahead of the eggs. A pull the game refused named the holder
+    again on every step, so the trip spent its whole budget on it, stood hatching down and brought no egg out.
+    Each refused pull now costs the egg, as a refused give does, and an egg comes out while the block lasts."""
+    from pokesim.gen2.breeding import HATCH_KEY
+    from pokesim.gen2.menus import block_key
+    from pokesim.gen2.standdown import egg_key, standing_down, train_key
+    from pokesim.gen2.training import ITEM_REFUSALS, identity
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=9, position=0)
+    eggs = [egg(30 + i, box=0, position=1 + i) for i in range(ITEM_REFUSALS)]
+    trainee = mon(3, first_tall(data), held=share, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, stored=[holder, *eggs])
+    # The eggs' species is not registered yet, so each one is worth hatching.
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    project = policy.collection['training']
+    steps = []
+    while (goal := plan(policy, snapshot)).key == 'collection_hatch_pc':
+        result, step = menu(policy, snapshot)
+        assert result == 'a' and len(steps) < 4 * ITEM_REFUSALS
+        steps.append(step)
+        if step == ('Storage', 'WITHDRAW', 0):
+            # The game refuses the holder's pull and blocks it for a minute.
+            policy.block(policy.menu, snapshot.active_box)
+            policy.menu = None
+        else:
+            assert play(policy, snapshot)
+        # Each step at the PC takes a third of the block.
+        policy.clock += REFUSED_SHORTCUT.frames // 3
+    assert steps == [('ChangeBox', 9), ('Storage', 'WITHDRAW', 0), ('ChangeBox', 0), ('Storage', 'WITHDRAW', 1)] * 3
+    assert snapshot.party[2:] == tuple(eggs) and holder in snapshot.stored
+    # The third refusal sets the egg aside. Hatching and the project go on, and the trainee keeps the share.
+    assert standing_down(policy, egg_key(project)) and not standing_down(policy, HATCH_KEY)
+    assert policy.collection['training']['identity'] == identity(trainee)
+    assert not standing_down(policy, train_key(identity(trainee)))
+    assert goal.key == 'collection_train' and trainee.held_item == share
+
+
+def test_an_egg_whose_pull_the_game_refused_waits_while_the_others_come_out(data):
+    """An egg whose pull the game refused was named again on every step until its block ended. It waits in the
+    box, and the other eggs come out."""
+    from pokesim.gen2.menus import Storage, block_key
+    eggs = [egg(30, box=0, position=0), egg(31, box=0, position=1)]
+    policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 0)] = REFUSED_SHORTCUT.until(policy.clock)
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 1))
+
+
+def egg_holder_trip(data, eggs):
+    """A trainee tall enough for the Lucky Egg, whose holder waits in box 9 slot 0, and ``eggs`` in the PC worth
+    hatching, planned up to the hatching trip that brings the holder out ahead of them."""
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    holder = mon(7, 40, held=lucky, box=9, position=0)
+    trainee = mon(3, first_tall(data), held=share, position=1)
+    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, stored=[holder, *eggs])
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    return policy, snapshot
+
+
+def test_a_refused_pull_at_the_holders_slot_in_another_box_costs_the_project_nothing(data):
+    """A refusal blocked a pull by its slot alone, so an egg the game refused in box 2 slot 0 blocked the holder
+    in box 9 slot 0 too, and was charged to the Lucky Egg (the third such charge stood the egg down). The block
+    names the box now, so the holder still comes out first and nothing is charged."""
+    from pokesim.gen2.menus import Storage, block_key
+    policy, snapshot = egg_holder_trip(data, [egg(30, box=2, position=0), egg(31, box=0, position=1)])
+    policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 2)] = REFUSED_SHORTCUT.until(policy.clock)
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 9))
+    assert not policy.collection['training'].get('refused')
+
+
+def test_a_refusal_counts_only_against_the_project_that_asked(data):
+    """A block names the task and, for a pull, the box and slot, never the Pokémon or the errand that asked. A
+    block left by another project, or by an errand that asked for the same give, was charged to this project's
+    item. Only a refusal of the project's own request counts now, once, and any other block is waited out free."""
+    from pokesim.gen2.menus import Give, Storage, block_key
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1), egg(32, box=0, position=2)])
+    project, other = policy.collection['training'], {'identity': [9, [9, 0, 0, 0]]}
+    # Another project asked for the pull at the holder's box and slot, and the game refused it.
+    ask(policy, other, Storage('WITHDRAW', 0, 2))
+    policy.block(policy.menu, 9)
+    policy.menu = None
+    until = policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 9)]
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 1)) and not project.get('refused')
+    assert play(policy, snapshot)
+    # Once the block ends the trip asks for the holder, and the game refuses that pull.
+    policy.clock = until
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot) == ('a', ('ChangeBox', 9)) and play(policy, snapshot)
+    assert menu(policy, snapshot) == ('a', ('Storage', 'WITHDRAW', 0))
+    policy.block(policy.menu, 9)
+    policy.menu = None
+    refused = policy.blocked[block_key(Storage('WITHDRAW', 0, 2), 9)]
+    assert plan(policy, snapshot).key == 'collection_hatch_pc'
+    assert menu(policy, snapshot)[0] == 'a' and project['refused'] == [refused]
+    # The same holds for an item task: a give some other errand asked for, which the game refused.
+    give = Give(data.items['LUCKY_EGG'], 1)
+    policy.block(give, None)
+    assert held_back(policy, give, project, egg=True) == 'wait' and project['refused'] == [refused]
+
+
+def test_a_refusal_counts_only_against_the_goal_that_asked_for_the_same_trainee(data):
+    """A request was marked with the trainee alone, while an egg refusal is charged to the trainee's project for
+    one goal. A rewind from one goal to another for the same trainee charged the other goal's egg for a give it
+    never asked for. The mark names the project's trainee and goal now, so only the project that asked pays."""
+    from pokesim.gen2.menus import Give, block_key
+    from pokesim.gen2.standdown import project_scope
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    project = policy.collection['training']
+    tower = {**{key: value for key, value in project.items() if key != 'refused'}, 'terminal': True, 'level_goal': 99}
+    assert project_scope(tower) != project_scope(project)
+    give = Give(data.items['LUCKY_EGG'], 1)
+    ask(policy, project, give)
+    policy.block(give, None)
+    policy.menu = None
+    assert held_back(policy, give, tower, egg=True) == 'wait' and not tower.get('refused')
+    assert held_back(policy, give, project, egg=True) == 'wait'
+    assert project['refused'] == [policy.blocked[block_key(give, None)]]
+
+
+def test_a_request_resumed_from_a_save_still_names_the_project_that_asked(data):
+    """The request's mark was kept on the task outside its fields, and a menu restored from a save keeps only its
+    fields, so a give the worker resumed from its autosave lost the mark and a real refusal of it was waited out
+    without counting. The mark is a saved field of the task now."""
+    import json
+    from pokesim.gen2.menus import Give, block_key
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    ask(policy, policy.collection['training'], Give(data.items['LUCKY_EGG'], 1))
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    project, give = policy.collection['training'], policy.menu
+    policy.block(give, None)
+    policy.menu = None
+    assert held_back(policy, give, project, egg=True) == 'wait'
+    assert project.get('refused') == [policy.blocked[block_key(give, None)]]
+
+
+def test_eggs_the_game_refused_wait_in_the_box_and_cost_the_trip_nothing(data):
+    """With only eggs whose pull the game refused left, each step named a blocked pull again, which spent the
+    trip's budget and stood hatching down while the blocks lasted. Such eggs wait in the box now: no trip starts
+    for them, a running one ends, and only HATCH_REFUSALS trips ended that way stand hatching down."""
+    from pokesim.gen2.breeding import HATCH_KEY, HATCH_REFUSALS, hatch_arrive
+    from pokesim.gen2.menus import Storage, block_key
+    from pokesim.gen2.standdown import standing_down
+    eggs = [egg(30, box=0, position=0), egg(31, box=3, position=0)]
+    policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    for row in eggs:
+        policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
+    assert plan(policy, snapshot).key != 'collection_hatch_pc'
+    for trip in range(HATCH_REFUSALS):
+        # Each trip that ends this way met a refusal of its own, so its blocks end on a later frame.
+        policy.clock += 1
+        for row in eggs:
+            policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
+        policy.collection['hatch_fill'] = True
+        assert hatch_arrive(policy, snapshot) == 'b' and policy.menu is None
+        assert 'hatch_fill' not in policy.collection and 'hatch_ops' not in policy.collection
+        assert standing_down(policy, HATCH_KEY) is (trip == HATCH_REFUSALS - 1)
+
+
+def test_a_hatching_trip_replayed_from_a_restored_save_counts_its_refusal_once(data):
+    """Restoring a save made while a trip was filling replayed the trip's one refusal, and the live count survives
+    a load, so restoring the same save twice could stand all hatching down after one refusal. Each block counts
+    once, by the frame it ends on, however often a restored save replays it."""
+    import json
+    from pokesim.gen2.breeding import HATCH_KEY, hatch_arrive
+    from pokesim.gen2.menus import Storage, block_key
+    from pokesim.gen2.standdown import standing_down
+    eggs = [egg(30, box=0, position=0), egg(31, box=3, position=0)]
+    policy, snapshot = setup(data, [mon(1, 100), mon(3, 40, position=1)], 1, stored=eggs)
+    snapshot.owned = snapshot.owned - {eggs[0].species}
+    policy.collection['hatch_fill'] = True
+    saved = json.loads(json.dumps(policy.state_dict()))
+    for row in eggs:
+        policy.blocked[block_key(Storage('WITHDRAW', row.position, 2), row.box)] = REFUSED_SHORTCUT.until(policy.clock)
+    for load in range(3):
+        if load:
+            policy.load_state_dict(json.loads(json.dumps(saved)))
+            assert policy.collection['hatch_fill']
+        assert hatch_arrive(policy, snapshot) == 'b' and 'hatch_fill' not in policy.collection
+    assert not standing_down(policy, HATCH_KEY)
+
+
+def test_a_give_refusal_replayed_from_a_restored_save_counts_once(data):
+    """The same hole on the training side: a project restored from a save made before a refusal lacks that
+    refusal in its record, so each restore counted the one live block again until the egg stood down."""
+    import json
+    from pokesim.gen2.menus import Give
+    from pokesim.gen2.standdown import egg_key, standing_down
+    from pokesim.gen2.training import ask, held_back
+    policy, snapshot = egg_holder_trip(data, [egg(31, box=0, position=1)])
+    ask(policy, policy.collection['training'], Give(data.items['LUCKY_EGG'], 1))
+    saved = json.loads(json.dumps(policy.state_dict()))
+    give = policy.menu
+    policy.block(give, None)
+    for load in range(3):
+        if load:
+            policy.load_state_dict(json.loads(json.dumps(saved)))
+        project = policy.collection['training']
+        assert held_back(policy, give, project, egg=True) == 'wait'
+    assert not standing_down(policy, egg_key(project))
 
 
 def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
@@ -929,6 +1191,33 @@ def test_with_no_share_in_the_save_a_tall_trainee_still_takes_the_egg(data):
     snapshot.pockets['items'] = list(snapshot.items)
     goal = plan(policy, snapshot)
     assert goal.key == 'collection_train' and goal.label.endswith('in the lead')
+
+
+def test_a_give_keeps_its_goal_while_the_egg_is_in_neither_place(data):
+    """The game takes a given item out of the bag a moment before the trainee holds it, 84 to 192 frames on
+    Crystal and Silver. The picker read the bag in that window, found the egg nowhere and planned the walk, so
+    the give's last frames went to the walk and the held item it handed over counted for neither goal."""
+    from pokesim.gen2.training import stored_holder, trainee_slot
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    # A trainee that swaps its share for the egg, and one in a save with no share.
+    for held in (share, 0):
+        party = [mon(1, 100), mon(3, tall(data), held=held, position=1)]
+        policy, snapshot = setup(data, party, 1, bag=[(lucky, 1)])
+        assert plan(policy, snapshot).key == 'collection_equip'
+        assert task(policy, snapshot) == ('wait', ('Give', lucky, 1))
+        readers = trainee_slot(policy, snapshot), stored_holder(policy, snapshot)
+        # The egg is out of the bag and the held byte is not written yet.
+        snapshot.items = ()
+        snapshot.pockets['items'] = []
+        assert plan(policy, snapshot).key == 'collection_equip'
+        # The other readers of the wanted item answer as they did before the give.
+        assert (trainee_slot(policy, snapshot), stored_holder(policy, snapshot)) == readers
+        party[1].held_item = lucky
+        if held:
+            snapshot.items = ((share, 1),)
+            snapshot.pockets['items'] = list(snapshot.items)
+        assert policy.menu.finished(snapshot)
+        assert plan(policy, snapshot).key == 'collection_train'
 
 
 def test_with_no_share_in_the_save_a_full_bag_is_tidied_before_the_egg_comes_out(data):

@@ -4,7 +4,7 @@ Item, mart, PC, party, box change, Move Deleter and battle menus run Core shortc
 input per policy step. The tasks kept here cover menus Core has no shortcut for: the radio, the
 Day Care and showing a Pokémon to a person.
 """
-from dataclasses import KW_ONLY, dataclass, fields
+from dataclasses import KW_ONLY, dataclass, field, fields
 import re
 
 from pokecore.shortcuts import (BuyItem, ChangeBox as CoreChangeBox, ChooseMove, DeleteMove, DepositItem, DepositPokemon,
@@ -188,6 +188,8 @@ class CoreTask:
     phase: str = 'start'
     steps: int = 0
     exit_steps: int = 0
+    # The project that asked for this task (training.ask), saved with it so a resumed request still names it.
+    asked_by: str | None = field(default=None, compare=False)
 
     battle = False
     # Screens the machine starts from. None lets the machine open the menus itself.
@@ -449,6 +451,14 @@ class Storage(CoreTask):
     def after(self, done):
         # The policy changes to a box with room and starts the deposit again.
         self.box_full = not done.completed and 'box is full' in done.outcome.lower()
+
+
+def block_key(task, box):
+    """The key a refusal of ``task`` is blocked under (policy.menus). A withdrawal takes its slot from the box
+    open at the time (``box``), and a refusal of a slot in one box says nothing of the same slot in another, so
+    the key names the box. The task_repeat count keeps the task's own key, as a repeat is one in any box."""
+    key = task.key() if hasattr(task, 'key') else (type(task).__name__,)
+    return (*key, box) if isinstance(task, Storage) and task.operation != 'DEPOSIT' else key
 
 
 @dataclass

@@ -8,10 +8,10 @@ from itertools import combinations
 
 from pokecore.gen2.breeding import branch_parents, descendants_wanted, egg_lines, free_slots, offspring
 
-from .menus import ChangeBox, DayCare, Storage
+from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
 from ..planning.ledger import FIELD_MOVES
-from .training import identity, level_lead_slot
+from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
 
 # Eggs carried at once while hatching the ones stored in the PC. The rest of the party stays free for
@@ -24,6 +24,9 @@ HATCH_OPS = 30
 HATCH_WAIT = 1
 HATCH_KEY = 'hatch'
 BREED_KEY = 'breed'
+# Hatching trips that ended with the pull of every egg left refused, after which hatching stands down rather
+# than walk back to the PC each minute for eggs the game will not hand over.
+HATCH_REFUSALS = 3
 
 
 def member(mon, project, index):
@@ -312,22 +315,34 @@ def hatching(policy, snapshot, Goal):
     from .standdown import standing_down
     state = policy.collection
     carried = sum(getattr(mon, 'egg', False) for mon in snapshot.party)
-    # Only eggs that add something get a trip. The rest stay boxed rather than hold up training.
-    boxed = any(_hatches(policy, snapshot, getattr(snapshot, 'stored', ())))
+    stored = getattr(snapshot, 'stored', ())
+    # Only eggs that add something get a trip, and only ones whose pull the game did not refuse lately. The rest
+    # stay boxed rather than hold up training.
+    hatches = list(_hatches(policy, snapshot, stored))
+    boxed = any(not pull_blocked(policy, snapshot, mon) for mon in hatches)
+    if not boxed and carried < HATCH_BATCH and state.get('hatch_fill') and hatches:
+        refused_trip(policy, snapshot, hatches)
     # A Battle Tower run or a Time Capsule restore needs an exact party, so the eggs wait for it.
     if (not boxed or carried >= HATCH_BATCH or state.get('breeding') or state.get('tower')
             or state.get('time_capsule_restore') or standing_down(policy, HATCH_KEY) or carried and not state.get('hatch_fill')):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee, or the holder of the item its training fetches, waiting in the PC needs the party slot, so the
-    # eggs wait for it. With no training left the holder's name stands for no fetch.
+    # A trainee waiting in the PC needs the party slot, so the eggs wait for it. The holder of the item its walk
+    # fetches comes out ahead of the eggs instead (hatch_arrive).
     project = state.get('training') or {}
-    waiting = [key for key in (project.get('identity'), project and state.get('share_holder')) if key]
-    if waiting and any(identity(mon) in waiting for mon in getattr(snapshot, 'stored', ())):
+    if project and any(identity(mon) == project['identity'] for mon in getattr(snapshot, 'stored', ())):
         return None
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
+        # Once the holder is out the trip ends with the party full. The give makes the holder a spare, and
+        # going back to the PC to swap it for one more egg would be a second visit. The eggs left in the box
+        # come out with the next trip, once the carried ones hatch.
+        if holder_out(policy, snapshot):
+            state.pop('hatch_fill', None)
+            state.pop('hatch_ops', None)
         return None
+    if project and 'share_holder' not in state and (holder := stored_holder(policy, snapshot)) is not None:
+        state['share_holder'] = identity(holder)
     state['hatch_fill'] = True
     goal = policy.storage_goal(snapshot)
     return replace(goal, key='collection_hatch_pc', label='Bring eggs from storage to hatch')
@@ -362,12 +377,58 @@ def hatch_store(policy, snapshot):
     return max(eggs, key=lambda i: snapshot.party[i].friendship)
 
 
+def pull(snapshot, mon):
+    """The withdrawal that brings the stored ``mon`` into the party."""
+    return Storage('WITHDRAW', mon.position, len(snapshot.party))
+
+
+def pull_blocked(policy, snapshot, mon):
+    """Whether the game refused the pull of the stored ``mon`` lately, which the policy blocks for a minute by its
+    box and slot (menus.block_key)."""
+    until = getattr(policy, 'blocked', {}).get(block_key(pull(snapshot, mon), mon.box))
+    return until is not None and until > policy.clock
+
+
+def refused_trip(policy, snapshot, eggs):
+    """End a hatching trip when the game refused the pull of every egg left (``eggs``) lately, so they wait in
+    the box (pull_blocked). Such an end counts when one of its refusals is new to the count (MenuPart.charge), so
+    a trip replayed from a restored save counts once, and HATCH_REFUSALS of them stand hatching down."""
+    from .standdown import exhausted, stand_down
+    state = policy.collection
+    keys = [block_key(pull(snapshot, mon), mon.box) for mon in eggs]
+    fresh = state.pop('hatch_fill', None) and [key for key in keys if policy.charge(key)]
+    if fresh and exhausted(policy, 'refused:' + HATCH_KEY, HATCH_REFUSALS):
+        stand_down(policy, HATCH_KEY)
+    state.pop('hatch_ops', None)
+
+
 def hatch_arrive(policy, snapshot):
-    """Withdraw a stored egg, or deposit a spare partner first when the party is full."""
+    """Withdraw the holder named for the trainee's item fetch (hatching) and then a stored egg, or deposit a spare
+    partner first when the party is full.
+
+    A pull the game refused is blocked for a minute by its box and slot. While its pull is blocked the holder
+    waits, and a refusal of the pull its project asked for counts against the item it holds (training.held_back),
+    so a holder the PC will not hand over costs that item and never the eggs. An egg whose pull is blocked waits
+    in the box, and a trip with only such eggs left ends (refused_trip).
+    """
     from .standdown import stand_down
     state = policy.collection
     state['hatch_ops'] = state.get('hatch_ops', 0) + 1
-    eggs = sorted(_hatches(policy, snapshot, snapshot.stored), key=lambda mon: (mon.box != snapshot.active_box, mon.box))
+    pending = list(_hatches(policy, snapshot, snapshot.stored))
+    eggs = sorted((mon for mon in pending if not pull_blocked(policy, snapshot, mon)),
+                  key=lambda mon: (mon.box != snapshot.active_box, mon.box))
+    holder = stored_holder(policy, snapshot)
+    if holder is not None and identity(holder) == state.get('share_holder'):
+        if pull_blocked(policy, snapshot, holder):
+            held_back(policy, pull(snapshot, holder), state['training'],
+                      egg=holder.held_item == policy.data.items.get('LUCKY_EGG'), box=holder.box)
+        else:
+            eggs.insert(0, holder)
+    else:
+        holder = None
+    if pending and not eggs:
+        refused_trip(policy, snapshot, pending)
+        return 'b'
     if not eggs or state['hatch_ops'] > HATCH_OPS:
         # Nothing left to bring, or the trip keeps failing. Leave the PC and let other work go on.
         stand_down(policy, HATCH_KEY)
@@ -375,14 +436,16 @@ def hatch_arrive(policy, snapshot):
         state.pop('hatch_ops', None)
         return 'b'
     if len(snapshot.party) < 6:
-        egg = eggs[0]
-        if egg.box != snapshot.active_box:
-            policy.menu = ChangeBox(egg.box)
+        mon = eggs[0]
+        if mon.box != snapshot.active_box:
+            policy.menu = ChangeBox(mon.box)
+        elif mon is holder:
+            # The project asks for the holder, so a refusal of it counts against the project (training.held_back).
+            ask(policy, state['training'], pull(snapshot, mon))
         else:
-            brought = state.setdefault('hatching', [])
-            if egg_key(egg) not in brought:
-                brought.append(egg_key(egg))
-            policy.menu = Storage('WITHDRAW', egg.position, len(snapshot.party))
+            if mon.egg and egg_key(mon) not in state.setdefault('hatching', []):
+                state['hatching'].append(egg_key(mon))
+            policy.menu = pull(snapshot, mon)
         return 'a'
     spares = hatch_spares(policy, snapshot)
     if snapshot.box_counts[snapshot.active_box] >= 20:

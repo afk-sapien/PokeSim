@@ -119,6 +119,101 @@ def test_a_pc_swap_that_brings_the_trainee_into_the_party_is_progress_for_its_pr
     assert [event.kind for event in _goal_events('collection_train_pc', full, deposited)] == ['trainee']
 
 
+def test_experience_moves_and_heals_compare_each_party_pokemon_with_itself():
+    """The experience, taught move and heal reads paired party slots. A lead swap put each Pokémon against
+    another, so the trainee's gain went unread, and two of one species in swapped slots read one's experience,
+    moves or HP as the other's gain. Each Pokémon is compared with itself, as the level event does."""
+    def mon(dvs, **extra):
+        row = _mon('Mankey', dvs=dvs)
+        vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
+        return row
+    lead, trainee = _mon('Golem'), mon((9, 9, 9, 9))
+    trained = mon((9, 9, 9, 9), experience=9000)
+    found = _goal_events('collection_train', _snapshot([lead, trainee], []), _snapshot([trained, lead], []))
+    assert [(event.kind, event.detail) for event in found] == [('experience', 1000)]
+    for key, extra in (('collection_train', {'experience': 20000}), ('collection_hunt', {'moves': (10, 20)}),
+                       ('heal', {'hp': 80})):
+        one, two = mon((1, 1, 1, 1)), mon((2, 2, 2, 2), **extra)
+        assert _goal_events(key, _snapshot([one, two], []), _snapshot([two, one], [])) == [], key
+
+
+def test_identical_copies_pair_up_so_one_copys_gain_is_never_hidden_by_the_other():
+    """Copies with the same trainer, DVs and species are one group (progress._kept), and the group's moves were
+    read as a union and its HP and experience as sums. A move taught to one copy that the other knew read as
+    nothing, and one copy's loss hid another's heal. The group's members pair up now, and a gain counts when
+    every pairing shows it, so a swap of identical copies still reads as nothing."""
+    def mon(**extra):
+        row = _mon('Mankey')
+        vars(row).update({'moves': (10,), 'hp': 10, 'status': 0, 'pp': (5,), **extra})
+        return row
+    knows, learner = mon(moves=(10, 20)), mon()
+    found = _goal_events('collection_hunt', _snapshot([knows, learner], []),
+                         _snapshot([knows, mon(moves=(10, 20))], []))
+    assert [(event.kind, event.detail) for event in found] == [('move', 1)]
+    found = _goal_events('heal', _snapshot([mon(hp=30), mon(hp=10)], []), _snapshot([mon(hp=20), mon(hp=20)], []))
+    assert [(event.kind, event.detail) for event in found] == [('healed', 1)]
+    found = _goal_events('heal', _snapshot([mon(hp=10), mon(hp=10)], []), _snapshot([mon(hp=30), mon(hp=30)], []))
+    assert [(event.kind, event.detail) for event in found] == [('healed', 2)]
+    found = _goal_events('collection_train', _snapshot([mon(experience=100), mon(experience=300)], []),
+                         _snapshot([mon(experience=200), mon(experience=200)], []))
+    assert [(event.kind, event.detail) for event in found] == [('experience', 100)]
+    one, two = mon(hp=30, moves=(10, 20), experience=900), mon()
+    for key in ('collection_train', 'collection_hunt', 'heal'):
+        assert _goal_events(key, _snapshot([one, two], []), _snapshot([two, one], [])) == [], key
+
+
+def _egg(species, dvs):
+    egg = _mon(species, dvs=dvs)
+    egg.egg = True
+    return egg
+
+
+def _hatch_trip():
+    """A Gold hatch trip with a full party: the read the span opened on, the read after the Pokémon that
+    hatched went to the box, and the read after a stored egg came into the party."""
+    team = [_mon(species) for species in ('Typhlosion', 'Pidgeot', 'Golem', 'Lapras')]
+    hatched, carried, stored = _mon('Togepi', dvs=(7, 7, 7, 7)), _egg('Togepi', (8, 8, 8, 8)), _egg('Togepi', (9, 9, 9, 9))
+    opened = _snapshot(team + [hatched, carried], [stored])
+    deposited = _snapshot(team + [carried], [stored, hatched])
+    withdrawn = _snapshot(team + [carried, stored], [hatched])
+    return opened, deposited, withdrawn
+
+
+def test_a_hatch_trip_that_brings_a_stored_egg_into_the_slot_a_party_pokemon_left_is_progress():
+    # A Gold run past the League hatched an egg with a full party. The trip after it sent the Pokémon that
+    # hatched to the box and brought the next stored egg into the party, and all 8,298 frames read as wasted.
+    opened, deposited, withdrawn = _hatch_trip()
+    assert [(event.kind, event.detail) for event in
+            _goal_events('collection_hatch_pc', deposited, withdrawn, opened=opened)] == [('egg', 1)]
+    # The same swap means nothing to other goals, and a read that cannot be read gains nothing.
+    assert _goal_events('collection_hunt', deposited, withdrawn, opened=opened) == []
+    withdrawn.valid = False
+    assert _goal_events('collection_hatch_pc', deposited, withdrawn, opened=opened) == []
+
+
+def test_a_deposit_alone_or_a_withdrawal_alone_on_a_hatch_trip_gains_nothing():
+    opened, deposited, withdrawn = _hatch_trip()
+    # The deposit frees a slot that no egg has taken yet.
+    assert _goal_events('collection_hatch_pc', opened, deposited, opened=opened) == []
+    # A withdrawal into a slot that was free when the span opened grows the party.
+    assert _goal_events('collection_hatch_pc', deposited, withdrawn, opened=deposited) == []
+    # A stored Pokémon that is no egg, such as the holder of the trainee's item, is no egg brought to hatch.
+    holder = _mon('Chansey', dvs=(6, 6, 6, 6))
+    boxed = _snapshot(deposited.party, deposited.stored + [holder])
+    brought = _snapshot(deposited.party + [holder], deposited.stored)
+    assert _goal_events('collection_hatch_pc', boxed, brought, opened=_snapshot(opened.party, [*opened.stored, holder])) == []
+
+
+def test_a_hatch_trip_span_is_found_by_its_egg_and_a_deposit_alone_stays_wasted(monkeypatch, tmp_path):
+    # The egg's read sees the deposit before it through the read the span opened on.
+    opened, deposited, withdrawn = _hatch_trip()
+    trip = [('story', opened), ('collection_hatch_pc', deposited), ('collection_hatch_pc', withdrawn),
+            ('story', withdrawn), ('story', withdrawn)]
+    assert _audit(monkeypatch, tmp_path / 'trip.json', trip)['wasted'] == {}
+    cut = [('story', opened), ('collection_hatch_pc', deposited), ('story', deposited), ('story', deposited)]
+    assert _audit(monkeypatch, tmp_path / 'cut.json', cut)['wasted'] == {'collection_hatch_pc': 100}
+
+
 def test_an_evolution_or_a_store_for_a_linked_adventure_is_progress():
     def gen2(species, trainer_id=1, stat_exp=(0,) * 5):
         return SimpleNamespace(**vars(_mon(species, trainer_id)), egg=False, shiny=False, stat_exp=stat_exp)

@@ -420,7 +420,7 @@ def test_an_item_task_the_game_keeps_refusing_stands_the_project_down(data):
     from pokesim.gen2.training import arrive, identity
     trainee = mon(90, box=None, position=1, level=30, held_item=data.items['PEARL'])
     policy, state = shareless_policy(data, [lead(), trainee], trainee)
-    policy.blocked, policy.decisions = {}, 1000
+    policy.blocked, policy.refused_by, policy.charged, policy.decisions = {}, {}, {}, 1000
     policy.goal = Goal('collection_equip', 'Give Exp. Share to 90', 'GOLDENROD_POKECENTER_1F', 9, 2)
     policy.clock = 0
     assert arrive(policy, state) == 'wait'
@@ -428,8 +428,8 @@ def test_an_item_task_the_game_keeps_refusing_stands_the_project_down(data):
     key = policy.task_key(task)
     for refusal in range(1, 3):
         # The game refused the shortcut, so the policy blocks it for a while and the plan waits it out.
+        policy.block(policy.menu, None)
         policy.menu = None
-        policy.blocked[key] = REFUSED_SHORTCUT.until(policy.clock)
         assert arrive(policy, state) == 'wait' and policy.menu is None
         policy.clock += 1
         assert arrive(policy, state) == 'wait'
@@ -438,8 +438,8 @@ def test_an_item_task_the_game_keeps_refusing_stands_the_project_down(data):
         policy.clock = policy.blocked[key]
         assert arrive(policy, state) == 'wait' and policy.menu is not None
     # The third refusal in a row drops the project for the stand-down period.
+    policy.block(policy.menu, None)
     policy.menu = None
-    policy.blocked[key] = REFUSED_SHORTCUT.until(policy.clock)
     assert arrive(policy, state) is None
     assert policy.collection['training'] is None
     assert standing_down(policy, train_key(identity(trainee)))

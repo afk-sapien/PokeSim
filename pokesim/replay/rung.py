@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 import hashlib
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -185,13 +186,34 @@ def idle(run, frames):
         run.frame += frames
 
 
-def _goal_events(key, previous, current, cards=None, demand=None):
+def _least(rows, now, gain):
+    """The least total ``gain`` over the ways to pair a group's rows before (``rows``) with its rows after
+    (``now``). A group's members are identical copies (progress._kept), so which copy is which is unknown, and a
+    gain counts only when every pairing shows it. A group is a few party rows at most."""
+    return min(sum(gain(before, after) for before, after in zip(rows, order)) for order in permutations(now))
+
+
+def _experience(before, after):
+    return max(0, after.experience - before.experience)
+
+
+def _learned(before, after):
+    return len(set(getattr(after, 'moves', ())) - set(getattr(before, 'moves', ())) - {0})
+
+
+def _healed(before, after):
+    return int(after.hp > before.hp or bool(before.status) > bool(after.status)
+               or sum(getattr(after, 'pp', ())) > sum(getattr(before, 'pp', ())))
+
+
+def _goal_events(key, previous, current, cards=None, demand=None, opened=None):
     """The progress events of ``current`` for goal ``key``. Any goal also progresses on experience. A level
     can take many battles, and a training detour fights its battles while the policy reports the goal it
     detoured from, so a span that gained experience was not wasted. ``cards`` is the run's Pokégear cards
-    before and after, or None where the run has no Pokégear."""
+    before and after, or None where the run has no Pokégear. ``opened`` is the read the goal's span opened
+    on, or None where the caller keeps none."""
     from pokesim.planning.monitor import ProgressEvent
-    from pokesim.planning.progress import _held, events
+    from pokesim.planning.progress import _held, _kept, events
     from pokesim.policies.storage import FIELD_MOVE_GOALS
     from pokesim.stalls import evolved_for_peer
     found = events(previous, current)
@@ -200,10 +222,13 @@ def _goal_events(key, previous, current, cards=None, demand=None):
     if found == [] and previous is not None and current is not None and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True) and _held(current) < _held(previous):
         found.append(ProgressEvent('room', _held(previous) - _held(current)))
+    # The experience, move and heal reads below compare each party Pokémon with itself (_kept), as the level
+    # event does, so a lead swap or a deposit that closes the party's gap neither hides a gain nor reads one
+    # Pokémon's gain off another of its species. Identical copies pair up (_least), so one copy's gain is
+    # never hidden by another copy's moves or loss.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
-        gained = sum(after.experience - before.experience for before, after in zip(previous.party, current.party)
-                     if before.species == after.species and after.experience > before.experience)
+        gained = sum(_least(rows, now, _experience) for rows, now in _kept(previous, current))
         if gained:
             found.append(ProgressEvent('experience', gained))
     # A taught move changes only the party member's moves. An HM stays in the bag, so no other event
@@ -211,17 +236,14 @@ def _goal_events(key, previous, current, cards=None, demand=None):
     # Center, and all 2502 frames of it read as wasted.
     if previous is not None and current is not None and not found and getattr(current, 'valid', True) \
             and getattr(previous, 'valid', True):
-        learned = sum(len(set(getattr(after, 'moves', ())) - set(getattr(before, 'moves', ())) - {0})
-                      for before, after in zip(previous.party, current.party) if before.species == after.species)
+        learned = sum(_least(rows, now, _learned) for rows, now in _kept(previous, current))
         if learned:
             found.append(ProgressEvent('move', learned))
     # A heal that restores HP, status or PP was needed, so its trip is support for the goal behind it.
     # A heal that loops or repeats with nothing to restore gains nothing and stays wasted.
     if key == 'heal' and previous is not None and current is not None and not found \
             and getattr(current, 'valid', True) and getattr(previous, 'valid', True):
-        restored = sum(1 for before, after in zip(previous.party, current.party) if before.species == after.species
-                       and (after.hp > before.hp or before.status and not after.status
-                            or sum(getattr(after, 'pp', ())) > sum(getattr(before, 'pp', ()))))
+        restored = sum(_least(rows, now, _healed) for rows, now in _kept(previous, current))
         if restored:
             found.append(ProgressEvent('healed', restored))
     # A PC visit that makes another box the current one keeps the held count, so no other event shows it,
@@ -263,6 +285,21 @@ def _goal_events(key, previous, current, cards=None, demand=None):
         moved = sum((after - before).values()) or sum((before - after).values())
         if moved:
             found.append(ProgressEvent('trainee', moved))
+    # A hatch trip with a full party sends a Pokémon to the box, after a hatch the one that hatched, and
+    # brings a stored egg into the slot it freed. The trip keeps the held count, so no other event shows it,
+    # yet the egg is the whole of its goal. Neither half alone gains anything: the egg counts on the read
+    # that brings it, once the party is back to its size on the read the span opened on and a Pokémon of
+    # that party is in the box. A Gold run past the League hatched an egg with a full party, and all 8,298
+    # frames of the trip that swapped it for the next egg read as wasted.
+    if key == 'collection_hatch_pc' and opened is not None and previous is not None and current is not None \
+            and not found and all(getattr(read, 'valid', True) for read in (opened, previous, current)) \
+            and len(current.party) == len(opened.party):
+        party, stored = set(map(_identity, previous.party)), set(map(_identity, getattr(previous, 'stored', ())))
+        now, boxed = set(map(_identity, current.party)), set(map(_identity, getattr(current, 'stored', ())))
+        eggs = sum(1 for mon in current.party if getattr(mon, 'egg', False) and _identity(mon) in stored - party)
+        left = sum(1 for mon in opened.party if not getattr(mon, 'egg', False) and _identity(mon) in boxed - now)
+        if eggs and left:
+            found.append(ProgressEvent('egg', min(eggs, left)))
     # An evolution keeps the held count, so no other event shows one that makes a copy a linked adventure
     # wants (stalls.evolved_for_peer), yet it is the whole of a stone's goal. ``demand`` is the run's peer
     # demand. A Crystal run past the League whose stones went only to spare copies made nine of them, and
@@ -412,7 +449,6 @@ def run_one(args, watch=None):
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
         titles.setdefault(line, title)
-        found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None))
         if span is None or span[0] != line:
             fighting = bool(getattr(snapshot, 'in_battle', 0))
             if paused is not None and paused[0] == line:
@@ -426,8 +462,10 @@ def run_one(args, watch=None):
                 if paused is not None and not fighting:
                     close(paused, 'dropped')
                     paused = None
-                span = [line, 0, False, trace.open(line, key, before, snapshot, cards)]
+                # The read the span opens on stays with it, so a goal event can see a step before this one.
+                span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
+        found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
         if seeds is not None and seeded != key:
             seeds.start(run, key)
         seeded = key
