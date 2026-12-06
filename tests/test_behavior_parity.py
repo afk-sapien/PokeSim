@@ -118,15 +118,20 @@ def test_a_league_reward_with_every_box_full_is_declined_and_stays_owed(tmp_path
 
 # 2. A stall with no progress.
 
-def save():
-    return SimpleNamespace(name='auto-1.state', stat=lambda: SimpleNamespace(st_mtime=0))
+def save(name='auto-1.state'):
+    return SimpleNamespace(name=name, stat=lambda: SimpleNamespace(st_mtime=0))
 
 
 def step(title):
     return 'give up' if title.startswith('Gave up') else 'report' if title.startswith('Stuck?') else title
 
 
-def gen1_ladder():
+def saves(steps, fresh):
+    """The autosaves a ladder reloads from: a new one before each reload when ``fresh``, else always the same."""
+    return lambda: [save(f'auto-{steps.count("reload")}.state') if fresh else save()]
+
+
+def gen1_ladder(fresh=True):
     from pokesim.emulator import Emulator
     steps = []
     policy = SimpleNamespace(collection=SimpleNamespace(project={'method': 'grass'}, abandon=lambda reason: True),
@@ -134,9 +139,10 @@ def gen1_ladder():
     emu = SimpleNamespace(policy=policy, supervisor=Supervisor(), reloads=0, input_epoch=0, loop_guard=None, frame=10 ** 6,
                           play_clock=PlayClock(), adventure_seed=7,
                           snapshot=SimpleNamespace(started=True, map_name='Route 1', map=12, in_battle=0, valid=True),
-                          store=SimpleNamespace(autosaves=lambda: [save()], checkpoint_metadata=lambda path: {'frame': 0},
+                          store=SimpleNamespace(autosaves=saves(steps, fresh), checkpoint_metadata=lambda path: {'frame': 0},
                                                 state_path=lambda key: None),
-                          _restore_first_valid=lambda candidates: steps.append('reload'), _tick=lambda frames: None,
+                          _restore_first_valid=lambda candidates: steps.append('reload') or candidates[0],
+                          _tick=lambda frames: None,
                           _behind_barrier=lambda metadata: False, _state_bytes=lambda: b'',
                           _handle_events=lambda events, snap: steps.extend(step(e.title) for e in events))
     for _ in range(20):
@@ -146,7 +152,7 @@ def gen1_ladder():
     return steps
 
 
-def gen2_ladder():
+def gen2_ladder(fresh=True):
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Goal
     steps = []
@@ -158,7 +164,7 @@ def gen2_ladder():
                           play_clock=PlayClock(), adventure_seed=7,
                           snapshot=SimpleNamespace(started=True, valid=True, map_name='Route 1', in_battle=0,
                                                    hall_of_fame_count=0),
-                          store=SimpleNamespace(autosaves=lambda: [save()], checkpoint_metadata=lambda path: {'frame': 0},
+                          store=SimpleNamespace(autosaves=saves(steps, fresh), checkpoint_metadata=lambda path: {'frame': 0},
                                                 get=lambda key: None, state_path=lambda key: None),
                           _behind_barrier=lambda metadata: False, _reset_watch=lambda: None, _tick=lambda frames: None,
                           _load_state_file=lambda path: steps.append('reload'), _state_bytes=lambda: b'',
@@ -179,6 +185,11 @@ def test_both_stall_ladders_reload_twelve_times_then_give_up():
 def test_both_stall_ladders_climb_the_same_rungs_in_the_same_order():
     assert gen1_ladder() == gen2_ladder()
     assert gen1_ladder()[:4] == ['reload', 'reload', 'report', 'reload']
+
+
+def test_both_stall_ladders_give_up_before_a_third_load_of_one_save():
+    """A third load of the one save the ladder has would replay the same trouble, so both give up in its place."""
+    assert gen1_ladder(fresh=False) == gen2_ladder(fresh=False) == ['reload', 'reload', 'give up']
 
 
 # 3. A marathon checkpoint.

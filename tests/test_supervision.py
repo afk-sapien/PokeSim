@@ -141,7 +141,7 @@ def test_the_counts_live_in_the_adventure_store(tmp_path):
     supervisor = Supervisor(store)
     supervisor.climb('no progress', never)
     assert store.get(KEY) == {'reloads': 1, 'exhausted': False, 'battle': None, 'league': [0, 0], 'losses': {},
-                              'hold': None, 'noted': None, 'until': None, 'until_battle': None}
+                              'hold': None, 'noted': None, 'until': None, 'until_battle': None, 'streak': None}
     assert Supervisor(store).reloads == 1
 
 
@@ -236,3 +236,71 @@ def test_a_boss_attempt_holds_the_ladder_and_a_loss_puts_it_back():
     assert supervisor.reloads == 0 and supervisor.held is None
     supervisor.lost()
     assert supervisor.reloads == 0
+
+
+def test_loads_of_one_save_count_until_durable_progress():
+    supervisor = Supervisor()
+    assert [supervisor.reloaded('auto-1') for _ in range(3)] == [1, 2, 3]
+    # Another save starts the count again.
+    assert supervisor.reloaded('auto-2') == 1
+    # The first look only sets the bests, and experience is no durable progress.
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    assert supervisor.progressed(seen(pokemon(1000)), 3, 0)
+    assert supervisor.reloaded('auto-2') == 2
+    # A badge is, and it ends the streak.
+    supervisor.progressed(seen(pokemon(1000), badges=3), 3, 0)
+    assert supervisor.streak is None and supervisor.reloaded('auto-2') == 1
+
+
+def stalled_twice(supervisor, save='auto-1'):
+    """Two no-progress reloads that each loaded ``save``."""
+    for _ in range(supervision.REPEAT_LOADS):
+        assert supervisor.climb('no progress', never, target=lambda: save).kind == RELOAD
+        supervisor.reloaded(save)
+
+
+def test_a_third_load_of_the_same_save_gives_up_and_shows_the_help_request_until_the_stand_down_ends():
+    supervisor, gave_up = Supervisor(), []
+    stalled_twice(supervisor, 'auto-2')
+    # A reload to another save loads as before.
+    assert supervisor.climb('no progress', never, target=lambda: 'auto-1').kind == RELOAD
+    supervisor.reloaded('auto-1')
+    assert supervisor.climb('no progress', never, target=lambda: 'auto-1').kind == RELOAD
+    supervisor.reloaded('auto-1')
+    rung = supervisor.climb('no progress', lambda: gave_up.append(1) or 5000, target=lambda: 'auto-1')
+    assert (rung.kind, gave_up, supervisor.reloads, supervisor.stalled) == (GIVE_UP, [1], 0, False)
+    # Play goes on, and the status asks for help until the wide stand-down ends on the PlayClock.
+    assert supervisor.stuck(None, 4999) and not supervisor.stuck(None, 5000)
+    assert supervisor.help_request(None, 4999)['reason'] == supervision.STOPPED
+    assert supervisor.help_request(None, 5000) is None
+    # Durable progress ends it sooner.
+    supervisor.progressed(seen(pokemon(900)), 3, 0)
+    supervisor.progressed(seen(pokemon(900), badges=3), 3, 0)
+    assert not supervisor.stuck(None, 4999)
+
+
+def test_a_third_load_with_nothing_to_give_up_holds_and_a_battle_or_league_reload_keeps_its_own_check():
+    supervisor = Supervisor()
+    stalled_twice(supervisor)
+    rung = supervisor.climb('no progress', lambda: False, target=lambda: 'auto-1')
+    assert (rung.kind, rung.first, supervisor.stalled) == (HOLD, True, True)
+    # A give-up that says only that it gave up shows nothing after it.
+    supervisor = Supervisor()
+    stalled_twice(supervisor)
+    assert supervisor.climb('no progress', lambda: True, target=lambda: 'auto-1').kind == GIVE_UP
+    assert not supervisor.stuck(None, 0)
+    # A battle reload and a League restart never read the streak.
+    supervisor = Supervisor()
+    stalled_twice(supervisor)
+    assert supervisor.climb(CANNOT_END, never, battle=lambda: (1, 2, 7, None), target=never).kind == RELOAD
+    assert supervisor.climb('no progress', never, in_league=lambda: True, target=never).league
+
+
+def test_the_streak_and_its_stand_down_survive_a_worker_restart():
+    store = Kv()
+    supervisor = Supervisor(store)
+    stalled_twice(supervisor)
+    supervisor.climb('no progress', lambda: 5000, target=lambda: 'auto-1')
+    again = Supervisor(store)
+    assert again.streak == {'save': 'auto-1', 'loads': supervision.REPEAT_LOADS, 'until': 5000}
+    assert again.stuck(None, 4999)

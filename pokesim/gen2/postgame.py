@@ -27,7 +27,8 @@ from ..planning import arbiter, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.values import QUALITY, quality_catch
 from ..policies.collection import HUNT_TIER
-from .standdown import DECISIONS_PER_BATTLE, forget, hunt_key, search_expected, stand_down, standing_down, train_key
+from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
+                        train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
@@ -207,6 +208,17 @@ def stall_key(policy):
     return kinds.activity(activity).stall_key(activity) if activity else None
 
 
+def stalled_kind(policy, keys):
+    """The kind of the search a stall caught running, when the stall's objectives ``keys`` name it, or None.
+
+    A search suspended while other work held the plan was not what stalled, so it never counts.
+    """
+    activity = (policy.collection.get('postgame') or {}).get('activity')
+    if activity and not activity.get('suspended') and stall_key(policy) in keys:
+        return activity['kind']
+    return None
+
+
 def drop(policy):
     """End the search in progress after it stalled or its map could not be reached."""
     key = stall_key(policy)
@@ -269,7 +281,11 @@ def hunt_coming(policy, snapshot):
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
-    """What each postgame activity would start now, by kind. Asking changes no saved state."""
+    """What each postgame activity would start now, by kind. Asking changes no saved state.
+
+    A kind that stands down, after the guard loaded one save twice while it ran (standdown.kind_key), offers
+    nothing until its stand-down runs out.
+    """
     found = {}
     if hunting(policy, snapshot):
         found['quality'] = quality(policy, snapshot, current_time)
@@ -279,7 +295,8 @@ def offers(policy, snapshot, current_time, shiny_search=True):
         found['marathon'] = marathon.candidate(snapshot)
     if shiny_search and hunting(policy, snapshot):
         found['shiny'] = shiny(policy, snapshot, current_time)
-    return {kind: activity for kind, activity in found.items() if activity}
+    return {kind: activity for kind, activity in found.items()
+            if activity and not standing_down(policy, kind_key(kind))}
 
 
 def choose(policy, snapshot, mem, current_time):

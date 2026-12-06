@@ -198,11 +198,12 @@ def test_a_gen2_give_up_keeps_a_bundle_before_the_rung_stands_down(tmp_path, mon
     stood = []
     monkeypatch.setattr(standdown, 'rung_key', lambda rung: rung)
     monkeypatch.setattr(standdown, 'stalled_objectives', lambda policy, snapshot=None: {'keys': []})
-    monkeypatch.setattr(standdown, 'stand_down', lambda policy, key: stood.append(key))
+    # A stand-down returns the PlayClock frame it ends, which the give-up passes on.
+    monkeypatch.setattr(standdown, 'stand_down', lambda policy, key: stood.append(key) or 500)
     playing = gen2(tmp_path, [], supervisor=ladder(5), _reset_watch=lambda: None)
     playing.policy.ladder_rung, playing.policy.goal, playing.policy.menu = 'dex_10', None, None
     playing.policy.ladder_record = 'dex_10'
-    assert Gen2Emulator._give_up(playing, 'stuck')
+    assert Gen2Emulator._give_up(playing, 'stuck') == 500
     _, report = kept(playing.store)
     assert report['kind'] == 'give_up' and stood == ['dex_10'] and playing.policy.ladder_rung is None
     # The rung no longer runs, so the next decision charges no rung INTERRUPT_FRAMES for cutting into it.

@@ -135,6 +135,12 @@ def rung_key(name):
     return f'rung:{name}'
 
 
+def kind_key(kind):
+    """A kind of postgame search the stuck guard loaded one save for twice with no durable progress between
+    (docs/design/trained-out-adventure.md item 2)."""
+    return f'kind:{kind}'
+
+
 def team_key(team):
     return 'team:' + json.dumps(list(team))
 
@@ -233,7 +239,9 @@ def carry_over(policy, stalled, failure=None):
     if training and train_key(training['identity']) in stalled['keys']:
         state['training'] = None
     from .postgame import finish, stall_key
-    if stall_key(policy) in stalled['keys']:
+    # A search whose kind stands down ends too, though the save restored it on another map.
+    activity = (state.get('postgame') or {}).get('activity')
+    if stall_key(policy) in stalled['keys'] or activity and kind_key(activity['kind']) in stalled['keys']:
         finish(policy)
     if stalled['team']:
         state.pop('activity_team', None)
