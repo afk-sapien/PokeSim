@@ -1361,9 +1361,38 @@ def _under_heavy_gate(args):
     return subprocess.run(command, check=False).returncode
 
 
+def holders(folder):
+    """The ids of the other processes that hold a file under ``folder`` open, from /proc, or [] where a system has
+    no /proc. A process this user may not inspect is not counted."""
+    folder = str(Path(folder).resolve())
+    found = set()
+    for fds in Path('/proc').glob('[0-9]*/fd'):
+        pid = int(fds.parent.name)
+        if pid == os.getpid():
+            continue
+        try:
+            names = os.listdir(fds)
+        except OSError:
+            continue
+        for name in names:
+            try:
+                target = os.readlink(fds / name)
+            except OSError:
+                continue
+            if target == folder or target.startswith(folder + os.sep):
+                found.add(pid)
+                break
+    return sorted(found)
+
+
 def _inputs(folder):
-    """A prepared inputs folder, the newest by default, its manifest and its hashes, checked against the manifest."""
+    """A prepared inputs folder, the newest by default, its manifest and its hashes, checked against the manifest.
+
+    It is refused while another process holds a file in it open. A reader of an inputs database, even a read-only
+    one, can write its -shm and -wal files beside it, which changes the inputs under a smoke or a run."""
     inputs = (folder or max((soak_root() / 'inputs').glob('*/manifest.json'), key=os.path.getmtime).parent).resolve()
+    if held := holders(inputs):
+        raise SystemExit(f'processes {", ".join(map(str, held))} hold files in {inputs} open, close them first')
     manifest = json.loads((inputs / 'manifest.json').read_text(encoding='utf-8'))
     before = hashes(inputs)
     if before != manifest['files']:
