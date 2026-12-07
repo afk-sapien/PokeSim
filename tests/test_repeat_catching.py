@@ -343,6 +343,46 @@ def test_a_refused_copy_does_not_end_a_dv_hunt():
     assert c.project is not None
 
 
+def refused_peer_hunt(in_battle):
+    """A peer hunt for Bellsprout whose battle at frame 120, wild (1) or a trainer's (2), refused a copy
+    with one box slot free, and the collection that ran it."""
+    policy, roomy, last_slot = reserve_views()
+    c = policy.collection
+    c.project = needed_hunt(sid(69))
+    c.remaining = 36000
+    c.observe(roomy)
+    fight = replace(last_slot, frame=120, in_battle=in_battle)
+    assert c.repeat_target(sid(69), MAPS['ROUTE_1'], fight, (0, 2, 2, 2, 2), policy.catch_rating(fight)) is None
+    c.observe(fight)
+    return c, roomy, last_slot
+
+
+def test_a_trainer_battle_does_not_end_a_peer_hunt():
+    # A trainer's copy is never the hunt's target, so its refusal ends nothing, as only a wild battle's
+    # refusal closes a legendary return.
+    c, _, last_slot = refused_peer_hunt(in_battle=2)
+    c.observe(replace(last_slot, frame=240))
+    assert c.project is not None and not c.project.get('unkept')
+
+
+def test_a_peer_hunt_ended_by_its_battle_books_the_read_it_ends_on():
+    from pokesim.policies.collection import budget_key
+    c, _, last_slot = refused_peer_hunt(in_battle=1)
+    key = budget_key(needed_hunt(sid(69)))
+    before = c.director.monitor.spent(key)
+    c.observe(replace(last_slot, frame=240))
+    assert c.project is None
+    assert c.director.monitor.spent(key) == before + 120
+
+
+def test_a_peer_hunt_goes_on_when_its_test_says_yes_again_before_it_ends():
+    # A slot freed, or a note raised the demand, between the battle and the read out of it, so the battle
+    # would keep the worst copy again and the hunt is no longer one that runs from its target.
+    c, roomy, _ = refused_peer_hunt(in_battle=1)
+    c.observe(replace(roomy, frame=240))
+    assert c.project is not None and not c.project.get('unkept')
+
+
 def test_demand_keeps_needed_copies_without_blocking_all_duplicate_cleanup():
     from pokesim.policies.strategic import StrategicPolicy
     from test_duplicates import snapshot, stored

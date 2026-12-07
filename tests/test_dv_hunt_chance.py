@@ -1,6 +1,7 @@
 """A Gen I DV hunt is offered only while a wild copy could pass the catch rule and its chance of a passing
-copy inside its budget is above PASS_FLOOR. It is priced for the copies that pass, each met copy passing at
-RARITY_STEP times rarer than the held best, and at least as rare as the rarest copy its PC visit would release.
+copy inside its budget is above PASS_FLOOR. It hunts one copy that passes, each met copy passing at RARITY_STEP
+times rarer than the held best, and at least as rare as the rarest copy its PC visit would release. The next
+hunt is priced against the new best, as Gen II's search is.
 """
 from dataclasses import asdict
 
@@ -32,30 +33,38 @@ def test_a_dv_hunt_no_wild_copy_could_pass_is_never_offered():
 
 def test_a_dv_hunt_is_priced_at_the_chance_a_met_copy_is_kept():
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
-            'dv_hunt': True, 'catch_goal': 3}
+            'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
     step = 0.4 / RARITY_STEP
     assert hunt_chance(tails, sid(16)) == step
-    assert candidate(hunt, 0, tails, False, set()).value == 3 * values.passing_catch(0.4, step)
+    assert candidate(hunt, 0, tails, False, set()).value == values.passing_catch(0.4, step)
     # A release bar below the step binds, and one above it changes nothing.
     assert hunt_chance(tails, sid(16), {sid(16): 0.05}) == 0.05
-    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05}).value == 3 * values.passing_catch(0.4, 0.05)
-    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.3}).value == 3 * values.passing_catch(0.4, step)
+    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05}).value == values.passing_catch(0.4, 0.05)
+    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.3}).value == values.passing_catch(0.4, step)
 
 
-def test_a_dv_hunt_is_priced_for_the_copies_that_pass():
-    # Each catch of its goal waits for a met copy that passes, so it pays the targets met until one does,
-    # and the catch is worth the drop in the species' best tail that a passing copy brings.
+def test_a_dv_hunt_is_priced_for_one_copy_that_passes():
+    # The hunt waits for a met copy that passes, so it pays the targets met until one does, and the catch is
+    # worth the drop in the species' best tail that a passing copy brings.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
-            'dv_hunt': True, 'catch_goal': 3}
+            'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
     step = 0.4 / RARITY_STEP
-    each = kind_frames({**hunt, 'catch_goal': 1}) - cost.FRAMES_PER_CATCH
+    each = kind_frames(hunt) - cost.FRAMES_PER_CATCH
     option = candidate(hunt, 5, tails, False, set())
-    assert option.expected_frames == pytest.approx(3 * (each / step + cost.FRAMES_PER_CATCH) + 5 * FRAMES_PER_TILE)
-    assert option.value == pytest.approx(3 * values.QUALITY * (0.4 - step / 2))
+    assert option.expected_frames == pytest.approx(each / step + cost.FRAMES_PER_CATCH + 5 * FRAMES_PER_TILE)
+    assert option.value == pytest.approx(values.QUALITY * (0.4 - step / 2))
     barred = candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05})
-    assert barred.expected_frames == pytest.approx(3 * (each / 0.05 + cost.FRAMES_PER_CATCH))
+    assert barred.expected_frames == pytest.approx(each / 0.05 + cost.FRAMES_PER_CATCH)
+
+
+def test_the_draw_hunts_one_passing_copy_at_a_time():
+    # A second copy must pass the first one's tail, so the next hunt is priced against it (as Gen II's
+    # search ends at its first better copy).
+    common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
+    fresh = hunts((common,), 0)
+    assert fresh and all(project['catch_goal'] == 1 for project in fresh)
 
 
 def test_a_dv_hunt_unlikely_to_meet_a_passing_copy_in_its_budget_is_left_out(monkeypatch):
@@ -79,8 +88,9 @@ def test_a_dv_hunt_unlikely_to_meet_a_passing_copy_in_its_budget_is_left_out(mon
 
 def test_the_floor_reads_the_budget_the_pick_would_give():
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
-            'dv_hunt': True, 'catch_goal': 3}
-    each = kind_frames({**hunt, 'catch_goal': 1}) - cost.FRAMES_PER_CATCH
+            'dv_hunt': True, 'catch_goal': 1}
+    each = kind_frames(hunt) - cost.FRAMES_PER_CATCH
+    # project_budget gives a project three times its expected frames.
     budget = 3 * (4 * FRAMES_PER_TILE + each + cost.FRAMES_PER_CATCH)
     room = budget - 4 * FRAMES_PER_TILE - cost.FRAMES_PER_CATCH
     tails = {sid(16): 40.0}
@@ -94,9 +104,9 @@ def test_the_floor_reads_the_budget_the_pick_would_give():
 
 def test_a_dv_hunt_whose_species_has_no_dv_tail_keeps_its_plain_price():
     # With no copy held, or no table to rate one, a met copy's chance has no price, so the hunt is drawn at
-    # the price for one met copy per catch and the floor does not read it.
+    # the price for one met copy and the floor does not read it.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
-            'dv_hunt': True, 'catch_goal': 3}
+            'dv_hunt': True, 'catch_goal': 1}
     priced = [candidate(hunt, 0, {}, False, set())]
     refused = {}
     assert Collection().passing_hunts(priced, {'hunt': hunt}, {'hunt': 0}, {}, gain=0, refused=refused) == priced
@@ -112,4 +122,19 @@ def test_the_draw_prices_each_hunt_on_its_species_release_bar(monkeypatch):
     priced = [option for option in options + [option for _, _, option in skipped.values() if option]
               if projects[option.key].get('dv_hunt') and projects[option.key]['species'] == common.species]
     odds = rarity(asdict(common)) * 100 / 100
-    assert priced and all(option.value == 3 * values.passing_catch(odds, 0.001) for option in priced)
+    assert priced and all(option.value == values.passing_catch(odds, 0.001) for option in priced)
+
+
+def test_a_trainee_waits_only_for_a_hunt_the_draw_offers(monkeypatch):
+    # A common copy below level 80 waits for a better one while a hunt for one is offered
+    # (training_investment). A hunt the floor leaves out is never offered, so the copy trains.
+    trainee = mon(species=sid(113), level=50, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
+
+    def trains(bar):
+        monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None: (True, bar))
+        projects = draw((trainee,), 0)[1]
+        return any(project['method'] == 'train' and project['parent'] == trainee.species
+                   for project in projects.values())
+
+    assert not trains(None)
+    assert trains(0.000001)

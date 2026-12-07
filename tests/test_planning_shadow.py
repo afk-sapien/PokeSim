@@ -83,12 +83,12 @@ def test_gen1_projects_take_the_approved_values():
     built = candidate(entry, 10, {}, False, set())
     assert (built.tier, built.value, built.goal) == (Tier.PROGRESS, values.NEW_ENTRY, 'collection new entry')
     assert built.expected_frames == cost.catch_frames(None, 'grass', 12, 1) + 10 * 16
-    quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 3}, 0, {1: 40}, False, {1})
+    quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 1}, 0, {1: 40}, False, {1})
     # A Gen I copy is kept only when RARITY_STEP times rarer than the held best, so it is priced at that chance.
     step = 0.4 / RARITY_STEP
-    assert quality.value == 3 * values.passing_catch(0.4, step) and quality.goal == 'collection quality'
+    assert quality.value == values.passing_catch(0.4, step) and quality.goal == 'collection quality'
     each = cost.catch_frames(None, 'grass', 12, 1) - cost.FRAMES_PER_CATCH
-    assert quality.expected_frames == 3 * (each / step + cost.FRAMES_PER_CATCH)
+    assert quality.expected_frames == each / step + cost.FRAMES_PER_CATCH
     rematch = candidate({'method': 'rematch', 'key': 'rematch'}, 0, {}, True, set())
     assert (rematch.tier, rematch.value) == (Tier.UPKEEP, values.NEW_ENTRY)
     assert rematch.expected_frames == EXPECTED_FRAMES['rematch']

@@ -52,7 +52,7 @@ def hunts(party, searches, skipped=None):
 def test_a_spent_species_comes_back_one_catch_at_a_time():
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     fresh = hunts((common,), 0)
-    assert fresh and all(project['catch_goal'] == 3 and not project.get('comeback') for project in fresh)
+    assert fresh and all(not project.get('comeback') for project in fresh)
     spent = hunts((common,), SEARCH_BUDGET)
     assert spent and all(project['comeback'] and project['catch_goal'] == 1 for project in spent)
 
