@@ -139,6 +139,19 @@ def test_more_picks_than_the_limit_trip_pick_repeat_once(tmp_path):
     assert worker.invariants.reported() == {} and Invariants(1).reported() == {}
 
 
+def test_a_won_league_lap_is_no_progress(tmp_path):
+    # A finished adventure wins the League again and again (LAPS). Every rematch pick here wins it and writes its
+    # league row with net 1, with the purse full, so the picks count on and trip past the limit.
+    worker = host(tmp_path)
+    for _ in range(REPEAT_LIMIT + 2):
+        decide(worker, REMATCH)
+        write(worker.store, 'league', REMATCH, net=1)
+        decide(worker, MARATHON)
+    report = worker.invariants.report()
+    assert report['pick_repeat'] == [REPEAT_LIMIT + 1, 'rematch']
+    assert list(report['tripped']) == ['pick_repeat']
+
+
 def test_an_adventure_the_planner_finds_finished_is_reported_in_place_of_a_trip(tmp_path):
     worker = host(tmp_path)
     worker.policy = SimpleNamespace(collection=SimpleNamespace(finished=True))
