@@ -41,7 +41,7 @@ def train(policy, party, slot):
     policy.collection['training'] = {'identity': identity(party[slot])}
     return SimpleNamespace(party=tuple(party), stored=(), items=(), map=policy.data.map_ids[SITE], x=5, y=5, frame=0,
                            badges=0, event=lambda name: True, owned=frozenset(), roamers=(), enemy_level=0,
-                           enemy_species=16, enemy_hp=100)
+                           enemy_species=16, enemy_hp=100, in_battle=1)
 
 
 def test_a_worn_partner_waits_while_another_member_can_fight(data):
@@ -191,9 +191,10 @@ def test_a_lost_race_sends_only_a_partner_that_can_damage_the_foe(data):
 def test_a_leading_trainee_still_fights_out_a_foe_it_beats_or_has_no_one_to_leave_to(data):
     """Guards that pass before the self-KO race too: it changes nothing in these cases."""
     policy, party, snapshot = self_ko_walk(data)
-    # Over half HP and far enough above the foe, it fights an ordinary foe out and can still leave once low.
+    # An ordinary wild foe runs the same race. The trainee needs 22 turns to the foe's 8, so it gives way to the
+    # fighter with the most room however far above the foe it stands.
     foe(policy, 'EFFECT_CONFUSE', 'EFFECT_NORMAL_HIT')
-    assert policy.trainee_switch(snapshot, 0) is None
+    assert policy.trainee_switch(snapshot, 0) == 2
     # It knocks out a weak foe first, so it stays and keeps all the experience.
     foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
     snapshot.enemy_hp = 20
@@ -203,6 +204,68 @@ def test_a_leading_trainee_still_fights_out_a_foe_it_beats_or_has_no_one_to_leav
     snapshot.enemy_hp = 300
     party[1].hp = party[2].hp = 0
     assert policy.trainee_switch(snapshot, 0) is None
+
+
+def race_walk(data, trainee_hp, enemy_hp, over=16):
+    """A trainee at full HP ``over`` levels above a wild foe on the walk whose one move is Double-Edge, and two
+    partners whose Tackle can damage it."""
+    policy, top = walk(data)
+    move = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'DOUBLE_EDGE')
+    policy.reads = SimpleNamespace(enemy=SimpleNamespace(moves=(move,), stats=(100, 50, 50, 50, 50, 50), status=0,
+                                                         dvs=(0, 0, 0, 0, 0)))
+    party = [mon(data, 3, top + 16, hp=trainee_hp), mon(data, 1, top + 40), mon(data, 2, top + 10)]
+    party[0].max_hp = trainee_hp
+    snapshot = train(policy, party, 0)
+    snapshot.enemy_level, snapshot.enemy_hp = top + 16 - over, enemy_hp
+    return policy, party, snapshot
+
+
+def test_a_leading_trainee_leaves_a_wild_foe_it_loses_the_race_to_however_far_above_it(data):
+    """Three Crystal trainees 16 or 17 levels above a wild foe stayed in by level, needed 4 turns to knock it out
+    against its 2, and fainted before any experience. The faint alone sent the party to heal. On the walk every
+    wild foe now runs the race the trap and self-KO foes run, so a lost race hands the battle to a partner that
+    can damage the foe before its next hit."""
+    # 28 HP takes 2 Double-Edges, and a 40 HP foe takes 4 Tackles.
+    policy, party, snapshot = race_walk(data, 28, 40)
+    assert policy.trainee_switch(snapshot, 0) == 1
+    # A trainer that stops the walk is left to the level rule, as the self-KO race leaves it.
+    snapshot.in_battle = 2
+    assert policy.trainee_switch(snapshot, 0) is None
+    # With no partner that can damage the foe, the race has no one to send and the level rule decides: Tackle
+    # cannot touch a Gastly, and the trainee's Water move can.
+    snapshot.in_battle, snapshot.enemy_hp = 1, 400
+    snapshot.enemy_species = next(sid for sid, entry in data.species.items() if entry['constant'] == 'GASTLY')
+    water = next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['WATER']
+                 and entry.get('power') and entry.get('effect') == 'EFFECT_NORMAL_HIT')
+    party[0].moves, party[0].pp = (water,), (data.moves[water]['pp'],)
+    assert policy.trainee_switch(snapshot, 0) is None
+
+
+def test_a_leading_trainee_that_wins_the_race_keeps_the_level_rule(data):
+    """A won race changes nothing: the trainee far enough above the foe fights it out and keeps all the experience,
+    as the Kingler in trainee_switch's docstring did, and one closer than LEAD_MARGIN still gives way."""
+    # A 12 HP foe falls to one Tackle, and 40 HP takes 3 Double-Edges.
+    policy, _, snapshot = race_walk(data, 40, 12)
+    assert policy.trainee_switch(snapshot, 0) is None
+    policy, _, snapshot = race_walk(data, 40, 12, over=4)
+    assert policy.trainee_switch(snapshot, 0) == 1
+
+
+def test_a_switch_on_the_walk_sends_a_fighter_and_never_a_trainee_below_the_margin(data):
+    """The switch after a faint and the switch away from a member that cannot damage the foe pick by move score.
+    On the walk they pick among its fighters that can damage the foe, so a trainee too low to lead, which holds
+    its Exp. Share behind them, is never sent into a battle it may not survive. Its faint alone would send the
+    party to heal (training_spent)."""
+    policy, top = walk(data)
+    party = [mon(data, 1, top + 30, hp=0), mon(data, 3, top + 1), mon(data, 2, top + 10)]
+    snapshot = train(policy, party, 1)
+    # The trainee's move scores best, as a stronger move than the fighter's would.
+    assert policy.walk_send(snapshot, [0, 30, 10], [1, 2]) == 2
+    # With no fighter there that can damage the foe, the best score decides as before.
+    assert policy.walk_send(snapshot, [0, 30, 0], [1, 2]) == 1
+    # So it does off the training walk.
+    policy.goal = None
+    assert policy.walk_send(snapshot, [0, 30, 10], [1, 2]) == 1
 
 
 def test_a_trainee_losing_on_the_walk_hands_the_battle_to_the_fighter_with_most_room(data):

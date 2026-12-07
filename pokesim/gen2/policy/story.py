@@ -56,6 +56,13 @@ MILESTONES = (
     ('red', lambda snapshot: snapshot.event('EVENT_OPENED_MT_SILVER') and snapshot.event('EVENT_RED_IN_MT_SILVER')),
 )
 
+# The Strength puzzles of the story, in the order it solves them. Each hole entry is (boulder number, warp of
+# the hole): the boulder whose flag ends in that number falls through that warp of the floor. The Cianwood
+# entries are (boulder, square to push from, facing), and the gym puts its boulders back on every visit.
+ICE_PATH_HOLES = ((1, 3), (2, 4), (3, 5), (4, 6))
+BLACKTHORN_GYM_HOLES = ((3, 4), (2, 3), (1, 5))
+CIANWOOD_GYM_PUSHES = (((3, 7), (3, 8), 'up'), ((5, 7), (5, 8), 'up'), ((4, 7), (5, 7), 'left'))
+
 
 class StoryPart:
     """The journey and story goals, boulder puzzles and story prompts."""
@@ -302,7 +309,7 @@ class StoryPart:
             if snapshot.map == self.data.map_ids['CIANWOOD_GYM']:
                 entry = self.data.maps[snapshot.map]
                 live = {index: (x, y) for index, x, y in snapshot.objects}
-                for point, stand, face in [((3, 7), (3, 8), 'up'), ((5, 7), (5, 8), 'up'), ((4, 7), (5, 7), 'left')]:
+                for point, stand, face in CIANWOOD_GYM_PUSHES:
                     index = next(i for i, obj in enumerate(entry['objects'], 1)
                                  if obj['sprite'] == 'SPRITE_BOULDER' and (obj['x'], obj['y']) == point)
                     if live.get(index, point) == point:
@@ -375,11 +382,11 @@ class StoryPart:
             return partner
         if not snapshot.event('EVENT_GOT_HM07_WATERFALL'):
             return step('waterfall', 'Find Waterfall in the Ice Path')
-        for number in range(1, 5):
+        for number, warp in ICE_PATH_HOLES:
             if not snapshot.event(f'EVENT_BOULDER_IN_ICE_PATH_{number}'):
                 if snapshot.map != self.data.map_ids['ICE_PATH_B1F']:
                     return step('ice_boulders', 'Clear a route through the Ice Path')
-                goal = self.boulder(snapshot, mem, 'ICE_PATH_B1F', f'EVENT_BOULDER_IN_ICE_PATH_{number}', number + 2)
+                goal = self.boulder(snapshot, mem, 'ICE_PATH_B1F', f'EVENT_BOULDER_IN_ICE_PATH_{number}', warp)
                 if goal:
                     return goal
         if snapshot.map == self.data.map_ids['BLACKTHORN_CITY']:
@@ -401,7 +408,7 @@ class StoryPart:
                 return self.story_place('ice_stairs', 'Reach the frozen cavern stairs')
             return step('ice_descent', 'Descend into the frozen cavern')
         if not snapshot.event('EVENT_BEAT_CLAIR'):
-            for number, warp in [(3, 4), (2, 3), (1, 5)]:
+            for number, warp in BLACKTHORN_GYM_HOLES:
                 if not snapshot.event(f'EVENT_BOULDER_IN_BLACKTHORN_GYM_{number}'):
                     if snapshot.map != self.data.map_ids['BLACKTHORN_GYM_2F']:
                         return step('gym_boulders', 'Prepare a route to Clair')
