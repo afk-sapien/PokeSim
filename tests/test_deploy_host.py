@@ -198,7 +198,8 @@ def fake_host(tmp_path, shas, running=None):
     commit on. The fake ssh answers the checks' read with the
     base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
     ``running``, by default the base commit, as the revision of the image the host runs, runs the alpine
-    tar here, waits in compose stop until the file HOLD names exists, lists one stale pokesim image, and
+    tar here, runs the rm that removes a work folder here, waits in compose stop until the file HOLD names
+    exists, lists one stale pokesim image, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
     for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. The new
     image moves app/app.sqlite to schema 2, which the old one refuses to start on, and leaves a rollback
@@ -225,6 +226,9 @@ def fake_host(tmp_path, shas, running=None):
         '    echo 2 > app/app.sqlite; for end in journal wal shm; do echo 2 > app/app.sqlite-$end; done\n'
         '    [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
+        'if [ "$1" = run ] && echo " $* " | grep -q " --entrypoint rm "; then\n'
+        '  for last; do :; done\n  mount=$(echo " $* " | sed -n "s/.* -v \\([^ ]*\\):\\/p .*/\\1/p")\n'
+        '  exec rm -rf "$mount/${last#/p/}"\nfi\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " alpine "; then\n'
         '  [ -z "${FAIL_BACKUP:-}" ] || exit 1\n  while [ "$1" != alpine ]; do shift; done\n'
         '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
@@ -276,6 +280,48 @@ def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('case', ['healthy', 'FAIL_HEALTH', 'FAIL_SMOKE', 'a report names another folder'])
+def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the_backup_and_inputs(
+        tmp_path, repo, case):
+    """Each deploy left its smoke and image trial copies behind, a copy of every adventure apiece, until the
+    disk filled."""
+    import json
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    sha = shas['main']
+    chain = tmp_path / 'chain'
+    smoke, trial, inputs, backup = chain / 'smoke', chain / 'trial', chain / 'inputs', chain / 'cold.tar.gz'
+    (smoke / 'candidate').mkdir(parents=True)
+    (trial / 'trial').mkdir(parents=True)
+    (trial / 'trial' / 'trial.json').write_text('{}\n', encoding='utf-8')
+    (trial / 'app').mkdir()
+    inputs.mkdir()
+    (inputs / 'manifest.json').write_text('{}\n', encoding='utf-8')
+    backup.write_bytes(b'archive')
+    named = {'smoke': inputs, 'image-trial': chain} if case == 'a report names another folder' else \
+        {'smoke': smoke, 'image-trial': trial}
+    reports = Path(env['LIVE_SOAK_REPORTS'])
+    for kind, work in named.items():
+        path = reports / kind / f'{sha}.json'
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding='utf-8')), 'work': str(work)}),
+                        encoding='utf-8')
+    if case.startswith('FAIL_'):
+        env[case] = '1'
+    result = subprocess.run(['sh', str(SCRIPT), sha], cwd=repo, env=env, capture_output=True, text=True)
+    out = result.stdout + result.stderr
+    assert result.returncode == (1 if case.startswith('FAIL_') else 0), out
+    removed = case == 'healthy'
+    assert smoke.exists() != removed and trial.exists() != removed
+    if removed:
+        assert f'removed the smoke work folder {smoke}' in out
+        assert f'removed the image trial work folder {trial}' in out
+    if case == 'a report names another folder':
+        assert f'not a smoke work folder, kept: {inputs}' in out
+        assert f'not an image trial work folder, kept: {chain}' in out
+    assert (inputs / 'manifest.json').is_file() and backup.is_file()
+    assert (reports / 'smoke' / f'{sha}.json').is_file() and (reports / 'image-trial' / f'{sha}.json').is_file()
 
 
 def archives(host, *names):
