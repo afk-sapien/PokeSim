@@ -107,7 +107,65 @@ def open_row(s, key):
 
 
 def story_goal(snapshot, starter="bulbasaur", fossil="HELIX_FOSSIL", room=True):
-    """The next story step. ``room`` off leaves out the PC visit that makes bag room (bicycle_goal)."""
+    """The next story step. ``room`` off leaves out the PC visit that makes bag room (gift_room)."""
+    return gift_room(snapshot, _story_step(snapshot, starter, fossil, room), room, fossil)
+
+
+def gift_room(s, goal, room=True, fossil="HELIX_FOSSIL"):
+    """``goal``, or first the PC visit that stores spent key items (bag_room) when ``goal`` is a story
+    step that adds an item to a bag with no entry for it.
+
+    The step's row names what it adds in done_when "items", with ``fossil`` the fossil chosen. A giver, an
+    item ball or the vending machine refuses an item into a full bag without setting the step's event, so
+    the walk to it repeated. An item
+    the step takes back ("drop") frees its entry first, as the warden takes the Gold Teeth before he gives
+    HM04. The bike shop gives the Bicycle before it takes the voucher, so bicycle_goal makes that entry
+    itself, as flash_goal and fly_goal do for theirs. With nothing spent to store, or ``room`` off, the
+    shop's sale of a surplus entry from a crowded bag (Supplies.plan) makes room while the step waits.
+    With nothing to sell either, the step stands down for a full bag and the team trains in its place
+    (bag_full_training) until an entry frees.
+    """
+    try:
+        done = story.row(1, GAME, goal.key).get("done_when", {})
+    except KeyError:
+        return goal
+    held = {item for item, qty in s.items if qty}
+    named = lambda field: [ITEMS[story.fill(name, fossil=fossil)] for name in done.get(field, ())]  # noqa: E731
+    needed = sum(item not in held for item in named("items")) - sum(item in held for item in named("drop"))
+    if len(s.items) + needed <= BAG_SLOTS:
+        return goal
+    visit = bag_room(s, needed) if room else None
+    if visit is not None:
+        return visit
+    # The ledger reads the shop's prices, which read the collection, so it is imported here.
+    from .ledger import first_sale
+    if first_sale(s, 'items', 'sale') is not None:
+        return goal
+    return bag_full_training(s, goal)
+
+
+# The key of the training that stands in for a story step waiting on bag room starts with this.
+BAG_FULL_TRAINING = 'bag_full_'
+
+
+def bag_full_training(s, goal):
+    """Training on the ground of the last boss won, or the first boss's before any, in place of the story
+    step ``goal`` while a full bag holds nothing to store or sell."""
+    last = next((row for row in reversed(BOSS_TABLE.rows) if league.won(row, s)), None)
+    ground = (last or BOSS_TABLE.rows[0]).training
+    return training_goal(BAG_FULL_TRAINING + goal.key, 'Train while the bag is full',
+                         f'{goal.title} waits for an entry in the bag, and nothing in it can be stored or sold', ground)
+
+
+def bag_full_step(goal):
+    """The key of the story step that ``goal``, training from bag_full_training, stands in for, or None."""
+    prefix = 'train_' + BAG_FULL_TRAINING
+    key = getattr(goal, 'key', None) or ''
+    return key[len(prefix):] if key.startswith(prefix) else None
+
+
+def _story_step(snapshot, starter, fossil, room):
+    """The next story step before gift_room reads the bag."""
     flags = snapshot.event_flags
     has = lambda name: any(item == ITEMS[name] and qty for item, qty in snapshot.items)
     if not event_set(flags, "EVENT_FOLLOWED_OAK_INTO_LAB") and not snapshot.party:
@@ -394,19 +452,23 @@ def past_rock_tunnel(s):
     return bool(s.towns_visited >> MAPS['LAVENDER_TOWN'] & 1) or s.map in ROCK_TUNNEL_ROAD
 
 
-def flash_goal(s):
+def flash_goal(s, room=True):
     """HM05 from Oak's aide and its teaching, on the way to Rock Tunnel, or None to walk the cave dark.
 
     Rock Tunnel is Kanto's only dark cave, and before the Rainbow Badge it is the only road to Lavender.
     So a run that has entered Lavender never walks back for the HM, and neither does one already on the
     road into the tunnel. Below the aide's ten species, or with no partner but the ace able to learn
-    Flash, the run walks the cave dark as before rather than make the trip for nothing.
+    Flash, the run walks the cave dark as before rather than make the trip for nothing. The aide refuses
+    HM05 into a full bag, so a full bag makes an entry first (bag_room), and ``room`` is as in
+    bicycle_goal.
     """
     if (past_rock_tunnel(s) or any(FLASH in mon.moves for mon in s.party) or flash_learner(s.party) is None):
         return None
     if not any(item == ITEMS['HM05'] and qty for item, qty in s.items):
         if event_set(s.event_flags, 'EVENT_GOT_HM05') or len(s.owned) < AIDE_REQUIREMENT:
             return None
+        if len(s.items) >= BAG_SLOTS:
+            return bag_room(s, 1) if room else None
         return step('flash', 'Visit Oak’s aide on Route 2', 'Show ten owned species to receive Flash for the dark Rock Tunnel',
                     'Take Diglett’s Cave from Route 11 to Route 2 and talk to the aide in the gate. Answer yes.')
     reason = 'Teach HM05 to a partner, never the best fighter, to light Rock Tunnel'
@@ -537,7 +599,7 @@ def campaign_goal(s, fossil="HELIX_FOSSIL", room=True):
     if not s.badges & 8:
         # Vermilion's Fan Club and Cerulean's bike shop both lie on the road from Route 2 to Rock Tunnel.
         # A run already past the tunnel gets the Bicycle after the League instead of walking back.
-        errand = flash_goal(s) or (None if past_rock_tunnel(s) else bicycle_goal(s, room))
+        errand = flash_goal(s, room) or (None if past_rock_tunnel(s) else bicycle_goal(s, room))
         if errand is not None:
             return errand
         return replace(gym_goal(s, 8), help="Reach Lavender through Rock Tunnel, then go west through the Route 8 underground path to Celadon. Use Cut at Erika’s gym. " + GYM_HELP["rainbow"])

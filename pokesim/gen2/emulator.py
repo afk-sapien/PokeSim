@@ -29,7 +29,7 @@ from ..runtime import ledger as progress_ledger
 from ..runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, REPEAT_LOADS,
                                    Supervisor, battle_key)
 from ..runtime.supervision import hold_report, report as stuck_report
-from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, worker_watch
+from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, run_ended, worker_watch
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
@@ -697,7 +697,9 @@ class Emulator(EmulatorBase):
     def _note_progress(self, snapshot, now):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
         ladder again. A better copy caught, a catch for a linked adventure (stalls.collected) and any copy
-        that wrote an improve row (GoalWatch.take_kept) restart the stall clock and leave the ladder alone."""
+        that wrote an improve row (GoalWatch.take_kept) restart the stall clock and leave the ladder alone. So
+        does a goal run that ended normally (stalls.run_ended), such as a Battle Tower challenge played to its
+        end, which also ends quiet_unclimbed's stretch and leaves the progress ledger's."""
         from .postgame import tail
         reasons = self.supervisor.progressed(snapshot, len(self.history['maps']), self.history.get('league', 0))
         invariants.achieved(self, reasons)
@@ -709,7 +711,10 @@ class Emulator(EmulatorBase):
             # Durable progress only the worker can judge, so quiet_unclimbed's stretch and the ledger's end here too.
             invariants.note_progress(self)
             progress_ledger.of(self).durable('collected' if kept else 'improved')
-        if reasons or kept or improved:
+        lived = run_ended(self, getattr(self, 'policy', None))
+        if lived and not (kept or improved):
+            invariants.note_progress(self)
+        if reasons or kept or improved or lived:
             self.stall.progress(self.play_clock.frames, now)
 
     def _watch_progress(self, snapshot):
@@ -732,14 +737,15 @@ class Emulator(EmulatorBase):
 
     def _reset_watch(self):
         """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
-        counters' reads of the policy and party it restored."""
+        counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
+        restored policy, so a reload never counts as one (stalls.run_ended)."""
         self.explored = set()
         if counters := getattr(self, 'invariants', None):
             counters.reset()
         self.progress_frame = self.screen_frame = self.stuck_frame = self.last_reload_frame = self.frame
         self.progress_exempt = self.play_clock.exempt
         self.screen_key = self.progress_key = None
-        self.invalid_frame = self.battle_frame = self.throws = None
+        self.invalid_frame = self.battle_frame = self.throws = self.runs_seen = None
         self._reward_check_frame = self.frame
         # A reload rewinds the frame counter, so the next guard check must be due from the restored
         # frame. Left at the old frame, the guards slept until the run caught up, a clock wait was

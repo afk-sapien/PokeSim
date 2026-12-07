@@ -2,27 +2,39 @@ name: Rerun failed main
 on:
   # A failed push run on main gets its failed jobs run once more, so one flaky job does not leave main
   # without green gate checks. A second failure stays failed. A run whose failed jobs never got a runner
-  # is tried up to three times. tools/flake_rate.py counts how often a rerun passed.
-  workflow_run:
-    workflows: [CI, Python install]
-    types: [completed]
-    branches: [main]
+  # is tried up to three times. tools/flake_rate.py counts how often a rerun passed. The CI and Python
+  # install gates start this only when their push run on main failed, so a green run starts nothing.
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The failed run's id
+        required: true
+      attempt:
+        description: The failed attempt's number
+        required: true
+      name:
+        description: The failed run's workflow name
+        required: true
+      sha:
+        description: The failed run's commit
+        required: true
 permissions:
   actions: write
 jobs:
   rerun:
-    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Rerun the failed jobs
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          NAME: ${{ github.event.workflow_run.name }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN: ${{ inputs.run }}
+          ATTEMPT: ${{ inputs.attempt }}
+          NAME: ${{ inputs.name }}
+          SHA: ${{ inputs.sha }}
         run: |
+          # The gate asks from inside the run, so the run is let finish before anything is read from it.
+          gh run watch "$RUN" --repo "$GITHUB_REPOSITORY" --interval 10 > /dev/null
           # GitHub cancels a job it finds no runner for, as when the hosted macOS pool is out of capacity.
           # Such a job has no runner name and no steps. When every failed job of the attempt is one, the
           # run is tried again, up to three times. A job that ran and failed gets one rerun only. Each gate

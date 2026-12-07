@@ -14,12 +14,14 @@ from dataclasses import replace
 import math
 
 from ..planning import boss, throws
+from ..planning.decide import BAG_FULL
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
 from ..runtime.ledger import pokemon_key
 from . import champion_shop
 from .champion_shop import SUPPLIES
 from .menus import Release
 from .release import headroom
+from .standdown import stand_down, standing_down
 
 # A Pokémon under this share of its HP sends the run to a Pokémon Center.
 HEAL_LINE = 0.6
@@ -478,21 +480,23 @@ def storage_unit(policy, snapshot, direct=False):
     return plan[-1] if plan else None
 
 
-def room(data, snapshot, goal, item):
+def room(data, snapshot, goal, item, entry=False):
     """The bag entries to put away before ``item`` fits: [] when it fits, None when nothing can go.
 
     No free entry takes a 100th copy (fits), so a full stack of ``item`` makes room, unless a plan uses it or it
     is outside the items pocket, which nothing puts away. It gives one copy to the PC and never goes in the bin
-    (training.arrive), so a stack a plan spends later keeps 98."""
-    if quantity(snapshot, item) >= STACK:
+    (training.arrive), so a stack a plan spends later keeps 98. ``entry`` asks for a free entry whatever the bag
+    holds of ``item``, for a giver whose own rule is not the bag's (tower.prize_fits). A free entry never comes
+    from ``item``'s own stack, which is what the room is for."""
+    if not entry and quantity(snapshot, item) >= STACK:
         return [unit for unit in units(data, snapshot) if unit.detail == item and unit.value != PRICELESS][:1] or None
-    need = needs(data, snapshot, item)
+    need = Need(pocket_slots={pocket(data, item): 1}) if entry else needs(data, snapshot, item)
     books = ledger(data)
     books.snapshot(snapshot, kinds=tuple(need.pocket_slots))
     answer = books.reserve(goal, need)
     if answer.ok:
         return []
-    return books.make_room(answer) or None
+    return books.make_room(answer, keep={('item', item)}) or None
 
 
 def quantity(snapshot, item):
@@ -516,6 +520,15 @@ def fits(data, snapshot, item, leaving=None):
                for name, count in needs(data, snapshot, item).pocket_slots.items())
 
 
+def receives(data, snapshot, item):
+    """Whether a giver's script puts one more ``item`` in the bag: a stack of it below 99 or a free entry in its
+    pocket (PutItemInPocket). A free entry takes a copy past a full stack, unlike fits, which keeps Core's
+    check_room for the shortcuts."""
+    name = pocket(data, item)
+    entries = snapshot.pockets.get(name, ())
+    return any(entry == item and count < STACK for entry, count in entries) or len(entries) < POCKET_SLOTS[name]
+
+
 def catch_need(snapshot):
     """The room one catch takes: none while the party has a free slot, a box slot after that."""
     return Need() if len(snapshot.party) < PARTY_SIZE else Need(box_slots=1)
@@ -534,19 +547,44 @@ def catch_room(policy, snapshot, goal):
                 or policy.storage_target(snapshot) is not None)
 
 
-def tidy_goal(policy, snapshot, Goal, item):
+def tidy_goal(policy, snapshot, Goal, item, entry=False, asker=None):
     """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or one copy of ``item``
-    when it holds 99 (room), or None."""
+    when it holds 99 (room), or None. ``asker`` is the stand-down key of a gift or prize that waits on the
+    tidy (make_room), and None for training's own."""
     data = policy.data
-    plan = room(data, snapshot, 'collection_tidy', item)
+    plan = room(data, snapshot, 'collection_tidy', item, entry)
     if not plan:
         return None
     spare = plan[0].detail
     policy.collection['tidy_item'] = spare
     # The reason room named the entry sets the amount. A spare entry goes whole, even one of 99 (training.arrive).
-    policy.collection['tidy_one'] = quantity(snapshot, item) >= STACK
+    policy.collection['tidy_one'] = not entry and quantity(snapshot, item) >= STACK
+    if asker is None:
+        policy.collection.pop('tidy_for', None)
+    else:
+        policy.collection['tidy_for'] = asker
     goal = policy.storage_goal(snapshot)
     return replace(goal, key='collection_tidy', label=f'Store {data.item_names.get(spare, "a spare item")} in the PC to make room')
+
+
+def make_room(policy, snapshot, item, asker, fit=None, entry=False):
+    """The step before a reward, gift or pickup of ``item``: None when the bag takes it, else the walk that puts a
+    spare entry away first, or False when nothing can go, with ``asker`` stood down for a full bag.
+
+    A giver turns a full pocket away and keeps the item, so talking on only repeats the refusal. The Battle
+    Tower's receptionist answers every talk with the owed prize while it does not fit, and offers no new
+    challenge. ``fit`` is the giver's own rule when it is not the script's (tower.prize_fits), with ``entry`` set
+    when only a free entry meets it. While ``asker`` stands down no tidy starts, whichever caller asks, so a
+    refused tidy (training.gift_tidy) does not send the walk to the PC again."""
+    if receives(policy.data, snapshot, item) if fit is None else fit:
+        return None
+    if standing_down(policy, asker):
+        return False
+    goal = tidy_goal(policy, snapshot, None, item, entry=entry, asker=asker)
+    if goal is None:
+        stand_down(policy, asker, failure=BAG_FULL.kind)
+        return False
+    return goal
 
 
 # Money the shop leaves alone. With Day Care fees owed, the fees and a margin for the walk back stay.

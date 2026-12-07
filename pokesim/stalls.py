@@ -160,6 +160,37 @@ def worker_watch(store, saved=None):
                       lambda frame: progress_events.settled(store, frame)).restore(saved)
 
 
+# The Gold, Silver and Crystal collection field that counts the goal runs ended normally (ended). It is a
+# collection field so a rung's build that was asked and undone, or not picked, counts nothing.
+RUNS_ENDED = 'runs_ended'
+
+
+def ended(policy):
+    """Count a Gold, Silver or Crystal goal run that just ended normally (runs_ended)."""
+    policy.collection[RUNS_ENDED] = policy.collection.get(RUNS_ENDED, 0) + 1
+
+
+def runs_ended(policy):
+    """The goal runs ``policy`` ended normally so far, by finishing or winning: never idle, given up or set
+    aside. Red, Blue and Yellow count the projects their director recorded as completed, Gold, Silver and
+    Crystal the ends their goals counted (ended). A load gives back the save's count, so it never rises
+    by a load."""
+    collection = getattr(policy, 'collection', None)
+    director = getattr(collection, 'director', None)
+    if director is not None:
+        return sum(director.completed.values())
+    return collection.get(RUNS_ENDED, 0) if isinstance(collection, dict) else 0
+
+
+def run_ended(watch, policy):
+    """Whether ``policy`` ended a goal run normally since ``watch`` last asked, a sign of life that restarts
+    the quiet stretch whatever the run's kind. A filler that never ends a run still stalls. The first ask
+    after a worker starts only takes the count."""
+    count = runs_ended(policy)
+    seen, watch.runs_seen = getattr(watch, 'runs_seen', None), count
+    return seen is not None and count > seen
+
+
 def held(snapshot):
     """Pokémon in the party, every box and the Day Care. A catch of a species already registered is still
     progress. Leaving a copy at the Day Care or taking it back changes nothing held."""

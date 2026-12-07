@@ -56,8 +56,8 @@ PASSED = job('install', 'success')
 ])
 def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, attempt, reruns, tmp_path):
     jobs = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))['jobs']
-    # The step holds the whole attempt rule, so the job starts on every failed attempt.
-    assert 'run_attempt' not in jobs['rerun']['if']
+    # The step holds the whole attempt rule, so the job runs on every failed attempt that asks for it.
+    assert 'if' not in jobs['rerun']
     found = jobs['rerun']['steps'][0]
     tools = tmp_path / 'bin'
     tools.mkdir()
@@ -75,4 +75,6 @@ def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, att
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     calls = (tmp_path / 'calls').read_text(encoding='utf-8') if (tmp_path / 'calls').exists() else ''
-    assert calls == ('run rerun 7 --failed --repo owner/repo\n' if reruns else '')
+    # The run asks from its gate, so the step waits for it to finish before reading its jobs.
+    assert calls == ('run watch 7 --repo owner/repo --interval 10\n'
+                     + ('run rerun 7 --failed --repo owner/repo\n' if reruns else ''))

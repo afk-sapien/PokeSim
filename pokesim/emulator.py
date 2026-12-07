@@ -41,7 +41,7 @@ from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, worker_watch  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, run_ended, worker_watch  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -60,6 +60,8 @@ CENTER_GRACE_FRAMES = 60 * FRAMES_PER_SECOND
 # stand-down on the PlayClock runs out (policies/director.RETRY). The one exception is a player who
 # has not moved since the last park, which reloads (Emulator._check_guards).
 RELOAD_AFTER_PARK = False
+# The story step the journal last said waits on bag room (Emulator._bag_wait_journal).
+BAG_WAIT_KEY = 'story_bag_wait'
 
 log = logging.getLogger("pokesim.emu")
 
@@ -486,12 +488,17 @@ class Emulator(EmulatorBase):
     def _note_progress(self, snap):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
         ladder again. A journal entry alone is not one, so neither a replay after a reload nor a gift
-        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes."""
+        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes. A goal run that
+        ended normally (stalls.run_ended) restarts the stall clock and the quiet stretch and leaves the
+        ladder alone."""
         reasons = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
                                              held(snap) if GEN1_HELD_RISE else None)
         invariants.achieved(self, reasons)
+        lived = run_ended(self, getattr(self, 'policy', None))
+        if lived:
+            invariants.note_progress(self)
         stall = getattr(self, 'stall', None)
-        if stall is not None and reasons:
+        if stall is not None and (reasons or lived):
             stall.progress(self.play_clock.frames, time.time())
 
     def _observe_snapshot(self):
@@ -529,6 +536,7 @@ class Emulator(EmulatorBase):
         self.pending = [ev for ev in new if ev.still is not None]
         events += [ev for ev in new if ev.still is None]
         self._release_journal(events, snap)
+        self._bag_wait_journal(events, snap)
         from . import store_observe
         returns = (self.rom_sha1 in config.GEN1_ROM_SHA1 and not self.manual_mode
                    and not self.store.get('trade_hold'))
@@ -654,10 +662,11 @@ class Emulator(EmulatorBase):
 
     def _reset_watch(self):
         """Restart the guard clocks from the current frame, which a reload has just rewound, and the invariant
-        counters' reads of the policy and party it restored."""
+        counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
+        restored policy, so a reload never counts as one (stalls.run_ended)."""
         self.stuck_frame = self.last_reload_frame = self.frame
         self.last_reload = time.time()
-        self.invalid_frame = self.battle_frame = self.throws = self.parked = None
+        self.invalid_frame = self.battle_frame = self.throws = self.parked = self.runs_seen = None
         if counters := getattr(self, 'invariants', None):
             counters.reset()
 
@@ -860,6 +869,21 @@ class Emulator(EmulatorBase):
             waiting = [(details.get('objective') or {}).get('title')]
             text = full_alert(getattr(snap, 'box_counts', ()), waiting)
             events.append(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
+                                priority=HIGH, tags='warning'))
+
+    def _bag_wait_journal(self, events, snap):
+        """Say once that the story waits on bag room, while a story step stands down for a full bag with
+        nothing to store or sell and the team trains in its place (progression.bag_full_training). The step
+        said is kept in the store, so a restart does not repeat it, and a free bag entry clears it."""
+        from .policies.progression import BAG_SLOTS
+        waits = getattr(getattr(self, 'policy', None), 'story_waits', None)
+        said = self.store.get(BAG_WAIT_KEY)
+        if said and len(getattr(snap, 'items', ())) < BAG_SLOTS:
+            self.store.set(BAG_WAIT_KEY, None)
+        elif waits and waits[0] != said:
+            self.store.set(BAG_WAIT_KEY, waits[0])
+            events.append(Event('bag_full', 'Story waits on bag room',
+                                f'{waits[1]}, so the team trains until an entry frees.',
                                 priority=HIGH, tags='warning'))
 
     _headroom = staticmethod(storage_headroom)

@@ -1,6 +1,7 @@
 """Postgame gifts and legendary encounters driven by cartridge quest flags."""
 from dataclasses import replace
 
+from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, unclaim
 from .standdown import exhausted, stand_down, standing_down
@@ -87,10 +88,26 @@ def open_gift(policy, snapshot, key, flag, map_name):
     return not snapshot.event(flag) and answering(policy, key, map_name)
 
 
+def item_gift(policy, snapshot, key, item, label, map_name, script):
+    """The talk for the gift ``key``, which gives ``item``, once the bag takes it: before it the walk that frees
+    room, and None when nothing can go, with the gift stood down for a full bag (ledger.make_room)."""
+    goal = make_room(policy, snapshot, item, gift_key(key, map_name))
+    if goal is None:
+        return policy.person(snapshot, key, label, map_name, script)
+    return goal or None
+
+
+def master_ball(policy, snapshot):
+    return item_gift(policy, snapshot, 'gift_master_ball', policy.data.items['MASTER_BALL'], 'Receive Elm’s Master Ball',
+                     'ELMS_LAB', 'ProfElmScript')
+
+
 def gifts(policy, snapshot, Goal):
     data = policy.data
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
-        return policy.person(snapshot, 'gift_master_ball', 'Receive Elm’s Master Ball', 'ELMS_LAB', 'ProfElmScript')
+        goal = master_ball(policy, snapshot)
+        if goal:
+            return goal
     if no_room(snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
@@ -135,7 +152,9 @@ def legends(policy, snapshot, Goal, returned=frozenset()):
         goal = policy.storage_goal(snapshot)
         return replace(goal, key='collection_box', label='Make room for the legendary encounter')
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
-        return policy.person(snapshot, 'gift_master_ball', 'Receive Elm’s Master Ball', 'ELMS_LAB', 'ProfElmScript')
+        goal = master_ball(policy, snapshot)
+        if goal:
+            return goal
     if (data.game != 'crystal' and not snapshot.event('EVENT_RELEASED_THE_BEASTS')
             and not standing_down(policy, RELEASE_ROCK_KEY)):
         tower = data.map_ids['BURNED_TOWER_1F']
@@ -609,8 +628,10 @@ def arrive(policy, snapshot):
 
 def stones(policy, snapshot, Goal):
     if not snapshot.event('EVENT_TOHJO_FALLS_MOON_STONE') and answering(policy, 'collection_stone', 'TOHJO_FALLS'):
-        return policy.person(snapshot, 'collection_stone', 'Collect the Moon Stone in Tohjo Falls',
-                             'TOHJO_FALLS', 'TohjoFallsMoonStone')
+        goal = item_gift(policy, snapshot, 'collection_stone', policy.data.items['MOON_STONE'],
+                         'Collect the Moon Stone in Tohjo Falls', 'TOHJO_FALLS', 'TohjoFallsMoonStone')
+        if goal:
+            return goal
     goal = stone_show(policy, snapshot, Goal) if answering(policy, 'collection_stone_show', 'BILLS_HOUSE') else None
     if goal is None:
         # No show is under way, so a copy withdrawn for one may go back.
@@ -639,8 +660,8 @@ def stone_show(policy, snapshot, Goal):
         if (snapshot.map == policy.data.map_ids['BILLS_HOUSE']
                 and snapshot.event('EVENT_TEMPORARY_UNTIL_MAP_RELOAD_1')):
             return Goal('stone_visit_again', 'Give Bill’s grandfather time for another visit', 'ROUTE_25', 47, 5)
-        return policy.person(snapshot, 'collection_stone_show', 'Show a Pokémon to Bill’s grandfather',
-                             'BILLS_HOUSE', 'BillsGrandpa')
+        return item_gift(policy, snapshot, 'collection_stone_show', policy.data.items[item],
+                         'Show a Pokémon to Bill’s grandfather', 'BILLS_HOUSE', 'BillsGrandpa')
     return None
 
 
@@ -669,13 +690,15 @@ def trade_items(policy, snapshot, Goal):
     push = well_boulder(policy, snapshot, Goal, leaving)
     if push is not None:
         return push
-    for event, area, script, label in [
-        ('EVENT_GOT_UP_GRADE', 'SILPH_CO_1F', 'SilphCoOfficerScript', 'Receive the Up-Grade at Silph Co.'),
-        ('EVENT_GOT_KINGS_ROCK_IN_SLOWPOKE_WELL', 'SLOWPOKE_WELL_B2F', 'SlowpokeWellB2FGymGuideScript',
+    for event, item, area, script, label in [
+        ('EVENT_GOT_UP_GRADE', 'UP_GRADE', 'SILPH_CO_1F', 'SilphCoOfficerScript', 'Receive the Up-Grade at Silph Co.'),
+        ('EVENT_GOT_KINGS_ROCK_IN_SLOWPOKE_WELL', 'KINGS_ROCK', 'SLOWPOKE_WELL_B2F', 'SlowpokeWellB2FGymGuideScript',
          'Receive the King’s Rock in Slowpoke Well'),
-        ('EVENT_MOUNT_MORTAR_2F_INSIDE_DRAGON_SCALE', 'MOUNT_MORTAR_2F_INSIDE', 'MountMortar2FInsideDragonScale',
-         'Collect the Dragon Scale in Mt. Mortar'),
+        ('EVENT_MOUNT_MORTAR_2F_INSIDE_DRAGON_SCALE', 'DRAGON_SCALE', 'MOUNT_MORTAR_2F_INSIDE',
+         'MountMortar2FInsideDragonScale', 'Collect the Dragon Scale in Mt. Mortar'),
     ]:
         if not snapshot.event(event) and answering(policy, 'collection_trade_item', area):
-            return policy.person(snapshot, 'collection_trade_item', label, area, script)
+            goal = item_gift(policy, snapshot, 'collection_trade_item', policy.data.items[item], label, area, script)
+            if goal:
+                return goal
     return None

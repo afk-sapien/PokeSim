@@ -12,6 +12,10 @@
 - `gen2.state.movement_ignored(memory, version)` does the same for Gold, Silver and Crystal.
   `gen2.state.MOVEMENT_HOLDS` lists its two states: a script command running and a script
   waiting on a movement or a delay.
+- `gen2.state.battle_tower_prize(memory, version)` returns the item the Crystal Battle Tower
+  receptionist still owes for a won challenge, or None. The memory map names
+  `sBattleTowerChallengeState` and `sBattleTowerReward`. `gen2.state.TOWER_PRIZE_OWED` and
+  `TOWER_PRIZE_COPIES` give the owed state and the copies handed over.
 
 ## 0.13.0
 

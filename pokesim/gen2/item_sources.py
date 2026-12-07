@@ -21,6 +21,7 @@ from dataclasses import replace
 
 from ..planning.decide import NO_CALL
 from .facts import facts
+from .ledger import make_room
 from .standdown import exhausted, forget, stand_down, standing_down
 
 # item: (trainer, contact id, route, object script, item flag bit, rematch flag bit, beaten event)
@@ -157,6 +158,12 @@ def pickups(policy, snapshot, mem, Goal):
             if _limited(policy, 'pickup:' + name, PICKUP_DECISIONS):
                 stand_down(policy, key)
                 continue
+            # The trainer keeps the stone for another day while the Items pocket is full.
+            goal = make_room(policy, snapshot, item, key)
+            if goal is False:
+                continue
+            if goal:
+                return goal
             # A rematch the trainer asked for comes before the gift in the trainer's own script.
             label = (f'Collect the {data.item_names.get(item, name)} from {trainer}'
                      if _bit(mem, 'wDailyPhoneItemFlags', item_bit) else f'Answer {trainer}’s rematch so the stone can follow')
@@ -177,6 +184,10 @@ def moon_square(policy, snapshot, mem, needs, Goal):
         if _limited(policy, key, SQUARE_DECISIONS):
             stand_down(policy, key)
             return None
+        # The stone stays under the rock while the Items pocket is full.
+        goal = make_room(policy, snapshot, item, key)
+        if goal is not None:
+            return goal or None
         rock = any(index == SQUARE_ROCK for index, _, _ in snapshot.objects)
         if rock:
             return Goal('collection_square_rock', 'Smash the rock the Clefairy danced around', 'MOUNT_MOON_SQUARE', 7, 8, 'up')
@@ -189,6 +200,10 @@ def moon_square(policy, snapshot, mem, needs, Goal):
     if _limited(policy, key, SQUARE_DECISIONS):
         stand_down(policy, key)
         return None
+    # Room comes first, since leaving the square to make it hides the stone again.
+    goal = make_room(policy, snapshot, item, key)
+    if goal is not None:
+        return goal or None
     return Goal('collection_square', 'Watch the Clefairy dance in Mt. Moon on Monday night', 'MOUNT_MOON_SQUARE', 7, 11)
 
 

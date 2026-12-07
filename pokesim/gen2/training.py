@@ -5,10 +5,12 @@ import json
 from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
+from ..planning.decide import BAG_FULL
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
+from ..stalls import ended
 from .facts import facts
-from .ledger import fight_room, fits, kept_item, members_room, quantity, room, tidy_goal
+from .ledger import fight_room, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, project_scope, site_key,
                         spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -17,6 +19,8 @@ from . import kinds
 SITE = 'SILVER_CAVE_ROOM_1'
 # Maps beside the project's own that a training project may fall back on.
 SITES = 8
+# The stand-down key of the Red Scale swap, named like a gift's (quests.gift_key).
+RED_SCALE_KEY = 'gift:exp_share:MR_POKEMONS_HOUSE'
 
 
 def identity(mon):
@@ -583,9 +587,14 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     share = data.items['EXP_SHARE']
     inventory = dict(snapshot.items)
     missing = shareless(data, snapshot)
-    if missing and inventory.get(data.items['RED_SCALE']):
-        return policy.person(snapshot, 'exp_share', 'Exchange the Red Scale for Exp. Share',
-                             'MR_POKEMONS_HOUSE', 'MrPokemonsHouse_MrPokemonScript')
+    if missing and inventory.get(data.items['RED_SCALE']) and not standing_down(policy, RED_SCALE_KEY):
+        # Mr. Pokémon keeps the Exp. Share and the scale while the Items pocket is full.
+        goal = make_room(policy, snapshot, share, RED_SCALE_KEY)
+        if goal is None:
+            return policy.person(snapshot, 'exp_share', 'Exchange the Red Scale for Exp. Share',
+                                 'MR_POKEMONS_HOUSE', 'MrPokemonsHouse_MrPokemonScript')
+        if goal:
+            return goal
     current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))]
     project = state.get('training')
     from .collection import prerequisites
@@ -618,8 +627,12 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         project = begin(policy, kinds.project(
             {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}))
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
-    if (mon is None or mon.species != project['species'] and not project.get('terminal')
-            or not project.get('item') and mon.level >= project.get('level_goal', 100)):
+    reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)
+    if mon is None or mon.species != project['species'] and not project.get('terminal') or reached:
+        if reached and mon.level > project.get('start_level', mon.level):
+            # The trainee rose to its level goal inside the project, a run ended normally. A goal met at the
+            # project's first decision, as by a copy alike in identity, ran nothing.
+            ended(policy)
         state['training'] = None
         return None
     if project.get('terminal'):
@@ -630,7 +643,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     if place is None and not project['item']:
         state['training'] = None
         return None
-    project = state['training'] = project.replace(site=place)
+    project = state['training'] = project.replace(site=place, start_level=project.get('start_level', mon.level))
     spot = {'map_name': place} if place else {}
     evo = next((evo for evo in data.species[mon.species]['evolutions'] if evo['species'] == project['target']), None)
     if (evo and not project.get('terminal') and wrong_time(evo, current_time)
@@ -739,8 +752,42 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
     return Goal('collection_train', label(), map_name, x, y, kind=TRAIN)
 
 
+def tidy_tasks(state, snapshot, item, count):
+    """The ways to put the tidy's ``item`` away, best first. A full stack of the item coming back makes room by
+    putting one copy away, never in the bin (ledger.room, tidy_goal). A spare entry picked to free an entry goes
+    whole, even one of 99, and when a full item PC refuses it, which the policy then blocks for a while, it goes
+    in the bin instead, since it is the one worth least that no plan uses. A tidy for a gift only stores, since
+    a gift is never worth a stock thrown away."""
+    if state.get('tidy_one'):
+        return (StoreOne(item, quantity(snapshot, item)),)
+    if state.get('tidy_for'):
+        return (PutAway(item, count),)
+    return (PutAway(item, count), Toss(item, count))
+
+
+def gift_tidy(policy, snapshot):
+    """Put away the spare entry a reward, gift or pickup waits on (ledger.make_room), with or without a training
+    project. When the PC refuses it, the gift stands down for a full bag, so its giver is not talked to again
+    at once and the spare stays in the bag."""
+    state = policy.collection
+    item = state.get('tidy_item')
+    count = dict(snapshot.items).get(item)
+    if count:
+        allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
+        task = next((task for task in tidy_tasks(state, snapshot, item, count) if allowed(task, snapshot)), None)
+        if task is not None:
+            policy.menu = task
+            return 'a'
+        stand_down(policy, state['tidy_for'], failure=BAG_FULL.kind)
+    for name in ('tidy_item', 'tidy_one', 'tidy_for'):
+        state.pop(name, None)
+    return 'b'
+
+
 def arrive(policy, snapshot):
     state, data = policy.collection, policy.data
+    if policy.goal.key == 'collection_tidy' and state.get('tidy_for'):
+        return gift_tidy(policy, snapshot)
     project = state.get('training')
     if not project:
         return None
@@ -760,14 +807,7 @@ def arrive(policy, snapshot):
             state.pop('tidy_item', None)
             state.pop('tidy_one', None)
             return 'b'
-        # A full stack of the item coming back makes room by putting one copy away, never in the bin
-        # (ledger.room, tidy_goal). A spare entry picked to free an entry goes whole, even one of 99, and when a
-        # full item PC refuses it, which the policy then blocks for a while, it goes in the bin instead, since it
-        # is the one worth least that no plan uses.
-        if state.get('tidy_one'):
-            tasks = (StoreOne(item, quantity(snapshot, item)),)
-        else:
-            tasks = (PutAway(item, count), Toss(item, count))
+        tasks = tidy_tasks(state, snapshot, item, count)
         allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
         task = next((task for task in tasks if allowed(task, snapshot)), None)
         if task is None:

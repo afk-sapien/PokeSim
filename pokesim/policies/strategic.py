@@ -20,8 +20,8 @@ from .naming import NamingController
 from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
-from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bicycle_goal, boss_training,
-                          flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
+from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
+                          boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
                           story_goal)
 from ..planning.losses import Losses, ace_slot
 from . import flight
@@ -347,6 +347,8 @@ class StrategicPolicy(Policy):
         self.release_spare = None
         # Its (species, PC value text) for the journal, and whether the PC is full with nothing that may go.
         self.release_note, self.pc_deadlock = None, False
+        # The story step that waits on bag room while the team trains in its place, for the journal.
+        self.story_waits = None
         # A missing entry was left uncaught because only the upgrade slot was free and nothing may go.
         self.boxes_full = False
         # The note of the release last started, which the journal quotes once it lands.
@@ -545,6 +547,9 @@ class StrategicPolicy(Policy):
         frame = s.frame
         pos = (s.map, s.x, s.y)
         self.decisions += 1
+        # The journal speaks only for a story wait this decision finds, and a step that returns before the
+        # story is planned finds none (Emulator._bag_wait_journal).
+        self.story_waits = None
         # A team member deposited at this PC visit stays until a later one (pcvalue.VisitTeam).
         self.pc.team = self.visit_team.observe(s.map, team_keys(s.party))
         # PC transfers briefly combine a new partner with the old slot's level.
@@ -636,6 +641,7 @@ class StrategicPolicy(Policy):
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if bike else 'plan')
         else:
             base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal
+            self._bag_full_wait(base)
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
             # Training for the next boss is the enabler the story goal needs.
             trained = boss_training(s, base, self.losses)
@@ -2207,6 +2213,18 @@ class StrategicPolicy(Policy):
         self.recoveries += 1
         self.recovery_until = snapshot.frame + 180
         self.mode = 'finding another approach'
+
+    def _bag_full_wait(self, base):
+        """Stand the story step down for a full bag while training stands in for it (bag_full_training),
+        so the record names why it waits, and keep the step and the reason for the journal. The step is set
+        aside again each time its wait runs out with the bag still full."""
+        key = bag_full_step(base)
+        if key is None:
+            return
+        self.story_waits = key, base.reason
+        monitor, now = self.collection.director.monitor, self.collection.clock
+        if not monitor.standing_down(key, now):
+            monitor.stand_down(key, now, failure=decide.BAG_FULL.kind)
 
     def _room_parked(self, key):
         """Whether a stall set the storage visit ``key`` aside (recover_stall) and its wait has not run out."""

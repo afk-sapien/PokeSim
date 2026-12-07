@@ -247,6 +247,8 @@ CRYSTAL = MappingProxyType({
     'sBox7': (2, 0xB9E0),
     'sBox8': (3, 0xA000),
     'sBox9': (3, 0xA450),
+    'sBattleTowerChallengeState': (1, 0xBE45),
+    'sBattleTowerReward': (1, 0xBE50),
     'sChecksum': (1, 0xAD0D),
     'sGSBallFlag': (1, 0xBE3C),
     'sNrOfBeatenBattleTowerTrainers': (1, 0xBE46),

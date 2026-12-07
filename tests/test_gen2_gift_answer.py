@@ -4,6 +4,7 @@ A Crystal run bred at the Day Care and wanted the Odd Egg. While a bred egg wait
 stands outside on Route 34 and his spot inside is empty, so the run pressed A there for hours and
 reloaded three times without a hatch.
 """
+from collections import defaultdict
 from types import SimpleNamespace
 
 import pytest
@@ -17,14 +18,20 @@ def snapshot(egg_ready=False, flags=TAKEN, party=4, species=()):
     party = [SimpleNamespace(egg=False, species=0, box=None)] * (party - len(species))
     return SimpleNamespace(party=party + [SimpleNamespace(egg=False, species=s, box=None) for s in species],
                            stored=[], box_counts=(0,) * 14, active_box=0, map=0, egg_ready=egg_ready,
-                           event=lambda flag: flag in flags)
+                           event=lambda flag: flag in flags, pockets={})
+
+
+def game_data(game):
+    # Every item a gift names stands for one plain item, which the empty bag takes.
+    return SimpleNamespace(game=game, map_ids={'SLOWPOKE_WELL_B1F': 1, 'BILLS_HOUSE': 2},
+                           items=defaultdict(lambda: 1), item_attributes={1: {'pocket': 'ITEM'}})
 
 
 def policy(game='crystal'):
     storage = Goal('storage', 'PC', 'CHERRYGROVE_POKECENTER_1F', 9, 2, 'up')
     people = []
     return SimpleNamespace(storage_goal=lambda snap: storage, people=people, monitor_tables={}, clock=0,
-                           collection={}, data=SimpleNamespace(game=game, map_ids={'SLOWPOKE_WELL_B1F': 1, 'BILLS_HOUSE': 2}),
+                           collection={}, data=game_data(game),
                            person=lambda snap, key, label, map_name, script:
                            people.append((key, map_name, script)) or Goal(key, label, map_name, 0, 0))
 
@@ -84,8 +91,8 @@ def test_a_set_aside_master_ball_does_not_hold_the_legends_either(monkeypatch):
     monkeypatch.setattr(celebi, 'journey', lambda *args: None)
     run = policy('gold')
     run.returned = set()
-    run.data.items = {'SILVER_WING': 1}
-    view = SimpleNamespace(owned=set(), can_catch=True, items=(), event=lambda flag: flag == 'EVENT_RELEASED_THE_BEASTS')
+    view = SimpleNamespace(owned=set(), can_catch=True, items=(), pockets={},
+                           event=lambda flag: flag == 'EVENT_RELEASED_THE_BEASTS')
     assert legends(run, view, Goal).key == 'gift_master_ball'
     set_aside(run, 'gift_master_ball', 'ELMS_LAB')
     assert legends(run, view, Goal).key == 'pewter_wing'

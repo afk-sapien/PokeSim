@@ -2,6 +2,8 @@
 from dataclasses import replace
 
 from ..shiny import shiny_bytes
+from ..stalls import ended
+from .ledger import make_room
 from .menus import choose
 from pokecore.gen2.ram import Memory
 from .standdown import stand_down, standing_down
@@ -72,7 +74,8 @@ def journey(policy, snapshot, Goal, *, force=False):
     state = policy.collection.get('contest')
     running = bool(mem.byte('wStatusFlags2') & 4)
     if state is None:
-        needed = needs_sun_stone(policy, snapshot) or bool(targets(policy, snapshot))
+        prize = needs_sun_stone(policy, snapshot)
+        needed = prize or bool(targets(policy, snapshot))
         if (not force and not needed or mem.byte('wCurDay') % 7 not in CONTEST_DAYS
                 or mem.byte('wDailyFlags1') & 2 or policy.collection.get('tower')
                 or not force and standing_down(policy, CONTEST_KEY)):
@@ -82,6 +85,12 @@ def journey(policy, snapshot, Goal, *, force=False):
                 return None
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_box', label='Make room for the Bug-Catching Contest')
+        if prize:
+            # A first prize the Items pocket cannot take waits with the gate officer, and the next contest
+            # clears it, so room comes before entering.
+            goal = make_room(policy, snapshot, data.items['SUN_STONE'], CONTEST_KEY)
+            if goal is not None:
+                return goal or None
         state = policy.collection['contest'] = {'entered': False, 'started': policy.decisions}
     name = data.maps[snapshot.map]['constant']
     if running:
@@ -117,6 +126,7 @@ def journey(policy, snapshot, Goal, *, force=False):
         policy.collection['contest_result'] = {'first_place': mem.byte('wBugContestFirstPlaceWinnerID') == 1}
         policy.collection.pop('contest', None)
         policy.completed['contest'] = snapshot.frame
+        ended(policy)
         return None
     if policy.decisions - state['started'] > ENTER_DECISIONS:
         # The gate was never reached, so walking there again at once would only repeat the trouble.

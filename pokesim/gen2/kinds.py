@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from ..pcvalue import RARITY_STEP
 from ..planning.goals import GoalRun, Rules
+from ..stalls import ended
 from . import postgame as pg
 from .ledger import hunt_balls
 from .standdown import forget, hunt_key, standing_down, train_key
@@ -66,7 +67,7 @@ class Hunt(Kind):
 class Training(Kind):
     """A training project, which levels one Pokémon toward its evolution, item or level goal."""
     kind = 'training'
-    run = frozenset({'site', 'refused', 'experience', 'gained'})
+    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level'})
 
     def goal_key(self, record):
         return train_key(record['identity']), ''
@@ -183,6 +184,8 @@ class Quality(Activity):
 
     def finish(self, policy, data, activity):
         super().finish(policy, data, activity)
+        if activity.get('better'):
+            ended(policy)
         species = str(activity['species'])
         data['searches'] = {**data['searches'], species: data['searches'].get(species, 0) + 1}
         data['effort'] = {**data.get('effort', {}), species: list(pg.effort(policy, activity['species'], activity))}
