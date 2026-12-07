@@ -30,6 +30,9 @@ LEAVE = 'leave'
 NO_ESCAPE = frozenset({7, 9, 11, 12})
 # The move effects that end a wild battle on the user's turn.
 LEAVING = frozenset({'EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'})
+# Self-Destruct and Explosion knock out their user, which ends a wild battle with nothing to catch. A battle
+# that forbids escape still lets them work.
+KNOCKS_OUT_USER = 'EFFECT_SELFDESTRUCT'
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
@@ -156,9 +159,11 @@ class BattlePart:
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
                              if shiny and not catch and not snapshot.bug_contest else None)
-        # A catch target other than a legendary whose foe can end the battle on its own turn gets a ball
-        # first, since a weakening hit, a switch or a status move each gives it that turn.
-        leaves = catch and catch_species not in LEGENDARY_DEX and self.foe_can_leave(battle, enemy)
+        # A catch target other than a legendary whose foe can end the battle on its own turn, by leaving or
+        # by knocking itself out, gets a ball first, since a weakening hit, a switch or a status move each
+        # gives it that turn.
+        leaves = catch and catch_species not in LEGENDARY_DEX and (self.foe_can_leave(battle, enemy) or enemy is not None and any(
+            self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER for move in enemy.moves if move))
         weaken = self.capture_move(snapshot) if catch and not leaves else None
         roaming = self.roamer(snapshot)
         trapped = battle.trapped

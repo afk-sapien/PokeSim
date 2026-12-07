@@ -30,6 +30,8 @@ ONE_TIME = (143, 144, 145, 146, 150)
 LEGENDARIES = (144, 145, 146, 150)
 # The move effect that ends a wild battle on the user's turn: Whirlwind, Roar and Teleport.
 LEAVES = 'SWITCH_AND_TELEPORT_EFFECT'
+# Self-Destruct and Explosion knock out their user, which ends a wild battle with nothing to catch.
+KNOCKS_OUT_USER = 'EXPLODE_EFFECT'
 # Balls a hunt stocks while the purse stays above funds_needed. Postgame hunts on three Red saves threw
 # about five Ultra Balls a catch, so the collecting 15 sent them to a mart after every catch.
 HUNT_STOCK = 30
@@ -498,6 +500,66 @@ def can_leave(enemy):
     return any(MOVES.get(mid, {}).get('effect') == LEAVES for mid in enemy.moves if mid)
 
 
+def ends_wild_battle(enemy):
+    """Whether the foe knows a move that ends a wild battle on its own turn before a catch: one that
+    leaves (can_leave), or one that knocks out its user, which leaves the target fainted."""
+    return can_leave(enemy) or any(MOVES.get(mid, {}).get('effect') == KNOCKS_OUT_USER for mid in enemy.moves if mid)
+
+
+def survives_next_turn(mon, enemy):
+    """Whether ``mon`` outlasts the foe's strongest hit plus its own poison or burn damage this turn."""
+    hit = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=mon.max_hp * 0.2)
+    wear = max(1, mon.max_hp // 16) if mon.status & WEARING else 0
+    return mon.hp > hit + wear
+
+
+def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_switch, stuck, patient, reason):
+    """What a wild battle does with a foe it wants to catch, a collection target or a capture the PC would
+    keep (useful_capture). A foe that can end the battle gets a ball first. A catcher the next hit could
+    finish is healed, then sleep or paralysis helps, or a partner who has it comes in, then a gentle hit
+    weakens. A ``patient`` catch under 1 in 10 a throw that nobody here can weaken brings in a partner who
+    can, or waits for a new move, member or ball (planning.throws). Anything else gets ``ball``, a (bag
+    index, item) pair, as it stands, with ``reason``."""
+    known = SPECIES.get(enemy.species, {})
+    legendary = known.get('dex') in LEGENDARIES
+    shiny = snapshot.enemy_shiny
+    if not legendary and ends_wild_battle(enemy):
+        # The foe can end the battle on its own turn, and a switch, status move or weakening hit
+        # each gives it that turn. A legendary keeps its own order: the Master Ball first, and status
+        # before a throw at its low catch rate, with the retreat and retry if it leaves.
+        return catching('item', ball[0], reason='Throw first, since the foe knows a move that ends a wild battle')
+    healing = healing_item(snapshot.items, me, incoming)
+    if me.hp <= incoming * 1.5 and healing is not None:
+        return catching('item', healing, active, 'Keep the catcher healthy while preserving the wild Pokémon')
+    # What this tries, leaves_wild predicts before a hunt travels.
+    status_moves = [(MOVES[mid]['accuracy'], i) for i, (mid, pp) in enumerate(zip(me.moves, me.pp))
+                    if pp and calming(mid, enemy) and not stuck]
+    if not enemy.status and status_moves and (me.hp > incoming or me.speed > enemy.speed):
+        return catching('fight', max(status_moves)[1], reason='Use sleep or paralysis to help the catch')
+    if can_switch and not enemy.status and not status_moves:
+        catchers = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > p.max_hp * 0.7 and not p.status
+                    and any(pp and calming(mid, enemy) for mid, pp in zip(p.moves, p.pp))
+                    and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)]
+        if catchers:
+            return catching('switch', max(catchers)[1], reason='Bring in a healthy catcher with sleep or paralysis')
+    weakening = [(score, i) for score, i in moves if gentle_hit(me.moves[i], me, enemy) and not stuck]
+    if not legendary and not shiny and enemy.hp > enemy.max_hp * 0.4 and weakening and not enemy.status:
+        return catching('fight', max(weakening)[1], reason='Use a gentle attack with a margin for critical damage')
+    if (patient and enemy.hp > enemy.max_hp * 0.4 and not enemy.status
+            and long_odds(known.get('catch_rate', 255), ball[1], enemy)):
+        # Under 1 in 10 a throw and the battler cannot weaken it (planning.throws).
+        chippers = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > p.max_hp * 0.5
+                    and not p.status and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)
+                    and any(pp and gentle_hit(mid, p, enemy) for mid, pp in zip(p.moves, p.pp))]
+        if can_switch and chippers:
+            return catching('switch', max(chippers)[1],
+                            reason='Bring in a partner that can weaken the target without a knockout')
+        if can_switch and not status_moves and enemy.hp >= enemy.max_hp:
+            return catching('run', reason='Leave a catch under 1 in 10 a throw that nobody here can weaken',
+                            defer=True)
+    return catching('item', ball[0], reason=reason)
+
+
 def master_allowed(snapshot, legendary, shiny):
     """Whether this catch may throw the Master Ball: a legendary always, a shiny only once no legendary
     goal still wants it."""
@@ -553,6 +615,10 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     safe = me.hp > incoming * 1.5 and not me.status
     balls = [(i, item) for item in BALLS for i, (bag_item, qty) in enumerate(snapshot.items) if bag_item == item and qty > 0]
     legendary = known.get('dex') in LEGENDARIES
+    # A foe met once per adventure, which a run to wait for better odds would lose for good.
+    one_time = known.get('dex') == 143 or known.get('dex') in (100, 101) and snapshot.map == MAPS['POWER_PLANT']
+    # The throw band: a foe this worn gets a ball whenever the catcher survives the next turn.
+    in_band = enemy.hp <= enemy.max_hp * 0.35
     allowed_capture = capture_species is None or enemy.species == capture_species or legendary or shiny
     useful = useful and allowed_capture
     collection_target = wild and (collect_missing or legendary) and missing_species and allowed_capture
@@ -581,7 +647,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     wanted = wild and snapshot.can_catch and (
         collection_target and catch_attempts < capture_limit and (balls or master is not None)
         # A field-move carrier stays wanted while the catcher is unsafe, so its hunt fights for it.
-        or useful and balls and (safe or required) and catch_attempts < (12 if required else 5))
+        or useful and balls and (safe or required or in_band) and catch_attempts < (12 if required else 5))
     encounter = Encounter(wild=wild, wanted=bool(wanted), shiny=bool(wild and shiny and exhausted), tries=flee_tries)
     books = battle_ledger()
     if stance(kind, encounter, books, goal=kind, resources=lambda: books.snapshot(snapshot.party)) is FLEE:
@@ -593,64 +659,34 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if not balls:
             # A shiny gets the Master Ball last, once every other ball is spent.
             return catching('item', master, reason='Secure the shiny with the Master Ball')
-        if not legendary and can_leave(enemy):
-            # The foe can end the battle on its own turn, and a switch, status move or weakening hit
-            # each gives it that turn. A legendary keeps its own order: the Master Ball first, and status
-            # before a throw at its low catch rate, with the retreat and retry if it leaves.
-            return catching('item', balls[-1][0], reason='Throw first, since the foe knows a move that ends a wild battle')
-        healing = healing_item(snapshot.items,me,incoming)
-        if me.hp <= incoming * 1.5 and healing is not None:
-            return catching('item',healing,active,'Keep the catcher healthy while preserving the wild Pokémon')
-        # What choose_battle tries here, leaves_wild predicts before a hunt travels.
-        status_moves = [(MOVES[mid]['accuracy'],i) for i,(mid,pp) in enumerate(zip(me.moves,me.pp))
-                        if pp and calming(mid, enemy) and not stuck]
-        if not enemy.status and status_moves and (me.hp > incoming or me.speed > enemy.speed):
-            return catching('fight',max(status_moves)[1],reason='Use sleep or paralysis to help the catch')
-        if can_switch and not enemy.status and not status_moves:
-            catchers = [(p.hp,i) for i,p in enumerate(snapshot.party) if i!=active and p.hp>p.max_hp*0.7 and not p.status
-                        and any(pp and calming(mid, enemy) for mid,pp in zip(p.moves,p.pp))
-                        and p.hp > max((damage(mid,enemy,p) for mid in enemy.moves),default=0)]
-            if catchers:
-                return catching('switch',max(catchers)[1],reason='Bring in a healthy catcher with sleep or paralysis')
-        weakening = [(score,i) for score,i in moves if gentle_hit(me.moves[i], me, enemy) and not stuck]
-        if not legendary and not shiny and enemy.hp > enemy.max_hp*0.4 and weakening and not enemy.status:
-            return catching('fight',max(weakening)[1],reason='Use a gentle attack with a margin for critical damage')
-        one_time = known.get('dex') == 143 or known.get('dex') in (100, 101) and snapshot.map == MAPS['POWER_PLANT']
-        if (not (legendary or shiny or one_time) and enemy.hp > enemy.max_hp * 0.4 and not enemy.status
-                and long_odds(known.get('catch_rate', 255), balls[-1][1], enemy)):
-            # Under 1 in 10 a throw and the battler cannot weaken it (planning.throws).
-            chippers = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > p.max_hp * 0.5
-                        and not p.status and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)
-                        and any(pp and gentle_hit(mid, p, enemy) for mid, pp in zip(p.moves, p.pp))]
-            if can_switch and chippers:
-                return catching('switch', max(chippers)[1],
-                                reason='Bring in a partner that can weaken the target without a knockout')
-            if can_switch and not status_moves and enemy.hp >= enemy.max_hp:
-                return catching('run', reason='Leave a catch under 1 in 10 a throw that nobody here can weaken',
-                                defer=True)
-        return catching('item',balls[-1][0],reason='Catch the shiny without risking a knockout' if shiny else 'Catch the returned legendary' if repeat_target and legendary
-                        else 'Catch another partner for the collection or a useful trade' if repeat_target
-                        else 'Catch the missing Pokédex entry without risking a knockout')
-    if snapshot.in_battle == 1 and snapshot.battle_type == 0 and snapshot.can_catch and useful and balls and safe and catch_attempts < (12 if required else 5):
-        ball_index, ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
-        if enemy.hp <= enemy.max_hp * 0.35 or enemy.status or not moves:
-            return catching("item", ball_index, reason="Catch a missing species, a needed partner, or a stronger reserve")
-        if not legendary and can_leave(enemy):
-            # A weakening hit gives the foe the turn it can end the battle on.
-            return catching('item', ball_index, reason='Throw first, since the foe knows a move that ends a wild battle')
-        weakening = [(score, k) for score, k in moves if MOVES.get(me.moves[k], {}).get('effect') not in RISKY_CHIPS
-                     and 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
-        if weakening:
-            return catching("fight", max(weakening)[1], reason="Weaken the target without an expected knockout")
-        if required:
-            return catching('item', balls[0][0], reason='Catch the field-move partner without knocking it out')
-        if kind == HUNT and not long_odds(known.get('catch_rate', 255), ball, enemy):
-            # Every move would knock the capture out, and on a hunt the knockout wins nothing, so it gets a
-            # ball as it stands. A level 100 Vileplume hunting Clefairy in Mt. Moon knocked out 26 Geodude in
-            # a row that the PC would have kept. Other goals fight it: a story walk earns the knockout's
-            # experience, while throws at a copy of an owned species only lengthen the walk and spend balls.
-            # A missing entry is a collection target, which throws as it stands on any goal (above).
-            return catching('item', ball_index, reason='Catch the capture as it stands, since every move would knock it out')
+        return wanted_wild_foe(snapshot, me, enemy, active, moves, balls[-1], incoming, can_switch, stuck,
+                               patient=not (legendary or shiny or one_time),
+                               reason='Catch the shiny without risking a knockout' if shiny
+                               else 'Catch the returned legendary' if repeat_target and legendary
+                               else 'Catch another partner for the collection or a useful trade' if repeat_target
+                               else 'Catch the missing Pokédex entry without risking a knockout')
+    if wild and snapshot.can_catch and useful and balls and (safe or in_band) and catch_attempts < (12 if required else 5):
+        ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
+        if in_band:
+            # Inside the throw band a throw needs only a catcher that survives the foe's next hit plus its own
+            # poison or burn. A Red catcher at 9% HP, or poisoned, fought kept copies there and knocked them
+            # out. One the next turn would knock out leaves the throw to a partner who survives it, or runs.
+            if survives_next_turn(me, enemy):
+                return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
+            partners = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > 0
+                        and not p.status & ASLEEP_OR_FROZEN and survives_next_turn(p, enemy)]
+            if can_switch and partners:
+                return catching('switch', max(partners)[1], reason='Bring in a partner who survives the next hit to throw')
+            return catching('run', reason='Leave the catch, since the next hit would knock out the catcher')
+        if enemy.status or not moves:
+            return catching('item', ball[0], reason='Catch a missing species, a needed partner, or a stronger reserve')
+        # Every goal treats a capture the PC would keep as the collection path treats a missing entry. A story
+        # or training goal that fought one it could not weaken safely knocked it out, 30 of 35 lost catches in
+        # a Red trace.
+        return wanted_wild_foe(snapshot, me, enemy, active, moves, balls[0] if required else ball, incoming, can_switch,
+                               stuck, patient=not (required or legendary or shiny or one_time),
+                               reason='Catch the field-move partner without knocking it out' if required
+                               else 'Catch the capture as it stands, since every move would knock it out')
     if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's
