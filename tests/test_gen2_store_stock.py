@@ -159,6 +159,49 @@ def test_a_purchase_that_never_lands_stands_down(real_data, on):
     assert standing_down(policy, store_stock.store_key(leaf))
 
 
+def test_an_errand_that_bought_some_closes_on_the_purse_without_standing_down(real_data, on):
+    # The errand buys what the purse covers. Once a purchase lands and the purse is under the price, the stone
+    # bought is its gain, so it closes with no stand-down and comes back when the purse covers one again.
+    leaf = real_data.items['LEAF_STONE']
+    cost = store_stock.price(real_data, leaf)
+    policy, snapshot = case(real_data, party=[mon(102), mon(44)], owned={44, 102, 182}, money=cost + cost // 2)
+    assert store_stock.needs(policy, snapshot) == {leaf: 2}
+    assert store_stock.journey(policy, snapshot, None).key == 'collection_store'
+    assert policy.collection['store']['amount'] == 1
+    snapshot.items, snapshot.money = [(leaf, 1)], cost // 2
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert 'store' not in policy.collection
+    policy.decisions += store_stock.STORE_DECISIONS + 1
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert not standing_down(policy, store_stock.store_key(leaf))
+    snapshot.money = cost
+    assert store_stock.journey(policy, snapshot, None).key == 'collection_store'
+
+
+def test_an_errand_that_bought_nothing_stands_down_as_before(real_data, on):
+    # The purse fell under the price with nothing bought, so there is no gain. The errand waits out its decisions
+    # and stands down, as it always did.
+    leaf = real_data.items['LEAF_STONE']
+    cost = store_stock.price(real_data, leaf)
+    policy, snapshot = case(real_data, party=[mon(102)], owned={102})
+    store_stock.journey(policy, snapshot, None)
+    snapshot.money = cost // 2
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert 'store' in policy.collection and not standing_down(policy, store_stock.store_key(leaf))
+    policy.decisions += store_stock.STORE_DECISIONS + 1
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert standing_down(policy, store_stock.store_key(leaf))
+    # An errand saved before the start count was kept reads as no gain too.
+    policy, snapshot = case(real_data, party=[mon(102), mon(44)], owned={44, 102, 182}, money=cost + cost // 2)
+    store_stock.journey(policy, snapshot, None)
+    policy.collection['store'].pop('held', None)
+    snapshot.items, snapshot.money = [(leaf, 1)], cost // 2
+    assert store_stock.journey(policy, snapshot, None) is None
+    policy.decisions += store_stock.STORE_DECISIONS + 1
+    assert store_stock.journey(policy, snapshot, None) is None
+    assert standing_down(policy, store_stock.store_key(leaf))
+
+
 class Memory:
     def __init__(self):
         self.bytes = {}

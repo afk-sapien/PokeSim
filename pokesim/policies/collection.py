@@ -391,6 +391,13 @@ def budget_key(project):
     return 'budget:' + project.get('key', project['method'])
 
 
+def made_progress(project):
+    """Whether a project gained in its visit: experience, catches, or the coins a prize visit bought. Both
+    ends that do not finish it, an abandon and a budget end, read this, so they cannot disagree."""
+    gains = project.get('gains', {})
+    return bool(gains.get('experience', 0) or gains.get('catches', 0) or gains.get('coins', 0))
+
+
 # Why a project's clock leaves frames uncounted: its support trips and the walk back from them
 # (Collection.support_trip), another goal's visit that sets a budgeted project aside, and frames past the
 # 120 one read counts (Collection.observe).
@@ -828,6 +835,8 @@ class Collection:
         self.repeats = None
         # Whether the last draw found the adventure finished (finished_test). Never saved.
         self.finished = False
+        # Whether every option of the last draw was FILLER, the finished state seen from the draw. Never saved.
+        self.only_filler = False
 
     def demand(self):
         return self.peer_demand if self.clock < self.demand_until else {}
@@ -1199,7 +1208,7 @@ class Collection:
         self.record_quality_search()
         self.finish_marathon(False)
         label = project_label(project)
-        progressed = bool(project.get('gains', {}).get('experience', 0) or project.get('gains', {}).get('catches', 0))
+        progressed = made_progress(project)
         if stand_down:
             self.director.finish(project, self.clock, False, reason, progressed, failure=failure)
         self.dry_comeback = self.dry_comeback or bool(project.get('comeback'))
@@ -1500,8 +1509,7 @@ class Collection:
                     self.last_repeat[str(project.get('species'))] = self.clock
                 self.dry_comeback = self.dry_comeback or bool(project.get('comeback') and not finished)
                 self.history =(self.history + [f'{"Completed" if finished else "Will revisit"}: {rules.label(project)}'])[-6:]
-                progressed = bool(project.get('gains', {}).get('experience', 0) or project.get('gains', {}).get('catches', 0))
-                self.director.finish(project, self.clock, bool(finished), reason, progressed)
+                self.director.finish(project, self.clock, bool(finished), reason, made_progress(project))
                 self.end_pin(self.project_key)
                 self.project = None
             elif idle.stand_down and not s.in_battle:
@@ -2163,6 +2171,7 @@ class Collection:
         # A comeback was spent before it came back, so the finished test reads the draw without them.
         self.finished = self.finished_test(s, [option for option in priced if not projects[option.key].get('comeback')],
                                            projects)
+        self.only_filler = bool(options) and all(option.tier == Tier.FILLER for option in options)
         if skipped is not None:
             kept = {option.key for option in options}
             drawn = {option.key for option in offered}

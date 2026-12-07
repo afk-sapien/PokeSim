@@ -389,6 +389,34 @@ def test_the_gate_takes_the_heavy_lock_and_plays_every_rung_niced_in_its_own_pro
         main(args)
 
 
+def test_the_early_postgame_red_rung_plays_its_own_frames_and_every_other_rung_the_gate_frames(tmp_path, monkeypatch):
+    # Its coin visits need longer than 30 game minutes to reach the rematch floor and stop, so a visit that
+    # stands down on every stop shows there as a retry loop.
+    root = tmp_path / 'ladders'
+    _ladder(root, 'red', 1, '', ['badges_2', 'post_game'])
+    _ladder(root, 'blue', 1, '', ['post_game'])
+    frames = {}
+
+    def fake(command, env, **_):
+        at = command.index('gate-rung')
+        name = f'{Path(command[at + 1]).name}/{command[at + 2]}'
+        frames[name] = int(command[command.index('--frames') + 1])
+        summary = dict(_result(command[at + 2], ladder=Path(command[at + 1]).name), frames=frames[name])
+        Path(command[at + 3], 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(stage_ladder.subprocess, 'run', fake)
+    monkeypatch.setattr(stage_ladder, 'GATE_BASELINE', root / 'gate-baseline.json')
+    monkeypatch.setenv(stage_ladder.GATE_HELD, '1')
+    assert main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / 'out'), '--write-baseline']) == 0
+    assert frames == {'red/post_game': 895680, 'red/badges_2': stage_ladder.GATE_FRAMES,
+                      'blue/post_game': stage_ladder.GATE_FRAMES}
+    # A shorter run plays its own count on every rung.
+    assert main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / 'short'), '--frames', '5000',
+                 '--write-baseline', '--baseline', str(tmp_path / 'short.json')]) == 0
+    assert set(frames.values()) == {5000}
+
+
 def test_the_gate_fails_and_names_a_baseline_rung_whose_save_is_missing(tmp_path, monkeypatch, capsys):
     # A lost save must not pass the gate by playing fewer rungs, and a whole lost ladder counts too.
     root = tmp_path / 'ladders'

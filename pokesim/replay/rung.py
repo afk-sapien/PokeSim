@@ -40,6 +40,10 @@ GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'more chances t
 # reviewed baseline rewrite. Its stall watch is shorter than the snapshot's to fit the batch.
 GATE_SEEDS = (7, 8, 9)
 GATE_FRAMES = 108000
+# A rung that plays its own frames in place of GATE_FRAMES. The early postgame Red rung's coin visits need
+# longer than 30 game minutes to reach the rematch floor and stop, so a visit that stands down on every stop
+# shows there as a retry loop.
+GATE_RUNG_FRAMES = {'red/post_game': 895680}
 GATE_WASTE_POINTS = 2.0
 GATE_FURTHER_POINTS = 10.0
 GATE_TIMEOUT = 1800

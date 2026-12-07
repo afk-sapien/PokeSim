@@ -418,8 +418,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.02,
-   "restock": 3.2,
+   "waste": 6.08,
+   "restock": 3.63,
    "milestones": 0.0,
    "story": []
   },
