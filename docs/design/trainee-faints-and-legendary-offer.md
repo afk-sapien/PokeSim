@@ -48,7 +48,7 @@ A private copy of a hosted Red save, 1,300,000 frames on a7a7538e, offered the l
 1. The run reaches the puzzle floor 8,186 frames in and pushes BOULDER4 to (9,12), the clearing push the task list names first.
 2. The task list then names BOULDER3 for the second hole at (6,16). The push search finds no plan from any square of the area (`pokesim/policies/puzzles.py:338-341`).
 3. With no push, the hook (`pokesim/policies/strategic.py:1306-1318`) falls through to the goal walk. The player walks to the goal square and stands there for 599 steps, until the idle budget ends the run with "No encounter, training gain, or new route in two minutes" at 19,227 frames.
-4. Nothing on the floor changed, so the same goal is offered again and ends the same way.
+4. Nothing on the floor changed. The idle end stands the goal down for a timed wait that doubles up to 480,000 frames, and after the wait the same goal is offered again and ends the same way. On the hosted adventure the goal ran 244 times in 24 hours, 4.15% of its frames.
 
 ### Cause
 

@@ -86,18 +86,22 @@ VICTORY_MAPS = {MAPS[n] for n in ('VICTORY_ROAD_1F', 'VICTORY_ROAD_2F', 'VICTORY
 
 
 def seafoam_current_task(snapshot, navigation):
-    """Clear space, then push each designated boulder into the hole below Articuno."""
+    """Clear space, then push each designated boulder into the hole below Articuno.
+
+    BOULDER1 has no toggle, so every map load puts it back on its load square, where it walls in the second hole's
+    boulders. It goes to its parking square first for either hole, so a reload between the holes can finish."""
     if snapshot.map != MAPS['SEAFOAM_ISLANDS_B3F']:
         return None
-    if not event_set(snapshot.event_flags, 'EVENT_SEAFOAM4_BOULDER1_DOWN_HOLE'):
-        if navigation.live_positions[0] != (2, 14):
-            return 'BOULDER1', (2, 14)
+    first = event_set(snapshot.event_flags, 'EVENT_SEAFOAM4_BOULDER1_DOWN_HOLE')
+    if first and event_set(snapshot.event_flags, 'EVENT_SEAFOAM4_BOULDER2_DOWN_HOLE'):
+        return None
+    if navigation.live_positions[0] != (2, 14):
+        return 'BOULDER1', (2, 14)
+    if not first:
         return 'BOULDER2', (3, 16)
-    if not event_set(snapshot.event_flags, 'EVENT_SEAFOAM4_BOULDER2_DOWN_HOLE'):
-        if navigation.live_positions[3] != (9, 12):
-            return 'BOULDER4', (9, 12)
-        return 'BOULDER3', (6, 16)
-    return None
+    if navigation.live_positions[3] != (9, 12):
+        return 'BOULDER4', (9, 12)
+    return 'BOULDER3', (6, 16)
 
 
 def open_switches(snapshot):
