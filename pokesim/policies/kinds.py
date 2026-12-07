@@ -24,9 +24,10 @@ from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 # the frames its clock left uncounted since that mark by why (collection.UNCOUNTED), the supplies it
 # prepared, the closest it came to its target, the hunt number and cap invariants.allowance writes, the
 # clock a comeback's bound counts from (collection.Collection._start), and the mark a hunt for a linked
-# adventure's copy ends on once its battle runs from the target (collection.Collection.repeat_target).
+# adventure's copy ends on once its battle runs from the target (collection.Collection.repeat_target), and
+# a repeat's catch receipts (Kind.caught).
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
-                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept'})
+                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept', 'receipts'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
@@ -79,6 +80,9 @@ class Kind(Rules):
     wild = False
     # A repeat of the kind brings its own balls, which the Safari Zone gives instead.
     own_balls = False
+    # A repeat of the kind is caught in a battle, so it counts the battle's catch receipts
+    # (Collection.observe), not the copies held, which a release at the PC can bring back down.
+    battle_caught = False
     # Plain words for the kind and its params, for the goal catalogue.
     about = 'a collection goal'
     params = ()
@@ -115,12 +119,19 @@ class Kind(Rules):
         target, item = run.get('species'), run.get('item')
         finished = (target and c.dex(target) in s.owned) or (not target and item and any(i == ITEMS[item] for i, q in s.items if q))
         if run.get('repeat'):
-            caught = max(0, c.held_count(s, target) - run['initial_count'])
+            caught = self.caught(s, run)
             run.setdefault('gains', {})['catches'] = max(run.get('gains', {}).get('catches', 0), caught)
             finished = caught >= run.get('catch_goal', 1)
         if run.get('event_return'):
             finished = run['event_return'] not in getattr(view.collection, 'returned_events', {})
         return finished
+
+    def caught(self, s, run):
+        """The copies a repeat has gained: its catch receipts when the kind catches in a battle, and the
+        copies held past its start for a gift or a fossil, which is handed over."""
+        if self.battle_caught:
+            return run.get('receipts', 0)
+        return max(0, c.held_count(s, run.get('species')) - run['initial_count'])
 
     def returned(self, view, run, finished):
         """``finished``, unless a returned legendary or an evolution that upgrades a held copy decides it."""
@@ -158,6 +169,7 @@ class Hunt(Kind):
     """Wild encounters on a map, until the catch."""
     wild = True
     own_balls = True
+    battle_caught = True
     params = (SPECIES, MAP)
 
     def battle_progress(self, p):
@@ -251,6 +263,7 @@ class Static(Source):
     kind = 'static'
     run = BASE_RUN | {'initial_held'}
     about = 'battle and catch a Pokémon standing in the world'
+    battle_caught = True
 
     def key(self, p):
         if c.legendary_project(p):
@@ -281,8 +294,7 @@ class Static(Source):
         if (c.snorlax_project(run) and not s.in_battle and run.get('flag')
                 and event_set(s.event_flags, run['flag'])):
             # The walking return closes once Route 12 is behind, so judge the battle here.
-            finished = (max(0, c.held_count(s, target) - run['initial_count']) >= 1 if run.get('repeat')
-                        else c.dex(target) in s.owned)
+            finished = self.caught(s, run) >= 1 if run.get('repeat') else c.dex(target) in s.owned
             if not finished:
                 return Abandon('Snorlax battle ended without a catch')
         return self.held(view, run, self.returned(view, run, finished))

@@ -218,7 +218,8 @@ def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     # pret's _MoveMon copies the withdrawn Pokémon into the party before RemovePokemon takes it out of
     # the box, so for a frame the game holds it twice, and that read is whole. A repeat of its species
     # counted the second copy as a catch there and finished. The policy tells observe that a shortcut
-    # runs, and no project is judged until it settles.
+    # runs, and no project is judged until it settles. A wild repeat now counts its catch receipts
+    # (Kind.caught), so the second copy is no catch even judged mid-move.
     from pokesim.policies.collection import held_count
     frames = saffron_withdraw()
     _, memory = next(frames)
@@ -226,8 +227,7 @@ def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     species = s.boxed_pokemon[0][0]
     held = held_count(s, species)
     collection = repeat_of(species, held)
-    # The catch count in gains keeps the most catches ever seen, and progress reads it. With two
-    # catches to go the latch shows without the repeat finishing: judged mid-move, it keeps a catch.
+    # The catch count in gains keeps the most catches ever seen, and progress reads it.
     latched, settled = repeat_of(species, held, catch_goal=2), repeat_of(species, held, catch_goal=2)
     twice = 0
     for frame, memory in frames:
@@ -241,7 +241,7 @@ def test_no_project_is_judged_while_a_shortcut_moves_a_pokemon():
     settled.observe(s)
     assert twice
     assert collection.project is not None and not collection.project.get('gains', {}).get('catches')
-    assert latched.project['gains']['catches'] == 1
+    assert latched.project is not None and not latched.project['gains']['catches']
     assert settled.project is not None and not settled.project.get('gains', {}).get('catches')
 
 
@@ -257,8 +257,9 @@ def test_a_shortcut_that_never_settles_ends_at_its_own_budget_and_projects_are_j
 
     memory = game((ABRA, 30))
     s = ram.read_snapshot(memory, 0)
-    # The repeat holds one copy more than it started with, so it is finished once it is judged.
+    # The repeat has its catch receipt, so it is finished once it is judged.
     collection = repeat_of(ABRA, held_count(s, ABRA) - 1)
+    collection.project['receipts'] = 1
     runner = ShortcutRunner()
     runner.start(Stuck(version='red', max_steps=5), 'stuck', 0, memory)
     steps = 1

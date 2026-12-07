@@ -8,7 +8,11 @@ empty bag and a lost battle log nothing. A park battle throws the park's own bal
 it is never watched, and Gold, Silver and Crystal battle through their own policy.
 
 A hunt's own target that the PC refuses (Collection.repeat_target) logs one line a wild battle with the
-class of the refusal, and nothing else."""
+class of the refusal, and nothing else.
+
+A wild foe the keep test took (target_kept) gives one catch receipt once a copy more is held, in the
+battle or at its first step out (receipt). A repeat counts its catches from these receipts, since a
+release at the PC can bring the copies held back to where the hunt started."""
 import logging
 
 from ..pcvalue import PUSHES_OUT, SPARE, UPGRADE_ONLY
@@ -49,15 +53,20 @@ class CatchWatch:
     def __init__(self):
         self.battle = None
         self.refused = False
+        self.kept = None
 
     def reset(self):
-        """A load drops the battle being watched."""
+        """A load drops the battle being watched and its kept target."""
         self.battle = None
         self.refused = False
+        self.kept = None
 
-    def decided(self, snapshot, decision, hunt, refusal=None):
+    def decided(self, snapshot, decision, hunt, refusal=None, kept=False):
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
-        last the battle made. A ``refusal`` logs as in target_refused, whose line it returns."""
+        last the battle made. A ``refusal`` logs as in target_refused, whose line it returns. ``kept`` says
+        the keep test took the foe (target_kept)."""
+        if kept:
+            self.target_kept(snapshot)
         if self.battle is None and decision.catch:
             self.battle = {'held': held(snapshot), 'balls': sum(balls(snapshot).values()), 'hunt': hunt,
                            'wiped': False}
@@ -75,6 +84,26 @@ class CatchWatch:
         line = f'A wild hunt target was refused: {REFUSALS.get(refusal, "other")}, {hunt}'
         log.info(line)
         return line
+
+    def target_kept(self, snapshot):
+        """The keep test took the wild foe as a hunt's or a return's target (Collection.repeat_target). The
+        copies held now are the count its catch must pass."""
+        if snapshot.in_battle == 1 and self.kept is None:
+            self.kept = (snapshot.enemy_species, held(snapshot))
+
+    def receipt(self, snapshot):
+        """Each step. The kept target's species once a copy more is held than when it was taken, in the
+        battle or at its first step out, and None otherwise. A receipt is given once, and a battle left
+        with no copy more gives none."""
+        if self.kept is None:
+            return None
+        species, before = self.kept
+        if held(snapshot) > before:
+            self.kept = None
+            return species
+        if not snapshot.in_battle:
+            self.kept = None
+        return None
 
     def observe(self, snapshot, mem):
         """Each step. Logs and returns the line once the watched battle has ended with its target uncaught

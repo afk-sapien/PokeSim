@@ -562,7 +562,9 @@ class StrategicPolicy(Policy):
         # A release visit to the PC is storage work, so its frames do not count against the project.
         # Nor do the heals, restocks and box changes the project needs, or the walk back from them.
         # No project is judged while a shortcut moves Pokémon (settling).
-        self.collection.observe(s, overworld=kind == 'overworld', settling=self.shortcut.active,
+        # A repeat counts the catch receipts of the targets its keep test took (CatchWatch.receipt).
+        self.collection.observe(s, caught=self.catch_watch.receipt(s), overworld=kind == 'overworld',
+                                settling=self.shortcut.active,
                                 suspended=self.pickups.active is not None or self.tm_plan is not None
                                 or self.goal.key == 'party_release',
                                 support=self.goal.key in SUPPORT_TRIPS,
@@ -841,6 +843,8 @@ class StrategicPolicy(Policy):
                                                      self.catch_rating(s), self.goal_watch) == s.enemy_species
             self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
                                             self.collection.refusal)
+            if targeted and s.can_catch:
+                self.catch_watch.target_kept(s)
             if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
                                        or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
                 self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
@@ -876,13 +880,14 @@ class StrategicPolicy(Policy):
                 self.flee_tries += 1
                 self.flees['failures'] += 1
             if self.intent is None:
+                repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
+                                                       self.catch_rating(s), self.goal_watch)
                 self.intent = choose_battle(s, me, enemy, active, self.used_status,
                                             self.turns - self.last_switch_turn >= 3, self.catch_attempts,
                                             {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
                                             capture_species=self.collection.project['species']
                                             if legendary_project(self.collection.project) else None,
-                                            repeat_species=self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
-                                                                                         self.catch_rating(s), self.goal_watch),
+                                            repeat_species=repeat,
                                             training_index=self.collection.trainee(s, self.collection.project)
                                             if self.collection.project and self.collection.project['method'] == 'train' else None,
                                             kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
@@ -890,7 +895,7 @@ class StrategicPolicy(Policy):
                                             reserve=self._reserve(s, enemy.species, mem),
                                             pick=mem[W_PLAYER_SELECTED_MOVE])
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal)
+                                         self.collection.refusal, kept=repeat == enemy.species)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
