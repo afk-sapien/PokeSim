@@ -193,11 +193,15 @@ def test_a_tidy_for_a_prize_runs_with_no_training_project(crystal, monkeypatch):
     snapshot = view(crystal, [(spare, 3)])
     assert training.arrive(policy, snapshot) == 'a'
     assert policy.menu == PutAway(spare, 3)
-    # The PC refuses it. A gift is never worth a toss, so the prize stands down and the spare stays.
+    # The PC refuses it. A gift is never worth a toss, so the spare stays and the tidy ends.
     policy.menu = None
     monkeypatch.setattr(policy, 'allowed', lambda task, snapshot: not isinstance(task, PutAway), raising=False)
     assert training.arrive(policy, snapshot) == 'b'
     assert policy.menu is None
+    assert 'tidy_item' not in policy.collection
+    # The prize asks again. That spare is the only one, so nothing stores and the prize stands down.
+    prize = spares(crystal, 2)[1][0]
+    assert ledger.make_room(policy, view(crystal, kept(crystal)[:19] + [(spare, 3)]), prize, tower.ROOM_KEY) is False
     assert standing_down(policy, tower.ROOM_KEY)
 
 
@@ -217,7 +221,7 @@ def test_a_prize_tidy_never_puts_the_prize_itself_away(crystal, monkeypatch):
 
 
 def test_an_active_challenge_asks_no_tidy_while_the_prize_stands_down(crystal, monkeypatch):
-    # A refused tidy stands the prize down (gift_tidy). The challenge under way then asks again, and a tidy
+    # A tidy with no spare that stores stands the prize down (make_room). The challenge under way then asks again, and a tidy
     # goal back would send the same walk to the PC over and over.
     from pokesim.gen2 import tower
     from pokesim.gen2.policy import Goal
@@ -273,17 +277,68 @@ def test_a_gift_takes_a_copy_past_a_full_stack_into_a_free_entry(crystal, monkey
     assert goal.key == 'collection_tidy' and policy.collection['tidy_one']
 
 
-def test_a_tidy_the_game_refuses_stands_its_asker_down(crystal, monkeypatch):
+def test_a_tidy_the_game_refuses_for_every_spare_stands_its_asker_down(crystal, monkeypatch):
     from pokesim.gen2 import tower
     policy = policy_for(crystal, monkeypatch)
-    spare = spares(crystal, 1)[0][0]
+    items = spares(crystal, 21)
+    spare, prize = items[0][0], items[20][0]
     policy.collection.update(tidy_item=spare, tidy_one=False, tidy_for=tower.ROOM_KEY)
     policy.goal = SimpleNamespace(key='collection_tidy')
     monkeypatch.setattr(policy, 'allowed', lambda task, snapshot: False, raising=False)
     assert training.arrive(policy, view(crystal, [(spare, 3)])) == 'b'
+    assert 'tidy_item' not in policy.collection and 'tidy_for' not in policy.collection
+    assert ledger.make_room(policy, view(crystal, items[:20]), prize, tower.ROOM_KEY) is False
     assert standing_down(policy, tower.ROOM_KEY)
     assert Monitor(policy.monitor_tables).failure(tower.ROOM_KEY, policy.clock) == 'bag_full'
     assert 'tidy_item' not in policy.collection and 'tidy_for' not in policy.collection
+
+
+def test_a_gift_tidy_skips_a_spare_the_pc_refused(crystal, monkeypatch):
+    # The PC refuses a spare it already holds 99 of, and blocks that store for a while. The gift asks again and
+    # its tidy picks another spare, so the gift stands down only when no spare stores.
+    from pokesim.gen2.menus import StoreOne
+    policy = policy_for(crystal, monkeypatch)
+    items = spares(crystal, 21)
+    gift, bag = items[20][0], view(crystal, items[:20])
+    refused = set()
+    monkeypatch.setattr(policy, 'allowed', lambda task, snapshot: not (isinstance(task, PutAway) and task.item in refused),
+                        raising=False)
+    assert ledger.make_room(policy, bag, gift, 'gift').key == 'collection_tidy'
+    first = policy.collection['tidy_item']
+    policy.goal = SimpleNamespace(key='collection_tidy')
+    refused.add(first)
+    assert training.arrive(policy, bag) == 'b'
+    assert not standing_down(policy, 'gift')
+    assert ledger.make_room(policy, bag, gift, 'gift').key == 'collection_tidy'
+    second = policy.collection['tidy_item']
+    assert second != first
+    assert training.arrive(policy, bag) == 'a' and policy.menu == PutAway(second, 1)
+    # With every spare refused, nothing stores and the gift stands down.
+    refused.update(item for item, _ in items[:20])
+    assert ledger.make_room(policy, bag, gift, 'gift') is False
+    assert standing_down(policy, 'gift')
+    # A copy past a full stack the PC refuses frees an entry instead.
+    policy = policy_for(crystal, monkeypatch)
+    monkeypatch.setattr(policy, 'allowed', lambda task, snapshot: not isinstance(task, StoreOne), raising=False)
+    goal = ledger.make_room(policy, view(crystal, [(gift, 99)] + items[1:20]), gift, 'gift')
+    assert goal.key == 'collection_tidy'
+    assert policy.collection['tidy_item'] != gift and not policy.collection['tidy_one']
+
+
+def test_a_trainee_that_reaches_its_goal_on_the_egg_fetch_ends_a_run(crystal, monkeypatch):
+    # The project's first decision fetches stored eggs (breeding.hatching), and the trainee reaches its level goal
+    # on that walk. Its start level is the one it had when the project began, so the run counts.
+    from pokesim.gen2 import breeding, postgame
+    from pokesim.gen2.policy import Goal
+    policy = policy_for(crystal, monkeypatch)
+    trainee = mon(1, level=40)
+    activity = {'kind': 'train', 'identity': training.identity(trainee), 'species': 16, 'level_goal': 41}
+    fetch = Goal('collection_egg', 'Fetch an egg', 'OLIVINE_POKECENTER_1F', 5, 1)
+    monkeypatch.setattr(breeding, 'hatching', lambda *args: fetch)
+    assert postgame.train(policy, view(crystal, [], party=[trainee]), Named(), Goal, activity) is fetch
+    monkeypatch.setattr(breeding, 'hatching', lambda *args: None)
+    assert training.journey(policy, view(crystal, [], party=[mon(1, level=41)]), Named(), Goal, terminal=True) is None
+    assert runs_ended(policy) == 1
 
 
 def test_a_gift_into_a_full_items_pocket_puts_a_spare_away_first(crystal, monkeypatch):

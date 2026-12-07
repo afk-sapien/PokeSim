@@ -317,7 +317,7 @@ def prepare_lead(policy, snapshot, wanted, Goal):
             return None
         if not state.get('training'):
             begin(policy, kinds.project({'identity': identity(mon), 'target': mon.species, 'item': None,
-                                         'species': mon.species, 'terminal': True, 'level_goal': level}))
+                                         'species': mon.species, 'terminal': True, 'level_goal': level}), snapshot)
         return train(policy, snapshot, Memory(policy.memory, data), Goal)
     state['roam_lead'] = identity(mon)
     if mon.box is not None:

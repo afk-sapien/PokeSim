@@ -5,7 +5,6 @@ import json
 from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
-from ..planning.decide import BAG_FULL
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from ..stalls import ended
@@ -27,7 +26,7 @@ def identity(mon):
     return [mon.trainer_id, list(mon.dvs)]
 
 
-def begin(policy, project):
+def begin(policy, project, snapshot=None):
     """Make ``project`` the training project and return it.
 
     The holder named for an item fetch (share_holder) belongs to the trainee it was named for, so a project
@@ -36,11 +35,20 @@ def begin(policy, project):
     old holder first. Two Pokémon of different families can share trainer and DVs (find), so the trainee is its
     identity and its family root, which stays the same through evolution, as in the stand-down keys
     (standdown.project_scope).
+
+    The trainee's level in ``snapshot`` is the project's start level, which a run rises past to count as ended
+    (journey). The project's first decision can return before journey reaches the trainee, as on the walk that
+    fetches stored eggs (breeding.hatching), so the start level is the one at the begin. A project that already
+    has one, as one put back after the Battle Tower, keeps it.
     """
     def trainee(record):
         record = record or {}
         return [record.get('identity'), family(record.get('species'))]
 
+    if snapshot is not None and project is not None and 'start_level' not in project:
+        mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
+        if mon is not None:
+            project = project.replace(start_level=mon.level)
     if trainee(project) != trainee(policy.collection.get('training')):
         policy.collection.pop('share_holder', None)
     policy.collection['training'] = project
@@ -625,7 +633,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
             return None
         _, _, species, key, target, item = min(choices)
         project = begin(policy, kinds.project(
-            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}))
+            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}),
+            snapshot)
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)
     if mon is None or mon.species != project['species'] and not project.get('terminal') or reached:
@@ -767,8 +776,9 @@ def tidy_tasks(state, snapshot, item, count):
 
 def gift_tidy(policy, snapshot):
     """Put away the spare entry a reward, gift or pickup waits on (ledger.make_room), with or without a training
-    project. When the PC refuses it, the gift stands down for a full bag, so its giver is not talked to again
-    at once and the spare stays in the bag."""
+    project. When the PC refuses it, the spare stays in the bag and the tidy ends. The gift asks again, and
+    make_room picks another spare while that one's store is blocked, or stands the gift down for a full bag when
+    no spare stores, so its giver is not talked to again at once."""
     state = policy.collection
     item = state.get('tidy_item')
     count = dict(snapshot.items).get(item)
@@ -778,7 +788,6 @@ def gift_tidy(policy, snapshot):
         if task is not None:
             policy.menu = task
             return 'a'
-        stand_down(policy, state['tidy_for'], failure=BAG_FULL.kind)
     for name in ('tidy_item', 'tidy_one', 'tidy_for'):
         state.pop(name, None)
     return 'b'
