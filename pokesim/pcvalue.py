@@ -140,13 +140,16 @@ def group(dex, dvs):
     return (UNOWN, value // 10 + 1)
 
 
+INCOMING = (-1, 0)  # the slot of a copy not held yet (incoming)
+
+
 def incoming(dex, name, level, *, dvs=(), stat_exp=(), gift=False, record=None):
     """A copy of ``dex`` not held yet, with the group (group) and origin (held_origin) its row carries
     once held. The wild battle, the trade score and the incoming trade's accept check each rate one.
     Built any other way, it ranks apart from where the PC puts it: an incoming Unown built as (201, 0)
     matched no held letter, so each one offered was kept as the "Only copy" and let go at the next visit."""
     dvs = tuple(dvs or ())
-    return Entry((-1, 0), group(dex, dvs), name, level, dvs=dvs, stat_exp=tuple(stat_exp or ()),
+    return Entry(INCOMING, group(dex, dvs), name, level, dvs=dvs, stat_exp=tuple(stat_exp or ()),
                  origin=held_origin(dex, gift=gift), record=record)
 
 
@@ -386,8 +389,10 @@ def _rate(entries, inputs, needed):
                 row.status, row.reason = 'floor', 'Keep'
             elif row.entry.slot is None:
                 row.status, row.reason = 'floor', 'In the party'
-            elif len(row.entry.dvs) == 5 and (row.entry.dex, row.entry.dvs) in inputs.team:
+            elif (row.entry.slot != INCOMING and len(row.entry.dvs) == 5
+                  and (row.entry.dex, row.entry.dvs) in inputs.team):
                 # Deposited from the party at this visit, as Soak Red's level 43 Weezing was before its release.
+                # A copy not held yet is not in the party, whatever its DVs.
                 row.status, row.reason = 'floor', 'Team member'
             rows[row.entry] = row
     for entry in entries:
