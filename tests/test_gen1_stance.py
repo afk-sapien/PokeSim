@@ -45,13 +45,17 @@ def test_a_hunt_or_journey_still_catches_what_the_collection_wants(kind):
     assert battle(kind, owned=frozenset({1}), items=()).kind == 'run'
 
 
-def test_a_capture_that_every_move_would_knock_out_gets_a_ball_on_a_hunt_or_when_missing():
-    # The PC would keep this owned Pidgey, and each of the lead's attacks would knock it out. A hunt throws a
-    # ball rather than knock the capture out. A story walk fights it for the experience.
+@pytest.mark.parametrize('kind', [HUNT, STORY, TRAIN])
+def test_a_capture_that_every_move_would_knock_out_gets_a_ball_on_any_goal(kind):
+    # The PC would keep this owned Pidgey, and each of the lead's attacks would knock it out. Every goal
+    # throws a ball rather than knock the capture out, as it does for a missing entry.
     s = state(**{'in_battle': 1, **OWNED})
-    assert choose_battle(s, s.party[0], PIDGEY, 0, collect_missing=True, kind=HUNT, keeps=lambda: True).kind == 'item'
-    assert choose_battle(s, s.party[0], PIDGEY, 0, collect_missing=True, kind=STORY, keeps=lambda: True).kind == 'fight'
-    # The same Pidgey with no keep is run from on a hunt and fought on the story.
+    assert choose_battle(s, s.party[0], PIDGEY, 0, collect_missing=True, kind=kind, keeps=lambda: True).kind == 'item'
+
+
+def test_a_capture_nobody_keeps_is_run_from_on_a_hunt_and_fought_on_the_story():
+    s = state(**{'in_battle': 1, **OWNED})
+    # An owned Pidgey the PC would not keep is run from on a hunt and fought on the story.
     assert choose_battle(s, s.party[0], PIDGEY, 0, collect_missing=True, kind=HUNT, keeps=lambda: False).kind == 'run'
     assert choose_battle(s, s.party[0], PIDGEY, 0, collect_missing=True, kind=STORY, keeps=lambda: False).kind == 'fight'
     # A Pidgey the Pokédex lacks is a collection target, so a story walk throws at it as it stands too.
