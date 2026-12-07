@@ -29,6 +29,7 @@ from .play_clock import PlayClock
 from .palettes import PALETTES, recolor, validate_palette
 from .planning import pin
 from .policies import make_policy
+from .policies.battle import BALLS, W_ENEMY_MON, can_leave, read_battler, shiny_refusal
 from .policies.team import storage_headroom
 from .ram import SPECIES_NAMES, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
 from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_options
@@ -462,12 +463,27 @@ class Emulator(EmulatorBase):
         return buf.getvalue()
 
     def _shiny_reason(self, snapshot):
-        balls = {ITEMS[name] for name in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL')}
-        if not snapshot.can_catch:
-            return 'no storage space'
-        if snapshot.battle_type == 0 and not any(item in balls and qty for item, qty in snapshot.items):
-            return 'no balls'
-        return None
+        return shiny_refusal(snapshot, getattr(getattr(self, 'policy', None), 'reserve_refused', False))
+
+    def _foe(self):
+        pb = getattr(self, 'pb', None)
+        return read_battler(pb.memory, W_ENEMY_MON) if pb is not None else None
+
+    def _foe_hp(self, snapshot):
+        foe = self._foe()
+        return foe.hp if foe is not None else None
+
+    def _foe_leaves(self, snapshot):
+        foe = self._foe()
+        return foe is not None and can_leave(foe)
+
+    def _catches(self):
+        tracker = getattr(self, 'catch_tracker', None)
+        return tracker.caught if tracker is not None and tracker.supported else None
+
+    def _balls(self, snapshot):
+        return (sum(qty for item, qty in snapshot.items if item in BALLS),
+                sum(qty for item, qty in snapshot.items if item == ITEMS['MASTER_BALL']))
 
     def _species_name(self, species):
         return SPECIES_NAMES.get(species)
@@ -1120,9 +1136,10 @@ class Emulator(EmulatorBase):
                     continue
                 if not loop.pending:
                     snap = read_snapshot(self.pb.memory, self.frame)
-                    self._report_missed_shiny(snap)
                     preparation = getattr(self, 'preparation', None)
                     loop.decide(snap, preparation)
+                    # After the decision, so a reserve refusal it made names itself.
+                    self._report_missed_shiny(snap)
                     if activity_events := invariants.decided(self, snap, self.mem, preparation):
                         self._handle_events(activity_events, snap)
                     if self.paused:

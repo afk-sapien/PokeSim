@@ -3567,7 +3567,8 @@ def test_a_missed_shiny_is_reported_once_per_battle_like_red_blue_and_yellow(rea
     from pokesim.gen2.emulator import Emulator
     emu = Emulator.__new__(Emulator)
     emu.data, emu.policy, emu._event = real_data, SimpleNamespace(shiny_missed='no balls'), Mock()
-    snapshot = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=130)
+    snapshot = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=130, frame=100, enemy_hp=40,
+                               battle_type=0, bug_contest=False, all_fainted=False, pockets={})
     for _ in range(3):
         assert emu._report_missed_shiny(snapshot)
     emu._event.assert_called_once()

@@ -63,6 +63,8 @@ class Tracker:
     def __init__(self, store, data, *, fresh):
         self.store, self.data = store, data
         self.candidate = self.confirmed = None
+        # Catches the hook saw since the start, so a battle can tell whether it ended in one.
+        self.caught = 0
         with store.transaction() as db:
             kv.add(db, CAPTURES, new_ledger(fresh))
             shiny.start(db, 2, available=True, fresh=fresh)
@@ -146,6 +148,7 @@ class Tracker:
         species = mem.byte('wWildMon')
         if not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') in (2, 3, 6):
             return
+        self.caught = getattr(self, 'caught', 0) + 1
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()
         # The capture routine has already restored a transformed Ditto's own DVs here.
         dvs = mem.read('wEnemyMonDVs', 2)

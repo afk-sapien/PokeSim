@@ -124,6 +124,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.rescue = deque()
         # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.
         self.shiny_missed = None
+        # Run menu presses so far, read by the emulator to tell a run from a foe that left on its own.
+        self.runs = 0
         # The battle a blackout lost, since the battle mode clears before the blackout shows.
         from ...planning.losses import LastBattle
         self.last_battle = LastBattle()

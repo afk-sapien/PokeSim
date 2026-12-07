@@ -553,6 +553,25 @@ class Emulator(EmulatorBase):
     def _shiny_reason(self, snapshot):
         return getattr(self.policy, 'shiny_missed', None)
 
+    def _catches(self):
+        return getattr(getattr(self, 'tracker', None), 'caught', None)
+
+    def _foe_leaves(self, snapshot):
+        reads = getattr(self.policy, 'reads', None)
+        return reads is not None and self.policy.foe_can_leave(reads.battle, reads.enemy)
+
+    def _foe_hp(self, snapshot):
+        return snapshot.enemy_hp
+
+    def _balls(self, snapshot):
+        master = self.data.items['MASTER_BALL']
+        balls = snapshot.pockets.get('balls', ())
+        return (sum(qty for item, qty in balls if item != master), sum(qty for item, qty in balls if item == master))
+
+    def _shiny_watched(self, snapshot):
+        # The Bug-Catching Contest and the catching tutorial end their own way.
+        return not snapshot.bug_contest and snapshot.battle_type not in (3, 6)
+
     def _species_name(self, species):
         return self.data.species.get(species, {}).get('name')
 
