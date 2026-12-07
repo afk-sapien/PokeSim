@@ -52,8 +52,9 @@ TRIP_CEILING = 5 * IDLE_BUDGET
 # Frames a project that meets no wild Pokémon is expected to take once there, by kind. A catch is
 # priced from the cartridge's encounter odds in planning/cost.py instead. A project stands down once
 # it spent three times its expected frames, travel included, without progress. Training keeps its own
-# clock and a marathon its race clock.
-EXPECTED_FRAMES = {'rematch': 100000, 'special': 60000, 'evolve': 60000, 'other': 12000}
+# clock and a marathon its race clock. A League lap took a median 64,320 frames from one lap draw to the
+# next on a finished Red save, and the draw priced its walk at a median 7,408, so a lap is 57,000 once there.
+EXPECTED_FRAMES = {'rematch': 57000, 'special': 60000, 'evolve': 60000, 'other': 12000}
 # Frames a training step is expected to take per point of experience, heals included. A flat price per
 # level made a level 50 Dragonair's step look as cheap as a level 25 partner's, though it needs four
 # times the experience, and Red's heal share rose from 1% to 9% while it trained on Route 23. Postgame
