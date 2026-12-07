@@ -104,6 +104,24 @@ def expected_frames(project):
     return kind_frames({**project, 'catch_goal': 1})
 
 
+def pick_frames(project, travel, wild=None):
+    """The frames a pick keeps as ``project``'s expected_frames: the walk of ``travel`` tiles and its first
+    catch. A catch is progress that gives the budget back, so a hunt's budget covers its first catch."""
+    return (travel or 0) * FRAMES_PER_TILE + kind_frames({**project, 'catch_goal': 1}, wild)
+
+
+def per_target(project, wild=None):
+    """The frames a hunt for ``project`` takes per target met once there: its price for one catch without
+    the catch."""
+    return kind_frames({**project, 'catch_goal': 1}, wild) - cost.FRAMES_PER_CATCH
+
+
+def passing_frames(project, chance, wild=None):
+    """What a hunt for ``project`` takes once there when a met target passes with ``chance``: for each
+    catch of its goal, the targets met until one passes and the catch."""
+    return project.get('catch_goal', 1) * (per_target(project, wild) / chance + cost.FRAMES_PER_CATCH)
+
+
 def shadow_kind(project):
     """The kind of a project for the audit's share by chosen kind."""
     kind = category(project)
@@ -230,12 +248,15 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None):
     Values come from planning/values.py. Expected frames are the walk to the project at the shared
     tile estimate in planning/cost.py, plus a catch priced from ``wild``, the cartridge's own encounter
     odds, or the per-kind EXPECTED_FRAMES, the training step at FRAMES_PER_EXPERIENCE or the race clock. A
-    quality hunt is worth each catch's expected drop in the species' best DV tail, once per catch, at the
-    chance a met copy is kept (hunt_chance, with ``bars`` the release bars by species). A
+    DV hunt is priced for the copies that pass, each met copy passing with hunt_chance (``bars`` are the
+    release bars by species): each catch of its goal pays the targets met until one passes (passing_frames)
+    and is worth the drop in the species' best DV tail that a passing copy brings. A
     hunt for another copy of a registered species sits in HUNT_TIER, below training for a credit.
     A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
     """
     method, sid = project['method'], project.get('species')
+    chance = (hunt_chance(tails, sid, bars) if project.get('dv_hunt') and tails.get(sid) is not None
+              and method in REPEATABLE and project.get('map') is not None else 0)
     tier = Tier.PROGRESS
     if method == 'rematch':
         tier = Tier.UPKEEP if short else Tier.FILLER
@@ -258,15 +279,16 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None):
     elif new_entry(project) or project.get('needed_capture') or method in ('rod', 'amber', 'return_fossil'):
         # A rod or the Old Amber opens new entries, and a needed repeat is another adventure's entry.
         value = values.NEW_ENTRY
-    elif project.get('dv_hunt') and tails.get(sid) is not None:
-        chance = hunt_chance(tails, sid, bars)
-        tier, value = HUNT_TIER, values.rarer_catch(tails[sid] / 100, chance) * project.get('catch_goal', 1)
+    elif chance > 0:
+        tier, value = HUNT_TIER, values.passing_catch(tails[sid] / 100, chance) * project.get('catch_goal', 1)
     else:
         tier, value = (HUNT_TIER if project.get('repeat') else Tier.UPGRADE), values.SMALL
     if method == 'train':
         frames = training_frames(project)
     elif method == 'marathon':
         frames = marathon.BUDGET
+    elif chance > 0:
+        frames = passing_frames(project, chance, wild)
     else:
         frames = kind_frames(project, wild)
     frames += (travel or 0) * FRAMES_PER_TILE
@@ -336,8 +358,9 @@ def cooled(options, dry, clock):
     return [option for option in options if option.key not in cooling]
 
 
-# A comeback hunt is offered only while its chance of a better copy inside its bound is above this.
-COMEBACK_FLOOR = 0.10
+# A DV hunt, a comeback included, is offered only while its chance of a copy that passes inside its bound is
+# above this.
+PASS_FLOOR = 0.10
 # A wild copy with perfect DVs, the best a hunt can meet. A DV hunt is offered only while the PC would
 # keep one (improves), since otherwise no met copy can pass.
 PERFECT_WILD = (15, 15, 15, 15, 15)
@@ -582,6 +605,8 @@ TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains fi
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
 LAP_ONLY = decide.Failure(decide.NOT_NOW, 'it comes back only where a League lap would be the pick')
 BELOW_LAP = decide.Failure(decide.NOT_NOW, 'it would not beat a League lap in its place')
+UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
+UNRATED = decide.Failure(decide.NOT_NOW, 'the copies held cannot be rated, so a better copy has no price')
 
 
 def needs(found):
@@ -878,7 +903,7 @@ class Collection:
         gains nothing. Each member below 100 whose family is short of a level 100 credit is worth its share
         as values.level_step values a training step, and the rest are filler, as their training is. 0 when
         no member below 100 can attack, and otherwise at least ``floor``. With ``floor`` 0 it is the
-        measured gain a comeback hunt must beat (comebacks).
+        measured gain a comeback hunt must beat (passing_hunts).
         """
         fighters = [mon for mon in s.party if attacks(mon)]
         below = [mon for mon in fighters if mon.level < 100]
@@ -892,33 +917,48 @@ class Collection:
                  for mon in below if self.credit_short(training_family(mon.species), s)]
         return max(floor, sum(steps))
 
-    def comebacks(self, priced, projects, travel, tails, gain, bars=None):
-        """``priced`` less the comeback hunts that would not beat the League lap in its place, each one
-        kept with its bound (comeback_bound) as ``comeback_budget``. With no lap in the draw none is kept.
+    def passing_hunts(self, priced, projects, travel, tails, gain, bars=None, refused=None):
+        """``priced`` less the DV hunts unlikely to meet a copy that passes and the comebacks that would not
+        beat the League lap in its place. Each one left out goes in ``refused``, when given, by key with why.
 
-        A comeback stays while its value per frame is above ``gain``, the lap's measured gain (league_gain
-        with no floor), per the lap's frames, and its chance of a better copy inside the bound (pass_chance)
-        is above COMEBACK_FLOOR. A met copy passes with hunt_chance from ``tails`` and ``bars``. A species
-        with no tail, as when the rating tables cannot be read or no held copy has DVs to rate, has no chance
-        to price, so its comeback is left out. ``projects`` and ``travel`` are the draw's, by key.
+        A met copy passes with hunt_chance from ``tails`` and ``bars``, and a DV hunt stays only while its
+        chance of a passing copy inside its bound (pass_chance) is above PASS_FLOOR. A DV hunt's bound is the
+        budget its pick would give it, and a comeback's is comeback_bound, kept as its ``comeback_budget``. A
+        species with no tail, as when the rating tables cannot be read or no copy is held, has no chance to
+        price. Its DV hunt keeps the plain price candidate gives it, and its comeback is left out.
+
+        A comeback also stays only while its value per frame is above ``gain``, the lap's measured gain
+        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept. ``projects``
+        and ``travel`` are the draw's, by key.
         """
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
             bar = gain / max(lap.expected_frames, 1)
-            bound = comeback_bound(lap.expected_frames, (travel.get(lap.key) or 0) * FRAMES_PER_TILE)
+            lap_bound = comeback_bound(lap.expected_frames, (travel.get(lap.key) or 0) * FRAMES_PER_TILE)
         kept = []
         for option in priced:
             project = projects[option.key]
-            if project.get('comeback'):
-                if lap is None or option.score <= bar or tails.get(project['species']) is None:
-                    continue
-                chance = hunt_chance(tails, project['species'], bars)
-                room = bound - (travel.get(option.key) or 0) * FRAMES_PER_TILE - cost.FRAMES_PER_CATCH
-                each = kind_frames({**project, 'catch_goal': 1}, self.wild) - cost.FRAMES_PER_CATCH
-                if pass_chance(chance, room, each) <= COMEBACK_FLOOR:
-                    continue
-                project['comeback_budget'] = bound
-            kept.append(option)
+            why = None
+            if project.get('dv_hunt'):
+                walk = (travel.get(option.key) or 0) * FRAMES_PER_TILE
+                if project.get('comeback'):
+                    why = BELOW_LAP if lap is None or option.score <= bar else None
+                    bound = None if why else lap_bound
+                else:
+                    bound = project_budget({**project, 'expected_frames': pick_frames(project, travel.get(option.key),
+                                                                                       self.wild)})
+                if why is None and tails.get(project['species']) is None:
+                    why = UNRATED if project.get('comeback') else None
+                elif why is None and pass_chance(hunt_chance(tails, project['species'], bars),
+                                                 bound - walk - cost.FRAMES_PER_CATCH,
+                                                 per_target(project, self.wild)) <= PASS_FLOOR:
+                    why = UNLIKELY
+                elif why is None and project.get('comeback'):
+                    project['comeback_budget'] = bound
+            if why is None:
+                kept.append(option)
+            elif refused is not None:
+                refused[option.key] = why
         return kept
 
     def day_care_offer(self, s, preferences):
@@ -1128,7 +1168,7 @@ class Collection:
         project = self.project or {}
         if project.get('method') not in REPEATABLE or project.get('map') is None or not project.get('species'):
             return None
-        return kind_frames({**project, 'catch_goal': 1}, self.wild) - cost.FRAMES_PER_CATCH
+        return per_target(project, self.wild)
 
     @property
     def remaining(self):
@@ -1770,9 +1810,7 @@ class Collection:
             self.idle_until = min((until for until in nav.blocked.values() if until > s.frame), default=math.inf)
             return None
         # The offers draw builds a new dict for each project, so these fields are written on it only.
-        # A catch is progress that gives the budget back, so a hunt's budget covers its first catch.
-        project['expected_frames'] = ((travel.get(project['key']) or 0) * FRAMES_PER_TILE
-                                      + kind_frames({**project, 'catch_goal': 1}, self.wild))
+        project['expected_frames'] = pick_frames(project, travel.get(project['key']), self.wild)
         appearances =(self.league_rotation(s, project, self.league_appearances)
                        if project['method'] == 'rematch' else None)
         project['initial_owned'] = list(s.owned)
@@ -1988,7 +2026,7 @@ class Collection:
                         # stand-down, so without this a hunt whose hooked copies never beat the held ones
                         # moved from one Safari Zone area to the next with no catch, and Blue stopped
                         # making progress. Past it the species comes back one catch at a time, and only in
-                        # a League lap's turn (comebacks).
+                        # a League lap's turn (passing_hunts, comeback_turn).
                         project.update(comeback=True, catch_goal=1)
                     if not project['dv_hunt'] and self.capture_searches.get(str(sid), 0) >= SEARCH_BUDGET:
                         # The catch rule (repeat_target) takes only a copy the PC visit would not trade
@@ -2170,24 +2208,25 @@ class Collection:
         bars = {sid: bar for sid, (_, bar) in hunted.items() if bar is not None}
         priced = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)
                   for project in candidates]
-        offered = priced
-        if any(project.get('comeback') for project in candidates):
-            offered = self.comebacks(priced, projects, travel, best_tails, self.league_gain(s, floor=0), bars)
+        offered, refused = priced, {}
+        if any(project.get('dv_hunt') for project in candidates):
+            gain = self.league_gain(s, floor=0) if any(project.get('comeback') for project in candidates) else 0
+            offered = self.passing_hunts(priced, projects, travel, best_tails, gain, bars, refused)
         repeats = self.repeats
         options = party_first(offered, projects, () if repeats is None else self.stale_trainees(s, repeats))
         unblocked = {option.key for option in options}
         options = comeback_turn(options, projects, None if repeats is None else repeats.dry, self.clock,
                                 self.dry_comeback, None if self.pin is None else self.pin.key)
-        # A comeback was spent before it came back, so the finished test reads the draw without them.
-        self.finished = self.finished_test(s, [option for option in priced if not projects[option.key].get('comeback')],
+        # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
+        # reads the draw without them.
+        self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
                                            projects)
         self.only_filler = bool(options) and all(option.tier == Tier.FILLER for option in options)
         if skipped is not None:
             kept = {option.key for option in options}
-            drawn = {option.key for option in offered}
             for option in priced:
                 if option.key not in kept:
-                    why = (BELOW_LAP if option.key not in drawn else TRAINS_FIRST if option.key not in unblocked
+                    why = (refused[option.key] if option.key in refused else TRAINS_FIRST if option.key not in unblocked
                            else LAP_ONLY if projects[option.key].get('comeback') else COOLING)
                     skipped.setdefault(option.key, (projects[option.key], why, option))
         return options, projects, travel, labels
