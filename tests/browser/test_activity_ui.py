@@ -85,6 +85,22 @@ def test_unavailable_activity_does_not_imply_zero_and_legacy_stats_redirects(pag
     expect(first).to_have_attribute('title', re.compile('Gold, Silver, or Crystal'))
 
 
+def test_a_search_typed_before_the_page_script_runs_is_kept(page, game):
+    url, _, _, _ = game
+    held = []
+    page.route(lambda address: '/static/activity.js' in address, lambda route: held.append(route))
+    page.goto(url + '/stats/items', wait_until='commit')
+    page.locator('#ledger-search').fill('#4')
+    for _ in range(500):
+        if held:
+            break
+        page.wait_for_timeout(10)
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator('#ledger-rows tr')).to_have_count(1)
+    expect(page.locator('#ledger-search')).to_have_value('#4')
+
+
 def gen2_ledger(started_at, counting_since):
     def row(id, name, **values):
         return {'id': id, 'name': name, **values}
