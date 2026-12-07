@@ -899,7 +899,7 @@ requires-dist = [
     { name = "joserfc", specifier = ">=1.0" },
     { name = "numba", marker = "extra == 'acceleration'", specifier = ">=0.61,<0.68" },
     { name = "numpy" },
-    { name = "opentelemetry-api", specifier = "<1.46" },
+    { name = "opentelemetry-api", specifier = "!=1.46.0" },
     { name = "pillow", specifier = ">=10" },
     { name = "playwright", marker = "extra == 'browser-test'", specifier = ">=1.50" },
     { name = "pokecore", extras = ["emulator"], marker = "(platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'x86_64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32')", editable = "packages/pokecore" },
