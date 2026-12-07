@@ -29,7 +29,8 @@ errors the policy raised.
 state is mostly out of reach of the game's Save menu, so its cartridge save is built from the WRAM it
 holds, the way pokecore's own ladder test does, and pokecore.save_summary names the stage.
 
-``gate`` plays 108000 frames (30 game minutes) from every rung under ROOT with the replay audit, once on
+``gate`` plays 108000 frames (30 game minutes) from every rung under ROOT, or the rung's own count in
+GATE_RUNG_FRAMES (895680 for the early postgame Red rung), with the replay audit, once on
 each of the goal seeds 7, 8 and 9, ten runs at once at niceness 10, and takes the load gate's heavy lock
 first. A randomized ladder plays on its own share code. Goals are reseeded as in
 ``python -m pokesim.replay audit run --reseed-goals``, so two code versions meet the same rolls on each seed.
@@ -90,7 +91,7 @@ sys.path.insert(0, str(ROOT))
 # Policy modules load after ``prepare``, once the cartridge has set the Gen I variant and the randomizer.
 # The gate's rung runner and its comparison live in pokesim.replay.rung, which the replay bisect shares.
 from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS, GATE_QUIET,
-                                 GATE_SEEDS, GATE_TIMEOUT, GATE_WASTE_POINTS, PIPELINE_BAR, _bundle, _cartridges,
+                                 GATE_RUNG_FRAMES, GATE_SEEDS, GATE_TIMEOUT, GATE_WASTE_POINTS, PIPELINE_BAR, _bundle, _cartridges,
                                  agreement, compare, gate_rung, level, mean_result, pairable, paired,
                                  paired_milestones, past_baseline, prepare, share)
 
@@ -533,8 +534,10 @@ def attempt(folder, commit):
 def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=Path(__file__).resolve()):
     """Play one rung on one seed with ``gate-rung`` in its own process, and return its summary or its failure."""
     folder.mkdir(parents=True, exist_ok=True)
+    # A rung's own count stands in for the gate's frames only, so a run with --frames plays that on every rung.
+    frames = GATE_RUNG_FRAMES.get(f'{ladder.name}/{rung}', args.frames) if args.frames == GATE_FRAMES else args.frames
     command = ['nice', '-n', str(args.nice), str(python), str(script), 'gate-rung', str(ladder), rung, str(folder),
-               str(args.roms), '--frames', str(args.frames), '--quiet', str(args.quiet), '--battle-minutes',
+               str(args.roms), '--frames', str(frames), '--quiet', str(args.quiet), '--battle-minutes',
                str(args.battle_minutes), '--seed', str(seed)]
     if args.data_root:
         command += ['--data-root', str(args.data_root)]
@@ -856,7 +859,8 @@ def main(argv=None):
     gating.add_argument('roms', type=Path, help='a folder holding the clean cartridges the ladders were taken on')
     gating.add_argument('root', type=Path, nargs='?', default=ROOT / 'data' / 'ladder')
     gating.add_argument('--ladder', action='append', help='play only this ladder, such as gold, repeatable')
-    gating.add_argument('--frames', type=int, default=GATE_FRAMES, help='frames to play from each rung')
+    gating.add_argument('--frames', type=int, default=GATE_FRAMES,
+                        help='frames to play from each rung, in place of every GATE_RUNG_FRAMES count too')
     gating.add_argument('--jobs', '-n', type=int, default=GATE_JOBS, help='rungs played at once')
     gating.add_argument('--nice', type=int, default=10, help='the niceness each rung plays at')
     gating.add_argument('--quiet', type=int, default=GATE_QUIET, help='game minutes without an achievement that count as a stall')
