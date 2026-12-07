@@ -77,6 +77,9 @@ TRAINED_STAT_EXP = 100000
 # A new copy of a species already held is kept only when it is at least this many times rarer than
 # the rarest copy held.
 RARITY_STEP = 2
+# A wild copy with no DV above 0, the worst a hunt can meet in either gen: its rarity is 1 for every
+# species. A hunt for a linked adventure's copy asks the catch rule with it before it meets one.
+WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
 # The reason on every row when the PC cannot rate (rate).
 UNRATED = 'Not rated'
@@ -89,6 +92,9 @@ HUNT_BEST, FAMILY = 'Hunt best', 'Family'
 SUPPLY = 'For trade'
 # The reason worth gives a catch before the Champion that only its family would keep (worth's story).
 STORY_FIRST = 'Story first'
+# The reasons worth refuses a copy for: the PC visit it brings would release a rarer copy (pushes_out),
+# nothing keeps it (a spare), or the last free slots wait for an upgrade (reserve_allows).
+PUSHES_OUT, SPARE, UPGRADE_ONLY = 'Pushes out a rarer copy', 'Spare', 'Upgrade slot only'
 # A trainee whose next level takes more than this many wild battles at a map's top encounter level is
 # not worth training there. A level 41 partner on Route 11's level 15 grass gained a little in every
 # battle, so its development excursion never timed out.
@@ -134,13 +140,16 @@ def group(dex, dvs):
     return (UNOWN, value // 10 + 1)
 
 
+INCOMING = (-1, 0)  # the slot of a copy not held yet (incoming)
+
+
 def incoming(dex, name, level, *, dvs=(), stat_exp=(), gift=False, record=None):
     """A copy of ``dex`` not held yet, with the group (group) and origin (held_origin) its row carries
     once held. The wild battle, the trade score and the incoming trade's accept check each rate one.
     Built any other way, it ranks apart from where the PC puts it: an incoming Unown built as (201, 0)
     matched no held letter, so each one offered was kept as the "Only copy" and let go at the next visit."""
     dvs = tuple(dvs or ())
-    return Entry((-1, 0), group(dex, dvs), name, level, dvs=dvs, stat_exp=tuple(stat_exp or ()),
+    return Entry(INCOMING, group(dex, dvs), name, level, dvs=dvs, stat_exp=tuple(stat_exp or ()),
                  origin=held_origin(dex, gift=gift), record=record)
 
 
@@ -380,8 +389,10 @@ def _rate(entries, inputs, needed):
                 row.status, row.reason = 'floor', 'Keep'
             elif row.entry.slot is None:
                 row.status, row.reason = 'floor', 'In the party'
-            elif len(row.entry.dvs) == 5 and (row.entry.dex, row.entry.dvs) in inputs.team:
+            elif (row.entry.slot != INCOMING and len(row.entry.dvs) == 5
+                  and (row.entry.dex, row.entry.dvs) in inputs.team):
                 # Deposited from the party at this visit, as Soak Red's level 43 Weezing was before its release.
+                # A copy not held yet is not in the party, whatever its DVs.
                 row.status, row.reason = 'floor', 'Team member'
             rows[row.entry] = row
     for entry in entries:
@@ -455,7 +466,7 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
     if found.keep and not reserve_allows(rows, room, missing=missing):
-        found = Worth(False, 'Upgrade slot only', found.rarity, found.best)
+        found = Worth(False, UPGRADE_ONLY, found.rarity, found.best)
     replaces = tuple(other.entry for other in releases(rows, needed, active_box)
                      if other is not row and not other.entry.requested) if found.keep and needed else ()
     return replace(found, replaces=replaces, **extra)
@@ -578,7 +589,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
         return Worth(False, UNRATED)
     _, best = held_copies(rows)
     if row.status == 'spare':
-        return Worth(False, 'Spare', row.rarity, best)
+        return Worth(False, SPARE, row.rarity, best)
     if row.reason in BETTER:
         # A held copy without DV data, as in a compact snapshot, is not counted.
         if best is None:
@@ -591,7 +602,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     else:
         found = Worth(True, row.reason or 'Needed', row.rarity, best)
     if found.keep and pushes_out(rows, needed, active_box):
-        return Worth(False, 'Pushes out a rarer copy', row.rarity, best)
+        return Worth(False, PUSHES_OUT, row.rarity, best)
     return found
 
 
@@ -599,19 +610,9 @@ def may_go_for(row, rarity):
     """Whether the PC visit a catch brings may release ``row``, of any species, for a new copy of
     ``rarity``: an owner's request, which goes whatever is caught, a copy with no DVs to rate, or
     one at least as common as the new copy. The battle asks it with the wild copy's rarity
-    (pushes_out), and a hunt with 1, the worst a wild copy may be, before it meets one (supply_room).
-    So a hunt never opens for a copy its battles would run from."""
+    (pushes_out), and a hunt for a linked adventure's copy with WORST_WILD before it meets one, so it
+    never opens for a copy its battles would run from."""
     return bool(row.entry.requested) or row.rarity is None or rarity is None or row.rarity >= rarity
-
-
-def supply_room(rated, headroom, active_box=None):
-    """Whether one more copy for a linked adventure fits in a PC rated as ``rated``, with ``headroom``
-    free box slots: the boxes keep their reserve, or the visit the catch brings (catch_visit) releases
-    only copies that may go for the worst wild copy (may_go_for). A rated copy that went would make the
-    battle run from each wild copy commoner than it, and a wild copy is that rare only the held copy's
-    rarity of the time. Both gens' hunts ask it before they open a hunt for a peer's copy."""
-    needed = catch_visit(headroom, len(requested(rated)))
-    return all(may_go_for(row, 1) for row in releases(rated, needed, active_box))
 
 
 def pushes_out(rows, needed, active_box=None):

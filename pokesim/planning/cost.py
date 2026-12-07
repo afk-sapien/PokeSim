@@ -17,11 +17,15 @@ log = logging.getLogger(__name__)
 # finds it, and crossing one map on the way takes about 150.
 DECISIONS_PER_BATTLE = 75
 DECISIONS_PER_MAP = 150
-# Estimates in frames for both generations: one walking step, one wild battle with its catch attempt or
-# its escape, and one cast of a rod with the wait for a bite.
+# Estimates in frames: one walking step and one cast of a rod with the wait for a bite in both
+# generations, and one Gen II wild battle with its catch attempt or its escape.
 FRAMES_PER_TILE = 16
 FRAMES_PER_BATTLE = 1500
 FRAMES_PER_CAST = 240
+# One Gen I wild battle with its catch attempt or its escape, by how it was met, measured on postgame
+# hunts that ended at their target or their budget: a hooked battle runs longest and a park battle, one
+# ball or bait at a time, shortest. No surf hunt was measured, so surf takes grass.
+GEN1_BATTLE_FRAMES = {'grass': 748, 'surf': 748, 'fish': 1921, 'safari': 632}
 # What each catch costs on top of meeting the Pokémon: the throws, the box and the heal and restock
 # trips the catches bring. Measured on three Red and three Yellow postgame saves, quality hunts took
 # 30000 to 60000 frames per catch beyond the encounters themselves.
@@ -154,17 +158,18 @@ def catch_frames(odds, method, map_id, species, needed=1, rod=None):
     """Frames to meet ``needed`` of ``species`` on ``map_id`` once there, from ``odds`` (a WildOdds) or
     the unpriced estimate when ``odds`` is None.
 
-    A step search pays one battle and the steps that find it per encounter. A rod pays one cast per try
-    and a battle for each bite, whatever bites. Each catch adds ``FRAMES_PER_CATCH``.
+    A step search pays one battle of its method and the steps that find it per encounter. A rod pays one
+    cast per try and a hooked battle for each bite, whatever bites. Each catch adds ``FRAMES_PER_CATCH``.
     """
+    battle = GEN1_BATTLE_FRAMES[method]
     if method == 'fish':
         chance, bite = odds.cast(rod, map_id, species) if odds is not None else (UNPRICED_CHANCE, 1)
-        search = search_expected(chance, needed=needed, per_battle=FRAMES_PER_CAST + bite * FRAMES_PER_BATTLE)
+        search = search_expected(chance, needed=needed, per_battle=FRAMES_PER_CAST + bite * battle)
     else:
         chance, steps = (odds.encounter(method, map_id, species) if odds is not None
                          else (UNPRICED_CHANCE, UNPRICED_STEPS))
         search = search_expected(chance, needed=needed,
-                                 per_battle=FRAMES_PER_BATTLE + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE)
+                                 per_battle=battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE)
     return search + needed * FRAMES_PER_CATCH
 
 

@@ -293,46 +293,55 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
     noted on the policy's goal watch, so its catch writes an ``improve`` row. Before the Hall of Fame
     a catch only its family would keep is not taken.
     """
-    from .. import pcvalue
-    owned = getattr(snapshot, 'owned', None)
-    boxes = hasattr(snapshot, 'box_counts')
-    # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
-    found = pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
-                          headroom=headroom(snapshot) if boxes else None,
-                          active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
-                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
+    found = catch_worth(policy, snapshot, dex, level, dvs, gift)
     if dvs and (watch := getattr(policy, 'goal_watch', None)) is not None:
         watch.expect(dex, dvs, found)
     return found.keep
 
 
-def supply_room(policy, snapshot):
-    """Whether one more copy for a linked adventure fits without a rated copy going for it: the boxes
-    keep their reserve, or the PC visit the catch brings releases only copies that may go for the
-    worst wild copy (pcvalue.may_go_for, the rule the battle asks too). A copy kept for a plan or for
-    trade that went would only be caught again.
+def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0):
+    """keeps_another's pcvalue.worth, whose reason says why a refused copy is left, with ``boxed`` party
+    Pokémon counted as boxed already. Boxing one from the party takes a box slot and frees a party slot,
+    so the room a catch may fill stays as it was."""
+    from .. import pcvalue
+    owned = getattr(snapshot, 'owned', None)
+    boxes = hasattr(snapshot, 'box_counts')
+    # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
+    return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
+                         headroom=headroom(snapshot) - boxed if boxes else None,
+                         active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
+                         story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
-    A rated spare that went would make the battle refuse each wild copy commoner than it (the battle
-    asks pcvalue.pushes_out), and a wild copy is that rare only the spare's rarity of the time. A deep
-    Gold save with 5 free slots fished Route 34 for Magikarp, Krabby and Staryu for a linked adventure
-    and ran from 26 of the 27 it met, since the visit would release a Pidgeotto and a Zubat of rarity
-    0.014.
 
-    The room is counted once the hunt's own trip has boxed what peer_store boxes, its trainee included,
+def keeps_worst_copy(policy, snapshot, dex):
+    """Whether the battle's catch rule (keeps_another) keeps the worst wild ``dex`` a hunt may meet
+    (pcvalue.WORST_WILD). A hunt for a copy a linked adventure lacks is wanted only while it does
+    (collection.hunt_wanted), so its battles keep every copy they meet. The Pokédex hunt asks hunt_wanted
+    at each decision, so a running hunt ends at the first decision the test says no. Gen I's
+    Collection.keeps_worst_copy is the same test. A room test the hunt asked before let it open with
+    six in the party and one free box slot, where the battle keeps only an upgrade.
+
+    The PC is rated once the hunt's own trip has boxed what peer_store boxes, its trainee included,
     since a picked hunt drops the training. Counted before, a Gold run withdrew a Kakuna to train, which
     freed the slot the hunt needed, so the hunt was picked, boxed the Kakuna and lost the slot again.
     Training and the hunt took turns every minute for nearly three hours.
 
-    The answer is kept in the facts while the rating, the free slots and the open box hold. pc_rated
-    hands back the same rated list until rating_key changes, and only pcvalue.rate writes its rows."""
-    from .. import pcvalue
+    The answers are kept in the facts, by species, while the rating, the slots, the open box, the
+    Pokédex and the Hall of Fame mark hold. pc_rated hands back the same rated list until rating_key
+    changes, and only pcvalue.rate writes its rows."""
+    from ..pcvalue import WORST_WILD
     from .collection import peer_store_slots
-    if not hasattr(snapshot, 'box_counts'):
-        return True
+    boxes = hasattr(snapshot, 'box_counts')
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
-    boxed = len(peer_store_slots(policy, snapshot, trainee=False)) if len(getattr(snapshot, 'party', ())) > 1 else 0
-    free, box = headroom(snapshot) - boxed, getattr(snapshot, 'active_box', None)
-    return facts(policy).answer('supply room', (rated, free, box), lambda: pcvalue.supply_room(rated, free, box))
+    boxed = (len(peer_store_slots(policy, snapshot, trainee=False))
+             if boxes and len(getattr(snapshot, 'party', ())) > 1 else 0)
+    inputs = (rated, headroom(snapshot) - boxed if boxes else None, room(snapshot) if boxes else None,
+              getattr(snapshot, 'active_box', None), getattr(snapshot, 'owned', None),
+              bool(getattr(snapshot, 'hall_of_fame_count', 0)))
+    kept = facts(policy).answer('worst copy kept', inputs, dict)
+    if dex not in kept:
+        kept[dex] = catch_worth(policy, snapshot, dex, dvs=WORST_WILD, boxed=boxed).keep
+    return kept[dex]
 
 
 def hatch_worth(policy, snapshot):

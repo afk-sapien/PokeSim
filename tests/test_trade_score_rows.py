@@ -60,7 +60,7 @@ def gen1_game(emu):
     s = replace(snapshot(copies, owned=frozenset(range(1, 152)) - {9}, party=(mon(trainer_id=PLAYER, dvs=(3,) * 5),)),
                 map=89, x=13, y=4)
     policy = StrategicPolicy(7)
-    policy.collection.set_demand({20: 2}, 0)
+    policy.collection.set_demand({20: 2})
     policy.collection.project = {'species': BY_DEX[16], 'method': 'grass', 'repeat': True, 'dv_hunt': True, 'map': 51}
     emu.policy, emu.snapshot = policy, s
     return runtime_inventory(emu, s), lambda extra: policy.pc_rated(s, extra=extra)

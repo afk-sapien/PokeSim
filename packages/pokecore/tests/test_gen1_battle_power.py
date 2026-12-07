@@ -75,6 +75,20 @@ def test_every_fixed_damage_move_scores_the_damage_it_deals():
         assert power.moveset_score(battler, (mid,)) > 0, mid
 
 
+def test_hyper_beam_pays_its_recharge_and_counter_deals_no_damage_of_its_own():
+    moves = {**MOVES,
+             11: {'name': 'HYPER_BEAM', 'power': 150, 'type': 0, 'accuracy': 90, 'effect': 'HYPER_BEAM_EFFECT'},
+             12: {'name': 'NO_RECHARGE', 'power': 150, 'type': 0, 'accuracy': 90, 'effect': 'NO_ADDITIONAL_EFFECT'},
+             # The Gen I data gives Counter no effect, so only its name tells it apart from a 1-power hit.
+             13: {'name': 'COUNTER', 'power': 1, 'type': 1, 'accuracy': 100, 'effect': 'NO_ADDITIONAL_EFFECT'}}
+    power = BattlePower(SPECIES, moves, MATCHUPS)
+    battler = power.battler({'species': 1, 'level': 30, 'dvs': [8] * 5, 'stat_exp': [100] * 5, 'moves': [11]})
+    # No reference foe falls to one hit here, so every hit pays the recharge.
+    assert power.moveset_score(battler, (11,)) == pytest.approx(power.moveset_score(battler, (12,)) * 0.5)
+    assert power.damage(13, battler, battler) == 0.0
+    assert power.moveset_score(battler, (13,)) == 0
+
+
 def test_dv_flags():
     assert dvs.is_perfect({'dvs': [15] * 5})
     assert not dvs.is_perfect({'dvs': [15] * 4})

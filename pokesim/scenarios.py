@@ -13,7 +13,6 @@ from collections import Counter, deque
 from dataclasses import dataclass, field, fields
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import random
@@ -836,10 +835,9 @@ def open_run(scenario, rom=None):
     if events:
         collection.returned_events = events
     if demand:
-        # The coordinator sends another adventure's request again while it stands, so a scenario's
-        # demand (peer_demand) holds for the whole replay.
+        # A request stands until the coordinator's next note, so a scenario's demand (peer_demand)
+        # holds for the whole replay.
         collection.set_demand(demand)
-        collection.demand_until = math.inf
     return run, Gen1Watch(run)
 
 

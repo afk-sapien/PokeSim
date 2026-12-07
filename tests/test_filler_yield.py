@@ -302,7 +302,7 @@ def test_an_adventure_with_everything_held_and_only_small_filler_left_is_finishe
     assert not finished(collection(range(1, 152)), owned=150)
     assert not finished(collection(range(1, 152)), worth=values.SMALL * 2)
     c = collection(range(1, 152))
-    c.peer_demand, c.demand_until = {BULBASAUR: 1}, c.clock + 1
+    c.set_demand({BULBASAUR: 1})
     assert not finished(c)
 
 

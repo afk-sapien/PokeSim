@@ -1,5 +1,7 @@
 from dataclasses import asdict, replace
 
+import pytest
+
 from pokesim.battle_power import battle_power, battler, moveset_score
 from pokesim.pokemon import stored_strength
 from pokesim.policies.battle import replacement_slot
@@ -76,6 +78,33 @@ def test_every_fixed_damage_move_scores_the_damage_it_deals():
         mid = next(k for k, move in MOVES.items() if move['name'] == name)
         assert damage(mid, mon, enemy) > 0, name
         assert moveset_score(mon, (mid,)) > 0, name
+
+
+def test_hyper_beam_pays_its_recharge_unless_it_knocks_out(monkeypatch):
+    from pokesim.policies.battle import damage, move_score
+    from pokesim.strategy_data import MOVES
+    beam = next(k for k, move in MOVES.items() if move['name'] == 'HYPER_BEAM')
+    # The same hit with no recharge, under a move id the data does not use.
+    monkeypatch.setitem(MOVES, 250, {**MOVES[beam], 'name': 'NO_RECHARGE', 'effect': 'NO_ADDITIONAL_EFFECT'})
+    mon = battler(partner('RATICATE', level=50))
+    hit = int(damage(beam, mon, mon))
+    sturdy, frail = replace(mon, hp=hit * 3, max_hp=hit * 3), replace(mon, hp=hit // 2, max_hp=hit // 2)
+    assert move_score(beam, mon, sturdy) == pytest.approx(move_score(250, mon, sturdy) * 0.6)
+    assert move_score(beam, mon, frail) == move_score(250, mon, frail)
+    # No reference foe falls to one hit from this attack, so every hit pays the recharge.
+    weak = replace(mon, attack=20)
+    assert moveset_score(weak, (beam,)) == pytest.approx(moveset_score(weak, (250,)) * 0.5)
+
+
+def test_counter_deals_no_damage_of_its_own_though_the_data_gives_it_no_effect():
+    from pokesim.policies.battle import damage, move_score
+    from pokesim.strategy_data import MOVES
+    counter = next(k for k, move in MOVES.items() if move['name'] == 'COUNTER')
+    assert MOVES[counter]['effect'] == 'NO_ADDITIONAL_EFFECT'
+    mon = battler(partner('RATICATE', level=50))
+    assert damage(counter, mon, mon) == 0.0
+    assert move_score(counter, mon, mon) < 0
+    assert moveset_score(mon, (counter,)) == 0
 
 
 def test_move_learning_considers_special_stat_and_keeps_hms():

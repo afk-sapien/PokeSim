@@ -8,6 +8,7 @@ import json
 import logging
 from pathlib import Path
 import shutil
+import threading
 import time
 
 from fastapi import HTTPException, Request
@@ -24,7 +25,61 @@ KEEP_FINISHED = 20
 RECLAIM_BYTES = 32 * 2 ** 20
 # A trade hold lasts while the adventure walks to a Pokémon Center, trades and saves.
 BUSY = 'Busy finishing a trade — available again in a few minutes'
+# The coordinator sends each linked adventure its collection requests at every pass it gets through,
+# about every 10 seconds, and waits longest through one trade (PREPARE_SECONDS plus a 960 second
+# session, 31 minutes). An hour with no note means it is gone, so the requests it left are withdrawn.
+COORDINATOR_SILENCE_SECONDS = 3600
 log = logging.getLogger(__name__)
+
+
+def wall():
+    """The host's wall clock, which the coordinator counts its passes on."""
+    return time.monotonic()
+
+
+def start_timer(seconds, function):
+    timer = threading.Timer(seconds, function)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+class CoordinatorSilence:
+    """Count a coordinator silent for COORDINATOR_SILENCE_SECONDS as an empty note.
+
+    A request stands until the coordinator's next note replaces it. The silence counts on the wall clock
+    the coordinator runs on, as adventures play at different speeds, from its last note or else from the
+    start of this process, so a request loaded from a save waits a full silence from the reload. A
+    request a reload brings back after the withdrawal goes at the next check. The withdrawal is the
+    coordinator's own empty note, so a replay sees it arrive. ``heard`` and ``check`` run on the game
+    thread in order with the notes, and only the timer waits on its own thread.
+    """
+
+    def __init__(self, call, standing, withdraw):
+        self.call, self.standing, self.withdraw = call, standing, withdraw
+        self.last = wall()
+        self.timer = start_timer(COORDINATOR_SILENCE_SECONDS, self.due)
+
+    def heard(self):
+        self.last = wall()
+
+    def due(self):
+        try:
+            self.call(self.check, 45)
+        except TimeoutError:
+            # The check still waits in the game thread's queue and runs once the thread is free.
+            pass
+        except RuntimeError:
+            # The game is not running, so nothing collects now. Look again after another silence.
+            self.timer = start_timer(COORDINATOR_SILENCE_SECONDS, self.due)
+
+    def check(self):
+        left = self.last + COORDINATOR_SILENCE_SECONDS - wall()
+        if left <= 0 and self.standing():
+            log.info('Collection requests withdrawn after %d minutes with no note from the coordinator',
+                     COORDINATOR_SILENCE_SECONDS // 60)
+            self.withdraw()
+        self.timer = start_timer(left if left > 0 else COORDINATOR_SILENCE_SECONDS, self.due)
 
 
 def _records(store):
@@ -468,9 +523,14 @@ class Participant:
         trace.note(self.emu, 'trade_demand', {'requests': cleaned})
         collection = getattr(self.emu.policy, 'collection', None)
         if collection is not None:
-            collection.set_demand(cleaned, self.emu.play_clock.frames)
+            collection.set_demand(cleaned)
         merge_partners(self.store, data)
         return {'requests': cleaned}
+
+    def requests_standing(self):
+        """Whether the coordinator's last note left a request standing."""
+        collection = getattr(self.emu.policy, 'collection', None)
+        return bool(collection is not None and collection.demand())
 
     def prepare(self, data):
         tid = validate_id(data['id'])
@@ -727,6 +787,8 @@ class Participant:
 def install(app, runtime, participant_type=Participant):
     participant = participant_type(runtime, app.state.bootstrap)
     app.state.participant = participant
+    silence = CoordinatorSilence(runtime.call, participant.requests_standing,
+                                 lambda: participant.collection_demand({'requests': {}}))
 
     def listing(function):
         try:
@@ -758,8 +820,14 @@ def install(app, runtime, participant_type=Participant):
         from ..app.manager import json_body
         data = await json_body(request, limit=262144)
         import asyncio
+
+        def run():
+            result = getattr(participant, operation)(data)
+            if operation == 'collection_demand':
+                silence.heard()
+            return result
         try:
-            return await asyncio.to_thread(runtime.call, lambda: getattr(participant, operation)(data), 45)
+            return await asyncio.to_thread(runtime.call, run, 45)
         except (ValueError, RuntimeError, KeyError, TimeoutError) as error:
             # TimeoutError is an OSError, not a RuntimeError, so it used to escape as a 500
             # with a traceback even though its own message asks the caller to retry.

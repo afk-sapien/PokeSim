@@ -1,7 +1,7 @@
 """A Gen I species past its SEARCH_BUDGET searches for a better copy comes back as one bounded hunt, the
 comeback, only in place of a League lap at the money cap: while a perfect wild copy would still be kept, while
 its price per frame beats the lap's measured gain, and while its chance of a better copy inside its bound is
-above COMEBACK_FLOOR. Its bound runs from its start, and a dry one gives the next draw back to the lap.
+above PASS_FLOOR. Its bound runs from its start, and a dry one gives the next draw back to the lap.
 """
 import json
 import random
@@ -12,8 +12,8 @@ from pokesim.investment import SEARCH_BUDGET
 from pokesim.planning import cost
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.policies import marathon
-from pokesim.policies.collection import (COMEBACK_FLOOR, Collection, candidate, comeback_bound, comeback_turn,
-                                         kind_frames, pass_chance)
+from pokesim.policies.collection import (BELOW_LAP, PASS_FLOOR, UNLIKELY, UNRATED, Collection, candidate,
+                                         comeback_bound, comeback_turn, kind_frames, pass_chance)
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.progression import Goal
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE, GATE_QUIET
@@ -52,7 +52,7 @@ def hunts(party, searches, skipped=None):
 def test_a_spent_species_comes_back_one_catch_at_a_time():
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
     fresh = hunts((common,), 0)
-    assert fresh and all(project['catch_goal'] == 3 and not project.get('comeback') for project in fresh)
+    assert fresh and all(not project.get('comeback') for project in fresh)
     spent = hunts((common,), SEARCH_BUDGET)
     assert spent and all(project['comeback'] and project['catch_goal'] == 1 for project in spent)
 
@@ -83,13 +83,17 @@ def test_a_comeback_is_kept_only_above_the_lap_bar_and_the_floor():
     bound = comeback_bound(priced[0].expected_frames, 0)
     room = bound - cost.FRAMES_PER_CATCH
     each = kind_frames(likely) - cost.FRAMES_PER_CATCH
-    assert pass_chance(0.25, room, each) > COMEBACK_FLOOR >= pass_chance(0.005, room, each)
+    assert pass_chance(0.25, room, each) > PASS_FLOOR >= pass_chance(0.005, room, each)
     c = Collection()
-    kept = c.comebacks(priced, projects, travel, tails, gain=0)
-    assert [option.key for option in kept] == ['lap', 'likely']
+    refused = {}
+    kept = c.passing_hunts(priced, projects, travel, tails, gain=0, refused=refused)
+    assert [option.key for option in kept] == ['lap', 'likely'] and refused == {'unlikely': UNLIKELY}
     assert likely['comeback_budget'] == bound
     # A lap whose experience buys more per frame than the comeback's price keeps the draw.
-    assert [option.key for option in c.comebacks(priced, projects, travel, tails, gain=100)] == ['lap']
+    refused = {}
+    assert [option.key for option in c.passing_hunts(priced, projects, travel, tails, gain=100,
+                                                     refused=refused)] == ['lap']
+    assert refused == {'likely': BELOW_LAP, 'unlikely': BELOW_LAP}
 
 
 def test_a_comeback_whose_species_has_no_dv_tail_is_left_out():
@@ -100,8 +104,10 @@ def test_a_comeback_whose_species_has_no_dv_tail_is_left_out():
     projects = {project['key']: project for project in (lap, unrated)}
     travel = {'lap': 0, 'unrated': 0}
     priced = [candidate(project, travel[key], {}, False, frozenset()) for key, project in projects.items()]
-    assert [option.key for option in Collection().comebacks(priced, projects, travel, {}, gain=0)] == ['lap']
-    assert 'comeback_budget' not in unrated
+    refused = {}
+    assert [option.key for option in Collection().passing_hunts(priced, projects, travel, {}, gain=0,
+                                                                refused=refused)] == ['lap']
+    assert 'comeback_budget' not in unrated and refused == {'unrated': UNRATED}
 
 
 def test_a_comeback_takes_only_the_lap_turn_and_never_right_after_a_dry_one():

@@ -83,10 +83,12 @@ def test_gen1_projects_take_the_approved_values():
     built = candidate(entry, 10, {}, False, set())
     assert (built.tier, built.value, built.goal) == (Tier.PROGRESS, values.NEW_ENTRY, 'collection new entry')
     assert built.expected_frames == cost.catch_frames(None, 'grass', 12, 1) + 10 * 16
-    quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 3}, 0, {1: 40}, False, {1})
+    quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 1}, 0, {1: 40}, False, {1})
     # A Gen I copy is kept only when RARITY_STEP times rarer than the held best, so it is priced at that chance.
-    assert quality.value == 3 * values.rarer_catch(0.4, 0.4 / RARITY_STEP) and quality.goal == 'collection quality'
-    assert quality.expected_frames == cost.catch_frames(None, 'grass', 12, 1, needed=3)
+    step = 0.4 / RARITY_STEP
+    assert quality.value == values.passing_catch(0.4, step) and quality.goal == 'collection quality'
+    each = cost.catch_frames(None, 'grass', 12, 1) - cost.FRAMES_PER_CATCH
+    assert quality.expected_frames == each / step + cost.FRAMES_PER_CATCH
     rematch = candidate({'method': 'rematch', 'key': 'rematch'}, 0, {}, True, set())
     assert (rematch.tier, rematch.value) == (Tier.UPKEEP, values.NEW_ENTRY)
     assert rematch.expected_frames == EXPECTED_FRAMES['rematch']
@@ -110,7 +112,7 @@ def test_gen1_catches_are_priced_from_the_cartridge_odds():
     assert common.expected_frames == cost.catch_frames(Odds(), 'grass', 12, 1) < rare.expected_frames
     rod = candidate({'method': 'fish', 'species': 1, 'key': 'c', 'map': 12, 'rod': 'SUPER_ROD'}, 0, {}, False,
                     set(), Odds())
-    assert rod.expected_frames == 4 * (cost.FRAMES_PER_CAST + cost.FRAMES_PER_BATTLE / 2) + cost.FRAMES_PER_CATCH
+    assert rod.expected_frames == 4 * (cost.FRAMES_PER_CAST + cost.GEN1_BATTLE_FRAMES['fish'] / 2) + cost.FRAMES_PER_CATCH
 
 
 def test_an_overworld_errand_takes_the_tier_and_value_of_the_goal_it_unblocks():

@@ -38,13 +38,13 @@ def _moveset_score(species, level, types, attack, physical_defense, speed, speci
             move = MOVES.get(mid, {})
             effect = move.get('effect')
             # Not the data power: Night Shade's is 0 though it deals the user's level, and damage() knows that.
-            if not move or effect in ('OHKO_EFFECT', 'COUNTER_EFFECT', 'BIDE_EFFECT'):
+            if not move or effect in ('OHKO_EFFECT', 'BIDE_EFFECT'):
                 continue
             connected = damage(mid, mon, enemy)
             value = min(hp, connected) * min(255, move['accuracy'] * 255 // 100) / 256
-            if effect in ('CHARGE_EFFECT', 'FLY_EFFECT', 'CHARGE_ATTACK_EFFECT') or move['name'] == 'DIG':
+            if effect in ('CHARGE_EFFECT', 'FLY_EFFECT') or move['name'] == 'DIG':
                 value *= 0.5
-            if effect == 'RECHARGE_EFFECT' and connected < hp:
+            if effect == 'HYPER_BEAM_EFFECT' and connected < hp:
                 value *= 0.5
             if effect == 'RECOIL_EFFECT':
                 value *= 0.75

@@ -112,6 +112,20 @@ def test_a_team_member_deposited_at_this_visit_is_never_released_at_it():
     assert visit.observe(8, team_keys(())) == frozenset()
 
 
+def test_an_incoming_copy_is_never_a_team_member():
+    # A wild or traded copy is not in the party, though its DVs may match a party member's. The worst wild
+    # copy a peer hunt asks about (collection.keeps_worst_copy) was kept as a team member while a party
+    # member had those DVs, so the hunt reopened for a species the PC already held enough of.
+    team = mon(species=sid(110), level=43, dvs=pcvalue.WORST_WILD)
+    keys = team_keys((team,))
+    held = [stored(i, species=sid(110), level=5, dvs=(10, 9, 14, 11, 12)) for i in range(2)]
+    phantom = pcvalue.incoming(110, '?', 5, dvs=pcvalue.WORST_WILD)
+    rated = {row.entry: row for row in release_rated(snapshot(held), extra=(phantom,), team=keys)}
+    assert rated[phantom].reason != 'Team member'
+    alone = {row.entry: row for row in release_rated(snapshot(held), extra=(phantom,))}
+    assert (rated[phantom].status, rated[phantom].reason) == (alone[phantom].status, alone[phantom].reason)
+
+
 def test_a_spare_withdrawn_only_to_take_its_item_off_is_no_team_member():
     # Soak crystal withdrew boxed Kabutops and Kingler to take their items off, then released them as Team members.
     lead, kabutops = (157, (15, 12, 10, 9, 8)), (141, (3, 4, 5, 6, 7))

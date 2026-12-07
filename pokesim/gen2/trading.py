@@ -250,6 +250,11 @@ class Participant(BaseParticipant):
         merge_partners(self.store, data)
         return {'requests': self.emu.policy.demand}
 
+    def requests_standing(self):
+        """Whether a request stands, from the last note or from a save (the policy keeps the demand)."""
+        policy = self.emu.policy
+        return bool(policy.demand or getattr(policy, 'peer_supply', None) or getattr(policy, 'peers', 0))
+
     def prepare(self, data):
         if data.get('session'):
             return self.prepare_session(data)

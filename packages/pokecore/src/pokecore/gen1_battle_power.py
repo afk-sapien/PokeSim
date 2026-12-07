@@ -141,7 +141,8 @@ class BattlePower:
             return max(1.0, attacker.level * 0.75)
         if effect == 'OHKO_EFFECT':
             return float(defender.hp) if attacker.speed >= defender.speed else 0.0
-        if effect in ('COUNTER_EFFECT', 'BIDE_EFFECT'):
+        # The Gen I data gives Counter no effect and a power of 1, so only its name marks it.
+        if effect == 'BIDE_EFFECT' or name == 'COUNTER':
             return 0.0
         physical = move['type'] < SPECIAL_TYPES_START
         attack = attacker.attack if physical else attacker.special
@@ -188,13 +189,13 @@ class BattlePower:
                 move = self.moves.get(mid, {})
                 effect = move.get('effect')
                 # Not the data power: Night Shade's is 0 though it deals the user's level, and damage() knows that.
-                if not move or effect in ('OHKO_EFFECT', 'COUNTER_EFFECT', 'BIDE_EFFECT'):
+                if not move or effect in ('OHKO_EFFECT', 'BIDE_EFFECT'):
                     continue
                 connected = self.damage(mid, mon, enemy)
                 value = min(hp, connected) * min(255, move['accuracy'] * 255 // 100) / 256
-                if effect in ('CHARGE_EFFECT', 'FLY_EFFECT', 'CHARGE_ATTACK_EFFECT') or move['name'] == 'DIG':
+                if effect in ('CHARGE_EFFECT', 'FLY_EFFECT') or move['name'] == 'DIG':
                     value *= 0.5
-                if effect == 'RECHARGE_EFFECT' and connected < hp:
+                if effect == 'HYPER_BEAM_EFFECT' and connected < hp:
                     value *= 0.5
                 if effect == 'RECOIL_EFFECT':
                     value *= 0.75

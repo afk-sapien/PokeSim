@@ -22,10 +22,11 @@ from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 
 # Run fields every kind may write: what it gained, its last progress mark, a support trip under way,
 # the frames its clock left uncounted since that mark by why (collection.UNCOUNTED), the supplies it
-# prepared, the closest it came to its target, the hunt number and cap invariants.allowance writes, and
-# the clock a comeback's bound counts from (collection.Collection._start).
+# prepared, the closest it came to its target, the hunt number and cap invariants.allowance writes, the
+# clock a comeback's bound counts from (collection.Collection._start), and the mark a hunt for a linked
+# adventure's copy ends on once its battle runs from the target (collection.Collection.repeat_target).
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
-                      'closest_distance', 'hunt_number', 'capped', 'comeback_start'})
+                      'closest_distance', 'hunt_number', 'capped', 'comeback_start', 'unkept'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')

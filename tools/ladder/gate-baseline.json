@@ -1,5 +1,5 @@
 {
- "commit": "5288da44",
+ "commit": "3c877b6a",
  "attempt": 1,
  "taken": "2026-12-07",
  "frames": 108000,
@@ -418,8 +418,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 5.79,
-   "restock": 3.71,
+   "waste": 6.21,
+   "restock": 3.12,
    "milestones": 0.0,
    "story": []
   },
@@ -467,10 +467,12 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.0,
+   "waste": 0.52,
    "restock": 0.0,
-   "milestones": 0.0,
-   "story": []
+   "milestones": 0.33,
+   "story": [
+    "champion"
+   ]
   },
   "silver/new_game": {
    "stall": null,
