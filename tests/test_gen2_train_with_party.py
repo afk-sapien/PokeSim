@@ -382,30 +382,46 @@ def test_two_heal_trips_with_one_win_between_hand_the_lead_back(data):
     assert training_lead(policy, snapshot) == 0
 
 
-def electric_walk(data, partner_electric):
-    """A wild battle on the training walk: the trainee leads with only a damaging Electric move against a Ground
-    and Water foe, which takes no damage from it. Both are picked by their types from the cartridge data."""
+def taught(data, member, move):
+    """``member`` knowing only ``move``, with its full PP."""
+    member.moves, member.pp = (move,), (data.moves[move]['pp'],)
+
+
+def electric(data):
+    """A damaging Electric move, picked by its type from the cartridge data."""
+    return next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['ELECTRIC']
+                and entry.get('power') and entry.get('effect') == 'EFFECT_PARALYZE_HIT')
+
+
+def on_screen(policy, snapshot, top, text):
+    """``snapshot`` showing ``text`` in a wild battle against a Ground and Water foe at the map's top level, which
+    takes no damage from an Electric move, and the fake memory the battle reads. A battle task returns its button."""
     from battle_fakes import reading
-    policy, top = walk(data)
+    data = policy.data
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
     policy.needed_move = lambda snapshot: 0
     policy.remedy = lambda *args, **kwargs: False
-    electric = next(mid for mid, entry in sorted(data.moves.items()) if entry['type'] == data.types['ELECTRIC']
-                    and entry.get('power') and entry.get('effect') == 'EFFECT_PARALYZE_HIT')
     ground_water = {data.types['GROUND'], data.types['WATER']}
     foe_species = next(sid for sid, entry in sorted(data.species.items()) if set(entry['types']) == ground_water)
-    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
-    for member in party[:2 if partner_electric else 1]:
-        member.moves, member.pp = (electric,), (data.moves[electric]['pp'],)
-    snapshot = train(policy, party, 0)
-    for name, value in dict(text='FIGHT', tiles=(), in_battle=1, enemy_species=foe_species, enemy_level=top,
+    for name, value in dict(text=text, tiles=(), in_battle=1, enemy_species=foe_species, enemy_level=top,
                             enemy_max_hp=100, owned=frozenset({foe_species}), can_catch=False, money=0,
                             pockets={'balls': []}, box_counts=(0,) * 14, active_box=0, enemy_shiny=False,
                             bug_contest=False).items():
         setattr(snapshot, name, value)
     mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: bytes(size))
     reading(policy, mem)
-    return policy, snapshot, mem
+    return mem
+
+
+def electric_walk(data, partner_electric):
+    """A wild battle on the training walk: the trainee leads with only a damaging Electric move against a Ground
+    and Water foe, which takes no damage from it. Both are picked by their types from the cartridge data."""
+    policy, top = walk(data)
+    party = [mon(data, 3, top + 6), mon(data, 1, top + 30)]
+    for member in party[:2 if partner_electric else 1]:
+        taught(data, member, electric(data))
+    snapshot = train(policy, party, 0)
+    return policy, snapshot, on_screen(policy, snapshot, top, 'FIGHT')
 
 
 def test_a_trainee_that_cannot_damage_the_foe_gives_the_battle_to_one_that_can(data):
@@ -413,6 +429,45 @@ def test_a_trainee_that_cannot_damage_the_foe_gives_the_battle_to_one_that_can(d
     from pokesim.gen2.menus import Send
     policy, snapshot, mem = electric_walk(data, partner_electric=False)
     assert policy.battle(snapshot, mem).button == Send(1).key()
+
+
+def best_score(policy, snapshot, slot):
+    """The move score the battle's switches pick ``snapshot.party[slot]`` by."""
+    member, opponent = snapshot.party[slot], policy.battle_target(snapshot, measured=False)
+    return max((policy.move_score(move, member, opponent) for move, pp in zip(member.moves, member.pp) if pp),
+               default=0)
+
+
+def low_trainee_walk(data, fainted):
+    """A wild battle on the walk whose lead has fainted, or else knows only an Electric move the foe takes no
+    damage from. Behind it a trainee too low to lead the walk, with its Exp. Share, knows Strength, which scores
+    better than the Tackle of the walk fighter behind it, so a pick by move score alone would send the trainee."""
+    policy, top = walk(data)
+    party = [mon(data, 1, top + 30, hp=0 if fainted else 100), mon(data, 3, top + 1), mon(data, 2, top + 10)]
+    taught(data, party[1], next(mid for mid, entry in data.moves.items() if entry['constant'] == 'STRENGTH'))
+    if not fainted:
+        taught(data, party[0], electric(data))
+    snapshot = train(policy, party, 1)
+    mem = on_screen(policy, snapshot, top, 'CANCEL 0/100' if fainted else 'FIGHT')
+    assert best_score(policy, snapshot, 1) > best_score(policy, snapshot, 2) > 0
+    return policy, snapshot, mem
+
+
+def test_the_switch_after_a_faint_sends_a_walk_fighter_from_the_party_screen(data):
+    """The battle's switch after a faint picks through walk_send (the helper test above), so the low trainee stays
+    behind the fighter."""
+    from pokesim.gen2.menus import Send
+    policy, snapshot, mem = low_trainee_walk(data, fainted=True)
+    assert policy.battle(snapshot, mem).button == Send(2).key()
+
+
+def test_the_switch_from_a_lead_that_cannot_damage_the_foe_sends_a_walk_fighter(data):
+    """The battle's switch away from a lead that cannot damage the foe picks through walk_send too, so the fighter
+    takes the lead's place and the low trainee stays behind it."""
+    from pokesim.gen2.menus import Send
+    policy, snapshot, mem = low_trainee_walk(data, fainted=False)
+    assert best_score(policy, snapshot, 0) == 0
+    assert policy.battle(snapshot, mem).button == Send(2).key()
 
 
 def test_the_walk_runs_from_a_foe_no_member_can_damage(data):
