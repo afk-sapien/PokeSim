@@ -329,6 +329,27 @@ def npc_trades_done(memory, version):
     return tuple(trade for trade in npc_trades(version) if flags >> trade.index & 1)
 
 
+# sBattleTowerChallengeState once all seven opponents are beaten. The receptionist sets 4 when the prize is
+# in the bag, and keeps 3 while the Items pocket refuses it.
+TOWER_PRIZE_OWED = 3
+# Copies of the prize the receptionist hands over.
+TOWER_PRIZE_COPIES = 5
+
+
+def battle_tower_prize(memory, version):
+    """The item the Crystal Battle Tower receptionist still owes for a won challenge, or None.
+
+    While it is owed, talking to the receptionist only offers the prize, never a new challenge. She hands it
+    over when the Items pocket has a free entry or a stack of it below 95 (99 less the copies, plus one),
+    and otherwise says the Pack is full and keeps it. Gold and Silver have no Battle Tower."""
+    if version != 'crystal':
+        return None
+    mem = memory_reader(memory, version)
+    if mem.byte('sBattleTowerChallengeState') != TOWER_PRIZE_OWED:
+        return None
+    return mem.byte('sBattleTowerReward')
+
+
 def npc_trade_qualifies(mon, trade):
     """Whether ``mon`` is a Pokémon the person accepts: the requested species, not an Egg,
     and female when the trade asks for one.

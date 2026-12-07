@@ -8,8 +8,13 @@ from ... import story as facts
 from ..navigation import DIRS
 from ..puzzles import push_plan
 from ..kanto import first, journey as kanto_journey
+from ..ledger import make_room
 from ..menus import menu_label
+from ..standdown import standing_down
 from .state import Goal
+
+# The stand-down of the walk that makes room for the Dragon Fang, named like a gift's (quests.gift_key).
+DRAGON_FANG_KEY = 'gift:dragon_fang:DRAGONS_DEN_B1F'
 
 
 def _flag(name):
@@ -419,6 +424,12 @@ class StoryPart:
         if not snapshot.badges & 128:
             if self.data.game == 'crystal':
                 return step('rising', 'Complete the Dragon Master’s test')
+            if not snapshot.event('EVENT_DRAGONS_DEN_B1F_DRAGON_FANG') and not standing_down(self, DRAGON_FANG_KEY):
+                # The fang stays in its ball while the Items pocket is full, and the badge comes after it. With
+                # nothing to put away the walk goes on, since the story never stops.
+                goal = make_room(self, snapshot, self.data.items['DRAGON_FANG'], DRAGON_FANG_KEY)
+                if goal:
+                    return goal
             return step('rising', 'Find the Dragon Fang')
         partner = self.partner_goal(snapshot, 127)
         if partner:

@@ -5,9 +5,11 @@ from types import SimpleNamespace
 from .menus import Give, Lead, Take, Teach, choose
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.ram import Memory, calculated_stats
+from pokecore.gen2.state import TOWER_PRIZE_COPIES, battle_tower_prize
 from ..planning.ledger import FIELD_MOVES
 from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff
 from ..planning.stance import TRAVEL
+from .ledger import STACK, make_room
 from .standdown import DECISION_FRAMES, monitor, stand_down, standing_down
 from . import kinds
 from .teams import assemble, assembled, key, keys, no_room
@@ -68,8 +70,26 @@ def forecast(mon, cap):
 # with each shortfall in a row up to 32 million. When the next challenge comes is the collection arbiter's
 # call, which weighs a repeat challenge as filler (see collection.journey).
 CAP_BACKOFF = Backoff(100000 * DECISION_FRAMES, doublings=4)
-# The stand-down of a team that cannot be put together because storage is full.
+# The stand-down of a team that cannot be put together because storage is full, or of a won prize the bag
+# cannot take.
 ROOM_KEY = 'tower:room'
+
+
+def prize_fits(snapshot, prize):
+    """The receptionist's own check before she hands over a won prize (BattleTower_GiveReward): a free entry
+    in the Items pocket, or an entry of the prize with room for every copy."""
+    items = snapshot.pockets['items']
+    return len(items) < 20 or any(item == prize and count + TOWER_PRIZE_COPIES <= STACK for item, count in items)
+
+
+def prize_room(policy, snapshot):
+    """None when no won prize is owed or the bag takes it, else the walk that frees an Items entry first, or
+    False when nothing can go. While a prize is owed the receptionist offers only the prize, never a new
+    challenge, so a talk with no room for it gets the full-bag refusal every time."""
+    prize = battle_tower_prize(policy.memory, 'crystal')
+    if prize is None:
+        return None
+    return make_room(policy, snapshot, prize, ROOM_KEY, fit=prize_fits(snapshot, prize), entry=True)
 
 
 def cap_key(cap):
@@ -184,12 +204,19 @@ def journey(policy, snapshot, Goal):
     if state is None:
         if standing_down(policy, ROOM_KEY):
             return None
+        goal = prize_room(policy, snapshot)
+        if goal is not None:
+            return goal or None
         for flag, area, script in [('EVENT_GOT_TM29_PSYCHIC', 'MR_PSYCHICS_HOUSE', 'MrPsychic'),
                                     ('EVENT_VICTORY_ROAD_TM_EARTHQUAKE', 'VICTORY_ROAD', 'VictoryRoadTMEarthquake'),
                                     ('EVENT_GOT_TM36_SLUDGE_BOMB', 'ROUTE_43_GATE', 'OfficerScript_GuardWithSludgeBomb')]:
             if not snapshot.event(flag):
                 return policy.person(snapshot, 'tower_machine', 'Collect a move for the Battle Tower team', area, script)
         if not snapshot.event('EVENT_FOUND_LEFTOVERS_IN_CELADON_CAFE'):
+            # The cafe's bin keeps the Leftovers while the Items pocket is full.
+            goal = make_room(policy, snapshot, policy.data.items['LEFTOVERS'], ROOM_KEY)
+            if goal is not None:
+                return goal or None
             return Goal('tower_leftovers', 'Collect Leftovers for the Tower team', 'CELADON_CAFE', 7, 2, 'up')
         berry = policy.data.items['PRZCUREBERRY']
         mem = Memory(policy.memory, policy.data)
@@ -344,6 +371,13 @@ def journey(policy, snapshot, Goal):
             if goal:
                 return goal
         items.add(mon.held_item)
+    goal = prize_room(policy, snapshot)
+    if goal is False:
+        # The receptionist would only offer the prize again, so the challenge stands down (make_room).
+        state['abandoned'] = state['returning'] = True
+        return journey(policy, snapshot, Goal)
+    if goal:
+        return goal
     return Goal('tower_enter', 'Enter the Battle Tower challenge', 'BATTLE_TOWER_1F', 7, 7, 'up')
 
 

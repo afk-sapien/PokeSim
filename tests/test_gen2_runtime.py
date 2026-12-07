@@ -1566,7 +1566,7 @@ def test_contest_respects_days_and_completed_daily_entry(real_data):
             bank, address = key
             return bytes(memory.get((bank, i), 0) for i in range(address.start, address.stop))
     policy.memory = Ram()
-    snapshot = SimpleNamespace(owned=set(), items=(), can_catch=True,
+    snapshot = SimpleNamespace(owned=set(), items=(), pockets={}, can_catch=True,
         map=real_data.map_ids['GOLDENROD_CITY'], x=20, y=20)
     assert journey(policy, snapshot, Goal) is None
     memory[tuple(real_data.symbols['wCurDay'])] = 2
@@ -1672,7 +1672,8 @@ def test_trade_item_quests_use_versioned_cartridge_objects(real_data):
         assert any(obj['script'] == script for obj in real_data.maps[real_data.map_ids[area]]['objects'])
         return area
     policy = SimpleNamespace(person=person, data=real_data, monitor_tables={}, clock=0)
-    snapshot = SimpleNamespace(map=real_data.map_ids['NEW_BARK_TOWN'], event=lambda name: name in finished)
+    snapshot = SimpleNamespace(map=real_data.map_ids['NEW_BARK_TOWN'], items=(), pockets={},
+                               event=lambda name: name in finished)
     for flag, area in [('EVENT_GOT_UP_GRADE', 'SILPH_CO_1F'),
                        ('EVENT_GOT_KINGS_ROCK_IN_SLOWPOKE_WELL', 'SLOWPOKE_WELL_B2F'),
                        ('EVENT_MOUNT_MORTAR_2F_INSIDE_DRAGON_SCALE', 'MOUNT_MORTAR_2F_INSIDE')]:
@@ -2080,7 +2081,8 @@ def test_slowpoke_well_boulder_uses_the_reachable_side(real_data):
     reachable = set()
     nav = SimpleNamespace(objects={}, local=lambda snapshot, points, *args, **kwargs: [] if points[0] in reachable else None)
     policy = SimpleNamespace(data=real_data, nav=nav, memory=None, person=lambda *args: 'visit', monitor_tables={}, clock=0)
-    snapshot = SimpleNamespace(map=well, objects=((index, 3, 2),), event=lambda name: name in events)
+    snapshot = SimpleNamespace(map=well, objects=((index, 3, 2),), items=(), pockets={},
+                               event=lambda name: name in events)
     goal = trade_items(policy, snapshot, Goal)
     assert goal.face == 'left' and goal.x == 4
     reachable.add((7, 11))
@@ -2399,6 +2401,13 @@ def test_tower_leads_with_its_poison_and_recovery_partner(real_data):
     assert isinstance(policy.menu, Lead) and policy.menu.slot == 1
 
 
+class _Blank:
+    """Raw memory that reads as zeros in every bank."""
+
+    def __getitem__(self, index):
+        return bytes(index[1].stop - index[1].start)
+
+
 def test_tower_berry_respects_native_daily_flags_and_bag_capacity(real_data, monkeypatch):
     if real_data.game != 'crystal':
         return
@@ -2406,8 +2415,9 @@ def test_tower_berry_respects_native_daily_flags_and_bag_capacity(real_data, mon
     from pokesim.gen2.policy import Goal
     values = {'wDailyFlags1': 16, 'wFruitTreeFlags': 0}
     monkeypatch.setattr(tower, 'Memory', lambda *args: SimpleNamespace(byte=lambda name, *args: values[name]))
-    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, decisions=0, clock=0, memory=None,
-                             person=lambda *args: 'berry')
+    # Save memory reads as zeros, so no won prize is owed.
+    policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, decisions=0, clock=0,
+                             memory=_Blank(), person=lambda *args: 'berry')
     snapshot = SimpleNamespace(event=lambda name: True, items=(), pockets={'items': ()}, party=(), stored=())
     assert tower.journey(policy, snapshot, Goal) == 'berry'
     values['wFruitTreeFlags'] = 1
@@ -3042,7 +3052,8 @@ def test_crystal_phone_trainers_are_registered_waited_for_and_visited_for_a_ston
     from pokesim.gen2 import item_sources
     from pokesim.gen2.policy import Goal
     leaf = real_data.items['LEAF_STONE']
-    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), owned=frozenset({102, 103}),
+    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), pockets={},
+                               owned=frozenset({102, 103}),
                                event=lambda name: name == 'EVENT_BEAT_PICNICKER_GINA', map=0, objects=())
     policy = _item_policy(real_data, {103: 1})
     if real_data.game != 'crystal':
@@ -3074,8 +3085,8 @@ def test_phone_waits_and_full_phone_lists_stand_down_instead_of_looping(real_dat
     from pokesim.gen2 import item_sources
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.standdown import STAND_DOWN
-    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), owned=frozenset({102, 103}),
-                               event=lambda name: True, map=0, objects=())
+    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), pockets={},
+                               owned=frozenset({102, 103}), event=lambda name: True, map=0, objects=())
     policy = _item_policy(real_data, {103: 1})
     registered = _ItemMemory(real_data, wPhoneList=[1, 4, 21])
     while policy.decisions < item_sources.WAIT_DECISIONS:
@@ -3118,8 +3129,8 @@ def test_a_phone_wait_keeps_its_budget_through_other_work_and_stands_down_for_no
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.standdown import monitor
     from pokesim.planning import decide
-    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), owned=frozenset({102, 103}),
-                               event=lambda name: True, map=0, objects=())
+    snapshot = SimpleNamespace(party=(_item_mon(103, box=None),), stored=(_item_mon(102),), items=(), pockets={},
+                               owned=frozenset({102, 103}), event=lambda name: True, map=0, objects=())
     policy = _item_policy(real_data, {103: 1})
     registered = _ItemMemory(real_data, wPhoneList=[1, 4, 21])
     rematch = _ItemMemory(real_data, wPhoneList=[1, 4, 21], wDailyRematchFlags=[0, 1 << 4])
@@ -3214,8 +3225,8 @@ def test_mt_moon_square_moon_stone_waits_for_monday_night_and_smashes_the_rock(r
     square = real_data.map_ids['MOUNT_MOON_SQUARE']
     clefairy = _item_mon(35, box=None, moves=(249,))
     events = set()
-    snapshot = SimpleNamespace(party=(clefairy,), stored=(), items=(), owned=frozenset({35}), map=0, objects=(),
-                               event=lambda name: name in events)
+    snapshot = SimpleNamespace(party=(clefairy,), stored=(), items=(), pockets={}, owned=frozenset({35}), map=0,
+                               objects=(), event=lambda name: name in events)
     policy = _item_policy(real_data)
     monday_night = _ItemMemory(real_data, wCurDay=1, wTimeOfDay=2)
     goal = item_sources.pickups(policy, snapshot, monday_night, Goal)

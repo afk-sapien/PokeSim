@@ -42,8 +42,9 @@ NO_PROGRESS = Failure('no_progress', 'it stopped making progress')
 MENU_FAILED = Failure('menu_failed', 'a menu task for it kept failing')
 NO_CALL = Failure('no_call', 'the phone call it waited for never came')
 NO_GIFT = Failure('no_gift', 'talking at its spot never got the gift')
+BAG_FULL = Failure('bag_full', 'the bag had no room for its item')
 FAILURES = {failure.kind: failure for failure in (STOOD_DOWN, NO_ROUTE, CLAIM_HELD, STUCK, NO_PROGRESS, MENU_FAILED,
-                                                  NO_CALL, NO_GIFT)}
+                                                  NO_CALL, NO_GIFT, BAG_FULL)}
 # Why the goal catalogue lists a goal its source left out of the draw (planning/catalogue.py). Each
 # Failure of these kinds names what it waits for in its own detail.
 NEEDS = 'needs'       # Something it cannot start without, such as a ball or a rod.

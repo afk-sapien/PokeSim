@@ -3,7 +3,7 @@ from pokecore.shortcuts import DepositItem
 from pokesim.planning.monitor import hold_key
 from pokesim.policies import kinds
 from pokesim.policies.collection import Collection
-from pokesim.policies.progression import LAPRAS_DEX, SPENT_KEY_ITEMS, bicycle_goal, fly_goal, spent_items
+from pokesim.policies.progression import LAPRAS_DEX, SPENT_KEY_ITEMS, bicycle_goal, fly_goal, spent_items, story_goal
 from pokesim.policies.storage import StorageController
 from pokesim.policies.strategic import ROOM_GOALS, StrategicPolicy
 from pokesim.replay.rung import _goal_events
@@ -12,7 +12,7 @@ from pokesim.strategy_data import ITEMS
 from test_events import snap
 from test_gen1_fly import ACE, CARRIER, PARTY
 from test_replay_audit_rows import _mon, _snapshot
-from test_strategy import flags
+from test_strategy import flags, mon
 
 TICKET, CARD_KEY, FLUTE = ITEMS['S_S_TICKET'], ITEMS['CARD_KEY'], ITEMS['POKE_FLUTE']
 SPENT_IDS = {ITEMS[name] for name in SPENT_KEY_ITEMS}
@@ -82,6 +82,39 @@ def test_a_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
         assert goal(snap(party=PARTY, items=bag(TICKET))) is None
         collection.director.monitor.stand_down(hold_key('bag_room'), collection.clock)
         assert goal(snap(party=PARTY, items=bag(TICKET), event_flags=SAILED)) is None
+
+
+def test_a_story_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_item():
+    # The giver or the item ball refuses an item into a full bag and the step's event never sets, so the
+    # walk to Mr. Fuji repeated.
+    def story(items, *names, room=True):
+        s = snap(party=PARTY, badges=0b1111, items=items,
+                 event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI', *names))
+        return story_goal(s, room=room).key
+    assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT') == 'bag_room'
+    assert story(bag(TICKET, kinds=19), 'EVENT_SS_ANNE_LEFT') == 'flute'
+    # Nothing spent to store, or a stall set the visit aside: the step stays, and a shop trip sells an
+    # entry first when the bag has one to sell.
+    assert story(bag(TICKET)) == 'flute'
+    assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT', room=False) == 'flute'
+
+
+def test_a_full_bag_makes_an_entry_for_hm05_or_walks_the_cave_dark():
+    from test_gen1_flash import road
+    # The aide refuses HM05 into a full bag and never sets its event.
+    spent = flags('EVENT_GOT_POKEDEX', 'EVENT_SS_ANNE_LEFT')
+    assert story_goal(road(items=bag(TICKET), event_flags=spent)).key == 'bag_room'
+    assert story_goal(road(items=bag(TICKET, kinds=19), event_flags=spent)).key == 'flash'
+    # Nothing spent to store, or a stall set the visit aside.
+    assert story_goal(road(items=bag(TICKET))).key not in ('flash', 'teach_flash', 'bag_room')
+    assert story_goal(road(items=bag(TICKET), event_flags=spent), room=False).key not in ('flash', 'bag_room')
+
+
+def test_the_warden_takes_the_teeth_before_he_gives_hm04():
+    surfer = mon(level=40, moves=(57, 33, 0, 0))
+    s = snap(party=(surfer,), badges=0b111111, items=bag(ITEMS['GOLD_TEETH'], TICKET),
+             event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_SS_ANNE_LEFT'))
+    assert story_goal(s).key == 'strength'
 
 
 def test_the_pc_stores_the_first_spent_item_and_no_other_goal_stores_any():

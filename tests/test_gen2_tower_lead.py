@@ -25,14 +25,21 @@ def mon(trainer_id, level, stats):
 
 def view(crystal, party):
     return SimpleNamespace(map=crystal.map_ids['OLIVINE_POKECENTER_1F'], party=tuple(party), stored=(), items=(),
-                           x=9, y=2, frame=1)
+                           pockets={}, x=9, y=2, frame=1)
+
+
+class Blank:
+    """Raw memory that reads as zeros in every bank, so no won prize is owed."""
+
+    def __getitem__(self, index):
+        return bytes(index[1].stop - index[1].start)
 
 
 def test_the_tower_lead_and_the_level_lead_do_not_swap_forever(crystal):
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.gen2.tower import journey
     policy = Policy(crystal, seed=1, starter='cyndaquil')
-    policy.memory = None
+    policy.memory = Blank()
     # The live Crystal stall: the strongest partner sat more than five levels below the highest-level one.
     high, strong, third = mon(1, 70, (150, 90, 90, 90, 90, 90)), mon(2, 55, (200, 160, 160, 160, 160, 160)), \
         mon(3, 60, (150, 90, 90, 90, 90, 90))
@@ -55,7 +62,7 @@ def test_a_lead_swap_the_game_refused_gives_way_to_the_next_preparation(crystal)
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.gen2.tower import journey
     policy = Policy(crystal, seed=1, starter='cyndaquil')
-    policy.memory, policy.clock, policy.sp = None, 1000, 1
+    policy.memory, policy.clock, policy.sp = Blank(), 1000, 1
     high, strong, third = mon(1, 70, (150, 90, 90, 90, 90, 90)), mon(2, 55, (200, 160, 160, 160, 160, 160)), \
         mon(3, 60, (150, 90, 90, 90, 90, 90))
     team = [high, strong, third]
