@@ -163,15 +163,43 @@ def test_a_hunt_counts_a_gentle_priority_hit_as_weakening(real_data):
     assert not policy.leaves_wild(snapshot, TANGELA, 23)
 
 
-def test_a_sleeping_static_legend_is_chipped_with_a_gentle_priority_hit(real_data):
+def sleeping_lugia_move(real_data, third):
+    """The capture move of a Wigglytuff with Thunder Wave, Sing and ``third`` against a sleeping Lugia."""
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
-    # Wigglytuff with Thunder Wave, Sing and Quick Attack against a sleeping Lugia.
-    lead = SimpleNamespace(species=40, level=54, hp=219, egg=False, status=0, moves=(86, 47, QUICK_ATTACK, 0),
+    lead = SimpleNamespace(species=40, level=54, hp=219, egg=False, status=0, moves=(86, 47, third, 0),
                            pp=(20, 15, 30, 0), stats=(219, 95, 54, 62, 94, 67))
     snapshot = SimpleNamespace(party=(lead,), enemy_species=LUGIA, enemy_hp=141, enemy_max_hp=141,
                                pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
     memory = {'wEnemyMonStatus': 3}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: memory.get(name, 120),
                           read=lambda name, size: memory.get(name, (0,) * size))
-    assert reading(policy, mem).capture_move(snapshot) == 2
+    return reading(policy, mem).capture_move(snapshot)
+
+
+def test_a_sleeping_static_legend_is_chipped_with_a_gentle_priority_hit(real_data):
+    assert sleeping_lugia_move(real_data, QUICK_ATTACK) == 2
+
+
+# The attacks that keep hitting after the turn they are picked, by move effect. Rollout and the rampage
+# moves lock the user in for turns, Fury Cutter and Rage grow with each use, a binding move hurts the target
+# every turn after, and a charge or recharge move takes the battle menu away for a turn.
+LOCK_INS = ('EFFECT_ROLLOUT', 'EFFECT_FURY_CUTTER', 'EFFECT_RAMPAGE', 'EFFECT_TRAP_TARGET', 'EFFECT_RAGE',
+            'EFFECT_RAZOR_WIND', 'EFFECT_SOLARBEAM', 'EFFECT_SKY_ATTACK', 'EFFECT_SKULL_BASH', 'EFFECT_FLY',
+            'EFFECT_HYPER_BEAM')
+
+
+def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(real_data):
+    from pokesim.gen2.policy import Policy
+    policy = Policy(real_data)
+    found = [move for move, entry in real_data.moves.items() if entry.get('effect') in LOCK_INS]
+    assert {real_data.moves[move]['effect'] for move in found} == set(LOCK_INS)
+    # A Pidgey's Tackle weakens a wild Tangela, and the same Pidgey with any of these attacks does not.
+    # The partner switch and the hunt's check before the trip ask the same question.
+    foe = SimpleNamespace(species=TANGELA, hp=60, max_hp=60, status=0, stats=(60, 30, 60, 30, 60, 60))
+    assert policy.weakening_move(HELPER, HELPER.pp, foe) == 0
+    for move in found:
+        pidgey = member(16, 14, (move, 0, 0, 0), HELPER.stats, 35)
+        assert policy.weakening_move(pidgey, pidgey.pp, foe) is None
+        # Nor does a sleeping static legend get chipped with one.
+        assert sleeping_lugia_move(real_data, move) != 2

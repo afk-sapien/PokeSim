@@ -2,10 +2,11 @@
 battler cannot, and leaves a target nobody can weaken for later rather than spending its balls on it."""
 import pytest
 
+from pokesim.planning.stance import HUNT
 from pokesim.planning.throws import THROW_BAR, gen1_throw
-from pokesim.policies.battle import choose_battle
+from pokesim.policies.battle import RISKY_CHIPS, choose_battle, damage, gentle_hit, leaves_wild
 from pokesim.policies.collection import Collection
-from pokesim.strategy_data import ITEMS, MAPS
+from pokesim.strategy_data import ITEMS, MAPS, MOVES
 from test_capture_diversity import sid
 from test_events import snap
 from test_strategy import mon
@@ -96,3 +97,53 @@ def test_these_long_shots_get_throws(case):
                            enemy_shiny=case == 'shiny')
     decision = decide(state, enemy, can_switch=case != 'trapped')
     assert (decision.kind, decision.defer) == ('item', False)
+
+
+# The attacks that keep hitting after the turn they are picked, by move effect. Rage hits until the battle
+# ends and the battle menu never comes back, Thrash and Petal Dance hit for 2 or 3 turns with no menu, and
+# a trapping move repeats its hit 2 to 5 times whatever FIGHT picks next (pokered engine/battle/core.asm
+# 293 to 315 and 3531 to 3566). A gentle first hit says nothing about the hits after it.
+LOCK_INS = sorted(mid for mid, move in MOVES.items()
+                  if move['effect'] in ('RAGE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT', 'TRAPPING_EFFECT'))
+
+
+def chipper(mid):
+    """The Pidgey with move ``mid`` as its only attack."""
+    return mon(**{**HELPER.__dict__, 'moves': (mid, 0, 0, 0), 'pp': (10, 0, 0, 0)})
+
+
+def test_every_lock_in_attack_is_judged():
+    # Rage, Thrash, Petal Dance, Wrap, Bind, Fire Spin and Clamp.
+    assert len(LOCK_INS) == 7
+
+
+@pytest.mark.parametrize('mid', LOCK_INS)
+def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
+    state, enemy = meeting(114, (LEAD, chipper(mid)))
+    # Its first hit alone would leave the target standing with room for a critical hit.
+    assert 0 < damage(mid, chipper(mid), enemy) * 2.5 < enemy.hp
+    assert not gentle_hit(mid, chipper(mid), enemy)
+    # So a partner that knows only this attack is no reason to switch, the long shot waits for a new move,
+    # member or ball, and a hunt asks the same before the trip.
+    decision = decide(state, enemy)
+    assert (decision.kind, decision.defer) == ('run', True)
+    assert leaves_wild((chipper(mid),), ((ITEMS['POKE_BALL'], 10),), sid(114), 22)
+
+
+@pytest.mark.parametrize('mid', LOCK_INS)
+def test_a_battler_out_of_a_lock_in_throws_rather_than_lock_in_again(mid):
+    # Rage gives no decision until the battle ends. The battle menu comes back once Thrash or Petal Dance
+    # ends, with the target hurt, and every turn of a trapping move, where a throw skips the repeated hit
+    # (core.asm 3086 to 3088). The next decision there throws.
+    state, enemy = meeting(114, (chipper(mid),), hp=30)
+    assert decide(state, enemy).kind == 'item'
+
+
+@pytest.mark.parametrize('mid', sorted(set(LOCK_INS) | {mid for mid, move in MOVES.items()
+                                                         if move['effect'] in RISKY_CHIPS}))
+def test_a_useful_capture_never_weakens_with_a_risky_attack(mid):
+    # A missing entry met off a Pokédex goal is a useful capture, and its weakening hit refuses the same
+    # attacks a collection target's does.
+    state, enemy = meeting(114, (chipper(mid),), ball='GREAT_BALL')
+    decision = choose_battle(state, state.party[0], enemy, 0, kind=HUNT)
+    assert (decision.kind, decision.reason) == ('item', 'Catch the capture as it stands, since every move would knock it out')
