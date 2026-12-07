@@ -75,8 +75,12 @@ def test_push_plan_clears_both_holes_without_dropping_the_player():
 
 
 def test_completed_first_hole_is_not_reopened_after_room_reentry():
+    """The reload puts the first boulder back on its load square, where it walls in the second hole's
+    boulders, so it goes back to its parking square before them."""
     room = MAPS['SEAFOAM_ISLANDS_B3F']
     nav = Navigator()
     nav.live_positions = [tuple(obj[:2]) for obj in WORLD[room]['objects']]
     s = state(map=room, event_flags=flags(FIRST))
+    assert seafoam_current_task(s, nav) == ('BOULDER1', (2, 14))
+    nav.live_positions[0] = (2, 14)
     assert seafoam_current_task(s, nav) == ('BOULDER4', (9, 12))
