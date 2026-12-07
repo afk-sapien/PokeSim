@@ -26,6 +26,10 @@ HEALING_MOVES = frozenset({'EFFECT_HEAL', 'EFFECT_MORNING_SUN', 'EFFECT_SYNTHESI
                            'EFFECT_LEECH_SEED'})
 # What long_odds answers when a catch should run and wait for a new move, member or ball.
 LEAVE = 'leave'
+# Scripted trap, red Gyarados, Celebi and Suicune battles: no escape, and a move that ends the battle fails.
+NO_ESCAPE = frozenset({7, 9, 11, 12})
+# The move effects that end a wild battle on the user's turn.
+LEAVING = frozenset({'EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'})
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
@@ -137,24 +141,29 @@ class BattlePart:
             # The active box's last slot is kept for a shiny or a missing entry until the PC visit that
             # switches boxes (collection.holds). A better copy waits for the next box, a legendary does not.
             catch = False
+        refused = False
         if catch and not upgrade:
             # The last free slot is kept for an upgrade. Any other catch takes it only when a release can
             # follow, and a missing entry refused asks the owner for help (boxes_full).
             from ..release import reserve_allows
             # A transformed Ditto shows its copy's DVs, and a catch keeps its own (enemy.dvs).
             catch = reserve_allows(self, snapshot, catch_species, lambda: enemy.dvs)
+            refused = not catch
             self.boxes_full = not catch and catch_species not in snapshot.owned
         elif catch:
             self.boxes_full = False
         # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
-        self.shiny_missed = (self.shiny_miss_reason(snapshot)
+        self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
                              if shiny and not catch and not snapshot.bug_contest else None)
-        weaken = self.capture_move(snapshot) if catch else None
+        # A catch target other than a legendary whose foe can end the battle on its own turn gets a ball
+        # first, since a weakening hit, a switch or a status move each gives it that turn.
+        leaves = catch and catch_species not in LEGENDARY_DEX and self.foe_can_leave(battle, enemy)
+        weaken = self.capture_move(snapshot) if catch and not leaves else None
         roaming = self.roamer(snapshot)
         trapped = battle.trapped
         # Scripted trap, red Gyarados, Celebi and Suicune battles forbid escape even without Mean Look.
-        can_escape = not trapped and battle.battle_type not in {7, 9, 11, 12}
+        can_escape = not trapped and battle.battle_type not in NO_ESCAPE
         # Core shortcuts pick moves, balls and switches. Any pack or party submenu still open
         # here belongs to no running shortcut, so it is closed.
         if 'SWITCH' in text and 'STATS' in text:
@@ -200,7 +209,8 @@ class BattlePart:
             # unguarded: a switch costs a sleep turn that a ball would use better.
             static = self.static_legend(snapshot)
             sleepable = static and not enemy.status and 'safeguard' not in battle.enemy_screens
-            if (catch and not roaming and not trapped and (partner or shiny or catch_species in {245, 249, 250, 251})
+            if (catch and not leaves and not roaming and not trapped
+                    and (partner or shiny or catch_species in {245, 249, 250, 251})
                     and weaken is None and (sleepable if static else snapshot.enemy_hp > snapshot.enemy_max_hp // 2)):
                 candidates = [(self.capture_move(snapshot, slot=i), i)
                               for i, mon in enumerate(snapshot.party)
@@ -213,7 +223,7 @@ class BattlePart:
                         snapshot.party[row[1]].moves[row[0]], {}).get('effect') == 'EFFECT_SLEEP'
                         and sleep_chance(self, snapshot.party[row[1]], snapshot.enemy_species, snapshot.enemy_level) > 0]
                 switch = next((i for move, i in candidates if move is not None), None)
-            if catch and weaken is None and switch is None and not (partner or trapped):
+            if catch and not leaves and weaken is None and switch is None and not (partner or trapped):
                 odds = self.long_odds(snapshot, catch_species, active, escape=can_escape)
                 if odds == LEAVE:
                     # Nobody can weaken it, so the balls are kept and the species waits for a new
@@ -247,7 +257,8 @@ class BattlePart:
             action = switch is not None and self.battle_task(Send(switch), snapshot, mem)
             if action:
                 return action
-            if self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM' and self.remedy(snapshot, active=battle.player_slot):
+            if (not leaves and self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM'
+                    and self.remedy(snapshot, active=battle.player_slot)):
                 return Action(None, 0, 24)
             self.learning = False
             if (roaming and not catch and can_escape and snapshot.in_battle == 1
@@ -321,10 +332,19 @@ class BattlePart:
         """The wild opponent is shiny. Trainers' Pokémon and a Ditto's borrowed look never count."""
         return getattr(snapshot, 'in_battle', 0) == 1 and bool(getattr(snapshot, 'enemy_shiny', False))
 
-    def shiny_miss_reason(self, snapshot):
-        """Why a wild shiny cannot be caught, in the words of the Red, Blue and Yellow notice."""
+    def foe_can_leave(self, battle, enemy):
+        """Whether the wild foe knows a move that ends the battle on its own turn. The battle types that
+        forbid escape make those moves fail."""
+        return enemy is not None and battle.battle_type not in NO_ESCAPE and any(
+            self.data.moves.get(move, {}).get('effect') in LEAVING for move in enemy.moves if move)
+
+    def shiny_miss_reason(self, snapshot, refused=False):
+        """Why a wild shiny cannot be caught, in the words of the Red, Blue and Yellow notice. ``refused``
+        says the upgrade reserve refused the catch."""
         if not snapshot.can_catch:
             return 'no storage space'
+        if refused:
+            return 'the last free slot is kept for a better copy'
         if dict(snapshot.pockets['balls']).get(self.data.items['MASTER_BALL']):
             return 'only the Master Ball, kept for a legendary'
         return 'no balls'
@@ -456,6 +476,8 @@ class BattlePart:
         self.menu = task
         button = self.menu_step(snapshot, mem)
         if button:
+            if isinstance(task, Flee):
+                self.runs += 1
             return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
         if self.menu is task:
             self.menu = None

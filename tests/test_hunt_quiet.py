@@ -372,3 +372,33 @@ def test_a_charge_judged_unhealthy_numbers_nothing():
     record = {}
     spare(host, watch, SimpleNamespace(charged=(MINUTE, 'hunt', MINUTE // 10, record)))
     assert record == {} and host.play_clock.exempt == 0 and host.play_clock.hunts == 0
+
+
+def test_a_headless_run_from_a_save_mid_hunt_goes_on_from_what_the_hunt_spared(monkeypatch, tmp_path):
+    """A gate or stage run that starts from a save takes the hunt counts the save's PlayClock kept, as a live
+    worker keeps them, so a hunt taken up from that save spares only what is left of its cap. A reload in
+    the run keeps the run's own counts."""
+    from contextlib import nullcontext
+    import io
+
+    from pokesim.invariants import allowance
+    from pokesim.runtime import headless
+    metadata = {'frame': 9000, 'play_clock': {'frames': 20000, 'hunts': 4, 'spared': {'4': HUNT_CAP - MINUTE}}}
+    monkeypatch.setattr(headless, 'CheckpointStore',
+                        lambda folder: SimpleNamespace(checkpoint_metadata=lambda path: metadata))
+    monkeypatch.setattr(headless, 'open_state', lambda path: nullcontext(io.BytesIO()))
+    run = headless.HeadlessRun.__new__(headless.HeadlessRun)
+    run.frame = 0
+    run.play_clock = headless.RunClock(run)
+    run.adapter = SimpleNamespace(check=lambda metadata: None, before_load=lambda run, first: None)
+    run.pb = SimpleNamespace(load_state=lambda stream: None)
+    run.resume = lambda *args, **kwargs: None
+    run._load(tmp_path / 'start.state', first=True)
+    assert run.frame == 9000
+    assert allowance(run.play_clock, {'hunt_number': 4}, 2 * MINUTE) == MINUTE
+    fresh = {}
+    allowance(run.play_clock, fresh, MINUTE)
+    assert fresh['hunt_number'] == 5
+    metadata['play_clock'] = {'frames': 20000, 'hunts': 1, 'spared': {}}
+    run._load(tmp_path / 'start.state')
+    assert run.play_clock.hunts == 5 and run.play_clock.spared == {4: HUNT_CAP, 5: MINUTE}

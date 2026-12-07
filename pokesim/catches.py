@@ -40,6 +40,8 @@ class CatchTracker:
         self.store = store
         self.rom_sha1 = rom_sha1
         self.supported = rom_sha1 in TRACKED
+        # Catches the hook saw since the start, so a battle can tell whether it ended in one.
+        self.caught = 0
         with store.transaction() as db:
             value = kv.get(db, KEY, self.empty(fresh))
             initialize(db)
@@ -65,6 +67,7 @@ class CatchTracker:
         species = memory[W_CAPTURED_MON_SPECIES]
         if memory[W_IS_IN_BATTLE] != 1 or memory[W_BATTLE_TYPE] == 1 or species not in SPECIES:
             return
+        self.caught = getattr(self, 'caught', 0) + 1
         dex = SPECIES[species]['dex']
         # Re-entering the exact saved capture completion must not count twice.
         # WRAM includes the individual, destination, game clock and random state.

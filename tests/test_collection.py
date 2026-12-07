@@ -4,7 +4,8 @@ import random
 
 import pytest
 
-from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex, project_budget
+from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex, kind_frames, project_budget
+from pokesim.planning.cost import FRAMES_PER_TILE
 from pokesim.policies.ledger import funds_needed
 from pokesim.policies.battle import choose_battle, needs_healing
 from pokesim.policies.navigation import Navigator
@@ -581,6 +582,13 @@ def test_a_hunt_logs_its_frames_by_why_when_its_budget_resets_or_it_ends(caplog)
         '(support 2400, walk 600, suspended 600, gap 480)',
         f'budget:ditto ended (No encounter, training gain, or new route in two minutes): budget {budget}, '
         'counted 240, not counted 0 (support 0, walk 0, suspended 0, gap 0)']
+
+
+def test_a_lap_stands_down_after_three_times_its_price_and_its_walk():
+    # A lap is priced at the median frames from one lap draw to the next less the median walk to the League.
+    lap = {'method': 'rematch', 'key': 'rematch'}
+    lap['expected_frames'] = 463 * FRAMES_PER_TILE + kind_frames({**lap, 'catch_goal': 1})
+    assert project_budget(lap) == 193224
 
 
 def test_training_gains_keep_an_expedition_alive_and_a_reload_keeps_the_idle_count():

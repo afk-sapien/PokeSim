@@ -480,23 +480,37 @@ def storage_unit(policy, snapshot, direct=False):
     return plan[-1] if plan else None
 
 
-def room(data, snapshot, goal, item, entry=False):
+def room(data, snapshot, goal, item, entry=False, refused=frozenset()):
     """The bag entries to put away before ``item`` fits: [] when it fits, None when nothing can go.
 
     No free entry takes a 100th copy (fits), so a full stack of ``item`` makes room, unless a plan uses it or it
     is outside the items pocket, which nothing puts away. It gives one copy to the PC and never goes in the bin
     (training.arrive), so a stack a plan spends later keeps 98. ``entry`` asks for a free entry whatever the bag
     holds of ``item``, for a giver whose own rule is not the bag's (tower.prize_fits). A free entry never comes
-    from ``item``'s own stack, which is what the room is for."""
-    if not entry and quantity(snapshot, item) >= STACK:
+    from ``item``'s own stack, which is what the room is for. ``refused`` holds the units the PC refused to store
+    lately (refused_stores), which no plan picks. A full stack of ``item`` the PC refused asks for a free entry
+    instead, which a gift's copy past 99 takes (receives)."""
+    full = not entry and quantity(snapshot, item) >= STACK
+    if full and ('item', item) not in refused:
         return [unit for unit in units(data, snapshot) if unit.detail == item and unit.value != PRICELESS][:1] or None
-    need = Need(pocket_slots={pocket(data, item): 1}) if entry else needs(data, snapshot, item)
+    need = Need(pocket_slots={pocket(data, item): 1}) if entry or full else needs(data, snapshot, item)
     books = ledger(data)
     books.snapshot(snapshot, kinds=tuple(need.pocket_slots))
     answer = books.reserve(goal, need)
     if answer.ok:
         return []
-    return books.make_room(answer, keep={('item', item)}) or None
+    return books.make_room(answer, keep={('item', item), *refused}) or None
+
+
+def refused_stores(policy, snapshot, item):
+    """The bag units whose store the PC refused lately, as when it already holds 99 of the item. The policy blocks
+    a refused task for a while (policy.menus), and these are the units whose store is blocked now: a spare entry
+    put away whole (PutAway), or one copy of ``item``'s own full stack (StoreOne)."""
+    from .menus import PutAway, StoreOne
+    allowed = getattr(policy, 'allowed', lambda task, snapshot: True)
+    held = quantity(snapshot, item)
+    return frozenset(('item', entry) for entry, count in snapshot.pockets.get('items', ())
+                     if not allowed(StoreOne(entry, held) if entry == item else PutAway(entry, count), snapshot))
 
 
 def quantity(snapshot, item):
@@ -550,15 +564,19 @@ def catch_room(policy, snapshot, goal):
 def tidy_goal(policy, snapshot, Goal, item, entry=False, asker=None):
     """Walk to the PC to put a spare entry away when the bag has no entry for ``item``, or one copy of ``item``
     when it holds 99 (room), or None. ``asker`` is the stand-down key of a gift or prize that waits on the
-    tidy (make_room), and None for training's own."""
+    tidy (make_room), and None for training's own. A gift's tidy only stores (training.tidy_tasks), so it skips
+    a unit whose store the PC refused lately (refused_stores) and picks another. Training's own tidy puts a
+    refused spare in the bin instead."""
     data = policy.data
-    plan = room(data, snapshot, 'collection_tidy', item, entry)
+    refused = frozenset() if asker is None else refused_stores(policy, snapshot, item)
+    plan = room(data, snapshot, 'collection_tidy', item, entry, refused)
     if not plan:
         return None
     spare = plan[0].detail
     policy.collection['tidy_item'] = spare
-    # The reason room named the entry sets the amount. A spare entry goes whole, even one of 99 (training.arrive).
-    policy.collection['tidy_one'] = not entry and quantity(snapshot, item) >= STACK
+    # The entry room named sets the amount: one copy of ``item``'s own full stack, else a spare entry whole, even
+    # one of 99 (training.arrive).
+    policy.collection['tidy_one'] = spare == item
     if asker is None:
         policy.collection.pop('tidy_for', None)
     else:
@@ -574,8 +592,9 @@ def make_room(policy, snapshot, item, asker, fit=None, entry=False):
     A giver turns a full pocket away and keeps the item, so talking on only repeats the refusal. The Battle
     Tower's receptionist answers every talk with the owed prize while it does not fit, and offers no new
     challenge. ``fit`` is the giver's own rule when it is not the script's (tower.prize_fits), with ``entry`` set
-    when only a free entry meets it. While ``asker`` stands down no tidy starts, whichever caller asks, so a
-    refused tidy (training.gift_tidy) does not send the walk to the PC again."""
+    when only a free entry meets it. A spare the PC refused (training.gift_tidy) is skipped while its store is
+    blocked, so the gift stands down only when no spare stores. While ``asker`` stands down no tidy starts,
+    whichever caller asks, so the walk does not go to the PC again."""
     if receives(policy.data, snapshot, item) if fit is None else fit:
         return None
     if standing_down(policy, asker):

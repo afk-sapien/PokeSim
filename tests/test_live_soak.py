@@ -6,6 +6,7 @@ only the gate.
 import json
 import sqlite3
 import subprocess
+import sys
 import tarfile
 from types import SimpleNamespace
 
@@ -527,6 +528,27 @@ def test_check_needs_a_passing_smoke_for_that_commit(tmp_path, capsys):
     (smokes / f'{sha}.json').write_text(json.dumps({'commit': sha, 'passed': True}), encoding='utf-8')
     assert live_soak.check(args) == 0
     assert 'no smoke report' in capsys.readouterr().err
+
+
+def test_inputs_another_process_holds_open_are_refused(tmp_path):
+    # A reader of an inputs database can write its -shm and -wal files beside it, which changed the inputs under
+    # a smoke once, so the gate refuses to start while any other process holds a file in them open.
+    inputs = tmp_path / 'inputs'
+    (inputs / 'app').mkdir(parents=True)
+    (inputs / 'app' / 'app.sqlite').write_bytes(b'rows')
+    (inputs / 'manifest.json').write_text(json.dumps({'files': live_soak.hashes(inputs)}), encoding='utf-8')
+    reader = subprocess.Popen([sys.executable, '-c', 'import sys; f = open(sys.argv[1], "rb"); print("open", flush=True); '
+                               'sys.stdin.read()', str(inputs / 'app' / 'app.sqlite')],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert reader.stdout.readline() == 'open\n'
+        assert live_soak.holders(inputs) == [reader.pid]
+        with pytest.raises(SystemExit, match=f'processes {reader.pid} hold files'):
+            live_soak._inputs(inputs)
+    finally:
+        reader.communicate('')
+    assert live_soak.holders(inputs) == []
+    assert live_soak._inputs(inputs)[0] == inputs.resolve()
 
 
 def test_the_behaviour_comparison_is_printed_and_never_decides(tmp_path, capsys):

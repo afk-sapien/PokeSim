@@ -192,12 +192,13 @@ def test_a_copy_for_a_peer_is_hunted_only_while_its_battles_would_keep_the_worst
         c.choose(s, nav, random.Random(1), Goal('collect_plan', '', ''))
         return [project['needed_capture'] for project in captured if project['species'] == sid(69)]
 
-    # With one free slot, the visit a catch brings releases ten of the Pidgeys, each rarer than nearly
-    # every wild Bellsprout, so the battle runs from the worst one (pcvalue.pushes_out). The hunt for the
-    # peer's copy waits too, and only a routine repeat hunt is offered.
+    # With one free slot, the visit a catch brings releases ten of the Pidgeys, each rarer than every wild
+    # Bellsprout, so the battle runs from the worst one and from a perfect one too (pcvalue.pushes_out).
+    # The hunt for the peer's copy waits, and so does the routine repeat hunt, since no met copy can pass.
     full = view((20,) * 11 + (19,))
     assert not improves(full, sid(69), (0,) * 5, policy.catch_rating(full))
-    assert hunted(full) == [False]
+    assert not improves(full, sid(69), (15,) * 5, policy.catch_rating(full))
+    assert hunted(full) == []
     roomy = view((10,) * 12)
     assert improves(roomy, sid(69), (0,) * 5, policy.catch_rating(roomy))
     assert hunted(roomy) == [True]

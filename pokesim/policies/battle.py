@@ -23,6 +23,9 @@ BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
 RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT')
 # The Pokédex numbers a catch always throws at: Snorlax and the four legends, each met only once.
 ONE_TIME = (143, 144, 145, 146, 150)
+LEGENDARIES = (144, 145, 146, 150)
+# The move effect that ends a wild battle on the user's turn: Whirlwind, Roar and Teleport.
+LEAVES = 'SWITCH_AND_TELEPORT_EFFECT'
 # Balls a hunt stocks while the purse stays above funds_needed. Postgame hunts on three Red saves threw
 # about five Ultra Balls a catch, so the collecting 15 sent them to a mart after every catch.
 HUNT_STOCK = 30
@@ -473,6 +476,46 @@ def useful_capture(snapshot, species, level, required_move=None, keeps=None):
     return keeps is not None and bool(keeps())
 
 
+def legendary_wanted(snapshot):
+    """Whether a legendary is still missing from the Pokédex, so a legendary goal still wants the Master Ball."""
+    return any(dex not in snapshot.owned for dex in LEGENDARIES)
+
+
+def can_leave(enemy):
+    """Whether the foe knows a move that ends a wild battle on its own turn."""
+    return any(MOVES.get(mid, {}).get('effect') == LEAVES for mid in enemy.moves if mid)
+
+
+def master_allowed(snapshot, legendary, shiny):
+    """Whether this catch may throw the Master Ball: a legendary always, a shiny only once no legendary
+    goal still wants it."""
+    return legendary or shiny and not legendary_wanted(snapshot)
+
+
+def shiny_refusal(snapshot, refused=False):
+    """Why a wild shiny cannot be caught, or None when it can or the battle is no wild shiny.
+
+    ``refused`` says the upgrade reserve refused the catch this battle. Storage is checked in any battle
+    type, as before. Other battle types keep their own rules and get no reason here."""
+    if snapshot.in_battle != 1 or not snapshot.enemy_shiny:
+        return None
+    if not snapshot.can_catch:
+        return 'no storage space'
+    if snapshot.battle_type != 0:
+        return None
+    if refused:
+        return 'the last free slot is kept for a better copy'
+    bag = dict(snapshot.items)
+    if any(bag.get(ball) for ball in BALLS):
+        return None
+    if not bag.get(ITEMS['MASTER_BALL']):
+        return 'no balls'
+    dex = SPECIES.get(snapshot.enemy_species, {}).get('dex')
+    if master_allowed(snapshot, dex in LEGENDARIES, True):
+        return None
+    return 'only the Master Ball, kept for a legendary'
+
+
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
                   kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
     """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
@@ -497,7 +540,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     useful = wild and useful_capture(snapshot, enemy.species, enemy.level, required_move, keeps)
     safe = me.hp > incoming * 1.5 and not me.status
     balls = [(i, item) for item in BALLS for i, (bag_item, qty) in enumerate(snapshot.items) if bag_item == item and qty > 0]
-    legendary = known.get('dex') in (144,145,146,150)
+    legendary = known.get('dex') in LEGENDARIES
     allowed_capture = capture_species is None or enemy.species == capture_species or legendary or shiny
     useful = useful and allowed_capture
     collection_target = wild and (collect_missing or legendary) and missing_species and allowed_capture
@@ -513,16 +556,18 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     from .ledger import LEGENDARY_THROWS, battle_ledger, catch_spent, legendary_retreat
     capture_limit = float('inf') if shiny else LEGENDARY_THROWS if legendary else 5 if repeat_target else 20
     master = next((i for i,(item,qty) in enumerate(snapshot.items) if item==ITEMS['MASTER_BALL'] and qty),None)
+    if master is not None and not master_allowed(snapshot, legendary, shiny):
+        master = None
     # A battler whose turn never comes never acts, so the catch rules below give it no move to use.
     stuck = turn_never_comes(me, pick)
-    exhausted = catch_spent(snapshot, catch_attempts, capture_limit)
+    exhausted = catch_spent(snapshot, catch_attempts, capture_limit) or not (balls or master is not None)
     if legendary and legendary_retreat(snapshot, catch_attempts, missing_species or repeat_target):
         return Decision('run', reason='Retreat and prepare another legendary attempt with balls and storage space')
     # What the run wants and can catch now: a collection target, or an incidental capture the
     # collection counts as useful, exactly when a catch rule below fires. The stance catches it
     # whatever the goal, and runs from a shiny it cannot catch.
     wanted = wild and snapshot.can_catch and (
-        collection_target and catch_attempts < capture_limit and (balls or (legendary or shiny) and master is not None)
+        collection_target and catch_attempts < capture_limit and (balls or master is not None)
         # A field-move carrier stays wanted while the catcher is unsafe, so its hunt fights for it.
         or useful and balls and (safe or required) and catch_attempts < (12 if required else 5))
     encounter = Encounter(wild=wild, wanted=bool(wanted), shiny=bool(wild and shiny and exhausted), tries=flee_tries)
@@ -530,9 +575,17 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     if stance(kind, encounter, books, goal=kind, resources=lambda: books.snapshot(snapshot.party)) is FLEE:
         return Decision('run', reason=FLEE_REASONS.get(kind if not encounter.shiny else 'shiny', FLEE_REASONS[STORY]),
                         stance=True)
-    if snapshot.in_battle == 1 and snapshot.battle_type == 0 and snapshot.can_catch and collection_target and catch_attempts < capture_limit and (balls or (legendary or shiny) and master is not None):
-        if (legendary or shiny) and master is not None:
-            return Decision('item',master,reason='Secure the shiny with the Master Ball' if shiny else 'Secure the legendary with the Master Ball')
+    if snapshot.in_battle == 1 and snapshot.battle_type == 0 and snapshot.can_catch and collection_target and catch_attempts < capture_limit and (balls or master is not None):
+        if legendary and master is not None:
+            return Decision('item', master, reason='Secure the legendary with the Master Ball')
+        if not balls:
+            # A shiny gets the Master Ball last, once every other ball is spent.
+            return Decision('item', master, reason='Secure the shiny with the Master Ball')
+        if not legendary and can_leave(enemy):
+            # The foe can end the battle on its own turn, and a switch, status move or weakening hit
+            # each gives it that turn. A legendary keeps its own order: the Master Ball first, and status
+            # before a throw at its low catch rate, with the retreat and retry if it leaves.
+            return Decision('item', balls[-1][0], reason='Throw first, since the foe knows a move that ends a wild battle')
         healing = healing_item(snapshot.items,me,incoming)
         if me.hp <= incoming * 1.5 and healing is not None:
             return Decision('item',healing,active,'Keep the catcher healthy while preserving the wild Pokémon')
@@ -570,6 +623,9 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         ball_index, ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
         if enemy.hp <= enemy.max_hp * 0.35 or enemy.status or not moves:
             return Decision("item", ball_index, reason="Catch a missing species, a needed partner, or a stronger reserve")
+        if not legendary and can_leave(enemy):
+            # A weakening hit gives the foe the turn it can end the battle on.
+            return Decision('item', ball_index, reason='Throw first, since the foe knows a move that ends a wild battle')
         weakening = [(score, k) for score, k in moves
                      if 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
         if weakening:

@@ -132,6 +132,8 @@ def test_uncatchable_shiny_is_reported_once_per_battle_with_the_reason():
                  items=((ITEMS['POKE_BALL'], 4),), boxed_pokemon=((1, 5),) * BOX_CAPACITY)
     assert not shiny.can_catch
     emu = _emulator()
+    # A notice needs a watch that saw its battle begin, from a decision out of battle.
+    assert not emu._report_missed_shiny(replace(shiny, in_battle=0, enemy_shiny=False, frame=shiny.frame - 60))
     for _ in range(3):
         assert emu._report_missed_shiny(shiny)
     event, = emu._handle_events.call_args[0][0]

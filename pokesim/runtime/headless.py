@@ -39,6 +39,13 @@ class RunClock:
     def frames(self):
         return self.run.frame
 
+    def take_hunts(self, data):
+        """Go on from the hunt counts a save's PlayClock kept, as a live worker does, so a hunt taken up
+        from that save spares only what is left of its cap."""
+        from ..play_clock import PlayClock
+        clock = PlayClock(data)
+        self.hunts, self.spared = clock.hunts, clock.spared
+
 
 class HeadlessRun(runtime_trace.HeadlessPins):
     # A tool that saves screenshots renders every frame.
@@ -93,6 +100,9 @@ class HeadlessRun(runtime_trace.HeadlessPins):
             # The run counts its frames on from the save's, before the policy reads a wait timed on them.
             # A reload keeps counting, so the frames never go back.
             self.frame = metadata.get('frame', 0)
+            # A reload keeps the run's own hunt counts, as PlayClock.restore does live.
+            if metadata.get('play_clock'):
+                self.play_clock.take_hunts(metadata['play_clock'])
         with open_state(path) as stream:
             self.pb.load_state(stream)
         self.resume(metadata, reseed=reseed, first=first)

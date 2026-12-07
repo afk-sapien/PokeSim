@@ -488,24 +488,124 @@ class EmulatorBase:
     def _species_name(self, species):
         """The species' name, or None when the game data has none."""
 
+    def _catches(self):
+        """How many catches the capture hook has seen, or None when this run has no capture hook."""
+        return None
+
+    def _runs(self):
+        """How many runs the policy has chosen, or None when it does not count them."""
+        return getattr(getattr(self, 'policy', None), 'runs', None)
+
+    def _balls(self, snapshot):
+        """The bag's balls as (balls other than the Master Ball, Master Balls)."""
+        return 0, 0
+
+    def _foe_leaves(self, snapshot):
+        """Whether the wild foe knows a move that ends a wild battle."""
+        return False
+
+    def _foe_hp(self, snapshot):
+        """The wild foe's HP, or None when it cannot be read."""
+        return getattr(snapshot, 'enemy_hp', None)
+
+    def _shiny_watched(self, snapshot):
+        """Whether this battle's type can end with the shiny leaving on its own."""
+        return getattr(snapshot, 'battle_type', None) == 0
+
     def _report_missed_shiny(self, snapshot):
-        """Say once per battle why a wild shiny cannot be caught. The policy runs from it as usual.
+        """Say once per battle why a wild shiny was not caught. The policy runs from it as usual.
 
         Balls cannot be bought and storage cannot be freed in battle, so pausing would only look like a
-        stall. The supply and storage reserves are what keep a shiny catchable.
+        stall. A battle that saw a catch says nothing. A shiny that leaves the battle with no catch, no
+        knockout of the foe, no blackout and no run chosen is reported once the battle is over and a blackout
+        is ruled out (_settle_left_shiny). The battle id is the frame the shiny was first seen.
+
+        A watch that did not see its battle begin, with no decision out of battle since the run started or
+        rewound, writes no row. A worker restart inside a caught shiny's closing text starts the watch after
+        the catch, so its catch count already holds the catch and the bag may already be empty.
         """
+        since = getattr(self, '_battle_from', None)
+        if not snapshot.in_battle:
+            self._battle_from = snapshot.frame
+        elif since is not None and snapshot.frame < since:
+            # A reload went back past the last decision out of battle.
+            self._battle_from = None
+        watch = getattr(self, '_shiny_watch', None)
         if not snapshot.enemy_shiny or snapshot.in_battle != 1:
-            self._shiny_reported = False
+            reported = getattr(self, '_shiny_reported', False)
+            self._shiny_reported, self._shiny_watch = False, None
+            if watch is not None and not reported:
+                self._report_left_shiny(snapshot, watch)
+            self._settle_left_shiny(snapshot)
             return False
+        self._settle_left_shiny(snapshot)
+        if watch is None:
+            watch = self._shiny_watch = {
+                'battle': snapshot.frame, 'species': snapshot.enemy_species, 'catches': self._catches(),
+                'runs': self._runs(), 'balls': self._balls(snapshot), 'checked': self._shiny_watched(snapshot),
+                'leaves': False, 'ended': False, 'began': getattr(self, '_battle_from', None) is not None}
+        hp = self._foe_hp(snapshot)
+        watch['leaves'] = watch['leaves'] or self._foe_leaves(snapshot)
+        watch['ended'] = watch['ended'] or hp is None or hp == 0 or getattr(snapshot, 'all_fainted', False)
         why = self._shiny_reason(snapshot)
-        if not why or getattr(self, '_shiny_reported', False):
+        caught = watch['catches'] is not None and self._catches() != watch['catches']
+        if not why or caught or getattr(self, '_shiny_reported', False) or not watch['began']:
             return bool(why)
         self._shiny_reported = True
-        species = self._species_name(snapshot.enemy_species) or 'Pokémon'
-        self._event(Event('shiny_missed', f'Shiny {species} could not be caught: {why}',
-                          f'A shiny {species} appeared with {why}, so the adventure ran from it. '
-                          'The supply and storage reserves should prevent this.', priority=LOW, tags='star'), snapshot)
+        self._write_shiny_miss(snapshot, watch, why, f'It could not be caught: {why}. The adventure ran from it.')
         return True
+
+    def _report_left_shiny(self, snapshot, watch):
+        """Hold the row for a shiny that left the battle on its own, when nothing else ended it."""
+        if not watch['began'] or not watch['checked'] or watch['catches'] is None or self._catches() != watch['catches']:
+            return
+        if watch['runs'] is None or self._runs() != watch['runs'] or watch['ended'] or snapshot.frame < watch['battle']:
+            return
+        self._shiny_left = {'watch': watch, 'place': self._place(snapshot), 'out': False}
+
+    def _settle_left_shiny(self, snapshot):
+        """Write or drop the held row for a shiny that left, once a blackout is ruled out.
+
+        Gold, Silver and Crystal clear the battle mode before the party's hit points show a blackout
+        (planning.losses.LastBattle), so the battle's end alone cannot rule one out. A blackout keeps the
+        player in place under the whited-out text, which waits for a button, and then heals and warps the
+        party. So the row is dropped once the whole party shows fainted or a reload goes back past the
+        battle, and written once the player stands somewhere else out of battle or a new battle begins after
+        a decision out of battle."""
+        held = getattr(self, '_shiny_left', None)
+        if held is None:
+            return
+        watch = held['watch']
+        if getattr(snapshot, 'all_fainted', False) or snapshot.frame < watch['battle']:
+            self._shiny_left = None
+            return
+        if snapshot.in_battle:
+            if not held['out']:
+                return
+        elif self._place(snapshot) == held['place']:
+            held['out'] = True
+            return
+        self._shiny_left = None
+        if watch['leaves']:
+            why, sentence = 'it knows a move that ends the battle', ('The battle ended with no catch, no knockout of '
+                                                                    'the foe and no run by the player, and it knows a '
+                                                                    'move that ends the battle.')
+        else:
+            why = 'the battle ended with no catch, no knockout and no run'
+            sentence = 'The battle ended with no catch, no knockout of the foe and no run by the player.'
+        self._write_shiny_miss(snapshot, watch, why, sentence)
+
+    @staticmethod
+    def _place(snapshot):
+        return getattr(snapshot, 'map', None), getattr(snapshot, 'x', None), getattr(snapshot, 'y', None)
+
+    def _write_shiny_miss(self, snapshot, watch, why, sentence):
+        species = self._species_name(watch['species']) or 'Pokémon'
+        balls, master = watch['balls']
+        bag = (f'{balls} ball{"" if balls == 1 else "s"} and {master} Master Ball{"" if master == 1 else "s"}')
+        self._event(Event('shiny_missed', f'Shiny {species} could not be caught: {why}',
+                          f'A shiny {species} appeared. {sentence} Bag when met: {bag}. Battle id {watch["battle"]}.',
+                          priority=LOW, tags='star'), snapshot)
 
     # ---------------- guards ----------------
     def _check_stall(self, now=None):

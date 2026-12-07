@@ -3567,7 +3567,14 @@ def test_a_missed_shiny_is_reported_once_per_battle_like_red_blue_and_yellow(rea
     from pokesim.gen2.emulator import Emulator
     emu = Emulator.__new__(Emulator)
     emu.data, emu.policy, emu._event = real_data, SimpleNamespace(shiny_missed='no balls'), Mock()
-    snapshot = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=130)
+    snapshot = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=130, frame=100, enemy_hp=40,
+                               battle_type=0, bug_contest=False, all_fainted=False, pockets={})
+
+    def out(frame):
+        return SimpleNamespace(in_battle=0, enemy_shiny=False, enemy_species=0, frame=frame)
+
+    # A notice needs a watch that saw its battle begin, from a decision out of battle.
+    assert not emu._report_missed_shiny(out(40))
     for _ in range(3):
         assert emu._report_missed_shiny(snapshot)
     emu._event.assert_called_once()
@@ -3575,15 +3582,15 @@ def test_a_missed_shiny_is_reported_once_per_battle_like_red_blue_and_yellow(rea
     assert (event.type, event.priority) == ('shiny_missed', LOW)
     assert event.title == f"Shiny {real_data.species[130]['name']} could not be caught: no balls"
     # The battle ends, and the next uncatchable shiny gets its own notice.
-    assert not emu._report_missed_shiny(SimpleNamespace(in_battle=0, enemy_shiny=False, enemy_species=0))
+    assert not emu._report_missed_shiny(out(200))
     emu.policy.shiny_missed = 'no storage space'
-    assert emu._report_missed_shiny(snapshot)
+    assert emu._report_missed_shiny(SimpleNamespace(**{**vars(snapshot), 'frame': 300}))
     assert emu._event.call_args[0][0].title.endswith('could not be caught: no storage space')
     assert emu._event.call_count == 2
     # A shiny the policy can catch is never reported.
-    emu._report_missed_shiny(SimpleNamespace(in_battle=0, enemy_shiny=False, enemy_species=0))
+    emu._report_missed_shiny(out(400))
     emu.policy.shiny_missed = None
-    assert not emu._report_missed_shiny(snapshot)
+    assert not emu._report_missed_shiny(SimpleNamespace(**{**vars(snapshot), 'frame': 500}))
     assert emu._event.call_count == 2
 
 

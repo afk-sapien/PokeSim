@@ -16,6 +16,11 @@ Six classes of waste each have a counter.
   count for its filler cooldown and its party_first expiry (sections 2.b and 2.c). An adventure the
   planner finds finished (section 2.e) is reported as finished in place of a trip.
 
+quiet_unclimbed finds an adventure that is stuck, and pick_repeat finds waste. A stuck adventure gains
+nothing durable at all. A wasteful one may still win, as a League lap whose Hall of Fame entry ends a quiet
+stretch (Quiet), while the same project picked again gains it nothing, so pick_repeat counts the lap as no
+progress (LAPS).
+
 The first four limits are twice the worst value measured on healthy runs of their generation,
 pick_repeat's, Gen I's only, is twice the worst on the deep fixtures, and quiet_unclimbed's is 0. A run
 past a limit has tripped that class, and the ladder gate and the stuck replays fail it whatever its

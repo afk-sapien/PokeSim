@@ -5,6 +5,8 @@ stretch of game time with no achievement. Each one leaves stall-NN/ in the outpu
 the moment it was noticed, the rolling checkpoint from before it began, a screenshot and
 a report. Both checkpoints replay with python -m pokesim.replay validate-progress. Outputs
 contain private game data and must remain outside the checkout.
+It counts raw frames since the last achievement, not a worker's quiet clock, so a long hunt the
+live clock spares still leaves a bundle to read.
 """
 import argparse
 from collections import Counter, deque

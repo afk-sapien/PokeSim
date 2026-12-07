@@ -5,6 +5,8 @@ never a live data folder. Every database opens read-only. The tool reads the jou
 receipts, the progress, progress_events and statistics tables, kv and the stall bundle reports. It
 never reads save state and never writes into its input. An adventure replays the progress_events rows
 the writers stored when its window holds any, and rows rebuilt from the journal otherwise.
+Its quiet checks count raw frames since the last progress, as the frames a healthy hunt was spared
+are kept only as one running total in save state, which this tool never reads.
 
 A third model, LedgerChecks, runs the progress ledger of runtime/ledger.py over the same history
 (docs/design/progress-and-recovery.md, section 5.2), and the stall_truth rows join the ground truth.

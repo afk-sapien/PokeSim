@@ -289,7 +289,7 @@ Gen I has no Day Care code today. pokecore's `DayCare` shortcut and `read_daycar
    - So five species never get a prize project, neither for a new entry nor for a better copy.
    - Size: the prize kind takes any species on the cartridge's two lists, priced in coins from the cartridge, with one test per list. About 2 hours of agent work plus a suite run.
 2. **A pre-evolution hunt's value ignores the evolved form.**
-   - A DV hunt is valued by the hunted species' own DV tail only (`collection.py:204-205`, `values.quality_catch`).
+   - A DV hunt is valued by the hunted species' own DV tail only (`collection.hunt_chance`, `values.rarer_catch`).
    - A pre-evolution catch that would become the best copy of its evolved form is also worth that form's drop, and the value leaves this out.
    - Size: take the best tail over the species' level family, with one test. About 1 hour of agent work plus a suite run.
 

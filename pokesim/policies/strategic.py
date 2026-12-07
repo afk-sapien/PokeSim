@@ -221,7 +221,7 @@ class StrategicPolicy(Policy):
         self.losses = Losses()
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
-        self.collection.pc_rated = lambda snapshot: self.pc_rated(snapshot)
+        self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
         # Always the adventure-choices stream, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
         self.fossil = choices.choice(('HELIX_FOSSIL', 'DOME_FOSSIL'))
@@ -332,6 +332,8 @@ class StrategicPolicy(Policy):
         self.catch_attempts = 0
         # Failed stance runs in this battle, and whether one is under way.
         self.flee_tries, self.fleeing = 0, False
+        # Every run chosen so far, and whether the reserve refused this battle's catch.
+        self.runs, self.reserve_refused = 0, False
         # The errands (policies/errands.py): the heal, the shop visit and the detour, none of them under
         # way after a reload, and the one an overworld decision picked with its offer as it was picked.
         self.heal = Heal()
@@ -828,6 +830,7 @@ class StrategicPolicy(Policy):
             self.catch_attempts = 0
             self.last_switch_turn = -5
             self.flee_tries, self.fleeing = 0, False
+            self.reserve_refused = False
         if kind == "safari":
             missing = SPECIES.get(s.enemy_species, {}).get('dex') not in s.owned
             targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
@@ -855,6 +858,7 @@ class StrategicPolicy(Policy):
                 self.catch_attempts = 0
                 self.battle_key = key
                 self.flee_tries, self.fleeing = 0, False
+                self.reserve_refused = False
             if self.last_kind not in ("battle", None):
                 self.intent = None
                 self.turns += 1
@@ -1644,6 +1648,7 @@ class StrategicPolicy(Policy):
         def allows():
             allowed = reserve_allows(snapshot, species, enemy_dvs(mem), self.catch_rating(snapshot))
             self.boxes_full = not allowed and SPECIES.get(species, {}).get('dex') not in snapshot.owned
+            self.reserve_refused = not allowed
             return allowed
         return allows
 
@@ -2048,7 +2053,10 @@ class StrategicPolicy(Policy):
         return wait()
 
     def _run(self, s):
-        return self._start_shortcut(s, RunAway(), ('run', self.battle_key, self.turns), self.reason)
+        actions = self._start_shortcut(s, RunAway(), ('run', self.battle_key, self.turns), self.reason)
+        if actions:
+            self.runs += 1
+        return actions
 
     def _battle_shortcut(self, s, me, enemy):
         """Carry out the battle decision with a Core shortcut, fighting when it cannot be done."""

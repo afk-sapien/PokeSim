@@ -22,7 +22,7 @@ from pokesim.invariants import Invariants
 from pokesim.replay import rung
 from pokesim.runtime.supervision import Supervisor
 from pokesim.scenarios import Gen2Watch, Scenario
-from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
+from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch, worker_watch
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
 from test_events import snap
@@ -333,6 +333,53 @@ CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario
 @pytest.mark.parametrize('caller', CALLERS)
 def test_every_caller_credits_a_run_and_its_reload_the_same(caller, tmp_path, monkeypatch):
     assert CALLERS[caller](CREDIT, tmp_path, monkeypatch) == (65, QUIET_REASON)
+
+
+# The game minutes a healthy hunt spares at the start of a quiet stretch (invariants.spare), and a run that
+# achieves nothing for longer than those and the quiet window together, then meets a battle (Tape).
+SPARED = 10
+FLAT = legs((QUIET + SPARED + 5, {'experience': 100000, 'badges': 0xFF, 'flags': b'\x01', 'boxed': 5}),
+            (1, {'battle': True}))
+
+
+def hunting():
+    """A Red run of FLAT whose store gives the frames of a healthy hunt that spares its first SPARED game minutes
+    and nothing after (PlayClock.exempt), and no settled frame, as HeadlessRun.open_store wires them."""
+    run = RedRun(FLAT)
+    run.store = SimpleNamespace(exempt=lambda: min(run.frame, SPARED * MINUTE), settled=lambda: None)
+    return run
+
+
+def red_gate(run, tmp_path, monkeypatch):
+    found = []
+    monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
+    watch = rung.GateWatch(tmp_path, None, QUIET, 1000)
+    for minute in range(len(FLAT)):
+        run.frame = minute * MINUTE
+        if watch(run, run.read()):
+            return minute, found[0]
+    return None
+
+
+OFFLINE = {'gate': red_gate,
+           'scenario red': lambda run, tmp_path, monkeypatch: play(run, scenarios.Gen1Watch(run), tmp_path, monkeypatch,
+                                                                   len(FLAT)),
+           'stage ladder': lambda run, tmp_path, monkeypatch: ladder(run, tmp_path, monkeypatch, '--quiet', str(QUIET),
+                                                                     '--game-hours', str(len(FLAT) / 60))}
+
+
+@pytest.mark.parametrize('caller', OFFLINE)
+def test_every_offline_caller_counts_quiet_on_the_workers_clock(caller, tmp_path, monkeypatch):
+    """The gate, a scenario and the stage ladder read a run's quiet as a worker reads its own
+    (stalls.quiet_sources), so the frames a healthy hunt spared are no quiet. A stretch whose first SPARED game
+    minutes a hunt spared trips the QUIET limit SPARED game minutes late, at the frame a worker's StallWatch
+    counts QUIET game minutes of quiet. The limit is the caller's own and unchanged."""
+    run = hunting()
+    worker = worker_watch(run.store)
+    worker.progress(0, 0)
+    run.frame = (QUIET + SPARED) * MINUTE
+    assert worker.counted(run.frame) == QUIET * MINUTE > worker.counted(run.frame - MINUTE)
+    assert OFFLINE[caller](hunting(), tmp_path, monkeypatch) == (QUIET + SPARED, QUIET_REASON)
 
 
 def test_find_stalls_credits_nothing_a_reload_out_of_a_hung_battle_brings_back(tmp_path, monkeypatch):

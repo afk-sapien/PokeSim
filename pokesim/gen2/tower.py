@@ -293,7 +293,7 @@ def journey(policy, snapshot, Goal):
                         if value in state['team'] and mon.level < state['cap']), None)
         if partner:
             begin(policy, kinds.project({'identity': identity(partner), 'target': partner.species,
-                'item': None, 'species': partner.species, 'terminal': True, 'level_goal': state['cap']}))
+                'item': None, 'species': partner.species, 'terminal': True, 'level_goal': state['cap']}), snapshot)
             goal = train(policy, snapshot, mem, Goal)
             if goal:
                 return goal
