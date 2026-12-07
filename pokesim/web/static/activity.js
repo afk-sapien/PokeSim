@@ -19,7 +19,8 @@
     const option = add($('#ledger-sort'), 'option', label)
     option.value = key
   }
-  $('#ledger-search').value = params.get('q') || ''
+  // The box is on screen before this script runs, so keep words typed in that gap.
+  if (!$('#ledger-search').value) $('#ledger-search').value = params.get('q') || ''
   $('#ledger-filter').value = params.get('show') === 'recorded' ? 'recorded' : 'all'
   if ([...$('#ledger-sort').options].some(option => option.value === params.get('sort'))) $('#ledger-sort').value = params.get('sort')
   // Columns counted from receipts. Held now and In bag now are read from the running game instead.
