@@ -30,6 +30,7 @@ from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
 from .shopping import ShoppingController
+from .catch_watch import CatchWatch, hunt_label
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
                          legendary_project, reserve_allows, snorlax_project)
@@ -250,6 +251,7 @@ class StrategicPolicy(Policy):
         self.shortcut = ShortcutRunner()
         # Run attempts the battle stance made over the whole run, which the replay audit reads.
         self.flees = Counter()
+        self.catch_watch = CatchWatch()
         # The PlayClock frame of the latest decision, never saved. The detour's waits count on it, so a
         # reload neither restarts nor stretches them.
         self.clock = 0
@@ -318,6 +320,7 @@ class StrategicPolicy(Policy):
         self.boulders = BoulderPlanner()
         self.intent = None
         self.intent_since = 0
+        self.catch_watch.reset()
         self.shortcut.cancel()
         self.mem = None
         self.sp = None
@@ -568,6 +571,7 @@ class StrategicPolicy(Policy):
                                                  and not needs_healing(s.party)
                                                  and (bool(s.in_battle) or kind == 'overworld' and pos in self.goal.targets)))
         self.pickups.observe(s, self.clock)
+        self.catch_watch.observe(s, mem)
         if s.in_battle and s.party and not any(p.hp for p in s.party):
             self.note_boss_loss(s)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
@@ -883,6 +887,8 @@ class StrategicPolicy(Policy):
                                             keeps=self._keeps(s, enemy.species, mem),
                                             reserve=self._reserve(s, enemy.species, mem),
                                             pick=mem[W_PLAYER_SELECTED_MOVE])
+                self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
+                                         self.collection.refusal)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a

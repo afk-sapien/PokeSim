@@ -89,6 +89,9 @@ HUNT_BEST, FAMILY = 'Hunt best', 'Family'
 SUPPLY = 'For trade'
 # The reason worth gives a catch before the Champion that only its family would keep (worth's story).
 STORY_FIRST = 'Story first'
+# The reasons worth refuses a copy for: the PC visit it brings would release a rarer copy (pushes_out),
+# nothing keeps it (a spare), or the last free slots wait for an upgrade (reserve_allows).
+PUSHES_OUT, SPARE, UPGRADE_ONLY = 'Pushes out a rarer copy', 'Spare', 'Upgrade slot only'
 # A trainee whose next level takes more than this many wild battles at a map's top encounter level is
 # not worth training there. A level 41 partner on Route 11's level 15 grass gained a little in every
 # battle, so its development excursion never timed out.
@@ -455,7 +458,7 @@ def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, sto
     if story and found.keep and (found.reason in (FAMILY, SUPPLY) or found.reason == 'Needed' and not rarer(rows)):
         found = Worth(False, STORY_FIRST, found.rarity, found.best)
     if found.keep and not reserve_allows(rows, room, missing=missing):
-        found = Worth(False, 'Upgrade slot only', found.rarity, found.best)
+        found = Worth(False, UPGRADE_ONLY, found.rarity, found.best)
     replaces = tuple(other.entry for other in releases(rows, needed, active_box)
                      if other is not row and not other.entry.requested) if found.keep and needed else ()
     return replace(found, replaces=replaces, **extra)
@@ -578,7 +581,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
         return Worth(False, UNRATED)
     _, best = held_copies(rows)
     if row.status == 'spare':
-        return Worth(False, 'Spare', row.rarity, best)
+        return Worth(False, SPARE, row.rarity, best)
     if row.reason in BETTER:
         # A held copy without DV data, as in a compact snapshot, is not counted.
         if best is None:
@@ -591,7 +594,7 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     else:
         found = Worth(True, row.reason or 'Needed', row.rarity, best)
     if found.keep and pushes_out(rows, needed, active_box):
-        return Worth(False, 'Pushes out a rarer copy', row.rarity, best)
+        return Worth(False, PUSHES_OUT, row.rarity, best)
     return found
 
 

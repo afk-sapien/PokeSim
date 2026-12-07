@@ -127,6 +127,11 @@ def improves(s, species, dvs, rated=None, watch=None):
     an incidental catch, the Safari Zone, a DV hunt, a repeat project and a returned legendary. A
     missing entry, a shiny and a field-move carrier keep their own rules, and a missing entry is a
     keep here anyway."""
+    return catch_worth(s, species, dvs, rated, watch).keep
+
+
+def catch_worth(s, species, dvs, rated=None, watch=None):
+    """improves' pcvalue.worth, whose reason says why a refused copy is left."""
     from .. import pcvalue
     from .team import storage_headroom
     boxes = hasattr(s, 'box_counts')
@@ -136,7 +141,7 @@ def improves(s, species, dvs, rated=None, watch=None):
                           story=not champion(s))
     if watch is not None:
         watch.expect(dex(species), dvs, found)
-    return found.keep
+    return found
 
 
 def catch_room(s):
@@ -766,6 +771,8 @@ class Collection:
         # (invariants.spare): the frames, the project's key and its price at the read
         # (encounter_frames), or None.
         self.charged = None
+        # Why the last repeat_target refused its target (pcvalue.worth's reason), or None.
+        self.refusal = None
         self.last_frame = None
         # The cartridge's encounter odds, which the host attaches once per adventure. None prices
         # every catch with the unpriced estimate.
@@ -1058,7 +1065,10 @@ class Collection:
             target = species
         else:
             target = project.get('species') if project.get('repeat') else None
-        if target == species and snapshot is not None and dvs is not None and not improves(snapshot, species, dvs, rated, watch):
+        self.refusal = None
+        found = target == species and snapshot is not None and dvs is not None and catch_worth(snapshot, species, dvs, rated, watch)
+        if found and not found.keep:
+            self.refusal = found.reason
             if dex(species) in getattr(self, 'returned_legendaries', ()) and snapshot.in_battle == 1:
                 # Close the return so neither the plan nor the retry timers bring back a refused legendary.
                 # A trainer's copy is not the return, so only a wild battle's refusal closes it.

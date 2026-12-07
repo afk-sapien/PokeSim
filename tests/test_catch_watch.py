@@ -1,0 +1,132 @@
+"""A wild catch target that leaves a Red, Blue or Yellow battle uncaught while balls are still in the bag logs
+one line: how the battle ended, the hunt that met it, the balls thrown and the balls left by class, and
+nothing that names the target. A hunt's own target that the PC refuses logs one line with the class of the
+refusal."""
+import logging
+from dataclasses import replace
+
+from pokesim import pcvalue
+from pokesim.policies.battle import W_ENEMY_MON, Decision, choose_battle
+from pokesim.policies.catch_watch import CatchWatch, hunt_label
+from pokesim.policies.collection import Collection
+from pokesim.planning.stance import HUNT
+from pokesim.strategy_data import ITEMS, SPECIES
+from test_collection import sid
+from test_events import snap
+from test_gen1_long_odds import HELPER, LEAD, chipper, decide, meeting
+from test_level100_priority import individual, postgame
+from test_strategy import mon
+
+FISH = {'method': 'fish', 'species': 0x99, 'key': 'fish-key'}
+BAG = ((ITEMS['POKE_BALL'], 5), (ITEMS['ULTRA_BALL'], 2), (ITEMS['POTION'], 3))
+
+
+def test_a_decision_from_a_catch_rule_says_so():
+    # A collection target's long shot, and a useful capture thrown at as it stands.
+    state, enemy = meeting(114, (LEAD, HELPER))
+    assert decide(state, enemy).catch
+    useful, enemy = meeting(114, (chipper(20),), ball='GREAT_BALL')
+    assert choose_battle(useful, useful.party[0], enemy, 0, kind=HUNT).catch
+    # The same foe in a trainer battle is fought, and that decision is no catch.
+    trainer = replace(state, in_battle=2)
+    assert not choose_battle(trainer, trainer.party[0], enemy, 0, collect_missing=True).catch
+
+
+def memory(foe_hp):
+    mem = bytearray(65536)
+    mem[W_ENEMY_MON + 1:W_ENEMY_MON + 3] = foe_hp.to_bytes(2, 'big')
+    return mem
+
+
+def battle(watch, *decisions, hunt='fish hunt', items=BAG):
+    state = snap(party=(mon(),), in_battle=1, items=items, box_counts=(3,))
+    for kind in decisions:
+        watch.decided(state, Decision(kind, catch=kind != 'run'), hunt)
+        watch.observe(state, memory(30))
+    return state
+
+
+def end(watch, foe_hp=30, party=None, boxed=3, items=BAG):
+    return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(foe_hp))
+
+
+def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
+    watch = CatchWatch()
+    battle(watch, 'fight')
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        line = end(watch, foe_hp=0)
+    assert line == ('A wild catch target left the battle uncaught: fainted, fish hunt, 0 balls thrown, '
+                    'balls left poke 5, great 0, ultra 2, master 0')
+    assert [record.getMessage() for record in caplog.records] == [line]
+    # One line a battle: the next step out of battle logs nothing.
+    assert end(watch, foe_hp=0) is None
+    battle(watch, 'item', 'run')
+    assert end(watch, items=((ITEMS['POKE_BALL'], 4), (ITEMS['ULTRA_BALL'], 2))).startswith(
+        'A wild catch target left the battle uncaught: ran, fish hunt, 1 balls thrown')
+    battle(watch, 'item', 'item')
+    assert ': fled, ' in end(watch)
+    # Nothing in it names the target.
+    assert SPECIES[0x99]['name'].lower() not in line.lower()
+
+
+def test_a_catch_an_empty_bag_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
+    watch = CatchWatch()
+    battle(watch, 'item')
+    assert end(watch, boxed=4) is None
+    battle(watch, 'item')
+    assert end(watch, items=((ITEMS['POTION'], 3),)) is None
+    battle(watch, 'fight')
+    watch.observe(snap(party=(mon(hp=0),), in_battle=1, items=BAG, box_counts=(3,)), memory(30))
+    assert end(watch) is None
+    # A battle whose decisions never came from a catch rule.
+    state = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,))
+    watch.decided(state, Decision('fight'), 'no hunt')
+    assert end(watch, foe_hp=0) is None
+    # A load drops the battle being watched.
+    battle(watch, 'fight')
+    watch.reset()
+    assert end(watch, foe_hp=0) is None
+
+
+def test_the_hunt_is_named_by_its_method_and_kind_only_when_it_hunts_the_foe():
+    assert hunt_label(FISH, 0x99) == 'fish hunt'
+    assert hunt_label({**FISH, 'comeback': True, 'dv_hunt': True}, 0x99) == 'fish comeback DV hunt'
+    assert hunt_label(FISH, 0x24) == hunt_label(None, 0x99) == 'no hunt'
+
+
+def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_once_a_battle(caplog):
+    watch = CatchWatch()
+    wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,))
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        line = watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.PUSHES_OUT)
+        watch.observe(wild, memory(30))
+        # Each later decision of the battle refuses it again and logs nothing.
+        assert watch.decided(wild, Decision('run'), 'fish hunt', pcvalue.PUSHES_OUT) is None
+        # The battle ends with no catch decision, so no uncaught line follows.
+        assert end(watch) is None
+    assert line == 'A wild hunt target was refused: rarer copy, fish hunt'
+    assert [record.getMessage() for record in caplog.records] == [line]
+    for reason, name in ((pcvalue.SPARE, 'spare'), (pcvalue.UPGRADE_ONLY, 'reserve'),
+                         ('Not rare enough', 'other'), (pcvalue.STORY_FIRST, 'other')):
+        assert watch.decided(wild, Decision('fight'), 'fish DV hunt', reason) == (
+            f'A wild hunt target was refused: {name}, fish DV hunt')
+        end(watch)
+    # A kept target, a foe no hunt is for and a trainer's copy log nothing.
+    assert watch.decided(wild, Decision('item', catch=True), 'fish hunt', None) is None
+    end(watch, boxed=4)
+    assert watch.decided(wild, Decision('fight'), 'no hunt', pcvalue.SPARE) is None
+    assert watch.decided(replace(wild, in_battle=2), Decision('fight'), 'fish hunt', pcvalue.SPARE) is None
+
+
+def test_a_hunt_that_refuses_its_target_gives_the_refusal():
+    c = Collection()
+    c.project = {'species': sid(13), 'method': 'grass', 'repeat': True, 'map': 51}
+    s = postgame(party=(individual(100, 1), individual(5, 2, 13)), in_battle=1)
+    assert c.repeat_target(sid(13), 51, s, (0, 0, 0, 0, 0)) is None
+    assert c.refusal == pcvalue.SPARE
+    assert c.repeat_target(sid(13), 51, s, (15, 15, 15, 15, 15)) == sid(13)
+    assert c.refusal is None
+    # A foe the hunt is not for has no refusal.
+    c.repeat_target(sid(13), 51, s, (0, 0, 0, 0, 0))
+    c.repeat_target(sid(16), 51, s, (0, 0, 0, 0, 0))
+    assert c.refusal is None
