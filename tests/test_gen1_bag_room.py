@@ -1,13 +1,22 @@
 """Gen I bag room: a wanted fetch into a full bag first stores key items whose use is over in the PC."""
+from dataclasses import replace
+from types import SimpleNamespace
+
 from pokecore.shortcuts import DepositItem
+from pokesim.invariants import stand_downs
+from pokesim.planning.decide import BAG_FULL
 from pokesim.planning.monitor import hold_key
+from pokesim.planning.stance import TRAIN
 from pokesim.policies import kinds
 from pokesim.policies.collection import Collection
-from pokesim.policies.progression import LAPRAS_DEX, SPENT_KEY_ITEMS, bicycle_goal, fly_goal, spent_items, story_goal
+from pokesim.policies.ledger import first_sale
+from pokesim.policies.progression import (LAPRAS_DEX, SPENT_KEY_ITEMS, bag_full_step, bicycle_goal, fly_goal,
+                                          spent_items, story_goal)
 from pokesim.policies.storage import StorageController
 from pokesim.policies.strategic import ROOM_GOALS, StrategicPolicy
 from pokesim.replay.rung import _goal_events
 from pokesim.runtime.policy import PolicyContext
+from pokesim.store import Store
 from pokesim.strategy_data import ITEMS
 from test_events import snap
 from test_gen1_fly import ACE, CARRIER, PARTY
@@ -93,10 +102,87 @@ def test_a_story_gift_into_a_full_bag_waits_on_a_visit_that_stores_a_spent_key_i
         return story_goal(s, room=room).key
     assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT') == 'bag_room'
     assert story(bag(TICKET, kinds=19), 'EVENT_SS_ANNE_LEFT') == 'flute'
-    # Nothing spent to store, or a stall set the visit aside: the step stays, and a shop trip sells an
-    # entry first when the bag has one to sell.
-    assert story(bag(TICKET)) == 'flute'
-    assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT', room=False) == 'flute'
+    # Nothing spent to store, or a stall set the visit aside, and nothing to sell: the step stands down
+    # and training takes its place. A bag with an entry to sell keeps the step, and the shop sells first.
+    assert story(bag(TICKET)) == 'train_bag_full_flute'
+    assert story(bag(TICKET), 'EVENT_SS_ANNE_LEFT', room=False) == 'train_bag_full_flute'
+    assert story(bag(TICKET)[:19] + ((ITEMS['NUGGET'], 1),)) == 'flute'
+
+
+KEPT = tuple((ITEMS[name], 1) for name in (
+    'TOWN_MAP', 'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD', 'COIN_CASE', 'ITEMFINDER', 'EXP_ALL', 'DOME_FOSSIL',
+    'HELIX_FOSSIL', 'OLD_AMBER', 'S_S_TICKET', 'CARD_KEY', 'LIFT_KEY', 'SECRET_KEY', 'SILPH_SCOPE', 'BICYCLE',
+    'GOLD_TEETH', 'BIKE_VOUCHER', 'POKE_DOLL', 'NUGGET'))
+
+
+def test_a_story_gift_into_a_bag_with_nothing_to_store_or_sell_stands_down_and_the_run_trains():
+    # Twenty entries the shop does not take and the PC does not store: the giver would refuse the flute on
+    # every walk, so the step stands down for a full bag and the team trains until the bag has room.
+    unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
+    fuji = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI')
+    s = snap(party=PARTY, badges=0b1111, items=unsold, event_flags=fuji)
+    assert len(s.items) == 20 and first_sale(s, 'items', 'sale') is None and spent_items(s) == ()
+    goal = story_goal(s)
+    assert goal.key != 'flute' and bag_full_step(goal) == 'flute' and goal.kind == TRAIN and goal.targets
+    assert story_goal(s, room=False).key == goal.key
+    # A sellable entry goes at the shop first, and a spent key item goes to the PC.
+    assert story_goal(replace(s, items=KEPT)).key == 'flute'
+    sailed = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI', 'EVENT_SS_ANNE_LEFT')
+    assert story_goal(replace(s, event_flags=sailed)).key == 'bag_room'
+    assert bag_full_step(story_goal(replace(s, items=unsold[:19]))) is None
+
+
+def test_a_story_gift_that_stands_down_for_a_full_bag_is_in_the_record():
+    policy = StrategicPolicy(7)
+    policy.nav.guided = lambda *args, **kwargs: 'up'
+    unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
+    fuji = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI')
+    for frame in (0, 60):
+        policy.step(PolicyContext(snap(frame=frame, party=PARTY, badges=0b1111, items=unsold, event_flags=fuji),
+                                  frame, bytearray(65536)))
+    monitor = policy.collection.director.monitor
+    assert monitor.failure('flute', policy.collection.clock) == BAG_FULL.kind
+    assert policy.goal.key != 'flute' and policy.story_waits[0] == 'flute'
+
+
+def test_the_journal_says_once_that_the_story_waits_on_bag_room(tmp_path):
+    from pokesim.emulator import Emulator
+    unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
+    s = snap(party=PARTY, badges=0b1111, items=unsold, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI'))
+    policy = SimpleNamespace(story_waits=('flute', story_goal(s).reason))
+    emulator = SimpleNamespace(policy=policy, store=Store(tmp_path))
+    said = []
+    for _ in range(3):
+        events = []
+        Emulator._bag_wait_journal(emulator, events, s)
+        said.append([(event.type, event.title) for event in events])
+    assert said == [[('bag_full', 'Story waits on bag room')], [], []]
+    # A restored policy has not decided yet, so it waits on nothing, and the bag is still full: no repeat.
+    policy.story_waits = None
+    events = []
+    Emulator._bag_wait_journal(emulator, events, s)
+    assert events == []
+    # A free entry clears it, so a later wait is said again.
+    Emulator._bag_wait_journal(emulator, [], replace(s, items=unsold[:19]))
+    policy.story_waits = ('flute', 'reason')
+    events = []
+    Emulator._bag_wait_journal(emulator, events, s)
+    assert [event.type for event in events] == ['bag_full']
+
+
+def test_no_help_request_while_training_stands_in_for_a_story_step():
+    # The stand-down writes a monitor failure and a journal line, and no director outcome, so no
+    # goal_flap count and no help request come from it.
+    policy = StrategicPolicy(7)
+    policy.nav.guided = lambda *args, **kwargs: 'up'
+    unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
+    fuji = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI')
+    seen = {}
+    for frame in range(0, 600, 60):
+        policy.step(PolicyContext(snap(frame=frame, party=PARTY, badges=0b1111, items=unsold, event_flags=fuji),
+                                  frame, bytearray(65536)))
+        assert stand_downs(1, policy, seen) == []
+    assert not policy.boxes_full and bag_full_step(policy.goal) == 'flute'
 
 
 def test_a_full_bag_makes_an_entry_for_hm05_or_walks_the_cave_dark():

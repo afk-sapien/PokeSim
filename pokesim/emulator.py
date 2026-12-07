@@ -60,6 +60,8 @@ CENTER_GRACE_FRAMES = 60 * FRAMES_PER_SECOND
 # stand-down on the PlayClock runs out (policies/director.RETRY). The one exception is a player who
 # has not moved since the last park, which reloads (Emulator._check_guards).
 RELOAD_AFTER_PARK = False
+# The story step the journal last said waits on bag room (Emulator._bag_wait_journal).
+BAG_WAIT_KEY = 'story_bag_wait'
 
 log = logging.getLogger("pokesim.emu")
 
@@ -529,6 +531,7 @@ class Emulator(EmulatorBase):
         self.pending = [ev for ev in new if ev.still is not None]
         events += [ev for ev in new if ev.still is None]
         self._release_journal(events, snap)
+        self._bag_wait_journal(events, snap)
         from . import store_observe
         returns = (self.rom_sha1 in config.GEN1_ROM_SHA1 and not self.manual_mode
                    and not self.store.get('trade_hold'))
@@ -860,6 +863,21 @@ class Emulator(EmulatorBase):
             waiting = [(details.get('objective') or {}).get('title')]
             text = full_alert(getattr(snap, 'box_counts', ()), waiting)
             events.append(Event('pc_full', 'PC full', f'{text} Release or unlock one from the PC tab.',
+                                priority=HIGH, tags='warning'))
+
+    def _bag_wait_journal(self, events, snap):
+        """Say once that the story waits on bag room, while a story step stands down for a full bag with
+        nothing to store or sell and the team trains in its place (progression.bag_full_training). The step
+        said is kept in the store, so a restart does not repeat it, and a free bag entry clears it."""
+        from .policies.progression import BAG_SLOTS
+        waits = getattr(getattr(self, 'policy', None), 'story_waits', None)
+        said = self.store.get(BAG_WAIT_KEY)
+        if said and len(getattr(snap, 'items', ())) < BAG_SLOTS:
+            self.store.set(BAG_WAIT_KEY, None)
+        elif waits and waits[0] != said:
+            self.store.set(BAG_WAIT_KEY, waits[0])
+            events.append(Event('bag_full', 'Story waits on bag room',
+                                f'{waits[1]}, so the team trains until an entry frees.',
                                 priority=HIGH, tags='warning'))
 
     _headroom = staticmethod(storage_headroom)

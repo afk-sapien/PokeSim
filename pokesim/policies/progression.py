@@ -120,8 +120,9 @@ def gift_room(s, goal, room=True):
     the step takes back ("drop") frees its entry first, as the warden takes the Gold Teeth before he gives
     HM04. The bike shop gives the Bicycle before it takes the voucher, so bicycle_goal makes that entry
     itself, as flash_goal and fly_goal do for theirs. With nothing spent to store, or ``room`` off, the
-    step stays as before, and the shop's sale of a surplus entry from a crowded bag (Supplies.plan) is
-    what makes room.
+    shop's sale of a surplus entry from a crowded bag (Supplies.plan) makes room while the step waits.
+    With nothing to sell either, the step stands down for a full bag and the team trains in its place
+    (bag_full_training) until an entry frees.
     """
     try:
         done = story.row(1, GAME, goal.key).get("done_when", {})
@@ -130,9 +131,36 @@ def gift_room(s, goal, room=True):
     held = {item for item, qty in s.items if qty}
     needed = (sum(ITEMS[name] not in held for name in done.get("items", ()))
               - sum(ITEMS[name] in held for name in done.get("drop", ())))
-    if not room or len(s.items) + needed <= BAG_SLOTS:
+    if len(s.items) + needed <= BAG_SLOTS:
         return goal
-    return bag_room(s, needed) or goal
+    visit = bag_room(s, needed) if room else None
+    if visit is not None:
+        return visit
+    # The ledger reads the shop's prices, which read the collection, so it is imported here.
+    from .ledger import first_sale
+    if first_sale(s, 'items', 'sale') is not None:
+        return goal
+    return bag_full_training(s, goal)
+
+
+# The key of the training that stands in for a story step waiting on bag room starts with this.
+BAG_FULL_TRAINING = 'bag_full_'
+
+
+def bag_full_training(s, goal):
+    """Training on the ground of the last boss won, or the first boss's before any, in place of the story
+    step ``goal`` while a full bag holds nothing to store or sell."""
+    last = next((row for row in reversed(BOSS_TABLE.rows) if league.won(row, s)), None)
+    ground = (last or BOSS_TABLE.rows[0]).training
+    return training_goal(BAG_FULL_TRAINING + goal.key, 'Train while the bag is full',
+                         f'{goal.title} waits for an entry in the bag, and nothing in it can be stored or sold', ground)
+
+
+def bag_full_step(goal):
+    """The key of the story step that ``goal``, training from bag_full_training, stands in for, or None."""
+    prefix = 'train_' + BAG_FULL_TRAINING
+    key = getattr(goal, 'key', None) or ''
+    return key[len(prefix):] if key.startswith(prefix) else None
 
 
 def _story_step(snapshot, starter, fossil, room):

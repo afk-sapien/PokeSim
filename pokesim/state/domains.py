@@ -137,6 +137,7 @@ DOMAINS = (
     Domain('release_requests', 'pokesim.store', SURVIVES, policy_reads=True),
     Domain('pc_favor', 'pokesim.store', SURVIVES, policy_reads=True),
     Domain('pc_deadlock_logged', 'pokesim.pcvalue', SURVIVES),
+    Domain('story_bag_wait', 'pokesim.emulator', SURVIVES, GEN1),
     Domain('boss_losses', 'pokesim.planning.losses', SURVIVES, policy_reads=True),
     Domain('boss_aces', 'pokesim.planning.losses', SURVIVES, policy_reads=True),
     Domain('fair-wild-dvs-v1', 'pokesim.fair_dvs', SURVIVES),
