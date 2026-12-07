@@ -347,3 +347,122 @@ def test_startup_says_free_space_waits_for_a_later_checkpoint_while_another_conn
         if reader:
             reader.close()
         store.close()
+
+
+def _silent_coordinator(tmp_path, monkeypatch, emulator, participant_type=None, start=0):
+    """Install a participant on a wall clock the test moves, as the worker does when its process starts
+    at ``start``. Returns the note sender, the clock mover and the timers."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from pokesim.runtime import participant as module
+
+    now, timers = [start], []
+    monkeypatch.setattr(module, 'wall', lambda: now[0])
+    monkeypatch.setattr(module, 'start_timer', lambda seconds, function: timers.append((now[0] + seconds, function)) or True)
+    store = SimpleNamespace(dir=tmp_path, get=lambda key: None, set=lambda key, value: None)
+    app = FastAPI()
+    app.state.bootstrap = {'adventure_id': 'a' * 32, 'generation': 'b' * 32,
+                           'settings': {'data_dir': str(tmp_path)}}
+    module.install(app, SimpleNamespace(call=lambda function, timeout=30: function(), store=store, emulator=emulator),
+                   *([participant_type] if participant_type else []))
+    client = TestClient(app)
+
+    def note(requests, **extra):
+        response = client.post('/internal/participant/collection_demand', json={'requests': requests, **extra})
+        assert response.status_code == 200, response.text
+
+    def at(seconds):
+        # Run the timers that are due by then, as their threads would.
+        now[0] = seconds
+        while due := [timer for timer in timers if timer[0] <= seconds]:
+            timers.remove(due[0])
+            due[0][1]()
+    return note, at, timers
+
+
+def _withdrawals(caplog):
+    return sum('no note from the coordinator' in record.getMessage() for record in caplog.records)
+
+
+def test_a_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wall_clock(tmp_path, monkeypatch, caplog):
+    # A request stands until the coordinator's next note replaces it. Only a coordinator silent for
+    # COORDINATOR_SILENCE_SECONDS of wall time withdraws it, as the coordinator counts on that clock and
+    # adventures play at different speeds.
+    from pokesim.play_clock import PlayClock
+    from pokesim.policies.collection import Collection
+    from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
+
+    caplog.set_level('INFO', 'pokesim.runtime.participant')
+    collection = Collection()
+    note, at, timers = _silent_coordinator(
+        tmp_path, monkeypatch, SimpleNamespace(policy=SimpleNamespace(collection=collection), play_clock=PlayClock()))
+    note({'69': 2})
+    at(1000)
+    note({'69': 2})
+    at(silence)
+    assert collection.demand() == {69: 2}
+    at(silence + 999)
+    assert collection.demand() == {69: 2}
+    at(silence + 1000)
+    assert collection.demand() == {}
+    # The next note stands again, with its own silence to wait for.
+    note({'69': 1})
+    at(2 * silence + 999)
+    assert collection.demand() == {69: 1}
+    at(2 * silence + 1000)
+    assert collection.demand() == {}
+    # An empty note withdraws at once and leaves the silence nothing to withdraw.
+    note({'69': 1})
+    note({})
+    assert collection.demand() == {}
+    at(4 * silence)
+    assert collection.demand() == {} and _withdrawals(caplog) == 2 and len(timers) == 1
+
+
+def test_a_gen2_request_is_withdrawn_only_once_the_coordinator_falls_silent_on_the_wall_clock(tmp_path, monkeypatch, caplog):
+    # The same rule as Gen I: the withdrawal is the coordinator's own empty note, so it also clears the
+    # peer supply and the peer count, as a real empty note does.
+    from pokesim.gen2.trading import Participant
+    from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
+
+    caplog.set_level('INFO', 'pokesim.runtime.participant')
+    policy = SimpleNamespace(demand={})
+    note, at, timers = _silent_coordinator(tmp_path, monkeypatch, SimpleNamespace(policy=policy), Participant)
+    note({'69': 2}, supply=[16], peers=1)
+    at(1000)
+    note({'69': 2}, supply=[16], peers=1)
+    at(silence + 999)
+    assert (policy.demand, policy.peer_supply, policy.peers) == ({69: 2}, {16}, 1)
+    at(silence + 1000)
+    assert (policy.demand, policy.peer_supply, policy.peers) == ({}, set(), 0)
+    note({'69': 1}, supply=[], peers=1)
+    at(2 * silence + 999)
+    assert policy.demand == {69: 1}
+    at(2 * silence + 1000)
+    assert policy.demand == {} and policy.peers == 0
+    note({'69': 1}, supply=[16], peers=1)
+    note({}, supply=[], peers=0)
+    at(4 * silence)
+    assert policy.demand == {} and _withdrawals(caplog) == 2 and len(timers) == 1
+
+
+def test_a_saved_gen2_request_goes_a_full_silence_after_the_reload(tmp_path, monkeypatch):
+    # A Gen II request is saved with the policy and comes back with the save. The process keeps no
+    # saved wall time, so with no note after the reload the silence counts from the reload itself.
+    from pokesim.gen2.trading import Participant
+    from pokesim.runtime.participant import COORDINATOR_SILENCE_SECONDS as silence
+
+    reload = 50_000
+    policy = SimpleNamespace(demand={69: 2})
+    note, at, timers = _silent_coordinator(tmp_path, monkeypatch, SimpleNamespace(policy=policy), Participant,
+                                           start=reload)
+    at(reload + silence - 1)
+    assert policy.demand == {69: 2}
+    at(reload + silence)
+    assert policy.demand == {}
+    # A later reload of an older save brings the request back while the coordinator stays silent, and
+    # the next check withdraws it.
+    policy.demand = {69: 2}
+    at(reload + 2 * silence)
+    assert policy.demand == {}

@@ -2,7 +2,7 @@
 import pytest
 
 from pokesim.runtime.policy import PolicyContext, Stillness
-from pokesim.policies.collection import DEMAND_FRAMES, Collection
+from pokesim.policies.collection import Collection
 from pokesim.policies.guided_random import STUCK_FRAMES as GUIDED_FRAMES, GuidedRandomPolicy
 from pokesim.policies.smart_random import STUCK_FRAMES as SMART_FRAMES, SmartRandomPolicy
 from test_events import snap
@@ -43,25 +43,23 @@ def test_stillness_ignores_battles_and_the_intro():
     assert intro.frames(ctx(9000, **INTRO)) == 0
 
 
-def test_peer_demand_lasts_its_frames_on_the_play_clock():
+def test_a_request_stands_on_a_fast_adventure_until_the_next_note():
+    # The coordinator's notes come on the wall clock. An adventure nine times faster than another
+    # plays 19,000 frames between two of them, and its request must stand through all of them.
     c = Collection()
-    c.set_demand({25: 1}, 1000)
-    assert c.demand() == {25: 1}
-    c.clock = 1000 + DEMAND_FRAMES - 1
-    assert c.demand() == {25: 1}
-    c.clock = 1000 + DEMAND_FRAMES
+    for note in range(0, 95_000, 19_000):
+        c.clock = note
+        c.set_demand({25: 1})
+        for clock in range(note, note + 19_000, 500):
+            c.clock = clock
+            assert c.demand() == {25: 1}, clock
+
+
+def test_an_empty_note_withdraws_the_request_at_once():
+    c = Collection()
+    c.set_demand({25: 1, 4: 2})
+    c.set_demand({})
     assert c.demand() == {}
-
-
-def test_a_request_with_an_older_reading_keeps_the_newer_clock():
-    c = Collection()
-    c.clock = 50_000
-    c.set_demand({25: 1}, 10)
-    assert c.clock == 50_000
-    assert c.demand_until == 50_000 + DEMAND_FRAMES
-    c.set_demand({4: 2})
-    assert c.demand() == {4: 2}
-    assert c.demand_until == 50_000 + DEMAND_FRAMES
 
 
 def test_guided_random_unsticks_after_its_frames_on_one_tile():

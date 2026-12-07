@@ -784,9 +784,6 @@ def seat_reference(project):
             'trainee_nick': project['seat_nick'], 'scoped_partner': True}
 
 
-# Another adventure's partner requests last 3 game minutes. The coordinator sends them again sooner.
-DEMAND_FRAMES = 10_800
-
 
 class Collection:
     def __init__(self):
@@ -842,8 +839,8 @@ class Collection:
         self.capture_searches = {}
         # Species left for a new move, member or ball, by throw_signature (planning.throws).
         self.deferred_catches = {}
+        # The partners other adventures ask for, from the coordinator's last note (set_demand). Never saved.
         self.peer_demand = {}
-        self.demand_until = 0
         # The policy context clock at the last step, in game frames that never rewind. Never saved.
         # The director's stand-downs, the marathon's turn and the pickups' waits count on it, so a
         # reload neither restarts nor stretches them.
@@ -873,7 +870,7 @@ class Collection:
         self.only_filler = False
 
     def demand(self):
-        return self.peer_demand if self.clock < self.demand_until else {}
+        return self.peer_demand
 
     def credit_short(self, family, s=None):
         """Whether a member of ``family`` would still earn a level 100 credit the adventure lacks. Given the
@@ -1085,12 +1082,14 @@ class Collection:
         from .team import release_rated
         return release_rated(s, demand=self.demand(), extra=extra)
 
-    def set_demand(self, requests, clock=None):
-        """Keep the partners other adventures ask for until DEMAND_FRAMES pass on the clock that
-        never rewinds. ``clock`` is the host's reading when the request arrives between steps."""
-        self.clock = max(self.clock, clock or 0)
+    def set_demand(self, requests):
+        """Keep the partners other adventures ask for until the coordinator's next note replaces them.
+
+        The coordinator sends a note at each pass it gets through, and an empty one withdraws every
+        request at once. Game frames cannot say how long it has been since a note, as adventures play
+        at different speeds, so only the host's wall clock withdraws a request a silent coordinator
+        left standing (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
         self.peer_demand = dict(requests)
-        self.demand_until = self.clock + DEMAND_FRAMES
 
     def keeps_worst_copy(self, s, species):
         """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt

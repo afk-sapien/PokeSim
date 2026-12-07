@@ -194,7 +194,6 @@ def test_one_more_copy_another_adventure_asked_for_counts_once_it_holds():
 def test_a_scenario_hands_the_run_its_returned_events_and_the_demand_for_the_whole_replay(tmp_path, monkeypatch):
     import hashlib
     import json
-    import math
     from pokesim import scenarios
     from pokesim.policies.collection import Collection
     checkpoint = tmp_path / 'start.state'
@@ -208,7 +207,7 @@ def test_a_scenario_hands_the_run_its_returned_events_and_the_demand_for_the_who
     collection = run.policy.collection
     assert collection.returned_events['dojo']['dex'] == 106
     collection.clock = 10 ** 9
-    assert collection.demand() == {26: 1} and collection.demand_until == math.inf
+    assert collection.demand() == {26: 1}
 
     def boot(*args, **kwargs):
         raise AssertionError('a malformed edit boots nothing')
