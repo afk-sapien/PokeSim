@@ -783,10 +783,12 @@ class Collection:
         """What one League run's experience buys the party at the money cap, in values' units
         (docs/design/finished-adventures.md section 2.a).
 
-        The run's experience (cost.WildOdds.league_experience) is shared evenly by the members that can
-        attack, those at 100 included. Each member below 100 whose family is short of a level 100 credit is
-        worth its share as values.level_step values a training step, and the rest are filler, as their
-        training is. 0 when no member below 100 can attack, since nobody gains anything.
+        The run's experience (cost.WildOdds.league_experience) is priced as an even share over the members
+        that can attack, those at 100 included. In Gen I only a member that enters a battle takes
+        experience, and a run sends no trainee in (strategic.py battle hook), so a member that rides along
+        gains nothing. Each member below 100 whose family is short of a level 100 credit is worth its share
+        as values.level_step values a training step, and the rest are filler, as their training is. 0 when
+        no member below 100 can attack.
         """
         fighters = [mon for mon in s.party if attacks(mon)]
         below = [mon for mon in fighters if mon.level < 100]
