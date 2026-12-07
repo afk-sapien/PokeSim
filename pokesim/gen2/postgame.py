@@ -27,7 +27,8 @@ from ..planning import arbiter, values
 from ..planning.arbiter import Candidate, Tier
 from ..planning.values import QUALITY, quality_catch
 from ..policies.collection import HUNT_TIER
-from .standdown import DECISIONS_PER_BATTLE, forget, hunt_key, search_expected, stand_down, standing_down, train_key
+from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
+                        train_key)
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
@@ -207,6 +208,17 @@ def stall_key(policy):
     return kinds.activity(activity).stall_key(activity) if activity else None
 
 
+def stalled_kind(policy, keys):
+    """The kind of the search a stall caught running, when the stall's objectives ``keys`` name it, or None.
+
+    A search suspended while other work held the plan was not what stalled, so it never counts.
+    """
+    activity = (policy.collection.get('postgame') or {}).get('activity')
+    if activity and not activity.get('suspended') and stall_key(policy) in keys:
+        return activity['kind']
+    return None
+
+
 def drop(policy):
     """End the search in progress after it stalled or its map could not be reached."""
     key = stall_key(policy)
@@ -269,17 +281,22 @@ def hunt_coming(policy, snapshot):
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
-    """What each postgame activity would start now, by kind. Asking changes no saved state."""
+    """What each postgame activity would start now, by kind. Asking changes no saved state.
+
+    A kind that stands down, after the guard loaded one save twice while it ran (standdown.kind_key), offers
+    nothing until its stand-down runs out.
+    """
     found = {}
     if hunting(policy, snapshot):
         found['quality'] = quality(policy, snapshot, current_time)
-    found['train'] = trainee(policy, snapshot)
+    found['train'] = trainee(policy, snapshot, current_time)
     from . import marathon
     if marathon.eligible(policy, snapshot, state(policy)['finished']):
         found['marathon'] = marathon.candidate(snapshot)
     if shiny_search and hunting(policy, snapshot):
         found['shiny'] = shiny(policy, snapshot, current_time)
-    return {kind: activity for kind, activity in found.items() if activity}
+    return {kind: activity for kind, activity in found.items()
+            if activity and not standing_down(policy, kind_key(kind))}
 
 
 def choose(policy, snapshot, mem, current_time):
@@ -382,11 +399,17 @@ def reachable(policy, snapshot, rows):
     return None
 
 
-def quality(policy, snapshot, current_time):
-    """A better-DV hunt for the owned species whose next catch earns the most per decision.
+def actionable(policy, snapshot, current_time):
+    """The better-DV hunts that can start at ``current_time``, as (species, row), best first.
 
-    A species whose next catch earns less than WORTH is left out.
+    A held species qualifies when an encounter row lists it at this time of day, its next catch earns
+    at least WORTH, searches for it remain, it is not standing down and not wanted, and a row is
+    reachable. Only the six that earn the most per decision are tried. ``quality`` offers the first,
+    and ``trainee`` holds a copy back only for one of them. While the quality kind stands down (offers),
+    none can start, so the list is empty and no copy waits on a hunt that is not offered.
     """
+    if standing_down(policy, kind_key('quality')):
+        return
     from .collection import wanted
     searches = state(policy)['searches']
     rows = huntable(policy, snapshot, current_time)
@@ -405,13 +428,19 @@ def quality(policy, snapshot, current_time):
     for _, species, odds, spent in sorted(candidates)[:6]:
         row = reachable(policy, snapshot, rows[species])
         if row and worth_hunting(odds, [row], spent):
-            seen = [ident(mon) for mon in held(snapshot) if mon.species == species]
-            nav = getattr(policy, 'nav', None)
-            route = nav.walk(snapshot, row['map']) if nav is not None else None
-            expected = search_expected(row.get('chance', 10), len(route) if route is not None else 0)
-            return {'kind': 'quality', 'species': species, 'row': dict(row, started=policy.decisions),
-                    'started': policy.decisions, 'seen': seen, 'caught': 0, 'expected': expected,
-                    'tail': best_tail(policy.data, snapshot, species)}
+            yield species, row
+
+
+def quality(policy, snapshot, current_time):
+    """A better-DV hunt for the owned species whose next catch earns the most per decision (actionable)."""
+    for species, row in actionable(policy, snapshot, current_time):
+        seen = [ident(mon) for mon in held(snapshot) if mon.species == species]
+        nav = getattr(policy, 'nav', None)
+        route = nav.walk(snapshot, row['map']) if nav is not None else None
+        expected = search_expected(row.get('chance', 10), len(route) if route is not None else 0)
+        return {'kind': 'quality', 'species': species, 'row': dict(row, started=policy.decisions),
+                'started': policy.decisions, 'seen': seen, 'caught': 0, 'expected': expected,
+                'tail': best_tail(policy.data, snapshot, species)}
     return None
 
 
@@ -469,16 +498,16 @@ def pick_trainee(copies, power, sealed, stood_down):
     return best
 
 
-def trainee(policy, snapshot):
+def trainee(policy, snapshot, current_time):
     """Train the best copy of a species to its next multiple of ten levels, as Gen I does.
 
-    A species is skipped when a level 100 copy is already about as strong, and a copy with ordinary
-    DVs waits while better-DV hunts for it remain and one can start (hunt_coming), so the training goes
-    to the copy worth keeping.
+    A species is skipped when a level 100 copy is already about as strong. A copy below HUNT_FIRST_BELOW
+    waits while a better-DV hunt for its species can start at ``current_time`` (actionable), now or once
+    an errand the planner offers has run (hunt_coming), so the training goes to the copy worth keeping.
+    A hunt listed only at another time of day, out of reach, standing down or wanted holds no copy back.
     """
     data = policy.data
-    searches = state(policy)['searches']
-    rows = huntable(policy, snapshot) if hunt_coming(policy, snapshot) else {}
+    coming, hunts = hunt_coming(policy, snapshot), None
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
     for mon in held(snapshot):
@@ -489,9 +518,11 @@ def trainee(policy, snapshot):
                             lambda mon: standing_down(policy, train_key(ident(mon))))
         if best is None:
             continue
-        if (best.level < HUNT_FIRST_BELOW and species in rows and worth_hunting(tail(data, best), rows[species], effort(policy, species))
-                and searches.get(str(species), 0) < SEARCH_BUDGET):
-            continue
+        if best.level < HUNT_FIRST_BELOW and coming:
+            if hunts is None:
+                hunts = {hunted for hunted, _ in actionable(policy, snapshot, current_time)}
+            if species in hunts:
+                continue
         goal = min(100, (best.level // 10 + 1) * 10)
         cost = experience_at(goal, data.species[species]['growth']) - best.experience
         choices.append((best.box is not None, cost, species, ident(best), goal))

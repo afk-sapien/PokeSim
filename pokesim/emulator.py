@@ -692,7 +692,7 @@ class Emulator(EmulatorBase):
         ``since_frame`` is the frame the trouble started on. The target is picked by the frame each
         autosave records, not by file time, so a replay picks the same save at any pace.
         """
-        Emulator._drop_pin(self, pin.STUCK)
+        pinned = Emulator._drop_pin(self, pin.STUCK)
         note = getattr(getattr(self, 'policy', None), 'note_boss_loss', None)
         snapshot = getattr(self, 'snapshot', None)
         if note is not None and snapshot is not None and (why == CANNOT_END or getattr(snapshot, 'in_battle', 0) == 2):
@@ -707,7 +707,9 @@ class Emulator(EmulatorBase):
                                      in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
                                      battle=lambda: battle_key(snapshot),
                                      entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: snapshot.map_name, played=lambda: self.play_clock.frames)
+                                     place=lambda: snapshot.map_name, played=lambda: self.play_clock.frames,
+                                     target=lambda: getattr(Emulator._reload_saves(self, since_frame, False, why)[2],
+                                                            'name', None))
         invariants.note_climb(self, rung.kind)
         if rung.kind == GIVE_UP:
             return
@@ -737,6 +739,7 @@ class Emulator(EmulatorBase):
         if rung.report and snapshot is not None and snapshot.valid and snapshot.started:
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
+        capture.reload_row(self, why, target, pinned)
         progress_events.reload(self.store, why)
         if target:
             log.warning("%s for %.1f game minutes, reloading %s", why,
@@ -755,6 +758,8 @@ class Emulator(EmulatorBase):
                 Emulator._reset_watch(self)
                 return
             self.supervisor.loaded(rung, entry is not None and restored == entry)
+            if rung.battle is None and entry is None:
+                self.supervisor.reloaded(restored.name, target.name)
             # The emulator is deterministic, so the same save and the same choices would replay the
             # same trouble. Idling a moment drawn from the reload stream moves the game's random
             # numbers along, the same way in a replay.

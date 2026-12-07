@@ -1,5 +1,6 @@
 """Stall bundles, help requests and restarts each leave a row the progress replay reads as ground truth."""
 from contextlib import closing, nullcontext
+from dataclasses import dataclass
 import sqlite3
 import time
 from types import MethodType, SimpleNamespace
@@ -250,3 +251,114 @@ def test_library_start_and_stop_are_owner_restarts_and_a_crash_restart_is_not(su
 def test_an_adventure_that_never_ran_gets_no_database(tmp_path):
     stall_truth.lifecycle(tmp_path / 'never', 'start', 'boot')
     assert not (tmp_path / 'never').exists()
+
+
+@dataclass
+class Toss:
+    """A menu task as the policy keeps it."""
+    step: int = 2
+
+
+def reload_host(store, tmp_path, **parts):
+    """A worker as its stuck guard finds it, with what Gold, Silver and Crystal hold in memory then. The
+    tracer has no segment open and saw ten decisions."""
+    from pokesim.planning.arbiter import Candidate, Tier
+    from pokesim.planning.losses import LastBattle
+    from pokesim.planning.pin import Pin
+    from pokesim.runtime.trace import Tracer
+    key = 'hunt:shiny:29'
+    policy = SimpleNamespace(
+        details=lambda: {'objective': {'key': key}, 'action': 'walk', 'reason': 'grass'}, recoveries=1,
+        goal_record=lambda: {'key': key, 'kind': 'hunt', 'tier': 'filler', 'parked': None}, menu=Toss(),
+        ladder_record='postgame', ladder_rung='postgame', ladder_pick=key,
+        ladder_offers=[Candidate(key, Tier.FILLER, 1.0, 9000.0)], ladder_labels={key: 'Search Route 29'},
+        collection={'postgame': {'activity': {'kind': 'shiny', 'encounters': 59}}}, pin=Pin(key, 'Shiny'),
+        decisions=812, goal=SimpleNamespace(key=key))
+    battle = LastBattle()
+    battle.observe(SimpleNamespace(in_battle=1, trainer_class=0, enemy_species=16, enemy_level=30, map=24))
+    tracer = Tracer(tmp_path / 'trace', 2)
+    for step in range(10):
+        tracer.decide(policy, SimpleNamespace(map=24, x=step, y=9))
+    snapshot = SimpleNamespace(map_name='Route 29', x=4, y=9, in_battle=0, map=24, tiles=('A' * 20,) * 18,
+                               party=[SimpleNamespace(name='Pidgey', level=31, hp=40, status=0)])
+    host = dict(store=store, snapshot=snapshot, policy=policy, frame=200_000, reloads=2, stall=None,
+                play_clock=PlayClock({'frames': 9_000_000}), screen_frame=199_000, progress_frame=90_000,
+                stuck_frame=195_000, battle_frame=None, failure_streak=1, last_battle=battle, tracer=tracer)
+    return SimpleNamespace(**{**host, **parts})
+
+
+def test_a_reload_writes_a_row_with_what_the_worker_held(tmp_path):
+    from pathlib import Path
+    from pokesim.runtime import capture
+    store = Store(tmp_path)
+    store.clock = lambda: 900
+    try:
+        host = reload_host(store, tmp_path)
+        # _unstick passes the pin it dropped just before (Emulator._drop_pin).
+        capture.reload_row(host, 'no progress', Path('auto-3.state'), host.policy.pin.to_dict())
+        assert truth(store) == [{
+            'frame': 900, 'kind': 'reload', 'source': '',
+            'report': {'why': 'no progress', 'quiet_game_minutes': None, 'quiet_real_minutes': None,
+                       'frame': 200_000, 'map': 'Route 29', 'position': [4, 9], 'in_battle': False,
+                       'objective': {'key': 'hunt:shiny:29'}, 'action': 'walk', 'reason': 'grass',
+                       'recoveries': 1, 'reloads': 2, 'party': [['Pidgey', 31, 40, 0]]},
+            'goal': {'key': 'hunt:shiny:29', 'kind': 'hunt', 'tier': 'filler', 'parked': None},
+            'screen': {'tiles': ['A' * 20] * 18, 'unchanged_frames': 1000},
+            'menu': {'kind': 'Toss', 'state': {'step': 2}},
+            'ladder': {'record': 'postgame', 'rung': 'postgame', 'pick': 'hunt:shiny:29',
+                       'offers': [['hunt:shiny:29', 'FILLER', 'Search Route 29']]},
+            'activity': {'kind': 'shiny', 'encounters': 59},
+            'pin': {'key': 'hunt:shiny:29', 'label': 'Shiny', 'started': False, 'parked': None},
+            'decisions': 812, 'failure_streak': 1,
+            'last_battle': {'in_battle': 1, 'trainer_class': 0, 'enemy_species': 16, 'enemy_level': 30, 'map': 24},
+            'ages': {'progress': 110_000, 'stuck': 5000, 'battle': None},
+            'target': 'auto-3.state',
+            'recent': [['hunt:shiny:29', 24, step, 9] for step in range(2, 10)]}]
+    finally:
+        store.close()
+
+
+def test_a_red_blue_or_yellow_reload_row_has_no_screen(tmp_path):
+    from pokesim.runtime import capture
+    store = Store(tmp_path)
+    try:
+        # Red, Blue and Yellow keep no tile map, frozen-screen clock, ladder, postgame or last battle.
+        host = reload_host(store, tmp_path, tracer=None, last_battle=None, failure_streak=None)
+        for name in ('screen_frame', 'progress_frame'):
+            delattr(host, name)
+        host.snapshot.tiles = None
+        policy = host.policy
+        for name in ('menu', 'ladder_record', 'ladder_rung', 'ladder_pick', 'ladder_offers', 'ladder_labels'):
+            delattr(policy, name)
+        policy.collection = SimpleNamespace(pin=None)
+        capture.reload_row(host, 'stuck', None, None)
+        [row] = truth(store, 'reload')
+        assert (row['screen'], row['menu'], row['activity'], row['last_battle'], row['target'], row['recent']) == (
+            None, None, None, None, None, None)
+        assert row['ladder'] == {'record': None, 'rung': None, 'pick': None, 'offers': []}
+        assert row['ages'] == {'progress': None, 'stuck': 5000, 'battle': None}
+    finally:
+        store.close()
+
+
+def test_only_the_newest_reload_rows_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(stall_truth, 'KEEP_RELOADS', 3)
+    store = Store(tmp_path)
+    try:
+        stall_truth.write(store, 'help', request='stall')
+        for n in range(5):
+            stall_truth.write(store, 'reload', n=n)
+        # The other kinds keep every row.
+        assert [row.get('n') for row in truth(store)] == [None, 2, 3, 4]
+    finally:
+        store.close()
+
+
+def test_a_reload_row_that_cannot_be_built_never_reaches_the_caller(tmp_path, caplog):
+    from pokesim.runtime import capture
+    store = Store(tmp_path)
+    try:
+        capture.reload_row(SimpleNamespace(store=store, snapshot=SimpleNamespace(), policy=None), 'stuck', None, None)
+        assert truth(store) == [] and 'reload row' in caplog.text
+    finally:
+        store.close()

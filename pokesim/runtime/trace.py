@@ -24,6 +24,7 @@ import logging
 import os
 import shutil
 import time
+from collections import deque
 from pathlib import Path
 
 try:
@@ -43,6 +44,8 @@ RETRY_SECONDS = 600
 # The most segments kept for the save from before a stall, about two and a half game hours at the
 # default autosave pace. A stall is noticed after two.
 HELD_SEGMENTS = 30
+# The decisions a tracer keeps in memory for the row a reload writes (capture.reload_row).
+RECENT_DECISIONS = 8
 
 
 _TAKES_PIPELINE = {}
@@ -236,6 +239,8 @@ class Tracer:
         self._failed = None
         # The pin as the segment last logged it, so a step that changes it logs the outcome once.
         self._pin = None
+        # The goal key and place of the last few decisions, newest last, kept with or without a segment.
+        self.recent = deque(maxlen=RECENT_DECISIONS)
 
     def attach(self, pb):
         """Follow a new emulator. Attach before anything registers a hook, so every hook is known."""
@@ -294,13 +299,14 @@ class Tracer:
 
     def decide(self, policy, snapshot):
         """Log one policy step before the inputs it chose."""
-        if not self.recording:
-            return
         goal = getattr(policy, 'goal', None)
         key = None if goal is None else getattr(goal, 'key', None)
         if goal is not None and not isinstance(key, str):
             key = type(goal).__name__
         where = getattr(snapshot, 'map', None), getattr(snapshot, 'x', None), getattr(snapshot, 'y', None)
+        self.recent.append((key, *where))
+        if not self.recording:
+            return
         # The decide pipeline's shadow pick goes in when this step made one. A pokecore release from
         # before the field has no such argument, so its traces leave it out.
         pipeline = getattr(policy, 'pipeline_pick', None)

@@ -180,8 +180,10 @@ def encounter(store, species, dvs):
     """Count a wild encounter for the running goal. It stays in memory until the next decision."""
     watch, at = getattr(store, 'goal_watch', None), frame(store)
     if watch is not None and at is not None:
-        watch.pending.append((watch.key or '', at // HOUR, watch.hunt, species, bytes(dvs)))
-        if watch.hunt and watch.hunt[0] in (None, species):
+        # Only an encounter on the hunt's own map, as the last decision read it, can be its target.
+        hunt = watch.hunt if watch.hunt and watch.on_map() else None
+        watch.pending.append((watch.key or '', at // HOUR, hunt, species, bytes(dvs)))
+        if hunt and hunt[0] in (None, species):
             watch.found += 1
 
 
@@ -210,7 +212,10 @@ def queued(kind, **fields):
 def drain(store, rows):
     """Write the queued rows and return the journal entries left.
 
-    A busy database costs the queued rows, never the journal entries that came with them.
+    A busy database costs the queued rows, never the journal entries that came with them. A row's
+    ``on_write`` runs in the transaction that writes it, so what it keeps lands with the row or not at
+    all. A Marathon row's mark is for policies.marathon.written, so a row that did not pass there is
+    written without it.
     """
     rows = list(rows)
     progress = [row for row in rows if isinstance(row, dict) and 'progress' in row]
@@ -219,7 +224,11 @@ def drain(store, rows):
             with store.transaction() as db:
                 for row in progress:
                     fields = dict(row)
+                    on_write = fields.pop('on_write', None)
+                    fields.pop('race', None)
                     record(db, fields.pop('progress'), frame=frame(store), **fields)
+                    if on_write is not None:
+                        on_write()
         except Exception as error:
             if not busy(error):
                 raise
@@ -227,13 +236,14 @@ def drain(store, rows):
     return [row for row in rows if not (isinstance(row, dict) and 'progress' in row)]
 
 
-def checkpoints(before, after, goal):
+def checkpoints(before, after, goal, race=None):
     """A ``checkpoint`` row for each marathon checkpoint reached past the starting line.
 
     ``before`` and ``after`` count the starting line, as the race's own counter does. The score is the
-    checkpoints reached so far.
+    checkpoints reached so far. Each row is marked with ``race``, the race's number or None before it
+    has one, and its checkpoint (policies.marathon.place).
     """
-    return [queued('checkpoint', goal=goal, tier='RACE', score=point - 1)
+    return [queued('checkpoint', goal=goal, tier='RACE', score=point - 1, race=[race, 'checkpoint', point])
             for point in range(max(before, 1) + 1, after + 1)]
 
 
@@ -241,11 +251,12 @@ class GoalWatch:
     """The running goal as the shadow writers see it, kept on the store as ``store.goal_watch``.
 
     It writes a ``goal`` row when the running goal ends, seen as its key changing between decisions.
-    ``hunt`` is the goal's target species and rule for the encounter counters, or None. A target of
-    None takes any species, and a rule of None takes any DVs. ``pending`` holds the encounters the
+    ``hunt`` is the goal's target species and rule for the encounter counters, then its map and kind
+    when it names them, or None. A target of None takes any species, a rule of None takes any DVs and a
+    map of None any map. ``place`` is the map at the last decision. ``pending`` holds the encounters the
     next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
     species and DV bytes, until one is caught or received (improved). ``found`` counts the targets met
-    since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
+    on the hunt's map since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
@@ -253,7 +264,7 @@ class GoalWatch:
     SHARE = 4
 
     def __init__(self):
-        self.key, self.tier, self.hunt = None, '', None
+        self.key, self.tier, self.hunt, self.place = None, '', None, None
         self.pending, self.expected = [], {}
         self.found, self.began = 0, None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
@@ -301,14 +312,23 @@ class GoalWatch:
         while len(self.expected) > self.EXPECTED:
             del self.expected[next(iter(self.expected))]
 
-    def observe(self, store, key, tier='', hunt=None):
-        """Called at each decision: write the encounters so far, then take the goal now running.
+    def on_map(self):
+        """Whether the last decision was on the running hunt's map, or the hunt names none."""
+        return len(self.hunt) < 3 or self.hunt[2] is None or self.hunt[2] == self.place
+
+    def observe(self, store, key, tier='', hunt=None, place=None):
+        """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
+        running.
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
-        its row.
+        its row. A hunt bound to another target, map or kind under the same key starts its rate again, so
+        one key held across two hunts never lends one's rate to the other. A new rule alone keeps it.
         """
         self.flush(store)
+        self.place = place
         if key == self.key:
+            if bound(hunt) != bound(self.hunt):
+                self.found, self.began = 0, frame(store)
             self.hunt = hunt
             return
         if self.key:
@@ -355,6 +375,11 @@ class GoalWatch:
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
         self.found, self.resumed = 0, None
+
+
+def bound(hunt):
+    """What a hunt is bound to, its target, map and kind, without the rule its DVs are judged by."""
+    return None if not hunt else (hunt[0], tuple(hunt[2:]))
 
 
 def union(seen, flags):

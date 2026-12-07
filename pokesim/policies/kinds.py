@@ -22,9 +22,9 @@ from .progression import BAG_SLOTS, Goal, at, bag_room, object_goal
 
 # Run fields every kind may write: what it gained, its last progress mark, a support trip under way,
 # the frames its clock left uncounted since that mark by why (collection.UNCOUNTED), the supplies it
-# prepared and the closest it came to its target.
+# prepared, the closest it came to its target, and the hunt number and cap invariants.allowance writes.
 BASE_RUN = frozenset({'gains', 'progress_mark', 'support_trip', 'budget_frames', 'supplies_prepared',
-                      'closest_distance'})
+                      'closest_distance', 'hunt_number', 'capped'})
 # The params the goal catalogue lists, each (name, type, about). A species param is a Pokédex number.
 SPECIES = ('species', 'species', 'the Pokémon to get')
 MAP = ('map', 'map', 'the map it is on')
@@ -365,7 +365,8 @@ class ReturnFossil(Kind):
 
 class Marathon(Kind):
     kind = 'marathon'
-    run = BASE_RUN | {'checkpoint', 'race_frames', 'healed_here'}
+    # 'race' is the race's number (marathon.written), taken when its first row is written.
+    run = BASE_RUN | {'checkpoint', 'race_frames', 'healed_here', 'race'}
     category = 'recreation'
     clock = marathon.BUDGET
     about = 'run the sightseeing race around the region'

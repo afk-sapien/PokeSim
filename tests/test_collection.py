@@ -530,11 +530,13 @@ def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
     # A frame a healthy hunt spends from its budget is no quiet (invariants.spare), so each read says the
     # frames it charged. A support trip, the walk back from it and a visit that sets the hunt aside charge
     # none, and so does the first read, with no frames before it. A charge carries the hunt it was charged
-    # to and that hunt's price at the read, so a goal that runs after it judges nothing. The read that
-    # spends the last of the budget charged its frames at the ended hunt's price, and the read after, with
-    # the project ended, charges none.
+    # to, that hunt's price at the read and its record, so a goal that runs after it judges nothing and the
+    # cap counts against the hunt charged (invariants.allowance). The read that spends the last of the
+    # budget charged its frames at the ended hunt's price, and the read after, with the project ended,
+    # charges none.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
+    project = c.project
     price = c.encounter_frames()
     assert price
     charged, frame = [], 0
@@ -544,12 +546,13 @@ def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
             frame += 120
             c.observe(state(frame=frame, map=MAPS[route], x=frame % 20), **kw)
             charged.append(c.charged)
-    hunt = (120, 'ditto', price)
+    hunt = (120, 'ditto', price, project)
     assert charged == [None, hunt] + [None] * 4 + [hunt] * 2 + [None] * 2
+    assert all(charge[3] is project for charge in charged if charge)
     c.remaining = 120
     frame += 120
     c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
-    assert c.project is None and c.charged == hunt
+    assert c.project is None and c.charged == hunt and c.charged[3] is project
     frame += 120
     c.observe(state(frame=frame, map=MAPS['ROUTE_2'], x=frame % 20))
     assert c.charged is None

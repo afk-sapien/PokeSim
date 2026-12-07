@@ -101,7 +101,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # each (MenuPart.block), and the block each key's refusal was last counted for (MenuPart.charge). Never saved.
         self.blocked = {}
         self.refused_by = {}
-        self.charged = {}
+        self.counted = {}
+        # The PlayClock frames the last search read charged to the running hunt, for invariants.spare, and the
+        # frame of that read (collection.observe_search). Never saved.
+        self.charged = self.search_clock = None
         # The PlayClock frame of the latest decision, which the decider passes to step. Never saved.
         self.clock = 0
         # The emulator replaces this with the store's trade preferences. Locked and offered partners are never released.
@@ -250,6 +253,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         ``self.memory`` is the host's view of the emulator's memory (``PolicyContext.mem``), not the
         ``Memory`` wrapper a step builds over it."""
         return None if self.memory is None else current_screen(self.memory, self.data.game)
+
+    def hunt_runs(self):
+        """The goal runs a search read may have charged, as the state holds them now (invariants.live)."""
+        from ..kinds import runs
+        return runs(self.collection)
 
     def on_restore(self):
         objects = self.nav.objects

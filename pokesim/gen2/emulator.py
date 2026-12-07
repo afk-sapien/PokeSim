@@ -26,7 +26,8 @@ from ..runtime.policy import BUTTONS, Action
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
-from ..runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, Supervisor, battle_key
+from ..runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, REPEAT_LOADS,
+                                   Supervisor, battle_key)
 from ..runtime.supervision import hold_report, report as stuck_report
 from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, worker_watch
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
@@ -205,6 +206,8 @@ class Emulator(EmulatorBase):
         self.play_clock = PlayClock(store.get('play_clock', {}))
         # A reset replaces the clock, so the store asks for the current one each time.
         store.clock = lambda: self.play_clock.frames
+        store.exempt = lambda: self.play_clock.exempt
+        store.settled = lambda: self.play_clock.settled
         from ..progress_events import GoalWatch
         self.goal_watch = store.goal_watch = self.policy.goal_watch = GoalWatch()
         from ..planning.league import gain_band
@@ -218,6 +221,8 @@ class Emulator(EmulatorBase):
         self.started_at = time.time()
         self.last_activity = time.monotonic()
         self.progress_frame = 0
+        # The PlayClock's exempt count when the progress clock last restarted (_check_guards).
+        self.progress_exempt = self.play_clock.exempt
         self.progress_key = None
         self.explored = set()
         # A worker restart goes on with the quiet stretch, so the watchdog's no_progress still comes.
@@ -519,16 +524,22 @@ class Emulator(EmulatorBase):
     def _report_marathon(self, snapshot):
         """Write the Johto Marathon's start and finish to the journal, each with a screenshot.
 
-        Checkpoint rows in the same queue go to progress_events instead.
+        Checkpoint rows in the same queue go to progress_events instead. A row a reload to a save taken
+        during the race already wrote is dropped (policies.marathon.written). Then, as after a Red, Blue or
+        Yellow decision (invariants.decided), the search read's charge goes to the goal the watch still
+        holds (invariants.spare) before the watch takes the goal now running.
         """
         from ..events import Event
+        from ..policies.marathon import written
         from ..progress_events import drain
-        from .marathon import take_events
-        for row in drain(self.store, take_events(self.policy)):
+        from .marathon import race, take_events
+        for row in drain(self.store, written(self.store, take_events(self.policy), race(self.policy))):
             self._event(Event(**row), snapshot)
         if watch := getattr(self, 'goal_watch', None):
             from .standdown import goal_key, hunt
-            watch.observe(self.store, *goal_key(self.policy), hunt=hunt(self.policy, snapshot))
+            invariants.spare(self, watch, self.policy)
+            watch.observe(self.store, *goal_key(self.policy), hunt=hunt(self.policy, snapshot),
+                          place=getattr(snapshot, 'map', None))
 
     def _event(self, event, snapshot):
         shot = self._shot_png()
@@ -713,6 +724,7 @@ class Emulator(EmulatorBase):
         key = progress_key(len(self.explored), len(self.history['maps']), snapshot)
         if key != self.progress_key:
             self.progress_key, self.progress_frame = key, self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stuck_frame = self.frame
             self.failure_streak = 0
             # A new key is activity, not durable progress, for the progress ledger.
@@ -725,6 +737,7 @@ class Emulator(EmulatorBase):
         if counters := getattr(self, 'invariants', None):
             counters.reset()
         self.progress_frame = self.screen_frame = self.stuck_frame = self.last_reload_frame = self.frame
+        self.progress_exempt = self.play_clock.exempt
         self.screen_key = self.progress_key = None
         self.invalid_frame = self.battle_frame = self.throws = None
         self._reward_check_frame = self.frame
@@ -739,7 +752,8 @@ class Emulator(EmulatorBase):
 
         The rung and the objectives under it stand down (standdown.py) and come back later, and the
         reloads start over for whatever runs next. A story goal has no rung to block, so it stays
-        flagged as stalled.
+        flagged as stalled. It returns the PlayClock frame the rung's stand-down ends, which the status's
+        help request waits for after a give-up for a third load of one save (Supervisor.climb).
         """
         from .standdown import rung_key, stalled_objectives, stand_down
         policy, snapshot = getattr(self, 'policy', None), getattr(self, 'snapshot', None)
@@ -747,7 +761,8 @@ class Emulator(EmulatorBase):
         if rung is None or not getattr(snapshot, 'started', False):
             return False
         capture.keep(self, 'give_up', why)
-        for key in [rung_key(rung), *stalled_objectives(policy, snapshot=snapshot)['keys']]:
+        until = stand_down(policy, rung_key(rung))
+        for key in stalled_objectives(policy, snapshot=snapshot)['keys']:
             stand_down(policy, key)
         label = goal.label if goal is not None else rung
         reloads = self.supervisor.reloads
@@ -757,7 +772,7 @@ class Emulator(EmulatorBase):
                           'help, so it waits while other goals run.', priority=HIGH), snapshot)
         policy.goal, policy.menu, policy.ladder_rung, policy.ladder_record = None, None, None, None
         self._reset_watch()
-        return True
+        return until
 
     def _parking(self, why):
         """How a stall for ``why`` sets the goal that stopped aside in place of a reload, or None when it cannot.
@@ -819,7 +834,7 @@ class Emulator(EmulatorBase):
         started, or power-cycle a game still in its intro when there is none."""
         from ..planning.pin import STUCK
         from .collection import league_run_under_way
-        Emulator._drop_pin(self, STUCK)
+        pinned = Emulator._drop_pin(self, STUCK)
         # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
         self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
         rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
@@ -828,7 +843,9 @@ class Emulator(EmulatorBase):
                                      battle=lambda: battle_key(self.snapshot),
                                      call_off=lambda: league_run_under_way(self.policy),
                                      entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: self.snapshot.map_name, played=lambda: self.play_clock.frames)
+                                     place=lambda: self.snapshot.map_name, played=lambda: self.play_clock.frames,
+                                     target=lambda: getattr(Emulator._reload_saves(self, since_frame, False, why)[2],
+                                                            'name', None))
         invariants.note_climb(self, rung.kind)
         if rung.kind in (GIVE_UP, PARK):
             return
@@ -861,7 +878,8 @@ class Emulator(EmulatorBase):
             report = False
         restored = None
         clock = self.play_clock.frames
-        from .standdown import carry_over, stalled_objectives
+        from .postgame import stalled_kind
+        from .standdown import carry_over, kind_key, stalled_objectives
         if self.snapshot is not None and (why == CANNOT_END or getattr(self.snapshot, 'in_battle', 0) == 2):
             # A boss battle the reload leaves is lost, though not everyone fainted, so the team trains
             # before it goes back in. note_boss_loss ignores trainers outside a boss room and the League.
@@ -869,8 +887,10 @@ class Emulator(EmulatorBase):
             if note is not None:
                 note(self.snapshot)
         stalled = stalled_objectives(self.policy, snapshot=self.snapshot)
+        kind = stalled_kind(self.policy, stalled['keys'])
         wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
         from .. import progress_events
+        capture.reload_row(self, why, target, pinned)
         progress_events.reload(self.store, why)
         if target:
             log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
@@ -891,6 +911,11 @@ class Emulator(EmulatorBase):
         called_off = False
         if restored:
             self.supervisor.loaded(rung, entry is not None and restored == entry)
+            if (rung.battle is None and entry is None
+                    and self.supervisor.reloaded(restored.name, target.name) >= REPEAT_LOADS and kind):
+                # A second load of one save with no durable progress between stands the search's kind down, so
+                # the next pick takes another kind in place of a new map of the same one.
+                stalled['keys'].append(kind_key(kind))
             carry_over(self.policy, stalled)
             if entry is not None and restored == entry:
                 from .collection import call_off_league, league_restarted
@@ -947,6 +972,7 @@ class Emulator(EmulatorBase):
         """Escalate from a gentle policy reset, to exploratory buttons, to reloading an older save."""
         if self.paused or self.manual_mode or self.preparation or self.store.get('trade_hold'):
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             return
         if guard := getattr(self, 'loop_guard', None):
             guard.looping(self.store)
@@ -959,6 +985,7 @@ class Emulator(EmulatorBase):
             # Standing still until the cartridge clock reaches another day is the plan, not a
             # stuck run. Reloading cannot hurry the clock and only rewinds the adventure.
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stall.frame = None
             self.waiting = True
             progress_ledger.of(self).hidden('idle')
@@ -968,6 +995,7 @@ class Emulator(EmulatorBase):
         self.waiting = bool(self.policy.waiting(snapshot))
         if self.waiting:
             self.progress_frame = self.frame
+            self.progress_exempt = self.play_clock.exempt
             self.stall.frame = None
             progress_ledger.of(self).hidden('waiting')
         limit, frame = config.STUCK_RELOAD_SECONDS * 60, self.frame
@@ -986,7 +1014,8 @@ class Emulator(EmulatorBase):
             self._unstick(self.battle_frame, CANNOT_END)
         elif frame - self.stuck_frame > limit:
             self._unstick(self.stuck_frame, 'stuck')
-        elif frame - self.progress_frame > 3 * limit:
+        elif frame - self.progress_frame - (self.play_clock.exempt - self.progress_exempt) > 3 * limit:
+            # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
         elif frame - self.screen_frame >= SCREEN_FRAMES:
             level = back_out(self.policy)

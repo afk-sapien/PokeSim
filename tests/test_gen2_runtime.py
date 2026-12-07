@@ -3172,7 +3172,7 @@ def test_a_phone_wait_by_the_pc_is_a_wait_not_a_frozen_screen(real_data):
         emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                               snapshot=here, frame=10 ** 6, last_reload_frame=0, policy=policy, failure_streak=0,
                               invalid_frame=None, battle_frame=None, stuck_frame=0, screen_frame=0, progress_frame=0,
-                              stall=SimpleNamespace(frame=5), waiting=False)
+                              play_clock=PlayClock(), progress_exempt=0, stall=SimpleNamespace(frame=5), waiting=False)
         emu._unstick = lambda since, why: reloads.append(why)
         emu._check_stall = lambda: None
         Emulator._check_guards(emu)

@@ -4,17 +4,24 @@ One engine runs every course. A course names its checkpoints, how a map is calle
 in the journal, and which maps are Pokémon Centers. Kanto's course is here. Johto's lives with the
 rest of Gen II in pokesim.gen2.marathon.
 """
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 from typing import Callable
 
+from ..state.schema import busy
 from ..strategy_data import MAPS, WORLD
 from .progression import Goal
 
+log = logging.getLogger(__name__)
 
 BUDGET = 180000
 INTERVAL = 1296000
 # Two minutes of game time with no step and no checkpoint ends a race.
 IDLE_LIMIT = 7200
+# The store key, outside the save, with the last number a race took and the rows written of the newest
+# KEPT_RACES races (written), so a reload to a save taken during a race writes none of its rows again.
+MARKS = 'marathon-marks-v1'
+KEPT_RACES = 8
 
 
 @dataclass(frozen=True)
@@ -144,10 +151,18 @@ def report(project, finished, course=KANTO):
             + ('The prize is permission to sit down.' if finished else 'The finish line can wait.'))
 
 
-def start_event(course=KANTO):
-    """The journal entry for crossing the starting line."""
-    return {'type': 'marathon', 'title': f'The {course.name} is on!', 'body': course.body,
-            'priority': 2, 'tags': 'runner'}
+def place(project, kind):
+    """The mark of a ``kind`` row (start, checkpoint or finish) of the race ``project`` runs: the race's
+    number, None until its first row is written (written), the kind and the checkpoints reached, counting
+    the starting line."""
+    return [project.get('race'), kind, project['checkpoint']]
+
+
+def start_event(course=KANTO, project=None):
+    """The journal entry for crossing the starting line, marked as the start of ``project`` when given."""
+    event = {'type': 'marathon', 'title': f'The {course.name} is on!', 'body': course.body,
+             'priority': 2, 'tags': 'runner'}
+    return {**event, 'race': place(project, 'start')} if project is not None else event
 
 
 def finished_title(course=KANTO):
@@ -169,4 +184,63 @@ def finish(records, project, finished, course=KANTO):
         text += ' First personal best!' if previous_best is None else (
             f' New personal best, {duration(previous_best - project["race_frames"])} faster!')
     return {'type': 'marathon', 'title': finished_title(course) if finished else f'{course.name} called off',
-            'body': text, 'priority': 2, 'tags': 'runner'}
+            'body': text, 'priority': 2, 'tags': 'runner', 'race': place(project, 'finish')}
+
+
+def written(store, rows, race=None):
+    """``rows``, a host's queue of journal entries and progress rows, less the race rows already written.
+
+    A start, checkpoint or finish row carries its mark (place). A race with no number takes the next one
+    from ``store`` when its first row comes here, and keeps it in ``race``, the running race's state, so
+    every save taken during the race holds it. A row whose mark the store keeps was written before a reload
+    to that save and is dropped. Any other marked row goes on with ``on_write``, which keeps its mark in the
+    transaction that writes the row (Event.on_write, progress_events.drain), so a row and its mark land
+    together or not at all. A row with no number, when no race runs or the store is busy, is written as it
+    is. Only the rows change: the race's records count a finish whether or not its row was dropped.
+    """
+    marks, kept = None, []
+    for row in rows:
+        mark = row.get('race') if isinstance(row, dict) else getattr(row, 'race', None)
+        if mark is None:
+            kept.append(row)
+            continue
+        number, kind, point = mark
+        marks = marks or store.get(MARKS) or {'last': 0, 'races': {}}
+        if number is None and race is not None:
+            number = race.get('race') or _number(store, marks, race)
+        if number is None:
+            kept.append(_unmarked(row))
+        elif [kind, point] not in marks['races'].get(str(number), []):
+            kept.append(_unmarked(row, lambda number=number, kind=kind, point=point: _keep(store, number, kind, point)))
+    return kept
+
+
+def _number(store, marks, race):
+    """Give ``race`` the next number, or None when the store is busy, so its rows go out unmarked."""
+    try:
+        store.set(MARKS, {**marks, 'last': marks['last'] + 1})
+    except Exception as error:
+        if not busy(error):
+            raise
+        log.warning('Marathon rows written without a race number, the database was busy: %s', error)
+        return None
+    marks['last'] += 1
+    race['race'] = marks['last']
+    return race['race']
+
+
+def _unmarked(row, on_write=None):
+    """``row`` with its mark taken off, and ``on_write`` to run with its write when given."""
+    if isinstance(row, dict):
+        row = {key: value for key, value in row.items() if key != 'race'}
+        return {**row, 'on_write': on_write} if on_write else row
+    return replace(row, race=None, on_write=on_write or row.on_write)
+
+
+def _keep(store, number, kind, point):
+    """Keep the mark of a written row, in the transaction that wrote it, for the newest KEPT_RACES races."""
+    marks = store.get(MARKS) or {'last': 0, 'races': {}}
+    races = marks['races']
+    races.setdefault(str(number), []).append([kind, point])
+    store.set(MARKS, {'last': max(marks['last'], number),
+                      'races': {key: races[key] for key in sorted(races, key=int)[-KEPT_RACES:]}})

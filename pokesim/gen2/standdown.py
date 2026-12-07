@@ -110,17 +110,19 @@ def goal_key(policy):
 
 
 def hunt(policy, snapshot):
-    """The running goal's target species and DV rule for the encounter counters, or None.
+    """The running goal's target species, DV rule, map and kind for the encounter counters, or None.
 
     It follows goal_key, so the counters land under the same goal. A target of None takes any
-    species, as a shiny session does, and a rule of None takes any DVs, as a collection hunt does.
+    species, as a shiny session does, and a rule of None takes any DVs, as a collection hunt does. A map
+    of None takes encounters anywhere (progress_events.GoalWatch).
     """
     collection = getattr(policy, 'collection', None)
     if not isinstance(collection, dict):
         return None
     from .kinds import running
     rules, record = running(collection)
-    return rules.counters(policy, snapshot, record) if rules else None
+    counters = rules.counters(policy, snapshot, record) if rules else None
+    return None if counters is None else (*counters, rules.place(record), rules.kind)
 
 
 def site_key(mid):
@@ -131,6 +133,12 @@ def site_key(mid):
 def rung_key(name):
     """A collection rung the stuck watchdog gave up on, once every reload replayed the same trouble."""
     return f'rung:{name}'
+
+
+def kind_key(kind):
+    """A kind of postgame search the stuck guard loaded one save for twice with no durable progress between
+    (docs/design/trained-out-adventure.md item 2)."""
+    return f'kind:{kind}'
 
 
 def team_key(team):
@@ -187,7 +195,8 @@ def stalled_objectives(policy, source=None, snapshot=None):
     so it never sets aside another goal while the one that stopped comes straight back. An activity that
     holds the collection, such as the box goal, goes by its own key (hold_key), the hunt rung by its
     target and the postgame rung by its search. A stalled trip for the Lucky Egg, which ``snapshot`` shows,
-    sets only the egg aside, never the training project.
+    sets only the egg aside, never the training project. A search is not what stalled while an errand the
+    last pick put first ran (``policy.picked``, pipeline.ERRANDS), so it stays.
     """
     state, goal = policy.collection, policy.goal
     if source == 'holds':
@@ -205,8 +214,11 @@ def stalled_objectives(policy, source=None, snapshot=None):
         if training.get('site') and not training.get('gained'):
             # A reload for lack of progress ends the stint, and a stint with no experience fails its site.
             keys.add(site_key(policy.data.map_ids[training['site']]))
+    from .pipeline import ERRANDS
     from .postgame import stall_key
-    search = stall_key(policy) if source == 'postgame' or source is None and not target else None
+    picked = getattr(policy, 'picked', None)
+    errand = picked is not None and picked[0] in ERRANDS
+    search = stall_key(policy) if source == 'postgame' or source is None and not target and not errand else None
     if search:
         keys.add(search)
     team = state.get('activity_team') if goal is not None and goal.key == 'collection_activity_team' else None
@@ -231,7 +243,9 @@ def carry_over(policy, stalled, failure=None):
     if training and train_key(training['identity']) in stalled['keys']:
         state['training'] = None
     from .postgame import finish, stall_key
-    if stall_key(policy) in stalled['keys']:
+    # A search whose kind stands down ends too, though the save restored it on another map.
+    activity = (state.get('postgame') or {}).get('activity')
+    if stall_key(policy) in stalled['keys'] or activity and kind_key(activity['kind']) in stalled['keys']:
         finish(policy)
     if stalled['team']:
         state.pop('activity_team', None)

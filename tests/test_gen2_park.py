@@ -41,7 +41,8 @@ def hunting(**extra):
                   snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 32', in_battle=0, hall_of_fame_count=0),
                   frame=100000, last_reload_frame=0, failure_streak=0, invalid_frame=None, battle_frame=None,
                   stuck_frame=100000 - STUCK_FRAMES - 1, screen_frame=100000, progress_frame=100000,
-                  supervisor=Supervisor(), play_clock=PlayClock(), adventure_seed=7, reloads=0, last_reload=0,
+                  supervisor=Supervisor(), play_clock=PlayClock(), progress_exempt=0, adventure_seed=7, reloads=0,
+                  last_reload=0,
                   _behind_barrier=lambda metadata: False, _load_state_file=loaded.append, _tick=lambda frames: None,
                   _state_bytes=lambda: b'', _clock_reading=lambda: None,
                   _event=lambda event, snapshot: events.append(event), _check_stall=lambda: None)

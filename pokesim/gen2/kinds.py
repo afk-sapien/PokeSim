@@ -40,18 +40,27 @@ class Kind(Rules):
         """The target species and DV rule the encounter counters take, or None (standdown.hunt)."""
         return None
 
+    def place(self, record):
+        """The map the goal searches, whose encounters alone count as its targets met (standdown.hunt), or
+        None for anywhere."""
+        return None
+
 
 class Hunt(Kind):
     """The Pokédex hunt's target, an encounter row the hunt walks until it catches the species."""
     kind = 'hunt'
-    # The walk's expected decisions, which a target from an older save or a replay fills in later.
-    run = frozenset({'expected'})
+    # The walk's expected decisions, which a target from an older save or a replay fills in later, and the
+    # number and cap invariants.allowance writes.
+    run = frozenset({'expected', 'hunt_number', 'capped'})
 
     def goal_key(self, record):
         return hunt_key(record['species']), ''
 
     def counters(self, policy, snapshot, record):
         return record['species'], None
+
+    def place(self, record):
+        return record.get('map')
 
 
 class Training(Kind):
@@ -73,11 +82,15 @@ class Activity(Kind):
     """A postgame activity. A kind with no class of its own walks its row as a search, as the old
     switch's last branch did."""
     kind = 'postgame'
-    # Every activity is suspended while other work holds the plan (policy.story).
-    run = frozenset({'suspended'})
+    # Every activity is suspended while other work holds the plan (policy.story). A search also takes the
+    # number and cap invariants.allowance writes.
+    run = frozenset({'suspended', 'hunt_number', 'capped'})
 
     def goal_key(self, record):
         return record['kind'], self.tier
+
+    def place(self, record):
+        return (self.search_row(record) or {}).get('map')
 
     def search_row(self, activity):
         """The encounter row a better-DV or shiny search walks, or None."""
@@ -103,7 +116,8 @@ class Activity(Kind):
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):
             return True
-        return self.searched(policy, snapshot, activity)
+        # A search that spared its cap (invariants.allowance) ends as at any other end.
+        return self.searched(policy, snapshot, activity) or bool(activity.get('capped'))
 
     def searched(self, policy, snapshot, activity):
         shinies = sum(mon.shiny for mon in pg.held(snapshot))
@@ -244,7 +258,8 @@ class Train(Activity):
 class Marathon(Activity):
     """A Johto Marathon race, whose clock runs on every step."""
     kind = 'postgame.marathon'
-    run = Activity.run | {'checkpoint', 'race_frames', 'gains', 'healed_here', 'progress_frame'}
+    # 'race' is the race's number (policies.marathon.written), taken when its first row is written.
+    run = Activity.run | {'checkpoint', 'race_frames', 'gains', 'healed_here', 'progress_frame', 'race'}
     tier = 'RACE'
 
     def observe(self, policy, snapshot, activity):
@@ -335,6 +350,12 @@ def running(collection):
     if record := collection.get('training'):
         return training(record), record
     return None, None
+
+
+def runs(collection):
+    """Every goal run the state holds now, any of them None: the postgame activity, the hunt target and the
+    training project (invariants.live)."""
+    return (collection.get('postgame') or {}).get('activity'), collection.get('target'), collection.get('training')
 
 
 def adopt(collection):

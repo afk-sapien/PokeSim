@@ -225,6 +225,24 @@ def test_a_project_budget_survives_a_restart_and_a_catch_makes_it_whole_again():
     assert 'budget:pidgey' not in restored.director.progress.get('progress_frames', {})
 
 
+def test_a_project_that_spared_its_cap_ends_as_at_its_budget():
+    """Each charge carries the project's record, and a project invariants.spare marked capped ends at the
+    next read as one out of budget does, with its budget left (docs/design/trained-out-adventure.md 7)."""
+    c = Collection()
+    c.project = {'method': 'grass', 'species': sid(16), 'key': 'pidgey', 'repeat': True, 'initial_count': 0,
+                 'catch_goal': 3}
+    project = c.project
+    c.remaining = 36000
+    start = state(map=MAPS['ROUTE_1'])
+    for frame in (0, 120):
+        c.observe(replace(start, frame=frame, in_battle=1))
+    assert c.charged[:2] == (120, 'pidgey') and c.charged[3] is project
+    project['capped'] = True
+    c.observe(replace(start, frame=240, in_battle=1))
+    assert c.project is None
+    assert c.director.outcomes[-1]['reason'] == 'Expedition time budget reached'
+
+
 def test_new_maps_reset_the_idle_count_but_not_the_failures_in_a_row():
     c = Collection()
     stand_downs(c.director)['ditto'] = 2

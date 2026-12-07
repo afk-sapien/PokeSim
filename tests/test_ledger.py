@@ -290,7 +290,8 @@ def test_a_held_rise_in_red_ends_the_ledgers_stretch_only_past_the_most_held(sto
 def test_a_gen2_progress_key_change_is_activity(store, clock):
     supervisor = Supervisor(store)
     gen2_read = dict(items=(), step_count=0, breeding_compatible=False)
-    emu = SimpleNamespace(supervisor=supervisor, frame=0, explored=set(), history={'maps': [1]}, progress_key=None)
+    emu = SimpleNamespace(supervisor=supervisor, frame=0, explored=set(), history={'maps': [1]}, progress_key=None,
+                          play_clock=SimpleNamespace(exempt=0))
     play(supervisor, clock, 0)
     clock.frames = 7 * MINUTE
     Gen2._watch_progress(emu, SimpleNamespace(**vars(read()), **gen2_read))
@@ -305,7 +306,8 @@ def test_gen2_idle_and_waiting_guards_reach_the_ledger(store, clock):
     play(supervisor, clock, 0)
     game = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                            snapshot=read(), frame=10 ** 6, last_reload_frame=0, supervisor=supervisor,
-                           stall=SimpleNamespace(frame=1), policy=SimpleNamespace(idle=lambda snapshot: True))
+                           stall=SimpleNamespace(frame=1), policy=SimpleNamespace(idle=lambda snapshot: True),
+                           play_clock=SimpleNamespace(exempt=0), progress_exempt=0)
     clock.frames = 9 * MINUTE
     Gen2._check_guards(game)
     game.policy = SimpleNamespace(idle=lambda snapshot: False, waiting=lambda snapshot: True, take_failure=lambda: None)

@@ -10,6 +10,10 @@ class PlayClock:
         # The frames a healthy hunt spent from its budget (invariants.spare), which count as no quiet. Every
         # quiet clock reads this one count, and it is kept in the same write as the frames.
         self.exempt = int(data.get('exempt', 0))
+        # The last number a hunt took and the frames each of the newest hunts spared (invariants.allowance),
+        # so a reload to an older save, which keeps a hunt's number in its record, never refills its cap.
+        self.hunts = int(data.get('hunts', 0))
+        self.spared = {int(number): int(frames) for number, frames in (data.get('spared') or {}).items()}
         # The frame of the last decision that ran spare, which every quiet threshold reads up to
         # (progress_events.settled). Not kept: the first read after a restart charges nothing.
         self.settled = None
@@ -27,7 +31,7 @@ class PlayClock:
     def restore(self, data):
         """Go on from the save ``data`` without taking back a frame played. The exempt count stays the live
         one: on the same game a save's is never above it, and a save from before an owner restart holds the
-        old game's count, which would hide that much quiet in the new one."""
+        old game's count, which would hide that much quiet in the new one. The hunt counts stay live too."""
         if data:
             other = PlayClock(data)
             self.frames = max(self.frames, other.frames)
@@ -36,7 +40,8 @@ class PlayClock:
 
     def state_dict(self):
         return {'frames': self.frames, 'initialized': self.initialized,
-                'lower_bound': self.lower_bound, 'exempt': self.exempt}
+                'lower_bound': self.lower_bound, 'exempt': self.exempt, 'hunts': self.hunts,
+                'spared': {str(number): frames for number, frames in self.spared.items()}}
 
     def status(self):
         seconds = self.frames // 60

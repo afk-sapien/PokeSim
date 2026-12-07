@@ -420,7 +420,7 @@ def test_an_item_task_the_game_keeps_refusing_stands_the_project_down(data):
     from pokesim.gen2.training import arrive, identity
     trainee = mon(90, box=None, position=1, level=30, held_item=data.items['PEARL'])
     policy, state = shareless_policy(data, [lead(), trainee], trainee)
-    policy.blocked, policy.refused_by, policy.charged, policy.decisions = {}, {}, {}, 1000
+    policy.blocked, policy.refused_by, policy.counted, policy.decisions = {}, {}, {}, 1000
     policy.goal = Goal('collection_equip', 'Give Exp. Share to 90', 'GOLDENROD_POKECENTER_1F', 9, 2)
     policy.clock = 0
     assert arrive(policy, state) == 'wait'
@@ -482,7 +482,7 @@ def test_a_finished_run_loops_the_league_instead_of_walking_the_grass(data, monk
     journey_of_postgame = postgame.journey
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(postgame, 'journey', journey_of_postgame)
-    monkeypatch.setattr(postgame, 'trainee', lambda policy, snapshot: None)
+    monkeypatch.setattr(postgame, 'trainee', lambda policy, snapshot, current_time: None)
     party = [mon(157 + i, box=None, position=i, level=100) for i in range(6)]
     state = snapshot(party)
     state.pockets = {'balls': []}
