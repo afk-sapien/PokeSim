@@ -12,7 +12,7 @@
     {"key": "boulder", "map": "PEWTER_GYM", "x": 4, "y": 2, "face": "up", "done_when": {"badges": 1}},
     {"key": "moon_trainer", "map": "MT_MOON_B2F", "object": "SUPER_NERD",
      "done_when": {"flags": ["EVENT_BEAT_MT_MOON_EXIT_SUPER_NERD"]}},
-    {"key": "fossil", "map": "MT_MOON_B2F", "object": "{fossil}", "done_when": {"flags": ["EVENT_GOT_{fossil}"]}},
+    {"key": "fossil", "map": "MT_MOON_B2F", "object": "{fossil}", "done_when": {"flags": ["EVENT_GOT_{fossil}"], "items": ["{fossil}"]}},
     {"key": "cascade", "gym": true, "done_when": {"badges": 2}},
     {"key": "bill", "map": "BILLS_HOUSE", "object": "BILL_POKEMON",
      "done_when": {"flags": ["EVENT_BILL_SAID_USE_CELL_SEPARATOR"]}},

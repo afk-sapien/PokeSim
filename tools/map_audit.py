@@ -211,8 +211,8 @@ def gen1_state(rows, done):
         for flag in facts.get('flags', ()):
             index = EVENTS[fill_choices(flag)]
             flags[index // 8] |= 1 << index % 8
-        items = [item for item in items + [ITEMS[name] for name in facts.get('items', ())]
-                 if item not in {ITEMS[name] for name in facts.get('drop', ())}]
+        items = [item for item in items + [ITEMS[fill_choices(name)] for name in facts.get('items', ())]
+                 if item not in {ITEMS[fill_choices(name)] for name in facts.get('drop', ())}]
         moves += facts.get('moves', [])
         badges |= facts.get('badges', 0)
         party = party or facts.get('party', False)

@@ -11,10 +11,12 @@ import pytest
 
 from pokesim.gen2 import ledger, quests, training
 from pokesim.gen2.data import GameData
-from pokesim.gen2.menus import PutAway, Toss
-from pokesim.gen2.standdown import standing_down
+from pokesim.gen2.menus import PutAway
+from pokesim.gen2.standdown import stand_down, standing_down
 from pokesim.gen2.teams import key
+from pokesim.planning.decide import BAG_FULL
 from pokesim.planning.monitor import Monitor
+from pokesim.stalls import runs_ended
 
 
 def game(version):
@@ -191,11 +193,84 @@ def test_a_tidy_for_a_prize_runs_with_no_training_project(crystal, monkeypatch):
     snapshot = view(crystal, [(spare, 3)])
     assert training.arrive(policy, snapshot) == 'a'
     assert policy.menu == PutAway(spare, 3)
-    # The PC refuses it, so it goes in the bin.
+    # The PC refuses it. A gift is never worth a toss, so the prize stands down and the spare stays.
     policy.menu = None
     monkeypatch.setattr(policy, 'allowed', lambda task, snapshot: not isinstance(task, PutAway), raising=False)
-    assert training.arrive(policy, snapshot) == 'a'
-    assert policy.menu == Toss(spare, 3)
+    assert training.arrive(policy, snapshot) == 'b'
+    assert policy.menu is None
+    assert standing_down(policy, tower.ROOM_KEY)
+
+
+def test_a_prize_tidy_never_puts_the_prize_itself_away(crystal, monkeypatch):
+    # 95 copies leave no room for five more, and every other entry is one a plan uses, so the prize's own
+    # stack is the only entry worth least. A tidy for a gift never picks the item it collects.
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Goal
+    prize = spares(crystal, 1)[0][0]
+    policy = policy_for(crystal, monkeypatch, Cartridge(crystal, state=3, reward=prize))
+    team = [mon(1), mon(2), mon(3)]
+    prepared(policy, team, monkeypatch)
+    goal = tower.journey(policy, view(crystal, kept(crystal)[:19] + [(prize, 95)], party=team), Goal)
+    assert policy.collection.get('tidy_item') != prize
+    assert goal is None or goal.key != 'collection_tidy'
+    assert standing_down(policy, tower.ROOM_KEY)
+
+
+def test_an_active_challenge_asks_no_tidy_while_the_prize_stands_down(crystal, monkeypatch):
+    # A refused tidy stands the prize down (gift_tidy). The challenge under way then asks again, and a tidy
+    # goal back would send the same walk to the PC over and over.
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Goal
+    prize = crystal.items['PROTEIN']
+    policy = policy_for(crystal, monkeypatch, Cartridge(crystal, state=3, reward=prize))
+    team = [mon(1), mon(2), mon(3)]
+    prepared(policy, team, monkeypatch)
+    stand_down(policy, tower.ROOM_KEY, failure=BAG_FULL.kind)
+    goal = tower.journey(policy, view(crystal, spares(crystal, 20, {prize}), party=team), Goal)
+    assert goal is None or goal.key not in ('collection_tidy', 'tower_enter')
+    assert 'tidy_for' not in policy.collection
+
+
+def test_make_room_asks_nothing_while_its_asker_stands_down(crystal, monkeypatch):
+    policy = policy_for(crystal, monkeypatch)
+    items = spares(crystal, 21)
+    gift = items[20][0]
+    stand_down(policy, 'gift', failure=BAG_FULL.kind)
+    assert ledger.make_room(policy, view(crystal, items[:20]), gift, 'gift') is False
+    assert 'tidy_for' not in policy.collection
+    # A bag that takes the gift needs no room, stand-down or not.
+    assert ledger.make_room(policy, view(crystal, items[:19]), gift, 'gift') is None
+
+
+def test_an_owed_prize_that_is_no_known_item_is_no_prize(crystal, monkeypatch, caplog):
+    from pokesim.gen2 import tower
+    from pokesim.gen2.policy import Goal
+    tower.unknown_prize.cache_clear()
+    # The item tables cover every byte but 0, no item at all.
+    unknown = 0
+    assert unknown not in crystal.item_attributes
+    policy = policy_for(crystal, monkeypatch, Cartridge(crystal, state=3, reward=unknown))
+    team = [mon(1), mon(2), mon(3)]
+    prepared(policy, team, monkeypatch)
+    snapshot = view(crystal, spares(crystal, 20), party=team)
+    with caplog.at_level('WARNING'):
+        assert tower.journey(policy, snapshot, Goal).key == 'tower_enter'
+        assert tower.journey(policy, snapshot, Goal).key == 'tower_enter'
+    assert sum('no known item' in record.getMessage() for record in caplog.records) == 1
+
+
+def test_a_gift_takes_a_copy_past_a_full_stack_into_a_free_entry(crystal, monkeypatch):
+    # The cartridge puts a copy past 99 into a free entry of its pocket (PutItemInPocket). Core's shortcuts
+    # refuse it (fits), but a gift is the game's own script, so it needs no walk to the PC first.
+    policy = policy_for(crystal, monkeypatch)
+    items = spares(crystal, 20)
+    gift = items[0][0]
+    roomy = view(crystal, [(gift, 99)] + items[1:19])
+    assert not ledger.fits(crystal, roomy, gift)
+    assert ledger.make_room(policy, roomy, gift, 'gift') is None
+    # With every entry taken, one copy goes to the PC and the stack stays.
+    goal = ledger.make_room(policy, view(crystal, [(gift, 99)] + items[1:20]), gift, 'gift')
+    assert goal.key == 'collection_tidy' and policy.collection['tidy_one']
 
 
 def test_a_tidy_the_game_refuses_stands_its_asker_down(crystal, monkeypatch):
@@ -333,3 +408,22 @@ def test_the_dragon_fang_waits_for_a_free_items_entry_and_the_story_goes_on(gold
     # With nothing to put away the walk to the fang goes on, since the story never stops.
     assert policy.story(snapshot(kept(gold)), None).key == 'rising'
     assert standing_down(policy, story.DRAGON_FANG_KEY)
+
+
+def test_a_level_goal_ends_a_run_only_when_the_trainee_rose_inside_the_project(crystal, monkeypatch):
+    from pokesim.gen2 import kinds
+    from pokesim.gen2.policy import Goal
+    policy = policy_for(crystal, monkeypatch)
+    # Two copies alike in species, trainer and DVs, with the one at level 100 first (training.find), so the
+    # goal reads as reached on the first decision though the project never ran.
+    party = [mon(1, level=100), mon(1, level=40)]
+    project = {'identity': training.identity(party[1]), 'target': 16, 'item': None, 'species': 16,
+               'terminal': True, 'level_goal': 100}
+    training.begin(policy, kinds.project(project))
+    assert training.journey(policy, view(crystal, [], party=party), Named(), Goal) is None
+    assert runs_ended(policy) == 0
+    # A trainee that began below its goal and reached it ended a run.
+    training.begin(policy, kinds.project(project))
+    policy.collection['training']['start_level'] = 99
+    assert training.journey(policy, view(crystal, [], party=party), Named(), Goal) is None
+    assert runs_ended(policy) == 1

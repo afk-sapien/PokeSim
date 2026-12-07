@@ -629,8 +629,9 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)
     if mon is None or mon.species != project['species'] and not project.get('terminal') or reached:
-        if reached:
-            # The trainee reached its level goal, a run ended normally.
+        if reached and mon.level > project.get('start_level', mon.level):
+            # The trainee rose to its level goal inside the project, a run ended normally. A goal met at the
+            # project's first decision, as by a copy alike in identity, ran nothing.
             ended(policy)
         state['training'] = None
         return None
@@ -642,7 +643,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
     if place is None and not project['item']:
         state['training'] = None
         return None
-    project = state['training'] = project.replace(site=place)
+    project = state['training'] = project.replace(site=place, start_level=project.get('start_level', mon.level))
     spot = {'map_name': place} if place else {}
     evo = next((evo for evo in data.species[mon.species]['evolutions'] if evo['species'] == project['target']), None)
     if (evo and not project.get('terminal') and wrong_time(evo, current_time)
@@ -755,16 +756,19 @@ def tidy_tasks(state, snapshot, item, count):
     """The ways to put the tidy's ``item`` away, best first. A full stack of the item coming back makes room by
     putting one copy away, never in the bin (ledger.room, tidy_goal). A spare entry picked to free an entry goes
     whole, even one of 99, and when a full item PC refuses it, which the policy then blocks for a while, it goes
-    in the bin instead, since it is the one worth least that no plan uses."""
+    in the bin instead, since it is the one worth least that no plan uses. A tidy for a gift only stores, since
+    a gift is never worth a stock thrown away."""
     if state.get('tidy_one'):
         return (StoreOne(item, quantity(snapshot, item)),)
+    if state.get('tidy_for'):
+        return (PutAway(item, count),)
     return (PutAway(item, count), Toss(item, count))
 
 
 def gift_tidy(policy, snapshot):
     """Put away the spare entry a reward, gift or pickup waits on (ledger.make_room), with or without a training
-    project. When the game refuses every way, the gift stands down for a full bag, so its giver is not talked
-    to again at once."""
+    project. When the PC refuses it, the gift stands down for a full bag, so its giver is not talked to again
+    at once and the spare stays in the bag."""
     state = policy.collection
     item = state.get('tidy_item')
     count = dict(snapshot.items).get(item)

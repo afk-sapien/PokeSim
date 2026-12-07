@@ -108,15 +108,16 @@ def open_row(s, key):
 
 def story_goal(snapshot, starter="bulbasaur", fossil="HELIX_FOSSIL", room=True):
     """The next story step. ``room`` off leaves out the PC visit that makes bag room (gift_room)."""
-    return gift_room(snapshot, _story_step(snapshot, starter, fossil, room), room)
+    return gift_room(snapshot, _story_step(snapshot, starter, fossil, room), room, fossil)
 
 
-def gift_room(s, goal, room=True):
+def gift_room(s, goal, room=True, fossil="HELIX_FOSSIL"):
     """``goal``, or first the PC visit that stores spent key items (bag_room) when ``goal`` is a story
     step that adds an item to a bag with no entry for it.
 
-    The step's row names what it adds in done_when "items". A giver, an item ball or the vending machine
-    refuses an item into a full bag without setting the step's event, so the walk to it repeated. An item
+    The step's row names what it adds in done_when "items", with ``fossil`` the fossil chosen. A giver, an
+    item ball or the vending machine refuses an item into a full bag without setting the step's event, so
+    the walk to it repeated. An item
     the step takes back ("drop") frees its entry first, as the warden takes the Gold Teeth before he gives
     HM04. The bike shop gives the Bicycle before it takes the voucher, so bicycle_goal makes that entry
     itself, as flash_goal and fly_goal do for theirs. With nothing spent to store, or ``room`` off, the
@@ -129,8 +130,8 @@ def gift_room(s, goal, room=True):
     except KeyError:
         return goal
     held = {item for item, qty in s.items if qty}
-    needed = (sum(ITEMS[name] not in held for name in done.get("items", ()))
-              - sum(ITEMS[name] in held for name in done.get("drop", ())))
+    named = lambda field: [ITEMS[story.fill(name, fossil=fossil)] for name in done.get(field, ())]  # noqa: E731
+    needed = sum(item not in held for item in named("items")) - sum(item in held for item in named("drop"))
     if len(s.items) + needed <= BAG_SLOTS:
         return goal
     visit = bag_room(s, needed) if room else None

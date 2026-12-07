@@ -1,5 +1,7 @@
 """Prepare a legal Crystal Battle Tower team and play a seven-opponent challenge."""
+from functools import cache
 from itertools import combinations
+import logging
 from types import SimpleNamespace
 
 from .menus import Give, Lead, Take, Teach, choose
@@ -16,6 +18,7 @@ from . import kinds
 from .teams import assemble, assembled, key, keys, no_room
 
 MACHINES = ((70, 'HM04'), (57, 'HM03'), (19, 'HM02'), (94, 'TM29'), (89, 'TM26'), (188, 'TM36'), (247, 'TM30'))
+log = logging.getLogger(__name__)
 
 
 def attack_value(data, mon, mid):
@@ -86,11 +89,20 @@ def prize_fits(snapshot, prize):
 def prize_room(policy, snapshot):
     """None when no won prize is owed or the bag takes it, else the walk that frees an Items entry first, or
     False when nothing can go. While a prize is owed the receptionist offers only the prize, never a new
-    challenge, so a talk with no room for it gets the full-bag refusal every time."""
+    challenge, so a talk with no room for it gets the full-bag refusal every time. A prize byte that names no
+    known item is no prize owed, said once in the log."""
     prize = battle_tower_prize(policy.memory, 'crystal')
     if prize is None:
         return None
+    if prize not in policy.data.item_attributes:
+        unknown_prize(prize)
+        return None
     return make_room(policy, snapshot, prize, ROOM_KEY, fit=prize_fits(snapshot, prize), entry=True)
+
+
+@cache
+def unknown_prize(prize):
+    log.warning('Battle Tower prize byte %d is no known item, so no prize is owed', prize)
 
 
 def cap_key(cap):

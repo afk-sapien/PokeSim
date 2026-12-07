@@ -21,7 +21,7 @@ from . import champion_shop
 from .champion_shop import SUPPLIES
 from .menus import Release
 from .release import headroom
-from .standdown import stand_down
+from .standdown import stand_down, standing_down
 
 # A Pokémon under this share of its HP sends the run to a Pokémon Center.
 HEAL_LINE = 0.6
@@ -486,7 +486,8 @@ def room(data, snapshot, goal, item, entry=False):
     No free entry takes a 100th copy (fits), so a full stack of ``item`` makes room, unless a plan uses it or it
     is outside the items pocket, which nothing puts away. It gives one copy to the PC and never goes in the bin
     (training.arrive), so a stack a plan spends later keeps 98. ``entry`` asks for a free entry whatever the bag
-    holds of ``item``, for a giver whose own rule is not the bag's (tower.prize_fits)."""
+    holds of ``item``, for a giver whose own rule is not the bag's (tower.prize_fits). A free entry never comes
+    from ``item``'s own stack, which is what the room is for."""
     if not entry and quantity(snapshot, item) >= STACK:
         return [unit for unit in units(data, snapshot) if unit.detail == item and unit.value != PRICELESS][:1] or None
     need = Need(pocket_slots={pocket(data, item): 1}) if entry else needs(data, snapshot, item)
@@ -495,7 +496,7 @@ def room(data, snapshot, goal, item, entry=False):
     answer = books.reserve(goal, need)
     if answer.ok:
         return []
-    return books.make_room(answer) or None
+    return books.make_room(answer, keep={('item', item)}) or None
 
 
 def quantity(snapshot, item):
@@ -517,6 +518,15 @@ def fits(data, snapshot, item, leaving=None):
              and pocket(data, leaving) == pocket(data, item))
     return all(len(snapshot.pockets.get(name, ())) - freed + count <= POCKET_SLOTS[name]
                for name, count in needs(data, snapshot, item).pocket_slots.items())
+
+
+def receives(data, snapshot, item):
+    """Whether a giver's script puts one more ``item`` in the bag: a stack of it below 99 or a free entry in its
+    pocket (PutItemInPocket). A free entry takes a copy past a full stack, unlike fits, which keeps Core's
+    check_room for the shortcuts."""
+    name = pocket(data, item)
+    entries = snapshot.pockets.get(name, ())
+    return any(entry == item and count < STACK for entry, count in entries) or len(entries) < POCKET_SLOTS[name]
 
 
 def catch_need(snapshot):
@@ -563,10 +573,13 @@ def make_room(policy, snapshot, item, asker, fit=None, entry=False):
 
     A giver turns a full pocket away and keeps the item, so talking on only repeats the refusal. The Battle
     Tower's receptionist answers every talk with the owed prize while it does not fit, and offers no new
-    challenge. ``fit`` is the giver's own rule when it is not the bag's (tower.prize_fits), with ``entry`` set
-    when only a free entry meets it."""
-    if fits(policy.data, snapshot, item) if fit is None else fit:
+    challenge. ``fit`` is the giver's own rule when it is not the script's (tower.prize_fits), with ``entry`` set
+    when only a free entry meets it. While ``asker`` stands down no tidy starts, whichever caller asks, so a
+    refused tidy (training.gift_tidy) does not send the walk to the PC again."""
+    if receives(policy.data, snapshot, item) if fit is None else fit:
         return None
+    if standing_down(policy, asker):
+        return False
     goal = tidy_goal(policy, snapshot, None, item, entry=entry, asker=asker)
     if goal is None:
         stand_down(policy, asker, failure=BAG_FULL.kind)

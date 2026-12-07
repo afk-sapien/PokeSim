@@ -170,6 +170,44 @@ def test_the_journal_says_once_that_the_story_waits_on_bag_room(tmp_path):
     assert [event.type for event in events] == ['bag_full']
 
 
+def test_the_journal_speaks_only_for_a_wait_this_decision_found(tmp_path):
+    # Steps that return before the story is planned, such as the settle after a map change, decide nothing,
+    # so a wait an earlier step found must not stand for them.
+    from pokesim.emulator import Emulator
+    policy = StrategicPolicy(7)
+    policy.nav.guided = lambda *args, **kwargs: 'up'
+    emulator = SimpleNamespace(policy=policy, store=Store(tmp_path))
+    unsold = KEPT[:-2] + ((ITEMS['MOON_STONE'], 1), (ITEMS['HM01'], 1))
+    fuji = flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI')
+    said = []
+    # Two full decisions, then a new map with a free entry, then the full bag again while the map settles.
+    for frame, area, items in ((0, 1, unsold), (60, 1, unsold), (120, 2, unsold[:19]), (130, 2, unsold)):
+        s = snap(frame=frame, map=area, party=PARTY, badges=0b1111, items=items, event_flags=fuji)
+        policy.step(PolicyContext(s, frame, bytearray(65536)))
+        events = []
+        Emulator._bag_wait_journal(emulator, events, s)
+        said += [event.type for event in events]
+    assert said == ['bag_full']
+
+
+def test_the_fossil_waits_for_a_bag_entry_like_every_story_gift():
+    # The fossil's giver keeps it while the bag is full, and only a fossil received sets the step's event
+    # (MtMoonB2F), so the step names the fossil chosen among what it adds.
+    from pokesim.policies.progression import Goal, gift_room
+    fossils = {ITEMS['DOME_FOSSIL'], ITEMS['HELIX_FOSSIL']}
+    unsold = tuple(entry for entry in KEPT[:-2] if entry[0] not in fossils) + tuple(
+        (ITEMS[name], 1) for name in ('MOON_STONE', 'HM01', 'HM03', 'HM04'))
+    s = snap(party=PARTY, badges=0b1111, items=unsold, event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_RESCUED_MR_FUJI'))
+    assert len(s.items) == 20 and first_sale(s, 'items', 'sale') is None and spent_items(s) == ()
+    fossil = Goal('fossil', 'Take a fossil', 'The fossil revives at Cinnabar')
+    assert bag_full_step(gift_room(s, fossil)) == 'fossil'
+    assert bag_full_step(gift_room(s, fossil, fossil='DOME_FOSSIL')) == 'fossil'
+    assert gift_room(replace(s, items=unsold[:19]), fossil, fossil='DOME_FOSSIL') is fossil
+    # A bag that holds the chosen fossil already has its entry.
+    held = unsold[:19] + ((ITEMS['DOME_FOSSIL'], 1),)
+    assert gift_room(replace(s, items=held), fossil, fossil='DOME_FOSSIL') is fossil
+
+
 def test_no_help_request_while_training_stands_in_for_a_story_step():
     # The stand-down writes a monitor failure and a journal line, and no director outcome, so no
     # goal_flap count and no help request come from it.

@@ -547,6 +547,9 @@ class StrategicPolicy(Policy):
         frame = s.frame
         pos = (s.map, s.x, s.y)
         self.decisions += 1
+        # The journal speaks only for a story wait this decision finds, and a step that returns before the
+        # story is planned finds none (Emulator._bag_wait_journal).
+        self.story_waits = None
         # A team member deposited at this PC visit stays until a later one (pcvalue.VisitTeam).
         self.pc.team = self.visit_team.observe(s.map, team_keys(s.party))
         # PC transfers briefly combine a new partner with the old slot's level.
@@ -626,7 +629,6 @@ class StrategicPolicy(Policy):
         # meet: the story is the pick until then and inside the League, and the plan placeholder after.
         # A stall sets the visit that stores spent key items aside, and the fetch it served then waits.
         room = not self._room_parked('bag_room')
-        self.story_waits = None
         if self.collection.completed_champion and s.map not in LEAGUE:
             # A run that reached the League without the Bicycle fetches it before planning the next project,
             # once the passage has taken it south of Victory Road. Against a project under way the errand and
