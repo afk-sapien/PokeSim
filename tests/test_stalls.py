@@ -206,3 +206,77 @@ def test_a_stalled_red_blue_or_yellow_run_asks_for_help():
     # The third reload in a row without progress asks too, as in Gold, Silver and Crystal.
     game.supervisor.reloads = STALL_RELOADS
     assert Emulator.help_request(game, {})['reason'] == 'The policy has stopped making game progress'
+
+
+def quiet_game(policy, **fields):
+    """A worker whose stall clock and quiet stretch started at frame 0, with the frames each sign of life
+    ended the quiet stretch at in ``quiet``."""
+    quiet = []
+    game = SimpleNamespace(stall=StallWatch(game_minutes=120, real_minutes=0), supervisor=Supervisor(),
+                           play_clock=SimpleNamespace(frames=0), paused=False, manual_mode=False, policy=policy,
+                           invariants=SimpleNamespace(quiet=SimpleNamespace(progress=quiet.append),
+                                                      help=lambda frames: None), quiet=quiet, **fields)
+    game.stall.progress(0, 0)
+    return game
+
+
+def test_a_gold_silver_or_crystal_filler_that_ends_its_runs_raises_no_help_request(monkeypatch):
+    """Three Battle Tower challenges played to their end at the level cap, with nothing new caught or
+    learned, are signs of life. A challenge that never ends still asks for help at 120 game minutes."""
+    from pokesim.gen2.emulator import Emulator as Gen2
+    from pokesim.stalls import ended
+    from test_gen2_quiet_collection import TEAM, gen2_look
+    monkeypatch.setattr('pokesim.gen2.postgame.tail', lambda data, mon: 1.0)
+    snapshot = gen2_look([TEAM])
+
+    def play(game, minutes, ends):
+        for minute in minutes:
+            if minute in ends:
+                ended(game.policy)
+            game.play_clock.frames = minute * MINUTE
+            Gen2._note_progress(game, snapshot, float(minute))
+            game.previous = snapshot
+        return game.supervisor.help_request(game.stall, game.play_clock.frames, invariant=None)
+
+    def gen2_game():
+        return quiet_game(SimpleNamespace(demand={}, collection={}), history={'maps': [1]}, previous=None,
+                          data=None)
+    cycles = gen2_game()
+    assert play(cycles, range(0, 201, 10), ends={50, 100, 150}) is None
+    assert cycles.stall.frame == 150 * MINUTE and cycles.quiet == [50 * MINUTE, 100 * MINUTE, 150 * MINUTE]
+    # A load that gives back a save's lower count is no sign of life.
+    cycles.policy.collection['runs_ended'] = 1
+    assert play(cycles, [210], ends=()) is None and cycles.stall.frame == 150 * MINUTE
+    never = gen2_game()
+    request = play(never, range(0, 131, 10), ends=())
+    assert request['reason'] == 'The policy has stopped making game progress' and never.quiet == []
+
+
+def test_a_red_blue_or_yellow_repeat_filler_that_ends_its_runs_raises_no_help_request():
+    """Three repeat projects the director records as completed, with nothing new caught, are signs of life. A
+    repeat project that never completes still asks for help at 120 game minutes."""
+    from test_events import snap
+    from pokesim.policies.director import AdventureDirector
+    reading = snap()
+    project = {'method': 'catch', 'key': 'catch:repeat', 'repeat': True}
+
+    def play(game, minutes, ends):
+        for minute in minutes:
+            if minute in ends:
+                game.policy.collection.director.finish(project, minute * MINUTE, True, 'Target reached')
+            game.play_clock.frames = minute * MINUTE
+            Emulator._note_progress(game, reading)
+        return Emulator.help_request(game, {})
+
+    def gen1_game():
+        return quiet_game(SimpleNamespace(collection=SimpleNamespace(director=AdventureDirector())),
+                          mem=SimpleNamespace(seen_maps={1}, championships=0))
+    cycles = gen1_game()
+    assert play(cycles, range(0, 201, 10), ends={50, 100, 150}) is None
+    assert cycles.stall.frame == 150 * MINUTE and cycles.quiet == [50 * MINUTE, 100 * MINUTE, 150 * MINUTE]
+    # A project set aside is no end of a run.
+    cycles.policy.collection.director.finish(project, 160 * MINUTE, False, 'Budget spent')
+    assert play(cycles, [170], ends=()) is None and cycles.stall.frame == 150 * MINUTE
+    never = gen1_game()
+    request = play(never, range(0, 131, 10), ends=())
+    assert request['reason'] == 'The policy has stopped making game progress' and never.quiet == []

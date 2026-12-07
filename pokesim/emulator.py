@@ -41,7 +41,7 @@ from .runtime.achievement import GAP
 from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
 from .runtime.supervision import report as stuck_report
 from .screen import W_OPTIONS
-from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, worker_watch  # noqa: F401
+from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, run_ended, worker_watch  # noqa: F401
 from .strategy_data import ITEMS, MAPS
 
 LEAGUE = {MAPS[name] for name in ('LORELEIS_ROOM', 'BRUNOS_ROOM', 'AGATHAS_ROOM', 'LANCES_ROOM', 'CHAMPIONS_ROOM', 'HALL_OF_FAME')}
@@ -488,12 +488,17 @@ class Emulator(EmulatorBase):
     def _note_progress(self, snap):
         """Restart the stall clocks on any achievement (Supervisor.progressed), which also starts the
         ladder again. A journal entry alone is not one, so neither a replay after a reload nor a gift
-        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes."""
+        loop restarts them. A rise in Pokémon held is one until stalls.GEN1_HELD_RISE goes. A goal run that
+        ended normally (stalls.run_ended) restarts the stall clock and the quiet stretch and leaves the
+        ladder alone."""
         reasons = self.supervisor.progressed(snap, len(self.mem.seen_maps), self.mem.championships,
                                              held(snap) if GEN1_HELD_RISE else None)
         invariants.achieved(self, reasons)
+        lived = run_ended(self, getattr(self, 'policy', None))
+        if lived:
+            invariants.note_progress(self)
         stall = getattr(self, 'stall', None)
-        if stall is not None and reasons:
+        if stall is not None and (reasons or lived):
             stall.progress(self.play_clock.frames, time.time())
 
     def _observe_snapshot(self):
@@ -657,10 +662,11 @@ class Emulator(EmulatorBase):
 
     def _reset_watch(self):
         """Restart the guard clocks from the current frame, which a reload has just rewound, and the invariant
-        counters' reads of the policy and party it restored."""
+        counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
+        restored policy, so a reload never counts as one (stalls.run_ended)."""
         self.stuck_frame = self.last_reload_frame = self.frame
         self.last_reload = time.time()
-        self.invalid_frame = self.battle_frame = self.throws = self.parked = None
+        self.invalid_frame = self.battle_frame = self.throws = self.parked = self.runs_seen = None
         if counters := getattr(self, 'invariants', None):
             counters.reset()
 

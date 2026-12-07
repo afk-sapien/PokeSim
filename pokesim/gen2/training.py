@@ -8,6 +8,7 @@ from pokecore.identity import family
 from ..planning.decide import BAG_FULL
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
+from ..stalls import ended
 from .facts import facts
 from .ledger import fight_room, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, project_scope, site_key,
@@ -626,8 +627,11 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         project = begin(policy, kinds.project(
             {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}))
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
-    if (mon is None or mon.species != project['species'] and not project.get('terminal')
-            or not project.get('item') and mon.level >= project.get('level_goal', 100)):
+    reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)
+    if mon is None or mon.species != project['species'] and not project.get('terminal') or reached:
+        if reached:
+            # The trainee reached its level goal, a run ended normally.
+            ended(policy)
         state['training'] = None
         return None
     if project.get('terminal'):

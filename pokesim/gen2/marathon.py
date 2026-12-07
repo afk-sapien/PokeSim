@@ -15,6 +15,7 @@ starting line. The untimed way to New Bark Town may use both, which a player in 
 """
 from .. import progress_events
 from ..policies import marathon as engine
+from ..stalls import ended
 
 NAME = 'Johto Marathon'
 # Towns in course order, out and back, with the tile the runner stands on.
@@ -138,6 +139,8 @@ def done(policy, snapshot, activity):
 def finish(policy, activity):
     data = records(policy)
     finished = activity['checkpoint'] == len(course(policy.data).points)
+    if finished:
+        ended(policy)
     races = dict(data['records'])
     events(policy).append(engine.finish(races, activity, finished, course(policy.data)))
     policy.collection['marathon'] = {**data, 'records': races, 'next': policy.clock + engine.INTERVAL, 'clock': CLOCK}

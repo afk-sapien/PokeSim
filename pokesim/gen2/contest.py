@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 from ..shiny import shiny_bytes
+from ..stalls import ended
 from .ledger import make_room
 from .menus import choose
 from pokecore.gen2.ram import Memory
@@ -125,6 +126,7 @@ def journey(policy, snapshot, Goal, *, force=False):
         policy.collection['contest_result'] = {'first_place': mem.byte('wBugContestFirstPlaceWinnerID') == 1}
         policy.collection.pop('contest', None)
         policy.completed['contest'] = snapshot.frame
+        ended(policy)
         return None
     if policy.decisions - state['started'] > ENTER_DECISIONS:
         # The gate was never reached, so walking there again at once would only repeat the trouble.

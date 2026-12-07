@@ -9,6 +9,7 @@ from pokecore.gen2.state import TOWER_PRIZE_COPIES, battle_tower_prize
 from ..planning.ledger import FIELD_MOVES
 from ..planning.monitor import STAND_DOWNS, STOOD_DOWN, Backoff
 from ..planning.stance import TRAVEL
+from ..stalls import ended
 from .ledger import STACK, make_room
 from .standdown import DECISION_FRAMES, monitor, stand_down, standing_down
 from . import kinds
@@ -266,6 +267,8 @@ def journey(policy, snapshot, Goal):
             policy.collection['tower_result'] = {'wins': state.get('wins', 0), 'level': state['cap']}
             policy.completed['tower'] = snapshot.frame
             record_result(policy, state['cap'], state.get('wins', 0))
+            # A challenge played to its end, won or lost, is a sign of life for the stall watch.
+            ended(policy)
         if 'previous_training' in state:
             from .training import begin
             begin(policy, state['previous_training'])
