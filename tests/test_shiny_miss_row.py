@@ -3,8 +3,9 @@
 The row is written once per battle. It names the reason, the balls in the bag by class when the shiny was
 met, and a battle id, the frame the shiny was first seen. A battle that wrote a catch writes no row. A
 shiny that leaves the battle on its own, with no catch, no knockout of the foe and no run by the player,
-writes a row with that reason once the battle is over. The Master Ball goes to a shiny last, and only
-once no legendary is still missing.
+writes a row with that reason once the battle is over and a blackout is ruled out. A watch that did not
+see the battle begin, such as one started by a worker restart inside the battle, writes no row. The Master
+Ball goes to a shiny last, and only once no legendary is still missing.
 """
 from dataclasses import replace
 import os
@@ -15,7 +16,7 @@ import pytest
 
 from pokecore.gen1 import W_ENEMY_MON
 
-LEFT = 'left by its own move'
+LEFT = 'it knows a move that ends the battle'
 QUIET = 'the battle ended with no catch, no knockout and no run'
 
 
@@ -60,6 +61,16 @@ def rows(emu):
     return [call[0][0][0] for call in emu._handle_events.call_args_list]
 
 
+def begin(met):
+    """The decision before ``met``'s battle, out of battle at the same place, so the watch sees it begin."""
+    return replace(met, frame=met.frame - 60, in_battle=0, enemy_shiny=False)
+
+
+def moved(snapshot, frames=60):
+    """A later decision out of battle with the player one step on, which rules out a blackout."""
+    return replace(snapshot, frame=snapshot.frame + frames, x=snapshot.x + 1)
+
+
 def test_gen1_a_shiny_gets_the_master_ball_last_and_never_while_a_legendary_is_missing():
     from test_strategy import mon
 
@@ -92,6 +103,7 @@ def test_gen1_a_shiny_the_reserve_refuses_names_the_reserve(monkeypatch):
     assert policy.reserve_refused
     emu = gen1_emulator()
     emu.policy = policy
+    emu._report_missed_shiny(begin(met))
     assert emu._report_missed_shiny(met)
     event, = rows(emu)
     assert event.title == 'Shiny Pikachu could not be caught: the last free slot is kept for a better copy'
@@ -101,7 +113,9 @@ def test_the_row_names_the_balls_by_class_when_met_and_the_battle():
     from pokesim.events import LOW
     from pokesim.strategy_data import ITEMS
     emu = gen1_emulator()
-    assert emu._report_missed_shiny(shiny(frame=4321, items=((ITEMS['MASTER_BALL'], 1),)))
+    met = shiny(frame=4321, items=((ITEMS['MASTER_BALL'], 1),))
+    emu._report_missed_shiny(begin(met))
+    assert emu._report_missed_shiny(met)
     event, = rows(emu)
     assert (event.type, event.priority) == ('shiny_missed', LOW)
     assert event.title == 'Shiny Pikachu could not be caught: only the Master Ball, kept for a legendary'
@@ -112,11 +126,14 @@ def test_the_row_names_the_balls_by_class_when_met_and_the_battle():
 def test_a_battle_that_wrote_a_catch_writes_no_miss_row():
     emu = gen1_emulator()
     met = shiny()
+    emu._report_missed_shiny(begin(met))
     assert not emu._report_missed_shiny(met)
     # The last ball caught it, and the battle's closing text still shows the shiny with an empty bag.
     emu.catch_tracker.caught += 1
     emu._report_missed_shiny(replace(met, frame=met.frame + 60, items=()))
-    emu._report_missed_shiny(replace(met, frame=met.frame + 120, in_battle=0, enemy_shiny=False))
+    over = replace(met, frame=met.frame + 120, in_battle=0, enemy_shiny=False)
+    emu._report_missed_shiny(over)
+    emu._report_missed_shiny(moved(over))
     assert rows(emu) == []
 
 
@@ -125,14 +142,57 @@ def test_a_shiny_that_leaves_on_its_own_writes_one_row_after_the_battle(ends, re
     met = shiny()
     over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
     emu = gen1_emulator(foe_moves=(gen1_ending_move() if ends else 33, 33, 0, 0))
+    emu._report_missed_shiny(begin(met))
     assert not emu._report_missed_shiny(met)
     assert rows(emu) == []
     assert not emu._report_missed_shiny(over)
-    assert not emu._report_missed_shiny(replace(over, frame=over.frame + 60))
+    # The row waits until a blackout is ruled out, here by the player moving on.
+    assert rows(emu) == []
+    assert not emu._report_missed_shiny(moved(over))
+    assert not emu._report_missed_shiny(moved(over, 120))
     event, = rows(emu)
     assert event.title == f'Shiny Pikachu could not be caught: {reason}'
     assert 'Bag when met: 4 balls and 0 Master Balls.' in event.body
     assert f'Battle id {met.frame}.' in event.body
+
+
+def test_a_blackout_read_after_the_battle_mode_cleared_writes_no_left_row():
+    """Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout
+    (planning.losses.LastBattle), then heal the party and warp it to the last healing place."""
+    from test_strategy import mon
+    met = shiny()
+    emu = gen1_emulator(foe_moves=(gen1_ending_move(), 0, 0, 0))
+    cleared = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
+    fainted = replace(cleared, frame=cleared.frame + 60, party=(mon(hp=0),))
+    healed = replace(cleared, frame=fainted.frame + 300, map=2, x=3, y=4)
+    for snapshot in (begin(met), met, cleared, fainted, healed, moved(healed)):
+        emu._report_missed_shiny(snapshot)
+    assert rows(emu) == []
+
+
+def test_a_held_left_row_is_written_when_the_next_battle_begins():
+    met = shiny()
+    over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
+    emu = gen1_emulator(foe_moves=(gen1_ending_move(), 0, 0, 0))
+    for snapshot in (begin(met), met, over, replace(over, frame=over.frame + 60)):
+        emu._report_missed_shiny(snapshot)
+    assert rows(emu) == []
+    # A new battle at the same place: the player had control again, so no blackout followed.
+    emu._report_missed_shiny(replace(over, frame=over.frame + 120, in_battle=1, enemy_species=16))
+    event, = rows(emu)
+    assert event.title == f'Shiny Pikachu could not be caught: {LEFT}'
+
+
+@pytest.mark.parametrize('case', ['left', 'notice'])
+def test_a_watch_that_did_not_see_the_battle_begin_writes_no_row(case):
+    # A worker restart inside a caught shiny's closing text: the watch starts after the catch, so its catch
+    # count already holds the catch, and the last ball left the bag empty.
+    met = shiny(items=()) if case == 'notice' else shiny()
+    over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
+    emu = gen1_emulator(foe_moves=(gen1_ending_move(), 0, 0, 0))
+    for snapshot in (met, replace(met, frame=met.frame + 60), over, moved(over)):
+        emu._report_missed_shiny(snapshot)
+    assert rows(emu) == []
 
 
 @pytest.mark.parametrize('case', ['run', 'reload', 'knockout', 'catch', 'blackout', 'notice', 'no hook'])
@@ -142,6 +202,7 @@ def test_no_left_row_when_the_battle_ended_another_way(case):
     met = shiny()
     over = replace(met, frame=met.frame + 600, in_battle=0, enemy_shiny=False)
     emu = gen1_emulator(foe_moves=(gen1_ending_move(), 0, 0, 0), hooked=case != 'no hook')
+    emu._report_missed_shiny(begin(met))
     emu._report_missed_shiny(replace(met, items=()) if case == 'notice' else met)
     later = replace(met, frame=met.frame + 100)
     if case == 'run':
@@ -160,6 +221,7 @@ def test_no_left_row_when_the_battle_ended_another_way(case):
         assert len(rows(emu)) == 1 and rows(emu)[0].title.endswith('no balls')
         over = replace(over, items=((ITEMS['POKE_BALL'], 4),))
     emu._report_missed_shiny(over)
+    emu._report_missed_shiny(moved(over))
     assert len(rows(emu)) == (case == 'notice')
 
 
@@ -197,10 +259,11 @@ def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(gen2_data, monkeypat
     assert policy.shiny_missed == 'the last free slot is kept for a better copy'
 
 
-def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(gen2_data):
+def gen2_met(data):
+    """A Gen II emulator with no cartridge that saw a wild battle begin and met a shiny that knows a move
+    that ends the battle, and the snapshot it met the shiny in."""
     from pokesim.gen2.emulator import Emulator
     from pokesim.gen2.policy import Policy
-    data = gen2_data
     ends = min(mid for mid, move in data.moves.items() if move.get('effect') == 'EFFECT_TELEPORT')
     emu = Emulator.__new__(Emulator)
     emu.manual_mode, emu.paused, emu._event = False, False, Mock()
@@ -209,10 +272,39 @@ def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(gen2_data):
     emu.policy.reads = SimpleNamespace(battle=SimpleNamespace(battle_type=0),
                                        enemy=SimpleNamespace(moves=(ends, 33, 0, 0)))
     met = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=1, enemy_hp=60, frame=7000, battle_type=0,
-                          bug_contest=False, all_fainted=False, pockets={'balls': [(data.items['ULTRA_BALL'], 3)]})
+                          bug_contest=False, all_fainted=False, pockets={'balls': [(data.items['ULTRA_BALL'], 3)]},
+                          map=data.map_ids['ROUTE_34'], x=5, y=5)
+    assert not emu._report_missed_shiny(later(met, -60, in_battle=0, enemy_shiny=False))
     assert not emu._report_missed_shiny(met)
-    over = SimpleNamespace(**{**vars(met), 'in_battle': 0, 'enemy_shiny': False, 'frame': 7600})
+    return emu, met
+
+
+def later(snapshot, frames, **changes):
+    return SimpleNamespace(**{**vars(snapshot), 'frame': snapshot.frame + frames, **changes})
+
+
+def gen2_rows(emu):
+    return [call[0][0] for call in emu._event.call_args_list]
+
+
+def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(gen2_data):
+    emu, met = gen2_met(gen2_data)
+    over = later(met, 600, in_battle=0, enemy_shiny=False)
     assert not emu._report_missed_shiny(over)
-    (event, _), = [call[0] for call in emu._event.call_args_list]
+    assert gen2_rows(emu) == []
+    assert not emu._report_missed_shiny(later(over, 60, x=6))
+    event, = gen2_rows(emu)
     assert event.title.endswith(f'could not be caught: {LEFT}')
     assert 'Bag when met: 3 balls and 0 Master Balls.' in event.body and 'Battle id 7000.' in event.body
+
+
+def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(gen2_data):
+    # The battle mode clears first, then the party's hit points show the blackout under the whited-out text,
+    # then the party is healed and warped (planning.losses.LastBattle).
+    emu, met = gen2_met(gen2_data)
+    cleared = later(met, 600, in_battle=0, enemy_shiny=False)
+    fainted = later(cleared, 60, all_fainted=True)
+    healed = later(fainted, 300, all_fainted=False, map=gen2_data.map_ids['ROUTE_34'] + 1)
+    for snapshot in (cleared, fainted, healed, later(healed, 60, x=6)):
+        emu._report_missed_shiny(snapshot)
+    assert gen2_rows(emu) == []

@@ -1481,8 +1481,12 @@ class Collection:
                 project.pop('budget_frames', None)
             # A hunt that spared its cap (invariants.allowance) ends as one out of budget.
             out = self.remaining <= 0 or project.get('capped')
+            if project.get('comeback_start', -math.inf) > self.clock:
+                # A save taken up on a clock behind the one the comeback started on, as a replay on the
+                # save's frames, counts its bound from this read.
+                project['comeback_start'] = self.clock
             if project.get('comeback') and not finished and not s.in_battle:
-                # A comeback also ends once the frames since its pick reach its bound (comeback_bound),
+                # A comeback also ends once the frames since its start reach its bound (comeback_bound),
                 # but never inside a battle, since that battle's catch is its point.
                 out = out or self.clock - project.get('comeback_start', self.clock) >= project.get('comeback_budget', math.inf)
             if finished or (out and (project['method'] != 'train' or not s.in_battle)):
@@ -1751,11 +1755,6 @@ class Collection:
         # A catch is progress that gives the budget back, so a hunt's budget covers its first catch.
         project['expected_frames'] = ((travel.get(project['key']) or 0) * FRAMES_PER_TILE
                                       + kind_frames({**project, 'catch_goal': 1}, self.wild))
-        if project.get('comeback'):
-            # The walk in counts against a comeback's bound, so its clock starts at the pick.
-            project['comeback_start'] = self.clock
-        else:
-            self.dry_comeback = False
         appearances =(self.league_rotation(s, project, self.league_appearances)
                        if project['method'] == 'rematch' else None)
         project['initial_owned'] = list(s.owned)
@@ -1773,6 +1772,13 @@ class Collection:
     def _start(self, s, nav, project, appearances, weighed):
         """Start ``project``, the pick's new project, with the League ``appearances`` it counted."""
         self.project = GoalRun.start(project, kinds.rules(project['method']))
+        if project.get('comeback'):
+            # The walk in counts against a comeback's bound, so its clock starts with the project.
+            self.project['comeback_start'] = self.clock
+        else:
+            # A dry comeback gives the next draw to the lap, and only a project that really starts, not
+            # one picked while another goal takes the turn, uses that draw up.
+            self.dry_comeback = False
         if self.repeats is not None:
             self.repeats.began(project['key'], s.money)
         if appearances is not None:

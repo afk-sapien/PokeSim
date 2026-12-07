@@ -156,10 +156,9 @@ class BattlePart:
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
                              if shiny and not catch and not snapshot.bug_contest else None)
-        # A shiny or missing entry whose foe can end the battle on its own turn gets a ball first, since a
-        # weakening hit, a switch or a status move each gives it that turn.
-        leaves = (catch and (shiny or catch_species not in snapshot.owned) and catch_species not in LEGENDARY_DEX
-                  and self.foe_can_leave(battle, enemy))
+        # A catch target other than a legendary whose foe can end the battle on its own turn gets a ball
+        # first, since a weakening hit, a switch or a status move each gives it that turn.
+        leaves = catch and catch_species not in LEGENDARY_DEX and self.foe_can_leave(battle, enemy)
         weaken = self.capture_move(snapshot) if catch and not leaves else None
         roaming = self.roamer(snapshot)
         trapped = battle.trapped

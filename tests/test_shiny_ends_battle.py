@@ -1,13 +1,16 @@
-"""A shiny that can end a wild battle itself gets a ball on the first menu, before any switch or status move.
+"""A catch target that can end a wild battle itself gets a ball on the first menu, before any switch or
+status move.
 
-A wild Pokémon that knows a move that ends a wild battle can leave on its own turn, and a shiny that leaves
+A wild Pokémon that knows a move that ends a wild battle can leave on its own turn, and a target that leaves
 is gone. A switch, a status move or a weakening hit each gives it that turn. So when the foe knows such a
-move the catch branch throws first, with the best ball the reserve allows.
+move the catch branch throws first.
 
-The rule is for any catch target, a shiny or a missing entry. The first two tests build the battle for each
-generation with no cartridge: a weak lead with one plain hit, a healthy partner with a sleep move, balls in
-the bag and a full-HP foe that knows a move that ends a wild battle. Without the rule the policy switches in
-the sleeper or chips with the lead, and the foe gets its turn.
+The rule is for every catch target other than a legendary: a shiny, a missing entry, a kept copy of an owned
+species and a useful capture. A legendary keeps its own order, the Master Ball first and status before a
+throw. The first two tests build the battle for each generation with no cartridge: a weak lead with one
+plain hit, a healthy partner with a sleep move, balls in the bag and a full-HP foe that knows a move that
+ends a wild battle. Without the rule the policy switches in the sleeper or chips with the lead, and the foe
+gets its turn.
 
 The replay needs a private checkpoint kept as a scenario under the data folder: a Yellow run 16 frames into
 a wild battle with a shiny that knows such a move, before the first menu. The save carries no policy state,
@@ -25,8 +28,8 @@ import pytest
 TARGETS = ('shiny', 'missing')
 
 
-@pytest.mark.parametrize('target', TARGETS)
-def test_gen1_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(target):
+@pytest.mark.parametrize('target', (*TARGETS, 'repeat', 'useful'))
+def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target):
     from test_events import snap
     from test_strategy import mon
 
@@ -37,15 +40,23 @@ def test_gen1_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(ta
     tackle = 33
     lead = mon(level=5, hp=20, max_hp=20, moves=(tackle, 0, 0, 0), pp=(35, 0, 0, 0), attack=10, special=10)
     partner = mon(level=40, hp=120, max_hp=120, moves=(sleep, tackle, 0, 0), pp=(15, 35, 0, 0))
+    if target == 'useful':
+        # A useful capture is caught only by a catcher the foe cannot hurt much, which then chips it first.
+        lead = mon(level=40, hp=120, max_hp=120, moves=(tackle, 0, 0, 0), pp=(35, 0, 0, 0))
     foe = mon(level=20, hp=60, max_hp=60, moves=(ends, tackle, 0, 0), pp=(20, 35, 0, 0))
-    shiny = target == 'shiny'
-    # The foe is the party's own species, owned for the shiny and missing for the other case.
+    shiny, missing = target == 'shiny', target == 'missing'
+    # The foe is the party's own species: missing for one case and owned for the others. The kept copy is the
+    # species a better-copy hunt is after, and the useful capture is one the PC would keep.
     snapshot = snap(party=(lead, partner), in_battle=1, battle_type=0, enemy_species=foe.species, enemy_level=20,
-                    enemy_shiny=shiny, owned=frozenset({1} if shiny else {4}),
+                    enemy_shiny=shiny, owned=frozenset({4} if missing else {1}),
                     items=((ITEMS['POKE_BALL'], 20), (ITEMS['GREAT_BALL'], 10)))
-    choice = choose_battle(snapshot, lead, foe, 0, collect_missing=not shiny)
+    choice = choose_battle(snapshot, lead, foe, 0, collect_missing=missing,
+                           repeat_species=foe.species if target == 'repeat' else None,
+                           keeps=(lambda: True) if target == 'useful' else None)
     assert choice.kind == 'item', choice
-    assert snapshot.items[choice.index][0] == ITEMS['GREAT_BALL'], choice
+    # A useful capture keeps its own ball, the cheaper one for an easy catch.
+    balls = {ITEMS['POKE_BALL'], ITEMS['GREAT_BALL']} if target == 'useful' else {ITEMS['GREAT_BALL']}
+    assert snapshot.items[choice.index][0] in balls, choice
 
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
@@ -68,13 +79,18 @@ def gen2_memory(enemy):
                            read=lambda name, size: blocks.get(name, bytes(size))[:size])
 
 
-@pytest.mark.parametrize('target', TARGETS)
-def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(gen2_data, target):
+@pytest.mark.parametrize('target', (*TARGETS, 'returned'))
+def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(gen2_data, target, monkeypatch):
     from battle_fakes import fight
 
+    from pokesim.gen2 import release
     from pokesim.gen2.policy import Policy
     data = gen2_data
     policy = Policy(data)
+    if target == 'returned':
+        # A returned species comes back for a better copy, which the PC would keep.
+        policy.returned = {1}
+        monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: True)
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
     policy.needed_move = lambda snapshot: 0
     policy.remedy = lambda *args, **kwargs: False
@@ -91,10 +107,10 @@ def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(ge
     partner = member(40, 120, (sleep, tackle, 0, 0), (15, 35, 0, 0), (60, 60, 60, 60, 60))
     shiny = target == 'shiny'
     poke, great = data.items['POKE_BALL'], data.items['GREAT_BALL']
-    # The foe is the party's own species, owned for the shiny and missing for the other case.
+    # The foe is the party's own species, missing for one case and owned for the others.
     snapshot = SimpleNamespace(party=(lead, partner), stored=(), text='FIGHT', tiles=(), map=data.map_ids['ROUTE_34'],
                                in_battle=1, enemy_species=1, enemy_level=20, enemy_hp=60, enemy_max_hp=60,
-                               owned={1} if shiny else {4}, can_catch=True, badges=65535, money=10000,
+                               owned={4} if target == 'missing' else {1}, can_catch=True, badges=65535, money=10000,
                                pockets={'balls': [(poke, 20), (great, 10)]}, box_counts=(0,) * 14, active_box=0,
                                roamers=(), enemy_shiny=shiny, bug_contest=False, event=lambda name: False)
     mem = gen2_memory({'species': 1, 'hp': 60, 'stats': (30, 30, 30, 30, 30), 'moves': (ends, tackle, 0, 0),

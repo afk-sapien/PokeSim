@@ -1,7 +1,7 @@
 """A Gen I species past its SEARCH_BUDGET searches for a better copy comes back as one bounded hunt, the
 comeback, only in place of a League lap at the money cap: while a perfect wild copy would still be kept, while
 its price per frame beats the lap's measured gain, and while its chance of a better copy inside its bound is
-above COMEBACK_FLOOR. Its bound runs from the pick, and a dry one gives the next draw back to the lap.
+above COMEBACK_FLOOR. Its bound runs from its start, and a dry one gives the next draw back to the lap.
 """
 import json
 import random
@@ -137,6 +137,25 @@ def test_a_comeback_ends_at_its_bound_outside_a_battle_and_the_next_draw_is_the_
     assert restored.dry_comeback
 
 
+def test_a_comeback_saved_on_a_later_clock_is_bound_from_its_first_read():
+    # A replay runs on the save's frames, which can be behind the play clock the live comeback started on.
+    c = Collection()
+    c.project = dict(comeback('back', 132), comeback_start=10000, comeback_budget=6000)
+    c.clock = 5000
+    c.observe(state(frame=120, map=MAPS['ROUTE_1']))
+    assert c.project is not None and c.project['comeback_start'] == 5000
+    c.clock = 11000
+    c.observe(state(frame=240, map=MAPS['ROUTE_1']))
+    assert c.project is None and c.dry_comeback
+
+
+def started(picked):
+    """Start the pick's project, as the policy does once the goal the pick gave takes the turn."""
+    goal, inner, start = picked
+    if start is not None:
+        start()
+
+
 def drawn(c, project):
     """``c``'s pick from a draw that offers only ``project``, ten tiles away."""
     projects = {project['key']: project}
@@ -149,14 +168,19 @@ def drawn(c, project):
     return c.pick(snapshot, Navigator(), random.Random(4), Goal('collect_plan', 'Plan', 'Plan'))
 
 
-def test_a_comeback_is_bound_from_its_pick_and_a_dry_one_ends_at_the_next_other_pick():
+def test_a_comeback_is_bound_from_its_start_and_a_dry_one_ends_when_another_project_starts():
     c = Collection()
     c.dry_comeback = True
     c.clock = 5000
     back = comeback('back', 113)
-    assert drawn(c, back) is not None
-    # The walk in counts against the bound, so it starts at the pick.
-    assert back['comeback_start'] == 5000 and c.dry_comeback
+    started(drawn(c, back))
+    # The walk in counts against the bound, so it starts with the project.
+    assert c.project['comeback_start'] == 5000 and c.dry_comeback
+    c.project = None
     other = {'key': 'other', 'method': 'grass', 'map': MAPS['ROUTE_1'], 'species': sid(16)}
-    assert drawn(c, other) is not None
-    assert 'comeback_start' not in other and not c.dry_comeback
+    picked = drawn(c, other)
+    assert picked is not None and picked[2] is not None
+    # Another goal may take the turn from the pick, so the lap keeps its turn until the other project starts.
+    assert c.dry_comeback
+    started(picked)
+    assert 'comeback_start' not in c.project and not c.dry_comeback

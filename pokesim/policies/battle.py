@@ -581,9 +581,10 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if not balls:
             # A shiny gets the Master Ball last, once every other ball is spent.
             return Decision('item', master, reason='Secure the shiny with the Master Ball')
-        if not legendary and (shiny or missing_species) and can_leave(enemy):
+        if not legendary and can_leave(enemy):
             # The foe can end the battle on its own turn, and a switch, status move or weakening hit
-            # each gives it that turn.
+            # each gives it that turn. A legendary keeps its own order: the Master Ball first, and status
+            # before a throw at its low catch rate, with the retreat and retry if it leaves.
             return Decision('item', balls[-1][0], reason='Throw first, since the foe knows a move that ends a wild battle')
         healing = healing_item(snapshot.items,me,incoming)
         if me.hp <= incoming * 1.5 and healing is not None:
@@ -622,6 +623,9 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         ball_index, ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
         if enemy.hp <= enemy.max_hp * 0.35 or enemy.status or not moves:
             return Decision("item", ball_index, reason="Catch a missing species, a needed partner, or a stronger reserve")
+        if not legendary and can_leave(enemy):
+            # A weakening hit gives the foe the turn it can end the battle on.
+            return Decision('item', ball_index, reason='Throw first, since the foe knows a move that ends a wild battle')
         weakening = [(score, k) for score, k in moves
                      if 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
         if weakening:
