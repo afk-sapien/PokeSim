@@ -623,6 +623,17 @@ def pushes_out(rows, needed, active_box=None):
     return any(row is new or not may_go_for(row, new.rarity) for row in releases(rows, needed, active_box))
 
 
+def release_bar(rows, needed, active_box=None):
+    """The rarity a new copy, last in ``rows``, must not be above for the visit it brings to release no
+    rarer copy (pushes_out): the rarest rated copy that visit would release other than the new one, or
+    None when the visit releases none, or only requests and copies with no DVs to rate."""
+    if needed <= 0:
+        return None
+    new = rows[-1]
+    return min((row.rarity for row in releases(rows, needed, active_box)
+                if row is not new and not may_go_for(row, math.inf)), default=None)
+
+
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')
 ORDER = {'spare': 1, 'kept': 2}
 

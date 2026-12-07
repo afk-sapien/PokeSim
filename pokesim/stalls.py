@@ -10,6 +10,9 @@ from .state import journal
 log = logging.getLogger(__name__)
 
 FRAMES_PER_GAME_MINUTE = 3600
+# The game minutes without an achievement that the replay gate's stall watch counts as a stall. The
+# collection's comeback hunt ends inside it (collection.comeback_bound).
+GATE_QUIET = 20
 # The first autosave after progress, kept under this name so a capture can start from before the stall.
 BEFORE_STALL_CHECKPOINT = 'before-stall.state'
 # The journal kinds a Red, Blue or Yellow scenario report lists as achievements. A managed trade is

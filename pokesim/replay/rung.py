@@ -20,6 +20,7 @@ import statistics
 import sys
 
 from pokecore.gen1 import H_RANDOM_ADD, H_RANDOM_SUB
+from pokesim.stalls import GATE_QUIET as GATE_QUIET
 
 # hRandomAdd and hRandomSub in pret/pokered, which Yellow keeps. Gold, Silver and Crystal read theirs from the symbols.
 GEN1_RANDOM = (H_RANDOM_ADD, H_RANDOM_SUB)
@@ -39,7 +40,6 @@ GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'more chances t
 # reviewed baseline rewrite. Its stall watch is shorter than the snapshot's to fit the batch.
 GATE_SEEDS = (7, 8, 9)
 GATE_FRAMES = 108000
-GATE_QUIET = 20
 GATE_WASTE_POINTS = 2.0
 GATE_FURTHER_POINTS = 10.0
 GATE_TIMEOUT = 1800

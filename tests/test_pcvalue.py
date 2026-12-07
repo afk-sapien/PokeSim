@@ -476,6 +476,17 @@ def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
     assert judge(better, alone, headroom=BOX_RESERVE).replaces == (alone[0],)
 
 
+def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
+    rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    rows = rate([*pidgeys, mon(19, (0, 2), dvs=common), mon(19, (9, 0), 5, dvs=(0, 12, 12, 12, 12))])
+    # With room left no visit comes, so any copy may be caught.
+    assert pcvalue.release_bar(rows, 0) is None
+    # A visit for one takes the old Rattata, and one for two the rarer Pidgey too.
+    assert pcvalue.release_bar(rows, 1) == rows[2].rarity
+    assert pcvalue.release_bar(rows, 2) == rows[1].rarity < rows[2].rarity
+
+
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE
     assert pcvalue.catch_visit(BOX_RESERVE + 1) == 0

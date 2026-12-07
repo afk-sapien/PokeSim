@@ -26,6 +26,16 @@ def quality_catch(odds):
     return QUALITY * odds * odds / 2
 
 
+def rarer_catch(odds, chance):
+    """What the next catch is worth to a species whose best copy has DV tail ``odds`` when a met copy
+    passes only with ``chance``, at most ``odds``, as a Gen I copy must be pcvalue.RARITY_STEP times rarer.
+
+    A wild copy's own tail is uniform, so one that passes sits at ``chance / 2`` on average and lowers the
+    tail by ``odds - chance / 2``. With ``chance`` equal to ``odds`` this is quality_catch.
+    """
+    return QUALITY * chance * (odds - chance / 2)
+
+
 def rematch(short, gain=SMALL):
     """A rematch while ``short``, the purse below what it needs, is worth what the prize funds: one unit.
     At the cap the prize funds nothing, so it is worth ``gain``, what its experience buys the party."""
