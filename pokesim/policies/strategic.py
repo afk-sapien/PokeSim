@@ -839,6 +839,8 @@ class StrategicPolicy(Policy):
             missing = SPECIES.get(s.enemy_species, {}).get('dex') not in s.owned
             targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
                                                      self.catch_rating(s), self.goal_watch) == s.enemy_species
+            self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
+                                            self.collection.refusal)
             if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
                                        or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
                 self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch

@@ -118,6 +118,25 @@ def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_once_a_battl
     assert watch.decided(replace(wild, in_battle=2), Decision('fight'), 'fish hunt', pcvalue.SPARE) is None
 
 
+def test_a_park_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal(caplog, monkeypatch):
+    # The park battle's menu left the battle before the only refusal line, so its hunts logged none.
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.screen import Screen
+    from test_capture_diversity import collection
+    from test_strategy import menu
+    monkeypatch.setattr(pcvalue, 'verdict', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.SPARE))
+    policy = StrategicPolicy(7)
+    state = collection(enemy_species=sid(67), enemy_level=41)
+    policy.collection.project = {'species': sid(67), 'method': 'safari', 'repeat': True, 'map': state.map,
+                                 'key': 'safari-key'}
+    memory = menu({12: 'BALL', 14: 'ROCK'}, (1, 12), top=(1, 12))
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        policy._dispatch(state, Screen(memory), 'safari', memory)
+        policy._dispatch(state, Screen(memory), 'safari', memory)
+    assert [record.getMessage() for record in caplog.records] == [
+        'A wild hunt target was refused: spare, safari hunt']
+
+
 def test_a_hunt_that_refuses_its_target_gives_the_refusal():
     c = Collection()
     c.project = {'species': sid(13), 'method': 'grass', 'repeat': True, 'map': 51}

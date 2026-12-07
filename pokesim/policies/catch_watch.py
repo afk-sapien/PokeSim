@@ -57,13 +57,18 @@ class CatchWatch:
 
     def decided(self, snapshot, decision, hunt, refusal=None):
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
-        last the battle made. The first ``refusal`` of the hunt's own target in a wild battle logs the
-        refused line, which it returns, and None otherwise."""
+        last the battle made. A ``refusal`` logs as in target_refused, whose line it returns."""
         if self.battle is None and decision.catch:
             self.battle = {'held': held(snapshot), 'balls': sum(balls(snapshot).values()), 'hunt': hunt,
                            'wiped': False}
         if self.battle is not None:
             self.battle['last'] = decision.kind
+        return self.target_refused(snapshot, hunt, refusal)
+
+    def target_refused(self, snapshot, hunt, refusal):
+        """Each catch rule's answer for the foe. The first ``refusal`` of the hunt's own target in a wild
+        battle logs the refused line, which it returns, and None otherwise. The park battle, whose balls
+        are not the bag's, asks only this."""
         if not refusal or hunt == 'no hunt' or snapshot.in_battle != 1 or self.refused:
             return None
         self.refused = True
