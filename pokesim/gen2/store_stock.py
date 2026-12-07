@@ -293,17 +293,30 @@ def store_key(item):
     return f'store:{item}'
 
 
+def bought(errand, snapshot):
+    """Whether the errand's item count rose since it started, which is its gain. An errand saved before the
+    count was kept has none, so it reads as no gain, as it did."""
+    held = errand.get('held')
+    return held is not None and dict(snapshot.items).get(errand['item'], 0) > held
+
+
 def journey(policy, snapshot, Goal):
     """Walk to the clerk who sells a needed extra item, when the money covers one."""
     state = policy.collection
     wanted = needs(policy, snapshot)
     errand = state.get('store')
-    if errand and (errand['item'] not in wanted or policy.decisions - errand['started'] > STORE_DECISIONS):
-        if errand['item'] in wanted:
-            stand_down(policy, store_key(errand['item']))
-        state.pop('store', None)
-        errand = None
     data = policy.data
+    if errand:
+        item, gained = errand['item'], bought(errand, snapshot)
+        # An errand that bought some of its item and then ran out of money made progress. It closes with no
+        # stand-down and comes back when the purse covers one again. One that bought nothing stands down
+        # once its decisions run out.
+        broke = gained and snapshot.money < price(data, item)
+        if item not in wanted or broke or policy.decisions - errand['started'] > STORE_DECISIONS:
+            if item in wanted and not gained:
+                stand_down(policy, store_key(item))
+            state.pop('store', None)
+            errand = None
     for item, count in wanted.items():
         cost = price(data, item)
         if standing_down(policy, store_key(item)) or not cost or snapshot.money < cost:
@@ -313,7 +326,8 @@ def journey(policy, snapshot, Goal):
                 if item not in stock(data, shop) or not policy.clerk_present(snapshot, entry, shop):
                     continue
                 if errand is None or errand['item'] != item:
-                    errand = {'item': item, 'started': policy.decisions, 'tries': 0}
+                    errand = {'item': item, 'started': policy.decisions, 'tries': 0,
+                              'held': dict(snapshot.items).get(item, 0)}
                 state['store'] = {**errand, 'amount': min(count, snapshot.money // cost)}
                 label = f'Buy a {data.item_names.get(item, item)} at the department store'
                 return policy.person(snapshot, 'collection_store', label, entry['constant'], shop['script'])

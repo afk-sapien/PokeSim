@@ -239,6 +239,54 @@ def test_coin_purchase_never_takes_the_purse_under_the_rematch_floor():
     assert c.remaining==0
 
 
+def coin_visit(money, stop=None):
+    """A prize visit at the coin counter from no coins and a purse of ``money``. Each read whose goal is the
+    counter buys 50 coins for 1,000, until the goal ends the visit or ``stop`` holds for the read. Returns the
+    collection and its last read."""
+    c = Collection()
+    c.project = {'method': 'prize', 'species': sid(137), 'map': MAPS['GAME_CORNER_PRIZE_ROOM'], 'key': 'prize'}
+    c.remaining = 100000
+    s = state(items=((ITEMS['COIN_CASE'], 1),), coins=0, money=money, map=MAPS['GAME_CORNER'], frame=0)
+    c.observe(s)
+    while c.goal(s) is not None and not (stop and stop(s)):
+        s = replace(s, coins=s.coins + 50, money=s.money - COINS_PRICE, frame=s.frame + 120)
+        c.observe(s)
+    return c, s
+
+
+@pytest.mark.parametrize('end', ['floor', 'abandon'])
+def test_a_coin_visit_that_bought_coins_is_progress_and_does_not_stand_down(end):
+    # The coins a visit buys are its gain, so a visit that stops on the rematch floor after buying ends advanced
+    # and comes back at its offer line, a purse of 20,000. Both ends read the same gain. A Red run's visits each
+    # stood down instead, and the fourth in a row read as a retry loop.
+    c, s = coin_visit(20000, stop=(lambda s: s.coins == 100) if end == 'abandon' else None)
+    if end == 'floor':
+        assert s.money - COINS_PRICE < funds_needed(s) <= s.money and c.remaining == 0
+        c.observe(replace(s, frame=s.frame + 120))
+    else:
+        c.abandon('No encounter, training gain, or new route in two minutes')
+    assert c.project is None and s.coins > 0
+    outcome = c.director.outcomes[-1]
+    assert outcome['key'] == 'prize' and outcome['status'] == 'advanced'
+    assert outcome['gains']['coins'] == s.coins
+    assert 'prize' not in c.director.monitor.stood_down()
+    assert not c.director.waiting('prize', c.clock)
+
+
+def test_a_coin_visit_whose_first_buy_is_under_the_floor_stands_down(monkeypatch):
+    # The offer line holds, but the first buy would already take the purse under the rematch floor. The visit
+    # buys nothing, which is no gain, so it stands down as before and waits instead of walking back at once.
+    import pokesim.policies.ledger as ledger
+    monkeypatch.setattr(ledger, 'funds_needed', lambda s: 19500)
+    c, s = coin_visit(20000)
+    assert s.coins == 0 and c.remaining == 0
+    c.observe(replace(s, frame=s.frame + 120))
+    assert c.project is None
+    outcome = c.director.outcomes[-1]
+    assert outcome['key'] == 'prize' and outcome['status'] == 'deferred' and not outcome['gains']
+    assert c.director.waiting('prize', c.clock)
+
+
 @pytest.mark.parametrize('version,cost', [('red',9999),('blue',6500),('yellow',9999)])
 def test_porygon_prize_cost_follows_the_cartridge(version,cost):
     c=Collection()

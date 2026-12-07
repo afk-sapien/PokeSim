@@ -447,6 +447,16 @@ class Prize(Kind):
     kind = 'prize'
     about = 'exchange Game Corner coins for a Pokémon'
     params = (SPECIES,)
+    # The coins held when the visit started, so the coins it buys are its gain.
+    run = BASE_RUN | {'initial_coins'}
+
+    def finished(self, view, run):
+        # A visit that buys coins and then stops on the rematch floor made progress. It ends advanced with no
+        # stand-down and comes back when the purse reaches the offer line again.
+        bought = view.s.coins - run.setdefault('initial_coins', view.s.coins)
+        if bought > 0:
+            run.setdefault('gains', {})['coins'] = bought
+        return super().finished(view, run)
 
     def target(self, view, p):
         s, collection = view.s, view.collection
