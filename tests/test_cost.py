@@ -35,19 +35,36 @@ def test_a_catch_pays_its_encounters_and_a_fixed_overhead_per_catch():
 
         def cast(self, rod, map_id, species):
             return 40, 0.8
-    per_battle = cost.FRAMES_PER_BATTLE + 8 * cost.FRAMES_PER_TILE
+    per_battle = cost.GEN1_BATTLE_FRAMES['grass'] + 8 * cost.FRAMES_PER_TILE
     assert cost.catch_frames(Odds(), 'grass', 1, 16) == 5 * per_battle + cost.FRAMES_PER_CATCH
     assert cost.catch_frames(Odds(), 'surf', 1, 16, needed=3) == pytest.approx(3 * (5 * per_battle + cost.FRAMES_PER_CATCH))
-    rod = cost.FRAMES_PER_CAST + 0.8 * cost.FRAMES_PER_BATTLE
+    rod = cost.FRAMES_PER_CAST + 0.8 * cost.GEN1_BATTLE_FRAMES['fish']
     assert cost.catch_frames(Odds(), 'fish', 1, 129, rod='OLD_ROD') == 2.5 * rod + cost.FRAMES_PER_CATCH
     # With no cartridge, a catch meets its target in one encounter of ten, ten steps apart.
     unpriced = cost.catch_frames(None, 'grass', 1, 16)
-    assert unpriced == 10 * (cost.FRAMES_PER_BATTLE + 10 * cost.FRAMES_PER_TILE) + cost.FRAMES_PER_CATCH
+    assert unpriced == 10 * (cost.GEN1_BATTLE_FRAMES['grass'] + 10 * cost.FRAMES_PER_TILE) + cost.FRAMES_PER_CATCH
     # A species the table never holds costs as much as the rarest slot can.
     class Absent(Odds):
         def encounter(self, method, map_id, species):
             return 0, 8
     assert cost.catch_frames(Absent(), 'grass', 1, 16) == 100 * per_battle + cost.FRAMES_PER_CATCH
+
+
+def test_a_gen1_wild_battle_is_priced_by_how_it_was_met():
+    class Odds:
+        def encounter(self, method, map_id, species):
+            return 20, 8
+
+        def cast(self, rod, map_id, species):
+            return 40, 0.8
+    battle = cost.GEN1_BATTLE_FRAMES
+    for method in ('grass', 'surf', 'safari'):
+        per_battle = battle[method] + 8 * cost.FRAMES_PER_TILE
+        assert cost.catch_frames(Odds(), method, 1, 16) == 5 * per_battle + cost.FRAMES_PER_CATCH
+    rod = cost.FRAMES_PER_CAST + 0.8 * battle['fish']
+    assert cost.catch_frames(Odds(), 'fish', 1, 129, rod='OLD_ROD') == 2.5 * rod + cost.FRAMES_PER_CATCH
+    # A park battle is the shortest and a hooked one the longest. No surf hunt was measured, so surf takes grass.
+    assert battle['safari'] < battle['grass'] == battle['surf'] < battle['fish']
 
 
 @pytest.mark.parametrize('version', ['red', 'blue', 'yellow'])

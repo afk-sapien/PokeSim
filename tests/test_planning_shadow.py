@@ -112,7 +112,7 @@ def test_gen1_catches_are_priced_from_the_cartridge_odds():
     assert common.expected_frames == cost.catch_frames(Odds(), 'grass', 12, 1) < rare.expected_frames
     rod = candidate({'method': 'fish', 'species': 1, 'key': 'c', 'map': 12, 'rod': 'SUPER_ROD'}, 0, {}, False,
                     set(), Odds())
-    assert rod.expected_frames == 4 * (cost.FRAMES_PER_CAST + cost.FRAMES_PER_BATTLE / 2) + cost.FRAMES_PER_CATCH
+    assert rod.expected_frames == 4 * (cost.FRAMES_PER_CAST + cost.GEN1_BATTLE_FRAMES['fish'] / 2) + cost.FRAMES_PER_CATCH
 
 
 def test_an_overworld_errand_takes_the_tier_and_value_of_the_goal_it_unblocks():
