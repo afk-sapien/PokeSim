@@ -452,16 +452,12 @@ def copies_short(policy, snapshot):
 
 def hunt_wanted(policy, snapshot):
     """``wanted`` for the Pokédex hunt, as a function of the species. A copy only linked adventures ask
-    for is hunted while one more fits without a rated copy going for it (release.supply_room). Once
-    copies kept for trade filled the boxes, each such catch released another kept copy, and that
+    for is hunted while the battle would keep the worst copy the hunt may meet (release.keeps_worst_copy).
+    Once copies kept for trade filled the boxes, each such catch released another kept copy, and that
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
-    each that way in under an hour. The PC is rated once, and only when such a copy comes up. Each
-    species is answered once, though the encounter table lists most of them on many rows."""
-    from .release import supply_room
-
-    @cache
-    def room():
-        return supply_room(policy, snapshot)
+    each that way in under an hour. The PC is rated only when such a copy comes up. Each species is
+    answered once, though the encounter table lists most of them on many rows."""
+    from .release import keeps_worst_copy
 
     @cache
     def short():
@@ -469,7 +465,8 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
-        return own_wanted(policy, snapshot, species) or peer_wanted(policy, snapshot, species, short) and room()
+        return (own_wanted(policy, snapshot, species)
+                or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species))
     return hunted
 
 

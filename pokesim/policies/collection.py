@@ -364,6 +364,8 @@ PASS_FLOOR = 0.10
 # A wild copy with perfect DVs, the best a hunt can meet. A DV hunt is offered only while the PC would
 # keep one (improves), since otherwise no met copy can pass.
 PERFECT_WILD = (15, 15, 15, 15, 15)
+# Why a hunt for a linked adventure's copy ends once its battle runs from the target (Collection.keeps_worst_copy).
+PEER_COPY_UNKEPT = 'The PC no longer keeps every copy this hunt may meet'
 
 
 def hunt_chance(tails, species, bars=None):
@@ -1090,6 +1092,17 @@ class Collection:
         self.peer_demand = dict(requests)
         self.demand_until = self.clock + DEMAND_FRAMES
 
+    def keeps_worst_copy(self, s, species):
+        """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt
+        may meet (pcvalue.WORST_WILD), with the PC rated as the next release rates it. A hunt for a copy a
+        linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
+        once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
+        test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
+        and one free box slot, where the battle keeps only an upgrade. Gen II's release.keeps_worst_copy is
+        the same test."""
+        from ..pcvalue import WORST_WILD
+        return catch_worth(s, species, WORST_WILD, lambda extra: self.pc_rated(s, extra=extra)).keep
+
     def repeat_target(self, species, map_id=None, snapshot=None, dvs=None, rated=None, watch=None):
         """The species a wild battle should catch as a repeat, or None.
 
@@ -1109,6 +1122,11 @@ class Collection:
         found = target == species and snapshot is not None and dvs is not None and catch_worth(snapshot, species, dvs, rated, watch)
         if found and not found.keep:
             self.refusal = found.reason
+            if (project.get('needed_capture') and project.get('repeat') and target == project.get('species')
+                    and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species)):
+                # A hunt for a linked adventure's copy whose battle runs from its target ends once out of the
+                # battle (observe), with its frames booked, rather than at its budget.
+                project['unkept'] = True
             if dex(species) in getattr(self, 'returned_legendaries', ()) and snapshot.in_battle == 1:
                 # Close the return so neither the plan nor the retry timers bring back a refused legendary.
                 # A trainer's copy is not the return, so only a wild battle's refusal closes it.
@@ -1526,6 +1544,9 @@ class Collection:
             if training_reason and not s.in_battle and not finished:
                 self.abandon(training_reason)
                 return
+            if project.get('unkept') and not s.in_battle and not finished:
+                self.abandon(PEER_COPY_UNKEPT)
+                return
             events = self.progress(project, s, new_flags)
             if budgeted(project):
                 self.spend_budget(project, spent, events)
@@ -1908,30 +1929,12 @@ class Collection:
                 leaves[key] = leaves_wild(s.party, s.items, sid, source['level'], source['map'])
             return leaves[key]
 
-        rated, room = {}, {}
-        # Each DV hunt species' hunt_rating, by species.
-        hunted = {}
+        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
+        hunted, kept = {}, {}
 
         def catch_rated(extra):
             # The PC with a wild copy's row, rated as the battle's catch rule rates it (improves).
             return self.pc_rated(s, extra=extra)
-
-        def pc_rated():
-            # The PC as the next release rates it. Rated once a peer's copy comes up, and kept for the draw.
-            if not rated:
-                rated[True] = self.pc_rated(s)
-            return rated[True]
-
-        def peer_room():
-            # Whether one more copy for a linked adventure fits with no rated copy going for it
-            # (pcvalue.supply_room). Otherwise the battle runs from nearly every copy the hunt meets
-            # (improves), as Gold's did.
-            if not room:
-                from .. import pcvalue
-                from .team import storage_headroom
-                room[True] = not hasattr(s, 'box_counts') or pcvalue.supply_room(
-                    pc_rated(), storage_headroom(s), getattr(s, 'active_box', None))
-            return room[True]
 
         held_individuals = [asdict(mon) for mon in s.party] + s.storage_entries()
         # A quality hunt is valued by the species' best copy as the PC rates it (investment.rarity).
@@ -2000,13 +2003,13 @@ class Collection:
                 elif mode == 'fossil' and dex(sid) in s.owned:
                     project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
                 if mode in REPEATABLE:
-                    # A copy a linked adventure lacks is hunted only while the PC keeps one more whatever its
-                    # rank (pcvalue.Rating.short), so the battle keeps every copy the hunt meets. Counting the
-                    # demand alone opened it with the adventure's own copy and the peer's both held, and the
-                    # battle then ran from each copy no rarer than the held ones.
-                    project['needed_capture'] = (dex(sid) not in s.owned
-                                                 or bool(self.demand().get(dex(sid)))
-                                                 and pc_rated().short(dex(sid)) > 0 and peer_room())
+                    # A copy a linked adventure lacks is hunted only while the battle would keep the worst copy
+                    # the hunt may meet (keeps_worst_copy), so it keeps every copy it meets. Counting the demand
+                    # alone opened it with the adventure's own copy and the peer's both held, and the battle
+                    # then ran from each copy no rarer than the held ones.
+                    if dex(sid) in s.owned and self.demand().get(dex(sid)) and sid not in kept:
+                        kept[sid] = self.keeps_worst_copy(s, sid)
+                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False)
                 if mode in REPEATABLE and dex(sid) in s.owned:
                     project.update(repeat=True, initial_count=held_count(s, sid),
                                    catch_goal=1 if project['needed_capture'] else 3,

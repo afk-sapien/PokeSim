@@ -77,6 +77,9 @@ TRAINED_STAT_EXP = 100000
 # A new copy of a species already held is kept only when it is at least this many times rarer than
 # the rarest copy held.
 RARITY_STEP = 2
+# A wild copy with no DV above 0, the worst a hunt can meet in either gen: its rarity is 1 for every
+# species. A hunt for a linked adventure's copy asks the catch rule with it before it meets one.
+WORST_WILD = (0, 0, 0, 0, 0)
 LAST_COPY = 'last copy'
 # The reason on every row when the PC cannot rate (rate).
 UNRATED = 'Not rated'
@@ -602,19 +605,9 @@ def may_go_for(row, rarity):
     """Whether the PC visit a catch brings may release ``row``, of any species, for a new copy of
     ``rarity``: an owner's request, which goes whatever is caught, a copy with no DVs to rate, or
     one at least as common as the new copy. The battle asks it with the wild copy's rarity
-    (pushes_out), and a hunt with 1, the worst a wild copy may be, before it meets one (supply_room).
-    So a hunt never opens for a copy its battles would run from."""
+    (pushes_out), and a hunt for a linked adventure's copy with WORST_WILD before it meets one, so it
+    never opens for a copy its battles would run from."""
     return bool(row.entry.requested) or row.rarity is None or rarity is None or row.rarity >= rarity
-
-
-def supply_room(rated, headroom, active_box=None):
-    """Whether one more copy for a linked adventure fits in a PC rated as ``rated``, with ``headroom``
-    free box slots: the boxes keep their reserve, or the visit the catch brings (catch_visit) releases
-    only copies that may go for the worst wild copy (may_go_for). A rated copy that went would make the
-    battle run from each wild copy commoner than it, and a wild copy is that rare only the held copy's
-    rarity of the time. Both gens' hunts ask it before they open a hunt for a peer's copy."""
-    needed = catch_visit(headroom, len(requested(rated)))
-    return all(may_go_for(row, 1) for row in releases(rated, needed, active_box))
 
 
 def pushes_out(rows, needed, active_box=None):
