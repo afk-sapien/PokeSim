@@ -14,7 +14,8 @@ Six classes of waste each have a counter.
 - pick_repeat: the picks of one project since the last progress (docs/design/finished-adventures.md
   section 2.f), from the progress rows a live worker's store holds (Repeats). The planner reads the same
   count for its filler cooldown and its party_first expiry (sections 2.b and 2.c). An adventure the
-  planner finds finished (section 2.e) is reported as finished in place of a trip.
+  planner finds finished (section 2.e) is reported as finished in place of a trip, and one whose last
+  draw offered only filler as only_filler.
 
 quiet_unclimbed finds an adventure that is stuck, and pick_repeat finds waste. A stuck adventure gains
 nothing durable at all. A wasteful one may still win, as a League lap whose Hall of Fame entry ends a quiet
@@ -684,8 +685,10 @@ class Invariants:
         self.quiet.acted = acted
         # Fed by the live worker (count), and kept over a reload, which is no progress.
         self.repeats = Repeats()
-        # [picks, method] past the pick_repeat limit while the planner found the adventure finished.
+        # [picks, method] past the pick_repeat limit while the planner found the adventure finished, or while
+        # its last draw offered only filler.
         self.finished = None
+        self.only_filler = None
         self.names, self.tripped, self.stood = {}, {}, []
         self.when = {}   # The frame each class last tripped on.
         self.counter_when = {}   # The frame each counter last tripped on.
@@ -769,12 +772,17 @@ class Invariants:
 
     def look_repeats(self, policy, found):
         """Trip pick_repeat past its limit, unless the planner found the adventure finished (its finished
-        test, docs/design/finished-adventures.md section 2.e), which is reported in place of a trip."""
+        test, docs/design/finished-adventures.md section 2.e) or its last draw offered only filler, the same
+        state seen from the draw. Either is reported in place of a trip."""
         picks, key = self.repeats.since
         if not self.over('pick_repeat', picks):
             return
-        if getattr(getattr(policy, 'collection', None), 'finished', False):
+        collection = getattr(policy, 'collection', None)
+        if getattr(collection, 'finished', False):
             self.finished = [picks, key]
+            return
+        if getattr(collection, 'only_filler', False):
+            self.only_filler = [picks, key]
             return
         self.trip('pick_repeat', f'one {key} project was picked {picks} times since the last progress, more than '
                   f'{self.limits["pick_repeat"]}', found)
@@ -845,6 +853,8 @@ class Invariants:
         return report
 
     def reported(self):
-        """What is reported and fails nothing: ``finished``, the pick_repeat count past its limit while the
-        planner found the adventure finished, as [picks, method]."""
-        return {} if self.finished is None else {'finished': list(self.finished)}
+        """What is reported and fails nothing, each as [picks, method]: ``finished``, the pick_repeat count past
+        its limit while the planner found the adventure finished, and ``only_filler``, the same count while
+        the last draw offered only filler."""
+        return {name: list(value) for name, value in (('finished', self.finished), ('only_filler', self.only_filler))
+                if value is not None}

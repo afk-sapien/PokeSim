@@ -835,6 +835,8 @@ class Collection:
         self.repeats = None
         # Whether the last draw found the adventure finished (finished_test). Never saved.
         self.finished = False
+        # Whether every option of the last draw was FILLER, the finished state seen from the draw. Never saved.
+        self.only_filler = False
 
     def demand(self):
         return self.peer_demand if self.clock < self.demand_until else {}
@@ -2169,6 +2171,7 @@ class Collection:
         # A comeback was spent before it came back, so the finished test reads the draw without them.
         self.finished = self.finished_test(s, [option for option in priced if not projects[option.key].get('comeback')],
                                            projects)
+        self.only_filler = bool(options) and all(option.tier == Tier.FILLER for option in options)
         if skipped is not None:
             kept = {option.key for option in options}
             drawn = {option.key for option in offered}

@@ -160,6 +160,16 @@ def test_an_adventure_the_planner_finds_finished_is_reported_in_place_of_a_trip(
     assert worker.invariants.reported() == {'finished': [REPEAT_LIMIT + 1, 'rematch']}
 
 
+def test_a_last_draw_of_only_filler_is_reported_in_place_of_a_trip(tmp_path):
+    # Every option the last draw offered was filler, the finished state seen from the draw, so the picks past
+    # the limit are reported as only_filler and fail nothing.
+    worker = host(tmp_path)
+    worker.policy = SimpleNamespace(collection=SimpleNamespace(finished=False, only_filler=True))
+    past_the_limit(worker)
+    assert worker.invariants.tripped == {} and worker.invariants.help(worker.play_clock.frames) is None
+    assert worker.invariants.reported() == {'only_filler': [REPEAT_LIMIT + 1, 'rematch']}
+
+
 def test_gen2_counts_pick_repeat_with_no_limit(tmp_path):
     worker = host(tmp_path, 2)
     past_the_limit(worker)
