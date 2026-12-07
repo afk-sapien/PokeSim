@@ -92,6 +92,18 @@ def test_a_comeback_is_kept_only_above_the_lap_bar_and_the_floor():
     assert [option.key for option in c.comebacks(priced, projects, travel, tails, gain=100)] == ['lap']
 
 
+def test_a_comeback_whose_species_has_no_dv_tail_is_left_out():
+    # With no tail for the species, as when the rating tables cannot be read or no held copy has DVs to
+    # rate, a met copy's chance has no price, so the lap keeps the draw.
+    lap = {'key': 'lap', 'method': 'rematch', 'league_gain': 0.05}
+    unrated = comeback('unrated', 16)
+    projects = {project['key']: project for project in (lap, unrated)}
+    travel = {'lap': 0, 'unrated': 0}
+    priced = [candidate(project, travel[key], {}, False, frozenset()) for key, project in projects.items()]
+    assert [option.key for option in Collection().comebacks(priced, projects, travel, {}, gain=0)] == ['lap']
+    assert 'comeback_budget' not in unrated
+
+
 def test_a_comeback_takes_only_the_lap_turn_and_never_right_after_a_dry_one():
     lap = Candidate('lap', Tier.FILLER, 0.05, 57000)
     first, second = Candidate('first', Tier.FILLER, 0.01, 60000), Candidate('second', Tier.FILLER, 0.02, 60000)

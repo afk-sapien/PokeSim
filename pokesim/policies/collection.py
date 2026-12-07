@@ -882,8 +882,9 @@ class Collection:
 
         A comeback stays while its value per frame is above ``gain``, the lap's measured gain (league_gain
         with no floor), per the lap's frames, and its chance of a better copy inside the bound (pass_chance)
-        is above COMEBACK_FLOOR. A met copy passes with hunt_chance from ``tails`` and ``bars``.
-        ``projects`` and ``travel`` are the draw's, by key.
+        is above COMEBACK_FLOOR. A met copy passes with hunt_chance from ``tails`` and ``bars``. A species
+        with no tail, as when the rating tables cannot be read or no held copy has DVs to rate, has no chance
+        to price, so its comeback is left out. ``projects`` and ``travel`` are the draw's, by key.
         """
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
@@ -893,7 +894,7 @@ class Collection:
         for option in priced:
             project = projects[option.key]
             if project.get('comeback'):
-                if lap is None or option.score <= bar:
+                if lap is None or option.score <= bar or tails.get(project['species']) is None:
                     continue
                 chance = hunt_chance(tails, project['species'], bars)
                 room = bound - (travel.get(option.key) or 0) * FRAMES_PER_TILE - cost.FRAMES_PER_CATCH
