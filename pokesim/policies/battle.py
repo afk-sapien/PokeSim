@@ -20,7 +20,11 @@ from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 TRANSFORMED = 1 << BIT_TRANSFORMED
 BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
 # Attacks a catch never weakens with: they cost the user, knock out at once, or hit too often to judge.
-RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT')
+# The last three keep hitting after the turn they are picked. Rage hits until the battle ends and the
+# battle menu never comes back, Thrash and Petal Dance hit for 2 or 3 turns with no menu, and a trapping
+# move repeats its hit 2 to 5 times whatever FIGHT picks next (pokered engine/battle/core.asm 293 to 315).
+RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT',
+               'RAGE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT', 'TRAPPING_EFFECT')
 # The Pokédex numbers a catch always throws at: Snorlax and the four legends, each met only once.
 ONE_TIME = (143, 144, 145, 146, 150)
 LEGENDARIES = (144, 145, 146, 150)
@@ -626,8 +630,8 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         if not legendary and can_leave(enemy):
             # A weakening hit gives the foe the turn it can end the battle on.
             return Decision('item', ball_index, reason='Throw first, since the foe knows a move that ends a wild battle')
-        weakening = [(score, k) for score, k in moves
-                     if 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
+        weakening = [(score, k) for score, k in moves if MOVES.get(me.moves[k], {}).get('effect') not in RISKY_CHIPS
+                     and 0 < damage(me.moves[k], me, enemy) < enemy.hp * 0.8 and not stuck]
         if weakening:
             return Decision("fight", max(weakening)[1], reason="Weaken the target without an expected knockout")
         if required:

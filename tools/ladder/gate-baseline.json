@@ -1,5 +1,5 @@
 {
- "commit": "45da7fc0",
+ "commit": "5288da44",
  "attempt": 1,
  "taken": "2026-12-07",
  "frames": 108000,
@@ -26,8 +26,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.7,
-   "restock": 1.17,
+   "waste": 4.26,
+   "restock": 1.99,
    "milestones": 0.0,
    "story": []
   },
@@ -44,7 +44,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.51,
+   "waste": 4.57,
    "restock": 3.42,
    "milestones": 0.0,
    "story": []
@@ -418,8 +418,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 6.08,
-   "restock": 3.63,
+   "waste": 5.79,
+   "restock": 3.71,
    "milestones": 0.0,
    "story": []
   },
@@ -449,8 +449,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 5.27,
-   "restock": 19.89,
+   "waste": 6.8,
+   "restock": 19.57,
    "milestones": 0.0,
    "story": []
   },
