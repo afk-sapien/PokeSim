@@ -124,6 +124,8 @@ jobs:
     needs: [native-tests, install, acceleration]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: write
     steps:
       - name: Every job passed
         env:
@@ -131,3 +133,16 @@ jobs:
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+      - name: Ask for a rerun of the failed jobs
+        # A failed push run on main starts Rerun failed main. A green run skips this step, so it starts no
+        # other run and takes no runner time.
+        if: failure() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          NAME: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+        run: >-
+          gh workflow run rerun-failed-main.yml --repo "$GITHUB_REPOSITORY" --ref main
+          -f run="$RUN" -f attempt="$ATTEMPT" -f name="$NAME" -f sha="$SHA"

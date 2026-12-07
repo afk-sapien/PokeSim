@@ -37,14 +37,19 @@ def test_each_workflow_reports_its_own_runs(monkeypatch, capsys):
             and '2 passed on the rerun (40.0%), 2 still failed' in lines['python-install.yml'])
 
 
-def test_the_rerun_workflow_watches_failed_main_pushes_of_both_gated_workflows():
+def test_only_a_failed_main_push_of_either_gated_workflow_starts_the_rerun_workflow():
     workflow = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
-    # PyYAML reads the bare `on` key as True.
-    trigger = workflow[True]['workflow_run']
-    names = {yaml.safe_load((ROOT / '.github/workflows' / name).read_text(
-        encoding='utf-8'))['name'] for name in flake_rate.REQUIRED}
-    assert set(trigger['workflows']) == names
-    assert trigger['branches'] == ['main']
-    # How many times a run is tried again is the step's rule (tests/test_workflow_shell.py).
-    condition = workflow['jobs']['rerun']['if']
-    assert "conclusion == 'failure'" in condition and "event == 'push'" in condition
+    # PyYAML reads the bare `on` key as True. Nothing else starts it, so a green run starts no run of it.
+    assert set(workflow[True]) == {'workflow_dispatch'}
+    assert set(workflow[True]['workflow_dispatch']['inputs']) == {'run', 'attempt', 'name', 'sha'}
+    for name in flake_rate.REQUIRED:
+        gate = next(job for job in yaml.safe_load((ROOT / '.github/workflows' / name).read_text(
+            encoding='utf-8'))['jobs'].values() if job.get('name', '').endswith(' gate'))
+        ask = next(step for step in gate['steps'] if 'rerun-failed-main.yml' in step.get('run', ''))
+        assert gate['permissions'] == {'actions': 'write'}, name
+        # The gate's own check is the step before, so the ask runs only when it failed. A green run skips
+        # it. How many times a run is tried again is the rerun step's rule (tests/test_workflow_shell.py).
+        assert gate['steps'].index(ask) == len(gate['steps']) - 1, name
+        assert ask['if'] == ("failure() && !cancelled() && github.event_name == 'push' "
+                             "&& github.ref == 'refs/heads/main'"), name
+        assert ask['run'].startswith('gh workflow run rerun-failed-main.yml'), name
