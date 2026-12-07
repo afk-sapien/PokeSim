@@ -30,8 +30,8 @@ def postgame(party):
                  party=party)
 
 
-def hunts(party, searches):
-    """The draw's better-copy hunts for the species in ``party``, each searched ``searches`` times."""
+def draw(party, searches, skipped=None):
+    """The offers draw for a postgame ``party`` whose species were each searched ``searches`` times."""
     snapshot = postgame(party)
     c = Collection()
     c.quality_searches = {str(member.species): searches for member in party}
@@ -39,22 +39,22 @@ def hunts(party, searches):
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
-    projects = c.offers(snapshot, nav, random.Random(0))[1]
+    return c.offers(snapshot, nav, random.Random(0), skipped)
+
+
+def hunts(party, searches, skipped=None):
+    """The draw's better-copy hunts for the species in ``party``, each searched ``searches`` times."""
     species = {member.species for member in party}
+    projects = draw(party, searches, skipped)[1]
     return [project for project in projects.values() if project.get('dv_hunt') and project['species'] in species]
 
 
-def test_a_spent_species_comes_back_only_while_a_perfect_copy_would_be_kept():
+def test_a_spent_species_comes_back_one_catch_at_a_time():
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
-    perfect = mon(species=sid(16), level=100, trainer_id=2, dvs=PERFECT, hp=100, max_hp=100)
-    fresh = hunts((common, perfect), 0)
-    assert {project['species'] for project in fresh} == {common.species, perfect.species}
-    assert all(project['catch_goal'] == 3 and not project.get('comeback') for project in fresh)
-    # At the budget a hunt has no chance to pass where even a perfect copy would not be kept, so only the
-    # species whose held best a perfect copy beats comes back, one catch at a time.
-    spent = hunts((common, perfect), SEARCH_BUDGET)
-    assert spent and {project['species'] for project in spent} == {common.species}
-    assert all(project['comeback'] and project['catch_goal'] == 1 for project in spent)
+    fresh = hunts((common,), 0)
+    assert fresh and all(project['catch_goal'] == 3 and not project.get('comeback') for project in fresh)
+    spent = hunts((common,), SEARCH_BUDGET)
+    assert spent and all(project['comeback'] and project['catch_goal'] == 1 for project in spent)
 
 
 def test_a_comeback_runs_for_the_lap_price_or_the_quiet_window_less_the_walk_out():

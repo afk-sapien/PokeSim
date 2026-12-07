@@ -166,10 +166,10 @@ def _with_new(s, species, dvs, rated=None):
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 
 
-def comeback_rating(s, species, rated=None):
-    """For a ``species`` past its SEARCH_BUDGET, rated once with a perfect wild copy: whether the PC would
-    keep that copy (improves), and the release bar a kept copy must not be above (pcvalue.release_bar), or
-    None for no bar. ``rated`` is as in improves."""
+def hunt_rating(s, species, rated=None):
+    """For a DV hunt's ``species``, rated once with a perfect wild copy: whether the PC would keep that copy
+    (improves), so that a met copy can pass at all, and the release bar a kept copy must not be above
+    (pcvalue.release_bar), or None for no bar. ``rated`` is as in improves."""
     from .. import pcvalue
     from .team import storage_headroom
     rows = _with_new(s, species, PERFECT_WILD, rated)
@@ -219,13 +219,14 @@ def attacks(mon):
     return any(MOVES.get(move, {}).get('power') for move in mon.moves)
 
 
-def candidate(project, travel, tails, short, owned, wild=None):
+def candidate(project, travel, tails, short, owned, wild=None, bars=None):
     """The arbiter's candidate for a project.
 
     Values come from planning/values.py. Expected frames are the walk to the project at the shared
     tile estimate in planning/cost.py, plus a catch priced from ``wild``, the cartridge's own encounter
     odds, or the per-kind EXPECTED_FRAMES, the training step at FRAMES_PER_EXPERIENCE or the race clock. A
-    quality hunt is worth each catch's expected drop in the species' best DV tail, once per catch. A
+    quality hunt is worth each catch's expected drop in the species' best DV tail, once per catch, at the
+    chance a met copy is kept (hunt_chance, with ``bars`` the release bars by species). A
     hunt for another copy of a registered species sits in HUNT_TIER, below training for a credit.
     A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
     """
@@ -252,12 +253,9 @@ def candidate(project, travel, tails, short, owned, wild=None):
     elif new_entry(project) or project.get('needed_capture') or method in ('rod', 'amber', 'return_fossil'):
         # A rod or the Old Amber opens new entries, and a needed repeat is another adventure's entry.
         value = values.NEW_ENTRY
-    elif project.get('dv_hunt') and project.get('comeback') and tails.get(sid) is not None:
-        # A comeback is priced at the chance its catch is kept, a copy RARITY_STEP times rarer.
-        odds = tails[sid] / 100
-        tier, value = HUNT_TIER, values.rarer_catch(odds, odds / RARITY_STEP) * project.get('catch_goal', 1)
     elif project.get('dv_hunt') and tails.get(sid) is not None:
-        tier, value = HUNT_TIER, values.quality_catch(tails[sid] / 100) * project.get('catch_goal', 1)
+        chance = hunt_chance(tails, sid, bars)
+        tier, value = HUNT_TIER, values.rarer_catch(tails[sid] / 100, chance) * project.get('catch_goal', 1)
     else:
         tier, value = (HUNT_TIER if project.get('repeat') else Tier.UPGRADE), values.SMALL
     if method == 'train':
@@ -335,9 +333,18 @@ def cooled(options, dry, clock):
 
 # A comeback hunt is offered only while its chance of a better copy inside its bound is above this.
 COMEBACK_FLOOR = 0.10
-# A wild copy with perfect DVs, the best a hunt can meet. A species past its SEARCH_BUDGET comes back
-# only while the PC would keep one (improves).
+# A wild copy with perfect DVs, the best a hunt can meet. A DV hunt is offered only while the PC would
+# keep one (improves), since otherwise no met copy can pass.
 PERFECT_WILD = (15, 15, 15, 15, 15)
+
+
+def hunt_chance(tails, species, bars=None):
+    """The chance a wild ``species`` met on a DV hunt is kept: a copy RARITY_STEP times rarer than the held
+    best, whose DV tail ``tails`` gives in percent by species, and at least as rare as the rarest copy its
+    PC visit would release, the release bar ``bars`` gives by species (hunt_rating), when there is one."""
+    chance = tails[species] / 100 / RARITY_STEP
+    bar = (bars or {}).get(species)
+    return chance if bar is None else min(chance, bar)
 
 
 def comeback_bound(lap, walk_out):
@@ -557,7 +564,7 @@ NO_STEP = decide.Failure(decide.NOT_NOW, 'it cannot start from here yet')
 NO_PARTNER = decide.Failure(decide.NOT_NOW, 'no Pokémon to trade for it yet')
 TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too strong for the party')
 DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member or ball to catch it')
-SEARCHED = decide.Failure(decide.NOT_NOW, 'its searches for a better copy are spent')
+NO_BETTER = decide.Failure(decide.NOT_NOW, 'not even a perfect wild copy would be kept over the copies held')
 NEEDED_SEARCHED = decide.Failure(decide.NOT_NOW, 'its searches for a copy another adventure needs are spent')
 TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains first')
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
@@ -875,11 +882,9 @@ class Collection:
 
         A comeback stays while its value per frame is above ``gain``, the lap's measured gain (league_gain
         with no floor), per the lap's frames, and its chance of a better copy inside the bound (pass_chance)
-        is above COMEBACK_FLOOR. A wild copy passes when it is RARITY_STEP times rarer than the held best,
-        whose DV tail ``tails`` gives in percent by species, and no rarer than ``bars`` gives for the
-        species (pcvalue.release_bar). ``projects`` and ``travel`` are the draw's, by key.
+        is above COMEBACK_FLOOR. A met copy passes with hunt_chance from ``tails`` and ``bars``.
+        ``projects`` and ``travel`` are the draw's, by key.
         """
-        bars = bars or {}
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
             bar = gain / max(lap.expected_frames, 1)
@@ -890,10 +895,7 @@ class Collection:
             if project.get('comeback'):
                 if lap is None or option.score <= bar:
                     continue
-                sid = project['species']
-                chance = tails[sid] / 100 / RARITY_STEP
-                if bars.get(sid) is not None:
-                    chance = min(chance, bars[sid])
+                chance = hunt_chance(tails, project['species'], bars)
                 room = bound - (travel.get(option.key) or 0) * FRAMES_PER_TILE - cost.FRAMES_PER_CATCH
                 each = kind_frames({**project, 'catch_goal': 1}, self.wild) - cost.FRAMES_PER_CATCH
                 if pass_chance(chance, room, each) <= COMEBACK_FLOOR:
@@ -1844,8 +1846,8 @@ class Collection:
             return leaves[key]
 
         rated, room = {}, {}
-        # A species past its SEARCH_BUDGET's comeback_rating, by species.
-        comeback_species = {}
+        # Each DV hunt species' hunt_rating, by species.
+        hunted = {}
 
         def catch_rated(extra):
             # The PC with a wild copy's row, rated as the battle's catch rule rates it (improves).
@@ -1947,18 +1949,21 @@ class Collection:
                                    catch_goal=1 if project['needed_capture'] else 3,
                                    dv_hunt=not project['needed_capture'],
                                    last_hunt=self.last_hunt.get(str(sid), -1))
+                    if project['dv_hunt']:
+                        # A hunt no met copy can pass has no chance to price, so it is left out. Read at
+                        # each draw, it comes back once the held best leaves or loses its rank.
+                        if sid not in hunted:
+                            hunted[sid] = hunt_rating(s, sid, catch_rated)
+                        if not hunted[sid][0]:
+                            skip(project, NO_BETTER)
+                            continue
                     if project['dv_hunt'] and self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET:
                         # A species gets SEARCH_BUDGET searches for a better copy in all, wherever it is
                         # found, as in Gen II (gen2/postgame.py). Each place keeps its own budget and
                         # stand-down, so without this a hunt whose hooked copies never beat the held ones
                         # moved from one Safari Zone area to the next with no catch, and Blue stopped
-                        # making progress. Past it the species comes back one catch at a time while a
-                        # perfect wild copy would be kept, and only in a League lap's turn (comebacks).
-                        if sid not in comeback_species:
-                            comeback_species[sid] = comeback_rating(s, sid, catch_rated)
-                        if not comeback_species[sid][0]:
-                            skip(project, SEARCHED)
-                            continue
+                        # making progress. Past it the species comes back one catch at a time, and only in
+                        # a League lap's turn (comebacks).
                         project.update(comeback=True, catch_goal=1)
                     if not project['dv_hunt'] and self.capture_searches.get(str(sid), 0) >= SEARCH_BUDGET:
                         # The catch rule (repeat_target) takes only a copy the PC visit would not trade
@@ -2137,11 +2142,11 @@ class Collection:
             add({'method': 'return_fossil', 'map': fossil['room'], 'item': fossil['item'],
                  'event_return': 'fossil'})
         projects = {project['key']: project for project in candidates}
-        priced = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild)
+        bars = {sid: bar for sid, (_, bar) in hunted.items() if bar is not None}
+        priced = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)
                   for project in candidates]
         offered = priced
         if any(project.get('comeback') for project in candidates):
-            bars = {sid: bar for sid, (_, bar) in comeback_species.items() if bar is not None}
             offered = self.comebacks(priced, projects, travel, best_tails, self.league_gain(s, floor=0), bars)
         repeats = self.repeats
         options = party_first(offered, projects, () if repeats is None else self.stale_trainees(s, repeats))

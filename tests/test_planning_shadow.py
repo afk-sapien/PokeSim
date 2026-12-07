@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from pokesim.gen2.collection import hunt_candidates
 from pokesim.gen2.postgame import QUALITY_WEIGHT, catch_value
+from pokesim.pcvalue import RARITY_STEP
 from pokesim.planning import values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.shadow import Shadow
@@ -83,7 +84,8 @@ def test_gen1_projects_take_the_approved_values():
     assert (built.tier, built.value, built.goal) == (Tier.PROGRESS, values.NEW_ENTRY, 'collection new entry')
     assert built.expected_frames == cost.catch_frames(None, 'grass', 12, 1) + 10 * 16
     quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 3}, 0, {1: 40}, False, {1})
-    assert quality.value == 3 * values.quality_catch(0.4) and quality.goal == 'collection quality'
+    # A Gen I copy is kept only when RARITY_STEP times rarer than the held best, so it is priced at that chance.
+    assert quality.value == 3 * values.rarer_catch(0.4, 0.4 / RARITY_STEP) and quality.goal == 'collection quality'
     assert quality.expected_frames == cost.catch_frames(None, 'grass', 12, 1, needed=3)
     rematch = candidate({'method': 'rematch', 'key': 'rematch'}, 0, {}, True, set())
     assert (rematch.tier, rematch.value) == (Tier.UPKEEP, values.NEW_ENTRY)
