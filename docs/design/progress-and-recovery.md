@@ -64,6 +64,8 @@ Four more facts the steps below depend on.
 |---|---|---|---|
 | Scenario play | goal churn over its limit in 60 game minutes, a goal held too long, the invariant counters, `max_quiet` 90 game minutes, the battle timeout | `scenarios.py:914-964` | kept. Counts `quiet_unclimbed` (section 6) |
 | Ladder gate | `GATE_QUIET` 20 game minutes with no progress, Gen II waiting counts as progress | `replay/rung.py:41`, `:509-549` | kept. Counts `quiet_unclimbed` |
+
+The scenario, the ladder gate and the stage ladder count their quiet on the worker's clock (`scenarios.run_watch`, `stalls.quiet_sources`): the frames since the last progress less those a healthy hunt spent from its budget, up to the settled frame. Each keeps its own limit.
 | Stage ladder | `--quiet 120`, `--battle-minutes 30` | `tools/stage_ladder.py:752-785` | kept |
 | Stall finder | `--stall-minutes 90`, `--give-up-minutes 360`, progress is `progressed` or a held rise, a battle reloads a calm save or `before.state`, League restart at 2 escapes | `replay/find_stalls.py:34-35`, `:93-141` | kept. It is the one place today that already rewinds to `before.state` |
 

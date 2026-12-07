@@ -37,7 +37,7 @@ from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, Supervisor, battle_key
-from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held
+from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held, quiet_sources
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
 from .yellow import YELLOW_SHA1
@@ -519,10 +519,20 @@ class PlannerMarks:
         return found
 
 
+def run_watch(run):
+    """The stall watch of an offline run, ``run``, its stretch begun at the run's frame. It reads its quiet from
+    the run's store as a worker's does from its own (stalls.quiet_sources), so a frame a healthy hunt spent from
+    its budget is no quiet here either and a run's quiet limit reads the worker's clock (StallWatch.counted)."""
+    exempt, settled = quiet_sources(lambda: getattr(run, 'store', None))
+    watch = StallWatch(exempt=exempt, settled=settled)
+    watch.progress(getattr(run, 'frame', 0), 0)
+    return watch
+
+
 class Gen1Watch(PlannerMarks):
     """Progress as the Red, Blue and Yellow application counts it for its stall watch: any achievement
     (Supervisor.progressed). Unlike live, it holds no boss attempt (Supervisor.watch_boss), so a lost
-    fight keeps its credit. ``clock`` is that stall watch. The journal entries are the report's
+    fight keeps its credit. ``clock`` is that stall watch (run_watch). The journal entries are the report's
     achievements, and an entry alone restarts nothing.
 
     A Kanto Marathon checkpoint counts too, as a Johto one does for Gen II. The race runs longer than
@@ -534,8 +544,7 @@ class Gen1Watch(PlannerMarks):
         # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
         # and what the last reading achieved.
         self.supervisor, self.reasons = Supervisor(), []
-        self.clock = StallWatch()
-        self.clock.progress(getattr(run, 'frame', 0), 0)
+        self.clock = run_watch(run)
         # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
         self.reset()
@@ -666,8 +675,7 @@ class Gen2Watch(PlannerMarks):
         # The bests so far, kept across a reload as the application keeps them, so a replay is not progress,
         # and what the last reading achieved.
         self.supervisor, self.reasons = Supervisor(), []
-        self.clock = StallWatch()
-        self.clock.progress(getattr(run, 'frame', 0), 0)
+        self.clock = run_watch(run)
         # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
         self.reset()
@@ -966,8 +974,9 @@ def play(scenario, rom=None, progress=None):
                 failure = f'{kind}: {invariants.tripped[kind]}'
                 break
             battle_frame = watch.battle_clock(snapshot, battle_frame, run.frame)
-            worst = max(worst, run.frame - clock.frame)
-            if run.frame - clock.frame >= scenario.max_quiet_game_minutes * MINUTE:
+            quiet = clock.counted(run.frame)
+            worst = max(worst, quiet)
+            if quiet >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
             # A battle times out on the application's own limit, so a replay gives it no more time than the app.

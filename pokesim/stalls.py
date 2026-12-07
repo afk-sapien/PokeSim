@@ -150,14 +150,21 @@ class StallWatch:
         return True
 
 
+def quiet_sources(store):
+    """The exempt and settled sources of a StallWatch, read from the store ``store()`` gives at each read: the
+    frames a healthy hunt spent from its budget and the frame a quiet threshold reads up to
+    (progress_events.exempt and settled). A worker and an offline run, the gate, the stage ladder and a
+    scenario, all read these two, so a stretch is as quiet offline as live."""
+    from . import progress_events
+    return lambda: progress_events.exempt(store()), lambda frame: progress_events.settled(store(), frame)
+
+
 def worker_watch(store, saved=None):
-    """A worker's StallWatch on the configured lines, reading the exempt frames and the settled frame
-    ``store`` gives (progress_events.exempt and settled) and going on with the quiet stretch ``saved``, which
-    a new game leaves None."""
-    from . import config, progress_events
+    """A worker's StallWatch on the configured lines, reading its quiet from ``store`` (quiet_sources) and
+    going on with the quiet stretch ``saved``, which a new game leaves None."""
+    from . import config
     return StallWatch(config.STALL_ALERT_GAME_MINUTES, config.STALL_ALERT_REAL_MINUTES,
-                      config.STALL_ALERT_REPEAT_HOURS, lambda: progress_events.exempt(store),
-                      lambda frame: progress_events.settled(store, frame)).restore(saved)
+                      config.STALL_ALERT_REPEAT_HOURS, *quiet_sources(lambda: store)).restore(saved)
 
 
 # The Gold, Silver and Crystal collection field that counts the goal runs ended normally (ended). It is a

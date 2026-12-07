@@ -568,9 +568,9 @@ def _cartridges(folder):
 
 
 class GateWatch:
-    """Ends a gate run at its first stall: nothing achieved for ``quiet`` game minutes, one battle running
-    ``battle`` game minutes, or a retry loop. The stall keeps a bundle under ``folder`` whose save from
-    before is the rung itself, so the bundle replays the whole run."""
+    """Ends a gate run at its first stall: nothing achieved for ``quiet`` game minutes on a worker's quiet
+    clock (scenarios.run_watch), one battle running ``battle`` game minutes, or a retry loop. The stall keeps a
+    bundle under ``folder`` whose save from before is the rung itself, so the bundle replays the whole run."""
 
     def __init__(self, folder, rung_state, quiet, battle):
         from pokesim.scenarios import Gen1Watch, Gen2Watch
@@ -588,7 +588,7 @@ class GateWatch:
             clock.progress(run.frame, 0)
         marks = self.watch.marks(snap)
         self.since = self.watch.battle_clock(snap, self.since, run.frame)
-        quiet = run.frame - clock.frame >= self.quiet * self.minute
+        quiet = clock.counted(run.frame) >= self.quiet * self.minute
         hung = self.since is not None and run.frame - self.since >= self.battle * self.minute
         if not (quiet or hung or self.watch.loop):
             return False

@@ -265,7 +265,7 @@ def snapshot(args):
             progress_frame = watch.clock.frame
             marks = watch.marks(snap)
             battle_frame = watch.battle_clock(snap, battle_frame, run.frame)
-            quiet = run.frame - progress_frame >= args.quiet * MINUTE
+            quiet = watch.clock.counted(run.frame) >= args.quiet * MINUTE
             hung = battle_frame is not None and run.frame - battle_frame >= args.battle_minutes * MINUTE
             if quiet or hung or watch.loop:
                 before = _before(rolling, progress_frame)
