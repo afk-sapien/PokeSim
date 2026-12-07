@@ -1,7 +1,7 @@
 {
- "commit": "1bb498ed",
+ "commit": "45da7fc0",
  "attempt": 1,
- "taken": "2026-12-06",
+ "taken": "2026-12-07",
  "frames": 108000,
  "seeds": [
   7,
@@ -321,7 +321,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.24,
-   "restock": 4.76,
+   "restock": 5.48,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -391,8 +391,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.5,
-   "restock": 25.33,
+   "waste": 5.7,
+   "restock": 24.81,
    "milestones": 0.0,
    "story": []
   },
@@ -401,7 +401,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.06,
-   "restock": 4.51,
+   "restock": 4.2,
    "milestones": 0.0,
    "story": []
   },
@@ -605,7 +605,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.4,
+   "waste": 5.12,
    "restock": 1.33,
    "milestones": 0.0,
    "story": []
@@ -614,8 +614,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 8.38,
-   "restock": 21.32,
+   "waste": 8.41,
+   "restock": 22.94,
    "milestones": 0.0,
    "story": []
   },
@@ -623,8 +623,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 7.14,
-   "restock": 12.02,
+   "waste": 5.88,
+   "restock": 18.65,
    "milestones": 0.0,
    "story": []
   },
