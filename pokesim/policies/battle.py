@@ -170,7 +170,8 @@ def damage(move_id, attacker, defender):
         return max(1.0, attacker.level * 0.75)
     if effect == "OHKO_EFFECT":
         return float(defender.hp) if attacker.speed >= defender.speed else 0.0
-    if effect in ("COUNTER_EFFECT", "BIDE_EFFECT"):
+    # The Gen I data gives Counter no effect and a power of 1, so only its name marks it.
+    if effect == "BIDE_EFFECT" or name == "COUNTER":
         return 0.0
     physical = move["type"] < 20
     attack = attacker.attack if physical else attacker.special
@@ -206,9 +207,9 @@ def move_score(move_id, attacker, defender, used_status=()):
         score = min(connected, defender.hp) * accuracy
         if connected >= defender.hp:
             score += defender.hp * accuracy * 0.35
-        if move["effect"] in ("CHARGE_EFFECT", "FLY_EFFECT", "CHARGE_ATTACK_EFFECT") or move["name"] == "DIG":
+        if move["effect"] in ("CHARGE_EFFECT", "FLY_EFFECT") or move["name"] == "DIG":
             score *= 0.55
-        if move["effect"] == "RECHARGE_EFFECT" and connected < defender.hp:
+        if move["effect"] == "HYPER_BEAM_EFFECT" and connected < defender.hp:
             score *= 0.6
         if move["effect"] == "RECOIL_EFFECT":
             score -= min(connected, defender.hp) * 0.25
@@ -218,10 +219,10 @@ def move_score(move_id, attacker, defender, used_status=()):
     if move_id in used_status:
         return -0.5
     effect = move["effect"]
-    if effect in ("SLEEP_EFFECT", "PARALYZE_EFFECT", "POISON_EFFECT", "TOXIC_EFFECT"):
+    if effect in ("SLEEP_EFFECT", "PARALYZE_EFFECT", "POISON_EFFECT"):
         if defender.status or not effectiveness(move["type"], defender.types):
             return -0.5
-        if effect in ("POISON_EFFECT", "TOXIC_EFFECT") and 3 in defender.types:
+        if effect == "POISON_EFFECT" and 3 in defender.types:
             return -0.5
         return min(defender.hp * 0.25, 15) * accuracy
     if effect == "HEAL_EFFECT" and attacker.hp < attacker.max_hp * 0.5:
