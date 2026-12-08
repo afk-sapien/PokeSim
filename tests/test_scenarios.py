@@ -187,6 +187,47 @@ def test_a_goal_held_past_its_limit_fails_the_replay(tmp_path, monkeypatch, ever
     assert play(scenario)['failure'] == failure
 
 
+@pytest.mark.parametrize('swaps, failure', [(1, None), (2, 'the party order changed 2 times, more than 1')])
+def test_a_scenario_can_cap_how_often_the_party_order_changes(tmp_path, monkeypatch, swaps, failure):
+    # A Silver run swapped its lead back and forth for two legendary trips and started neither. Its scenario
+    # passes when a trip starts with one swap at most. A member who joins or levels up is no swap, and
+    # neither is a look in battle.
+    import pokesim.scenarios as scenarios
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'generation': 2, 'rom_sha1': 'f' * 40}), encoding='utf-8')
+    def mon(species, level):
+        return SimpleNamespace(species=species, level=level, name=str(species), hp=50, status=0)
+    a, b = mon(1, 30), mon(2, 30)
+    snapshot = SimpleNamespace(in_battle=0, enemy_species=0, started=True, map_name='Route 42', party=[a, b])
+    policy = SimpleNamespace(goal=SimpleNamespace(key='trip'), flees={}, recoveries=0, details=lambda: {})
+    run = fake_run(policy, snapshot)
+    run.waiting = lambda snapshot: False
+    minutes = iter(range(1, 100))
+
+    def step(snapshot):
+        run.frame += MINUTE
+        minute = next(minutes)
+        if minute <= swaps:
+            snapshot.party = snapshot.party[::-1]
+        elif minute == swaps + 1:
+            snapshot.party = snapshot.party + [mon(3, 20)]
+        elif minute == swaps + 2:
+            snapshot.party[0].level += 1
+        elif minute == swaps + 3:
+            snapshot.in_battle = 1
+            snapshot.party = snapshot.party[::-1]
+        elif minute == swaps + 4:
+            snapshot.in_battle, snapshot.party = 0, snapshot.party[::-1]
+    run.step = step
+    monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom: (run, fake_watch(run)))
+    scenario = Scenario(name='lead', folder=tmp_path, checkpoint=checkpoint, budget_game_minutes=10,
+                        max_party_reorders=1)
+    result = play(scenario)
+    assert (result['failure'], result['party_reorders']) == (failure, swaps)
+    (tmp_path / 'scenario.json').write_text('{}', encoding='utf-8')
+    assert Scenario.load(tmp_path).max_party_reorders is None
+
+
 @pytest.mark.parametrize('seconds', [None, 120])
 def test_a_replay_times_a_battle_out_on_the_live_battle_timeout(tmp_path, monkeypatch, seconds):
     # The hosted app reloads a battle that runs past config.BATTLE_TIMEOUT_SECONDS, so a replay that gave a

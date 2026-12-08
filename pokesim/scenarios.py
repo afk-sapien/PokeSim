@@ -420,6 +420,9 @@ class Scenario:
     # of the shut Victory Road gates held one for 50 game minutes on its way to marts it could not reach,
     # and the battles on the road kept the quiet check passing. A goal not named here is unchecked.
     max_goal_game_minutes: dict = field(default_factory=dict)
+    # Times the party may change order with the same members in it (PartyOrder). A Silver run swapped its
+    # lead back and forth for two legendary trips and started neither. None leaves it unchecked.
+    max_party_reorders: int | None = None
 
     @classmethod
     def load(cls, folder):
@@ -894,6 +897,23 @@ class GoalChurn:
         return {'per_hour': [self.hours[hour] for hour in range(hours)], 'worst_hour': self.worst}
 
 
+class PartyOrder:
+    """How often the party changes order with the same members in it, as a lead swap does. A member who
+    joins, leaves or levels up is no change, and neither is a look in battle."""
+
+    def __init__(self):
+        self.order, self.changes = None, 0
+
+    def look(self, snapshot):
+        if not snapshot.started or snapshot.in_battle:
+            return self.changes
+        order = tuple((mon.species, mon.level) for mon in snapshot.party)
+        if self.order is not None and order != self.order and sorted(order) == sorted(self.order):
+            self.changes += 1
+        self.order = order
+        return self.changes
+
+
 def matches(wanted, kind, detail):
     """Whether an event or mark is the ``until`` or ``then`` a scenario names: a kind, or kind:detail."""
     if not wanted:
@@ -948,6 +968,7 @@ def play(scenario, rom=None, progress=None):
         target = int(value) if name == 'owned' and value.isdigit() else None
         others, foe, hunted = 0, None, None
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
+        party = PartyOrder()
         # The run counts each decision as the application's worker does (HeadlessRun.step).
         invariants = run.invariants
         while run.frame < end:
@@ -990,6 +1011,10 @@ def play(scenario, rom=None, progress=None):
             held = scenario.max_goal_game_minutes.get(churn.key)
             if held is not None and run.frame - churn.since >= held * MINUTE:
                 failure = f'{churn.key} held for {held} game minutes in one stretch'
+                break
+            reorders = party.look(snapshot)
+            if scenario.max_party_reorders is not None and reorders > scenario.max_party_reorders:
+                failure = f'the party order changed {reorders} times, more than {scenario.max_party_reorders}'
                 break
             if invariants.tripped:
                 kind = next(iter(invariants.tripped))
@@ -1046,6 +1071,8 @@ def play(scenario, rom=None, progress=None):
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.supervisor.loaded(rung)
                 watch.reset()
+                # The checkpoint's party order is no swap the run made.
+                party.order = None
                 # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None
@@ -1067,7 +1094,8 @@ def play(scenario, rom=None, progress=None):
         return {'name': scenario.name, 'generation': run.generation, 'passed': failure is None, 'failure': failure,
                 'pipeline': pipeline,
                 'game_minutes': (run.frame - start) // MINUTE, 'worst_quiet_minutes': worst // MINUTE,
-                'goal_changes': churn.report(run.frame), 'invariants': invariants.report(),
+                'goal_changes': churn.report(run.frame), 'party_reorders': party.changes,
+                'invariants': invariants.report(),
                 'reached_frame': reached_frame, 'followed_frame': followed_frame, 'reloads': reloads, 'policy_recoveries': run.policy.recoveries, 'achieved': achieved[-12:],
                 'achievements': len(achieved), 'final_map': final.map_name, 'flees': flees,
                 'final_party': [[mon.name, mon.level, mon.hp, mon.status] for mon in final.party],
