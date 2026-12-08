@@ -2105,11 +2105,12 @@ class StrategicPolicy(Policy):
 
     def _fight(self, s, me, enemy):
         intent = self.intent
-        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle.
+        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. A move a
+        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used.
         protected = (s.in_battle == 1 and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
                      or SPECIES.get(enemy.species, {}).get('dex') in (144, 145, 146, 150)
                      and SPECIES[enemy.species]['dex'] not in s.owned))
-        if protected and (not intent or intent.kind != 'fight' or MOVES.get(
+        if protected and (not intent or intent.kind != 'fight' or not intent.catch and MOVES.get(
                 me.moves[intent.index], {}).get('effect') not in ('SLEEP_EFFECT', 'PARALYZE_EFFECT')):
             self.reason = 'Leave rather than risk knocking out the legendary'
             actions = self._run(s)
@@ -2119,6 +2120,9 @@ class StrategicPolicy(Policy):
         preferred = intent.index if intent and intent.kind == 'fight' else None
         # With every move out of PP, the game uses Struggle from any choice.
         slots = ([preferred] if preferred in available else []) + available or [0]
+        if protected:
+            # Only the move the catch rule priced may land on a shiny or an uncaught legendary.
+            slots = [preferred] if preferred in available else []
         for slot in dict.fromkeys(slots):
             reason = f"Use {MOVES.get(me.moves[slot], {}).get('name', 'an available move')}"
             actions = self._start_shortcut(s, ChooseMove(slot), ('move', slot, self.battle_key, self.turns), reason)

@@ -252,3 +252,51 @@ def test_a_partner_is_judged_with_its_badge_boost():
     assert damage(33, partner, small, worst=True) < small.hp <= damage(33, replace(partner, attack=160), small, worst=True)
     assert once((STRONG, partner), small).kind == 'switch'
     assert once((STRONG, partner), small, badges=1).kind == 'item'
+
+
+def test_the_policy_uses_the_priced_hit_on_a_shiny_or_a_legendary_rather_than_leaving(monkeypatch):
+    # A full-HP shiny got the priced hit and the battle ended on turn one with no ball thrown, because the
+    # policy still left whenever a shiny or an uncaught legendary met any move but sleep or paralysis.
+    from pokesim.policies.battle import Decision
+    from pokesim.policies.strategic import StrategicPolicy
+    bird = replace(SHINY, species=sid(144), types=(25, 2))
+    for enemy, shiny in ((SHINY, True), (bird, False)):
+        policy = StrategicPolicy(seed=1)
+        monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
+        monkeypatch.setattr(policy, '_start_shortcut', lambda s, machine, key, purpose, on_done=None: ['move', key[1]])
+        s = state(in_battle=1, party=(TACKLER,), enemy_shiny=shiny, enemy_species=enemy.species,
+                  enemy_level=enemy.level, items=((ITEMS['ULTRA_BALL'], 14),))
+        policy.intent = choose_battle(s, TACKLER, enemy, 0)
+        assert (policy.intent.kind, policy.intent.reason) == ('fight', WEAKEN)
+        assert policy._battle_shortcut(s, TACKLER, enemy) == ['move', 0]
+        # A move no catch rule chose still leaves rather than risk the knockout.
+        policy.intent = Decision('fight', 0, reason='Attack')
+        assert policy._battle_shortcut(s, TACKLER, enemy) == ['run']
+
+
+def test_when_the_priced_hit_cannot_start_the_policy_never_falls_back_to_another_attack(monkeypatch):
+    # The fallback loop tried every other move when the chosen one would not start. On a shiny or an
+    # uncaught legendary that other move was never priced and can knock it out, so the policy leaves.
+    from pokesim.policies.battle import Decision
+    from pokesim.policies.strategic import StrategicPolicy
+    two = replace(TACKLER, moves=(33, 98, 0, 0), pp=(35, 30, 0, 0))
+    bird = replace(SHINY, species=sid(144), types=(25, 2))
+    for enemy, shiny in ((SHINY, True), (bird, False)):
+        policy = StrategicPolicy(seed=1)
+        s = state(in_battle=1, party=(two,), enemy_shiny=shiny, enemy_species=enemy.species,
+                  enemy_level=enemy.level, items=((ITEMS['ULTRA_BALL'], 14),))
+        policy.intent = choose_battle(s, two, enemy, 0)
+        chosen = policy.intent.index
+        assert (policy.intent.kind, policy.intent.reason) == ('fight', WEAKEN)
+        monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
+        monkeypatch.setattr(policy, '_start_shortcut', lambda s, machine, key, purpose, on_done=None:
+                            None if key[1] == chosen else ['move', key[1]])
+        assert policy._battle_shortcut(s, two, enemy) == ['run']
+    # Any other wild battle still falls back to the next move.
+    policy = StrategicPolicy(seed=1)
+    monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
+    monkeypatch.setattr(policy, '_start_shortcut',
+                        lambda s, machine, key, purpose, on_done=None: None if key[1] == 0 else ['move', key[1]])
+    s = state(in_battle=1, party=(two,), enemy_species=PIDGEY.species, enemy_level=PIDGEY.level)
+    policy.intent = Decision('fight', 0, reason='Attack')
+    assert policy._battle_shortcut(s, two, PIDGEY) == ['move', 1]
