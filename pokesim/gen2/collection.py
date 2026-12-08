@@ -16,8 +16,8 @@ from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
 from ..planning.monitor import STOOD_DOWN
-from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, spend,
-                        stand_down, standing_down, train_key)
+from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, setup_key,
+                        spend, stand_down, standing_down, train_key)
 from .standdown import monitor as standdown_monitor
 from . import kinds
 from .facts import facts
@@ -765,6 +765,9 @@ TOWER_FRAMES = 60000
 INTERRUPT_FRAMES = 2 * ERRAND_FRAMES
 # A map the route search cannot reach counts as this many maps away.
 FAR_MAPS = 50
+# Setup steps a trip may start before the trip itself starts (policy/state.py Goal.trip). Past this many,
+# the trip's setups stand down, so another trip runs (count_setup).
+SETUP_LIMIT = 4
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
 PASSIVE = frozenset(('collection_hatch',))
@@ -982,6 +985,10 @@ class Rungs:
         if goal is not None and failure is None and waiting is not None and waiting(goal):
             # The walk to this goal found no route lately (policy.no_route), so another rung runs first.
             failure = decide.NO_ROUTE
+        trip = getattr(goal, 'trip', None)
+        if trip is not None and failure is None and standing_down(self.policy, setup_key(f'{name}:{trip.key}')):
+            # The trip's setups started SETUP_LIMIT times with no trip (count_setup), so another trip runs.
+            failure = decide.STOOD_DOWN
         if failure is not None:
             if self.pinned(f'{name}:{goal.key}'):
                 self.pin_parked = failure
@@ -1000,7 +1007,7 @@ class Rungs:
         interrupt = INTERRUPT_FRAMES if self.running is not None and name != self.running else 0.0
         # A setup step is the first step of its trip, so it is offered under the trip's key and priced as the
         # trip with the walk to the step on top.
-        candidate = Candidate(f'{name}:{(getattr(goal, "trip", None) or goal).key}', tier, value, work + self.travel(goal),
+        candidate = Candidate(f'{name}:{(trip or goal).key}', tier, value, work + self.travel(goal),
                               passive=goal.key in PASSIVE, interrupt_frames=interrupt, goal=name)
         self.candidates.append(candidate)
         self.labels[candidate.key] = goal.label
@@ -1109,6 +1116,27 @@ def funding_run(policy, snapshot, Goal):
             state['league_entered'] = True
         return league_funding(policy, snapshot, Goal)
     return None
+
+
+def count_setup(policy, pick):
+    """Count a setup step the pick starts against its trip (policy/state.py Goal.trip), and stand the trip's
+    setups down once SETUP_LIMIT started with no trip. A trip that starts forgets its count. A step picked
+    again in the next decision goes on, so it counts once, and any other pick in between makes it a new start.
+
+    Two setups that undo each other, as two returns' leads did when each was priced apart from its trip,
+    flip the party with no trip started, and a party swap resets the stuck clocks, so no other guard sees it.
+    """
+    state, key = policy.collection, pick.candidate.key
+    if getattr(pick.goal, 'trip', None) is None:
+        state.pop('setup', None)
+        forget(policy, setup_key(key))
+        return
+    step = [pick.goal.key, key]
+    if state.get('setup') == step:
+        return
+    state['setup'] = step
+    if exhausted(policy, setup_key(key), SETUP_LIMIT):
+        stand_down(policy, setup_key(key))
 
 
 def held(policy, snapshot, mem, Goal):
@@ -1290,6 +1318,7 @@ def journey(policy, snapshot, mem, Goal):
     # The step reads the menu task and the collection the pick wrote right after this, so they land now and
     # the step's ballot carries the offers without their writes.
     pick.commit()
+    count_setup(policy, pick)
     policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
     policy.ladder_record = pick.source
     state['phase'] = pick.source

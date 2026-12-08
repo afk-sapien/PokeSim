@@ -141,6 +141,12 @@ def kind_key(kind):
     return f'kind:{kind}'
 
 
+def setup_key(key):
+    """The setup steps started for the trip offered under candidate ``key`` since that trip last started
+    (collection.count_setup)."""
+    return f'setup:{key}'
+
+
 def team_key(team):
     return 'team:' + json.dumps(list(team))
 
