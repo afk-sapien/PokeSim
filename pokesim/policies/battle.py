@@ -14,8 +14,9 @@ from ..planning.throws import THROW_BAR, gen1_throw
 from ..ram import PartyMon
 from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES
 
-from pokecore.gen1 import (BIT_TRANSFORMED, CANNOT_MOVE, W_BATTLE_MON, W_ENEMY_MON, W_ENEMY_SPECIES2,
-                           W_PLAYER_DISABLED_MOVE)
+from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, BIT_TRANSFORMED, CANNOT_MOVE, W_BATTLE_MON,
+                           W_ENEMY_BATTLE_STATUS1, W_ENEMY_BATTLE_STATUS2, W_ENEMY_MON, W_ENEMY_SPECIES2,
+                           W_ENEMY_TOXIC_COUNTER, W_PLAYER_DISABLED_MOVE)
 from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
@@ -27,6 +28,11 @@ BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
 # move repeats its hit 2 to 5 times whatever FIGHT picks next (pokered engine/battle/core.asm 293 to 315).
 RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'JUMP_KICK_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT',
                'RAGE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT', 'TRAPPING_EFFECT')
+# Hits a foe met once never takes either (priced_hit): a confusion self-hit, or the second tick of wear a
+# charge or a recharge turn brings, can knock out the foe the hit left standing.
+UNPRICED_CHIPS = ('CONFUSION_SIDE_EFFECT', 'CHARGE_EFFECT', 'FLY_EFFECT', 'HYPER_BEAM_EFFECT')
+# Side effects that burn or poison a foe with no status, which then wears it after every turn.
+NEW_WEAR = ('BURN_SIDE_EFFECT1', 'BURN_SIDE_EFFECT2', 'POISON_SIDE_EFFECT1', 'POISON_SIDE_EFFECT2', 'TWINEEDLE_EFFECT')
 # The Pokédex numbers a catch always throws at: Snorlax and the four legends, each met only once.
 ONE_TIME = (143, 144, 145, 146, 150)
 LEGENDARIES = (144, 145, 146, 150)
@@ -62,8 +68,12 @@ CURES = {ITEMS["ANTIDOTE"]: 8, ITEMS["BURN_HEAL"]: 16, ITEMS["ICE_HEAL"]: 32,
 @dataclass(frozen=True)
 class Foe(PartyMon):
     """The battler across, with what its battle bytes add. ``form`` is the species in battle, which
-    differs from ``species`` once Transform copied the player's."""
+    differs from ``species`` once Transform copied the player's. ``seeded`` and ``confused`` say Leech
+    Seed or confusion is on it, and ``toxic`` is its Toxic counter while Toxic is on, else None."""
     form: int = 0
+    seeded: bool = False
+    toxic: int | None = None
+    confused: bool = False
 
 
 def read_battler(mem, base):
@@ -81,7 +91,9 @@ def read_battler(mem, base):
         return PartyMon(b[0], *stats)
     # Transform copies the player's species over the foe's, and species2 keeps the one that was met.
     species = mem[W_ENEMY_SPECIES2] if mem[W_ENEMY_STATUS3] & TRANSFORMED else b[0]
-    return Foe(species, *stats, dvs=enemy_dvs(mem), form=b[0])
+    return Foe(species, *stats, dvs=enemy_dvs(mem), form=b[0], seeded=bool(mem[W_ENEMY_BATTLE_STATUS2] >> BIT_SEEDED & 1),
+               toxic=mem[W_ENEMY_TOXIC_COUNTER] if mem[W_ENEMY_STATUS3] >> BIT_BADLY_POISONED & 1 else None,
+               confused=bool(mem[W_ENEMY_BATTLE_STATUS1] >> BIT_CONFUSED & 1))
 
 
 def enemy_dvs(mem):
@@ -294,9 +306,25 @@ def calming(mid, enemy):
     return move.get('effect') in ('SLEEP_EFFECT', 'PARALYZE_EFFECT') and bool(effectiveness(move['type'], enemy.types))
 
 
-def wear(mon):
-    """What poison or burn takes from ``mon`` after each of its turns."""
-    return max(1, mon.max_hp // 16) if mon.status & WEARING else 0
+def wear_ticks(mon, turns=1):
+    """How many times poison or burn and a Leech Seed take from ``mon`` over its next ``turns`` turns."""
+    return turns * ((1 if mon.status & WEARING else 0) + bool(getattr(mon, 'seeded', False)))
+
+
+def wear(mon, turns=1):
+    """What poison or burn and a Leech Seed take from ``mon`` over its next ``turns`` turns, a sixteenth of its
+    HP a tick. Toxic multiplies each tick by its counter, which rises first, and a Leech Seed tick uses and
+    raises the same counter (pokered HandlePoisonBurnLeechSeed_DecreaseOwnHP)."""
+    base, ticks, counter = max(1, mon.max_hp // 16), wear_ticks(mon, turns), getattr(mon, 'toxic', None)
+    return base * ticks if counter is None else base * sum(range(counter + 1, counter + ticks + 1))
+
+
+def worn(mon, turns=1):
+    """``mon`` after ``turns`` turns of wear, with its Toxic counter moved on."""
+    changes = {'hp': max(0, mon.hp - wear(mon, turns))}
+    if getattr(mon, 'toxic', None) is not None:
+        changes['toxic'] = mon.toxic + wear_ticks(mon, turns)
+    return replace(mon, **changes)
 
 
 def gentle_hit(mid, mon, enemy):
@@ -346,30 +374,70 @@ def weakened_catch(mid, mon, enemy, rate, ball, party=None):
     return standing * throw_chance(rate, ball, enemy, left)
 
 
-def bag_catch(items, rate, enemy, hp=None, master=False):
-    """The chance the balls in ``items`` catch ``enemy`` at ``hp``, or as it stands, before they run out.
-    The order of the throws does not change the chance that every one misses. A ``master`` Ball the foe
-    may take catches it for sure."""
-    miss = 0.0 if master else 1.0
-    for item, qty in items:
-        if item in BALLS and qty > 0:
-            miss *= (1 - throw_chance(rate, item, enemy, hp)) ** qty
-    return 1 - miss
+def bag_catch(items, rate, enemy, hp=None, master=False, throws=float('inf'), hit=False):
+    """The chance the balls in ``items`` catch ``enemy`` at ``hp``, or as it stands, within ``throws``
+    throws. The battle throws its best ball first and a ``master`` Ball the foe may take last, which
+    catches for sure. The foe's wear comes after each miss, and after a ``hit`` before the first throw, so
+    a ball thrown once the foe would have fainted counts nothing."""
+    hp = enemy.hp if hp is None else hp
+    order = [ball for ball in reversed(BALLS) for item, qty in items if item == ball for _ in range(qty)]
+    caught, missed = 0.0, 1.0
+    for turn, ball in enumerate(order + [ITEMS['MASTER_BALL']] * master, hit):
+        left = hp - wear(enemy, turn)
+        if turn - hit >= throws or left <= 0:
+            break
+        if ball == ITEMS['MASTER_BALL']:
+            # Every throw before it found the foe standing, so the Master Ball makes the catch sure.
+            return 1.0
+        chance = throw_chance(rate, ball, enemy, left)
+        caught, missed = caught + missed * chance, missed * (1 - chance)
+    return caught
 
 
-def priced_hit(items, mon, enemy, rate, ball, master, slots, party=None):
+def knocks_itself_out(enemy, target, hp=None, party=None):
+    """Whether the foe's own turn into battler ``target`` can knock it out at ``hp``, or as it stands, with
+    its wear after: an explosion, a recoil move's quarter of the most it can deal, which stops at
+    ``target``'s HP, or the 1 a missed Jump Kick costs. Its critical uses ``party``, the target's party
+    copy, as in gentle_odds."""
+    hp = enemy.hp if hp is None else hp
+    for mid in enemy.moves:
+        effect = MOVES.get(mid, {}).get('effect') if mid else None
+        if effect == KNOCKS_OUT_USER:
+            return True
+        if effect == 'RECOIL_EFFECT':
+            top = max(damage(mid, enemy, target, worst=True),
+                      damage(mid, unmodified(enemy), party or target, worst=True, critical=True))
+            cost = max(1, int(min(top, target.hp)) // 4)
+        elif effect == 'JUMP_KICK_EFFECT':
+            cost = 1
+        else:
+            continue
+        if cost + wear(enemy) >= hp:
+            return True
+    return False
+
+
+def priced_hit(items, mon, enemy, rate, ball, master, slots, party=None, throws=float('inf')):
     """The best gentle hit among battler ``mon``'s move ``slots`` on a foe met once, a shiny or a legendary,
     as (chance it leaves the foe standing times the chance the bag catches it after the hit, slot), or None
-    when no hit beats the bag as it stands (bag_catch). A hit that cannot knock the foe out wins whenever
-    it raises the chance one throw of ``ball`` catches it. ``party`` is as in gentle_odds."""
-    now, throw = bag_catch(items, rate, enemy, master=master), throw_chance(rate, ball, enemy)
+    when no hit beats the bag as it stands (bag_catch), whose ``throws`` the throw cap leaves. A hit that
+    cannot knock the foe out wins whenever it keeps that chance and raises the chance one throw of ``ball``
+    catches it. A confused foe gets no hit, nor one in UNPRICED_CHIPS, one in NEW_WEAR while it has no
+    status, or one after which its own turn can knock it out. ``party`` is as in gentle_odds."""
+    if getattr(enemy, 'confused', False):
+        return None
+    now, throw = bag_catch(items, rate, enemy, master=master, throws=throws), throw_chance(rate, ball, enemy)
     hits = []
     for slot in slots:
-        if gentle_hit(mon.moves[slot], mon, enemy):
-            standing, left = gentle_odds(mon.moves[slot], mon, enemy, party)
-            after = standing * bag_catch(items, rate, enemy, left, master)
-            if after > now or standing == 1 and throw_chance(rate, ball, enemy, left) > throw:
-                hits.append((after, slot))
+        mid = mon.moves[slot]
+        effect = MOVES.get(mid, {}).get('effect')
+        if (not gentle_hit(mid, mon, enemy) or effect in UNPRICED_CHIPS or effect in NEW_WEAR and not enemy.status
+                or knocks_itself_out(enemy, mon, enemy.hp - damage(mid, mon, enemy, worst=True), party)):
+            continue
+        standing, left = gentle_odds(mid, mon, enemy, party)
+        after = standing * bag_catch(items, rate, enemy, left, master, throws, hit=True)
+        if after > now or standing == 1 and after >= now and throw_chance(rate, ball, enemy, left - wear(enemy)) > throw:
+            hits.append((after, slot))
     return max(hits, default=None)
 
 
@@ -633,16 +701,25 @@ def survives_next_turn(mon, enemy):
     return mon.hp > hit + wear(mon)
 
 
-def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_switch, stuck, patient, reason):
+def enters_safely(mon, enemy):
+    """Whether party member ``mon`` can come in on a foe the battle wants to catch: it outlasts the foe's
+    worst hit on the switch turn (survives_next_turn), and that free turn cannot knock the foe out
+    (knocks_itself_out)."""
+    return survives_next_turn(mon, enemy) and not knocks_itself_out(enemy, mon)
+
+
+def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_switch, stuck, patient, reason,
+                    throws=float('inf')):
     """What a wild battle does with a foe it wants to catch, a collection target or a capture the PC would
     keep (useful_capture). A foe that can end the battle gets a ball first. A catcher the next hit could
     finish is healed, then sleep or paralysis helps, or a partner who has it comes in. Then a gentle hit
     weakens, before or after a status lands, whenever the chance no critical knocks the foe out times the
     chance a ball catches after the hit beats the chance it catches now, and otherwise the ball is thrown.
     A shiny or a legendary prices the hit over every ball in the bag instead, and brings in a partner with
-    such a hit when the battler has none. A ``patient`` catch under 1 in 10 a throw that the battler cannot weaken brings in a partner who can, or
-    waits for a new move, member or ball (planning.throws). Anything else gets ``ball``, a (bag index,
-    item) pair, as it stands, with ``reason``."""
+    such a hit when the battler has none, priced on the foe after the switch turn's wear and over the
+    ``throws`` the throw cap leaves. A ``patient`` catch under 1 in 10 a throw that the battler cannot weaken brings in a partner who can, or
+    waits for a new move, member or ball (planning.throws). Every partner must enter safely (enters_safely).
+    Anything else gets ``ball``, a (bag index, item) pair, as it stands, with ``reason``."""
     known = SPECIES.get(enemy.species, {})
     legendary = known.get('dex') in LEGENDARIES
     shiny = snapshot.enemy_shiny
@@ -661,8 +738,7 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
         return catching('fight', max(status_moves)[1], reason='Use sleep or paralysis to help the catch')
     if can_switch and not enemy.status and not status_moves:
         catchers = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > p.max_hp * 0.7 and not p.status
-                    and any(pp and calming(mid, enemy) for mid, pp in zip(p.moves, p.pp))
-                    and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)]
+                    and any(pp and calming(mid, enemy) for mid, pp in zip(p.moves, p.pp)) and enters_safely(p, enemy)]
         if catchers:
             return catching('switch', max(catchers)[1], reason='Bring in a healthy catcher with sleep or paralysis')
     # The same test runs before and after a status lands. A critical is a risk priced against the gain.
@@ -672,14 +748,14 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
         # A foe met once prices the hit over every ball in the bag (priced_hit), and a partner with such a
         # hit comes in when the battler has none. A shiny threw 14 balls at full HP and lost.
         master = master_allowed(snapshot, legendary, shiny) and dict(snapshot.items).get(ITEMS['MASTER_BALL'], 0) > 0
-        hit = priced_hit(snapshot.items, me, enemy, rate, ball[1], master, [i for _, i in gentle], snapshot.party[active])
+        hit = priced_hit(snapshot.items, me, enemy, rate, ball[1], master, [i for _, i in gentle], snapshot.party[active],
+                         throws)
         if hit:
             return catching('fight', hit[1], reason=WEAKEN)
         partners = [(i, p) for i, p in enumerate(snapshot.party) if can_switch and i != active
-                    and p.hp > p.max_hp * 0.7 and not p.status
-                    and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)]
-        offers = [(priced_hit(snapshot.items, sent_out(p, snapshot.badges), enemy, rate, ball[1], master,
-                              [j for _, j in ranked_moves(p, enemy)], p), i) for i, p in partners]
+                    and p.hp > p.max_hp * 0.7 and not p.status and enters_safely(p, enemy)]
+        offers = [(priced_hit(snapshot.items, sent_out(p, snapshot.badges), worn(enemy), rate, ball[1], master,
+                              [j for _, j in ranked_moves(p, enemy)], p, throws), i) for i, p in partners]
         offers = [(offer, i) for offer, i in offers if offer]
         if offers:
             return catching('switch', max(offers)[1], reason='Bring in a partner whose hit raises the chance the bag catches it')
@@ -693,8 +769,8 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
     if patient and enemy.hp > enemy.max_hp * 0.4 and not enemy.status and long_odds(rate, ball[1], enemy):
         # Under 1 in 10 a throw and the battler cannot weaken it (planning.throws).
         chippers = [(p.hp, i) for i, p in enumerate(snapshot.party) if i != active and p.hp > p.max_hp * 0.5
-                    and not p.status and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)
-                    and any(pp and gentle_hit(mid, p, enemy) for mid, pp in zip(p.moves, p.pp))]
+                    and not p.status and enters_safely(p, enemy)
+                    and any(pp and gentle_hit(mid, p, worn(enemy)) for mid, pp in zip(p.moves, p.pp))]
         if can_switch and chippers:
             return catching('switch', max(chippers)[1],
                             reason='Bring in a partner that can weaken the target without a knockout')
@@ -808,7 +884,8 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                                reason='Catch the shiny without risking a knockout' if shiny
                                else 'Catch the returned legendary' if repeat_target and legendary
                                else 'Catch another partner for the collection or a useful trade' if repeat_target
-                               else 'Catch the missing Pokédex entry without risking a knockout')
+                               else 'Catch the missing Pokédex entry without risking a knockout',
+                               throws=capture_limit - catch_attempts)
     if wild and snapshot.can_catch and useful and balls and (safe or in_band) and catch_attempts < (12 if required else 5):
         ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
         if in_band:
@@ -830,7 +907,8 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
         return wanted_wild_foe(snapshot, me, enemy, active, moves, balls[0] if required else ball, incoming, can_switch,
                                stuck, patient=not (required or legendary or shiny or one_time),
                                reason='Catch the field-move partner without knocking it out' if required
-                               else 'Catch the capture as it stands, since every move would knock it out')
+                               else 'Catch the capture as it stands, since every move would knock it out',
+                               throws=(12 if required else 5) - catch_attempts)
     if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's

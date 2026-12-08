@@ -172,12 +172,13 @@ SHINY = mon(species=sid(131), level=30, hp=100, max_hp=100, types=(21, 25), move
 LEGENDS = frozenset({1, 144, 145, 146, 150})
 
 
-def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, **changes):
-    """The decision for a wild shiny, or a legendary, with ``party[0]`` out and ``balls`` of ``ball``."""
+def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, attempts=0, **changes):
+    """The decision for a wild shiny, or a legendary, with ``party[0]`` out, ``balls`` of ``ball`` and
+    ``attempts`` throws made this battle."""
     changes.setdefault('items', ((ITEMS[ball], balls),))
     s = state(in_battle=1, party=party, enemy_shiny=shiny, enemy_species=enemy.species, enemy_level=enemy.level,
               **changes)
-    return choose_battle(s, s.party[0], enemy, 0)
+    return choose_battle(s, s.party[0], enemy, 0, catch_attempts=attempts)
 
 
 @pytest.mark.parametrize('ball', ['POKE_BALL', 'ULTRA_BALL'])
@@ -337,3 +338,116 @@ def test_a_jump_kick_is_no_gentle_hit():
     kicker = replace(TACKLER, moves=(26, 0, 0, 0), pp=(25, 0, 0, 0))
     assert damage(26, kicker, SHINY, worst=True, critical=True) < SHINY.hp
     assert not gentle_hit(26, kicker, SHINY)
+
+
+def test_wear_counts_a_leech_seed_and_the_toxic_counter():
+    # Toxic takes a sixteenth of the HP times its counter, which rises before each tick, and a Leech Seed
+    # tick uses and raises the same counter (pokered HandlePoisonBurnLeechSeed_DecreaseOwnHP).
+    from pokesim.policies.battle import Foe, wear
+    foe = Foe(**asdict(replace(SHINY, hp=100, max_hp=160)))
+    assert wear(foe) == 0
+    assert wear(replace(foe, seeded=True)) == wear(replace(foe, status=8)) == 10
+    toxic = replace(foe, status=8, toxic=2)
+    assert wear(toxic) == 30
+    assert wear(replace(toxic, seeded=True)) == wear(toxic, turns=2) == 30 + 40
+
+
+def test_the_foe_is_read_with_its_leech_seed_toxic_counter_and_confusion():
+    from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, W_ENEMY_BATTLE_STATUS1,
+                               W_ENEMY_BATTLE_STATUS2, W_ENEMY_BATTLE_STATUS3, W_ENEMY_TOXIC_COUNTER)
+    from pokesim.policies.battle import W_ENEMY_MON, read_battler
+    from test_disabled_moves import battler
+    memory = bytearray(65536)
+    battler(memory, W_ENEMY_MON, replace(SHINY, status=8))
+    memory[W_ENEMY_TOXIC_COUNTER] = 3
+    foe = read_battler(memory, W_ENEMY_MON)
+    # The counter counts only while Toxic is on.
+    assert (foe.seeded, foe.toxic, foe.confused) == (False, None, False)
+    memory[W_ENEMY_BATTLE_STATUS1] = 1 << BIT_CONFUSED
+    memory[W_ENEMY_BATTLE_STATUS2] = 1 << BIT_SEEDED
+    memory[W_ENEMY_BATTLE_STATUS3] = 1 << BIT_BADLY_POISONED
+    foe = read_battler(memory, W_ENEMY_MON)
+    assert (foe.seeded, foe.toxic, foe.confused) == (True, 3, True)
+
+
+@pytest.mark.parametrize('mid', [52, 40, 41, 124, 60, 13, 19, 63])
+def test_a_shiny_never_takes_a_hit_that_can_wear_it_further_or_take_two_turns(mid):
+    # A new burn or poison from the hit, a confusion self-hit, or the second tick of wear a charge or a
+    # recharge turn brings can knock out a foe the hit left standing.
+    big = replace(SHINY, hp=300, max_hp=300)
+    hitter = replace(TACKLER, moves=(mid, 0, 0, 0), pp=(10, 0, 0, 0))
+    assert gentle_hit(mid, hitter, big)
+    decision = once((hitter,), big)
+    assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
+    # A foe with a status takes no new poison or burn, so only confusion and the second turn rule it out.
+    decision = once((hitter,), replace(big, status=2))
+    assert decision.kind == ('fight' if mid in (52, 40, 41, 124) else 'item')
+
+
+def test_a_confused_or_seeded_shiny_gets_no_hit_its_own_turn_could_finish():
+    from pokesim.policies.battle import Foe
+    foe = Foe(**asdict(SHINY))
+    assert once((TACKLER,), foe).reason == WEAKEN
+    # Confusion can make it hit itself after the hit.
+    assert (once((TACKLER,), replace(foe, confused=True)).reason) == PRICED_OUT
+    # A Leech Seed takes a sixteenth after the hit, as poison does.
+    edge = replace(foe, hp=int(damage(33, TACKLER, SHINY, worst=True)) + SHINY.max_hp // 16)
+    assert gentle_hit(33, TACKLER, edge) and not gentle_hit(33, TACKLER, replace(edge, seeded=True))
+    assert once((TACKLER,), replace(edge, seeded=True)).reason != WEAKEN
+
+
+# A shiny with Double-Edge, whose recoil is a quarter of the damage it deals.
+RECOILER = replace(SHINY, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0))
+
+
+def test_a_shiny_whose_recoil_would_knock_it_out_after_the_hit_gets_no_hit():
+    assert once((TACKLER,), RECOILER).reason == WEAKEN
+    # At 42 HP the Tackle leaves it 29, and a critical Double-Edge into the Tackler's 120 HP costs it 30.
+    low = replace(RECOILER, hp=42)
+    assert gentle_hit(33, TACKLER, low)
+    assert (once((TACKLER,), low).kind, once((TACKLER,), low).reason) == ('item', PRICED_OUT)
+
+
+def test_the_bag_after_a_hit_counts_the_poison_that_keeps_ticking():
+    # Seismic Toss leaves a poisoned bird at 11 HP, and its poison takes 10 after each turn, so one ball
+    # gets a throw at 1 HP and the second never does. Priced at 11 HP, both balls made the hit look worth it.
+    bird = replace(SHINY, species=sid(144), types=(25, 2), hp=80, max_hp=160, status=8)
+    tosser = replace(TACKLER, level=69, moves=(69, 0, 0, 0), pp=(20, 0, 0, 0))
+    assert gentle_hit(69, tosser, bird)
+    decision = once((tosser,), bird, balls=2, ball='POKE_BALL', shiny=False)
+    assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
+
+
+def test_a_legendary_prices_only_the_throws_left_under_its_cap():
+    # 50 throws catch this bird as it stands more often than after a hit that risks a critical knockout,
+    # but with one throw left under the cap the hit that makes that throw better wins.
+    bird = replace(SHINY, species=sid(144), types=(25, 2), hp=60, max_hp=160)
+    hitter = replace(TACKLER, attack=190)
+    items = ((ITEMS['ULTRA_BALL'], 99), (ITEMS['GREAT_BALL'], 99))
+    assert damage(33, hitter, bird, worst=True) < bird.hp <= damage(33, hitter, bird, worst=True, critical=True)
+    assert once((hitter,), bird, shiny=False, items=items).reason == PRICED_OUT
+    assert once((hitter,), bird, shiny=False, items=items, attempts=49).reason == WEAKEN
+
+
+def test_a_partner_must_outlast_the_worst_entry_hit():
+    # A two-to-five move averages three hits, but all five land one turn in eight.
+    fury = replace(SHINY, moves=(31, 0, 0, 0), pp=(20, 0, 0, 0))
+    weak = replace(TACKLER, hp=36, max_hp=36)
+    assert damage(31, fury, weak) < weak.hp <= damage(31, fury, weak, worst=True)
+    assert once((STRONG, weak), fury).kind != 'switch'
+    sturdy = replace(TACKLER, hp=65, max_hp=65)
+    assert damage(31, fury, sturdy, worst=True) < sturdy.hp
+    assert (once((STRONG, sturdy), fury).kind, once((STRONG, sturdy), fury).index) == ('switch', 1)
+
+
+def test_no_switch_gives_a_foe_whose_recoil_can_knock_it_out_a_free_turn():
+    # A catcher with Sing comes in, unless the foe's critical Double-Edge into it costs the foe all it has left.
+    sleeper = mon(level=30, hp=90, max_hp=90, moves=(47, 33, 0, 0), pp=(15, 35, 0, 0), attack=40, defense=40)
+    assert (once((STRONG, sleeper), RECOILER).kind, once((STRONG, sleeper), RECOILER).index) == ('switch', 1)
+    assert once((STRONG, sleeper), replace(RECOILER, hp=20)).kind != 'switch'
+    # The same holds for a partner that weakens a long shot the PC would keep.
+    chipper = mon(level=30, hp=200, max_hp=200, defense=30, attack=20, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
+    s, enemy = meeting(113, (STRONG, chipper), owned=frozenset({1, 113}))
+    foe = replace(enemy, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0), attack=150, max_hp=100)
+    for hp, kind in ((60, 'switch'), (48, 'item')):
+        assert choose_battle(s, s.party[0], replace(foe, hp=hp), 0, keeps=lambda: True).kind == kind

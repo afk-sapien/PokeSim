@@ -240,7 +240,10 @@ W_BATTLE_MON_PP = W_BATTLE_MON + 25
 W_PLAYER_BATTLE_STATUS1 = 0xD062
 W_PLAYER_BATTLE_STATUS3 = 0xD064
 W_ENEMY_BATTLE_STATUS1 = 0xD067
+W_ENEMY_BATTLE_STATUS2 = 0xD068
 W_ENEMY_BATTLE_STATUS3 = 0xD069
+# wEnemyToxicCounter: the Toxic ticks the foe has taken. Each tick takes that many sixteenths of its HP.
+W_ENEMY_TOXIC_COUNTER = 0xD071
 W_LINK_STATE = 0xD12B    # wLinkState: nonzero while a link is up, LINK_STATE_BATTLING (4) in a link battle
 W_CAPTURED_MON_SPECIES = 0xD11C    # wCapturedMonSpecies: set once a ball catches, before the dialogue
 # wBattleType values. BATTLE_TYPE_PIKACHU is Yellow's catch in Oak's lab.
@@ -249,6 +252,9 @@ BATTLE_TYPE_SAFARI = 2
 BATTLE_TYPE_PIKACHU = 4
 # Bits of the battle status bytes.
 BIT_USING_TRAPPING_MOVE = 5    # status 1: Wrap, Bind, Clamp or Fire Spin is holding the target
+BIT_CONFUSED = 7    # status 1
+BIT_SEEDED = 7    # status 2: Leech Seed drains it after each of its turns
+BIT_BADLY_POISONED = 0    # status 3: Toxic, whose ticks W_ENEMY_TOXIC_COUNTER counts for the foe
 BIT_HAS_LIGHT_SCREEN_UP = 1    # status 3
 BIT_HAS_REFLECT_UP = 2    # status 3
 BIT_TRANSFORMED = 3    # status 3
