@@ -766,8 +766,9 @@ INTERRUPT_FRAMES = 2 * ERRAND_FRAMES
 # A map the route search cannot reach counts as this many maps away.
 FAR_MAPS = 50
 # Setup steps a trip may start before the trip itself starts (policy/state.py Goal.trip). Past this many,
-# the trip's setups stand down, so another trip runs (count_setup).
-SETUP_LIMIT = 4
+# the trip's setups stand down, so another trip runs (count_setup). Twice the most a healthy trip took: one
+# start on the Silver save with two returns, and none on the Gen II gate rungs, which offer no setup.
+SETUP_LIMIT = 2
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
 PASSIVE = frozenset(('collection_hatch',))
