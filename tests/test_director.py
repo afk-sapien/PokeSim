@@ -216,7 +216,7 @@ def test_a_project_budget_survives_a_restart_and_a_catch_makes_it_whole_again():
     assert restored.remaining == 360
     restored.observe(replace(start, frame=360, in_battle=1))
     caught = replace(start, frame=480, in_battle=1, party=start.party + (mon(species=sid(16)),))
-    restored.observe(caught)
+    restored.observe(caught, caught=sid(16))
     assert restored.remaining == 36000
     restored.remaining = 120
     restored.observe(replace(caught, frame=600))
