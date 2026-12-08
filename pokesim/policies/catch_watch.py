@@ -3,7 +3,9 @@ as one line.
 
 The watch starts at the battle's first decision from a catch rule (Decision.catch). At the first step out of
 battle the line says how the battle ended (the target fainted, the battle was run from, or the target fled),
-the hunt that met it, the balls thrown and the balls left by class. It never names the target. A catch, an
+or 'limit' when the catch rule's ball limit gave the catch up first, however the battle ended after it. Past
+that limit the battle meets the foe as any other wild foe, so a knockout there is no catch lost by mistake.
+The line gives the hunt that met it, the balls thrown and the balls left by class. It never names the target. A catch, an
 empty bag and a lost battle log nothing. A park battle throws the park's own balls without a catch rule, so
 it is never watched, and Gold, Silver and Crystal battle through their own policy.
 
@@ -61,17 +63,19 @@ class CatchWatch:
         self.refused = False
         self.kept = None
 
-    def decided(self, snapshot, decision, hunt, refusal=None, kept=False):
+    def decided(self, snapshot, decision, hunt, refusal=None, kept=False, limit=False):
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
         last the battle made. A ``refusal`` logs as in target_refused, whose line it returns. ``kept`` says
-        the keep test took the foe (target_kept)."""
+        the keep test took the foe (target_kept). ``limit`` says the catch rule's ball limit alone gave the
+        catch up, since the same battle with no ball thrown would still catch."""
         if kept:
             self.target_kept(snapshot)
         if self.battle is None and decision.catch:
             self.battle = {'held': held(snapshot), 'balls': sum(balls(snapshot).values()), 'hunt': hunt,
-                           'wiped': False}
+                           'wiped': False, 'limit': False}
         if self.battle is not None:
             self.battle['last'] = decision.kind
+            self.battle['limit'] |= limit
         return self.target_refused(snapshot, hunt, refusal)
 
     def target_refused(self, snapshot, hunt, refusal):
@@ -121,8 +125,8 @@ class CatchWatch:
         if battle['wiped'] or held(snapshot) > battle['held'] or not any(left.values()):
             return None
         # The foe's battle copy keeps its HP until the next battle.
-        end = ('fainted' if not read_battler(mem, W_ENEMY_MON).hp else 'ran' if battle['last'] == 'run'
-               else 'fled')
+        end = ('limit' if battle['limit'] else 'fainted' if not read_battler(mem, W_ENEMY_MON).hp
+               else 'ran' if battle['last'] == 'run' else 'fled')
         line = (f'A wild catch target left the battle uncaught: {end}, {battle["hunt"]}, '
                 f'{battle["balls"] - sum(left.values())} balls thrown, balls left '
                 + ', '.join(f'{name} {left[name]}' for name, _ in CLASSES))

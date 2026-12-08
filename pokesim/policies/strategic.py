@@ -882,20 +882,24 @@ class StrategicPolicy(Policy):
             if self.intent is None:
                 repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
                                                        self.catch_rating(s), self.goal_watch)
-                self.intent = choose_battle(s, me, enemy, active, self.used_status,
-                                            self.turns - self.last_switch_turn >= 3, self.catch_attempts,
-                                            {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
-                                            capture_species=self.collection.project['species']
-                                            if legendary_project(self.collection.project) else None,
-                                            repeat_species=repeat,
-                                            training_index=self.collection.trainee(s, self.collection.project)
-                                            if self.collection.project and self.collection.project['method'] == 'train' else None,
-                                            kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
-                                            keeps=self._keeps(s, enemy.species, mem),
-                                            reserve=self._reserve(s, enemy.species, mem),
-                                            pick=mem[W_PLAYER_SELECTED_MOVE])
+                def decide(attempts):
+                    return choose_battle(s, me, enemy, active, self.used_status,
+                                         self.turns - self.last_switch_turn >= 3, attempts,
+                                         {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
+                                         capture_species=self.collection.project['species']
+                                         if legendary_project(self.collection.project) else None,
+                                         repeat_species=repeat,
+                                         training_index=self.collection.trainee(s, self.collection.project)
+                                         if self.collection.project and self.collection.project['method'] == 'train' else None,
+                                         kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
+                                         keeps=self._keeps(s, enemy.species, mem),
+                                         reserve=self._reserve(s, enemy.species, mem),
+                                         pick=mem[W_PLAYER_SELECTED_MOVE])
+                self.intent = decide(self.catch_attempts)
+                # The ball limit alone gave the catch up when the same battle with no ball thrown would still catch.
+                limit = bool(self.catch_attempts) and not self.intent.catch and decide(0).catch
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal, kept=repeat == enemy.species)
+                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
