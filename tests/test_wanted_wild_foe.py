@@ -66,7 +66,7 @@ def test_a_kept_capture_is_weakened_only_by_a_gentle_hit():
 # A Pidgey inside the throw band, and a poisoned catcher.
 HURT = replace(PIDGEY, hp=15)
 CATCHER = mon(level=30, hp=90, max_hp=96, status=8)
-INCOMING = damage(33, HURT, CATCHER)
+INCOMING = damage(33, HURT, CATCHER, worst=True)
 POISON = CATCHER.max_hp // 16
 
 
@@ -93,6 +93,25 @@ def test_a_catcher_the_next_turn_would_knock_out_switches_or_leaves_and_never_th
     # A partner the next hit would knock out is no help.
     weak = replace(partner, hp=1)
     assert kept((fainting, weak), HURT, kind).kind == 'run'
+
+
+@pytest.mark.parametrize('kind', [STORY, TRAIN])
+def test_the_band_judges_the_worst_ordinary_hit_not_the_mean_one(kind):
+    # A two-to-five move averages three hits, but all five land one turn in eight.
+    fury = replace(HURT, moves=(31, 0, 0, 0), pp=(20, 0, 0, 0))
+    mean, worst = damage(31, fury, CATCHER), damage(31, fury, CATCHER, worst=True)
+    catcher = replace(CATCHER, status=0, hp=int(mean) + 1)
+    assert mean < catcher.hp <= worst
+    assert kept((catcher,), fury, kind).kind == 'run'
+    assert kept((replace(catcher, hp=int(worst) + 1),), fury, kind).kind == 'item'
+    # A single hit at the top damage roll, which the mean roll sits under.
+    strong = replace(HURT, attack=100)
+    mean, worst = damage(33, strong, CATCHER), damage(33, strong, CATCHER, worst=True)
+    catcher = replace(CATCHER, status=0, hp=int(mean) + 1)
+    assert mean < catcher.hp <= worst
+    assert kept((catcher,), strong, kind).kind == 'run'
+    # The worst hit assumes no critical, but never falls under the mean, whose critical share it keeps.
+    assert all(damage(mid, strong, CATCHER, worst=True) >= damage(mid, strong, CATCHER) for mid in (33, 31, 163, 149))
 
 
 def test_outside_the_band_a_poisoned_catcher_is_no_catcher():

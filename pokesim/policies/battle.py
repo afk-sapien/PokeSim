@@ -147,8 +147,10 @@ def damage_division_safe(move_id, attacker, defender):
     return defense > 0
 
 
-def damage(move_id, attacker, defender):
-    """Expected connected-hit damage before accuracy, including common special moves."""
+def damage(move_id, attacker, defender, worst=False):
+    """Expected connected-hit damage before accuracy, including common special moves. ``worst`` gives the
+    worst ordinary hit instead: the top damage roll and every hit of a multi-hit move. It assumes no
+    critical, but keeps the expected critical share, so it never falls under the expected hit."""
     move = MOVES.get(move_id)
     if not move:
         return 0.0
@@ -169,7 +171,8 @@ def damage(move_id, attacker, defender):
     if name == "SUPER_FANG":
         return float(max(1, defender.hp // 2))
     if name == "PSYWAVE":
-        return max(1.0, attacker.level * 0.75)
+        # A roll under one and a half times the user's level.
+        return max(1.0, attacker.level * 3 // 2 - 1.0 if worst else attacker.level * 0.75)
     if effect == "OHKO_EFFECT":
         return float(defender.hp) if attacker.speed >= defender.speed else 0.0
     # The Gen I data gives Counter no effect and a power of 1, so only its name marks it.
@@ -183,7 +186,8 @@ def damage(move_id, attacker, defender):
     power = move["power"]
     raw = ((2 * attacker.level // 5 + 2) * power * max(1, attack) // max(1, defense)) // 50 + 2
     raw *= 1.5 if move["type"] in attacker.types else 1
-    raw *= factor * 0.925
+    # The damage roll runs from 217 to 255 out of 255.
+    raw *= factor * (1 if worst else 0.925)
     # Generation I uses species base Speed and gives these moves a much higher critical rate.
     base_speed = SPECIES.get(attacker.species, {}).get("stats", [0, 0, 0, attacker.speed])[3]
     threshold = base_speed // 2
@@ -195,7 +199,8 @@ def damage(move_id, attacker, defender):
     if effect in ("ATTACK_TWICE_EFFECT", "TWINEEDLE_EFFECT"):
         raw *= 2
     elif effect == "TWO_TO_FIVE_ATTACKS_EFFECT":
-        raw *= 3
+        # Three hits on average, and five one turn in eight.
+        raw *= 5 if worst else 3
     return raw
 
 
@@ -507,8 +512,9 @@ def ends_wild_battle(enemy):
 
 
 def survives_next_turn(mon, enemy):
-    """Whether ``mon`` outlasts the foe's strongest hit plus its own poison or burn damage this turn."""
-    hit = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=mon.max_hp * 0.2)
+    """Whether ``mon`` outlasts the foe's worst ordinary hit plus its own poison or burn damage this turn. The
+    expected hit let a five-hit turn or the top damage roll knock out a catcher that threw."""
+    hit = max((damage(mid, enemy, mon, worst=True) for mid in enemy.moves if mid), default=mon.max_hp * 0.2)
     wear = max(1, mon.max_hp // 16) if mon.status & WEARING else 0
     return mon.hp > hit + wear
 
