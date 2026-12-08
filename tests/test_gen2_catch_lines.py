@@ -94,6 +94,18 @@ def test_a_run_and_the_ball_floor_keep_their_own_end_class(data, monkeypatch):
     assert ': limit, ' in policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls, in_battle=0), mem)
 
 
+def test_a_blackout_that_shows_only_at_the_first_step_out_logs_nothing(data):
+    # The games clear the battle mode before the party's hit points show the blackout (planning/losses.py),
+    # so the battle's last step can read a standing party and the step out a fainted one.
+    balls = [(data.items['ULTRA_BALL'], 20)]
+    policy, mem = catching(data, balls)
+    policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls), mem)
+    out = wild(data, SENTRET, {RAIKOU}, balls, in_battle=0)
+    out.party = (SimpleNamespace(**{**vars(out.party[0]), 'hp': 0}),)
+    assert policy.catch_watch.observe(out, mem) is None
+    assert policy.catch_watch.battle is None
+
+
 def test_a_load_drops_the_battle_being_watched(data):
     from pokesim.gen2.policy import Policy
     policy, mem = catching(data, [(data.items['ULTRA_BALL'], 20)])

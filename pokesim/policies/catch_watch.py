@@ -7,7 +7,8 @@ or 'limit' when the catch rule's ball limit gave the catch up first, however the
 that limit the battle meets the foe as any other wild foe, so a knockout there is no catch lost by mistake.
 In Gold, Silver and Crystal that limit is the ball floor (planning/throws.py). The foe's HP is the one read
 at the battle's last step. The line gives the hunt that met it, the balls thrown and the balls left by
-class. It never names the target. A catch, an empty bag and a lost battle log nothing. A park battle and the
+class. It never names the target. A catch, an empty bag and a lost battle log nothing, the loss read in the
+battle or at its first step out. A park battle and the
 Bug-Catching Contest throw their own balls, so neither is ever watched.
 
 A hunt's own target that the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep
@@ -150,9 +151,11 @@ class CatchWatch:
             self.refused = False
         if self.battle is None:
             return None
+        # Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout
+        # (planning/losses.py), so the step out of the battle can be the first to read it.
+        if snapshot.party and not any(member.hp for member in snapshot.party):
+            self.battle['wiped'] = True
         if snapshot.in_battle:
-            if snapshot.party and not any(member.hp for member in snapshot.party):
-                self.battle['wiped'] = True
             self.battle['hp'] = self.foe_hp(snapshot, mem)
             return None
         battle, self.battle = self.battle, None
