@@ -20,11 +20,12 @@ from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
 BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
-# Attacks a catch never weakens with: they cost the user, knock out at once, or hit too often to judge.
+# Attacks a catch never weakens with: they cost the user, as recoil and a missed Jump Kick do, knock out
+# at once, or hit too often to judge.
 # The last three keep hitting after the turn they are picked. Rage hits until the battle ends and the
 # battle menu never comes back, Thrash and Petal Dance hit for 2 or 3 turns with no menu, and a trapping
 # move repeats its hit 2 to 5 times whatever FIGHT picks next (pokered engine/battle/core.asm 293 to 315).
-RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT',
+RISKY_CHIPS = ('EXPLODE_EFFECT', 'RECOIL_EFFECT', 'JUMP_KICK_EFFECT', 'OHKO_EFFECT', 'TWO_TO_FIVE_ATTACKS_EFFECT',
                'RAGE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT', 'TRAPPING_EFFECT')
 # The Pokédex numbers a catch always throws at: Snorlax and the four legends, each met only once.
 ONE_TIME = (143, 144, 145, 146, 150)
@@ -58,6 +59,13 @@ CURES = {ITEMS["ANTIDOTE"]: 8, ITEMS["BURN_HEAL"]: 16, ITEMS["ICE_HEAL"]: 32,
          ITEMS["AWAKENING"]: 7, ITEMS["PARLYZ_HEAL"]: 64, ITEMS["FULL_HEAL"]: 127, ITEMS["FULL_RESTORE"]: 127}
 
 
+@dataclass(frozen=True)
+class Foe(PartyMon):
+    """The battler across, with what its battle bytes add. ``form`` is the species in battle, which
+    differs from ``species`` once Transform copied the player's."""
+    form: int = 0
+
+
 def read_battler(mem, base):
     b = bytes(mem[base:base + 29])
     word = lambda i: int.from_bytes(b[i:i + 2], "big")
@@ -67,11 +75,13 @@ def read_battler(mem, base):
         disabled = (mem[W_PLAYER_DISABLED_MOVE] >> 4) - 1
         if 0 <= disabled < len(pp):
             pp[disabled] = 0
+    stats = (word(1), word(15), b[14], "", b[4], (b[5], b[6]), tuple(b[8:12]), tuple(pp),
+             word(17), word(19), word(21), word(23))
+    if base != W_ENEMY_MON:
+        return PartyMon(b[0], *stats)
     # Transform copies the player's species over the foe's, and species2 keeps the one that was met.
-    species = mem[W_ENEMY_SPECIES2] if base == W_ENEMY_MON and mem[W_ENEMY_STATUS3] & TRANSFORMED else b[0]
-    return PartyMon(species, word(1), word(15), b[14], "", b[4], (b[5], b[6]),
-                    tuple(b[8:12]), tuple(pp), word(17), word(19), word(21), word(23),
-                    dvs=enemy_dvs(mem) if base == W_ENEMY_MON else ())
+    species = mem[W_ENEMY_SPECIES2] if mem[W_ENEMY_STATUS3] & TRANSFORMED else b[0]
+    return Foe(species, *stats, dvs=enemy_dvs(mem), form=b[0])
 
 
 def enemy_dvs(mem):
@@ -143,27 +153,37 @@ def lose_attempt(snapshot, enemy, active, slot):
     return Decision("fight", slot, reason=HOPELESS, hopeless=True)
 
 
-def damage_division_safe(move_id, attacker, defender):
-    """Reject attacks whose scaled defensive stat becomes a zero divisor in Gen I."""
-    move = MOVES.get(move_id)
-    if not move or not move['power'] or move['effect'] in ('EXPLODE_EFFECT', 'OHKO_EFFECT'):
-        return True
+def battle_stats(move, attacker, defender):
+    """The attack and the defense the cartridge divides for ``move``: Attack over Defense for a physical
+    type and Special over Special for a special one, both quartered once either is over 255 (pokered
+    GetDamageVarsForPlayerAttack), and the defense halved for Self-Destruct and Explosion
+    (CalculateDamage)."""
     physical = move['type'] < 20
     attack = attacker.attack if physical else attacker.special
     defense = defender.defense if physical else defender.special
     if attack > 255 or defense > 255:
-        defense = (defense >> 2) & 255
-    return defense > 0
+        attack, defense = max(1, attack >> 2 & 255), defense >> 2 & 255
+    if move['effect'] == 'EXPLODE_EFFECT':
+        defense = max(1, defense // 2)
+    return attack, defense
+
+
+def damage_division_safe(move_id, attacker, defender):
+    """Reject attacks whose scaled defensive stat becomes a zero divisor in Gen I."""
+    move = MOVES.get(move_id)
+    if not move or not move['power'] or move['effect'] == 'OHKO_EFFECT':
+        return True
+    return battle_stats(move, attacker, defender)[1] > 0
 
 
 def critical_odds(move_id, attacker):
-    """The chance one hit of ``move_id`` is critical, and what a critical multiplies its damage by.
-    Generation I uses species base Speed and gives these moves a much higher critical rate."""
+    """The chance one hit of ``move_id`` is critical. Generation I uses species base Speed and gives these
+    moves a much higher critical rate."""
     base_speed = SPECIES.get(attacker.species, {}).get("stats", [0, 0, 0, attacker.speed])[3]
     threshold = base_speed // 2
     if MOVES[move_id]["name"] in ("RAZOR_LEAF", "SLASH", "CRABHAMMER", "KARATE_CHOP"):
         threshold *= 8
-    return min(255, threshold) / 256, (4 * attacker.level // 5 + 2) / max(1, 2 * attacker.level // 5 + 2)
+    return min(255, threshold) / 256
 
 
 def damage(move_id, attacker, defender, worst=False, critical=False):
@@ -175,9 +195,17 @@ def damage(move_id, attacker, defender, worst=False, critical=False):
     if not move:
         return 0.0
     name, effect = move["name"], move["effect"]
-    # Night Shade's data power is 0, so the level-damage case comes before the power check.
+    # These set their damage and skip the type chart, so a Ghost takes them too (pokered SetDamageEffects).
+    # Night Shade's data power is 0, so they come before the power check.
     if name in ("SEISMIC_TOSS", "NIGHT_SHADE"):
         return float(attacker.level)
+    if name in ("SONICBOOM", "DRAGON_RAGE"):
+        return 20.0 if name == "SONICBOOM" else 40.0
+    if name == "SUPER_FANG":
+        return float(max(1, defender.hp // 2))
+    if name == "PSYWAVE":
+        # A roll under one and a half times the user's level.
+        return max(1.0, attacker.level * 3 // 2 - 1.0 if worst else attacker.level * 0.75)
     if not move["power"]:
         return 0.0
     # Generation I Dream Eater does nothing unless the target is asleep (status bits 0-2).
@@ -186,30 +214,26 @@ def damage(move_id, attacker, defender, worst=False, critical=False):
     factor = effectiveness(move["type"], defender.types)
     if not factor:
         return 0.0
-    if name in ("SONICBOOM", "DRAGON_RAGE"):
-        return 20.0 if name == "SONICBOOM" else 40.0
-    if name == "SUPER_FANG":
-        return float(max(1, defender.hp // 2))
-    if name == "PSYWAVE":
-        # A roll under one and a half times the user's level.
-        return max(1.0, attacker.level * 3 // 2 - 1.0 if worst else attacker.level * 0.75)
     if effect == "OHKO_EFFECT":
         return float(defender.hp) if attacker.speed >= defender.speed else 0.0
     # The Gen I data gives Counter no effect and a power of 1, so only its name marks it.
     if effect == "BIDE_EFFECT" or name == "COUNTER":
         return 0.0
-    physical = move["type"] < 20
-    attack = attacker.attack if physical else attacker.special
-    defense = defender.defense if physical else defender.special
-    if effect == "EXPLODE_EFFECT":
-        defense = max(1, defense // 2)
-    power = move["power"]
-    raw = ((2 * attacker.level // 5 + 2) * power * max(1, attack) // max(1, defense)) // 50 + 2
-    raw *= 1.5 if move["type"] in attacker.types else 1
+    attack, defense = battle_stats(move, attacker, defender)
+    power, same_type = move["power"], move["type"] in attacker.types
+
+    def top_roll(level):
+        # A critical doubles the level. The sum stops at 997 before the 2 is added, and the same type
+        # adds half, rounded down (pokered CalculateDamage and AdjustDamageForMoveType).
+        dealt = min(997, (2 * level // 5 + 2) * power * max(1, attack) // max(1, defense) // 50) + 2
+        return (dealt + dealt // 2 if same_type else dealt) * factor
+
+    chance = critical_odds(move_id, attacker)
+    raw = top_roll(2 * attacker.level)
+    if not critical:
+        raw = (1 - chance) * top_roll(attacker.level) + chance * raw
     # The damage roll runs from 217 to 255 out of 255.
-    raw *= factor * (1 if worst else 0.925)
-    critical_chance, critical_multiplier = critical_odds(move_id, attacker)
-    raw *= critical_multiplier if critical else 1 + critical_chance * (critical_multiplier - 1)
+    raw *= 1 if worst else 0.925
     if effect in TWO_HITS:
         raw *= 2
     elif effect == "TWO_TO_FIVE_ATTACKS_EFFECT":
@@ -287,8 +311,9 @@ def gentle_hit(mid, mon, enemy):
 def unmodified(enemy):
     """``enemy`` with the Attack, Defense, Speed and Special a critical hit on it uses: the cartridge
     recomputes them from the species, level and DVs with no stat experience, so a raised stat stage does
-    not count (pokered GetEnemyMonStat). A foe read without DVs keeps the stats it has."""
-    base = SPECIES.get(enemy.species, {}).get('stats')
+    not count (pokered GetEnemyMonStat). A transformed foe uses the species it turned into, whose DVs
+    Transform copied too. A foe read without DVs keeps the stats it has."""
+    base = SPECIES.get(getattr(enemy, 'form', 0) or enemy.species, {}).get('stats')
     if not base or len(enemy.dvs) != 5:
         return enemy
     attack, defense, speed, special = (calculated_stat(stat, enemy.level, dv, 0)
@@ -310,7 +335,7 @@ def gentle_odds(mid, mon, enemy, party=None):
     knocks the foe out. A critical uses ``party``, the battler's party copy, against the foe's unmodified
     stats, so a stat stage or a badge on either side never hides a knockout."""
     top = damage(mid, party or mon, unmodified(enemy), worst=True, critical=True)
-    standing = 1 - critical_odds(mid, mon)[0] if top + wear(enemy) >= enemy.hp else 1.0
+    standing = 1 - critical_odds(mid, mon) if top + wear(enemy) >= enemy.hp else 1.0
     return standing, max(1, enemy.hp - int(damage(mid, mon, enemy)))
 
 

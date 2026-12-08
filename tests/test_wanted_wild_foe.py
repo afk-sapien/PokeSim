@@ -10,7 +10,7 @@ and anything else gets a ball as it stands on any goal. A copy the PC
 would keep also asks that its catcher is safe, and inside the throw band safe means only that the catcher
 survives the foe's next hit plus its own poison or burn.
 """
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
 
@@ -76,13 +76,13 @@ def test_a_critical_that_could_knock_the_foe_out_is_priced_not_banned():
     # doubles the chance a ball catches.
     tackler = replace(TACKLER, attack=80)
     assert damage(33, tackler, PIDGEY, worst=True) < PIDGEY.hp <= damage(33, tackler, PIDGEY, worst=True, critical=True)
-    assert critical_odds(33, tackler)[0] < 0.1
+    assert critical_odds(33, tackler) < 0.1
     assert kept((tackler,)).kind == 'fight'
     # Slash from a species with base Speed 50 is critical 200 times in 256, and its critical would knock
     # the Pidgey out, so a ball as it stands beats the hit.
     slasher = replace(TACKLER, species=sid(98), moves=(163, 0, 0, 0), pp=(20, 0, 0, 0), attack=40)
     assert damage(163, slasher, PIDGEY, worst=True) < PIDGEY.hp <= damage(163, slasher, PIDGEY, worst=True, critical=True)
-    assert critical_odds(163, slasher)[0] == 200 / 256
+    assert critical_odds(163, slasher) == 200 / 256
     decision = kept((slasher,))
     assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
 
@@ -94,7 +94,7 @@ def test_a_two_hit_move_risks_one_critical_roll():
     worn = replace(PIDGEY, hp=30)
     kicker = mon(species=sid(125), level=32, hp=120, max_hp=120, moves=(24, 0, 0, 0), pp=(30, 0, 0, 0), attack=55)
     assert gentle_hit(24, kicker, worn) and damage(24, kicker, worn, worst=True, critical=True) >= worn.hp
-    assert 0.2 < critical_odds(24, kicker)[0] < 0.21
+    assert 0.2 < critical_odds(24, kicker) < 0.21
     assert (kept((kicker,), worn).kind, kept((kicker,), worn).reason) == ('fight', WEAKEN)
 
 
@@ -300,3 +300,40 @@ def test_when_the_priced_hit_cannot_start_the_policy_never_falls_back_to_another
     s = state(in_battle=1, party=(two,), enemy_species=PIDGEY.species, enemy_level=PIDGEY.level)
     policy.intent = Decision('fight', 0, reason='Attack')
     assert policy._battle_shortcut(s, two, PIDGEY) == ['move', 1]
+
+
+def test_damage_quarters_attack_and_defense_once_either_is_over_255():
+    # The cartridge quarters both stats once either is over 255 and doubles the level for a critical
+    # (pokered GetDamageVarsForPlayerAttack). A critical Swift at level 75 from an Attack of 256 on a Defense
+    # of 139 does 142, where Attack over Defense unquartered priced 139.5.
+    assert damage(129, mon(level=75, attack=256), replace(SHINY, defense=139), worst=True, critical=True) == 142
+    # A top ordinary Pay Day at level 100 from an Attack of 256 on a Defense of 27 does 360, so it is no gentle
+    # hit on a foe with 350 HP. Unquartered it priced about 346 with the critical share.
+    payer = mon(level=100, attack=256, moves=(6, 0, 0, 0), pp=(20, 0, 0, 0))
+    foe = replace(SHINY, hp=350, max_hp=350, defense=27)
+    assert damage(6, payer, foe, worst=True) >= 360
+    assert not gentle_hit(6, payer, foe)
+
+
+def test_a_critical_on_a_transformed_foe_uses_the_species_it_turned_into():
+    # Transform copies the species and the DVs over the foe, and a critical reads the foe's stats from the
+    # species in battle (pokered GetEnemyMonStat), not the one that was met.
+    from pokesim.policies.battle import Foe, unmodified
+    met = replace(SHINY, species=sid(132), dvs=OWN_DVS)
+    copy = Foe(**asdict(met), form=SHINY.species)
+    assert unmodified(copy).defense == unmodified(replace(SHINY, dvs=OWN_DVS)).defense != unmodified(met).defense
+
+
+def test_set_damage_moves_skip_the_type_chart():
+    # SonicBoom, Dragon Rage, Super Fang and Psywave set their damage and never meet the type chart, so a
+    # Ghost takes them (pokered SetDamageEffects).
+    ghost = replace(SHINY, types=(8, 3))
+    assert damage(49, TACKLER, ghost) == 20
+    assert all(damage(mid, TACKLER, ghost) > 0 for mid in (82, 162, 149))
+
+
+def test_a_jump_kick_is_no_gentle_hit():
+    # A Jump Kick that misses costs its user, as recoil does.
+    kicker = replace(TACKLER, moves=(26, 0, 0, 0), pp=(25, 0, 0, 0))
+    assert damage(26, kicker, SHINY, worst=True, critical=True) < SHINY.hp
+    assert not gentle_hit(26, kicker, SHINY)
