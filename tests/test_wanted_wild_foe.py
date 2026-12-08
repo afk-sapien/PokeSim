@@ -3,8 +3,9 @@
 A missing entry and a copy the PC would keep meet the same rules (battle.wanted_wild_foe): a foe that can
 end the battle gets a ball first, a status move or a partner helps, then a hit whose worst ordinary roll
 leaves the foe standing weakens it whenever that beats a ball as it stands with a critical knockout priced in,
-before or after a status lands. A long shot nobody can weaken waits for later, and anything else gets a ball
-as it stands on any goal. A copy the PC
+before or after a status lands. A shiny or a legendary prices the same hit over every ball in the bag, and a
+partner with such a hit comes in when the battler has none. A long shot nobody can weaken waits for later,
+and anything else gets a ball as it stands on any goal. A copy the PC
 would keep also asks that its catcher is safe, and inside the throw band safe means only that the catcher
 survives the foe's next hit plus its own poison or burn.
 """
@@ -13,7 +14,8 @@ from dataclasses import replace
 import pytest
 
 from pokesim.planning.stance import HUNT, STORY, TRAIN
-from pokesim.policies.battle import PRICED_OUT, choose_battle, critical_odds, damage, gentle_hit
+from pokesim.policies.battle import PRICED_OUT, WEAKEN, choose_battle, critical_odds, damage, gentle_hit, throw_chance
+from pokesim.strategy_data import ITEMS, SPECIES
 from test_collection import sid, state
 from test_gen1_long_odds import HELPER, LEAD, meeting
 from test_strategy import mon
@@ -84,6 +86,17 @@ def test_a_critical_that_could_knock_the_foe_out_is_priced_not_banned():
     assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
 
 
+def test_a_two_hit_move_risks_one_critical_roll():
+    # Generation I rolls the critical and the damage once a move, and each hit repeats them, so both kicks
+    # are critical or neither is. One roll at about 1 in 5 leaves the hit worth more than a ball as it
+    # stands, and two rolls would not.
+    worn = replace(PIDGEY, hp=30)
+    kicker = mon(species=sid(125), level=32, hp=120, max_hp=120, moves=(24, 0, 0, 0), pp=(30, 0, 0, 0), attack=55)
+    assert gentle_hit(24, kicker, worn) and damage(24, kicker, worn, worst=True, critical=True) >= worn.hp
+    assert 0.2 < critical_odds(24, kicker)[0] < 0.21
+    assert (kept((kicker,), worn).kind, kept((kicker,), worn).reason) == ('fight', WEAKEN)
+
+
 def test_a_foe_with_a_status_gets_the_same_hit_test_before_a_ball():
     asleep = replace(PIDGEY, status=2)
     assert (kept((TACKLER,), asleep).kind, kept((TACKLER,), asleep).index) == ('fight', 0)
@@ -150,3 +163,59 @@ def test_the_band_judges_the_worst_ordinary_hit_not_the_mean_one(kind):
 def test_outside_the_band_a_poisoned_catcher_is_no_catcher():
     # Nothing changes above the band: the catch rule passes and the stance decides.
     assert not kept((CATCHER,), PIDGEY, TRAIN).catch
+
+
+# A wild shiny, which an Ultra Ball catches about one throw in ten at full HP.
+SHINY = mon(species=sid(131), level=30, hp=100, max_hp=100, types=(21, 25), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0),
+            attack=60, defense=60, speed=50, special=60)
+LEGENDS = frozenset({1, 144, 145, 146, 150})
+
+
+def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, **changes):
+    """The decision for a wild shiny, or a legendary, with ``party[0]`` out and ``balls`` of ``ball``."""
+    changes.setdefault('items', ((ITEMS[ball], balls),))
+    s = state(in_battle=1, party=party, enemy_shiny=shiny, enemy_species=enemy.species, enemy_level=enemy.level,
+              **changes)
+    return choose_battle(s, s.party[0], enemy, 0)
+
+
+@pytest.mark.parametrize('ball', ['POKE_BALL', 'ULTRA_BALL'])
+def test_a_full_hp_shiny_gets_a_hit_that_cannot_knock_it_out_before_a_ball(ball):
+    # A full-HP shiny missed 14 Ultra Balls, about 1 in 5 for the whole bag. A Tackle whose critical at the
+    # top roll leaves it standing risks nothing and raises the chance of every throw after it.
+    assert 0.10 < throw_chance(SPECIES[SHINY.species]['catch_rate'], ITEMS['ULTRA_BALL'], SHINY) < 0.11
+    assert gentle_hit(33, TACKLER, SHINY) and damage(33, TACKLER, SHINY, worst=True, critical=True) < SHINY.hp
+    decision = once((TACKLER,), ball=ball)
+    assert (decision.kind, decision.index, decision.catch, decision.reason) == ('fight', 0, True, WEAKEN)
+
+
+def test_a_shiny_brings_in_the_partner_whose_hit_cannot_knock_it_out():
+    # Every move of the battler out knocks the shiny out or does nothing, so the partner with the Tackle comes in.
+    assert not any(gentle_hit(mid, STRONG, SHINY) for mid in STRONG.moves if mid)
+    decision = once((STRONG, TACKLER))
+    assert (decision.kind, decision.index, decision.catch) == ('switch', 1, True)
+    # With nobody who can weaken it, the ball is thrown.
+    assert once((STRONG,)).kind == 'item'
+
+
+def test_a_shiny_prices_a_critical_knockout_over_the_whole_bag():
+    # A critical Tackle at the top roll would knock this shiny out, one hit in 12. With 14 balls the hit still
+    # raises the chance the bag catches it, and 40 balls nearly always catch it as it stands.
+    small = replace(SHINY, hp=30, max_hp=30)
+    hitter = replace(TACKLER, attack=100)
+    assert damage(33, hitter, small, worst=True) < small.hp <= damage(33, hitter, small, worst=True, critical=True)
+    assert once((hitter,), small).kind == 'fight'
+    assert (once((hitter,), small, balls=40).kind, once((hitter,), small, balls=40).reason) == ('item', PRICED_OUT)
+    # A Master Ball the shiny may take catches it for sure, so the hit that risks a knockout gives way,
+    # and the one that risks nothing still saves balls.
+    master = dict(items=((ITEMS['ULTRA_BALL'], 14), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
+    assert once((hitter,), small, **master).reason == PRICED_OUT
+    assert once((TACKLER,), **master).reason == WEAKEN
+
+
+def test_a_legendary_meets_the_same_test_and_the_master_ball_still_comes_first():
+    bird = replace(SHINY, species=sid(144), types=(25, 2))
+    decision = once((TACKLER,), bird, shiny=False)
+    assert (decision.kind, decision.index, decision.reason) == ('fight', 0, WEAKEN)
+    decision = once((TACKLER,), bird, shiny=False, items=((ITEMS['ULTRA_BALL'], 14), (ITEMS['MASTER_BALL'], 1)))
+    assert (decision.kind, decision.index) == ('item', 1)
