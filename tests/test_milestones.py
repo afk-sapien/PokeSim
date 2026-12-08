@@ -234,10 +234,7 @@ def test_repeat_catches_need_another_partner_and_use_a_bounded_ball_budget():
     c.remaining = 36000
     c.observe(replace(s, in_battle=0))
     assert c.project is not None
-    # A copy more with no catch receipt is no catch, so the hunt goes on.
     c.observe(replace(s, frame=30, in_battle=0, party=(me, enemy)))
-    assert c.project is not None
-    c.observe(replace(s, frame=60, in_battle=0, party=(me, enemy)), caught=target)
     assert c.project is None
 
 

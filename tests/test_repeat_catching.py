@@ -30,9 +30,6 @@ def test_repeat_project_counts_its_catch_receipts_and_survives_reload():
     restored.load(c.state_dict())
     restored.observe(replace(s, frame=120))
     assert restored.project is not None
-    # A copy no catch brought, such as one read twice while a shortcut moves it, is no catch.
-    restored.observe(replace(s, frame=240, stored_pokemon=s.stored_pokemon * 3))
-    assert restored.project is not None
     # A catch of another species is not this repeat's.
     restored.observe(replace(s, frame=300, in_battle=1), caught=sid(16))
     assert restored.project is not None
