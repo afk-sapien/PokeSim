@@ -80,8 +80,8 @@ class Kind(Rules):
     wild = False
     # A repeat of the kind brings its own balls, which the Safari Zone gives instead.
     own_balls = False
-    # A repeat of the kind is caught in a battle, so it counts the battle's catch receipts
-    # (Collection.observe), not the copies held, which a release at the PC can bring back down.
+    # A repeat of the kind is caught in a battle, so it also counts the battle's catch receipts
+    # (Collection.observe), since a release at the PC can bring the copies held back down (Kind.caught).
     battle_caught = False
     # Plain words for the kind and its params, for the goal catalogue.
     about = 'a collection goal'
@@ -127,11 +127,12 @@ class Kind(Rules):
         return finished
 
     def caught(self, s, run):
-        """The copies a repeat has gained: its catch receipts when the kind catches in a battle, and the
-        copies held past its start for a gift or a fossil, which is handed over."""
-        if self.battle_caught:
-            return run.get('receipts', 0)
-        return max(0, c.held_count(s, run.get('species')) - run['initial_count'])
+        """The copies a repeat has gained past its start. A kind that catches in a battle takes the larger of
+        that and its catch receipts: the receipt counts a catch a release at the PC brought back down, and the
+        copies held count one whose receipt was lost, to a reload between the ball and the first read
+        (CatchWatch.reset) or to a save from before the receipts."""
+        held = max(0, c.held_count(s, run.get('species')) - run['initial_count'])
+        return max(run.get('receipts', 0), held) if self.battle_caught else held
 
     def returned(self, view, run, finished):
         """``finished``, unless a returned legendary or an evolution that upgrades a held copy decides it."""

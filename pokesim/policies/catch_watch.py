@@ -14,8 +14,9 @@ A hunt's own target that the PC refuses (Collection.repeat_target, or the Gold, 
 rule release.keeps_another) logs one line a wild battle with the class of the refusal, and nothing else.
 
 A wild foe the keep test took (target_kept) gives one catch receipt once a copy more is held, in the
-battle or at its first step out (receipt). A repeat counts its catches from these receipts, since a
-release at the PC can bring the copies held back to where the hunt started."""
+battle or at its first step out (receipt). A repeat counts the larger of these receipts and the copies
+held past its start, since a release at the PC can bring the copies held back to where the hunt started,
+and a reload before the first read clears the watch, so that catch gives no receipt (Kind.caught)."""
 import logging
 
 from ..pcvalue import PUSHES_OUT, SPARE, UPGRADE_ONLY
