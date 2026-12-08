@@ -15,7 +15,8 @@ from dataclasses import asdict, replace
 import pytest
 
 from pokesim.planning.stance import HUNT, STORY, TRAIN
-from pokesim.policies.battle import PRICED_OUT, WEAKEN, choose_battle, critical_odds, damage, gentle_hit, throw_chance
+from pokesim.policies.battle import (PRICED_OUT, WEAKEN, bag_catch, choose_battle, critical_odds, damage, gentle_hit,
+                                     gentle_odds, knocks_itself_out, throw_chance)
 from pokesim.strategy_data import ITEMS, SPECIES
 from test_collection import sid, state
 from test_gen1_long_odds import HELPER, LEAD, meeting
@@ -275,24 +276,27 @@ def test_the_policy_uses_the_priced_hit_on_a_shiny_or_a_legendary_rather_than_le
         assert policy._battle_shortcut(s, TACKLER, enemy) == ['run']
 
 
-def test_when_the_priced_hit_cannot_start_the_policy_never_falls_back_to_another_attack(monkeypatch):
-    # The fallback loop tried every other move when the chosen one would not start. On a shiny or an
-    # uncaught legendary that other move was never priced and can knock it out, so the policy leaves.
+def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch):
+    # The fallback loop tried every other move when the chosen one would not start. That other move was
+    # never priced and can knock the foe out, and a run loses a foe the catch rule wanted, so the best ball
+    # is thrown. The same holds for a capture the PC would keep.
     from pokesim.policies.battle import Decision
     from pokesim.policies.strategic import StrategicPolicy
     two = replace(TACKLER, moves=(33, 98, 0, 0), pp=(35, 30, 0, 0))
     bird = replace(SHINY, species=sid(144), types=(25, 2))
-    for enemy, shiny in ((SHINY, True), (bird, False)):
+    items = ((ITEMS['POKE_BALL'], 3), (ITEMS['ULTRA_BALL'], 14))
+    for enemy, shiny in ((SHINY, True), (bird, False), (PIDGEY, False)):
         policy = StrategicPolicy(seed=1)
         s = state(in_battle=1, party=(two,), enemy_shiny=shiny, enemy_species=enemy.species,
-                  enemy_level=enemy.level, items=((ITEMS['ULTRA_BALL'], 14),))
-        policy.intent = choose_battle(s, two, enemy, 0)
+                  enemy_level=enemy.level, items=items, owned=OWNED)
+        policy.intent = choose_battle(s, two, enemy, 0, keeps=lambda: True)
         chosen = policy.intent.index
-        assert (policy.intent.kind, policy.intent.reason) == ('fight', WEAKEN)
+        assert (policy.intent.kind, policy.intent.reason, policy.intent.catch) == ('fight', WEAKEN, True)
         monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
         monkeypatch.setattr(policy, '_start_shortcut', lambda s, machine, key, purpose, on_done=None:
-                            None if key[1] == chosen else ['move', key[1]])
-        assert policy._battle_shortcut(s, two, enemy) == ['run']
+                            None if key[:2] == ('move', chosen) else list(key[:2]))
+        assert policy._battle_shortcut(s, two, enemy) == ['item', ITEMS['ULTRA_BALL']]
+        assert policy.catch_attempts == 1
     # Any other wild battle still falls back to the next move.
     policy = StrategicPolicy(seed=1)
     monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
@@ -396,6 +400,28 @@ def test_a_confused_or_seeded_shiny_gets_no_hit_its_own_turn_could_finish():
     assert once((TACKLER,), replace(edge, seeded=True)).reason != WEAKEN
 
 
+@pytest.mark.parametrize('mid', [52, 40, 93, 60])
+def test_a_kept_copy_gets_no_hit_that_can_wear_it_further_or_confuse_it(mid):
+    # The ordinary wanted foe meets the shiny's rules: a new burn or poison, or a confusion whose self-hit can
+    # knock it out after the hit, get the ball as it stands, and so does a foe already confused.
+    from pokesim.policies.battle import Foe
+    hitter = replace(TACKLER, moves=(mid, 0, 0, 0), pp=(25, 0, 0, 0))
+    assert gentle_hit(mid, hitter, PIDGEY)
+    assert (kept((hitter,)).kind, kept((hitter,)).reason) == ('item', PRICED_OUT)
+    # A foe with a status takes no new poison or burn, so only the confusion rules the hit out.
+    assert kept((hitter,), replace(PIDGEY, status=2)).reason == (WEAKEN if mid in (52, 40) else PRICED_OUT)
+    assert kept((TACKLER,), replace(Foe(**asdict(PIDGEY)), confused=True)).reason == PRICED_OUT
+
+
+def test_a_kept_copy_gets_no_hit_after_which_its_own_recoil_can_knock_it_out():
+    recoiler = replace(PIDGEY, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0))
+    assert kept((TACKLER,), recoiler).reason == WEAKEN
+    low = replace(recoiler, hp=36)
+    assert gentle_hit(33, TACKLER, low)
+    assert knocks_itself_out(low, TACKLER, low.hp - damage(33, TACKLER, low, worst=True))
+    assert (kept((TACKLER,), low).kind, kept((TACKLER,), low).reason) == ('item', PRICED_OUT)
+
+
 # A shiny with Double-Edge, whose recoil is a quarter of the damage it deals.
 RECOILER = replace(SHINY, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0))
 
@@ -406,6 +432,20 @@ def test_a_shiny_whose_recoil_would_knock_it_out_after_the_hit_gets_no_hit():
     low = replace(RECOILER, hp=42)
     assert gentle_hit(33, TACKLER, low)
     assert (once((TACKLER,), low).kind, once((TACKLER,), low).reason) == ('item', PRICED_OUT)
+
+
+def test_a_critical_that_leaves_the_foe_to_its_own_recoil_is_priced_as_a_knockout():
+    # At 46 HP the worst ordinary Tackle leaves the shiny out of its Double-Edge recoil's reach, but a critical
+    # at the top roll leaves it where the recoil finishes it. That critical counts against the hit as a
+    # critical knockout does, so 40 balls, or a Master Ball it may take, are thrown as it stands.
+    low = replace(RECOILER, hp=46)
+    assert gentle_hit(33, TACKLER, low)
+    assert not knocks_itself_out(low, TACKLER, low.hp - damage(33, TACKLER, low, worst=True))
+    assert knocks_itself_out(low, TACKLER, low.hp - damage(33, TACKLER, low, worst=True, critical=True))
+    assert gentle_odds(33, TACKLER, low)[0] == 1 - critical_odds(33, TACKLER)
+    assert once((TACKLER,), low, balls=40).reason == PRICED_OUT
+    master = dict(items=((ITEMS['ULTRA_BALL'], 14), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
+    assert once((TACKLER,), low, **master).reason == PRICED_OUT
 
 
 def test_the_bag_after_a_hit_counts_the_poison_that_keeps_ticking():
@@ -451,3 +491,27 @@ def test_no_switch_gives_a_foe_whose_recoil_can_knock_it_out_a_free_turn():
     foe = replace(enemy, moves=(38, 0, 0, 0), pp=(15, 0, 0, 0), attack=150, max_hp=100)
     for hp, kind in ((60, 'switch'), (48, 'item')):
         assert choose_battle(s, s.party[0], replace(foe, hp=hp), 0, keeps=lambda: True).kind == kind
+
+
+# A poisoned shiny one Tackle from this partner barely scratches, and the partner itself.
+POISONED = replace(SHINY, hp=38, max_hp=40, status=8)
+SCRATCHER = mon(level=30, hp=200, max_hp=200, attack=5, defense=200, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0))
+
+
+def test_a_partner_must_beat_the_bag_thrown_from_the_current_menu():
+    # The switch turn's poison tick costs the bag a throw before the foe faints. Against the bag after that
+    # turn the partner's hit looked worth it, against throwing now it is not.
+    rate, items = SPECIES[SHINY.species]['catch_rate'], ((ITEMS['POKE_BALL'], 20),)
+    assert bag_catch(items, rate, POISONED) > bag_catch(items, rate, replace(POISONED, hp=36))
+    assert once((STRONG, SCRATCHER), POISONED, items=items).kind == 'item'
+
+
+def test_a_wearing_shiny_gets_the_master_ball_before_its_wear_can_knock_it_out():
+    # Thrown after 30 Poké Balls, the Master Ball found a foe its poison had knocked out after 19 turns.
+    # It goes on the last turn the foe stands, so a bag with one catches it for sure.
+    rate = SPECIES[SHINY.species]['catch_rate']
+    assert bag_catch(((ITEMS['POKE_BALL'], 30),), rate, POISONED, master=True) == 1.0
+    master = dict(items=((ITEMS['POKE_BALL'], 10), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
+    for hp, index in ((2, 1), (3, 0)):
+        decision = once((STRONG,), replace(POISONED, hp=hp), **master)
+        assert (decision.kind, decision.index) == ('item', index)

@@ -2120,8 +2120,9 @@ class StrategicPolicy(Policy):
         preferred = intent.index if intent and intent.kind == 'fight' else None
         # With every move out of PP, the game uses Struggle from any choice.
         slots = ([preferred] if preferred in available else []) + available or [0]
-        if protected:
-            # Only the move the catch rule priced may land on a shiny or an uncaught legendary.
+        caught = s.in_battle == 1 and intent is not None and intent.kind == 'fight' and intent.catch
+        if protected or caught:
+            # Only the move the catch rule priced may land on a foe it wants, a shiny or an uncaught legendary.
             slots = [preferred] if preferred in available else []
         for slot in dict.fromkeys(slots):
             reason = f"Use {MOVES.get(me.moves[slot], {}).get('name', 'an available move')}"
@@ -2133,6 +2134,16 @@ class StrategicPolicy(Policy):
                     self.intent = Decision('fight', slot, reason=reason)
                 elif intent.kind == 'fight':
                     self.intent = replace(intent, index=slot, reason=reason)
+                return actions
+        balls = [i for ball in reversed(BALLS) for i, (item, qty) in enumerate(s.items) if item == ball and qty]
+        if caught and s.can_catch and balls:
+            # A run loses the foe the catch rule wanted, so its priced move that cannot start gives way to the
+            # best ball.
+            reason = 'Throw the best ball, since the move the catch rule priced cannot start'
+            actions = self._use_item(s, s.items[balls[0]][0], 0, reason)
+            if actions:
+                self.catch_attempts += 1
+                self.intent = replace(intent, kind='item', index=balls[0], reason=reason)
                 return actions
         self.intent = None
         return self._run(s) or wait()
