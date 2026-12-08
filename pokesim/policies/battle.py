@@ -6,6 +6,7 @@ live battle stats, Generation I type categories, accuracy, and special effects.
 from dataclasses import dataclass, replace
 
 from pokecore.dvs import hp_dv
+from pokecore.gen1_battle_power import calculated_stat
 
 from ..planning.boss import fighting
 from ..planning.stance import FLEE, HUNT, STORY, TRAVEL, Encounter, stance
@@ -32,8 +33,11 @@ LEGENDARIES = (144, 145, 146, 150)
 LEAVES = 'SWITCH_AND_TELEPORT_EFFECT'
 # Self-Destruct and Explosion knock out their user, which ends a wild battle with nothing to catch.
 KNOCKS_OUT_USER = 'EXPLODE_EFFECT'
-# Moves that hit twice in one turn, each hit with its own critical roll.
+# Moves that hit twice in one turn. The second hit repeats the first one's damage and critical.
 TWO_HITS = ('ATTACK_TWICE_EFFECT', 'TWINEEDLE_EFFECT')
+# The badge bit that raises each battle stat by an eighth when a party member is sent out: Boulder for
+# Attack, Thunder for Defense, Soul for Speed and Volcano for Special.
+BADGE_STATS = (('attack', 0), ('defense', 2), ('speed', 4), ('special', 6))
 WEAKEN = 'Weaken the catch with a hit whose worst ordinary roll leaves it standing'
 PRICED_OUT = 'Throw as it stands, since no hit raises the catch chance once a critical knockout is priced in'
 # Balls a hunt stocks while the purse stays above funds_needed. Postgame hunts on three Red saves threw
@@ -66,7 +70,8 @@ def read_battler(mem, base):
     # Transform copies the player's species over the foe's, and species2 keeps the one that was met.
     species = mem[W_ENEMY_SPECIES2] if base == W_ENEMY_MON and mem[W_ENEMY_STATUS3] & TRANSFORMED else b[0]
     return PartyMon(species, word(1), word(15), b[14], "", b[4], (b[5], b[6]),
-                    tuple(b[8:12]), tuple(pp), word(17), word(19), word(21), word(23))
+                    tuple(b[8:12]), tuple(pp), word(17), word(19), word(21), word(23),
+                    dvs=enemy_dvs(mem) if base == W_ENEMY_MON else ())
 
 
 def enemy_dvs(mem):
@@ -279,14 +284,68 @@ def gentle_hit(mid, mon, enemy):
     return 0 < hit and hit + wear(enemy) < enemy.hp
 
 
-def weakened_catch(mid, mon, enemy, rate, ball):
+def unmodified(enemy):
+    """``enemy`` with the Attack, Defense, Speed and Special a critical hit on it uses: the cartridge
+    recomputes them from the species, level and DVs with no stat experience, so a raised stat stage does
+    not count (pokered GetEnemyMonStat). A foe read without DVs keeps the stats it has."""
+    base = SPECIES.get(enemy.species, {}).get('stats')
+    if not base or len(enemy.dvs) != 5:
+        return enemy
+    attack, defense, speed, special = (calculated_stat(stat, enemy.level, dv, 0)
+                                       for stat, dv in zip(base[1:], enemy.dvs[1:]))
+    return replace(enemy, attack=attack, defense=defense, speed=speed, special=special)
+
+
+def sent_out(mon, badges):
+    """Party member ``mon`` with the battle stats it has once sent out: an eighth more for each badge
+    in BADGE_STATS, up to 999."""
+    return replace(mon, **{stat: min(999, getattr(mon, stat) * 9 // 8)
+                           for stat, bit in BADGE_STATS if badges >> bit & 1})
+
+
+def gentle_odds(mid, mon, enemy, party=None):
+    """The chance a gentle hit of ``mid`` from battler ``mon`` leaves ``enemy`` standing, and the HP its
+    expected hit leaves. Generation I rolls the critical and the damage once a move and each hit of a
+    two-hit move repeats them, so one critical roll decides whether every hit at the critical top roll
+    knocks the foe out. A critical uses ``party``, the battler's party copy, against the foe's unmodified
+    stats, so a stat stage or a badge on either side never hides a knockout."""
+    top = damage(mid, party or mon, unmodified(enemy), worst=True, critical=True)
+    standing = 1 - critical_odds(mid, mon)[0] if top + wear(enemy) >= enemy.hp else 1.0
+    return standing, max(1, enemy.hp - int(damage(mid, mon, enemy)))
+
+
+def weakened_catch(mid, mon, enemy, rate, ball, party=None):
     """The chance one throw of ``ball`` catches ``enemy`` after a gentle hit of ``mid``, times the chance no
-    critical hit knocks it out first. The HP after the hit takes the expected hit."""
-    knocks_out = damage(mid, mon, enemy, worst=True, critical=True) + wear(enemy) >= enemy.hp
-    chance = critical_odds(mid, mon)[0] if knocks_out else 0
-    hits = 2 if MOVES[mid]['effect'] in TWO_HITS else 1
-    left = max(1, enemy.hp - int(damage(mid, mon, enemy)))
-    return (1 - chance) ** hits * throw_chance(rate, ball, enemy, left)
+    critical hit knocks it out first (gentle_odds)."""
+    standing, left = gentle_odds(mid, mon, enemy, party)
+    return standing * throw_chance(rate, ball, enemy, left)
+
+
+def bag_catch(items, rate, enemy, hp=None, master=False):
+    """The chance the balls in ``items`` catch ``enemy`` at ``hp``, or as it stands, before they run out.
+    The order of the throws does not change the chance that every one misses. A ``master`` Ball the foe
+    may take catches it for sure."""
+    miss = 0.0 if master else 1.0
+    for item, qty in items:
+        if item in BALLS and qty > 0:
+            miss *= (1 - throw_chance(rate, item, enemy, hp)) ** qty
+    return 1 - miss
+
+
+def priced_hit(items, mon, enemy, rate, ball, master, slots, party=None):
+    """The best gentle hit among battler ``mon``'s move ``slots`` on a foe met once, a shiny or a legendary,
+    as (chance it leaves the foe standing times the chance the bag catches it after the hit, slot), or None
+    when no hit beats the bag as it stands (bag_catch). A hit that cannot knock the foe out wins whenever
+    it raises the chance one throw of ``ball`` catches it. ``party`` is as in gentle_odds."""
+    now, throw = bag_catch(items, rate, enemy, master=master), throw_chance(rate, ball, enemy)
+    hits = []
+    for slot in slots:
+        if gentle_hit(mon.moves[slot], mon, enemy):
+            standing, left = gentle_odds(mon.moves[slot], mon, enemy, party)
+            after = standing * bag_catch(items, rate, enemy, left, master)
+            if after > now or standing == 1 and throw_chance(rate, ball, enemy, left) > throw:
+                hits.append((after, slot))
+    return max(hits, default=None)
 
 
 def leaves_wild(party, items, species, level, map_id=None):
@@ -555,7 +614,8 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
     finish is healed, then sleep or paralysis helps, or a partner who has it comes in. Then a gentle hit
     weakens, before or after a status lands, whenever the chance no critical knocks the foe out times the
     chance a ball catches after the hit beats the chance it catches now, and otherwise the ball is thrown.
-    A ``patient`` catch under 1 in 10 a throw that the battler cannot weaken brings in a partner who can, or
+    A shiny or a legendary prices the hit over every ball in the bag instead, and brings in a partner with
+    such a hit when the battler has none. A ``patient`` catch under 1 in 10 a throw that the battler cannot weaken brings in a partner who can, or
     waits for a new move, member or ball (planning.throws). Anything else gets ``ball``, a (bag index,
     item) pair, as it stands, with ``reason``."""
     known = SPECIES.get(enemy.species, {})
@@ -582,12 +642,28 @@ def wanted_wild_foe(snapshot, me, enemy, active, moves, ball, incoming, can_swit
             return catching('switch', max(catchers)[1], reason='Bring in a healthy catcher with sleep or paralysis')
     # The same test runs before and after a status lands. A critical is a risk priced against the gain.
     rate = known.get('catch_rate', 255)
-    weakening = [] if legendary or shiny or stuck else [
-        (weakened_catch(me.moves[i], me, enemy, rate, ball[1]), score, i)
-        for score, i in moves if gentle_hit(me.moves[i], me, enemy)]
-    if weakening and max(weakening)[0] > throw_chance(rate, ball[1], enemy):
-        return catching('fight', max(weakening)[2], reason=WEAKEN)
-    if weakening:
+    gentle = [] if stuck else [(score, i) for score, i in moves if gentle_hit(me.moves[i], me, enemy)]
+    if legendary or shiny:
+        # A foe met once prices the hit over every ball in the bag (priced_hit), and a partner with such a
+        # hit comes in when the battler has none. A shiny threw 14 balls at full HP and lost.
+        master = master_allowed(snapshot, legendary, shiny) and dict(snapshot.items).get(ITEMS['MASTER_BALL'], 0) > 0
+        hit = priced_hit(snapshot.items, me, enemy, rate, ball[1], master, [i for _, i in gentle], snapshot.party[active])
+        if hit:
+            return catching('fight', hit[1], reason=WEAKEN)
+        partners = [(i, p) for i, p in enumerate(snapshot.party) if can_switch and i != active
+                    and p.hp > p.max_hp * 0.7 and not p.status
+                    and p.hp > max((damage(mid, enemy, p) for mid in enemy.moves), default=0)]
+        offers = [(priced_hit(snapshot.items, sent_out(p, snapshot.badges), enemy, rate, ball[1], master,
+                              [j for _, j in ranked_moves(p, enemy)], p), i) for i, p in partners]
+        offers = [(offer, i) for offer, i in offers if offer]
+        if offers:
+            return catching('switch', max(offers)[1], reason='Bring in a partner whose hit raises the chance the bag catches it')
+    elif gentle:
+        weakening = max((weakened_catch(me.moves[i], me, enemy, rate, ball[1], snapshot.party[active]), score, i)
+                        for score, i in gentle)
+        if weakening[0] > throw_chance(rate, ball[1], enemy):
+            return catching('fight', weakening[2], reason=WEAKEN)
+    if gentle:
         return catching('item', ball[0], reason=PRICED_OUT)
     if patient and enemy.hp > enemy.max_hp * 0.4 and not enemy.status and long_odds(rate, ball[1], enemy):
         # Under 1 in 10 a throw and the battler cannot weaken it (planning.throws).
