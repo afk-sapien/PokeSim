@@ -896,8 +896,10 @@ class StrategicPolicy(Policy):
                                          reserve=self._reserve(s, enemy.species, mem),
                                          pick=mem[W_PLAYER_SELECTED_MOVE])
                 self.intent = decide(self.catch_attempts)
-                # The ball limit alone gave the catch up when the same battle with no ball thrown would still catch.
-                limit = bool(self.catch_attempts) and not self.intent.catch and decide(0).catch
+                # The ball limit alone gave the catch up when the same battle with no ball thrown would still try
+                # to catch. A run from a catch rule, the throw band's safety run or a long shot's, gives it up anyway.
+                probe = decide(0) if self.catch_attempts and not self.intent.catch else None
+                limit = probe is not None and probe.catch and probe.kind != 'run'
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
                                          self.collection.refusal, kept=repeat == enemy.species, limit=limit)
                 self.intent_since = s.frame

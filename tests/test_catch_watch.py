@@ -108,6 +108,36 @@ def test_a_target_the_ball_limit_gave_up_logs_limit_and_not_fainted(caplog, monk
     assert ': fainted, ' in end(watch, foe_hp=0)
 
 
+def test_a_catch_the_catch_rule_would_leave_anyway_is_no_limit(monkeypatch):
+    # After the fifth ball the foe's next hit would knock out the catcher, so with no ball thrown the catch
+    # rule would run too (the throw band's safety run). The ball limit gave nothing up.
+    from pokesim.policies.battle import W_BATTLE_MON
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.screen import Screen
+    from shortcut_fakes import Recorder
+    from test_collection import state as owned_state
+    from test_disabled_moves import battler
+    from test_strategy import menu
+    from test_wanted_wild_foe import HURT, OWNED
+    strong = mon(level=50, hp=150, max_hp=150, attack=250, special=250, speed=120)
+    memory = menu({14: '          FIGHT PKMN', 16: '          ITEM  RUN'}, (9, 14))
+    battler(memory, W_ENEMY_MON, HURT)
+    policy = StrategicPolicy(1)
+    Recorder.on(policy)
+    monkeypatch.setattr(policy, '_keeps', lambda *args: lambda: True)
+    policy.battle_key = (HURT.species, HURT.level, HURT.max_hp)
+    decisions = []
+    for catcher, attempts in ((strong, 4), (replace(strong, hp=5), 5)):
+        battler(memory, W_BATTLE_MON, catcher)
+        wild = owned_state(in_battle=1, owned=OWNED, party=(catcher,), items=BAG, enemy_species=HURT.species,
+                           enemy_level=HURT.level)
+        policy.intent, policy.catch_attempts = None, attempts
+        policy._dispatch(wild, Screen(memory), 'battle', memory)
+        decisions.append((policy.intent.kind, policy.intent.catch))
+    assert decisions[0] == ('item', True) and not decisions[1][1]
+    assert not policy.catch_watch.battle['limit']
+
+
 def test_a_catch_an_empty_bag_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
     watch = CatchWatch()
     battle(watch, 'item')
