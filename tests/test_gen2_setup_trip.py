@@ -186,11 +186,39 @@ def test_a_trip_that_gets_cheaper_after_a_setup_wins_and_no_setup_runs_twice(rea
     assert started(policy, near_key) == 1 and started(policy, far_key) == 0
 
 
+@pytest.mark.parametrize('dex', [249, 250])
+def test_a_boxed_sleeper_withdrawn_then_led_does_not_stand_its_trip_down(real_data, monkeypatch, dex):
+    """A sleeper waiting in the PC takes two setup steps, the withdraw and then the lead, and both are healthy.
+    A Gen II replay did just this, and a limit of 2 stood the trip down at the lead, so it never started."""
+    from pokesim.gen2.standdown import setup_key, standing_down
+    returns = Returns(real_data, monkeypatch, {dex: 3})
+    policy, snapshot = returns.policy, returns.snapshot
+    # The PC on the player's map, so the withdraw's walk on to the trip starts where the player stands.
+    policy.storage_goal = lambda snapshot: returns.Goal('collection_box', 'Use the PC', 'CHERRYGROVE_CITY', 1, 1)
+    sleeper = returns.sleepers[dex]
+    snapshot.party.remove(sleeper)
+    sleeper.box, sleeper.position = 0, 0
+    snapshot.stored, snapshot.box_counts = [sleeper], [1] + [0] * 13
+    assert returns.decide().goal.key == 'collection_activity_team'
+    snapshot.stored.remove(sleeper)
+    sleeper.box = None
+    snapshot.party.append(sleeper)
+    lead = returns.decide()
+    assert lead.goal.key == 'collection_static_lead'
+    key = 'returned:' + lead.goal.trip.key
+    assert started(policy, key) == 2 and not standing_down(policy, setup_key(key))
+    party, menu = snapshot.party, policy.menu
+    policy.menu = None
+    party[0], party[menu.slot] = party[menu.slot], party[0]
+    assert returns.run() == (ROOMS[dex], 0)
+    assert started(policy, key) == 0
+
+
 @pytest.mark.parametrize('counted', [True, False])
 @pytest.mark.parametrize('near', [249, 250])
 def test_setups_that_flip_the_party_stand_down_and_a_trip_starts(real_data, monkeypatch, near, counted):
     """The backstop: with each setup priced as standing work, as before the trip owned it, two returns' leads
-    flip the party forever. Past SETUP_LIMIT starts with no trip, a trip's setups stand down and a trip
+    flip the party forever. At SETUP_LIMIT starts with no trip, a trip's setups stand down and a trip
     starts. Without the count the same returns loop, which shows the count is what ends it."""
     monkeypatch.setattr(Rungs, 'travel', lambda self, goal: self.walk(self.snapshot, goal))
     if not counted:
