@@ -1,8 +1,10 @@
 """What a Red, Blue or Yellow battle does with a wild foe it wants to catch.
 
 A missing entry and a copy the PC would keep meet the same rules (battle.wanted_wild_foe): a foe that can
-end the battle gets a ball first, a status move or a partner helps, only a gentle hit weakens, a long shot
-nobody can weaken waits for later, and anything else gets a ball as it stands on any goal. A copy the PC
+end the battle gets a ball first, a status move or a partner helps, then a hit whose worst ordinary roll
+leaves the foe standing weakens it whenever that beats a ball as it stands with a critical knockout priced in,
+before or after a status lands. A long shot nobody can weaken waits for later, and anything else gets a ball
+as it stands on any goal. A copy the PC
 would keep also asks that its catcher is safe, and inside the throw band safe means only that the catcher
 survives the foe's next hit plus its own poison or burn.
 """
@@ -11,7 +13,7 @@ from dataclasses import replace
 import pytest
 
 from pokesim.planning.stance import HUNT, STORY, TRAIN
-from pokesim.policies.battle import choose_battle, damage, gentle_hit
+from pokesim.policies.battle import PRICED_OUT, choose_battle, critical_odds, damage, gentle_hit
 from test_collection import sid, state
 from test_gen1_long_odds import HELPER, LEAD, meeting
 from test_strategy import mon
@@ -43,24 +45,55 @@ def test_a_kept_long_shot_brings_in_the_partner_that_can_weaken_it_on_any_goal(k
     assert (decision.kind, decision.defer) == ('run', True)
 
 
+# A battler whose Tackle knocks the Pidgey out at any roll. Its resisted Vine Whip would leave it standing.
+STRONG_TACKLE = mon(level=50, hp=150, max_hp=150, attack=250, special=250, speed=120, moves=(33, 45, 0, 0),
+                    pp=(35, 40, 0, 0))
+
+
 @pytest.mark.parametrize('kind', [STORY, TRAIN])
 def test_a_kept_capture_every_move_would_knock_out_gets_a_ball_as_it_stands(kind):
-    strong = mon(level=50, hp=150, max_hp=150, attack=250, special=250, speed=120)
-    assert not any(gentle_hit(mid, strong, PIDGEY) for mid in strong.moves if mid)
-    decision = kept((strong,), kind=kind)
+    assert not any(gentle_hit(mid, STRONG_TACKLE, PIDGEY) for mid in STRONG_TACKLE.moves if mid)
+    decision = kept((STRONG_TACKLE,), kind=kind)
     assert (decision.kind, decision.reason) == ('item', 'Catch the capture as it stands, since every move would knock it out')
 
 
-def test_a_kept_capture_is_weakened_only_by_a_gentle_hit():
-    # Tackle leaves the Pidgey standing, but a critical hit could knock it out.
-    battler = mon(level=32, hp=120, max_hp=120, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), attack=64)
-    hit = damage(33, battler, PIDGEY)
-    assert PIDGEY.hp / 2.5 <= hit < PIDGEY.hp * 0.8 and not gentle_hit(33, battler, PIDGEY)
-    assert kept((battler,)).kind == 'item'
-    # A weaker battler's Tackle has the margin, so it weakens first.
-    weaker = replace(battler, attack=20)
-    assert gentle_hit(33, weaker, PIDGEY)
-    assert kept((weaker,)).kind == 'fight'
+# A battler whose Tackle at the top roll leaves the Pidgey standing, though over 1 in 2.5 of its HP.
+TACKLER = mon(level=32, hp=120, max_hp=120, moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), attack=64)
+
+
+def test_a_kept_copy_at_full_hp_whose_worst_hit_leaves_it_standing_gets_the_move():
+    assert damage(33, TACKLER, PIDGEY) * 2.5 >= PIDGEY.hp > damage(33, TACKLER, PIDGEY, worst=True)
+    assert gentle_hit(33, TACKLER, PIDGEY)
+    decision = kept((TACKLER,))
+    assert (decision.kind, decision.index, decision.catch) == ('fight', 0, True)
+
+
+def test_a_critical_that_could_knock_the_foe_out_is_priced_not_banned():
+    # A critical Tackle would knock the Pidgey out, but one hit in 12 is critical and the hit nearly
+    # doubles the chance a ball catches.
+    tackler = replace(TACKLER, attack=80)
+    assert damage(33, tackler, PIDGEY, worst=True) < PIDGEY.hp <= damage(33, tackler, PIDGEY, worst=True, critical=True)
+    assert critical_odds(33, tackler)[0] < 0.1
+    assert kept((tackler,)).kind == 'fight'
+    # Slash from a species with base Speed 50 is critical 200 times in 256, and its critical would knock
+    # the Pidgey out, so a ball as it stands beats the hit.
+    slasher = replace(TACKLER, species=sid(98), moves=(163, 0, 0, 0), pp=(20, 0, 0, 0), attack=40)
+    assert damage(163, slasher, PIDGEY, worst=True) < PIDGEY.hp <= damage(163, slasher, PIDGEY, worst=True, critical=True)
+    assert critical_odds(163, slasher)[0] == 200 / 256
+    decision = kept((slasher,))
+    assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
+
+
+def test_a_foe_with_a_status_gets_the_same_hit_test_before_a_ball():
+    asleep = replace(PIDGEY, status=2)
+    assert (kept((TACKLER,), asleep).kind, kept((TACKLER,), asleep).index) == ('fight', 0)
+    # With no hit that leaves it standing, the sleeping copy gets a ball as it stands.
+    assert kept((STRONG_TACKLE,), asleep).kind == 'item'
+    # Poison takes a sixteenth of the foe's HP after its turn, so the hit must leave room for it.
+    poisoned = replace(PIDGEY, hp=31, status=8)
+    assert damage(33, TACKLER, poisoned, worst=True) < poisoned.hp
+    assert not gentle_hit(33, TACKLER, poisoned) and gentle_hit(33, TACKLER, replace(poisoned, status=0))
+    assert kept((TACKLER,), poisoned).kind == 'item'
 
 
 # A Pidgey inside the throw band, and a poisoned catcher.

@@ -81,8 +81,7 @@ def test_a_target_the_ball_limit_gave_up_logs_limit_and_not_fainted(caplog, monk
     from test_collection import state as owned_state
     from test_disabled_moves import battler
     from test_strategy import menu
-    from test_wanted_wild_foe import OWNED, PIDGEY
-    strong = mon(level=50, hp=150, max_hp=150, attack=250, special=250, speed=120)
+    from test_wanted_wild_foe import OWNED, PIDGEY, STRONG_TACKLE as strong
     memory = menu({14: '          FIGHT PKMN', 16: '          ITEM  RUN'}, (9, 14))
     battler(memory, W_BATTLE_MON, strong)
     battler(memory, W_ENEMY_MON, PIDGEY)
