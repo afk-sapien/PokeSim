@@ -4,7 +4,8 @@ A missing entry and a copy the PC would keep meet the same rules (battle.wanted_
 end the battle gets a ball first, a status move or a partner helps, then a hit whose worst ordinary roll
 leaves the foe standing weakens it whenever that beats a ball as it stands with a critical knockout priced in,
 before or after a status lands. A shiny or a legendary prices the same hit over every ball in the bag, and a
-partner with such a hit comes in when the battler has none. A long shot nobody can weaken waits for later,
+partner with such a hit comes in when the battler has none. A critical is judged on the stats the cartridge
+uses for it, so a stat stage or a badge never hides a knockout. A long shot nobody can weaken waits for later,
 and anything else gets a ball as it stands on any goal. A copy the PC
 would keep also asks that its catcher is safe, and inside the throw band safe means only that the catcher
 survives the foe's next hit plus its own poison or burn.
@@ -219,3 +220,35 @@ def test_a_legendary_meets_the_same_test_and_the_master_ball_still_comes_first()
     assert (decision.kind, decision.index, decision.reason) == ('fight', 0, WEAKEN)
     decision = once((TACKLER,), bird, shiny=False, items=((ITEMS['ULTRA_BALL'], 14), (ITEMS['MASTER_BALL'], 1)))
     assert (decision.kind, decision.index) == ('item', 1)
+
+
+# DVs that give the shiny a Defense of 60 at level 30, as the cartridge computes it.
+OWN_DVS = (11, 15, 12, 15, 15)
+
+
+def test_a_critical_ignores_a_raised_defense_and_a_lowered_attack():
+    # A critical hit uses the battler's party copy and the foe's stats from its species, level and DVs, so
+    # two raised Defense stages on the foe, or a halved Attack on the battler, hide its knockout only from
+    # the battle stats. With 40 balls the ball as it stands wins, as it does with no stage at all.
+    small = replace(SHINY, hp=30, max_hp=30)
+    hitter = replace(TACKLER, attack=100)
+    raised = replace(small, defense=small.defense * 2, dvs=OWN_DVS)
+    assert damage(33, hitter, raised, worst=True, critical=True) < small.hp <= damage(33, hitter, small, worst=True, critical=True)
+    decision = once((hitter,), raised, balls=40)
+    assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
+    lowered = replace(hitter, attack=hitter.attack // 2)
+    assert damage(33, lowered, small, worst=True, critical=True) < small.hp
+    s = state(in_battle=1, party=(hitter,), enemy_shiny=True, enemy_species=small.species, enemy_level=small.level,
+              items=((ITEMS['ULTRA_BALL'], 40),))
+    decision = choose_battle(s, lowered, small, 0)
+    assert (decision.kind, decision.reason) == ('item', PRICED_OUT)
+
+
+def test_a_partner_is_judged_with_its_badge_boost():
+    # Sent out, a partner's Attack rises by an eighth with the Boulder Badge, and then its Tackle at the top
+    # roll knocks the shiny out, so it is no partner for the catch.
+    small = replace(SHINY, hp=30, max_hp=30)
+    partner = replace(TACKLER, attack=143)
+    assert damage(33, partner, small, worst=True) < small.hp <= damage(33, replace(partner, attack=160), small, worst=True)
+    assert once((STRONG, partner), small).kind == 'switch'
+    assert once((STRONG, partner), small, badges=1).kind == 'item'

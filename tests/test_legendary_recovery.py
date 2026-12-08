@@ -5,7 +5,7 @@ import pytest
 
 from pokesim.legendary import ENCOUNTERS, LegendaryRecovery
 from pokesim.planning.monitor import LEGENDARY_RETRY
-from pokesim.policies.battle import choose_battle
+from pokesim.policies.battle import WEAKEN, choose_battle
 from pokesim.policies.ledger import LEGENDARY_THROWS, catch_spent, legendary_retreat
 from pokesim.policies.navigation import Navigator
 from pokesim.ram import W_EVENT_FLAGS, W_TOGGLE_OBJECT_FLAGS
@@ -194,4 +194,7 @@ def test_incidental_legendary_is_protected_without_a_collection_project():
     me = mon(level=100, hp=300, max_hp=300, moves=(89,), pp=(10,))
     enemy = mon(species=sid(144), level=50, hp=100, max_hp=100)
     s = state(party=(me,), in_battle=1)
-    assert choose_battle(s, me, enemy, 0, collect_missing=False).kind == 'item'
+    # The catch rule runs: an Earthquake whose worst ordinary roll leaves it standing, priced with its
+    # critical knockout one hit in 12, raises the chance the 10 balls in the bag catch it.
+    decision = choose_battle(s, me, enemy, 0, collect_missing=False)
+    assert (decision.kind, decision.catch, decision.reason) == ('fight', True, WEAKEN)
