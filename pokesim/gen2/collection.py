@@ -930,10 +930,19 @@ class Rungs:
         return decide.decide(self.offers, self.pinned_key)
 
     def travel(self, goal):
-        """Frames of the walk to ``goal``'s map, by the maps on the way."""
-        policy, snapshot = self.policy, self.snapshot
-        mid = policy.data.map_ids.get(goal.map_name)
-        walk = getattr(getattr(policy, 'nav', None), 'walk', None)
+        """Frames of the walk to ``goal``'s map, by the maps on the way. A setup step's walk goes on from its
+        map to its trip's (policy/state.py Goal.trip)."""
+        trip = getattr(goal, 'trip', None)
+        frames = self.walk(self.snapshot, goal)
+        if trip is None:
+            return frames
+        start = self.policy.data.map_ids.get(goal.map_name)
+        return frames + self.walk(self.snapshot if start in (None, self.snapshot.map) else replace(self.snapshot, map=start), trip)
+
+    def walk(self, snapshot, goal):
+        """Frames of the walk from ``snapshot``'s map to ``goal``'s."""
+        mid = self.policy.data.map_ids.get(goal.map_name)
+        walk = getattr(getattr(self.policy, 'nav', None), 'walk', None)
         if mid is None or walk is None or mid == snapshot.map:
             return 0
         path = walk(snapshot, mid)
@@ -989,7 +998,9 @@ class Rungs:
         if priced is not None:
             tier, value, work = priced
         interrupt = INTERRUPT_FRAMES if self.running is not None and name != self.running else 0.0
-        candidate = Candidate(f'{name}:{goal.key}', tier, value, work + self.travel(goal),
+        # A setup step is the first step of its trip, so it is offered under the trip's key and priced as the
+        # trip with the walk to the step on top.
+        candidate = Candidate(f'{name}:{(getattr(goal, "trip", None) or goal).key}', tier, value, work + self.travel(goal),
                               passive=goal.key in PASSIVE, interrupt_frames=interrupt, goal=name)
         self.candidates.append(candidate)
         self.labels[candidate.key] = goal.label

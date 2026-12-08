@@ -84,8 +84,9 @@ def changes(snapshot, wanted):
     return extra, missing
 
 
-def assemble(policy, snapshot, wanted, Goal, label):
-    """A goal at a PC until the party is the wanted team, then None.
+def assemble(policy, snapshot, wanted, Goal, label, trip=None):
+    """A goal at a PC until the party is the wanted team, then None. ``trip`` is the trip the team is for,
+    if any, which the goal carries as its setup (policy/state.py Goal.trip).
 
     None also means the team stood down: callers that must know check ``assembled``.
     """
@@ -109,7 +110,7 @@ def assemble(policy, snapshot, wanted, Goal, label):
         forget(policy, pc_key(previous))
     collection['activity_team'] = wanted
     goal = policy.storage_goal(snapshot)
-    return replace(goal, key='collection_activity_team', label=label)
+    return replace(goal, key='collection_activity_team', label=label, trip=trip)
 
 
 def arrive(policy, snapshot):

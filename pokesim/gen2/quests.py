@@ -186,19 +186,19 @@ def legends(policy, snapshot, Goal, returned=frozenset()):
                                          'WISE_TRIOS_ROOM', 'TrainerSage' + trainer.title())
         # A walking return clears the fought flag of an owned Suicune, which only its own trip goes back for.
         if 245 not in owned:
-            return static_lead(policy, snapshot, 245, Goal) or Goal('legend_suicune', 'Meet Suicune at the Tin Tower',
-                                                                     'TIN_TOWER_1F', 9, 12, kind=HUNT)
+            trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT)
+            return static_lead(policy, snapshot, 245, Goal, trip) or trip
     if 249 not in owned and not snapshot.event('EVENT_FOUGHT_LUGIA') and ball_ready(policy, snapshot):
-        return (static_lead(policy, snapshot, 249, Goal)
-                or hunt(policy.person(snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia')))
+        trip = hunt(policy.person(snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia'))
+        return static_lead(policy, snapshot, 249, Goal, trip) or trip
     if (data.game == 'crystal' and 250 not in snapshot.owned and data.items['RAINBOW_WING'] not in items
             and holds_the_beasts(policy, snapshot)):
         return policy.person(snapshot, 'rainbow_wing', 'Return to the Tin Tower with the three beasts',
                              'TIN_TOWER_1F', 'TinTower1FSage5Script')
     if (250 not in owned and data.items['RAINBOW_WING'] in items and not snapshot.event('EVENT_FOUGHT_HO_OH')
             and ball_ready(policy, snapshot)):
-        return (static_lead(policy, snapshot, 250, Goal)
-                or hunt(policy.person(snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh')))
+        trip = hunt(policy.person(snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh'))
+        return static_lead(policy, snapshot, 250, Goal, trip) or trip
     return roamers(policy, snapshot, Goal, returned)
 
 
@@ -453,12 +453,13 @@ def sleep_chance(policy, mon, species, level):
     return sleep_odds(sleep[0] / 100, turns, guarded / len(moves) if moves else 0, mon.stats[3] > stats[3])
 
 
-def static_lead(policy, snapshot, species, Goal):
+def static_lead(policy, snapshot, species, Goal, trip=None):
     """Withdraw and lead with the Pokémon most likely to put a static legendary to sleep.
 
     Sleep adds 10 to the catch chance in Gen II, where a catch rate of 3 otherwise gives 3 in 256 per
     Ultra Ball, so the lead that lands it before fainting matters more than how hard it hits. None once
-    that Pokémon leads, or when no Pokémon knows a sleep move the legendary is not immune to.
+    that Pokémon leads, or when no Pokémon knows a sleep move the legendary is not immune to. Each step
+    is a setup of ``trip``, the trip to the legendary, and carries it (policy/state.py Goal.trip).
     """
     from .menus import Lead
     from .teams import assemble, key
@@ -488,7 +489,7 @@ def static_lead(policy, snapshot, species, Goal):
                 carried(policy, snapshot, row), sum(counts[move] == 1 for move in row.moves if move in FIELD_MOVES), row.egg,
                 row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team + joining], Goal,
-                        f'Bring {mon.name} to put {data.species[species]["name"]} to sleep')
+                        f'Bring {mon.name} to put {data.species[species]["name"]} to sleep', trip)
     slot = snapshot.party.index(mon)
     if slot:
         lead = Lead(slot, (mon.trainer_id, mon.dvs))
@@ -497,7 +498,7 @@ def static_lead(policy, snapshot, species, Goal):
         if policy.menu is None:
             policy.menu = lead
         return Goal('collection_static_lead', f'Lead with {mon.name} to put {data.species[species]["name"]} to sleep',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, trip=trip)
     return None
 
 

@@ -1,0 +1,132 @@
+"""A setup step belongs to the trip it prepares.
+
+Two walking returns of owned legendaries can each want their own sleeper in front. Each return's lead
+step stood on the player's tile, so it was priced with no walk and beat the other return's trip, and the
+party order flipped every decision with no trip started. A setup is now offered under its trip's key and
+priced as that trip, so no setup can outrank the trip it prepares.
+"""
+import os
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim.gen2 import collection, quests
+from pokesim.gen2.collection import LEGEND_FRAMES, Rungs, return_price
+
+
+@pytest.fixture(scope='module', params=['gold', 'crystal'])
+def real_data(request):
+    from pokesim.gen2.data import GameData
+    directory = os.environ.get('GEN2_DATA_DIR')
+    if not directory:
+        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
+    return GameData.load(directory, request.param)
+
+
+ROOMS = {245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
+FOUGHT = {245: 'EVENT_FOUGHT_SUICUNE', 249: 'EVENT_FOUGHT_LUGIA', 250: 'EVENT_FOUGHT_HO_OH'}
+TRIPS = {245: 'legend_suicune', 249: 'legend_lugia', 250: 'legend_ho_oh'}
+# Each return's own sleeper, by species.
+SLEEPERS = {245: 103, 249: 40, 250: 94}
+
+
+def mon(data, species, trainer):
+    return SimpleNamespace(species=species, dex=species, level=50, moves=(1, 0, 0, 0), pp=(10, 0, 0, 0), egg=False,
+                           box=None, stats=(200, 100, 100, 100, 100, 100), trainer_id=trainer,
+                           dvs=(trainer % 16, 0, 0, 0), name=data.species[species]['name'], held_item=0, hp=200)
+
+
+class Returns:
+    """Walking returns of owned static legendaries, each with its own best sleeper in the party.
+
+    ``maps`` gives the walk to each legendary's room in maps. ``front`` is the legendary whose sleeper leads
+    the party at the start, or None for a leader that sleeps nothing. Each decision offers the returns as the
+    collection does, and the pick runs: a lead step swaps its sleeper to the front, and a trip ends the run.
+    """
+
+    def __init__(self, data, monkeypatch, maps, front=None):
+        from pokesim.gen2.policy import Goal, Policy
+        self.Goal, self.maps = Goal, dict(maps)
+        policy = self.policy = Policy(data)
+        rooms = {data.map_ids[ROOMS[dex]]: dex for dex in maps}
+        policy.nav = SimpleNamespace(walk=lambda snapshot, target: [None] * self.maps[rooms[target]] if target in rooms else [])
+        policy.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 9, 9, 'up')
+        policy.returned = set(maps)
+        # A plan demands another copy of each, so every return is worth one new entry.
+        policy.demand = {dex: 1 for dex in maps}
+        self.sleepers = {dex: mon(data, SLEEPERS[dex], 10 + dex) for dex in maps}
+        best = {(sleeper.species, dex) for dex, sleeper in self.sleepers.items()}
+        sleepers = {sleeper.species for sleeper in self.sleepers.values()}
+        monkeypatch.setattr(quests, 'sleep_chance', lambda policy, mon, species, level:
+                            0.9 if (mon.species, species) in best else 0.5 if mon.species in sleepers else 0.0)
+        party = [mon(data, 160, 1)] + [self.sleepers[dex] for dex in sorted(maps)]
+        if front is not None:
+            party.remove(self.sleepers[front])
+            party.insert(0, self.sleepers[front])
+        events = {'EVENT_RELEASED_THE_BEASTS', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_KOJI_ALLOWS_YOU_PASSAGE_TO_TIN_TOWER',
+                  'EVENT_BEAT_SAGE_GAKU', 'EVENT_BEAT_SAGE_MASA', 'EVENT_BEAT_SAGE_KOJI'}
+        events |= {flag for dex, flag in FOUGHT.items() if dex not in maps}
+        items = ((data.items['RAINBOW_WING'], 1), (data.items['SILVER_WING'], 1))
+        self.snapshot = SimpleNamespace(party=party, stored=[], map=data.map_ids['CHERRYGROVE_CITY'], x=5, y=5,
+                                        active_box=0, owned={243, 244, 245, 249, 250, 251}, roamers=(), can_catch=True,
+                                        money=100000, pockets={'balls': [(data.items['ULTRA_BALL'], 20)]}, items=items,
+                                        event=lambda name: name in events, badges=0xffff)
+
+    def decide(self):
+        policy, snapshot = self.policy, self.snapshot
+        rungs = Rungs(policy, snapshot)
+        for dex in sorted(policy.returned):
+            rungs.offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
+                        lambda dex=dex: quests.legends(policy, snapshot, self.Goal, returned={dex}))
+        pick = rungs.decision().pick
+        pick.commit()
+        policy.ladder_record = pick.source
+        policy.decisions += 1
+        return pick
+
+    def run(self, decisions=8):
+        """The trip that starts within ``decisions`` decisions, or None, and the party reorders before it."""
+        orders = 0
+        for _ in range(decisions):
+            pick = self.decide()
+            menu, self.policy.menu = self.policy.menu, None
+            if pick.goal.key != 'collection_static_lead':
+                return pick.goal.key, orders
+            party = self.snapshot.party
+            party[0], party[menu.slot] = party[menu.slot], party[0]
+            orders += 1
+        return None, orders
+
+
+@pytest.mark.parametrize('front', [None, 249, 250])
+@pytest.mark.parametrize('near', [249, 250])
+def test_two_returns_with_their_own_sleepers_start_the_nearer_trip(real_data, monkeypatch, near, front):
+    """The Silver loop: two returns, each with its own best sleeper. The nearer trip starts and the party
+    order changes at most once, whichever sleeper leads at the start. ``near`` swapped is the mirror case."""
+    far = ({249, 250} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (TRIPS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 245, 249, 250])
+@pytest.mark.parametrize('near', [245, 249, 250])
+def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data, monkeypatch, near, front):
+    if real_data.game != 'crystal':
+        pytest.skip('Only Crystal keeps three static legendaries')
+    maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
+    returns = Returns(real_data, monkeypatch, maps, front)
+    assert returns.run() == (TRIPS[near], 0 if front == near else 1)
+
+
+def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monkeypatch):
+    """The lead step stands where the player stands, but it is the first step of its trip: the same key, and
+    the walk to the setup and on to the trip."""
+    returns = Returns(real_data, monkeypatch, {249: 3, 250: 5})
+    policy, snapshot = returns.policy, returns.snapshot
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('returned', *return_price(policy, snapshot, 249), LEGEND_FRAMES,
+                lambda: quests.legends(policy, snapshot, returns.Goal, returned={249}))
+    setup, = rungs.candidates
+    assert rungs.offers[0].goal.key == 'collection_static_lead'
+    assert setup.key == 'returned:legend_lugia'
+    assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES
