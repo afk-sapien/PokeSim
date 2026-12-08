@@ -16,23 +16,47 @@ from test_strategy import mon
 from pokesim.strategy_data import ITEMS, MAPS
 
 
-def test_repeat_project_requires_a_new_individual_and_survives_reload():
+def test_repeat_project_counts_its_catch_receipts_and_survives_reload():
     target = sid(69)
     s = state(owned=frozenset({1, 69}), stored_pokemon=((0, target, 5, ''),))
     c = Collection()
     c.project = {'species': target, 'method': 'grass', 'map': MAPS['ROUTE_1'],
-                 'repeat': True, 'initial_count': 1, 'key': 'repeat'}
+                 'repeat': True, 'initial_count': 1, 'catch_goal': 2, 'key': 'repeat'}
     c.remaining = 36000
     c.observe(s)
-    assert c.project is not None
+    c.observe(replace(s, frame=60, in_battle=1, stored_pokemon=s.stored_pokemon * 2), caught=target)
+    assert c.project is not None and c.project['gains']['catches'] == 1
     restored = Collection()
     restored.load(c.state_dict())
     restored.observe(replace(s, frame=120))
     assert restored.project is not None
-    restored.observe(replace(s, frame=240, stored_pokemon=s.stored_pokemon * 2))
+    # A catch of another species is not this repeat's.
+    restored.observe(replace(s, frame=300, in_battle=1), caught=sid(16))
+    assert restored.project is not None
+    restored.observe(replace(s, frame=360, in_battle=1, stored_pokemon=s.stored_pokemon * 3), caught=target)
     assert restored.project is None
     assert restored.director.completed['collection'] == 1
     assert str(target) in restored.last_repeat
+
+
+def test_a_repeat_counts_its_catch_after_the_pc_releases_the_older_copy():
+    # A DV hunt caught its target while a release visit set the hunt aside, and the PC then released the
+    # older copy. The copies held were back where the hunt began, so the hunt booked no catch and ran on.
+    target = sid(69)
+    old, new = (4, target, 30, ''), (2, target, 25, '')
+    s = state(owned=frozenset({1, 69}), stored_pokemon=(old,))
+    c = Collection()
+    c.project = {'species': target, 'method': 'grass', 'map': MAPS['ROUTE_1'], 'dv_hunt': True,
+                 'repeat': True, 'initial_count': 1, 'catch_goal': 1, 'key': 'repeat'}
+    c.remaining = 36000
+    c.observe(s)
+    c.observe(replace(s, frame=60, in_battle=1, stored_pokemon=(old, new)), suspended=True, caught=target)
+    c.observe(replace(s, frame=120, stored_pokemon=(new,)), suspended=True)
+    assert held_count(replace(s, stored_pokemon=(new,)), target) == c.project['initial_count']
+    c.observe(replace(s, frame=180, stored_pokemon=(new,)))
+    assert c.project is None
+    assert c.history[-1].startswith('Completed')
+    assert c.director.completed['collection'] == 1
 
 
 def test_repeat_catching_uses_normal_balls_with_a_bounded_attempt_budget():
@@ -129,7 +153,7 @@ def test_a_needed_copy_hunt_counts_a_search_only_when_it_ends_without_a_catch():
     restored.project = needed_hunt(target)
     restored.remaining = 36000
     restored.observe(replace(s, frame=240))
-    restored.observe(replace(s, frame=360, stored_pokemon=s.stored_pokemon * 2))
+    restored.observe(replace(s, frame=360, stored_pokemon=s.stored_pokemon * 2), caught=target)
     assert restored.project is None and restored.capture_searches == {str(target): 2}
     assert Collection().capture_searches == {}
 

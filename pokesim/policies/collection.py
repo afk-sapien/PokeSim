@@ -1435,7 +1435,11 @@ class Collection:
         return True
 
     def observe(self,s, suspended=False, training_ready=True, training_active=None, overworld=True, support=False,
-                settling=False):
+                settling=False, caught=None):
+        if self.project and self.project.get('repeat') and caught is not None and caught == self.project.get('species'):
+            # A catch receipt (CatchWatch.receipt) counts even on a suspended step, so a release of an older
+            # copy at the PC visit that follows leaves the catch counted (Kind.caught).
+            self.project['receipts'] = self.project.get('receipts', 0) + 1
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
         delta = max(0, min(progress_events.READ_FRAMES, raw))
         self.last_frame = s.frame

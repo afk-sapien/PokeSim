@@ -47,7 +47,9 @@ def battle(watch, *decisions, hunt='fish hunt', items=BAG):
 
 
 def end(watch, foe_hp=30, party=None, boxed=3, items=BAG):
-    return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(foe_hp))
+    # The battle's last step reads the foe's HP, and the line comes at the first step out of it.
+    watch.observe(snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,)), memory(foe_hp))
+    return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(30))
 
 
 def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
@@ -67,6 +69,72 @@ def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
     assert ': fled, ' in end(watch)
     # Nothing in it names the target.
     assert SPECIES[0x99]['name'].lower() not in line.lower()
+
+
+def test_a_target_the_ball_limit_gave_up_logs_limit_and_not_fainted(caplog, monkeypatch):
+    # A kept capture every move knocks out gets a ball as it stands, but only 5. After the fifth the battle
+    # fights on, and a Red replay logged that knockout as fainted, the class of a target knocked out by mistake.
+    from pokesim.policies.battle import W_BATTLE_MON
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.screen import Screen
+    from shortcut_fakes import Recorder
+    from test_collection import state as owned_state
+    from test_disabled_moves import battler
+    from test_strategy import menu
+    from test_wanted_wild_foe import OWNED, PIDGEY, STRONG_TACKLE as strong
+    memory = menu({14: '          FIGHT PKMN', 16: '          ITEM  RUN'}, (9, 14))
+    battler(memory, W_BATTLE_MON, strong)
+    battler(memory, W_ENEMY_MON, PIDGEY)
+    wild = owned_state(in_battle=1, owned=OWNED, party=(strong,), items=BAG, enemy_species=PIDGEY.species,
+                       enemy_level=PIDGEY.level)
+    policy = StrategicPolicy(1)
+    Recorder.on(policy)
+    monkeypatch.setattr(policy, '_keeps', lambda *args: lambda: True)
+    policy.battle_key = (PIDGEY.species, PIDGEY.level, PIDGEY.max_hp)
+    policy.catch_attempts = 4
+    policy._dispatch(wild, Screen(memory), 'battle', memory)
+    assert (policy.intent.kind, policy.intent.catch) == ('item', True)
+    policy.intent, policy.catch_attempts = None, 5
+    policy._dispatch(wild, Screen(memory), 'battle', memory)
+    assert not policy.intent.catch
+    memory[W_ENEMY_MON + 1:W_ENEMY_MON + 3] = bytes(2)
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        line = policy.catch_watch.observe(replace(wild, in_battle=0, items=BAG[1:]), memory)
+    assert line == ('A wild catch target left the battle uncaught: limit, no hunt, 5 balls thrown, '
+                    'balls left poke 0, great 0, ultra 2, master 0')
+    # A battle that leaves the catch rule for any other reason keeps its end class.
+    battle(watch := CatchWatch(), 'item', 'fight')
+    assert ': fainted, ' in end(watch, foe_hp=0)
+
+
+def test_a_catch_the_catch_rule_would_leave_anyway_is_no_limit(monkeypatch):
+    # After the fifth ball the foe's next hit would knock out the catcher, so with no ball thrown the catch
+    # rule would run too (the throw band's safety run). The ball limit gave nothing up.
+    from pokesim.policies.battle import W_BATTLE_MON
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.screen import Screen
+    from shortcut_fakes import Recorder
+    from test_collection import state as owned_state
+    from test_disabled_moves import battler
+    from test_strategy import menu
+    from test_wanted_wild_foe import HURT, OWNED
+    strong = mon(level=50, hp=150, max_hp=150, attack=250, special=250, speed=120)
+    memory = menu({14: '          FIGHT PKMN', 16: '          ITEM  RUN'}, (9, 14))
+    battler(memory, W_ENEMY_MON, HURT)
+    policy = StrategicPolicy(1)
+    Recorder.on(policy)
+    monkeypatch.setattr(policy, '_keeps', lambda *args: lambda: True)
+    policy.battle_key = (HURT.species, HURT.level, HURT.max_hp)
+    decisions = []
+    for catcher, attempts in ((strong, 4), (replace(strong, hp=5), 5)):
+        battler(memory, W_BATTLE_MON, catcher)
+        wild = owned_state(in_battle=1, owned=OWNED, party=(catcher,), items=BAG, enemy_species=HURT.species,
+                           enemy_level=HURT.level)
+        policy.intent, policy.catch_attempts = None, attempts
+        policy._dispatch(wild, Screen(memory), 'battle', memory)
+        decisions.append((policy.intent.kind, policy.intent.catch))
+    assert decisions[0] == ('item', True) and not decisions[1][1]
+    assert not policy.catch_watch.battle['limit']
 
 
 def test_a_catch_an_empty_bag_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
@@ -135,6 +203,48 @@ def test_a_park_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal(caplog,
         policy._dispatch(state, Screen(memory), 'safari', memory)
     assert [record.getMessage() for record in caplog.records] == [
         'A wild hunt target was refused: spare, safari hunt']
+
+
+def test_a_catch_of_a_target_the_keep_test_took_is_one_receipt():
+    watch = CatchWatch()
+    wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,), enemy_species=0x99)
+    caught = replace(wild, box_counts=(4,))
+    watch.target_kept(wild)
+    assert watch.receipt(wild) is None
+    # The catch's copy shows while the battle is still on, before the PC can release an older one.
+    assert watch.receipt(caught) == 0x99
+    # One receipt a catch: the next read and the step out of battle give none.
+    assert watch.receipt(caught) is None
+    assert watch.receipt(replace(caught, in_battle=0)) is None
+    # A copy that shows first at the step out of the battle is the catch's too.
+    watch.target_kept(wild)
+    assert watch.receipt(replace(caught, in_battle=0)) == 0x99
+    # A battle that ends with no catch gives none, and neither does the next battle's read.
+    watch.target_kept(wild)
+    assert watch.receipt(replace(wild, in_battle=0)) is None
+    assert watch.receipt(caught) is None
+    # A catch the keep test never took, a load and a trainer's copy give none.
+    assert CatchWatch().receipt(caught) is None
+    watch.target_kept(wild)
+    watch.reset()
+    assert watch.receipt(caught) is None
+    watch.target_kept(replace(wild, in_battle=2))
+    assert watch.receipt(replace(caught, in_battle=2)) is None
+
+
+def test_a_park_hunt_target_the_keep_test_takes_gives_a_receipt_on_its_catch(monkeypatch):
+    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.screen import Screen
+    from test_capture_diversity import collection
+    from test_strategy import menu
+    monkeypatch.setattr(pcvalue, 'verdict', lambda *args, **kwargs: pcvalue.Worth(True, 'Better copy'))
+    policy = StrategicPolicy(7)
+    state = collection(enemy_species=sid(67), enemy_level=41)
+    policy.collection.project = {'species': sid(67), 'method': 'safari', 'repeat': True, 'map': state.map,
+                                 'key': 'safari-key'}
+    memory = menu({12: 'BALL', 14: 'ROCK'}, (1, 12), top=(1, 12))
+    policy._dispatch(state, Screen(memory), 'safari', memory)
+    assert policy.catch_watch.receipt(replace(state, party=state.party * 2)) == sid(67)
 
 
 def test_a_hunt_that_refuses_its_target_gives_the_refusal():

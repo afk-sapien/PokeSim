@@ -618,6 +618,24 @@ def smoke_once(tmp_path, monkeypatch, **changes):
     return live_soak.smoke_one(SmokeWorkers(tmp_path, **changes), 'aid', live_soak.SMOKE_FRAMES, lambda line: None)
 
 
+def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp_path, monkeypatch):
+    """A deploy's cleanup removes the folder only when this file names the commit of the report that points at
+    it (tools/image_trial.py clean)."""
+    candidate = 'c' * 40
+    monkeypatch.setattr(live_soak, '_under_heavy_gate', lambda args: None)
+    monkeypatch.setattr(live_soak, '_inputs', lambda inputs: (tmp_path / 'inputs', {}, {}))
+    monkeypatch.setattr(live_soak, 'full_sha', lambda ref: candidate)
+
+    def stage(sha, folder, inputs, manifest):
+        raise SystemExit('stop after the folder is made')
+
+    monkeypatch.setattr(live_soak, 'stage', stage)
+    work = tmp_path / 'work'
+    with pytest.raises(SystemExit, match='stop after'):
+        live_soak.smoke(SimpleNamespace(inputs=tmp_path / 'inputs', candidate='main', work=work))
+    assert (work / live_soak.OWNER).read_text(encoding='utf-8') == candidate + '\n'
+
+
 def test_the_smoke_passes_an_adventure_that_plays_saves_and_reloads(tmp_path, monkeypatch):
     outcome = smoke_once(tmp_path, monkeypatch)
     assert outcome['failed'] is None

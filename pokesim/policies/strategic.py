@@ -562,7 +562,9 @@ class StrategicPolicy(Policy):
         # A release visit to the PC is storage work, so its frames do not count against the project.
         # Nor do the heals, restocks and box changes the project needs, or the walk back from them.
         # No project is judged while a shortcut moves Pokémon (settling).
-        self.collection.observe(s, overworld=kind == 'overworld', settling=self.shortcut.active,
+        # A repeat counts the catch receipts of the targets its keep test took (CatchWatch.receipt).
+        self.collection.observe(s, caught=self.catch_watch.receipt(s), overworld=kind == 'overworld',
+                                settling=self.shortcut.active,
                                 suspended=self.pickups.active is not None or self.tm_plan is not None
                                 or self.goal.key == 'party_release',
                                 support=self.goal.key in SUPPORT_TRIPS,
@@ -841,6 +843,8 @@ class StrategicPolicy(Policy):
                                                      self.catch_rating(s), self.goal_watch) == s.enemy_species
             self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
                                             self.collection.refusal)
+            if targeted and s.can_catch:
+                self.catch_watch.target_kept(s)
             if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
                                        or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
                 self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
@@ -876,21 +880,28 @@ class StrategicPolicy(Policy):
                 self.flee_tries += 1
                 self.flees['failures'] += 1
             if self.intent is None:
-                self.intent = choose_battle(s, me, enemy, active, self.used_status,
-                                            self.turns - self.last_switch_turn >= 3, self.catch_attempts,
-                                            {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
-                                            capture_species=self.collection.project['species']
-                                            if legendary_project(self.collection.project) else None,
-                                            repeat_species=self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
-                                                                                         self.catch_rating(s), self.goal_watch),
-                                            training_index=self.collection.trainee(s, self.collection.project)
-                                            if self.collection.project and self.collection.project['method'] == 'train' else None,
-                                            kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
-                                            keeps=self._keeps(s, enemy.species, mem),
-                                            reserve=self._reserve(s, enemy.species, mem),
-                                            pick=mem[W_PLAYER_SELECTED_MOVE])
+                repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
+                                                       self.catch_rating(s), self.goal_watch)
+                def decide(attempts):
+                    return choose_battle(s, me, enemy, active, self.used_status,
+                                         self.turns - self.last_switch_turn >= 3, attempts,
+                                         {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
+                                         capture_species=self.collection.project['species']
+                                         if legendary_project(self.collection.project) else None,
+                                         repeat_species=repeat,
+                                         training_index=self.collection.trainee(s, self.collection.project)
+                                         if self.collection.project and self.collection.project['method'] == 'train' else None,
+                                         kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
+                                         keeps=self._keeps(s, enemy.species, mem),
+                                         reserve=self._reserve(s, enemy.species, mem),
+                                         pick=mem[W_PLAYER_SELECTED_MOVE])
+                self.intent = decide(self.catch_attempts)
+                # The ball limit alone gave the catch up when the same battle with no ball thrown would still try
+                # to catch. A run from a catch rule, the throw band's safety run or a long shot's, gives it up anyway.
+                probe = decide(0) if self.catch_attempts and not self.intent.catch else None
+                limit = probe is not None and probe.catch and probe.kind != 'run'
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal)
+                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
@@ -1969,10 +1980,10 @@ class StrategicPolicy(Policy):
         return self._start_shortcut(s, LearnMove(forget), ('learn', forget),
                                     "Keep useful coverage and protect HM moves")
 
-    def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None):
+    def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None, on_done=None):
         """Use ``item`` on party slot ``target``, and on its move slot ``move`` for an Ether. A PP Up
         with no ``move`` picks its own slot. A TM or HM replaces move ``slot`` when every slot is full,
-        or the one replacement_slot picks."""
+        or the one replacement_slot picks. ``on_done`` is as in _start_shortcut."""
         if not any(mid == item and qty for mid, qty in snapshot.items):
             return None
         kind = item_kind(item)
@@ -1994,7 +2005,15 @@ class StrategicPolicy(Policy):
                     return None
         machine = UseItem(item, target if party_target else None, move, forget_move=forget)
         return self._start_shortcut(snapshot, machine, ('item', item, target if party_target else None),
-                                    purpose or self.goal.reason)
+                                    purpose or self.goal.reason, on_done)
+
+    def _throw(self, snapshot, ball, purpose):
+        """Throw ``ball``. It counts against the battle's throw limit once it leaves the bag, so an input the
+        game refused spends none of the limit."""
+        def thrown(result, machine):
+            if result.completed:
+                self.catch_attempts += 1
+        return self._use_item(snapshot, ball, 0, purpose, on_done=thrown)
 
     def _reorder(self, s, target, purpose):
         """Move party slot ``target`` to the lead outside battle."""
@@ -2072,10 +2091,9 @@ class StrategicPolicy(Policy):
         if intent.kind == 'item' and intent.index < len(s.items):
             item = s.items[intent.index][0]
             if item not in BALLS or s.can_catch:
-                actions = self._use_item(s, item, intent.target, intent.reason)
+                actions = (self._throw(s, item, intent.reason) if item in BALLS
+                           else self._use_item(s, item, intent.target, intent.reason))
                 if actions:
-                    if item in BALLS:
-                        self.catch_attempts += 1
                     return actions
         elif intent.kind == 'switch':
             actions = self._start_shortcut(s, SwitchPokemon(intent.index),
@@ -2094,11 +2112,12 @@ class StrategicPolicy(Policy):
 
     def _fight(self, s, me, enemy):
         intent = self.intent
-        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle.
+        # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. A move a
+        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used.
         protected = (s.in_battle == 1 and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
                      or SPECIES.get(enemy.species, {}).get('dex') in (144, 145, 146, 150)
                      and SPECIES[enemy.species]['dex'] not in s.owned))
-        if protected and (not intent or intent.kind != 'fight' or MOVES.get(
+        if protected and (not intent or intent.kind != 'fight' or not intent.catch and MOVES.get(
                 me.moves[intent.index], {}).get('effect') not in ('SLEEP_EFFECT', 'PARALYZE_EFFECT')):
             self.reason = 'Leave rather than risk knocking out the legendary'
             actions = self._run(s)
@@ -2108,6 +2127,10 @@ class StrategicPolicy(Policy):
         preferred = intent.index if intent and intent.kind == 'fight' else None
         # With every move out of PP, the game uses Struggle from any choice.
         slots = ([preferred] if preferred in available else []) + available or [0]
+        caught = s.in_battle == 1 and intent is not None and intent.kind == 'fight' and intent.catch
+        if protected or caught:
+            # Only the move the catch rule priced may land on a foe it wants, a shiny or an uncaught legendary.
+            slots = [preferred] if preferred in available else []
         for slot in dict.fromkeys(slots):
             reason = f"Use {MOVES.get(me.moves[slot], {}).get('name', 'an available move')}"
             actions = self._start_shortcut(s, ChooseMove(slot), ('move', slot, self.battle_key, self.turns), reason)
@@ -2118,6 +2141,15 @@ class StrategicPolicy(Policy):
                     self.intent = Decision('fight', slot, reason=reason)
                 elif intent.kind == 'fight':
                     self.intent = replace(intent, index=slot, reason=reason)
+                return actions
+        balls = [i for ball in reversed(BALLS) for i, (item, qty) in enumerate(s.items) if item == ball and qty]
+        if caught and s.can_catch and balls:
+            # A run loses the foe the catch rule wanted, so its priced move that cannot start gives way to the
+            # best ball.
+            reason = 'Throw the best ball, since the move the catch rule priced cannot start'
+            actions = self._throw(s, s.items[balls[0]][0], reason)
+            if actions:
+                self.intent = replace(intent, kind='item', index=balls[0], reason=reason)
                 return actions
         self.intent = None
         return self._run(s) or wait()

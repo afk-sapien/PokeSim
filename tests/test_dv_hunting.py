@@ -3,6 +3,8 @@ import random
 from dataclasses import asdict, replace
 from collections import Counter
 
+import pytest
+
 from pokesim.duplicates import dv_quality
 from pokesim.policies.collection import Collection
 from pokesim.policies.director import AdventureDirector
@@ -128,15 +130,42 @@ def test_repeat_batch_and_rotation_survive_checkpoint():
     c.remaining = 108000
     s = postgame(party=(individual(100, 1),), stored_pokemon=((0,sid(10),3,'A'),))
     c.observe(s)
+    c.observe(replace(s, frame=60, stored_pokemon=s.stored_pokemon * 2), caught=sid(10))
+    assert c.project['gains']['catches'] == 1
     restored = Collection()
     restored.load(json.loads(json.dumps(c.state_dict())))
-    restored.observe(replace(s, frame=120, stored_pokemon=s.stored_pokemon * 2))
+    # The receipts survive the checkpoint, and a release that brings the copies held back down keeps them.
+    restored.observe(replace(s, frame=120), caught=sid(10))
     assert restored.project is not None
-    assert restored.project['gains']['catches'] == 1
-    restored.observe(replace(s, frame=240, stored_pokemon=s.stored_pokemon * 4))
+    assert restored.project['gains']['catches'] == 2
+    restored.observe(replace(s, frame=240, stored_pokemon=s.stored_pokemon * 2), caught=sid(10))
     assert restored.project is None
     assert restored.last_hunt == c.last_hunt
     assert restored.director.outcomes[-1]['gains']['catches'] == 3
+
+
+@pytest.mark.parametrize('case', ['a reload cleared the watch', 'a save from before the receipts'])
+def test_a_repeat_counts_a_catch_whose_receipt_was_lost_from_the_copies_held(case):
+    """A reload between the ball and the first read clears the catch watch, so the catch gives no receipt, and
+    a save from before the receipts holds none for a catch already made. Either way the copy held past the
+    hunt's start counts it, where a receipt alone would send the hunt out to catch it again."""
+    c = Collection()
+    c.project = {'species': sid(10), 'method': 'grass', 'repeat': True, 'dv_hunt': True,
+                 'initial_count': 1, 'catch_goal': 2, 'key': 'caterpie'}
+    s = postgame(party=(individual(100, 1),), stored_pokemon=((0, sid(10), 3, 'A'),))
+    if case == 'a save from before the receipts':
+        # The save already holds the catch, and its first read after the load gives no receipt.
+        restored = Collection()
+        restored.load(json.loads(json.dumps(c.state_dict())))
+        c = restored
+    else:
+        c.observe(s)
+    c.observe(replace(s, frame=60, stored_pokemon=s.stored_pokemon * 2))
+    assert c.project['gains']['catches'] == 1
+    # The next catch gives its receipt, and the two counts together finish the hunt.
+    c.observe(replace(s, frame=120, stored_pokemon=s.stored_pokemon * 3), caught=sid(10))
+    assert c.project is None
+    assert c.director.outcomes[-1]['gains']['catches'] == 2
 
 
 def test_custom_names_distinguish_perfect_partners_in_one_family():

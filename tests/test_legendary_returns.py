@@ -222,7 +222,8 @@ def test_returned_owned_legendary_uses_protected_capture_routine(dex):
     enemy = mon(species=sid(dex), level=70, hp=200, max_hp=200)
     s = state(owned=frozenset({dex}), party=(me,), in_battle=1,
               items=((ITEMS['ULTRA_BALL'], 20),))
-    assert choose_battle(s, me, enemy, 0, repeat_species=sid(dex)).kind == 'item'
+    # A Tackle whose critical at the top roll leaves it standing risks nothing, so it comes before a ball.
+    assert choose_battle(s, me, enemy, 0, repeat_species=sid(dex)).kind == 'fight'
     assert choose_battle(replace(s, items=()), me, enemy, 0, repeat_species=sid(dex)).kind == 'run'
     assert choose_battle(s, me, enemy, 0, repeat_species=sid(dex), catch_attempts=50).kind == 'run'
 

@@ -236,7 +236,8 @@ For battles it names `W_BATTLE_MON` and `W_ENEMY_MON` (each `BATTLE_STRUCT` byte
 their nicknames, `W_BATTLE_MON_HP`, `W_BATTLE_MON_STATUS`, `W_BATTLE_MON_PP`,
 `W_ENEMY_HP`, `W_ENEMY_MAX_HP`, `W_ENEMY_DVS`, `W_TRANSFORMED_ENEMY_DVS`,
 `W_PLAYER_MON_NUMBER`, both sides' battle status 1 and 3 bytes with
-`BIT_USING_TRAPPING_MOVE` and `BIT_TRANSFORMED`, `W_LINK_STATE`,
+`BIT_USING_TRAPPING_MOVE`, `BIT_CONFUSED`, `BIT_BADLY_POISONED` and `BIT_TRANSFORMED`, the enemy's
+status 2 byte with `BIT_SEEDED`, `W_ENEMY_TOXIC_COUNTER`, `W_LINK_STATE`,
 `W_CAPTURED_MON_SPECIES` (set once a ball catches), and the
 `BATTLE_TYPE_OLD_MAN`, `BATTLE_TYPE_SAFARI` and `BATTLE_TYPE_PIKACHU` values.
 Menus and items use `W_CUR_ITEM`, `W_ITEM_QUANTITY`, `W_OPTIONS` and

@@ -4,6 +4,7 @@ cold backup of the host's app folder, before tools/deploy_host.sh may ship it.
   python3 tools/image_trial.py run --candidate <full sha> --backup <cold backup .tar.gz> --work <empty folder>
                                    [--game-data <folder holding gen2/<game>>]
   python3 tools/image_trial.py check <full sha> <image tag>
+  python3 tools/image_trial.py clean <full sha> <image tag>
 
 The trial has no network, so it cannot download Gen II game data. Right after the copy, before the
 container starts, the candidate image checks the Gen II data of each game an adventure wants running.
@@ -37,6 +38,9 @@ container is removed at the end, and its log stays in the work folder beside the
 `check` exits 0 and prints the sha256 of the trial's compose.yaml when a passing report under a day old
 names the commit and the image id the tag has now. tools/deploy_host.sh runs it with no dependencies and
 refuses the deploy when the host's compose.yaml has another sha256.
+
+`clean` removes the work folders the commit's smoke and trial reports name, and keeps the reports, the
+cold backup and the smoke's inputs. tools/deploy_host.sh runs it once the new image is healthy on the host.
 """
 from __future__ import annotations
 
@@ -55,7 +59,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
-from tools.live_soak import soak_root  # noqa: E402
+from tools.live_soak import OWNER, reports_dir as soak_reports, same_tree_report, soak_root  # noqa: E402
 
 PROJECT = 'pokesim-trial'
 MIN_SECONDS = 30 * 60
@@ -296,6 +300,7 @@ def run(args):
     if work.exists() and any(work.iterdir()):
         raise SystemExit(f'image trial: {work} is not empty')
     work.mkdir(parents=True, exist_ok=True)
+    (work / OWNER).write_text(sha + '\n', encoding='utf-8')
     env = {key: os.environ[key] for key in DOCKER_ENV if key in os.environ}
     trial = work / 'trial'
     trial.mkdir()
@@ -329,7 +334,7 @@ def run(args):
         ('HTTP_PORT', free_port()))), encoding='utf-8')
     command = compose_command(trial)
     report = {'commit': sha, 'tag': tag, 'image_id': built, 'compose_sha256': hashlib.sha256(compose).hexdigest(),
-              'backup': backup.name, 'wanted': copy['wanted'], 'started': time.time(), 'caps': CAPS,
+              'backup': backup.name, 'work': str(work), 'wanted': copy['wanted'], 'started': time.time(), 'caps': CAPS,
               'trusted_proxies': TRUSTED_PROXIES, 'game_data_copied': data['copied']}
     probes, log, seconds = [], '', 0
     print(f'image trial: starting {tag} on {copy["wanted"]} adventures for {args.minutes} minutes', file=sys.stderr)
@@ -397,6 +402,60 @@ def check(args):
     return 0
 
 
+def _read(path):
+    try:
+        report = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return report if isinstance(report, dict) else None
+
+
+def smoke_report(sha):
+    """The smoke report tools/live_soak.py check passed the commit on: its own, or a twin's with its git tree."""
+    smokes = soak_reports() / 'smoke'
+    own = _read(smokes / f'{sha}.json')
+    if own and own.get('commit') == sha and own.get('passed') is True:
+        return own
+    twin = same_tree_report(smokes, sha)
+    return _read(smokes / f'{twin}.json') if twin else None
+
+
+def _owner(path):
+    try:
+        return (path / OWNER).read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def clean(args):
+    """Remove the smoke and image trial work folders the commit's reports name. Each holds a copy of every
+    adventure. A folder stays unless its commit file names the commit of the report that points at it, since
+    a later run can reuse the path. A folder from before the commit file stays too. The trial's copy belongs
+    to the container's user, so the image removes each folder as root."""
+    trial = _read(reports_dir() / f'{args.sha}.json')
+    kept = 0
+    for name, article, report in (
+            ('smoke', 'a', smoke_report(args.sha)),
+            ('image trial', 'an', trial if trial and trial.get('commit') == args.sha else None)):
+        folder = (report or {}).get('work')
+        if not folder or not Path(folder).exists():
+            continue
+        path = Path(folder)
+        if not path.is_absolute() or path.parent == path or not report.get('commit') \
+                or _owner(path) != report['commit']:
+            print(f'image trial: not {article} {name} work folder, kept: {folder}', file=sys.stderr)
+            kept += 1
+            continue
+        subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'rm',
+                        '-v', f'{path.parent}:/p', args.tag, '-rf', f'/p/{path.name}'], capture_output=True)
+        if path.exists():
+            print(f'image trial: could not remove the {name} work folder {path}', file=sys.stderr)
+            kept += 1
+        else:
+            print(f'image trial: removed the {name} work folder {path}', file=sys.stderr)
+    return 1 if kept else 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -404,16 +463,21 @@ def main(argv=None):
     running = commands.add_parser('run', help='play the image on a copy of a cold backup and write the report')
     running.add_argument('--candidate', required=True, help='the commit to build and deploy')
     running.add_argument('--backup', required=True, type=Path, help="a cold backup .tar.gz of the host's app folder")
-    running.add_argument('--work', required=True, type=Path, help='an empty folder for the copy, kept afterwards')
+    running.add_argument('--work', required=True, type=Path, help='an empty folder for the copy, which '
+                         'tools/deploy_host.sh removes after a healthy deploy')
     running.add_argument('--minutes', type=int, default=MIN_SECONDS // 60, help='how long to run, 30 to pass')
     running.add_argument('--game-data', type=Path, help='Gen II game data to install when the commit wants data '
                          'the backup does not hold, a folder holding gen2/<game>')
     checking = commands.add_parser('check', help='exit 0 and print the compose sha256 when a fresh trial passed')
     checking.add_argument('sha')
     checking.add_argument('tag')
+    cleaning = commands.add_parser('clean', help="remove the commit's smoke and trial work folders after a healthy "
+                                   'deploy')
+    cleaning.add_argument('sha')
+    cleaning.add_argument('tag', help='the image that removes them')
     args = parser.parse_args(argv)
     args.argv = argv
-    return run(args) if args.command == 'run' else check(args)
+    return {'run': run, 'check': check, 'clean': clean}[args.command](args)
 
 
 if __name__ == '__main__':

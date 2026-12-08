@@ -52,7 +52,7 @@ def meeting(real_data, species, party, ball='POKE_BALL', hp=60):
     snapshot = SimpleNamespace(party=party, stored=(), text='FIGHT', tiles=(), map=real_data.map_ids['ROUTE_36'],
         in_battle=1, enemy_species=species, enemy_hp=hp, enemy_max_hp=60, enemy_level=30, owned=set(),
         can_catch=True, badges=65535, money=10000, items=(), pockets={'balls': [(real_data.items[ball], 20)]},
-        bug_contest=False)
+        bug_contest=False, box_counts=(0,) * 14)
     mem = SimpleNamespace(byte=lambda name: 1 if name in {'wMenuCursorX', 'wMenuCursorY'} else 0,
                           word=lambda name: 40, read=lambda name, size: bytes(size))
     return policy, snapshot, mem

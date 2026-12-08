@@ -62,6 +62,10 @@ SMOKE_TIMEOUT = 5 * 60
 # The smoke's trade pass boots every adventure at once, and gives them this long to load, trade and play on.
 TRADE_PASS_TIMEOUT = 10 * 60
 TRADE_PASS = 'trade-pass'
+# The file in a smoke or image trial work folder that names the commit whose run made the folder. A deploy's
+# cleanup removes a folder only when this file names the commit of the report that points at it, since a
+# later run can reuse the path (tools/image_trial.py clean).
+OWNER = 'commit'
 # Worker log lines a healthy run never writes. The soak's two hour runs write none.
 WORKER_ERROR = re.compile(r' ERROR |^Traceback')
 # The smoke also fails a refused save. Gen 1 logs one as a warning and falls back to an older save.
@@ -1473,6 +1477,7 @@ def smoke(args):
     candidate = full_sha(args.candidate)
     work = (args.work or soak_root() / 'runs' / f'smoke-{candidate[:12]}-{time.strftime("%Y%m%d-%H%M%S")}').resolve()
     work.mkdir(parents=True)
+    (work / OWNER).write_text(candidate + '\n', encoding='utf-8')
     began = time.monotonic()
     env = stage(candidate, work / 'candidate', inputs, manifest)
     results = play_staged(work / 'candidate', env, 'smoke-runner', inputs, args)

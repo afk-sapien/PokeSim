@@ -30,6 +30,9 @@ LEAVE = 'leave'
 NO_ESCAPE = frozenset({7, 9, 11, 12})
 # The move effects that end a wild battle on the user's turn.
 LEAVING = frozenset({'EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'})
+# Self-Destruct and Explosion knock out their user, which ends a wild battle with nothing to catch. A battle
+# that forbids escape still lets them work.
+KNOCKS_OUT_USER = 'EFFECT_SELFDESTRUCT'
 # The balls an ordinary wild catch throws, best first. The Master Ball is kept for legends and shinies.
 REGULAR_BALLS = ('ULTRA BALL', 'GREAT BALL', 'POKé BALL', 'LURE BALL', 'FAST BALL',
                  'HEAVY BALL', 'LEVEL BALL', 'LOVE BALL', 'FRIEND BALL', 'MOON BALL')
@@ -115,9 +118,10 @@ class BattlePart:
         # a field-move partner, a shiny, a missing Unown letter and an item carrier keep their own rules.
         from ..postgame import quality_species
         from ..release import keeps_another
-        upgrade = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
-                   and bool(requested or catch_species == quality_species(self) or catch_species in self.returned)
-                   and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs))
+        asked = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
+                 and bool(requested or catch_species == quality_species(self) or catch_species in self.returned))
+        kept = asked and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs)
+        upgrade = kept
         from ..quests import LEGEND_TRIPS
         from ...pcvalue import LEGENDARY_DEX
         if upgrade and getattr(self.goal, 'key', None) in LEGEND_TRIPS and catch_species not in LEGENDARY_DEX:
@@ -134,7 +138,8 @@ class BattlePart:
                  and snapshot.can_catch and any(self.data.item_names.get(item, '').casefold() in
                     {label.casefold() for label in self.ball_labels(snapshot)} for item, count in snapshot.pockets['balls'] if count))
         from ..ledger import spare_throw
-        if catch and not partner and not shiny and not spare_throw(self.data, snapshot, catch_species):
+        floor = catch and not partner and not shiny and not spare_throw(self.data, snapshot, catch_species)
+        if floor:
             catch = False
         from ..collection import box_switch
         if catch and upgrade and catch_species not in LEGENDARY_DEX and box_switch(self, snapshot) is not None:
@@ -152,13 +157,17 @@ class BattlePart:
             self.boxes_full = not catch and catch_species not in snapshot.owned
         elif catch:
             self.boxes_full = False
+        if snapshot.in_battle == 1:
+            self.watch_catch(snapshot, catch_species, catch and not snapshot.bug_contest, asked and not kept, floor)
         # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
                              if shiny and not catch and not snapshot.bug_contest else None)
-        # A catch target other than a legendary whose foe can end the battle on its own turn gets a ball
-        # first, since a weakening hit, a switch or a status move each gives it that turn.
-        leaves = catch and catch_species not in LEGENDARY_DEX and self.foe_can_leave(battle, enemy)
+        # A catch target other than a legendary whose foe can end the battle on its own turn, by leaving or
+        # by knocking itself out, gets a ball first, since a weakening hit, a switch or a status move each
+        # gives it that turn.
+        leaves = catch and catch_species not in LEGENDARY_DEX and (self.foe_can_leave(battle, enemy) or enemy is not None and any(
+            self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER for move in enemy.moves if move))
         weaken = self.capture_move(snapshot) if catch and not leaves else None
         roaming = self.roamer(snapshot)
         trapped = battle.trapped
@@ -315,6 +324,19 @@ class BattlePart:
                     return Action('down' if cursor < target else 'up', 8, 40)
             return Action('a', 8, 40)
         return Action('a', 8, 24)
+
+    def watch_catch(self, snapshot, species, catch, refused, floor):
+        """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
+        at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
+        refusal's reason is read only for the hunt's own target, once a battle."""
+        from ...policies.catch_watch import hunt_label
+        from ..postgame import hunt_project
+        hunt = hunt_label(hunt_project(self, species if self.wild_shiny(snapshot) else None), species)
+        refusal = None
+        if refused and hunt != 'no hunt' and not self.catch_watch.refused:
+            from ..release import catch_worth
+            refusal = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).reason
+        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor)
 
     def wild_species(self, snapshot):
         """The species a throw catches. The native capture routine restores a transformed wild
@@ -478,6 +500,7 @@ class BattlePart:
         if button:
             if isinstance(task, Flee):
                 self.runs += 1
+            self.catch_watch.pressed('run' if isinstance(task, Flee) else type(task).__name__.lower())
             return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
         if self.menu is task:
             self.menu = None

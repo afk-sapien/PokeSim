@@ -300,7 +300,9 @@ the images that wrote them. One deploy at a time holds a lock on the app folder,
 is refused while it runs, and a deploy that reaches the host after another one changed the running
 commit is refused too, since its checks read the old commit. Run that one again. While it runs,
 `deploy.lock` in the app folder keeps the alert watch quiet for up to 15 minutes. Each deploy adds
-a line to `deploy.log`.
+a line to `deploy.log`. Once the new image is healthy, it removes the smoke and image trial work
+folders the commit's reports name, each a copy of every adventure, and keeps the reports, the cold
+backup and the smoke's inputs. A failed deploy keeps them.
 
 ## Update and roll back
 

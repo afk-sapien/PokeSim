@@ -221,10 +221,12 @@ def test_barrier_does_not_make_a_damaging_attack_safe_for_legendary_capture():
     me = mon(species=sid(75), level=100, hp=300, max_hp=311, attack=250,
              moves=(70, 89, 88, 153), pp=(15, 10, 15, 5))
     enemy = mon(species=sid(150), level=70, hp=183, max_hp=228, defense=999,
-                moves=(112, 105, 94, 129), pp=(20, 20, 10, 20))
+                moves=(112, 105, 94, 129), pp=(20, 20, 10, 20), dvs=(15, 15, 15, 15, 15))
     s = state(party=(me,), in_battle=1, items=((ITEMS['ULTRA_BALL'], 20),))
     decision = choose_battle(s, me, enemy, 0, collect_missing=True)
-    assert decision.kind == 'item'
+    # A critical hit ignores Barrier and uses Mewtwo's own Defense from its DVs, 152, so a critical
+    # Strength or Earthquake would knock it out. Only Rock Throw's critical leaves it standing.
+    assert (decision.kind, decision.index) == ('fight', 2)
 
 
 def test_accidentally_opened_move_menu_cannot_attack_a_missing_legendary():

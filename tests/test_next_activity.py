@@ -507,7 +507,8 @@ def test_gen2_loading_a_save_clears_the_pin(tmp_path, monkeypatch):
     emu.store, emu.pb, emu.rom_sha1, emu.data = Store(tmp_path), Mock(), 'rom', None
     emu._sync_clock = Mock()
     seen = []
-    run = SimpleNamespace(pin=Pin('hunt:hunt', 'Label hunt'), on_restore=lambda: None)
+    from pokesim.policies.catch_watch import CatchWatch
+    run = SimpleNamespace(pin=Pin('hunt:hunt', 'Label hunt'), on_restore=lambda: None, catch_watch=CatchWatch())
 
     def load(saved):
         seen.append(saved)

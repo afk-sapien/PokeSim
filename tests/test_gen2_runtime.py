@@ -983,7 +983,7 @@ def test_ditto_capture_intent_survives_transform_into_an_owned_species(real_data
     policy.collection['prerequisites'] = [132]
     snapshot = SimpleNamespace(party=(), stored=(), text='FIGHT', tiles=(), map=real_data.map_ids['ROUTE_36'],
         in_battle=1, enemy_species=157, enemy_level=40, enemy_hp=100, owned={132, 157}, can_catch=True,
-        badges=65535, money=10000,
+        badges=65535, money=10000, box_counts=(0,) * 14, bug_contest=False,
         pockets={'balls': [(real_data.items['POKE_BALL'], 20)]})
     mem = SimpleNamespace(byte=lambda name: 8 if name == 'wEnemySubStatus5' else 1, read=lambda name, size: bytes(size))
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
@@ -1015,7 +1015,7 @@ def test_roamer_capture_does_not_spend_its_turn_switching_to_a_helper(real_data)
     snapshot = SimpleNamespace(party=(mon, mon), stored=(), text='FIGHT', tiles=(),
         map=real_data.map_ids['ROUTE_36'], in_battle=1, enemy_species=243, enemy_hp=140,
         enemy_max_hp=140, enemy_level=40, owned=set(), can_catch=True, badges=65535, money=10000,
-        pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
+        box_counts=(0,) * 14, bug_contest=False, pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
     mem = SimpleNamespace(byte=lambda name: 1 if name in {'wMenuCursorX', 'wMenuCursorY'} else 0)
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['ULTRA_BALL'])
 
@@ -1155,7 +1155,7 @@ def test_last_balls_are_available_for_one_time_encounters(real_data, species, th
     policy.remedy = lambda *args, **kwargs: False
     snapshot = SimpleNamespace(party=(), stored=(), text='FIGHT', tiles=(), map=real_data.map_ids['ROUTE_36'],
         in_battle=1, enemy_species=species, enemy_level=40, enemy_hp=100, owned=set(), can_catch=True, badges=4,
-        money=0,
+        money=0, box_counts=(0,) * 14, bug_contest=False,
         pockets={'balls': [(real_data.items['POKE_BALL'], 1)]})
     button = fight(policy, snapshot, SimpleNamespace(byte=lambda name: 1)).button
     assert button == (('Throw', real_data.items['POKE_BALL']) if throw else 'a')
@@ -2711,7 +2711,8 @@ def test_static_legendary_awake_brings_in_the_sleeper(real_data):
     snapshot = SimpleNamespace(party=(feraligatr, wigglytuff), stored=(), text='FIGHT', tiles=(),
         map=real_data.map_ids['WHIRL_ISLAND_LUGIA_CHAMBER'], in_battle=1, enemy_species=249, enemy_hp=60,
         enemy_max_hp=141, enemy_level=40, owned=set(), can_catch=True, badges=65535, money=10000,
-        roamers=(), pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
+        roamers=(), box_counts=(0,) * 14, bug_contest=False,
+        pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
     memory = {}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: 120,
                           read=lambda name, size: memory.get(name, (0,) * size))
@@ -2735,7 +2736,8 @@ def test_static_legendary_awake_keeps_out_a_sleeper_that_cannot_land_sleep(real_
     snapshot = SimpleNamespace(party=(feraligatr, wigglytuff), stored=(), text='FIGHT', tiles=(),
         map=real_data.map_ids['WHIRL_ISLAND_LUGIA_CHAMBER'], in_battle=1, enemy_species=249, enemy_hp=60,
         enemy_max_hp=141, enemy_level=40, owned=set(), can_catch=True, badges=65535, money=10000,
-        roamers=(), pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
+        roamers=(), box_counts=(0,) * 14, bug_contest=False,
+        pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
     memory = {}
     mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: 120,
                           read=lambda name, size: memory.get(name, (0,) * size))
@@ -3258,7 +3260,7 @@ def shiny_battle(real_data, species, *, in_battle=1, shiny=True, owned=None, mon
     return SimpleNamespace(party=(), stored=(), text='FIGHT', tiles=(), map=real_data.map_ids['ROUTE_36'],
         in_battle=in_battle, enemy_species=species, enemy_shiny=shiny, owned={species} if owned is None else owned,
         can_catch=True, badges=4, money=money, enemy_hp=40, enemy_max_hp=40, enemy_level=20, roamers=(),
-        event=lambda name: False, bug_contest=False,
+        event=lambda name: False, bug_contest=False, box_counts=(0,) * 14,
         pockets={'balls': [(real_data.items[name], count) for name, count in balls]})
 
 

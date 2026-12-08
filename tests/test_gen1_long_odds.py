@@ -1,5 +1,7 @@
 """A Red, Blue or Yellow catch under 1 in 10 a throw weakens its target first, with a switch when the
 battler cannot, and leaves a target nobody can weaken for later rather than spending its balls on it."""
+from dataclasses import replace
+
 import pytest
 
 from pokesim.planning.stance import HUNT
@@ -25,9 +27,9 @@ def test_a_throw_follows_the_cartridge_formula():
     assert gen1_throw(45, 'POKE_BALL', 1, 60, 0) == 46 / 256
 
 
-# An Ivysaur whose Razor Leaf could knock the target out, and a Pidgey whose Tackle cannot.
+# An Ivysaur whose Razor Leaf knocks the target out at its top roll, and a Pidgey whose Tackle cannot.
 LEAD = mon(species=sid(2), hp=120, max_hp=120, level=45, moves=(75, 45, 0, 0), pp=(20, 30, 0, 0),
-           attack=90, defense=80, speed=70, special=90)
+           attack=90, defense=80, speed=70, special=120)
 HELPER = mon(species=sid(16), hp=40, max_hp=40, level=14, types=(0, 2), moves=(33, 0, 0, 0), pp=(30, 0, 0, 0),
              attack=20, defense=18, speed=25, special=18)
 
@@ -80,10 +82,11 @@ def test_a_hunt_skips_a_catch_the_battle_would_only_leave():
     # A Pidgey that one Constrict knocks out weakens nothing.
     assert leaves_wild((LEAD, mon(**{**HELPER.__dict__, 'hp': 2, 'max_hp': 2})), poke, sid(114), 22)
     # The battle always throws at Snorlax and at the Power Plant's Electrodes, and with no ball there
-    # is nothing to judge.
+    # is nothing to judge. A stronger Razor Leaf knocks an Electrode out at its top roll.
+    strong = replace(LEAD, special=250)
     assert not leaves_wild((LEAD,), poke, sid(143), 30)
-    assert leaves_wild((LEAD,), poke, sid(101), 40, MAPS['ROUTE_10'])
-    assert not leaves_wild((LEAD,), poke, sid(101), 40, MAPS['POWER_PLANT'])
+    assert leaves_wild((strong,), poke, sid(101), 40, MAPS['ROUTE_10'])
+    assert not leaves_wild((strong,), poke, sid(101), 40, MAPS['POWER_PLANT'])
     assert not leaves_wild((LEAD,), (), sid(114), 22)
 
 
@@ -120,8 +123,8 @@ def test_every_lock_in_attack_is_judged():
 @pytest.mark.parametrize('mid', LOCK_INS)
 def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
     state, enemy = meeting(114, (LEAD, chipper(mid)))
-    # Its first hit alone would leave the target standing with room for a critical hit.
-    assert 0 < damage(mid, chipper(mid), enemy) * 2.5 < enemy.hp
+    # Its first hit alone would leave the target standing at the top roll.
+    assert 0 < damage(mid, chipper(mid), enemy, worst=True) < enemy.hp
     assert not gentle_hit(mid, chipper(mid), enemy)
     # So a partner that knows only this attack is no reason to switch, the long shot waits for a new move,
     # member or ball, and a hunt asks the same before the trip.

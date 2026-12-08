@@ -2,8 +2,9 @@
 status move.
 
 A wild Pokémon that knows a move that ends a wild battle can leave on its own turn, and a target that leaves
-is gone. A switch, a status move or a weakening hit each gives it that turn. So when the foe knows such a
-move the catch branch throws first.
+is gone. A move that knocks out its user ends the battle on that turn too, with the target fainted. A switch,
+a status move or a weakening hit each gives it that turn. So when the foe knows such a move the catch branch
+throws first.
 
 The rule is for every catch target other than a legendary: a shiny, a missing entry, a kept copy of an owned
 species and a useful capture. A legendary keeps its own order, the Master Ball first and status before a
@@ -28,14 +29,15 @@ import pytest
 TARGETS = ('shiny', 'missing')
 
 
+@pytest.mark.parametrize('effect', ('SWITCH_AND_TELEPORT_EFFECT', 'EXPLODE_EFFECT'))
 @pytest.mark.parametrize('target', (*TARGETS, 'repeat', 'useful'))
-def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target):
+def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target, effect):
     from test_events import snap
     from test_strategy import mon
 
     from pokesim.policies.battle import choose_battle
     from pokesim.strategy_data import ITEMS, MOVES
-    ends = min(mid for mid, move in MOVES.items() if move.get('effect') == 'SWITCH_AND_TELEPORT_EFFECT')
+    ends = min(mid for mid, move in MOVES.items() if move.get('effect') == effect)
     sleep = min(mid for mid, move in MOVES.items() if move.get('effect') == 'SLEEP_EFFECT')
     tackle = 33
     lead = mon(level=5, hp=20, max_hp=20, moves=(tackle, 0, 0, 0), pp=(35, 0, 0, 0), attack=10, special=10)
@@ -79,8 +81,10 @@ def gen2_memory(enemy):
                            read=lambda name, size: blocks.get(name, bytes(size))[:size])
 
 
+@pytest.mark.parametrize('effects', (('EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'), ('EFFECT_SELFDESTRUCT',)))
 @pytest.mark.parametrize('target', (*TARGETS, 'returned'))
-def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(gen2_data, target, monkeypatch):
+def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(gen2_data, target, effects,
+                                                                              monkeypatch):
     from battle_fakes import fight
 
     from pokesim.gen2 import release
@@ -94,7 +98,7 @@ def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(ge
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
     policy.needed_move = lambda snapshot: 0
     policy.remedy = lambda *args, **kwargs: False
-    ends = min(mid for mid, move in data.moves.items() if move.get('effect') in ('EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'))
+    ends = min(mid for mid, move in data.moves.items() if move.get('effect') in effects)
     sleep = min(mid for mid, move in data.moves.items() if move.get('effect') == 'EFFECT_SLEEP'
                 and all(data.matchups.get((move['type'], kind), 1) for kind in data.species[1]['types']))
     tackle = 33
