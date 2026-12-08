@@ -176,6 +176,8 @@ def test_a_run_missing_game_data_never_starts_the_container(tmp_path, monkeypatc
     with pytest.raises(SystemExit, match='crystal, gold need Gen II game data with schema 7'):
         image_trial.run(args)
     assert not [command for command in commands if 'compose' in command]
+    # The folder names its run's commit, which a deploy's cleanup reads before it removes the folder.
+    assert (tmp_path / 'work' / 'commit').read_text(encoding='utf-8') == 'a' * 40 + '\n'
 
 
 @pytest.fixture

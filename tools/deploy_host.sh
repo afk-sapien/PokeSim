@@ -41,7 +41,8 @@
 # While it runs, DEPLOY_DIR/deploy.lock names the commit, so the alert watch stays quiet. Each deploy
 # appends one line to DEPLOY_DIR/deploy.log.
 # After a healthy deploy, tools/image_trial.py clean removes the smoke and image trial work folders the
-# commit's reports name on this machine, and keeps the reports, the cold backup and the smoke's inputs.
+# commit's reports name on this machine, when the folder's commit file names that report's commit, and keeps
+# the reports, the cold backup and the smoke's inputs. A rollback removes none.
 set -eu
 ROLLBACK=
 BEHIND_MAIN=
@@ -313,6 +314,9 @@ df -h . | tail -1
 REMOTE
 
 # The new image is healthy on the host, so the smoke's and the image trial's copies of every adventure go. The
-# cold backup, the smoke's inputs and the reports stay.
-python3 "$(dirname "$0")/image_trial.py" clean "$SHA" "$TAG" \
-  || echo "deploy: a smoke or image trial work folder stays, see above" >&2
+# cold backup, the smoke's inputs and the reports stay. A rollback removes none: it runs no smoke or trial of
+# its own, and the older commit's reports can name a path a later run has reused.
+if [ -z "$ROLLBACK" ]; then
+  python3 "$(dirname "$0")/image_trial.py" clean "$SHA" "$TAG" \
+    || echo "deploy: a smoke or image trial work folder stays, see above" >&2
+fi

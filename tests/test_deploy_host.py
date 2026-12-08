@@ -282,11 +282,13 @@ def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
 
 
-@pytest.mark.parametrize('case', ['healthy', 'FAIL_HEALTH', 'FAIL_SMOKE', 'a report names another folder'])
+@pytest.mark.parametrize('case', ['healthy', 'FAIL_HEALTH', 'FAIL_SMOKE', 'a report names another folder',
+                                  'another run has the folder now', 'a rollback'])
 def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the_backup_and_inputs(
         tmp_path, repo, case):
     """Each deploy left its smoke and image trial copies behind, a copy of every adventure apiece, until the
-    disk filled."""
+    disk filled. A folder goes only when the commit file inside it names the report's commit, since a later run
+    can reuse a work path, and a rollback removes none, since the older commit's reports can name such a path."""
     import json
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
@@ -294,9 +296,10 @@ def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the
     chain = tmp_path / 'chain'
     smoke, trial, inputs, backup = chain / 'smoke', chain / 'trial', chain / 'inputs', chain / 'cold.tar.gz'
     (smoke / 'candidate').mkdir(parents=True)
-    (trial / 'trial').mkdir(parents=True)
-    (trial / 'trial' / 'trial.json').write_text('{}\n', encoding='utf-8')
-    (trial / 'app').mkdir()
+    (trial / 'app').mkdir(parents=True)
+    owner = shas['base'] if case == 'another run has the folder now' else sha
+    for work in (smoke, trial):
+        (work / 'commit').write_text(owner + '\n', encoding='utf-8')
     inputs.mkdir()
     (inputs / 'manifest.json').write_text('{}\n', encoding='utf-8')
     backup.write_bytes(b'archive')
@@ -309,7 +312,8 @@ def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the
                         encoding='utf-8')
     if case.startswith('FAIL_'):
         env[case] = '1'
-    result = subprocess.run(['sh', str(SCRIPT), sha], cwd=repo, env=env, capture_output=True, text=True)
+    flags = ['--rollback-to'] if case == 'a rollback' else []
+    result = subprocess.run(['sh', str(SCRIPT), *flags, sha], cwd=repo, env=env, capture_output=True, text=True)
     out = result.stdout + result.stderr
     assert result.returncode == (1 if case.startswith('FAIL_') else 0), out
     removed = case == 'healthy'
@@ -320,6 +324,12 @@ def test_a_healthy_deploy_removes_its_smoke_and_trial_work_folders_and_keeps_the
     if case == 'a report names another folder':
         assert f'not a smoke work folder, kept: {inputs}' in out
         assert f'not an image trial work folder, kept: {chain}' in out
+    if case == 'another run has the folder now':
+        assert f'not a smoke work folder, kept: {smoke}' in out
+        assert f'not an image trial work folder, kept: {trial}' in out
+    if case == 'a rollback':
+        assert 'deployed, backup backups/' in (host / 'deploy.log').read_text(encoding='utf-8')
+        assert 'work folder' not in out
     assert (inputs / 'manifest.json').is_file() and backup.is_file()
     assert (reports / 'smoke' / f'{sha}.json').is_file() and (reports / 'image-trial' / f'{sha}.json').is_file()
 

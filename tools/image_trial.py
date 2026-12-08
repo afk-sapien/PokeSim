@@ -59,7 +59,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
-from tools.live_soak import reports_dir as soak_reports, same_tree_report, soak_root  # noqa: E402
+from tools.live_soak import OWNER, reports_dir as soak_reports, same_tree_report, soak_root  # noqa: E402
 
 PROJECT = 'pokesim-trial'
 MIN_SECONDS = 30 * 60
@@ -300,6 +300,7 @@ def run(args):
     if work.exists() and any(work.iterdir()):
         raise SystemExit(f'image trial: {work} is not empty')
     work.mkdir(parents=True, exist_ok=True)
+    (work / OWNER).write_text(sha + '\n', encoding='utf-8')
     env = {key: os.environ[key] for key in DOCKER_ENV if key in os.environ}
     trial = work / 'trial'
     trial.mkdir()
@@ -419,20 +420,29 @@ def smoke_report(sha):
     return _read(smokes / f'{twin}.json') if twin else None
 
 
+def _owner(path):
+    try:
+        return (path / OWNER).read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def clean(args):
     """Remove the smoke and image trial work folders the commit's reports name. Each holds a copy of every
-    adventure. A folder that does not hold its run's own files stays. The trial's copy belongs to the
-    container's user, so the image removes each folder as root."""
+    adventure. A folder stays unless its commit file names the commit of the report that points at it, since
+    a later run can reuse the path. A folder from before the commit file stays too. The trial's copy belongs
+    to the container's user, so the image removes each folder as root."""
     trial = _read(reports_dir() / f'{args.sha}.json')
     kept = 0
-    for name, article, report, marker in (
-            ('smoke', 'a', smoke_report(args.sha), Path('candidate')),
-            ('image trial', 'an', trial if trial and trial.get('commit') == args.sha else None, Path('trial', 'trial.json'))):
+    for name, article, report in (
+            ('smoke', 'a', smoke_report(args.sha)),
+            ('image trial', 'an', trial if trial and trial.get('commit') == args.sha else None)):
         folder = (report or {}).get('work')
         if not folder or not Path(folder).exists():
             continue
         path = Path(folder)
-        if not path.is_absolute() or path.parent == path or not (path / marker).exists():
+        if not path.is_absolute() or path.parent == path or not report.get('commit') \
+                or _owner(path) != report['commit']:
             print(f'image trial: not {article} {name} work folder, kept: {folder}', file=sys.stderr)
             kept += 1
             continue
