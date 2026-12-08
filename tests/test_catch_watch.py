@@ -47,7 +47,9 @@ def battle(watch, *decisions, hunt='fish hunt', items=BAG):
 
 
 def end(watch, foe_hp=30, party=None, boxed=3, items=BAG):
-    return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(foe_hp))
+    # The battle's last step reads the foe's HP, and the line comes at the first step out of it.
+    watch.observe(snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,)), memory(foe_hp))
+    return watch.observe(snap(party=party or (mon(),), items=items, box_counts=(boxed,)), memory(30))
 
 
 def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):

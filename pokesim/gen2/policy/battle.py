@@ -118,9 +118,10 @@ class BattlePart:
         # a field-move partner, a shiny, a missing Unown letter and an item carrier keep their own rules.
         from ..postgame import quality_species
         from ..release import keeps_another
-        upgrade = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
-                   and bool(requested or catch_species == quality_species(self) or catch_species in self.returned)
-                   and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs))
+        asked = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
+                 and bool(requested or catch_species == quality_species(self) or catch_species in self.returned))
+        kept = asked and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs)
+        upgrade = kept
         from ..quests import LEGEND_TRIPS
         from ...pcvalue import LEGENDARY_DEX
         if upgrade and getattr(self.goal, 'key', None) in LEGEND_TRIPS and catch_species not in LEGENDARY_DEX:
@@ -137,7 +138,8 @@ class BattlePart:
                  and snapshot.can_catch and any(self.data.item_names.get(item, '').casefold() in
                     {label.casefold() for label in self.ball_labels(snapshot)} for item, count in snapshot.pockets['balls'] if count))
         from ..ledger import spare_throw
-        if catch and not partner and not shiny and not spare_throw(self.data, snapshot, catch_species):
+        floor = catch and not partner and not shiny and not spare_throw(self.data, snapshot, catch_species)
+        if floor:
             catch = False
         from ..collection import box_switch
         if catch and upgrade and catch_species not in LEGENDARY_DEX and box_switch(self, snapshot) is not None:
@@ -155,6 +157,8 @@ class BattlePart:
             self.boxes_full = not catch and catch_species not in snapshot.owned
         elif catch:
             self.boxes_full = False
+        if snapshot.in_battle == 1:
+            self.watch_catch(snapshot, catch_species, catch and not snapshot.bug_contest, asked and not kept, floor)
         # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
@@ -321,6 +325,19 @@ class BattlePart:
             return Action('a', 8, 40)
         return Action('a', 8, 24)
 
+    def watch_catch(self, snapshot, species, catch, refused, floor):
+        """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
+        at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
+        refusal's reason is read only for the hunt's own target, once a battle."""
+        from ...policies.catch_watch import hunt_label
+        from ..postgame import hunt_project
+        hunt = hunt_label(hunt_project(self), species)
+        refusal = None
+        if refused and hunt != 'no hunt' and not self.catch_watch.refused:
+            from ..release import catch_worth
+            refusal = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).reason
+        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor)
+
     def wild_species(self, snapshot):
         """The species a throw catches. The native capture routine restores a transformed wild
         opponent as Ditto, whatever it copied, so a Ditto that copied a legendary lead is no legendary.
@@ -483,6 +500,7 @@ class BattlePart:
         if button:
             if isinstance(task, Flee):
                 self.runs += 1
+            self.catch_watch.pressed('run' if isinstance(task, Flee) else type(task).__name__.lower())
             return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
         if self.menu is task:
             self.menu = None

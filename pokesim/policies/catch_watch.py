@@ -1,16 +1,17 @@
-"""A wild catch target that leaves a Red, Blue or Yellow battle uncaught while balls are still in the bag, logged
-as one line.
+"""A wild catch target that leaves a battle uncaught while balls are still in the bag, logged as one line, the
+same for Red, Blue and Yellow as for Gold, Silver and Crystal.
 
 The watch starts at the battle's first decision from a catch rule (Decision.catch). At the first step out of
 battle the line says how the battle ended (the target fainted, the battle was run from, or the target fled),
 or 'limit' when the catch rule's ball limit gave the catch up first, however the battle ended after it. Past
 that limit the battle meets the foe as any other wild foe, so a knockout there is no catch lost by mistake.
-The line gives the hunt that met it, the balls thrown and the balls left by class. It never names the target. A catch, an
-empty bag and a lost battle log nothing. A park battle throws the park's own balls without a catch rule, so
-it is never watched, and Gold, Silver and Crystal battle through their own policy.
+In Gold, Silver and Crystal that limit is the ball floor (planning/throws.py). The foe's HP is the one read
+at the battle's last step. The line gives the hunt that met it, the balls thrown and the balls left by
+class. It never names the target. A catch, an empty bag and a lost battle log nothing. A park battle and the
+Bug-Catching Contest throw their own balls, so neither is ever watched.
 
-A hunt's own target that the PC refuses (Collection.repeat_target) logs one line a wild battle with the
-class of the refusal, and nothing else.
+A hunt's own target that the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep
+rule release.keeps_another) logs one line a wild battle with the class of the refusal, and nothing else.
 
 A wild foe the keep test took (target_kept) gives one catch receipt once a copy more is held, in the
 battle or at its first step out (receipt). A repeat counts its catches from these receipts, since a
@@ -27,19 +28,40 @@ log = logging.getLogger(__name__)
 # The class of each refusal reason (pcvalue.worth) in the refused line. Any other reason is 'other'.
 REFUSALS = {PUSHES_OUT: 'rarer copy', SPARE: 'spare', UPGRADE_ONLY: 'reserve'}
 
-# The bag's balls by class, in the line's order.
-CLASSES = (('poke', ITEMS['POKE_BALL']), ('great', ITEMS['GREAT_BALL']), ('ultra', ITEMS['ULTRA_BALL']),
-           ('master', ITEMS['MASTER_BALL']))
-CLASS = {item: name for name, item in CLASSES}
+# The balls of each class by item name, in the line's order. Gold, Silver and Crystal add Kurt's and the
+# other special balls as one class.
+BALL_NAMES = (('poke', ('POKE_BALL',)), ('great', ('GREAT_BALL',)), ('ultra', ('ULTRA_BALL',)),
+              ('master', ('MASTER_BALL',)))
+GEN2_BALL_NAMES = BALL_NAMES + (('apricorn', ('LEVEL_BALL', 'LURE_BALL', 'MOON_BALL', 'FRIEND_BALL', 'FAST_BALL',
+                                              'HEAVY_BALL', 'LOVE_BALL')),)
 
 
-def balls(snapshot):
-    """The bag's balls by class."""
-    count = dict.fromkeys(CLASS.values(), 0)
-    for item, quantity in snapshot.items:
-        if item in CLASS:
-            count[CLASS[item]] += quantity
+def ball_counter(items, names, pocket):
+    """A reader of the bag's balls by class: ``items`` are the cartridge's item ids by name, ``names`` the
+    classes in the line's order (BALL_NAMES), and ``pocket`` reads the (item, count) pairs that hold them."""
+    classes = {items[name]: cls for cls, members in names for name in members}
+
+    def count(snapshot):
+        total = {cls: 0 for cls, _ in names}
+        for item, quantity in pocket(snapshot):
+            if item in classes:
+                total[classes[item]] += quantity
+        return total
     return count
+
+
+# Red, Blue and Yellow.
+balls = ball_counter(ITEMS, BALL_NAMES, lambda snapshot: snapshot.items)
+
+
+def gen2_balls(items):
+    """The Gold, Silver or Crystal bag's balls by class, with ``items`` the cartridge's item ids by name."""
+    return ball_counter(items, GEN2_BALL_NAMES, lambda snapshot: snapshot.pockets['balls'])
+
+
+def gen1_foe_hp(snapshot, mem):
+    """The foe's HP in a Red, Blue or Yellow battle."""
+    return read_battler(mem, W_ENEMY_MON).hp
 
 
 def hunt_label(project, species):
@@ -52,7 +74,10 @@ def hunt_label(project, species):
 
 
 class CatchWatch:
-    def __init__(self):
+    def __init__(self, balls=balls, foe_hp=gen1_foe_hp):
+        """``balls`` reads the bag's balls by class (ball_counter), and ``foe_hp`` the foe's HP from the
+        snapshot and memory of a battle step."""
+        self.balls, self.foe_hp = balls, foe_hp
         self.battle = None
         self.refused = False
         self.kept = None
@@ -67,16 +92,24 @@ class CatchWatch:
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
         last the battle made. A ``refusal`` logs as in target_refused, whose line it returns. ``kept`` says
         the keep test took the foe (target_kept). ``limit`` says the catch rule's ball limit alone gave the
-        catch up, since the same battle with no ball thrown would still catch."""
+        catch up, since the same battle with no ball thrown would still catch. A Gold, Silver or Crystal
+        decision has no kind, and its inputs come to pressed instead."""
         if kept:
             self.target_kept(snapshot)
         if self.battle is None and decision.catch:
-            self.battle = {'held': held(snapshot), 'balls': sum(balls(snapshot).values()), 'hunt': hunt,
-                           'wiped': False, 'limit': False}
+            self.battle = {'held': held(snapshot), 'balls': sum(self.balls(snapshot).values()), 'hunt': hunt,
+                           'wiped': False, 'limit': False, 'hp': None, 'last': None}
         if self.battle is not None:
-            self.battle['last'] = decision.kind
+            if decision.kind is not None:
+                self.battle['last'] = decision.kind
             self.battle['limit'] |= limit
         return self.target_refused(snapshot, hunt, refusal)
+
+    def pressed(self, kind):
+        """The input a Gold, Silver or Crystal battle step started: 'run' for a run, as Decision.kind names
+        it, else the shortcut's name. The latest is the last the battle made."""
+        if self.battle is not None:
+            self.battle['last'] = kind
 
     def target_refused(self, snapshot, hunt, refusal):
         """Each catch rule's answer for the foe. The first ``refusal`` of the hunt's own target in a wild
@@ -119,16 +152,16 @@ class CatchWatch:
         if snapshot.in_battle:
             if snapshot.party and not any(member.hp for member in snapshot.party):
                 self.battle['wiped'] = True
+            self.battle['hp'] = self.foe_hp(snapshot, mem)
             return None
         battle, self.battle = self.battle, None
-        left = balls(snapshot)
+        left = self.balls(snapshot)
         if battle['wiped'] or held(snapshot) > battle['held'] or not any(left.values()):
             return None
-        # The foe's battle copy keeps its HP until the next battle.
-        end = ('limit' if battle['limit'] else 'fainted' if not read_battler(mem, W_ENEMY_MON).hp
+        end = ('limit' if battle['limit'] else 'fainted' if battle['hp'] == 0
                else 'ran' if battle['last'] == 'run' else 'fled')
         line = (f'A wild catch target left the battle uncaught: {end}, {battle["hunt"]}, '
                 f'{battle["balls"] - sum(left.values())} balls thrown, balls left '
-                + ', '.join(f'{name} {left[name]}' for name, _ in CLASSES))
+                + ', '.join(f'{name} {count}' for name, count in left.items()))
         log.info(line)
         return line
