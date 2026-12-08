@@ -94,6 +94,23 @@ def test_a_run_and_the_ball_floor_keep_their_own_end_class(data, monkeypatch):
     assert ': limit, ' in policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, balls, in_battle=0), mem)
 
 
+def test_a_shiny_session_names_its_own_hunt_for_a_shiny_foe_only(data, monkeypatch):
+    # A shiny session's map row names no species, since any shiny there is its target.
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'running_search', lambda policy: (
+        {'species': None, 'map': 1, 'method': 'grass'}, {'kind': 'shiny'}))
+    balls = [(data.items['ULTRA_BALL'], 20)]
+    for shiny, label in ((True, 'grass shiny hunt'), (False, 'no hunt')):
+        policy = policy_for(data)
+        policy.capture_move = lambda *args, **kwargs: None
+        mem = plain_memory()
+        reading(policy, mem)
+        snapshot = wild(data, SENTRET, {RAIKOU}, balls)
+        snapshot.enemy_shiny = shiny
+        policy.watch_catch(snapshot, SENTRET, True, False, False)
+        assert policy.catch_watch.battle['hunt'] == label
+
+
 def test_a_blackout_that_shows_only_at_the_first_step_out_logs_nothing(data):
     # The games clear the battle mode before the party's hit points show the blackout (planning/losses.py),
     # so the battle's last step can read a standing party and the step out a fainted one.

@@ -174,15 +174,18 @@ def quality_species(policy):
     return activity['species'] if activity and activity['kind'] == 'quality' else None
 
 
-def hunt_project(policy):
+def hunt_project(policy, shiny=None):
     """The hunt the catch lines name (policies.catch_watch.hunt_label): the running search's or the hunt
-    target's species and method, and whether it is a better-DV hunt. None when nothing is searched."""
+    target's species and method, and whether it is a better-DV or a shiny hunt. A shiny session's row names
+    no species, since any shiny on its map is its target, so ``shiny`` is the species of a shiny foe met, or
+    None. None when nothing is searched."""
     row, activity = running_search(policy)
     if not row:
         return None
-    quality = bool(activity) and activity['kind'] == 'quality'
-    return {'species': activity['species'] if quality else row.get('species'), 'method': row.get('method'),
-            'dv_hunt': quality}
+    kind = activity and activity['kind']
+    species = activity['species'] if kind == 'quality' else shiny if kind == 'shiny' else row.get('species')
+    return {'species': species, 'method': row.get('method'), 'dv_hunt': kind == 'quality',
+            'shiny': kind == 'shiny'}
 
 
 def hunt_catch(policy, snapshot, species, raw):

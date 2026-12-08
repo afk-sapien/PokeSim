@@ -331,7 +331,7 @@ class BattlePart:
         refusal's reason is read only for the hunt's own target, once a battle."""
         from ...policies.catch_watch import hunt_label
         from ..postgame import hunt_project
-        hunt = hunt_label(hunt_project(self), species)
+        hunt = hunt_label(hunt_project(self, species if self.wild_shiny(snapshot) else None), species)
         refusal = None
         if refused and hunt != 'no hunt' and not self.catch_watch.refused:
             from ..release import catch_worth

@@ -67,12 +67,13 @@ def gen1_foe_hp(snapshot, mem):
 
 
 def hunt_label(project, species):
-    """The hunt that met ``species``: the collection project's method, and whether it is a comeback or a DV
-    hunt, when the project hunts that species, and 'no hunt' otherwise."""
+    """The hunt that met ``species``: the collection project's method, and whether it is a comeback, a DV or
+    a shiny hunt, when the project hunts that species, and 'no hunt' otherwise."""
     if not project or project.get('species') != species:
         return 'no hunt'
     return ' '.join(filter(None, (project.get('method'), 'comeback' if project.get('comeback') else None,
-                                  'DV' if project.get('dv_hunt') else None, 'hunt')))
+                                  'DV' if project.get('dv_hunt') else None,
+                                  'shiny' if project.get('shiny') else None, 'hunt')))
 
 
 class CatchWatch:
