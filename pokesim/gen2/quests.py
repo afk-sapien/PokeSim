@@ -298,8 +298,12 @@ def roam_lead(policy, snapshot, wanted):
     return mon, level
 
 
-def prepare_lead(policy, snapshot, wanted, Goal):
-    """Train, withdraw and lead with the roamer sleeper. None once it leads the party."""
+def prepare_lead(policy, snapshot, wanted, Goal, trip=lambda: None):
+    """Train, withdraw and lead with the roamer sleeper. None once it leads the party.
+
+    The withdrawal and the lead swap are setups of the search, which ``trip`` builds, and carry it
+    (policy/state.py Goal.trip). Training is not a setup, since the levels it gains stay.
+    """
     from .menus import Lead
     from pokecore.gen2.ram import Memory
     from .teams import assemble, key
@@ -330,7 +334,7 @@ def prepare_lead(policy, snapshot, wanted, Goal):
             team.remove(min(team[1:], key=lambda row: (carried(policy, snapshot, row), sum(counts[move] == 1 for move in row.moves if move in FIELD_MOVES), row.egg,
                                                        row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team] + [key(mon)], Goal,
-                        f'Bring {mon.name} to lead against the roaming beasts')
+                        f'Bring {mon.name} to lead against the roaming beasts', trip())
     slot = snapshot.party.index(mon)
     if slot:
         lead = Lead(slot, (mon.trainer_id, mon.dvs))
@@ -339,7 +343,7 @@ def prepare_lead(policy, snapshot, wanted, Goal):
         if policy.menu is None:
             policy.menu = lead
         return Goal('collection_roam_lead', f'Lead with {mon.name} to put the roaming beasts to sleep',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, trip=trip())
     return None
 
 
@@ -511,8 +515,6 @@ def roamers(policy, snapshot, Goal, returned=frozenset()):
     into a neighbour of a roamer's route that is not that excluded map gives the roamer a fair
     chance to step into the same map, and then its grass is searched.
     """
-    from .collection import encounter_points
-    from pokecore.gen2.ram import Memory
     state, data = policy.collection, policy.data
     owned = snapshot.owned - returned
     if policy.decisions < state.get('roam_after', 0):
@@ -529,9 +531,16 @@ def roamers(policy, snapshot, Goal, returned=frozenset()):
     if not wanted:
         state.pop('roam_lead', None)
         return None
-    goal = prepare_lead(policy, snapshot, wanted, Goal)
-    if goal:
-        return goal
+    return (prepare_lead(policy, snapshot, wanted, Goal, lambda: roam_search(policy, snapshot, wanted, Goal))
+            or roam_search(policy, snapshot, wanted, Goal))
+
+
+def roam_search(policy, snapshot, wanted, Goal):
+    """The search for the ``wanted`` roaming beasts: their grass when one shares the player's map, else the
+    nearest neighbour of a roaming route they may step into next."""
+    from .collection import encounter_points
+    from pokecore.gen2.ram import Memory
+    data = policy.data
     for roamer in wanted:
         mid, species = roamer['map'], roamer['species']
         if mid != snapshot.map:

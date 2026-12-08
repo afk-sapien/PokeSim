@@ -23,11 +23,13 @@ def real_data(request):
     return GameData.load(directory, request.param)
 
 
-ROOMS = {245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
+ROOMS = {243: 'ROUTE_36', 244: 'ROUTE_37', 245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
 FOUGHT = {245: 'EVENT_FOUGHT_SUICUNE', 249: 'EVENT_FOUGHT_LUGIA', 250: 'EVENT_FOUGHT_HO_OH'}
-TRIPS = {245: 'legend_suicune', 249: 'legend_lugia', 250: 'legend_ho_oh'}
 # Each return's own sleeper, by species.
-SLEEPERS = {245: 103, 249: 40, 250: 94}
+SLEEPERS = {243: 96, 244: 102, 245: 103, 249: 40, 250: 94}
+# Raikou and Entei roam in both games, and each wants its own lead here.
+ROAMING = {243, 244}
+SETUPS = {'collection_static_lead', 'collection_roam_lead'}
 
 
 def mon(data, species, trainer):
@@ -37,11 +39,12 @@ def mon(data, species, trainer):
 
 
 class Returns:
-    """Walking returns of owned static legendaries, each with its own best sleeper in the party.
+    """Walking returns of owned legendaries, each with its own best sleeper in the party.
 
-    ``maps`` gives the walk to each legendary's room in maps. ``front`` is the legendary whose sleeper leads
-    the party at the start, or None for a leader that sleeps nothing. Each decision offers the returns as the
-    collection does, and the pick runs: a lead step swaps its sleeper to the front, and a trip ends the run.
+    ``maps`` gives the walk to each legendary's room in maps, or to the route a roaming beast is searched
+    on. ``front`` is the legendary whose sleeper leads the party at the start, or None for a leader that
+    sleeps nothing. Each decision offers the returns as the collection does, and the pick runs: a lead step
+    swaps its sleeper to the front, and a trip ends the run.
     """
 
     def __init__(self, data, monkeypatch, maps, front=None):
@@ -59,6 +62,11 @@ class Returns:
         sleepers = {sleeper.species for sleeper in self.sleepers.values()}
         monkeypatch.setattr(quests, 'sleep_chance', lambda policy, mon, species, level:
                             0.9 if (mon.species, species) in best else 0.5 if mon.species in sleepers else 0.0)
+        # A roaming beast's lead is its own sleeper, fast enough already, and its search is its route.
+        monkeypatch.setattr(quests, 'roam_lead', lambda policy, snapshot, wanted: (self.sleepers[wanted[0]['species']], 1))
+        monkeypatch.setattr(quests, 'roam_search', lambda policy, snapshot, wanted, Goal:
+                            Goal('collection_roam_shift', 'Search', ROOMS[wanted[0]['species']], 1, 1))
+        roamers = tuple({'species': dex, 'map': data.map_ids[ROOMS[dex]], 'level': 40} for dex in sorted(maps) if dex in ROAMING)
         party = [mon(data, 160, 1)] + [self.sleepers[dex] for dex in sorted(maps)]
         if front is not None:
             party.remove(self.sleepers[front])
@@ -68,7 +76,7 @@ class Returns:
         events |= {flag for dex, flag in FOUGHT.items() if dex not in maps}
         items = ((data.items['RAINBOW_WING'], 1), (data.items['SILVER_WING'], 1))
         self.snapshot = SimpleNamespace(party=party, stored=[], map=data.map_ids['CHERRYGROVE_CITY'], x=5, y=5,
-                                        active_box=0, owned={243, 244, 245, 249, 250, 251}, roamers=(), can_catch=True,
+                                        active_box=0, owned={243, 244, 245, 249, 250, 251}, roamers=roamers, can_catch=True,
                                         money=100000, pockets={'balls': [(data.items['ULTRA_BALL'], 20)]}, items=items,
                                         event=lambda name: name in events, badges=0xffff)
 
@@ -85,13 +93,14 @@ class Returns:
         return pick
 
     def run(self, decisions=8):
-        """The trip that starts within ``decisions`` decisions, or None, and the party reorders before it."""
+        """The map of the trip that starts within ``decisions`` decisions, or None, and the party reorders
+        before it."""
         orders = 0
         for _ in range(decisions):
             pick = self.decide()
             menu, self.policy.menu = self.policy.menu, None
-            if pick.goal.key != 'collection_static_lead':
-                return pick.goal.key, orders
+            if pick.goal.key not in SETUPS:
+                return pick.goal.map_name, orders
             party = self.snapshot.party
             party[0], party[menu.slot] = party[menu.slot], party[0]
             orders += 1
@@ -105,7 +114,25 @@ def test_two_returns_with_their_own_sleepers_start_the_nearer_trip(real_data, mo
     order changes at most once, whichever sleeper leads at the start. ``near`` swapped is the mirror case."""
     far = ({249, 250} - {near}).pop()
     returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
-    assert returns.run() == (TRIPS[near], 0 if front == near else 1)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 243, 244])
+@pytest.mark.parametrize('near', [243, 244])
+def test_two_roaming_returns_with_their_own_leads_start_the_nearer_search(real_data, monkeypatch, near, front):
+    """The roaming class: each beast's lead step stood on the player's tile like a static one's."""
+    far = ({243, 244} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 243, 249])
+@pytest.mark.parametrize('near', [243, 249])
+def test_a_roaming_and_a_static_return_start_the_nearer_trip(real_data, monkeypatch, near, front):
+    """Across the two classes: a roaming beast's lead and a static legendary's sleeper."""
+    far = ({243, 249} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
 
 
 @pytest.mark.parametrize('front', [None, 245, 249, 250])
@@ -115,7 +142,7 @@ def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data,
         pytest.skip('Only Crystal keeps three static legendaries')
     maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
     returns = Returns(real_data, monkeypatch, maps, front)
-    assert returns.run() == (TRIPS[near], 0 if front == near else 1)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
 
 
 def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monkeypatch):
@@ -129,4 +156,16 @@ def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monk
     setup, = rungs.candidates
     assert rungs.offers[0].goal.key == 'collection_static_lead'
     assert setup.key == 'returned:legend_lugia'
+    assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES
+
+
+def test_a_roaming_lead_is_priced_as_its_search(real_data, monkeypatch):
+    returns = Returns(real_data, monkeypatch, {243: 3, 244: 5})
+    policy, snapshot = returns.policy, returns.snapshot
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('returned', *return_price(policy, snapshot, 243), LEGEND_FRAMES,
+                lambda: quests.legends(policy, snapshot, returns.Goal, returned={243}))
+    setup, = rungs.candidates
+    assert rungs.offers[0].goal.key == 'collection_roam_lead'
+    assert setup.key == 'returned:collection_roam_shift'
     assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES
