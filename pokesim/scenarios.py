@@ -343,8 +343,7 @@ def apply_gen2_edits(run, edits, reload=False):
     if edits.get('machines'):
         gen2_machines(run, edits['machines'])
     # A reload goes back to before any catch, so the returns open again (open_returns).
-    if edits.get('returned'):
-        open_returns(run, edits)
+    open_returns(run, edits)
 
 
 def open_returns(run, edits):
@@ -356,11 +355,15 @@ def open_returns(run, edits):
     first decision, so a Silver replay never offered the trips back its adventure had. The next safe frame
     delivers an open claim, as after a reload to a save from before it, which writes the encounter or clears
     the event's flags. A reload to the checkpoint goes back to before any catch, so it opens them again.
+    A scenario that names no return leaves the ledger alone.
     """
-    from . import return_claims, step_events
+    from . import legendary_returns, return_claims, step_events
     from .progress_events import frame
     from .state import claims as ledger, kv
-    wanted, now = edits.get('returned_events') or {}, frame(run.store)
+    wanted = edits.get('returned_events') or {}
+    if not wanted and not edits.get('returned'):
+        return
+    now = frame(run.store)
     with run.store.transaction() as db:
         for dex in edits.get('returned') or ():
             ledger.put(db, return_claims.SOURCE, str(int(dex)), ledger.OPEN, frame=now, species=int(dex))
@@ -369,7 +372,7 @@ def open_returns(run, edits):
         if wanted:
             # Each event's clock offers the gift the scenario chose, as a walking milestone keeps the one it offered.
             value = kv.get(db, step_events.KEY) or {'clocks': {}}
-            total = (kv.get(db, step_events.STEPS) or {}).get('total', 0)
+            total = (kv.get(db, legendary_returns.STEPS) or {}).get('total', 0)
             fossil, dojo = wanted.get('fossil', 'helix'), wanted.get('dojo', 106)
             for key in wanted:
                 clock = value['clocks'].get(key) or step_events.new_clock(total, config.EVENT_RETURN_STEPS)
