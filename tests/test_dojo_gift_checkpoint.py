@@ -16,8 +16,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO_ROOT = Path(os.environ.get('POKESIM_SCENARIOS') or Path(os.environ.get('DATA_DIR', ROOT / 'data')) / 'scenarios')
-# The Red run finishes its Kanto Marathon first, which takes about 42000 frames.
-FRAMES = 120000
+# The Red run finishes its Kanto Marathon first, which takes about 42000 frames. It catches a wanted foe on the
+# way and restocks balls after, which puts the gift at about 122500 frames.
+FRAMES = 150000
 # The tile below each ball, where the player stands facing up to take it.
 BALLS = {'HITMONLEE': (4, 2), 'HITMONCHAN': (5, 2)}
 CASES = [('yellow-dojo-gift-20261028', 'HITMONLEE'), ('red-dojo-gift-20261028', 'HITMONCHAN')]
