@@ -1980,10 +1980,10 @@ class StrategicPolicy(Policy):
         return self._start_shortcut(s, LearnMove(forget), ('learn', forget),
                                     "Keep useful coverage and protect HM moves")
 
-    def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None):
+    def _use_item(self, snapshot, item, target=0, purpose=None, move=None, slot=None, on_done=None):
         """Use ``item`` on party slot ``target``, and on its move slot ``move`` for an Ether. A PP Up
         with no ``move`` picks its own slot. A TM or HM replaces move ``slot`` when every slot is full,
-        or the one replacement_slot picks."""
+        or the one replacement_slot picks. ``on_done`` is as in _start_shortcut."""
         if not any(mid == item and qty for mid, qty in snapshot.items):
             return None
         kind = item_kind(item)
@@ -2005,7 +2005,15 @@ class StrategicPolicy(Policy):
                     return None
         machine = UseItem(item, target if party_target else None, move, forget_move=forget)
         return self._start_shortcut(snapshot, machine, ('item', item, target if party_target else None),
-                                    purpose or self.goal.reason)
+                                    purpose or self.goal.reason, on_done)
+
+    def _throw(self, snapshot, ball, purpose):
+        """Throw ``ball``. It counts against the battle's throw limit once it leaves the bag, so an input the
+        game refused spends none of the limit."""
+        def thrown(result, machine):
+            if result.completed:
+                self.catch_attempts += 1
+        return self._use_item(snapshot, ball, 0, purpose, on_done=thrown)
 
     def _reorder(self, s, target, purpose):
         """Move party slot ``target`` to the lead outside battle."""
@@ -2083,10 +2091,9 @@ class StrategicPolicy(Policy):
         if intent.kind == 'item' and intent.index < len(s.items):
             item = s.items[intent.index][0]
             if item not in BALLS or s.can_catch:
-                actions = self._use_item(s, item, intent.target, intent.reason)
+                actions = (self._throw(s, item, intent.reason) if item in BALLS
+                           else self._use_item(s, item, intent.target, intent.reason))
                 if actions:
-                    if item in BALLS:
-                        self.catch_attempts += 1
                     return actions
         elif intent.kind == 'switch':
             actions = self._start_shortcut(s, SwitchPokemon(intent.index),
@@ -2140,9 +2147,8 @@ class StrategicPolicy(Policy):
             # A run loses the foe the catch rule wanted, so its priced move that cannot start gives way to the
             # best ball.
             reason = 'Throw the best ball, since the move the catch rule priced cannot start'
-            actions = self._use_item(s, s.items[balls[0]][0], 0, reason)
+            actions = self._throw(s, s.items[balls[0]][0], reason)
             if actions:
-                self.catch_attempts += 1
                 self.intent = replace(intent, kind='item', index=balls[0], reason=reason)
                 return actions
         self.intent = None

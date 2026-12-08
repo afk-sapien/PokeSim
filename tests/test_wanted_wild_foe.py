@@ -296,7 +296,6 @@ def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch
         monkeypatch.setattr(policy, '_start_shortcut', lambda s, machine, key, purpose, on_done=None:
                             None if key[:2] == ('move', chosen) else list(key[:2]))
         assert policy._battle_shortcut(s, two, enemy) == ['item', ITEMS['ULTRA_BALL']]
-        assert policy.catch_attempts == 1
     # Any other wild battle still falls back to the next move.
     policy = StrategicPolicy(seed=1)
     monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
@@ -305,6 +304,37 @@ def test_when_the_priced_hit_cannot_start_the_policy_throws_the_ball(monkeypatch
     s = state(in_battle=1, party=(two,), enemy_species=PIDGEY.species, enemy_level=PIDGEY.level)
     policy.intent = Decision('fight', 0, reason='Attack')
     assert policy._battle_shortcut(s, two, PIDGEY) == ['move', 1]
+
+
+def test_a_ball_counts_against_the_throw_limit_once_it_leaves_the_bag(monkeypatch):
+    # A ball input the game refused, a bag that never opened, spends no ball, so it must not use up the last
+    # of the throw limit and end the catch in a retreat. The decided ball and the fallback's ball both count
+    # when the shortcut sees the ball leave the bag.
+    from types import SimpleNamespace
+    from pokesim.policies.battle import Decision
+    from pokesim.policies.strategic import StrategicPolicy
+    two = replace(TACKLER, moves=(33, 98, 0, 0), pp=(35, 30, 0, 0))
+    items = ((ITEMS['POKE_BALL'], 3), (ITEMS['ULTRA_BALL'], 14))
+    s = state(in_battle=1, party=(two,), enemy_shiny=True, enemy_species=SHINY.species, enemy_level=SHINY.level,
+              items=items, owned=OWNED)
+    for fallback in (False, True):
+        policy, done = StrategicPolicy(seed=1), []
+        policy.intent = choose_battle(s, two, SHINY, 0, keeps=lambda: True) if fallback else Decision('item', 1)
+        chosen = policy.intent.index if fallback else None
+
+        def start(snapshot, machine, key, purpose, on_done=None):
+            if key[:2] == ('move', chosen):
+                return None
+            done.append(on_done)
+            return list(key[:2])
+        monkeypatch.setattr(policy, '_run', lambda snapshot: ['run'])
+        monkeypatch.setattr(policy, '_start_shortcut', start)
+        assert policy._battle_shortcut(s, two, SHINY) == ['item', ITEMS['ULTRA_BALL']]
+        assert policy.catch_attempts == 0
+        done[-1](SimpleNamespace(completed=False), None)
+        assert policy.catch_attempts == 0
+        done[-1](SimpleNamespace(completed=True), None)
+        assert policy.catch_attempts == 1
 
 
 def test_damage_quarters_attack_and_defense_once_either_is_over_255():
@@ -515,3 +545,15 @@ def test_a_wearing_shiny_gets_the_master_ball_before_its_wear_can_knock_it_out()
     for hp, index in ((2, 1), (3, 0)):
         decision = once((STRONG,), replace(POISONED, hp=hp), **master)
         assert (decision.kind, decision.index) == ('item', index)
+
+
+def test_a_hit_that_brings_the_master_ball_forward_loses_the_tie_to_the_ball():
+    # A level 34 Seismic Toss leaves the poisoned shiny at 4 HP, so its poison makes the Master Ball due on
+    # the next throw. With the Master Ball both plans are sure, and throwing now has 18 ordinary throws
+    # before it where the hit has none, so the ball goes first.
+    tosser = mon(level=34, hp=200, max_hp=200, moves=(69, 0, 0, 0), pp=(20, 0, 0, 0))
+    master = dict(items=((ITEMS['POKE_BALL'], 30), (ITEMS['MASTER_BALL'], 1)), owned=LEGENDS)
+    rate = SPECIES[SHINY.species]['catch_rate']
+    assert bag_catch(master['items'], rate, replace(POISONED, hp=4), master=True, hit=True) == 1.0
+    decision = once((tosser,), POISONED, **master)
+    assert (decision.kind, decision.index) == ('item', 0)

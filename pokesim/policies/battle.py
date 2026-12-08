@@ -382,19 +382,29 @@ def bag_catch(items, rate, enemy, hp=None, master=False, throws=float('inf'), hi
     last turn the foe's wear leaves it standing (choose_battle), which catches for sure. The foe's wear
     comes after each miss, and after a ``hit`` before the first throw, so a ball thrown once the foe would
     have fainted counts nothing."""
-    hp = enemy.hp if hp is None else hp
-    order = [ball for ball in reversed(BALLS) for item, qty in items if item == ball for _ in range(qty)]
     caught, missed = 0.0, 1.0
-    for turn, ball in enumerate(order + [ITEMS['MASTER_BALL']] * master, hit):
-        left = hp - wear(enemy, turn)
-        if turn - hit >= throws or left <= 0:
-            break
-        if ball == ITEMS['MASTER_BALL'] or master and hp - wear(enemy, turn + 1) <= 0:
+    for ball, left in bag_throws(items, enemy, hp, master, throws, hit):
+        if ball == ITEMS['MASTER_BALL']:
             # Every throw before it found the foe standing, so the Master Ball makes the catch sure.
             return 1.0
         chance = throw_chance(rate, ball, enemy, left)
         caught, missed = caught + missed * chance, missed * (1 - chance)
     return caught
+
+
+def bag_throws(items, enemy, hp=None, master=False, throws=float('inf'), hit=False):
+    """The balls bag_catch throws, in order, each with the foe's HP when it is thrown. A Master Ball ends them."""
+    hp = enemy.hp if hp is None else hp
+    order = [ball for ball in reversed(BALLS) for item, qty in items if item == ball for _ in range(qty)]
+    for turn, ball in enumerate(order + [ITEMS['MASTER_BALL']] * master, hit):
+        left = hp - wear(enemy, turn)
+        if turn - hit >= throws or left <= 0:
+            return
+        if master and hp - wear(enemy, turn + 1) <= 0:
+            ball = ITEMS['MASTER_BALL']
+        yield ball, left
+        if ball == ITEMS['MASTER_BALL']:
+            return
 
 
 def knocks_itself_out(enemy, target, hp=None, party=None):
@@ -446,7 +456,14 @@ def priced_hit(items, mon, enemy, rate, ball, master, slots, party=None, throws=
             continue
         standing, left = gentle_odds(mid, mon, enemy, party)
         after = standing * bag_catch(items, rate, enemy, left, master, throws, hit=True)
-        if after > now or standing == 1 and after >= now and throw_chance(rate, ball, enemy, left - wear(enemy)) > throw:
+        better = throw_chance(rate, ball, enemy, left - wear(enemy)) > throw
+        if master and after == now == 1.0:
+            # The Master Ball makes both plans sure, so the one with more ordinary throws before it is likelier
+            # to keep it.
+            ordinary = [sum(b != ITEMS['MASTER_BALL'] for b, _ in bag_throws(items, foe, hp, master, throws, hit))
+                        for foe, hp, hit in ((enemy, left, True), (current, None, False))]
+            better = ordinary[0] > ordinary[1] or ordinary[0] == ordinary[1] and better
+        if after > now or standing == 1 and after >= now and better:
             hits.append((after, slot))
     return max(hits, default=None)
 
