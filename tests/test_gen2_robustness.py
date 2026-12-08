@@ -527,6 +527,30 @@ def test_walking_an_egg_toward_hatching_is_progress():
     assert key(lead, steps=41) == key(lead, steps=40)
 
 
+def test_reordering_the_party_is_not_progress():
+    """A swap moves no member, level or experience, so it must not reset the no-progress clock.
+
+    Two setup steps that undid each other swapped a Silver party's lead back and forth with no trip started,
+    and each swap read as progress, so neither the stuck nor the no-progress guard ever saw the loop.
+    """
+    from pokesim.gen2.emulator import progress_key
+
+    def key(*party):
+        snapshot = SimpleNamespace(event_flags=bytes(64), badges=0, owned=frozenset({7, 9}), items=(), party=party,
+                                   step_count=0, breeding_compatible=False)
+        return progress_key(10, 3, snapshot)
+
+    first = mon(species=7, level=40, experience=60000, friendship=70)
+    second = mon(species=9, level=36, experience=45000, friendship=70)
+    third = mon(species=7, level=40, experience=60000, friendship=70)
+    assert key(first, second) == key(second, first)
+    assert key(first, second, third) == key(third, first, second)
+    # A member that leaves, joins or gains experience is still progress.
+    assert key(first, second) != key(first)
+    assert key(first, second) != key(first, second, third)
+    assert key(first, second) != key(second, mon(species=7, level=40, experience=60100, friendship=70))
+
+
 def test_gen2_preparation_hands_an_unloaded_map_to_the_policy(monkeypatch):
     """A reset during a Cable Club walk reads map 0, which has no layout to look up.
 
