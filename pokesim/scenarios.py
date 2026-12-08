@@ -342,11 +342,39 @@ def apply_gen2_edits(run, edits, reload=False):
         gen2_events(run, edits['events'])
     if edits.get('machines'):
         gen2_machines(run, edits['machines'])
-    # A legendary that came back is in the adventure's claims ledger, not in the save, and a replay has
-    # no ledger. Without it the dex shows the legendary as owned and the trip back is never offered.
-    # A reload goes back to before any catch, so the edit is repeated.
+    # A reload goes back to before any catch, so the returns open again (open_returns).
     if edits.get('returned'):
-        run.policy.returned = {int(dex) for dex in edits['returned']}
+        open_returns(run, edits)
+
+
+def open_returns(run, edits):
+    """Open a claim in the run's own claims ledger (return_claims.py) for each legendary (returned) and each
+    Red, Blue or Yellow walking event (returned_events) a scenario says came back.
+
+    The returns sit in the adventure's ledger, not in the save, and each store observe reads them back from
+    the ledger (store_observe.py, gen2/store_observe.py). An edit that set them on the policy was gone by the
+    first decision, so a Silver replay never offered the trips back its adventure had. The next safe frame
+    delivers an open claim, as after a reload to a save from before it, which writes the encounter or clears
+    the event's flags. A reload to the checkpoint goes back to before any catch, so it opens them again.
+    """
+    from . import return_claims, step_events
+    from .progress_events import frame
+    from .state import claims as ledger, kv
+    wanted, now = edits.get('returned_events') or {}, frame(run.store)
+    with run.store.transaction() as db:
+        for dex in edits.get('returned') or ():
+            ledger.put(db, return_claims.SOURCE, str(int(dex)), ledger.OPEN, frame=now, species=int(dex))
+        for key, row in gen1_returned_events(wanted).items():
+            return_claims.mark(db, key, ledger.OPEN, now, row['dex'])
+        if wanted:
+            # Each event's clock offers the gift the scenario chose, as a walking milestone keeps the one it offered.
+            value = kv.get(db, step_events.KEY) or {'clocks': {}}
+            total = (kv.get(db, step_events.STEPS) or {}).get('total', 0)
+            fossil, dojo = wanted.get('fossil', 'helix'), wanted.get('dojo', 106)
+            for key in wanted:
+                clock = value['clocks'].get(key) or step_events.new_clock(total, config.EVENT_RETURN_STEPS)
+                value['clocks'][key] = {**clock, 'choice': fossil, 'dojo': dojo}
+            kv.put(db, step_events.KEY, value)
 
 
 @dataclass
@@ -813,7 +841,8 @@ def open_run(scenario, rom=None):
     if generation == 2:
         check_gen2_edits(scenario.edits)
     else:
-        events = gen1_returned_events(scenario.edits.get('returned_events') or {})
+        # Refused before the cartridge boots. open_returns reads the returned events again.
+        gen1_returned_events(scenario.edits.get('returned_events') or {})
         demand = gen1_demand(scenario.edits.get('peer_demand') or {})
     run = HeadlessRun(path, scenario.checkpoint, scenario.seed, rng=random.Random(scenario.seed),
                       data_root=gen2_data_root() if generation == 2 else None)
@@ -826,18 +855,13 @@ def open_run(scenario, rom=None):
             raise
         return run, Gen2Watch(run)
     apply_edits(run.pb.memory, scenario.edits)
-    collection = run.policy.collection
     # The legendaries and walking events that came back sit in the adventure's claims ledger, not in
-    # the save, so a scenario names them (returned, returned_events) to replay a return trip. A reload
-    # keeps both, as Collection.load leaves them alone.
-    if scenario.edits.get('returned'):
-        collection.returned_legendaries = set(scenario.edits['returned'])
-    if events:
-        collection.returned_events = events
+    # the save, so a scenario names them (returned, returned_events) to replay a return trip.
+    open_returns(run, scenario.edits)
     if demand:
         # A request stands until the coordinator's next note, so a scenario's demand (peer_demand)
         # holds for the whole replay.
-        collection.set_demand(demand)
+        run.policy.collection.set_demand(demand)
     return run, Gen1Watch(run)
 
 
@@ -1017,6 +1041,7 @@ def play(scenario, rom=None, progress=None):
                     run.reload(scenario.checkpoint, why)
                     if run.generation == 1:
                         apply_edits(run.pb.memory, scenario.edits)
+                        open_returns(run, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.supervisor.loaded(rung)

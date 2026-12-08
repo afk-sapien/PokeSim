@@ -102,6 +102,36 @@ def test_milestone_reopens_only_encounter_bits_and_catch_consumes_once(tracking,
     assert claims(store) == ({dex}, set())
 
 
+@pytest.mark.parametrize('dex', [144, 150])
+def test_a_scenario_return_survives_the_store_observe_and_a_reload(tracking, tmp_path, monkeypatch, dex):
+    """A scenario's returned edit set the collection's returns, and the next store observe read them back from
+    the run's empty claims ledger, so a replayed trip back ended at once. The edit opens the claims in the run's
+    own ledger, which delivers them as an adventure's does, and a reload to the checkpoint opens them again."""
+    import hashlib
+    import json
+    from pokesim import scenarios
+    store, steps = tracking
+    s, memory = failed(dex, owned=frozenset({dex}), map=MAPS['PALLET_TOWN'])
+    spent = bytes(memory)
+    walk(steps, 1)
+    checkpoint = tmp_path / 'start.state'
+    checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}),
+                                               encoding='utf-8')
+    (tmp_path / 'red.gb').write_bytes(b'red')
+    run = SimpleNamespace(pb=SimpleNamespace(memory=memory), store=store,
+                          policy=SimpleNamespace(collection=SimpleNamespace()))
+    monkeypatch.setattr(scenarios, 'HeadlessRun', lambda *args, **kwargs: run)
+    scenario = scenarios.Scenario(folder=tmp_path, name='return', checkpoint=checkpoint, edits={'returned': [dex]})
+    scenarios.open_run(scenario, tmp_path / 'red.gb')
+    assert observe(store, s, memory)[1] and claims(store) == ({dex}, set())
+    CatchTracker(store, sorted(SUPPORTED)[0]).record('capture', dex)
+    assert claims(store) == (set(), {dex})
+    # A reload to the checkpoint, where the encounter is spent, opens the claim again.
+    memory[:] = spent
+    scenarios.open_returns(run, scenario.edits)
+    assert observe(store, s, memory)[1] and claims(store) == ({dex}, set())
+
+
 @pytest.mark.parametrize('change', [{'in_battle': 1}, {'textbox': True}, {'start_menu': True},
                                     {'map': MAPS['CERULEAN_CAVE_B1F']}])
 def test_reset_waits_for_safe_unloaded_room(tracking, change):

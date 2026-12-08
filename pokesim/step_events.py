@@ -117,6 +117,11 @@ def choices(snapshot):
                     else 106 if dojo == 'hitmonlee' else 107)
 
 
+def new_clock(total, every, fossil='helix', dojo=106):
+    """An activity's first walking clock at ``total`` steps walked, with the fossil and dojo gift it offers."""
+    return {'next_at': total + every, 'interval': every, 'cycle': 0, 'choice': fossil, 'dojo': dojo}
+
+
 def observe(store, snapshot, memory, keeps=None):
     """Open, close and journal each activity's walking return, and say whether the cartridge changed.
 
@@ -155,8 +160,7 @@ def observe(store, snapshot, memory, keeps=None):
                 if not eligible:
                     continue
             if clock is None:
-                clock = clocks[default.key] = {'next_at': total + every, 'interval': every, 'cycle': 0,
-                                               'choice': fossil, 'dojo': dojo}
+                clock = clocks[default.key] = new_clock(total, every, fossil, dojo)
             spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == default.key)
             if clock['interval'] != every:
                 clock.update(interval=every, next_at=total + every)
