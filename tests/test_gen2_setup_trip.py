@@ -1,0 +1,290 @@
+"""A setup step belongs to the trip it prepares.
+
+Two walking returns of owned legendaries can each want their own sleeper in front. Each return's lead
+step stood on the player's tile, so it was priced with no walk and beat the other return's trip, and the
+party order flipped every decision with no trip started. A setup is now offered under its trip's key and
+priced as that trip, so no setup can outrank the trip it prepares.
+"""
+import os
+from types import SimpleNamespace
+
+import pytest
+
+from pokesim.gen2 import collection, quests
+from pokesim.gen2.collection import LEGEND_FRAMES, Rungs, return_price
+
+
+@pytest.fixture(scope='module', params=['gold', 'crystal'])
+def real_data(request):
+    from pokesim.gen2.data import GameData
+    directory = os.environ.get('GEN2_DATA_DIR')
+    if not directory:
+        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
+    return GameData.load(directory, request.param)
+
+
+ROOMS = {243: 'ROUTE_36', 244: 'ROUTE_37', 245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
+FOUGHT = {245: 'EVENT_FOUGHT_SUICUNE', 249: 'EVENT_FOUGHT_LUGIA', 250: 'EVENT_FOUGHT_HO_OH'}
+# Each return's own sleeper, by species.
+SLEEPERS = {243: 96, 244: 102, 245: 103, 249: 40, 250: 94}
+# Raikou and Entei roam in both games, and each wants its own lead here.
+ROAMING = {243, 244}
+SETUPS = {'collection_static_lead', 'collection_roam_lead'}
+
+
+def mon(data, species, trainer):
+    return SimpleNamespace(species=species, dex=species, level=50, moves=(1, 0, 0, 0), pp=(10, 0, 0, 0), egg=False,
+                           box=None, stats=(200, 100, 100, 100, 100, 100), trainer_id=trainer,
+                           dvs=(trainer % 16, 0, 0, 0, 0), name=data.species[species]['name'], held_item=0, hp=200)
+
+
+class Returns:
+    """Walking returns of owned legendaries, each with its own best sleeper in the party.
+
+    ``maps`` gives the walk to each legendary's room in maps, or to the route a roaming beast is searched
+    on. ``front`` is the legendary whose sleeper leads the party at the start, or None for a leader that
+    sleeps nothing. Each decision offers the returns as the collection does, and the pick runs: a lead step
+    swaps its sleeper to the front, and a trip ends the run.
+    """
+
+    def __init__(self, data, monkeypatch, maps, front=None):
+        from pokesim.gen2.policy import Goal, Policy
+        self.Goal, self.maps = Goal, dict(maps)
+        policy = self.policy = Policy(data)
+        rooms = {data.map_ids[ROOMS[dex]]: dex for dex in maps}
+        policy.nav = SimpleNamespace(walk=lambda snapshot, target: [None] * self.maps[rooms[target]] if target in rooms else [])
+        policy.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 9, 9, 'up')
+        policy.storage_goal = lambda snapshot: Goal('collection_box', 'Use the PC', 'CHERRYGROVE_POKECENTER_1F', 1, 1)
+        policy.returned = set(maps)
+        # A plan demands another copy of each, so every return is worth one new entry.
+        policy.demand = {dex: 1 for dex in maps}
+        self.sleepers = {dex: mon(data, SLEEPERS[dex], 10 + dex) for dex in maps}
+        best = {(sleeper.species, dex) for dex, sleeper in self.sleepers.items()}
+        sleepers = {sleeper.species for sleeper in self.sleepers.values()}
+        monkeypatch.setattr(quests, 'sleep_chance', lambda policy, mon, species, level:
+                            0.9 if (mon.species, species) in best else 0.5 if mon.species in sleepers else 0.0)
+        # A roaming beast's lead is its own sleeper, fast enough already, and its search is its route.
+        monkeypatch.setattr(quests, 'roam_lead', lambda policy, snapshot, wanted: (self.sleepers[wanted[0]['species']], 1))
+        monkeypatch.setattr(quests, 'roam_search', lambda policy, snapshot, wanted, Goal:
+                            Goal('collection_roam_shift', 'Search', ROOMS[wanted[0]['species']], 1, 1))
+        roamers = tuple({'species': dex, 'map': data.map_ids[ROOMS[dex]], 'level': 40} for dex in sorted(maps) if dex in ROAMING)
+        party = [mon(data, 160, 1)] + [self.sleepers[dex] for dex in sorted(maps)]
+        if front is not None:
+            party.remove(self.sleepers[front])
+            party.insert(0, self.sleepers[front])
+        events = {'EVENT_RELEASED_THE_BEASTS', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_KOJI_ALLOWS_YOU_PASSAGE_TO_TIN_TOWER',
+                  'EVENT_BEAT_SAGE_GAKU', 'EVENT_BEAT_SAGE_MASA', 'EVENT_BEAT_SAGE_KOJI'}
+        events |= {flag for dex, flag in FOUGHT.items() if dex not in maps}
+        items = ((data.items['RAINBOW_WING'], 1), (data.items['SILVER_WING'], 1))
+        self.snapshot = SimpleNamespace(party=party, stored=[], map=data.map_ids['CHERRYGROVE_CITY'], x=5, y=5,
+                                        active_box=0, owned={243, 244, 245, 249, 250, 251}, roamers=roamers, can_catch=True,
+                                        money=100000, pockets={'balls': [(data.items['ULTRA_BALL'], 20)]}, items=items,
+                                        event=lambda name: name in events, badges=0xffff)
+
+    def decide(self):
+        policy, snapshot = self.policy, self.snapshot
+        rungs = Rungs(policy, snapshot)
+        for dex in sorted(policy.returned):
+            rungs.offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
+                        lambda dex=dex: quests.legends(policy, snapshot, self.Goal, returned={dex}))
+        pick = rungs.decision().pick
+        pick.commit()
+        collection.count_setup(policy, pick)
+        policy.ladder_record = pick.source
+        policy.decisions += 1
+        return pick
+
+    def run(self, decisions=8):
+        """The map of the trip that starts within ``decisions`` decisions, or None, and the party reorders
+        before it."""
+        orders = 0
+        for _ in range(decisions):
+            pick = self.decide()
+            menu, self.policy.menu = self.policy.menu, None
+            if pick.goal.key not in SETUPS:
+                return pick.goal.map_name, orders
+            party = self.snapshot.party
+            party[0], party[menu.slot] = party[menu.slot], party[0]
+            orders += 1
+        return None, orders
+
+
+@pytest.mark.parametrize('front', [None, 249, 250])
+@pytest.mark.parametrize('near', [249, 250])
+def test_two_returns_with_their_own_sleepers_start_the_nearer_trip(real_data, monkeypatch, near, front):
+    """The Silver loop: two returns, each with its own best sleeper. The nearer trip starts and the party
+    order changes at most once, whichever sleeper leads at the start. ``near`` swapped is the mirror case."""
+    far = ({249, 250} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 243, 244])
+@pytest.mark.parametrize('near', [243, 244])
+def test_two_roaming_returns_with_their_own_leads_start_the_nearer_search(real_data, monkeypatch, near, front):
+    """The roaming class: each beast's lead step stood on the player's tile like a static one's."""
+    far = ({243, 244} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 243, 249])
+@pytest.mark.parametrize('near', [243, 249])
+def test_a_roaming_and_a_static_return_start_the_nearer_trip(real_data, monkeypatch, near, front):
+    """Across the two classes: a roaming beast's lead and a static legendary's sleeper."""
+    far = ({243, 249} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 245, 249, 250])
+@pytest.mark.parametrize('near', [245, 249, 250])
+def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data, monkeypatch, near, front):
+    if real_data.game != 'crystal':
+        pytest.skip('Only Crystal keeps three static legendaries')
+    maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
+    returns = Returns(real_data, monkeypatch, maps, front)
+    assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monkeypatch):
+    """The lead step stands where the player stands, but it is the first step of its trip: the same key, and
+    the walk to the setup and on to the trip."""
+    returns = Returns(real_data, monkeypatch, {249: 3, 250: 5})
+    policy, snapshot = returns.policy, returns.snapshot
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('returned', *return_price(policy, snapshot, 249), LEGEND_FRAMES,
+                lambda: quests.legends(policy, snapshot, returns.Goal, returned={249}))
+    setup, = rungs.candidates
+    assert rungs.offers[0].goal.key == 'collection_static_lead'
+    assert setup.key == 'returned:legend_lugia'
+    assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES
+
+
+def started(policy, key):
+    """Setup steps counted for the trip offered under ``key`` since it last started (collection.count_setup)."""
+    from pokesim.gen2.standdown import monitor, setup_key
+    return monitor(policy).spent(setup_key(key))
+
+
+@pytest.mark.parametrize('near', [249, 250])
+def test_a_trip_that_gets_cheaper_after_a_setup_wins_and_no_setup_runs_twice(real_data, monkeypatch, near):
+    """After one trip's setup is done, the other trip gets cheaper for another reason. The choice may move to
+    it, but each setup runs once, and the count sees one start for the trip left and none for the one that
+    started."""
+    far = ({249, 250} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5})
+    first = returns.decide()
+    assert first.goal.key == 'collection_static_lead' and first.goal.trip.map_name == ROOMS[near]
+    menu, returns.policy.menu = returns.policy.menu, None
+    party = returns.snapshot.party
+    party[0], party[menu.slot] = party[menu.slot], party[0]
+    returns.maps[far] = 2
+    assert returns.run() == (ROOMS[far], 1)
+    policy = returns.policy
+    near_key, far_key = 'returned:' + first.goal.trip.key, f'returned:legend_{"lugia" if far == 249 else "ho_oh"}'
+    assert started(policy, near_key) == 1 and started(policy, far_key) == 0
+
+
+@pytest.mark.parametrize('dex', [249, 250])
+def test_a_boxed_sleeper_withdrawn_then_led_does_not_stand_its_trip_down(real_data, monkeypatch, dex):
+    """A sleeper waiting in the PC takes two setup steps, the withdraw and then the lead, and both are healthy.
+    A Gen II replay did just this, and a limit of 2 stood the trip down at the lead, so it never started."""
+    from pokesim.gen2.standdown import setup_key, standing_down
+    returns = Returns(real_data, monkeypatch, {dex: 3})
+    policy, snapshot = returns.policy, returns.snapshot
+    # The PC on the player's map, so the withdraw's walk on to the trip starts where the player stands.
+    policy.storage_goal = lambda snapshot: returns.Goal('collection_box', 'Use the PC', 'CHERRYGROVE_CITY', 1, 1)
+    sleeper = returns.sleepers[dex]
+    snapshot.party.remove(sleeper)
+    sleeper.box, sleeper.position = 0, 0
+    snapshot.stored, snapshot.box_counts = [sleeper], [1] + [0] * 13
+    assert returns.decide().goal.key == 'collection_activity_team'
+    snapshot.stored.remove(sleeper)
+    sleeper.box = None
+    snapshot.party.append(sleeper)
+    lead = returns.decide()
+    assert lead.goal.key == 'collection_static_lead'
+    key = 'returned:' + lead.goal.trip.key
+    assert started(policy, key) == 2 and not standing_down(policy, setup_key(key))
+    party, menu = snapshot.party, policy.menu
+    policy.menu = None
+    party[0], party[menu.slot] = party[menu.slot], party[0]
+    assert returns.run() == (ROOMS[dex], 0)
+    assert started(policy, key) == 0
+
+
+@pytest.mark.parametrize('counted', [True, False])
+@pytest.mark.parametrize('near', [249, 250])
+def test_setups_that_flip_the_party_stand_down_and_a_trip_starts(real_data, monkeypatch, near, counted):
+    """The backstop: with each setup priced as standing work, as before the trip owned it, two returns' leads
+    flip the party forever. At SETUP_LIMIT starts with no trip, a trip's setups stand down and a trip
+    starts. Without the count the same returns loop, which shows the count is what ends it."""
+    monkeypatch.setattr(Rungs, 'travel', lambda self, goal: self.walk(self.snapshot, goal))
+    if not counted:
+        monkeypatch.setattr(collection, 'count_setup', lambda policy, pick: None)
+    far = ({249, 250} - {near}).pop()
+    returns = Returns(real_data, monkeypatch, {near: 3, far: 5}, front=near)
+    room, orders = returns.run(decisions=4 * collection.SETUP_LIMIT)
+    if counted:
+        assert room in (ROOMS[near], ROOMS[far]) and orders <= 2 * collection.SETUP_LIMIT
+    else:
+        assert room is None
+
+
+@pytest.mark.parametrize('claimed', [True, False])
+@pytest.mark.parametrize('dex', [249, 243])
+def test_a_copy_another_rung_withdrew_stays_when_a_return_makes_room_for_its_lead(real_data, monkeypatch, dex, claimed):
+    """The PC class: a return whose lead is boxed makes room in a full party. A copy another rung withdrew
+    for its own work (release.CLAIMS) goes last, so the two setups never send each other's copy back.
+    Unclaimed, the same copy is the first to go, which shows the claim is what keeps it."""
+    from pokesim.gen2.release import NPC_TRADE_CLAIM, claim
+    from pokesim.gen2.teams import key
+    returns = Returns(real_data, monkeypatch, {dex: 3})
+    policy, snapshot = returns.policy, returns.snapshot
+    sleeper = returns.sleepers[dex]
+    snapshot.party.remove(sleeper)
+    sleeper.box, sleeper.position = 0, 0
+    snapshot.stored, snapshot.box_counts = [sleeper], [1] + [0] * 13
+    copy = mon(real_data, 19, 7)
+    copy.level = 5
+    snapshot.party += [copy] + [mon(real_data, 16, 30 + i) for i in range(4)]
+    if claimed:
+        claim(policy.collection, NPC_TRADE_CLAIM, copy)
+    goal = quests.legends(policy, snapshot, returns.Goal, returned={dex})
+    team = policy.collection['activity_team']
+    assert goal.key == 'collection_activity_team' and key(sleeper) in team and len(team) == 6
+    assert (key(copy) in team) == claimed
+
+
+def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data):
+    """The Tower class: the challenge is written only when its rung is picked, and from then on it holds
+    ahead of every rung (collection.holds), so a return's setup never cuts into the Tower team's."""
+    if real_data.game != 'crystal':
+        pytest.skip('Only Crystal has the Battle Tower')
+    from pokesim.gen2.teams import key
+    returns = Returns(real_data, pytest.MonkeyPatch(), {249: 3}, front=None)
+    policy, snapshot = returns.policy, returns.snapshot
+    assert quests.legends(policy, snapshot, returns.Goal, returned={249}).key == 'collection_static_lead'
+    partner = mon(real_data, 19, 7)
+    partner.box, partner.position = 0, 0
+    snapshot.stored, snapshot.box_counts = [partner], [1] + [0] * 13
+    policy.monitor_tables = {}
+    policy.collection['tower'] = {'team': [key(row) for row in snapshot.party[:2] + [partner]],
+                                  'original': [key(row) for row in snapshot.party], 'cap': 50, 'entered': False,
+                                  'returning': False, 'preparation_center': True}
+    goal = collection.held(policy, snapshot, None, returns.Goal)
+    assert goal.key == 'collection_activity_team' and goal.trip is None
+    assert policy.collection['activity_team'] == policy.collection['tower']['team']
+
+
+def test_a_roaming_lead_is_priced_as_its_search(real_data, monkeypatch):
+    returns = Returns(real_data, monkeypatch, {243: 3, 244: 5})
+    policy, snapshot = returns.policy, returns.snapshot
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('returned', *return_price(policy, snapshot, 243), LEGEND_FRAMES,
+                lambda: quests.legends(policy, snapshot, returns.Goal, returned={243}))
+    setup, = rungs.candidates
+    assert rungs.offers[0].goal.key == 'collection_roam_lead'
+    assert setup.key == 'returned:collection_roam_shift'
+    assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES

@@ -187,7 +187,7 @@ def arguments(parser):
     parser.add_argument('--item', action='append', help='FULL_HEAL=0 removes an item, REVIVE=3 sets its quantity')
     parser.add_argument('--money', type=int)
     parser.add_argument('--returned', type=int, action='append',
-                        help='the Pokédex number of a legendary that has come back (Red, Blue and Yellow)')
+                        help='the Pokédex number of a legendary that has come back, opened in the replay\'s claims ledger')
     parser.add_argument('--until', help='an event type that must happen, such as badge, trainer or champion')
     parser.add_argument('--fallback', type=Path, help='unedited save the second reload goes to, such as league-entry.state')
     parser.add_argument('--budget', type=int, default=240, help='game minutes to play')

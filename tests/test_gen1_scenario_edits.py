@@ -102,17 +102,32 @@ def test_a_later_race_earns_only_past_the_best_checkpoint_of_the_run():
 def test_a_scenario_names_the_legendaries_that_came_back(tmp_path, monkeypatch):
     # The returns sit in the adventure's claims ledger, not in the save. A Red trip back to Zapdos
     # replayed without them ended at once and never reached the Fuchsia Mart loop it stalled in.
+    # Each store observe reads them back from the run's own ledger, so the edit opens claims there,
+    # and a walking event keeps the gift the scenario chose.
     import hashlib
     import json
-    from pokesim import scenarios
+    from pokesim import return_claims, scenarios, step_events
+    from pokesim.state import claims as ledger
+    from pokesim.store import Store
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}), encoding='utf-8')
     (tmp_path / 'red.gb').write_bytes(b'red')
-    booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), policy=SimpleNamespace(collection=SimpleNamespace()))
+    store = Store(tmp_path / 'store')
+    booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), store=store,
+                             policy=SimpleNamespace(collection=SimpleNamespace()))
     monkeypatch.setattr(scenarios, 'HeadlessRun', lambda *args, **kwargs: booted)
-    scenario = Scenario(folder=tmp_path, name='zapdos', checkpoint=checkpoint, edits={'returned': [144, 145]})
-    run, _ = scenarios.open_run(scenario, tmp_path / 'red.gb')
-    assert run.policy.collection.returned_legendaries == {144, 145}
+    scenario = Scenario(folder=tmp_path, name='zapdos', checkpoint=checkpoint,
+                        edits={'returned': [144, 145], 'returned_events': {'dojo': 107, 'snorlax': True}})
+    try:
+        scenarios.open_run(scenario, tmp_path / 'red.gb')
+        with store.reading() as db:
+            legendaries, events = return_claims.rows(db), return_claims.events(db)
+        assert {dex: row['state'] for dex, row in legendaries.items()} == {144: ledger.OPEN, 145: ledger.OPEN}
+        assert {key: (row['state'], row['species']) for key, row in events.items()} == {
+            'dojo': (ledger.OPEN, 107), 'snorlax': (ledger.OPEN, 143)}
+        assert store.get(step_events.KEY)['clocks']['dojo']['dojo'] == 107
+    finally:
+        store.close()
 
 
 def species(dex):
@@ -194,18 +209,25 @@ def test_one_more_copy_another_adventure_asked_for_counts_once_it_holds():
 def test_a_scenario_hands_the_run_its_returned_events_and_the_demand_for_the_whole_replay(tmp_path, monkeypatch):
     import hashlib
     import json
-    from pokesim import scenarios
+    from pokesim import return_claims, scenarios
     from pokesim.policies.collection import Collection
+    from pokesim.store import Store
     checkpoint = tmp_path / 'start.state'
     checkpoint.with_suffix('.json').write_text(json.dumps({'rom_sha1': hashlib.sha1(b'red').hexdigest()}), encoding='utf-8')
     (tmp_path / 'red.gb').write_bytes(b'red')
-    booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), policy=SimpleNamespace(collection=Collection()))
+    store = Store(tmp_path / 'store')
+    booted = SimpleNamespace(pb=SimpleNamespace(memory=cartridge()), store=store,
+                             policy=SimpleNamespace(collection=Collection()))
     monkeypatch.setattr(scenarios, 'HeadlessRun', lambda *args, **kwargs: booted)
     edits = {'returned_events': {'dojo': 106}, 'peer_demand': {'26': 1}}
-    run, _ = scenarios.open_run(Scenario(folder=tmp_path, name='dojo', checkpoint=checkpoint, edits=edits),
-                                tmp_path / 'red.gb')
+    try:
+        run, _ = scenarios.open_run(Scenario(folder=tmp_path, name='dojo', checkpoint=checkpoint, edits=edits),
+                                    tmp_path / 'red.gb')
+        with store.reading() as db:
+            assert return_claims.events(db)['dojo']['species'] == 106
+    finally:
+        store.close()
     collection = run.policy.collection
-    assert collection.returned_events['dojo']['dex'] == 106
     collection.clock = 10 ** 9
     assert collection.demand() == {26: 1}
 

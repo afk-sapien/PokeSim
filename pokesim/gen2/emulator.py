@@ -166,10 +166,13 @@ def progress_key(tiles, maps, snapshot):
     - While a compatible pair waits for an egg, every step is another draw at it, and a poorly
       matched pair can take longer than the limit to make one. The cartridge clears the flag once
       the egg is made, so steps stop counting after that.
+
+    The party counts as a set of members, not in slot order. A swap moves no one forward, and two steps
+    that undid each other's swap read as progress forever.
     """
     return (tiles, maps, snapshot.event_flags, snapshot.badges, snapshot.owned, snapshot.items,
-            tuple((mon.species, mon.level, mon.experience, mon.egg, mon.friendship if mon.egg else None)
-                  for mon in snapshot.party),
+            tuple(sorted((mon.species, mon.level, mon.experience, mon.egg, mon.friendship if mon.egg else None)
+                         for mon in snapshot.party)),
             snapshot.step_count if snapshot.breeding_compatible else None)
 
 

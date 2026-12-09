@@ -322,6 +322,37 @@ def test_a_headless_run_reopens_returns_and_retries_from_its_own_store(world):
     assert 249 in policy.returned and not world.event('EVENT_FOUGHT_LUGIA')
 
 
+def test_a_scenario_return_survives_the_store_observe_and_a_reload(world):
+    """A replay's returned edit set the policy's returns, and the next store observe read them back from the
+    run's empty claims ledger, so a Silver replay never offered the trips back its adventure had. The edit
+    opens the claims in the run's own ledger, which delivers them as an adventure's does, and a reload to the
+    checkpoint opens them again."""
+    from pokesim.gen2 import store_observe
+    from pokesim.gen2.legendary import Recovery
+    from pokesim.scenarios import apply_gen2_edits
+    snap, flags = world.snapshot, ('EVENT_FOUGHT_LUGIA', 'EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA')
+    for flag in flags:
+        world.flag(flag)
+    snap.owned = {249}
+    policy = SimpleNamespace(declined=set())
+    run = SimpleNamespace(store=world.store, policy=policy, pb=SimpleNamespace(memory=world.memory), data=world.data,
+                          steps=SimpleNamespace(value={'total': 0, 'available': True}),
+                          legendary_recovery=Recovery.loaded({}, 0))
+    world.walk(0)
+    apply_gen2_edits(run, {'returned': [249]})
+    store_observe.observe(run, snap, 7)
+    assert 249 in policy.returned and not world.event('EVENT_FOUGHT_LUGIA')
+    # Caught, then a reload to the checkpoint, where the encounter is spent again.
+    capture(world.store, 249)
+    store_observe.observe(run, snap, 8)
+    assert 249 not in policy.returned
+    for flag in flags:
+        world.flag(flag)
+    apply_gen2_edits(run, {'returned': [249]}, reload=True)
+    store_observe.observe(run, snap, 9)
+    assert 249 in policy.returned and not world.event('EVENT_FOUGHT_LUGIA')
+
+
 def test_a_reload_does_not_repeat_return_or_retry_notices(world):
     from pokesim.gen2.legendary import Recovery, first_notice
     from pokesim.gen2.returns import observe

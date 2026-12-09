@@ -175,17 +175,6 @@ def test_the_tower_room_stand_down_is_not_a_level_cap():
     assert tower.resting_caps(policy) == {50}
 
 
-def test_the_returned_edit_names_the_legendaries_that_came_back_again_after_a_reload():
-    # The claims ledger a replay lacks held them, so the dex alone made the trip back look done.
-    run = crystal_run()
-    run.policy.returned = set()
-    apply_gen2_edits(run, {'returned': [249]})
-    assert run.policy.returned == {249}
-    run.policy.returned = set()                                    # the catch took it off
-    apply_gen2_edits(run, {'returned': [249]}, reload=True)
-    assert run.policy.returned == {249}
-
-
 def test_the_watch_marks_a_static_legendary_met_in_its_room():
     run = crystal_run()
     run.data.events = {'EVENT_FOUGHT_LUGIA': 1, 'EVENT_FOUGHT_HO_OH': 2}   # Gold and Silver have no Suicune flag

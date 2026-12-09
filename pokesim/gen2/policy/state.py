@@ -24,6 +24,10 @@ class Goal:
     # The species a hunt searches for, which names its menu tasks (invariants.menu_task). None for any other
     # goal and for a shiny session, which takes any species.
     species: int | None = None
+    # The trip a setup step prepares, such as the sleeper's lead swap before a legendary trip. The collection
+    # offers the step under the trip's key and prices it as the trip (collection.Rungs.offer), so no setup
+    # outranks the trip it prepares. None for any other goal.
+    trip: Goal | None = None
 
 
 # The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.

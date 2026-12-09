@@ -192,3 +192,12 @@ state_sha256 = "11c8966d39004d78e61e19b9609985b0bfdc9ac069778f6528faed98c72fe83c
 frames = [1525422157, 1525422157]
 expect = "passes"
 issue = 863
+
+[[scenario]]
+name = "silver-lead-swap-loop-20261208"
+rom_sha1 = "49b163f7e57702bc939d642a18f591de55d92dae"
+state_sha256 = "5138b0067111d1f8cc88c08c7771990fd2fdb335bc1076c1fabe78b159235b68"
+frames = [1767949547, 1767949547]
+expect = "passes"
+kind = "quiet"
+issue = 914

@@ -342,11 +342,42 @@ def apply_gen2_edits(run, edits, reload=False):
         gen2_events(run, edits['events'])
     if edits.get('machines'):
         gen2_machines(run, edits['machines'])
-    # A legendary that came back is in the adventure's claims ledger, not in the save, and a replay has
-    # no ledger. Without it the dex shows the legendary as owned and the trip back is never offered.
-    # A reload goes back to before any catch, so the edit is repeated.
-    if edits.get('returned'):
-        run.policy.returned = {int(dex) for dex in edits['returned']}
+    # A reload goes back to before any catch, so the returns open again (open_returns).
+    open_returns(run, edits)
+
+
+def open_returns(run, edits):
+    """Open a claim in the run's own claims ledger (return_claims.py) for each legendary (returned) and each
+    Red, Blue or Yellow walking event (returned_events) a scenario says came back.
+
+    The returns sit in the adventure's ledger, not in the save, and each store observe reads them back from
+    the ledger (store_observe.py, gen2/store_observe.py). An edit that set them on the policy was gone by the
+    first decision, so a Silver replay never offered the trips back its adventure had. The next safe frame
+    delivers an open claim, as after a reload to a save from before it, which writes the encounter or clears
+    the event's flags. A reload to the checkpoint goes back to before any catch, so it opens them again.
+    A scenario that names no return leaves the ledger alone.
+    """
+    from . import legendary_returns, return_claims, step_events
+    from .progress_events import frame
+    from .state import claims as ledger, kv
+    wanted = edits.get('returned_events') or {}
+    if not wanted and not edits.get('returned'):
+        return
+    now = frame(run.store)
+    with run.store.transaction() as db:
+        for dex in edits.get('returned') or ():
+            ledger.put(db, return_claims.SOURCE, str(int(dex)), ledger.OPEN, frame=now, species=int(dex))
+        for key, row in gen1_returned_events(wanted).items():
+            return_claims.mark(db, key, ledger.OPEN, now, row['dex'])
+        if wanted:
+            # Each event's clock offers the gift the scenario chose, as a walking milestone keeps the one it offered.
+            value = kv.get(db, step_events.KEY) or {'clocks': {}}
+            total = (kv.get(db, legendary_returns.STEPS) or {}).get('total', 0)
+            fossil, dojo = wanted.get('fossil', 'helix'), wanted.get('dojo', 106)
+            for key in wanted:
+                clock = value['clocks'].get(key) or step_events.new_clock(total, config.EVENT_RETURN_STEPS)
+                value['clocks'][key] = {**clock, 'choice': fossil, 'dojo': dojo}
+            kv.put(db, step_events.KEY, value)
 
 
 @dataclass
@@ -392,6 +423,9 @@ class Scenario:
     # of the shut Victory Road gates held one for 50 game minutes on its way to marts it could not reach,
     # and the battles on the road kept the quiet check passing. A goal not named here is unchecked.
     max_goal_game_minutes: dict = field(default_factory=dict)
+    # Times the party may change order with the same members in it (PartyOrder). A Silver run swapped its
+    # lead back and forth for two legendary trips and started neither. None leaves it unchecked.
+    max_party_reorders: int | None = None
 
     @classmethod
     def load(cls, folder):
@@ -813,7 +847,8 @@ def open_run(scenario, rom=None):
     if generation == 2:
         check_gen2_edits(scenario.edits)
     else:
-        events = gen1_returned_events(scenario.edits.get('returned_events') or {})
+        # Refused before the cartridge boots. open_returns reads the returned events again.
+        gen1_returned_events(scenario.edits.get('returned_events') or {})
         demand = gen1_demand(scenario.edits.get('peer_demand') or {})
     run = HeadlessRun(path, scenario.checkpoint, scenario.seed, rng=random.Random(scenario.seed),
                       data_root=gen2_data_root() if generation == 2 else None)
@@ -826,18 +861,13 @@ def open_run(scenario, rom=None):
             raise
         return run, Gen2Watch(run)
     apply_edits(run.pb.memory, scenario.edits)
-    collection = run.policy.collection
     # The legendaries and walking events that came back sit in the adventure's claims ledger, not in
-    # the save, so a scenario names them (returned, returned_events) to replay a return trip. A reload
-    # keeps both, as Collection.load leaves them alone.
-    if scenario.edits.get('returned'):
-        collection.returned_legendaries = set(scenario.edits['returned'])
-    if events:
-        collection.returned_events = events
+    # the save, so a scenario names them (returned, returned_events) to replay a return trip.
+    open_returns(run, scenario.edits)
     if demand:
         # A request stands until the coordinator's next note, so a scenario's demand (peer_demand)
         # holds for the whole replay.
-        collection.set_demand(demand)
+        run.policy.collection.set_demand(demand)
     return run, Gen1Watch(run)
 
 
@@ -868,6 +898,23 @@ class GoalChurn:
     def report(self, frame):
         hours = -(-(frame - self.start) // HOUR)
         return {'per_hour': [self.hours[hour] for hour in range(hours)], 'worst_hour': self.worst}
+
+
+class PartyOrder:
+    """How often the party changes order with the same members in it, as a lead swap does. A member who
+    joins, leaves or levels up is no change, and neither is a look in battle."""
+
+    def __init__(self):
+        self.order, self.changes = None, 0
+
+    def look(self, snapshot):
+        if not snapshot.started or snapshot.in_battle:
+            return self.changes
+        order = tuple((mon.species, mon.level) for mon in snapshot.party)
+        if self.order is not None and order != self.order and sorted(order) == sorted(self.order):
+            self.changes += 1
+        self.order = order
+        return self.changes
 
 
 def matches(wanted, kind, detail):
@@ -924,6 +971,7 @@ def play(scenario, rom=None, progress=None):
         target = int(value) if name == 'owned' and value.isdigit() else None
         others, foe, hunted = 0, None, None
         churn, churn_limit = GoalChurn(start), scenario.max_goal_switches_per_hour
+        party = PartyOrder()
         # The run counts each decision as the application's worker does (HeadlessRun.step).
         invariants = run.invariants
         while run.frame < end:
@@ -966,6 +1014,10 @@ def play(scenario, rom=None, progress=None):
             held = scenario.max_goal_game_minutes.get(churn.key)
             if held is not None and run.frame - churn.since >= held * MINUTE:
                 failure = f'{churn.key} held for {held} game minutes in one stretch'
+                break
+            reorders = party.look(snapshot)
+            if scenario.max_party_reorders is not None and reorders > scenario.max_party_reorders:
+                failure = f'the party order changed {reorders} times, more than {scenario.max_party_reorders}'
                 break
             if invariants.tripped:
                 kind = next(iter(invariants.tripped))
@@ -1017,10 +1069,13 @@ def play(scenario, rom=None, progress=None):
                     run.reload(scenario.checkpoint, why)
                     if run.generation == 1:
                         apply_edits(run.pb.memory, scenario.edits)
+                        open_returns(run, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
                 watch.supervisor.loaded(rung)
                 watch.reset()
+                # The checkpoint's party order is no swap the run made.
+                party.order = None
                 # The run's frame goes on through a reload, so the quiet stretch does too.
                 invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None
@@ -1042,7 +1097,8 @@ def play(scenario, rom=None, progress=None):
         return {'name': scenario.name, 'generation': run.generation, 'passed': failure is None, 'failure': failure,
                 'pipeline': pipeline,
                 'game_minutes': (run.frame - start) // MINUTE, 'worst_quiet_minutes': worst // MINUTE,
-                'goal_changes': churn.report(run.frame), 'invariants': invariants.report(),
+                'goal_changes': churn.report(run.frame), 'party_reorders': party.changes,
+                'invariants': invariants.report(),
                 'reached_frame': reached_frame, 'followed_frame': followed_frame, 'reloads': reloads, 'policy_recoveries': run.policy.recoveries, 'achieved': achieved[-12:],
                 'achievements': len(achieved), 'final_map': final.map_name, 'flees': flees,
                 'final_party': [[mon.name, mon.level, mon.hp, mon.status] for mon in final.party],
