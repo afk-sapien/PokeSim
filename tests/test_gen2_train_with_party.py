@@ -594,28 +594,49 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
     and the next trainee walked into the same fault on a fresh site, so training never stood down. Won walk
     battles in a row that pay the trainee nothing stand the training goal itself down, and leave the trainee
     and the site to train later. A win that pays the trainee starts the run again. The goal that stands down
-    is the one that drafted the walk: the collection's training rung, or the postgame activity."""
+    is the one that drafted the walk: the collection's training rung, or the postgame activity.
+
+    The run counts battles, not experience writes. A battle that pays the trainee pays its teammates in party
+    order too, before or after the trainee, and none of those writes is an idle win. A battle that pays two
+    teammates and not the trainee is one idle win. Each battle counts once it is over."""
     from pokesim.gen2 import training
     from pokesim.gen2.standdown import kind_key, rung_key, site_key, standing_down, train_key
     bound = getattr(training, 'IDLE_WINS', None)
     assert bound, 'nothing bounds the walk battles won while the trainee gains no experience'
+    # A wrong stand-down costs the whole training project, so the bound never drops under 10 battles.
+    assert bound >= 10
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     project = policy.collection['training']
     if postgame:
         project['postgame'] = True
     goal = kind_key('train') if postgame else rung_key('training')
 
-    def won(count):
-        # The sleeper in front wins each battle and alone gains its experience.
-        for _ in range(count):
+    def battle(paid=False, trainee_first=False, close=True):
+        # The sleeper in front and the fighter behind it each gain experience, and the trainee too when ``paid``,
+        # ahead of them when ``trainee_first``. The first decision after the battle closes it.
+        snapshot.in_battle = 1
+        training.observe(policy, snapshot)
+        order = [0, 1]
+        if paid:
+            order = [2] + order if trainee_first else order + [2]
+        for slot in order:
+            party[slot].experience += 10
             training.observe(policy, snapshot)
-            party[0].experience += 10
+        snapshot.in_battle = 0
+        if close:
             training.observe(policy, snapshot)
-    won(bound - 1)
-    wins(policy, snapshot, 2, 1)
-    won(bound - 1)
+    for _ in range(3 * bound):
+        battle(paid=True, trainee_first=True)
     assert not standing_down(policy, goal)
-    won(1)
+    for _ in range(bound - 1):
+        battle()
+    battle(paid=True)
+    for _ in range(bound - 1):
+        battle()
+    assert not standing_down(policy, goal)
+    battle(close=False)
+    assert not standing_down(policy, goal)
+    training.observe(policy, snapshot)
     assert standing_down(policy, goal)
     assert not standing_down(policy, train_key(project['identity']))
     assert not standing_down(policy, site_key(data.map_ids[SITE]))
