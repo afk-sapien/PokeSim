@@ -654,6 +654,33 @@ def test_gen2_progress_counts_what_the_runtime_stall_watch_counts():
     assert watch.observe(gen2_snapshot(valid=False)) == ([], False)
 
 
+def test_gen2_marks_the_experience_the_training_trainee_gains():
+    """A stuck training walk's scenario ends on its trainee's experience (until: experience). A partner's
+    experience is no mark, and neither is any member's without a training project."""
+    from types import SimpleNamespace
+    from pokesim.gen2.training import identity
+    from pokesim.scenarios import Gen2Watch, matches
+    data = SimpleNamespace(species={134: {'name': 'Vaporeon'}})
+    policy = SimpleNamespace(collection={})
+    run = SimpleNamespace(data=data, history={'maps': [1], 'owned': [134], 'badges': 0xFFFF, 'league': 3},
+                          policy=policy)
+    watch = Gen2Watch(run)
+    trainee = gen2_snapshot().party[0]
+    partner = SimpleNamespace(**{**vars(trainee), 'trainer_id': 2, 'dvs': (2, 0, 0, 0), 'nick': 'PARTNER'})
+
+    def look(trainee_experience, partner_experience):
+        party = (SimpleNamespace(**{**vars(trainee), 'experience': trainee_experience}),
+                 SimpleNamespace(**{**vars(partner), 'experience': partner_experience}))
+        gained, _ = watch.observe(gen2_snapshot(party=party))
+        return [(kind, detail) for kind, detail in gained if kind == 'experience']
+    assert look(1000, 1000) == []
+    assert look(1500, 1000) == []
+    policy.collection['training'] = {'identity': identity(trainee)}
+    assert look(1500, 1600) == []
+    marks = look(1600, 1600)
+    assert len(marks) == 1 and matches('experience', *marks[0])
+
+
 def test_gen2_marathon_checkpoints_count_as_progress():
     # A Silver race runs longer than the scenario's quiet window and earns nothing else on its way.
     from types import SimpleNamespace
