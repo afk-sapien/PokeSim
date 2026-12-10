@@ -987,8 +987,9 @@ def observe(policy, snapshot):
 
 
 # Walk battles in a row the party wins while the trainee gains no experience, after which the training goal
-# stands down (idle_win). The bound is the longest such run in healthy replays, doubled.
-IDLE_WINS = 26
+# stands down (idle_win). The bound is the larger of twice the longest such run in healthy replays and a floor
+# of 10. A late stand-down costs about 10 cheap walk battles, a wrong one the whole training project.
+IDLE_WINS = 10
 IDLE_KEY = 'idle:training'
 
 
@@ -996,21 +997,29 @@ def idle_win(policy, snapshot, project, mon, events):
     """Count a walk battle won while the trainee ``mon`` gained nothing, and say whether the training goal stood
     down for it.
 
-    A win is a gain of experience by another party member. A win that pays the trainee (``events``) starts the
-    run again. After IDLE_WINS in a row the goal that drafted the walk stands down, the postgame's training or
-    the collection's, and the project ends. The trainee and its site keep their records and train later. Gold
-    spent each stint's whole budget (observe) before it dropped its trainee and stood its site down, and the
-    next trainee met the same fault on a fresh site, so training as a goal never stood down. The run is counted
-    across trainees for that reason, and kept with the save.
+    A battle is won when another party member gains experience in it. The game pays the members in party order,
+    so a battle that pays the trainee can pay a teammate before or after it, and only the whole battle says
+    whether the trainee was paid. Experience the trainee gains (``events``) starts the run again at once. A won
+    battle that paid the trainee nothing counts once, at the first decision after it ends, however many
+    teammates it paid. After IDLE_WINS in a row the goal that drafted the walk stands down, the postgame's
+    training or the collection's, and the project ends. The trainee and its site keep their records and train
+    later. Gold spent each stint's whole budget (observe) before it dropped its trainee and stood its site down,
+    and the next trainee met the same fault on a fresh site, so training as a goal never stood down. The run is
+    counted across trainees for that reason, and kept with the save.
     """
     others = [[identity(row), row.experience] for row in snapshot.party if row is not mon and not row.egg]
     before = {str(key): experience for key, experience in project.get('others') or ()}
     project['others'] = others
     if events:
         forget(policy, IDLE_KEY)
+        project['walk_battle'] = 'paid' if snapshot.in_battle else None
         return False
-    won = any(experience > before.get(str(key), experience) for key, experience in others)
-    if not won or not exhausted(policy, IDLE_KEY, IDLE_WINS):
+    if snapshot.in_battle:
+        if project.get('walk_battle') != 'paid' and any(
+                experience > before.get(str(key), experience) for key, experience in others):
+            project['walk_battle'] = 'idle'
+        return False
+    if project.pop('walk_battle', None) != 'idle' or not exhausted(policy, IDLE_KEY, IDLE_WINS):
         return False
     stand_down(policy, kind_key('train') if project.get('postgame') else rung_key('training'))
     policy.collection['training'] = None
