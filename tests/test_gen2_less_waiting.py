@@ -311,8 +311,8 @@ def test_a_set_aside_roaming_sleeper_does_not_keep_the_trainee_out_of_battle(dat
     policy.goal = Goal('collection_train', 'Train 94 toward level 100 in the lead', 'SILVER_CAVE_ROOM_1', 9, 31)
     reorder = policy.level_lead(state)
     assert reorder.slot == 1 and tuple(reorder.identity[1]) == trainee.dvs
-    # While the search itself runs, its sleeper keeps the lead.
-    policy.goal = Goal('collection_roam_hunt', 'Track Raikou through Johto', 'ROUTE_36', 5, 5)
+    # While the search itself runs, its goal owns the lead and its sleeper keeps it.
+    policy.goal = Goal('collection_roam_hunt', 'Track Raikou through Johto', 'ROUTE_36', 5, 5, lead='roam')
     assert policy.level_lead(state) is None
 
 
@@ -327,9 +327,9 @@ def test_a_sleeper_kept_after_every_beast_is_caught_gives_the_strongest_the_lead
     policy.collection = {'roam_lead': identity(sleeper)}
     state = snapshot([sleeper, strong])
     state.roamers = []
+    # The record decides no lead (Goal.lead), so the level reorder moves the strongest to the front.
     reorder = policy.level_lead(state)
     assert reorder.slot == 1 and tuple(reorder.identity[1]) == strong.dvs
-    assert 'roam_lead' not in policy.collection
 
 
 def test_a_leading_trainee_switches_out_once_when_outmatched(data):

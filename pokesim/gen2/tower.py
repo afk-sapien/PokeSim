@@ -211,6 +211,14 @@ def select_team(snapshot, skip=()):
 
 
 def journey(policy, snapshot, Goal):
+    """The next step of the Battle Tower challenge. Once the team is prepared, each step owns the lead
+    (Goal.lead), and a training walk for a partner names its own owner."""
+    from .quests import own
+    goal = challenge(policy, snapshot, Goal)
+    return own(goal, 'tower') if holds_lead(policy) else goal
+
+
+def challenge(policy, snapshot, Goal):
     if policy.data.game != 'crystal':
         return None
     state = policy.collection.get('tower')
@@ -298,7 +306,9 @@ def journey(policy, snapshot, Goal):
             if goal:
                 return goal
             if policy.menu:
-                return Goal('tower_training_menu', 'Finish preparing the Tower training partner', name, snapshot.x, snapshot.y)
+                # The menu belongs to the partner's training walk, so it owns the lead as the walk does.
+                return Goal('tower_training_menu', 'Finish preparing the Tower training partner', name, snapshot.x,
+                            snapshot.y, lead='train')
         state['trained'] = True
         begin(policy, state['previous_training'])
     if not state.get('preparation_center'):

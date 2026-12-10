@@ -95,8 +95,7 @@ def test_an_empty_legends_rung_leaves_the_trade_phase_and_the_ball_floor(data, m
     state = snapshot(data, items=((data.items['SILVER_WING'], 1),))
     for _ in range(2):
         policy.goal = journey(policy, state, MEM, Goal)
-        # The legends rung got past where it wrote the phase, and offered nothing.
-        assert policy.legend_decision == policy.decisions
+        # The legends rung offered nothing.
         assert policy.goal.key == 'test_npc_trades' and policy.collection['phase'] == 'npc_trades'
         assert 'balls' not in [row[0] for row in ledger.supplies(policy, state)]
         policy.decisions += 1

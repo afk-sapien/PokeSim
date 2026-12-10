@@ -726,7 +726,7 @@ def ball_names(snapshot):
 
 def supplies(policy, snapshot):
     """What the shop restocks, most needed first: (goal, item names by preference, units)."""
-    from .quests import ULTRA_STOCK, static_wanted
+    from .quests import ULTRA_STOCK, ball_wait, static_wanted
     data = policy.data
     collection = policy.collection
     unique = policy.goal is not None and policy.goal.key in {'sudowoodo', 'snorlax', 'collection_lapras'}
@@ -745,11 +745,16 @@ def supplies(policy, snapshot):
     # itself waits for (quests.ball_ready), unless a legendary is the work now. A Crystal run with 17
     # Ultra Balls and a static legendary still to catch left Route 10 for Saffron Mart over prize money
     # for three more, and so never walked Rock Tunnel to the Power Plant.
-    if (legendary and ultras < (BALL_STOCK if stocking else ULTRA_STOCK)
+    # A static legendary trip that waits for balls alone (quests.ball_wait) always has the row that ends its
+    # wait, whichever rung this decision picked. A Silver run with a delivered Lugia return waited for its
+    # Ultra Ball stock while only the legends rung or a missing legendary bought it, so neither moved.
+    wait = ball_wait(policy, snapshot)
+    if ((legendary or wait == 'ultras') and ultras < (BALL_STOCK if stocking else ULTRA_STOCK)
             and snapshot.money - held_money(data, snapshot) >= price(data, 'ULTRA_BALL') * min(5, BALL_STOCK - ultras)):
         rows.append(('ultras', ('ULTRA_BALL',), BALL_STOCK - ultras))
     # Any ball still beats none when no Ultra Ball counter can be reached.
-    if hunt_balls(data, snapshot) < (BALL_STOCK if stocking else HUNT_BALLS) and snapshot.can_catch:
+    if (hunt_balls(data, snapshot) < (BALL_STOCK if stocking else HUNT_BALLS) and snapshot.can_catch
+            or wait == 'balls'):
         rows.append(('balls', ball_names(snapshot), BALL_STOCK_REFILL if stocking else BALL_REFILL))
     if snapshot.badges & 64 and 'red' not in policy.completed and (not snapshot.hall_of_fame_count
                                                                    or snapshot.badges == 65535):

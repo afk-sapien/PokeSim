@@ -414,7 +414,7 @@ def test_the_report_names_every_counter_and_what_tripped():
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
                                  'back_outs': [0, None], 'quiet_unclimbed': [0, None],
                                  'climb_minutes': [0, None], 'quiet_minutes': [0, None], 'pick_repeat': [0, None],
-                                 'tripped': {}}
+                                 'egg_behind': [0, None], 'tripped': {}}
 
 
 # The counter each class is tripped by below, with its limit at 0.

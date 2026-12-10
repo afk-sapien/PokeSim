@@ -189,7 +189,7 @@ def rock_case(data, party, items=()):
     flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_TM08_ROCK_SMASH'}
     policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, returned=set(), decisions=1000, clock=1000,
                              nav=SimpleNamespace(regions=SimpleNamespace(cleared_rocks={})),
-                             person=lambda snapshot, key, *args: SimpleNamespace(key=key))
+                             person=lambda snapshot, key, label, map_name, *args: Goal(key, label, map_name, 0, 0))
     # Celebi is registered, so Crystal's GS Ball errand comes after the rock.
     snapshot = SimpleNamespace(owned={251}, can_catch=True, items=tuple(items), event=lambda name: name in flags,
                                map=data.map_ids['NEW_BARK_TOWN'], party=party, stored=[], roamers=())

@@ -107,12 +107,13 @@ def test_training_stands_down_after_three_trips_without_experience_and_gains_res
     trainee = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1000)
     policy = Policy('collection_train')
     policy.collection['training'] = {'identity': training.identity(trainee)}
-    view = SimpleNamespace(party=(trainee,))
+    view = SimpleNamespace(party=(trainee,), in_battle=0)
     budget = 3 * TRAINING_DECISIONS
     for _ in range(budget - 1):
         policy.decisions += 1
         training.observe(policy, view)
-    gained = SimpleNamespace(party=(SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1100),))
+    gained = SimpleNamespace(party=(SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4, 5), experience=1100),),
+                             in_battle=0)
     training.observe(policy, gained)
     assert policy.collection['training'] and not policy.monitor_tables['progress_frames']
     for _ in range(budget):
