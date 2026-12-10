@@ -67,7 +67,7 @@ class Hunt(Kind):
 class Training(Kind):
     """A training project, which levels one Pokémon toward its evolution, item or level goal."""
     kind = 'training'
-    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others'})
+    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others', 'walk_battle'})
 
     def goal_key(self, record):
         return train_key(record['identity']), ''
