@@ -598,8 +598,11 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
 
     The run counts battles, not experience writes. A battle that pays the trainee pays its teammates in party
     order too, before or after the trainee, and none of those writes is an idle win. A battle that pays two
-    teammates and not the trainee is one idle win. Each battle counts once it is over."""
-    from pokesim.gen2 import training
+    teammates and not the trainee is one idle win. Each battle counts once it is over.
+
+    The project is the goal record a save or an offer builds, which refuses a write to a key its kind does not
+    list as run state."""
+    from pokesim.gen2 import kinds, training
     from pokesim.gen2.standdown import kind_key, rung_key, site_key, standing_down, train_key
     bound = getattr(training, 'IDLE_WINS', None)
     assert bound, 'nothing bounds the walk battles won while the trainee gains no experience'
@@ -609,6 +612,7 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
     project = policy.collection['training']
     if postgame:
         project['postgame'] = True
+    project = policy.collection['training'] = kinds.project(project)
     goal = kind_key('train') if postgame else rung_key('training')
 
     def battle(paid=False, trainee_first=False, close=True):
