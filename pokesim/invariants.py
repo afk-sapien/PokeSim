@@ -1,6 +1,6 @@
 """Invariant counters: repeated work a healthy run never does, counted during any run.
 
-Six classes of waste each have a counter.
+Seven classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
@@ -11,6 +11,8 @@ Six classes of waste each have a counter.
   classes in its window, each by screen kind, cause, goal and map.
 - quiet_unclimbed: a rung of the recovery ladder overdue by one rung interval, in a quiet stretch with no
   durable progress (Quiet, docs/design/progress-and-recovery.md section 6).
+- egg_behind: Gen II only, a training walk battle begun while the trainee holds the Lucky Egg and another
+  member goes out first, so the egg pays no one.
 - pick_repeat: the picks of one project since the last progress (docs/design/finished-adventures.md
   section 2.f), from the progress rows a live worker's store holds (Repeats). The planner reads the same
   count for its filler cooldown and its party_first expiry (sections 2.b and 2.c). An adventure the
@@ -71,16 +73,19 @@ STAND_DOWN, BACK_OUT, RELOAD_IN_PLACE, BATTLE_RELOAD = 'stand-down', 'back out',
 # pick_repeat's limit, twice the healthy worst of 7 on the Yellow and Silver deep fixtures. Gen II shows no
 # such run, so it counts pick_repeat with no limit (docs/design/finished-adventures.md section 2.f).
 REPEAT_LIMIT = 14
+# egg_behind's limit is 0, Gen II's only: the training walk decides the Lucky Egg and the lead as one
+# (gen2/training.py walk_lead), so a healthy run never begins a walk battle with the egg behind another member.
 LIMITS = {
     1: {'pc_churn': 16, 'goal_flap': 4, 'task_repeat': 168, 'task_minutes': 3.6, 'trade_repeat': 2,
         'trade_minutes': 22.2, 'back_outs': 12, 'quiet_unclimbed': 0, 'pick_repeat': REPEAT_LIMIT},
     2: {'pc_churn': 10, 'goal_flap': 6, 'task_repeat': 64, 'task_minutes': 2.2, 'trade_repeat': 2,
-        'trade_minutes': 10.8, 'back_outs': 0, 'quiet_unclimbed': 0},
+        'trade_minutes': 10.8, 'back_outs': 0, 'quiet_unclimbed': 0, 'egg_behind': 0},
 }
 # The class each counter trips.
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
-           'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed', 'pick_repeat': 'pick_repeat'}
+           'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed', 'pick_repeat': 'pick_repeat',
+           'egg_behind': 'egg_behind'}
 # The four counters of the task_repeat class each trip on their own, and again once their help window has
 # passed, so one false trip does not blind the rest. Every other class trips once a run.
 REARMED = frozenset(metric for metric, kind in CLASSES.items() if kind == 'task_repeat')
@@ -692,13 +697,14 @@ class Invariants:
         self.names, self.tripped, self.stood = {}, {}, []
         self.when = {}   # The frame each class last tripped on.
         self.counter_when = {}   # The frame each counter last tripped on.
+        self.eggs = 0   # Walk battles begun with the egg behind another member (look_egg).
         self.reset()
 
     def reset(self):
         """Forget the last reads. A reload restores the policy and the party, so its counts and stand-downs
         can go back, and the next observe starts from what it holds then. The windows and the quiet
         stretch are kept, since a reload is no progress."""
-        self.party = self.last = self.backouts = self.seen = None
+        self.party = self.last = self.backouts = self.seen = self.battle = None
         self.task.reset()
         self.phase.reset()
 
@@ -766,6 +772,8 @@ class Invariants:
                 # A Red, Blue or Yellow back-out is a B press, a Gold, Silver or Crystal one leaves a screen.
                 self.quiet.climbed(frame, BACK_OUT)
         self.backouts = backouts
+        if self.generation == 2:
+            self.look_egg(policy, snapshot, found)
         self.look_quiet(snapshot, read is not None and getattr(snapshot, 'started', True), frame, found, wins)
         self.look_repeats(policy, found)
         return found
@@ -786,6 +794,27 @@ class Invariants:
             return
         self.trip('pick_repeat', f'one {key} project was picked {picks} times since the last progress, more than '
                   f'{self.limits["pick_repeat"]}', found)
+
+    def look_egg(self, policy, snapshot, found):
+        """Count a battle the training walk begins (its goal owns the lead as 'train', Goal.lead) while the
+        trainee holds the Lucky Egg and the first member that can fight, the one the battle sends out, is
+        another. The first read after a reload begins nothing."""
+        battle = bool(getattr(snapshot, 'in_battle', 0))
+        began, self.battle = battle and self.battle is False, battle
+        goal = getattr(policy, 'goal', None)
+        if not began or getattr(goal, 'lead', None) != 'train' or not getattr(snapshot, 'valid', True):
+            return
+        from .gen2.training import trainee_index
+        slot = trainee_index(policy, snapshot)
+        if slot is None or snapshot.party[slot].held_item != policy.data.items['LUCKY_EGG']:
+            return
+        first = next((index for index, mon in enumerate(snapshot.party) if mon.hp and not mon.egg), None)
+        if first == slot:
+            return
+        self.eggs += 1
+        if self.over('egg_behind', self.eggs):
+            self.trip('egg_behind', f'{self.eggs} training walk battles began with the Lucky Egg on the trainee '
+                      f'behind another member, more than {self.limits["egg_behind"]}', found)
 
     def look_quiet(self, snapshot, trusted, frame, found, wins):
         quiet = self.quiet
@@ -849,6 +878,8 @@ class Invariants:
         report['climb_minutes'] = [round(quiet.climbs[0] / MINUTE, 1) if quiet.climbs[0] else 0, quiet.climbs[1]]
         report['quiet_minutes'] = [round(quiet.longest / MINUTE, 1) if quiet.longest else 0, None]
         report['pick_repeat'] = list(self.repeats.worst)
+        if self.generation == 2:
+            report['egg_behind'] = [self.eggs, None]
         report['tripped'] = dict(self.tripped)
         return report
 

@@ -501,6 +501,7 @@ def sleeper_walk(data, item='share'):
     if item == 'egg':
         party[2].held_item = data.items['LUCKY_EGG']
         snapshot.items = ((data.items['EXP_SHARE'], 1),)
+        snapshot.pockets = {'items': snapshot.items, 'balls': ()}
         policy.collection['training']['site'] = SITE
     elif item is None:
         party[2].held_item = 0
@@ -565,19 +566,20 @@ def test_a_goal_with_no_lead_of_its_own_leads_with_the_shareless_trainee(data, r
 @pytest.mark.parametrize('lead', ['roam_hunt', 'legend', 'static_lead', 'release', 'box'])
 def test_a_goal_that_owns_the_lead_keeps_the_sleeper_beside_a_training_project(data, lead):
     """The roaming search and the static trips lead with their sleeper while they run, and a PC errand keeps
-    whoever leads, even with a training project whose trainee could lead the walk."""
+    whoever leads, even with a training project whose trainee could lead the walk. Each goal names its owner
+    (Goal.lead), as the journeys that return them stamp it."""
     from pokesim.gen2.policy import Goal
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     if lead == 'roam_hunt':
         stand(policy, snapshot, party, 'roam')
-        policy.goal = Goal('collection_roam_hunt', 'Track the beast', SITE, 5, 5)
+        policy.goal = Goal('collection_roam_hunt', 'Track the beast', SITE, 5, 5, lead='roam')
     elif lead == 'legend':
-        policy.goal = Goal('legend_suicune', 'Suicune', SITE, 5, 5, 'up')
+        policy.goal = Goal('legend_suicune', 'Suicune', SITE, 5, 5, 'up', lead='static')
     elif lead == 'static_lead':
-        policy.goal = Goal('collection_static_lead', 'Lead with the sleeper', SITE, 5, 5, 'up')
+        policy.goal = Goal('collection_static_lead', 'Lead with the sleeper', SITE, 5, 5, 'up', lead='static')
     else:
-        policy.static_sleeper = pokemon_key(party[0])
-        policy.goal = Goal(f'collection_{lead}', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
+        policy.goal = Goal(f'collection_{lead}', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up',
+                           lead='keep')
     assert policy.level_lead(snapshot) is None
     # Mid battle the walk never sends the sleeper out either, even worn and facing a foe that traps.
     foe(policy, 'EFFECT_MEAN_LOOK')
@@ -586,17 +588,22 @@ def test_a_goal_that_owns_the_lead_keeps_the_sleeper_beside_a_training_project(d
     assert policy.trainee_switch(snapshot, 0) is None
 
 
-def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(data):
+@pytest.mark.parametrize('postgame', [False, True])
+def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(data, postgame):
     """Each Gold stint spent its whole decision budget before it dropped its trainee and stood its site down,
     and the next trainee walked into the same fault on a fresh site, so training never stood down. Won walk
     battles in a row that pay the trainee nothing stand the training goal itself down, and leave the trainee
-    and the site to train later. A win that pays the trainee starts the run again."""
+    and the site to train later. A win that pays the trainee starts the run again. The goal that stands down
+    is the one that drafted the walk: the collection's training rung, or the postgame activity."""
     from pokesim.gen2 import training
-    from pokesim.gen2.standdown import rung_key, site_key, standing_down, train_key
+    from pokesim.gen2.standdown import kind_key, rung_key, site_key, standing_down, train_key
     bound = getattr(training, 'IDLE_WINS', None)
     assert bound, 'nothing bounds the walk battles won while the trainee gains no experience'
     policy, top, party, snapshot = sleeper_walk(data, 'egg')
     project = policy.collection['training']
+    if postgame:
+        project['postgame'] = True
+    goal = kind_key('train') if postgame else rung_key('training')
 
     def won(count):
         # The sleeper in front wins each battle and alone gains its experience.
@@ -607,9 +614,9 @@ def test_walk_wins_that_pay_the_trainee_nothing_stand_the_training_goal_down(dat
     won(bound - 1)
     wins(policy, snapshot, 2, 1)
     won(bound - 1)
-    assert not standing_down(policy, rung_key('training'))
+    assert not standing_down(policy, goal)
     won(1)
-    assert standing_down(policy, rung_key('training'))
+    assert standing_down(policy, goal)
     assert not standing_down(policy, train_key(project['identity']))
     assert not standing_down(policy, site_key(data.map_ids[SITE]))
 

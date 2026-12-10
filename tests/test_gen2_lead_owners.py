@@ -428,13 +428,16 @@ LEGEND_SKIPS = {
     'gold': {
         "'clear_bell'": 'Only Crystal has the Tin Tower trial',
         "'sage_'": 'Only Crystal has the Tin Tower trial',
+        "'legend_suicune'": 'Only Crystal keeps Suicune in the Tin Tower',
         '245, Goal, trip': 'Only Crystal keeps Suicune in the Tin Tower',
         "'rainbow_wing'": 'Only Crystal gives the Rainbow Wing for the three beasts',
     },
     'crystal': {
-        "'rock_smash'": 'Crystal releases the beasts in its story',
-        'collection_release_rock': 'Crystal releases the beasts in its story',
-        'release_beasts': 'Crystal releases the beasts in its story',
+        "return 'rock_smash'": 'Crystal releases the beasts in its story',
+        "return 'collection_release_rock'": 'Crystal releases the beasts in its story',
+        "Goal('collection_release_rock'": 'Crystal releases the beasts in its story',
+        "return 'release_beasts'": 'Crystal releases the beasts in its story',
+        "Goal('release_beasts'": 'Crystal releases the beasts in its story',
     },
 }
 TOWER_SKIPS = {}
@@ -447,8 +450,9 @@ def test_the_roam_walk_runs_every_return(real_data, monkeypatch):
 
 
 def test_the_static_walk_runs_every_return(real_data, monkeypatch):
-    missing = walked_returns(lambda: legends_walk(real_data, monkeypatch),
-                             (quests.legends, 'policy.legend_decision ='), quests.static_lead)
+    # The quest takes each person step through one return, so the walk runs every gate that names a step too.
+    missing = walked_returns(lambda: legends_walk(real_data, monkeypatch), quests.static_quest, quests.static_lead,
+                             quests.static_gate)
     assert unexplained(missing, LEGEND_SKIPS[real_data.game]) == ([], [])
 
 

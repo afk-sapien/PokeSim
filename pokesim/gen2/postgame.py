@@ -157,14 +157,14 @@ def searching(policy):
 def running_search(policy):
     """The encounter row the run searches and the postgame activity it belongs to, as (row, activity).
 
-    A better-DV or shiny search runs while its own goal holds the plan: policy.story suspends it at the
-    start of each decision and only that goal resumes it. The Pokédex hunt keeps its target meanwhile,
-    as when a manager's pin asks the postgame rung though the hunt rung is a tier ahead (collection.Rungs),
-    so a running search comes first. Else the kept target, with no activity, or (None, None).
+    The running goal (kinds.running, the one the goal watch takes) when it is a better-DV or shiny search.
+    The Pokédex hunt keeps its target meanwhile, as when a manager's pin asks the postgame rung though the
+    hunt rung is a tier ahead (collection.Rungs), so a running search comes first. Else the kept target,
+    with no activity, or (None, None).
     """
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    if activity and not activity.get('suspended') and (row := kinds.activity(activity).search_row(activity)):
-        return row, activity
+    rules, record = kinds.running(policy.collection)
+    if isinstance(rules, kinds.Activity) and (row := rules.search_row(record)):
+        return row, record
     return policy.collection.get('target'), None
 
 
@@ -225,11 +225,12 @@ def stall_key(policy):
 def stalled_kind(policy, keys):
     """The kind of the search a stall caught running, when the stall's objectives ``keys`` name it, or None.
 
-    A search suspended while other work held the plan was not what stalled, so it never counts.
+    A search suspended while other work held the plan was not what stalled, so it never counts: only the
+    running goal (kinds.running) does.
     """
-    activity = (policy.collection.get('postgame') or {}).get('activity')
-    if activity and not activity.get('suspended') and stall_key(policy) in keys:
-        return activity['kind']
+    rules, record = kinds.running(policy.collection)
+    if isinstance(rules, kinds.Activity) and rules.stall_key(record) in keys:
+        return record['kind']
     return None
 
 
@@ -273,7 +274,12 @@ def step(policy, snapshot, mem, Goal, current_time):
         if activity is None:
             return None
         activity = data['activity'] = kinds.start(kinds.activity(activity), activity)
-    return kinds.activity(activity).step(policy, snapshot, mem, Goal, data, activity)
+    goal = kinds.activity(activity).step(policy, snapshot, mem, Goal, data, activity)
+    # The one place any activity resumes: policy.story suspends it at the start of each decision, and only its
+    # own step with a goal takes it up again, so kinds.running never names an activity other work holds.
+    if data['activity'] is activity:
+        activity['suspended'] = not goal
+    return goal
 
 
 def done(policy, snapshot, activity, current_time):

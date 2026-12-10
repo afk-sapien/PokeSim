@@ -10,8 +10,8 @@ from ..planning.stance import TRAIN
 from ..stalls import ended
 from .facts import facts
 from .ledger import fight_room, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
-from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, lead_key, monitor, project_scope, site_key,
-                        spend, stand_down, standing_down, train_key)
+from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
+                        rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
 
 # Mt. Silver provides renewable experience for the trained champion and its partner.
@@ -239,14 +239,36 @@ def walk_fighters(policy, snapshot):
     return {i: room for i, room in rooms.items() if room}
 
 
-def share_lead(policy, snapshot, slot):
-    """Whether the trainee in ``slot`` leads the training walk with its Exp. Share: it stands LEAD_MARGIN over
-    the map's top wild level, as every fighter there does (walk_fighters), and has not given the lead back to
-    a partner for its project (heal_trip)."""
-    top = walk_top(policy)
-    if top is None or snapshot.party[slot].level < top + LEAD_MARGIN:
+def walk_map(policy, project, map_name=None):
+    """The map the training walk trains on: ``map_name`` when the caller is about to build the walk there, the
+    walk's own map while it runs, else the project's site, else the map the walk tries first (SITE)."""
+    if map_name:
+        return map_name
+    goal = getattr(policy, 'goal', None)
+    if goal is not None and goal.key == 'collection_train':
+        return goal.map_name
+    return project.get('site') or SITE
+
+
+def walk_lead(policy, project, mon, map_name=None):
+    """Whether the trainee ``mon`` leads the training walk: it stands LEAD_MARGIN over the top wild level of the
+    walk's map (walk_map), as every fighter there does (walk_fighters), and has not given the lead back to a
+    partner for its project (heal_trip).
+
+    One answer gives both the lead (training_lead) and the Lucky Egg (held_wanted). The egg pays only the member
+    that fights, so a trainee that holds it never walks behind another member. Gold's trainee held the egg for
+    the project's site while its walk ran on a harder map, where a partner led."""
+    top = wild_levels(policy).get(policy.data.map_ids.get(walk_map(policy, project, map_name)))
+    if top is None or mon.level < top + LEAD_MARGIN:
         return False
-    return not standing_down(policy, lead_key(policy.collection['training']))
+    return not standing_down(policy, lead_key(project))
+
+
+def share_lead(policy, snapshot, slot):
+    """Whether the trainee in ``slot`` leads the training walk that runs now (walk_lead)."""
+    if walk_top(policy) is None:
+        return False
+    return walk_lead(policy, policy.collection['training'], snapshot.party[slot])
 
 
 def sealed(policy, snapshot):
@@ -255,13 +277,12 @@ def sealed(policy, snapshot):
     return len(snapshot.party) >= 6 and bool(getattr(policy, 'no_room', lambda snapshot: False)(snapshot))
 
 
-def held_wanted(policy, snapshot, project, mon):
-    """The item the trainee ``mon`` holds on the walk: the Lucky Egg once it stands tall enough to lead, else
-    the Exp. Share.
+def held_wanted(policy, snapshot, project, mon, map_name=None):
+    """The item the trainee ``mon`` holds on the walk: the Lucky Egg while it leads the walk, else the Exp. Share.
 
-    A trainee LEAD_MARGIN over the top wild level of its project's map leads and wins its battles alone
-    (share_lead), so the egg pays it half again while the share pays it nothing more, and the share goes to
-    the bag. Below that line a partner leads and the trainee only holds an item, which only the share pays.
+    A trainee that leads the walk (walk_lead, on the map walk_map names for ``map_name``) wins its battles
+    alone, so the egg pays it half again while the share pays it nothing more, and the share goes to the bag.
+    Otherwise a partner leads and the trainee only holds an item, which only the share pays.
     Until journey picks the map, the map the walk tries first (SITE) stands for it, so a hatching trip that
     comes first fetches and hands over the item the walk will want.
     The egg goes on only when it can be had: in the bag, on a party member, or on a boxed Pokémon the PC can
@@ -276,10 +297,7 @@ def held_wanted(policy, snapshot, project, mon):
     if not (dict(snapshot.items).get(egg) or any(row.held_item == egg for row in snapshot.party)
             or not sealed(policy, snapshot) and any(row.held_item == egg for row in snapshot.stored)):
         return share
-    top = wild_levels(policy).get(data.map_ids[project.get('site') or SITE])
-    if top is None or mon.level < top + LEAD_MARGIN:
-        return share
-    if standing_down(policy, lead_key(project)) or standing_down(policy, egg_key(project)):
+    if not walk_lead(policy, project, mon, map_name) or standing_down(policy, egg_key(project)):
         return share
     blocked = share_room(data, snapshot, mon, egg)
     return share if blocked and not room(data, snapshot, 'collection_tidy', blocked) else egg
@@ -684,7 +702,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False):
         return replace(goal, key='collection_train_pc', label=f'Prepare {mon.name} for training')
     if project['item']:
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
-    item = held_wanted(policy, snapshot, project, mon)
+    # The walk below runs on ``place``, so the item is the one its lead calls for there.
+    item = held_wanted(policy, snapshot, project, mon, place)
     blocked = share_room(data, snapshot, mon, item)
     if blocked and not (missing and item == share):
         # The bag has no entry for the item that moving the share or the egg hands back. Put a spare item in the
@@ -738,6 +757,8 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
     """Walk encounter tiles, which trains the party and counts carried eggs down.
 
     ``label`` names the walk once the grass is known. None when no encounter tile of the map can be reached.
+    The walk owns the lead (Goal.lead), so the trainee or a member that can fight the map leads it
+    (Policy.level_lead).
     """
     data = policy.data
     mid = data.map_ids[map_name]
@@ -746,7 +767,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
         return None
     if not points:
         return Goal('collection_train', 'Wait for the training map to finish loading',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, lead='train')
     if snapshot.map == mid:
         candidates = [(policy.nav.local(snapshot, [point[:2]], policy.memory), point) for point in points
                       if 0 < abs(point[0] - snapshot.x) + abs(point[1] - snapshot.y) <= 3]
@@ -758,7 +779,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
             x, y, _ = points[0]
     else:
         x, y = (9, 31) if map_name == 'SILVER_CAVE_ROOM_1' else points[0][:2]
-    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN)
+    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN, lead='train')
 
 
 def tidy_tasks(state, snapshot, item, count):
@@ -950,6 +971,8 @@ def observe(policy, snapshot):
         return
     events = ('experience',) if mon.experience > project.get('experience', mon.experience) else ()
     project['experience'] = mon.experience
+    if idle_win(policy, snapshot, project, mon, events):
+        return
     if events:
         project['gained'] = True
         # LEAD_FALLS wins clear the trips in a row of a trainee that leads with its share (heal_trip).
@@ -961,6 +984,37 @@ def observe(policy, snapshot):
         # does not take the same walk. The stand-down counts as one failed attempt there.
         site_failed(policy, project)
         policy.collection['training'] = None
+
+
+# Walk battles in a row the party wins while the trainee gains no experience, after which the training goal
+# stands down (idle_win). The bound is the longest such run in healthy replays, doubled.
+IDLE_WINS = 26
+IDLE_KEY = 'idle:training'
+
+
+def idle_win(policy, snapshot, project, mon, events):
+    """Count a walk battle won while the trainee ``mon`` gained nothing, and say whether the training goal stood
+    down for it.
+
+    A win is a gain of experience by another party member. A win that pays the trainee (``events``) starts the
+    run again. After IDLE_WINS in a row the goal that drafted the walk stands down, the postgame's training or
+    the collection's, and the project ends. The trainee and its site keep their records and train later. Gold
+    spent each stint's whole budget (observe) before it dropped its trainee and stood its site down, and the
+    next trainee met the same fault on a fresh site, so training as a goal never stood down. The run is counted
+    across trainees for that reason, and kept with the save.
+    """
+    others = [[identity(row), row.experience] for row in snapshot.party if row is not mon and not row.egg]
+    before = {str(key): experience for key, experience in project.get('others') or ()}
+    project['others'] = others
+    if events:
+        forget(policy, IDLE_KEY)
+        return False
+    won = any(experience > before.get(str(key), experience) for key, experience in others)
+    if not won or not exhausted(policy, IDLE_KEY, IDLE_WINS):
+        return False
+    stand_down(policy, kind_key('train') if project.get('postgame') else rung_key('training'))
+    policy.collection['training'] = None
+    return True
 
 
 def site_failed(policy, project):

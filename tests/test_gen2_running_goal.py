@@ -94,6 +94,29 @@ def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_
     assert host.play_clock.exempt == 60
 
 
+@pytest.mark.parametrize('kind', ['shiny', 'marathon', 'train', 'league'])
+def test_every_activity_resumes_only_through_its_own_step(monkeypatch, kind):
+    """policy.story suspends every activity at the start of a decision. Only the search's goal took it up
+    again, so a Marathon or postgame training activity stayed suspended for good once read through
+    kinds.running. postgame.step resumes any kind whose own step gives a goal, and leaves it suspended when
+    the step gives none."""
+    from pokesim.gen2 import kinds
+    owner = policy()
+    record = kinds.start(kinds.activity({'kind': kind}), {**search(kind), 'suspended': True})
+    owner.collection['postgame'] = {'activity': record, 'searches': {}, 'shiny_maps': [], 'finished': 0}
+    monkeypatch.setattr(postgame, 'done', lambda *_: False)
+    monkeypatch.setattr(postgame, 'outranked', lambda *_: False)
+    goal = SimpleNamespace(key='collection_marathon', label='')
+    monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: goal)
+    assert postgame.step(owner, None, None, None, 'day') is goal
+    assert record['suspended'] is False and kinds.running(owner.collection)[1] is record
+    record['suspended'] = True
+    assert kinds.running(owner.collection)[1] is owner.collection['target']
+    monkeypatch.setattr(type(kinds.activity(record)), 'step', lambda self, *_: None)
+    assert postgame.step(owner, None, None, None, 'day') is None
+    assert record['suspended'] is True
+
+
 def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():
     """A shiny search that holds the plan is charged and watched on its own map, any wild battle there its
     target met, though the Pokédex hunt keeps its target."""

@@ -39,7 +39,8 @@ def postgame(data, dex, whose, balls, money, roaming=False):
     if roaming:
         owned.discard(244)
         roamers = ({'species': 244, 'level': 40, 'map': data.map_ids['ROUTE_36']},)
-    flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_RELEASED_THE_BEASTS', 'EVENT_FOUGHT_SUICUNE'}
+    flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_RELEASED_THE_BEASTS', 'EVENT_FOUGHT_SUICUNE',
+             'EVENT_RED_IN_MT_SILVER'}
     flags |= {flag for number, flag in FLAGS.items() if flag and number != dex}
     wings = ((data.items['RAINBOW_WING'], 1), (data.items['SILVER_WING'], 1))
     snapshot = SimpleNamespace(map=data.map_ids['ECRUTEAK_CITY'], x=1, y=1, items=wings, party=[], stored=[],
@@ -81,11 +82,35 @@ def test_a_delivered_return_that_waits_for_its_ultra_balls_has_them_bought(data)
     assert trip(legends(policy, snapshot, Goal, returned={249}), 'legend_lugia')
 
 
+@pytest.fixture(scope='module')
+def crystal():
+    directory = os.environ.get('GEN2_DATA_DIR')
+    if not directory:
+        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
+    return GameData.load(directory, 'crystal')
+
+
+def test_each_rung_asks_the_quest_with_its_own_pokedex(crystal):
+    """In Crystal a walking return of Suicune clears its fought flag, so its rung goes back to the Tin Tower,
+    while the legends rung owns Suicune and waits for Lugia's balls. The shop asks the quest as each rung does
+    (collection.journey), so that wait still has its row."""
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import ball_wait, legends
+    great, ultra = crystal.items['GREAT_BALL'], crystal.items['ULTRA_BALL']
+    policy, snapshot = postgame(crystal, 249, 'missing', [(great, 20), (ultra, 3)], 50000)
+    policy.returned = {245}
+    passage = 'EVENT_KOJI_ALLOWS_YOU_PASSAGE_TO_TIN_TOWER'
+    snapshot.event = lambda name, event=snapshot.event: name == passage or name != 'EVENT_FOUGHT_SUICUNE' and event(name)
+    assert trip(legends(policy, snapshot, Goal, returned={245}), 'legend_suicune')
+    assert not trip(legends(policy, snapshot, Goal), TRIPS[249])
+    assert ball_wait(policy, snapshot) == 'ultras'
+
+
 def test_every_trip_legends_holds_back_for_balls_is_listed_here():
-    """Each ball_ready wait in legends() guards one trip, named by the 'not in owned' test beside it. A new wait
-    must join TRIPS, so the test below drives it."""
+    """Each ball_ready wait in legends() (its static quest, quests.static_quest) guards one trip, named by the
+    Pokédex number tested beside it. A new wait must join TRIPS, so the test below drives it."""
     from pokesim.gen2 import quests
-    tree = ast.parse(inspect.getsource(quests.legends))
+    tree = ast.parse(inspect.getsource(quests.static_quest))
     guarded = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.If):
@@ -96,7 +121,7 @@ def test_every_trip_legends_holds_back_for_balls_is_listed_here():
             continue
         dexes = {compare.left.value for compare in ast.walk(node.test)
                  if isinstance(compare, ast.Compare) and isinstance(compare.left, ast.Constant)
-                 and isinstance(compare.ops[0], ast.NotIn)}
+                 and isinstance(compare.ops[0], (ast.In, ast.NotIn))}
         assert len(dexes) == 1, ast.unparse(node.test)
         guarded |= dexes
     assert guarded == set(TRIPS)
@@ -126,3 +151,24 @@ def test_every_ball_wait_in_legends_has_an_offer_that_ends_it(data, dex, why, wh
     snapshot.pockets['balls'] = stocked
     assert ball_ready(policy, snapshot)
     assert trip(legends(policy, snapshot, Goal, returned=returned), TRIPS[dex])
+
+
+@pytest.mark.parametrize('gate', ['gift_master_ball', 'rock_smash', 'pewter_wing', 'red'])
+def test_the_shop_buys_for_a_trip_only_once_the_quest_waits_for_it(data, gate):
+    """The shop and the quest read one answer (quests.static_gate). While the quest still has a step to take
+    before the trip, the shop buys nothing for the trip, and once every step is passed the wait has its row.
+    Before Red is beaten the collection ladder, and so the quest, does not run at all (kanto.red_beaten)."""
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import ball_wait, legends
+    great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
+    policy, snapshot = postgame(data, 249, 'missing', [(great, 20), (ultra, 3)], 50000)
+    assert ball_wait(policy, snapshot) == 'ultras'
+    if gate == 'pewter_wing':
+        snapshot.items = ()
+    else:
+        flag = {'gift_master_ball': 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'rock_smash': 'EVENT_RELEASED_THE_BEASTS',
+                'red': 'EVENT_RED_IN_MT_SILVER'}[gate]
+        snapshot.event = lambda name, event=snapshot.event: name != flag and event(name)
+    if gate != 'red':
+        assert legends(policy, snapshot, Goal).key == gate
+    assert ball_wait(policy, snapshot) is None

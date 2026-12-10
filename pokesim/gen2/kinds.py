@@ -67,7 +67,7 @@ class Hunt(Kind):
 class Training(Kind):
     """A training project, which levels one Pokémon toward its evolution, item or level goal."""
     kind = 'training'
-    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level'})
+    run = frozenset({'site', 'refused', 'experience', 'gained', 'start_level', 'others'})
 
     def goal_key(self, record):
         return train_key(record['identity']), ''
@@ -132,10 +132,7 @@ class Activity(Kind):
 
     def goal(self, policy, snapshot, mem, Goal, data, activity):
         from .collection import hunt
-        goal = hunt(policy, snapshot, Goal, target=activity['row'], label=self.label(policy, activity))
-        if data['activity'] is activity:
-            activity['suspended'] = goal is None
-        return goal
+        return hunt(policy, snapshot, Goal, target=activity['row'], label=self.label(policy, activity))
 
     def step(self, policy, snapshot, mem, Goal, data, activity):
         """The activity's goal, or False once it just ended."""
@@ -343,10 +340,18 @@ def project(record):
 
 
 def running(collection):
-    """The rules and record of the goal in progress: the postgame activity, else the hunt target, else
-    the training project. (None, None) when there is none."""
+    """The rules and record of the goal running now: the postgame activity unless other work holds the plan,
+    else the hunt target, else the training project. (None, None) when there is none.
+
+    The goal watch (standdown.goal_key and standdown.hunt) and the search read (postgame.running_search) both
+    take this one answer, so the frames a read charges and the targets the watch counts land under one key.
+    policy.story suspends the activity at the start of each decision and only its own step resumes it
+    (postgame.step), so a suspended activity is never the running goal. With a shiny search suspended on its
+    map and the Pokédex hunt's target hunted on another, the watch held the search while the read charged the
+    hunt, so the hunt's frames spared nothing and its targets met never counted as found.
+    """
     record = (collection.get('postgame') or {}).get('activity')
-    if record:
+    if record and not record.get('suspended'):
         return activity(record), record
     if record := collection.get('target'):
         return HUNT, record

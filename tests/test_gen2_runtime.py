@@ -605,12 +605,15 @@ def _clefs(real_data):
 def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data):
     from pokesim.gen2.training import kept_projects, projects
     lead, clefable, clefairy, stone = _clefs(real_data)
-    policy = SimpleNamespace(data=real_data, demand={36: 1}, monitor_tables={}, clock=0, decisions=0,
+    policy = SimpleNamespace(data=real_data, demand={36: 1}, monitor_tables={}, clock=0, decisions=0, returned=frozenset(),
                              collection={'training': {'identity': [13132, [1, 12, 14, 14, 11]], 'species': 36,
                                                       'target': 36, 'postgame': True}})
+    # Raikou still roams, so a roaming search's sleeper is kept (breeding.hatch_spares).
+    roamers = ({'species': 243, 'map': real_data.map_ids['CHERRYGROVE_CITY']},)
 
     def view(party, stored):
-        return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}))
+        return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}),
+                               roamers=roamers)
     # A peer asks for Clefable. A Silver run withdrew its Clefable to train, and the Clefable in the
     # party started a Moon Stone project for the Clefairy, which dropped the training. The peer store
     # then boxed the Clefable, and the boxed copy ended the stone project, so training withdrew it
@@ -2898,11 +2901,15 @@ def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_th
     snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
                                x=1, y=1, active_box=0)
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
-    policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
+    # The release visit keeps whoever leads, as policy/storage.py builds it (Goal.lead).
+    policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up', lead='keep')
     snapshot.party = [sleeper, leader]
     assert policy.level_lead(snapshot) is None
-    # The sleeper left in the release and a Ditto with its trainer and DVs leads, so the level reorder goes on.
+    # The sleeper left in the release and a Ditto with its trainer and DVs leads. The quest picks its sleeper by
+    # sleep chance, so it never takes the Ditto for one, and a goal with no lead of its own reorders by level.
     snapshot.party = [mon(132, 54, (144, 0, 0, 0), (169, 100, 100, 100, 100, 100)), leader]
+    assert static_lead(policy, snapshot, 249, Goal) is None
+    policy.goal = Goal('walk', 'Walk', 'CHERRYGROVE_CITY', 1, 1)
     assert policy.level_lead(snapshot) == Lead(1, (100, (100, 0, 0, 0)))
 
 

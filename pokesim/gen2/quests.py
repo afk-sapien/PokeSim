@@ -9,11 +9,12 @@ from . import kinds
 from ..planning.decide import NO_GIFT
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
-from ..runtime.ledger import pokemon_key
 
 
 # The Burned Tower rock stands down for a while when no party member can smash it.
 RELEASE_ROCK_KEY = 'release_rock'
+# Crystal's Wise Trio, whose test opens the Tin Tower to Suicune.
+SAGES = ('GAKU', 'MASA', 'KOJI')
 # Tries at a gift before it stands down. The policy reads a text box before it walks, so a try is one
 # press of A at the gift's spot. A giver who is there answers the first press and gives the gift. A
 # giver who is not there never answers, and one who turns the run away, as for a full Items pocket,
@@ -142,64 +143,144 @@ def legends(policy, snapshot, Goal, returned=frozenset()):
     owned = snapshot.owned - returned
     if {243, 244, 245, 249, 250} <= owned:
         return None
+    # The quest owns the lead on every step it returns, so the sleeper static_lead picked keeps the lead
+    # through steps such as making box room that do not ask for it again. A goal another journey owns,
+    # a roaming beast's or a training walk's, keeps its owner.
+    return own(static_quest(policy, snapshot, Goal, owned, returned), 'static')
+
+
+def own(goal, lead):
+    """``goal``, and the trip it prepares, owned by ``lead`` unless it names an owner already (Goal.lead)."""
+    if goal is None or goal.lead is not None:
+        return goal
+    return replace(goal, lead=lead, trip=own(goal.trip, lead))
+
+
+def static_gate(policy, snapshot, owned):
+    """The step static_quest takes before Lugia's and Ho-Oh's trips, by its goal key, or None once it has passed
+    every one: room for a catch, Elm's Master Ball, the beasts released in Gold and Silver, the wing from Pewter
+    and Crystal's Suicune. 'no_rock_smash' is the Burned Tower rock with no one who can smash it, which the quest
+    stands down and goes past. The quest and the shop (ball_wait) read this one answer, so the shop buys for a
+    trip exactly when the quest has reached the trip's wait for balls."""
     data = policy.data
-    # Marks this decision as on the quest, so the sleeper static_lead picked keeps the lead
-    # through steps such as making box room that do not ask for it again.
-    policy.legend_decision = getattr(policy, 'decisions', None)
     if not snapshot.can_catch:
-        if policy.no_room(snapshot):
-            return None
-        goal = policy.storage_goal(snapshot)
-        return replace(goal, key='collection_box', label='Make room for the legendary encounter')
+        return 'collection_box'
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
-        goal = master_ball(policy, snapshot)
-        if goal:
-            return goal
+        return 'gift_master_ball'
     if (data.game != 'crystal' and not snapshot.event('EVENT_RELEASED_THE_BEASTS')
             and not standing_down(policy, RELEASE_ROCK_KEY)):
         tower = data.map_ids['BURNED_TOWER_1F']
-        if snapshot.map != data.map_ids['BURNED_TOWER_B1F'] and 3 not in policy.nav.regions.cleared_rocks.get(tower, set()):
-            if not snapshot.event('EVENT_GOT_TM08_ROCK_SMASH'):
-                return policy.person(snapshot, 'rock_smash', 'Prepare to explore the Burned Tower',
-                                     'ROUTE_36', 'Route36RockSmashGuyScript')
-            if rock_smash_task(policy, snapshot):
-                return Goal('collection_release_rock', 'Clear the Burned Tower passage', 'BURNED_TOWER_1F', 4, 4, 'up')
-            # No one knows Rock Smash and TM08 is used up or no one can learn it, so the rock would be
-            # waited at forever. The beasts wait while the other legends go on.
-            stand_down(policy, RELEASE_ROCK_KEY)
-        else:
-            return Goal('release_beasts', 'Awaken the legendary beasts in the Burned Tower', 'BURNED_TOWER_B1F', 9, 5)
-    items = dict(snapshot.items)
+        if snapshot.map == data.map_ids['BURNED_TOWER_B1F'] or 3 in policy.nav.regions.cleared_rocks.get(tower, set()):
+            return 'release_beasts'
+        if not snapshot.event('EVENT_GOT_TM08_ROCK_SMASH'):
+            return 'rock_smash'
+        return 'collection_release_rock' if rock_smash_task(policy, snapshot) else 'no_rock_smash'
     wing = 'RAINBOW_WING' if data.game == 'silver' else 'SILVER_WING'
-    if data.items[wing] not in items:
-        return policy.person(snapshot, 'pewter_wing', 'Hear the old man’s story in Pewter', 'PEWTER_CITY', 'PewterCityGrampsScript')
+    if data.items[wing] not in dict(snapshot.items):
+        return 'pewter_wing'
     if data.game == 'crystal' and not snapshot.event('EVENT_FOUGHT_SUICUNE'):
         if not snapshot.event('EVENT_KOJI_ALLOWS_YOU_PASSAGE_TO_TIN_TOWER'):
             if (snapshot.map == data.map_ids['ECRUTEAK_TIN_TOWER_ENTRANCE']
                     and snapshot.x < 10 and snapshot.y >= 6
                     and not snapshot.event('EVENT_TEMPORARY_UNTIL_MAP_RELOAD_1')):
-                return policy.person(snapshot, 'clear_bell', 'Show the Clear Bell to the tower’s guardian',
-                                     'ECRUTEAK_TIN_TOWER_ENTRANCE', 'EcruteakTinTowerEntranceSageScript')
-            for trainer in ('GAKU', 'MASA', 'KOJI'):
+                return 'clear_bell'
+            for trainer in SAGES:
                 if not snapshot.event(f'EVENT_BEAT_SAGE_{trainer}'):
-                    return policy.person(snapshot, 'sage_' + trainer.lower(), 'Pass the Wise Trio’s test',
-                                         'WISE_TRIOS_ROOM', 'TrainerSage' + trainer.title())
+                    return 'sage_' + trainer.lower()
         # A walking return clears the fought flag of an owned Suicune, which only its own trip goes back for.
         if 245 not in owned:
-            trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT)
-            return static_lead(policy, snapshot, 245, Goal, trip) or trip
-    if 249 not in owned and not snapshot.event('EVENT_FOUGHT_LUGIA') and ball_ready(policy, snapshot):
+            return 'legend_suicune'
+    return None
+
+
+# The people static_quest talks to on its way (static_gate): label, map and script.
+GATE_PEOPLE = {
+    'rock_smash': ('Prepare to explore the Burned Tower', 'ROUTE_36', 'Route36RockSmashGuyScript'),
+    'pewter_wing': ('Hear the old man’s story in Pewter', 'PEWTER_CITY', 'PewterCityGrampsScript'),
+    'clear_bell': ('Show the Clear Bell to the tower’s guardian', 'ECRUTEAK_TIN_TOWER_ENTRANCE',
+                   'EcruteakTinTowerEntranceSageScript'),
+    **{'sage_' + trainer.lower(): ('Pass the Wise Trio’s test', 'WISE_TRIOS_ROOM', 'TrainerSage' + trainer.title())
+       for trainer in SAGES},
+}
+
+
+def static_quest(policy, snapshot, Goal, owned, returned):
+    """legends() past Celebi: the next step toward Lugia, Ho-Oh, Crystal's Suicune or a roaming beast missing
+    from ``owned``."""
+    data = policy.data
+    gate = static_gate(policy, snapshot, owned)
+    if gate == 'collection_box':
+        if policy.no_room(snapshot):
+            return None
+        goal = policy.storage_goal(snapshot)
+        return replace(goal, key='collection_box', label='Make room for the legendary encounter')
+    if gate == 'gift_master_ball':
+        goal = master_ball(policy, snapshot)
+        if goal:
+            return goal
+        # A full bag stood the gift down (ledger.make_room), so the quest goes on past it.
+        gate = static_gate(policy, snapshot, owned)
+    if gate == 'no_rock_smash':
+        # No one knows Rock Smash and TM08 is used up or no one can learn it, so the rock would be
+        # waited at forever. The beasts wait while the other legends go on.
+        stand_down(policy, RELEASE_ROCK_KEY)
+        gate = static_gate(policy, snapshot, owned)
+    if gate in GATE_PEOPLE:
+        return policy.person(snapshot, gate, *GATE_PEOPLE[gate])
+    if gate == 'collection_release_rock':
+        return Goal('collection_release_rock', 'Clear the Burned Tower passage', 'BURNED_TOWER_1F', 4, 4, 'up')
+    if gate == 'release_beasts':
+        return Goal('release_beasts', 'Awaken the legendary beasts in the Burned Tower', 'BURNED_TOWER_B1F', 9, 5)
+    if gate == 'legend_suicune':
+        trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT)
+        return static_lead(policy, snapshot, 245, Goal, trip) or trip
+    items = dict(snapshot.items)
+    # Lugia's and Ho-Oh's trips wait for balls (ball_ready), and the shop buys what they wait for (ball_wait).
+    due = static_due(policy, snapshot, owned)
+    if 249 in due and ball_ready(policy, snapshot):
         trip = hunt(policy.person(snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia'))
         return static_lead(policy, snapshot, 249, Goal, trip) or trip
     if (data.game == 'crystal' and 250 not in snapshot.owned and data.items['RAINBOW_WING'] not in items
             and holds_the_beasts(policy, snapshot)):
         return policy.person(snapshot, 'rainbow_wing', 'Return to the Tin Tower with the three beasts',
                              'TIN_TOWER_1F', 'TinTower1FSage5Script')
-    if (250 not in owned and data.items['RAINBOW_WING'] in items and not snapshot.event('EVENT_FOUGHT_HO_OH')
-            and ball_ready(policy, snapshot)):
+    if 250 in due and ball_ready(policy, snapshot):
         trip = hunt(policy.person(snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh'))
         return static_lead(policy, snapshot, 250, Goal, trip) or trip
     return roamers(policy, snapshot, Goal, returned)
+
+
+def static_due(policy, snapshot, owned):
+    """Lugia and Ho-Oh, by Pokédex number, whose trips static_quest offers once the balls are ready (ball_ready):
+    none before the quest has passed every step before them (static_gate), then each one missing from ``owned``
+    and not yet fought, with the Rainbow Wing in the bag for Ho-Oh."""
+    if static_gate(policy, snapshot, owned) is not None:
+        return set()
+    due = set()
+    if 249 not in owned and not snapshot.event('EVENT_FOUGHT_LUGIA'):
+        due.add(249)
+    if (250 not in owned and policy.data.items['RAINBOW_WING'] in dict(snapshot.items)
+            and not snapshot.event('EVENT_FOUGHT_HO_OH')):
+        due.add(250)
+    return due
+
+
+def ball_wait(policy, snapshot):
+    """The shop row (ledger.supplies) that buys what a static legendary trip waits for when ball_ready alone holds
+    it back: 'balls' for any ball but the Master Ball, 'ultras' for the Ultra Ball stock. None when no trip waits
+    for balls. A legendary missing from the Pokédex and a delivered return (policy.returned) alike, so the
+    legends rung and each returned rung have the offer that ends their wait. Each asks the quest with its own
+    Pokédex (collection.journey): the legends rung with every owned entry, a returned rung without its return.
+    Before Red is beaten the ladder does not run, so no trip waits."""
+    from .kanto import red_beaten
+    owned = set(snapshot.owned)
+    if (not red_beaten(policy, snapshot)
+            or not any(static_due(policy, snapshot, owned - returned)
+                       for returned in [set()] + [{dex} for dex in policy.returned])
+            or ball_ready(policy, snapshot)):
+        return None
+    master = policy.data.items['MASTER_BALL']
+    return 'ultras' if any(item != master and count for item, count in snapshot.pockets['balls']) else 'balls'
 
 
 def holds_the_beasts(policy, snapshot):
@@ -333,8 +414,9 @@ def prepare_lead(policy, snapshot, wanted, Goal, trip=lambda: None):
             counts = {move: sum(move in row.moves for row in team) for move in FIELD_MOVES}
             team.remove(min(team[1:], key=lambda row: (carried(policy, snapshot, row), sum(counts[move] == 1 for move in row.moves if move in FIELD_MOVES), row.egg,
                                                        row.held_item == data.items['EXP_SHARE'], row.level)))
-        return assemble(policy, snapshot, [key(row) for row in team] + [key(mon)], Goal,
-                        f'Bring {mon.name} to lead against the roaming beasts', trip())
+        # The setups own the lead as the search does (Goal.lead), and the training above names its own owner.
+        return own(assemble(policy, snapshot, [key(row) for row in team] + [key(mon)], Goal,
+                            f'Bring {mon.name} to lead against the roaming beasts', trip()), 'roam')
     slot = snapshot.party.index(mon)
     if slot:
         lead = Lead(slot, (mon.trainer_id, mon.dvs))
@@ -343,7 +425,7 @@ def prepare_lead(policy, snapshot, wanted, Goal, trip=lambda: None):
         if policy.menu is None:
             policy.menu = lead
         return Goal('collection_roam_lead', f'Lead with {mon.name} to put the roaming beasts to sleep',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, trip=trip())
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, trip=trip(), lead='roam')
     return None
 
 
@@ -475,8 +557,6 @@ def static_lead(policy, snapshot, species, Goal, trip=None):
     if not options:
         return None
     mon = max(options, key=lambda row: row[:3])[3]
-    # The level reorder leaves this sleeper in front while the legendary quest goes on (Policy.level_lead).
-    policy.static_sleeper = pokemon_key(mon)
     # False Swipe chips a sleeping legendary to 1 HP with no risk, so a Pokémon that knows it comes too.
     swipers = [row for row in snapshot.party + snapshot.stored if not row.egg and row is not mon
                and any(pp and data.moves.get(move, {}).get('effect') == 'EFFECT_FALSE_SWIPE' for move, pp in zip(row.moves, row.pp))]
@@ -531,8 +611,10 @@ def roamers(policy, snapshot, Goal, returned=frozenset()):
     if not wanted:
         state.pop('roam_lead', None)
         return None
-    return (prepare_lead(policy, snapshot, wanted, Goal, lambda: roam_search(policy, snapshot, wanted, Goal))
-            or roam_search(policy, snapshot, wanted, Goal))
+    # The search owns the lead (Goal.lead), and so do its setups, which carry it.
+    def search():
+        return own(roam_search(policy, snapshot, wanted, Goal), 'roam')
+    return prepare_lead(policy, snapshot, wanted, Goal, search) or search()
 
 
 def roam_search(policy, snapshot, wanted, Goal):
