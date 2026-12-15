@@ -26,6 +26,9 @@ from .facts import facts
 NO_SPARE_BALL = decide.Failure(decide.NEEDS, 'needs ' + throws.spare_words(2))
 # Why the Pokédex hunt waits when its battle would refuse nearly every copy it meets (hunt_refused).
 CATCH_REFUSED = decide.Failure(decide.NOT_NOW, 'the PC would keep almost no copy it catches')
+# The monitor table of refused hunts (stand_down_refused): each hunt key's stand-down time and the
+# release.pc_digest of the PC it was refused on.
+REFUSED_HUNTS = 'refused_hunts'
 
 
 def matching_time(value, current):
@@ -441,6 +444,35 @@ def hunt_refused(policy, snapshot, species):
     all read this, so none of them goes for a catch the battle would refuse."""
     from .release import keeps_share
     return not own_rule(policy, snapshot, species) and not keeps_share(policy, snapshot, species)
+
+
+def stand_down_refused(policy, snapshot, species):
+    """Stand a refused hunt down (hunt_refused) and keep the PC it was refused on, both in the monitor
+    tables, which a stall reload keeps. A target the reload brings back is dropped again."""
+    from .release import pc_digest
+    key = hunt_key(species)
+    stand_down(policy, key)
+    tracker = standdown_monitor(policy)
+    tracker.rows(REFUSED_HUNTS)[key] = [tracker.since(key), pc_digest(policy, snapshot)]
+
+
+def lift_refusals(policy, snapshot):
+    """Forget each refused hunt's stand-down once the PC it was refused on changes, since the refusal reads
+    only that PC. The draw still asks hunt_refused, so a change that leaves the copy refused starts
+    nothing, and the hunt starts once for each change that lets its catch pass. A row whose key stood down
+    again for another reason, or whose wait ran out, is dropped and lifts nothing."""
+    rows = policy.monitor_tables.get(REFUSED_HUNTS)
+    if not rows:
+        return
+    from .release import pc_digest
+    tracker, digest = standdown_monitor(policy), None
+    for key, (since, refused_on) in list(rows.items()):
+        if tracker.since(key) == since and tracker.standing_down(key, policy.clock):
+            digest = digest or pc_digest(policy, snapshot)
+            if digest == refused_on:
+                continue
+            tracker.clear(key)
+        del rows[key]
 
 
 def peer_wanted(policy, snapshot, species, short=None):
@@ -1557,6 +1589,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
     # With every box full and nothing to release, a hunt could never keep a catch.
     room = not policy.no_room(snapshot)
     hunted = hunt_wanted(policy, snapshot)
+    lift_refusals(policy, snapshot)
     leaves = {}
 
     def hopeless(species, level):
@@ -1576,9 +1609,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
             # Caught, or its item found: the search is done, so its spent decisions go too.
             forget(policy, key)
         elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
-            # Stood down where a stall reload keeps it (standdown.py), so the target a reload brings back is
-            # dropped again.
-            stand_down(policy, key)
+            stand_down_refused(policy, snapshot, target['species'])
         state['target'] = target = None
     if target is None:
         # Each species in the table is asked once, and a table nobody is hunted on is not walked. A Crystal

@@ -11,6 +11,8 @@ counts in what the release costs, as it does for a release straight from the box
 item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
 the bag or another Pokémon keeps a copy, so the last copy never leaves.
 """
+from hashlib import blake2b
+
 from pokecore.identity import family
 
 from ..trade.preferences import identity, signature
@@ -358,6 +360,14 @@ def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
         dvs = families(policy.data).roll_within(dex, share)
         kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
     return kept[dex, share]
+
+
+def pc_digest(policy, snapshot):
+    """A short digest of the PC inputs keeps_share reads (_hunt_pc), worked out once per change of them.
+    A refused hunt's stand-down keeps it, so the stand-down lifts once they change
+    (collection.lift_refusals). A digest that differs after a worker restart only asks the rule again."""
+    _, inputs = _hunt_pc(policy, snapshot)
+    return facts(policy).answer('pc digest', inputs, lambda: blake2b(repr(inputs).encode(), digest_size=8).hexdigest())
 
 
 def _hunt_pc(policy, snapshot):

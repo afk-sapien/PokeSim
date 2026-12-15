@@ -510,6 +510,42 @@ def test_a_refused_hunt_target_is_dropped_and_stood_down(monkeypatch, case):
     assert policy.collection['target'] == (target if hunted else None)
 
 
+def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(monkeypatch):
+    # The refusal is a function of the PC inputs the battle's rule reads, so its stand-down is forgotten
+    # once they change. Inputs that keep changing must not start and drop the hunt at every decision: it
+    # starts once for each change that lets its catch pass, never for a change that leaves it refused,
+    # and a change between two passing PCs does not drop the hunt it runs.
+    from pokesim.gen2 import collection
+    from pokesim.gen2.standdown import hunt_key, standing_down
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr(collection, 'hunt', lambda policy, snapshot, Goal: 'walk')
+    monkeypatch.setattr(collection, 'usable', lambda policy, snapshot, row, items: True)
+    monkeypatch.setattr(collection, 'deferred', lambda policy, snapshot, species: False)
+    monkeypatch.setattr(collection, 'encounter_points', lambda policy, snapshot, mid, method, rare=False: [(5, 5, 0)])
+    policy = prerequisite_hunt('rare spares')[0]
+    policy.nav = SimpleNamespace(walk=lambda snapshot, mid: [], regions=SimpleNamespace(route=lambda *args, **kwargs: []))
+    views = {case: prerequisite_hunt(case)[1:] for case in PREREQUISITE_CASES}
+    policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30, 'started': 0}
+    order = (['rare spares', 'rare spares'] + ['last slot', 'rare spares'] * 3 + ['roomy', 'plain spares'] * 2
+             + ['rare spares', 'roomy'] * 3 + ['last slot', 'last slot', 'plain spares'])
+    starts, drops = 0, 0
+    for decision, case in enumerate(order):
+        view, hunted = views[case]
+        policy.decisions, policy.clock = decision, 500_000 + 1000 * decision
+        before = policy.collection.get('target')
+        assert collection.pokedex_hunt(policy, view, None, 'day') == ('walk' if hunted else None)
+        after = policy.collection.get('target')
+        starts += before is None and after is not None
+        drops += before is not None and after is None
+        assert (after is not None) is hunted
+        if decision and case == order[decision - 1] and not hunted:
+            # Refused again on the same PC: the stand-down holds.
+            assert standing_down(policy, hunt_key(16))
+    passes = [decision for decision, case in enumerate(order)
+              if views[case][1] and (decision == 0 or not views[order[decision - 1]][1])]
+    assert (starts, drops) == (len(passes), len(passes))
+
+
 def test_the_probe_copy_is_the_commonest_of_the_rarest_share_and_never_shiny():
     # The battle keeps a shiny whatever its rarity, so a shiny probe would say nothing of the others.
     from pokesim.rarity import GENERIC, generic, roll_within
