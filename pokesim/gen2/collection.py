@@ -15,7 +15,7 @@ from ..progress_events import READ_FRAMES
 from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
-from ..planning.monitor import STOOD_DOWN
+from ..planning.monitor import SPENT, STOOD_DOWN
 from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, setup_key,
                         spend, stand_down, standing_down, train_key)
 from .standdown import monitor as standdown_monitor
@@ -1190,8 +1190,12 @@ def funding_run(policy, snapshot, Goal):
 
 def count_setup(policy, pick):
     """Count a setup step the pick starts against its trip (policy/state.py Goal.trip), and stand the trip's
-    setups down once SETUP_LIMIT started with no trip. A trip that starts forgets its count. A step picked
-    again in the next decision goes on, so it counts once, and any other pick in between makes it a new start.
+    setups down once SETUP_LIMIT started with no trip. A step picked again in the next decision goes on, so
+    it counts once, and any other pick in between makes it a new start.
+
+    A trip is a goal that a counted setup prepared, so its start clears every setup count: the setups before
+    it were the run at work, as when roaming beasts came onto near routes between Ho-Oh's lead steps (Silver,
+    Dec 13) and each beast's trip was made. A goal that is no such trip, as a release visit, clears nothing.
 
     Two setups that undo each other, as two returns' leads did when each was priced apart from its trip,
     flip the party with no trip started, and a party swap resets the stuck clocks, so no other guard sees it.
@@ -1199,7 +1203,10 @@ def count_setup(policy, pick):
     state, key = policy.collection, pick.candidate.key
     if getattr(pick.goal, 'trip', None) is None:
         state.pop('setup', None)
-        forget(policy, setup_key(key))
+        if standdown_monitor(policy).spent(setup_key(key)):
+            counted = standdown_monitor(policy).rows(SPENT)
+            for name in [name for name in counted if name.startswith(setup_key(''))]:
+                forget(policy, name)
         return
     step = [pick.goal.key, key]
     if state.get('setup') == step:

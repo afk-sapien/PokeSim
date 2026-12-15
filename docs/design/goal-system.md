@@ -273,11 +273,13 @@ S4 keeps three numbers per goal, all over active PlayClock frames.
 
 ### The stall rule
 
-A goal is stalled when no `net` row lands in the window, unless the active goal reports a healthy rate. A hunt's rate is healthy while its target encounter rate stays at or above a quarter of its expected rate. A goal that is waiting on a clock or a condition is parked, not stalled.
+A goal is stalled when no `net` row lands in the window, unless the active goal is a healthy hunt. A hunt is healthy while its map gives a wild battle of any species within four paces of the last one, the pace being the frames it expects from one battle there to the next (docs/design/progress-and-recovery.md 4.3.1). Its target plays no part, and its budget bounds a hunt that meets battles and never its target. A goal that is waiting on a clock or a condition is parked, not stalled.
 
 Liveness is a separate check (section 6). A hung worker writes no rows and reports no rate, so it would look the same as a stall. The liveness check tells them apart.
 
 Churn rate separates a loop from quiet work. A loop that traded one goal for another and back made 160 to 195 goal changes a game hour, and no replay that passed on main made more than 84 in any 60 game minutes, so a preflight replay fails past 120. The live stall detector does not read it.
+
+A setup step, such as putting a legendary's sleeper in front before its trip, loops when two setups undo each other with no trip made, and a party swap resets the stuck clocks, so only the setup count sees it (Gold, Silver and Crystal, `collection.count_setup`). A trip is a goal that a counted setup prepared, so its start clears every setup count. A goal that is no such trip, such as a release visit, clears nothing. A trip's setups stand down once `SETUP_LIMIT` of them started with no trip made in between.
 
 ## 5. The worth oracle
 

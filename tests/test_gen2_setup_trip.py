@@ -298,8 +298,8 @@ def started(policy, key):
 @pytest.mark.parametrize('near', [249, 250])
 def test_a_trip_that_gets_cheaper_after_a_setup_wins_and_no_setup_runs_twice(real_data, monkeypatch, near):
     """After one trip's setup is done, the other trip gets cheaper for another reason. The choice may move to
-    it, but each setup runs once, and the count sees one start for the trip left and none for the one that
-    started."""
+    it, but each setup runs once. The trip that started was prepared by its own counted setup, so its start
+    clears every setup count, the trip left's too (collection.count_setup)."""
     far = ({249, 250} - {near}).pop()
     returns = Returns(real_data, monkeypatch, {near: 3, far: 5})
     first = returns.decide()
@@ -311,7 +311,7 @@ def test_a_trip_that_gets_cheaper_after_a_setup_wins_and_no_setup_runs_twice(rea
     assert returns.run() == (ROOMS[far], 1)
     policy = returns.policy
     near_key, far_key = 'returned:' + first.goal.trip.key, f'returned:legend_{"lugia" if far == 249 else "ho_oh"}'
-    assert started(policy, near_key) == 1 and started(policy, far_key) == 0
+    assert started(policy, near_key) == 0 and started(policy, far_key) == 0
 
 
 @pytest.mark.parametrize('dex', [249, 250])
