@@ -39,8 +39,8 @@ HOUR = 216000
 # The story flags this run has seen set, as hex. A reload and a worker restart keep it, and a new game
 # empties it (state/domains.py).
 FLAGS_KEY = 'goal-watch-flags-v1'
-# The running goal and its targets met since it began (GoalWatch.state_dict), which a Red, Blue or Yellow
-# worker restart keeps so a healthy hunt goes on being judged on its own rate. A new game empties it.
+# The running goal and the frame of its map's last wild battle (GoalWatch.state_dict), which a Red, Blue or Yellow
+# worker restart keeps so a healthy hunt goes on being judged on its own pace. A new game empties it.
 WATCH_KEY = 'goal-watch-rate-v1'
 
 
