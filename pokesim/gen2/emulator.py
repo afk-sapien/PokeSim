@@ -212,12 +212,7 @@ class Emulator(EmulatorBase):
         store.clock = lambda: self.play_clock.frames
         store.exempt = lambda: self.play_clock.exempt
         store.settled = lambda: self.play_clock.settled
-        from ..progress_events import GoalWatch
-        self.goal_watch = store.goal_watch = self.policy.goal_watch = GoalWatch()
-        from ..planning.league import gain_band
-        from .readiness import BOSS_TABLE, aces
-        self.goal_watch.readiness = lambda snapshot, key, species: gain_band(
-            BOSS_TABLE, snapshot, aces(self.data), getattr(self.policy, 'losses', None))
+        invariants.attach_gen2(self, self.policy)
         self.lock = threading.Lock()
         self.frame_cond = threading.Condition()
         self.commands = queue.Queue()
@@ -526,27 +521,9 @@ class Emulator(EmulatorBase):
         self._publish_frame()
 
     def _report_marathon(self, snapshot):
-        """Write the Johto Marathon's start and finish to the journal, each with a screenshot.
-
-        Checkpoint rows in the same queue go to progress_events instead. A row a reload to a save taken
-        during the race already wrote is dropped (policies.marathon.written), and a checkpoint left restarts
-        the quiet stretch (stalls.raced). Then, as after a Red, Blue or Yellow decision (invariants.decided),
-        the search read's charge goes to the goal the watch still holds (invariants.spare) before the watch
-        takes the goal now running.
-        """
-        from ..events import Event
-        from ..policies.marathon import written
-        from ..progress_events import drain
-        from ..stalls import raced
-        from .marathon import race, take_events
-        rows = written(self.store, take_events(self.policy), race(self.policy))
-        for row in drain(self.store, raced(self, rows)):
-            self._event(Event(**row), snapshot)
-        if watch := getattr(self, 'goal_watch', None):
-            from .standdown import goal_key, hunt
-            invariants.spare(self, watch, self.policy)
-            watch.observe(self.store, *goal_key(self.policy), hunt=hunt(self.policy, snapshot),
-                          place=getattr(snapshot, 'map', None))
+        """Write the Johto Marathon's start and finish to the journal, each with a screenshot, then let the goal
+        watch take the running goal, through the step a headless run takes too (invariants.reported)."""
+        invariants.reported(self, snapshot, lambda event: self._event(event, snapshot))
 
     def _event(self, event, snapshot):
         shot = self._shot_png()

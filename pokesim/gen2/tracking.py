@@ -18,6 +18,25 @@ def empty_goals():
             'perfect_groups': {}, 'perfect_catches': 0}
 
 
+def wild_battle(store, data, pb):
+    """A wild battle opening on ``pb``, counted for the running goal (progress_events.encounter), as its species
+    and DVs, or None for the catching tutorial, which is the guide's battle, and the debug battle, which are
+    no encounters."""
+    mem = Memory(pb.memory, data)
+    species = mem.byte('wEnemyMonSpecies')
+    if not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') in (2, 3):
+        return None
+    dvs = mem.read('wEnemyMonDVs', 2)
+    progress_events.encounter(store, species, dvs)
+    return species, dvs
+
+
+def hear_wild_battles(pb, store, data):
+    """Count each wild battle ``pb`` opens for the running goal on the hook the worker's Tracker uses, for a
+    run that keeps no capture ledger (gen2/adapter.py)."""
+    pb.hook_register(*encounter_hook(pb.memory, data), lambda pb: wild_battle(store, data, pb), pb)
+
+
 def data_cache(data, name):
     """A cache that lives and dies with one loaded copy of the game data.
 
@@ -101,13 +120,9 @@ class Tracker:
 
     def encountered(self, pb):
         """A wild battle opens. Count it for the running goal, and once more when the opponent is shiny."""
-        mem = Memory(pb.memory, self.data)
-        species = mem.byte('wEnemyMonSpecies')
-        # The catching tutorial is the guide's battle and the debug battle is not an encounter.
-        if not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') in (2, 3):
+        if (opened := wild_battle(self.store, self.data, pb)) is None:
             return
-        dvs = mem.read('wEnemyMonDVs', 2)
-        progress_events.encounter(self.store, species, dvs)
+        species, dvs = opened
         if not shiny.shiny_bytes(dvs):
             return
         fingerprint = hashlib.sha256(bytes(pb.memory[0xC000:0xE000])).hexdigest()

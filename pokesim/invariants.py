@@ -539,6 +539,18 @@ def attach(host, policy):
         policy.collection.repeats = host.invariants.repeats
 
 
+def attach_gen2(host, policy):
+    """Wire a Gold, Silver or Crystal ``policy`` to ``host``'s store, as the live worker and a headless run
+    both do: one goal watch on the host, its store and the policy, its level gains judged against the next
+    boss (planning.league.gain_band). The gains read the policy ``host`` holds then, which a new game
+    replaces."""
+    from .gen2.readiness import BOSS_TABLE, aces
+    from .planning.league import gain_band
+    host.goal_watch = host.store.goal_watch = policy.goal_watch = progress_events.GoalWatch()
+    host.goal_watch.readiness = lambda snapshot, key, species: gain_band(
+        BOSS_TABLE, snapshot, aces(host.data), getattr(host.policy, 'losses', None))
+
+
 def worker(host, generation):
     """The counters of a live worker on ``host``, built at boot and again at an owner restart by this one
     helper, so the two cannot differ: the progress ledger hears each climb, and the Quiet rung reads the
@@ -577,6 +589,26 @@ def write_activity_rows(host, collection):
     project = collection.project if (collection.project or {}).get('method') == 'marathon' else None
     rows = written(host.store, collection.take_activity_events(), project)
     return progress_events.drain(host.store, raced(host, rows))
+
+
+def reported(host, snapshot, journal):
+    """What follows a Gold, Silver or Crystal decision on ``host``, the live worker (Emulator._report_marathon)
+    or a headless run (gen2/adapter.py), after its count: the Johto Marathon's start and finish go to
+    ``journal`` and its checkpoint rows to progress_events. A row a reload to a save taken during the race
+    already wrote is dropped (policies.marathon.written), and a checkpoint left restarts the quiet stretch
+    (stalls.raced). Then, as after a Red, Blue or Yellow decision (decided), the search read's charge goes to
+    the goal the watch still holds (spare) before the watch takes the goal now running."""
+    from .events import Event
+    from .gen2.marathon import race, take_events
+    from .gen2.standdown import goal_key, hunt
+    from .policies.marathon import written
+    policy = host.policy
+    rows = written(host.store, take_events(policy), race(policy))
+    for row in progress_events.drain(host.store, raced(host, rows)):
+        journal(Event(**row))
+    if (watch := getattr(host, 'goal_watch', None)) is not None:
+        spare(host, watch, policy)
+        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy, snapshot), place=getattr(snapshot, 'map', None))
 
 
 def spare(host, watch, collection):
