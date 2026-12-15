@@ -12,8 +12,10 @@ from collections import Counter
 
 # Times one battle input may repeat with no turn passing before the battle step escalates. A wait counts as an
 # input. The bound is the larger of twice the longest such run in healthy replays and a floor of 10, as
-# training.IDLE_WINS was picked. Until those replays are measured it is the floor.
-BATTLE_STILL_INPUTS = 10
+# training.IDLE_WINS was picked. The replays: the six deep speed fixtures, seeds 7 to 9, 216,000 frames each with
+# battle animations on and the bound never firing. The longest run was 40 waits with no turn passing, in Yellow
+# (Gold 29, Silver 23, Crystal 36, Red 25, Blue 33), so the bound is 80.
+BATTLE_STILL_INPUTS = 80
 # The escalation, one stage each time an input reaches the bound, then round again: B, A, a run in a wild battle
 # the game lets the player leave, and a switch to another member who can fight. A stage that cannot be taken
 # passes to the next; B and A can always be taken.
