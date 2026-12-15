@@ -589,9 +589,11 @@ def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, mon
     from pokesim.gen2 import quests
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal
-    from tests.test_gen2_less_waiting import clock, expedition, lead, snapshot, stub_activities
+    from tests.test_gen2_less_waiting import clock, expedition, lead, mon, snapshot, stub_activities
     lugia = Goal('legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9)
     train = Goal('collection_train', 'Train MON toward level 100', 'SILVER_CAVE_ROOM_1', 9, 31)
+    # The PC holds a Lugia, so the return is only a better roll (values.delivered_return).
+    state = snapshot([lead()], [mon(249, box=2, dvs=(12, 12, 12, 12, 12), level=60)])
     asked = []
 
     def legends(policy, snapshot, Goal, returned=frozenset()):
@@ -605,7 +607,7 @@ def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, mon
 
     stub_activities(monkeypatch, **{'training.journey': train})
     monkeypatch.setattr(quests, 'legends', legends)
-    assert journey(plan(), snapshot([lead()]), clock(), Goal).key == 'collection_train'
+    assert journey(plan(), state, clock(), Goal).key == 'collection_train'
     # The rung for legendaries missing from the Pokédex never plans the return, and the training goal
     # is priced ahead of the return's own rung, so that rung is not built.
     assert asked == [set()]
@@ -613,21 +615,21 @@ def test_a_walking_return_of_an_owned_legendary_waits_behind_open_work(data, mon
     asked.clear()
     patrols = stub_activities(monkeypatch)
     monkeypatch.setattr(quests, 'legends', legends)
-    assert journey(plan(), snapshot([lead()]), clock(), Goal).key == 'legend_lugia' and not patrols
+    assert journey(plan(), state, clock(), Goal).key == 'legend_lugia' and not patrols
     assert {249} in asked
 
 
 def test_a_walking_return_is_priced_as_a_better_roll_unless_a_plan_needs_the_copy(data):
     from pokesim.gen2.collection import return_price
-    from pokesim.gen2.postgame import best_tail, catch_value
+    from pokesim.gen2.postgame import best_tail
     from pokesim.planning import values
     from pokesim.planning.arbiter import Tier
-    from pokesim.policies.collection import HUNT_TIER
     from tests.test_gen2_less_waiting import lead, mon, snapshot
     policy = SimpleNamespace(data=data, demand={})
     state = snapshot([lead()], [mon(249, box=2, dvs=(12, 12, 12, 12, 12), level=60)])
     tier, value = return_price(policy, state, 249)
-    assert (tier, value) == (HUNT_TIER, catch_value(best_tail(data, state, 249)))
+    # Delivered with no date read, it is new: one better-DV catch with no weeks of wait added.
+    assert (tier, value) == (Tier.UPGRADE, values.quality_catch(best_tail(data, state, 249)))
     assert value < values.NEW_ENTRY
     # A trade or breeding plan that asks for another Lugia makes the copy itself the work.
     policy.demand = {249: 1}

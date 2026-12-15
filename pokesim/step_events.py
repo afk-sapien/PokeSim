@@ -264,15 +264,16 @@ def population(snapshot, spec):
 
 @kept
 def available(store):
-    """The activities whose flags wait cleared in the cartridge, with the Pokémon, room and item each gives."""
+    """The activities whose flags wait cleared in the cartridge, with the Pokémon, room and item each
+    gives and when its claim was delivered."""
     if not getattr(config, 'EVENT_RETURN_STEPS', 100000):
         return {}
     clocks = (store.get(KEY) or {}).get('clocks', {})
     rows = {}
-    for key in return_claims.delivered(store):
+    for key, row in return_claims.delivered(store).items():
         if (clock := clocks.get(key)) is not None:
             spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == key)
-            rows[key] = {'dex': spec.dex, 'room': spec.room, 'item': spec.item}
+            rows[key] = {'dex': spec.dex, 'room': spec.room, 'item': spec.item, 'delivered_at': row['delivered_at']}
     return rows
 
 

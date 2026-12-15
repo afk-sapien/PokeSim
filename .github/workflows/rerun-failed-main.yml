@@ -3,7 +3,9 @@ on:
   # A failed push run on main gets its failed jobs run once more, so one flaky job does not leave main
   # without green gate checks. A second failure stays failed. A run whose failed jobs never got a runner
   # is tried up to three times. tools/flake_rate.py counts how often a rerun passed. The CI and Python
-  # install gates start this only when their push run on main failed, so a green run starts nothing.
+  # install gates start this only when their push run on main failed, so a green run starts nothing. The
+  # Python install gate also starts it for a failed nightly run, which is tried once more only when no
+  # failed job ever got a runner.
   workflow_dispatch:
     inputs:
       run:
@@ -18,6 +20,10 @@ on:
       sha:
         description: The failed run's commit
         required: true
+      event:
+        description: The event that started the failed run
+        required: false
+        default: push
 permissions:
   actions: write
 jobs:
@@ -32,6 +38,7 @@ jobs:
           ATTEMPT: ${{ inputs.attempt }}
           NAME: ${{ inputs.name }}
           SHA: ${{ inputs.sha }}
+          EVENT: ${{ inputs.event }}
         run: |
           # The gate asks from inside the run, so the run is let finish before anything is read from it.
           gh run watch "$RUN" --repo "$GITHUB_REPOSITORY" --interval 10 > /dev/null
@@ -44,7 +51,16 @@ jobs:
             | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out" or .conclusion == "startup_failure")
             | select(.name | endswith(" gate") | not)
             | if (.runner_name // "") == "" and ((.steps // []) | length) == 0 then "no runner" else "ran" end' | sort -u)
-          if [ "$kinds" = "no runner" ] && [ "$ATTEMPT" -le 3 ]; then
+          if [ "$EVENT" = schedule ]; then
+            # A nightly run gets one more try, and only when no failed job ever got a runner. A job that ran
+            # and failed is a real failure, so the run stays failed and takes no more runner time.
+            if [ "$kinds" = "no runner" ] && [ "$ATTEMPT" = 1 ]; then
+              gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+              echo "Reran nightly $NAME run $RUN for $SHA once: no failed job got a runner" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Left nightly $NAME run $RUN for $SHA failed at attempt $ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          elif [ "$kinds" = "no runner" ] && [ "$ATTEMPT" -le 3 ]; then
             gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
             echo "Reran $NAME run $RUN for $SHA: every failed job of attempt $ATTEMPT never got a runner" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$ATTEMPT" = 1 ]; then

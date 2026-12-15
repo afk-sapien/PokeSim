@@ -81,6 +81,13 @@ def claims(store):
     return (ready if getattr(config, 'LEGENDARY_RETURN_STEPS', 1000000) else frozenset()), closed
 
 
+@kept
+def delivered_at(store):
+    """When each legendary return waiting in the cartridge was delivered, by dex (claims.delivered_at)."""
+    with store.reading() as db:
+        return {int(row['key']): row['delivered_at'] for row in ledger.rows(db, SOURCE, ledger.DELIVERED)}
+
+
 def adopt(db):
     """Move each kv ticket into a row once. A moved row has no frame, so a reload never reopens it."""
     from .state import kv

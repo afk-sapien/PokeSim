@@ -401,7 +401,8 @@ class Emulator(EmulatorBase):
             ready, closed = claims(self.store)
             self.policy.collection.returned_legendaries = ready
             self.policy.collection.closed_legendaries = closed
-            from . import step_events
+            from . import return_claims, step_events
+            self.policy.collection.returned_at = return_claims.delivered_at(self.store)
             self.policy.collection.returned_events = step_events.available(self.store)
         if hasattr(self, 'statistics'):
             self.statistics.reset_baseline()

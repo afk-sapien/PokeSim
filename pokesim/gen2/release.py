@@ -11,6 +11,8 @@ counts in what the release costs, as it does for a release straight from the box
 item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
 the bag or another Pokémon keeps a copy, so the last copy never leaves.
 """
+from hashlib import blake2b
+
 from pokecore.identity import family
 
 from ..trade.preferences import identity, signature
@@ -330,18 +332,55 @@ def keeps_worst_copy(policy, snapshot, dex):
     Pokédex and the Hall of Fame mark hold. pc_rated hands back the same rated list until rating_key
     changes, and only pcvalue.rate writes its rows."""
     from ..pcvalue import WORST_WILD
+    boxed, inputs = _hunt_pc(policy, snapshot)
+    kept = facts(policy).answer('worst copy kept', inputs, dict)
+    if dex not in kept:
+        kept[dex] = catch_worth(policy, snapshot, dex, dvs=WORST_WILD, boxed=boxed).keep
+    return kept[dex]
+
+
+# Not measured: a set floor until a hunt's price weighs the chance its catch is kept. A hunt whose
+# battle keeps fewer of the copies it meets is not opened (collection.hunt_refused).
+REFUSED_BELOW = 0.01
+
+
+def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
+    """Whether the battle's catch rule (keeps_another) keeps at least ``share`` of the wild ``dex`` a hunt
+    may meet. A Crystal hunt for a plan's prerequisite went back each decision to a battle that refused
+    every copy it met, since a catch would push out a rarer copy. With a PC like that one the battle keeps
+    0.2% of the rolls.
+
+    The catch rule keeps a copy, a shiny aside, when it is at least as rare as one bar the PC sets. Counted
+    over all 65,536 rolls in five PC states, no other copy was kept. So one copy answers for the share:
+    the commonest among the rarest ``share`` (rarity.roll_within), rated as keeps_worst_copy rates the
+    worst, and its answers are kept in the facts on the same inputs."""
+    boxed, inputs = _hunt_pc(policy, snapshot)
+    kept = facts(policy).answer('share kept', inputs, dict)
+    if (dex, share) not in kept:
+        dvs = families(policy.data).roll_within(dex, share)
+        kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
+    return kept[dex, share]
+
+
+def pc_digest(policy, snapshot):
+    """A short digest of the PC inputs keeps_share reads (_hunt_pc), worked out once per change of them.
+    A refused hunt's stand-down keeps it, so the stand-down lifts once they change
+    (collection.lift_refusals). A digest that differs after a worker restart only asks the rule again."""
+    _, inputs = _hunt_pc(policy, snapshot)
+    return facts(policy).answer('pc digest', inputs, lambda: blake2b(repr(inputs).encode(), digest_size=8).hexdigest())
+
+
+def _hunt_pc(policy, snapshot):
+    """The party Pokémon a hunt's trip boxes (keeps_worst_copy), and the rating, slots, open box, Pokédex
+    and Hall of Fame mark the hunt's catch tests are kept on."""
     from .collection import peer_store_slots
     boxes = hasattr(snapshot, 'box_counts')
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     boxed = (len(peer_store_slots(policy, snapshot, trainee=False))
              if boxes and len(getattr(snapshot, 'party', ())) > 1 else 0)
-    inputs = (rated, headroom(snapshot) - boxed if boxes else None, room(snapshot) if boxes else None,
-              getattr(snapshot, 'active_box', None), getattr(snapshot, 'owned', None),
-              bool(getattr(snapshot, 'hall_of_fame_count', 0)))
-    kept = facts(policy).answer('worst copy kept', inputs, dict)
-    if dex not in kept:
-        kept[dex] = catch_worth(policy, snapshot, dex, dvs=WORST_WILD, boxed=boxed).keep
-    return kept[dex]
+    return boxed, (rated, headroom(snapshot) - boxed if boxes else None, room(snapshot) if boxes else None,
+                   getattr(snapshot, 'active_box', None), getattr(snapshot, 'owned', None),
+                   bool(getattr(snapshot, 'hall_of_fame_count', 0)))
 
 
 def hatch_worth(policy, snapshot):

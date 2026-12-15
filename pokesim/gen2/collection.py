@@ -24,6 +24,11 @@ from .facts import facts
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
 NO_SPARE_BALL = decide.Failure(decide.NEEDS, 'needs ' + throws.spare_words(2))
+# Why the Pokédex hunt waits when its battle would refuse nearly every copy it meets (hunt_refused).
+CATCH_REFUSED = decide.Failure(decide.NOT_NOW, 'the PC would keep almost no copy it catches')
+# The monitor table of refused hunts (stand_down_refused): each hunt key's stand-down time and the
+# release.pc_digest of the PC it was refused on.
+REFUSED_HUNTS = 'refused_hunts'
 
 
 def matching_time(value, current):
@@ -418,12 +423,56 @@ def wanted(policy, snapshot, species):
 
 def own_wanted(policy, snapshot, species):
     """Whether this adventure wants a copy of ``species`` for itself: a missing entry, a plan's
-    missing prerequisite, a missing Unown letter or a carrier of a trade item. Only a carrier species
-    asks item_hunts, which scans the party and every box."""
+    missing prerequisite, a missing Unown letter or a carrier of a trade item."""
+    return (own_rule(policy, snapshot, species)
+            or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
+
+
+def own_rule(policy, snapshot, species):
+    """Whether a copy of ``species`` is wanted for a reason its DVs cannot change: a missing entry, a
+    missing Unown letter or a carrier of a trade item. Only a carrier species asks item_hunts, which scans
+    the party and every box."""
     return (species not in snapshot.owned
-            or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species]
             or species == UNOWN and bool(unown_missing(policy, snapshot))
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
+
+
+def hunt_refused(policy, snapshot, species):
+    """Whether the battle would refuse nearly every copy of ``species`` a hunt meets: no rule of its own
+    keeps one, and the battle's catch rule keeps under release.REFUSED_BELOW of the wild copies
+    (release.keeps_share). Whether the Pokédex hunt opens (hunt_wanted), its price, its block and its drop
+    all read this, so none of them goes for a catch the battle would refuse."""
+    from .release import keeps_share
+    return not own_rule(policy, snapshot, species) and not keeps_share(policy, snapshot, species)
+
+
+def stand_down_refused(policy, snapshot, species):
+    """Stand a refused hunt down (hunt_refused) and keep the PC it was refused on, both in the monitor
+    tables, which a stall reload keeps. A target the reload brings back is dropped again."""
+    from .release import pc_digest
+    key = hunt_key(species)
+    stand_down(policy, key)
+    tracker = standdown_monitor(policy)
+    tracker.rows(REFUSED_HUNTS)[key] = [tracker.since(key), pc_digest(policy, snapshot)]
+
+
+def lift_refusals(policy, snapshot):
+    """Forget each refused hunt's stand-down once the PC it was refused on changes, since the refusal reads
+    only that PC. The draw still asks hunt_refused, so a change that leaves the copy refused starts
+    nothing, and the hunt starts once for each change that lets its catch pass. A row whose key stood down
+    again for another reason, or whose wait ran out, is dropped and lifts nothing."""
+    rows = policy.monitor_tables.get(REFUSED_HUNTS)
+    if not rows:
+        return
+    from .release import pc_digest
+    tracker, digest = standdown_monitor(policy), None
+    for key, (since, refused_on) in list(rows.items()):
+        if tracker.since(key) == since and tracker.standing_down(key, policy.clock):
+            digest = digest or pc_digest(policy, snapshot)
+            if digest == refused_on:
+                continue
+            tracker.clear(key)
+        del rows[key]
 
 
 def peer_wanted(policy, snapshot, species, short=None):
@@ -455,8 +504,9 @@ def hunt_wanted(policy, snapshot):
     for is hunted while the battle would keep the worst copy the hunt may meet (release.keeps_worst_copy).
     Once copies kept for trade filled the boxes, each such catch released another kept copy, and that
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
-    each that way in under an hour. The PC is rated only when such a copy comes up. Each species is
-    answered once, though the encounter table lists most of them on many rows."""
+    each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle
+    would refuse nearly every one (hunt_refused). The PC is rated only when such a copy comes up. Each
+    species is answered once, though the encounter table lists most of them on many rows."""
     from .release import keeps_worst_copy
 
     @cache
@@ -465,7 +515,7 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
-        return (own_wanted(policy, snapshot, species)
+        return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species)
                 or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species))
     return hunted
 
@@ -1275,7 +1325,8 @@ def journey(policy, snapshot, mem, Goal):
     offer('postgame', Tier.RACE, values.SMALL, 0, lambda: postgame.journey(policy, snapshot, mem, Goal, current_time),
           price=lambda goal: postgame_price(policy, snapshot))
     # The battle keeps a walking return of an owned legendary only for a better roll (release.keeps_another),
-    # so its trip is priced as one encounter of a better-DV hunt, not as a new entry.
+    # so with a copy held its trip is priced as one better-DV catch that gains a little each week it waits.
+    # With none held it is the species' copy, a new entry (return_price).
     for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
         offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
               lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
@@ -1471,14 +1522,15 @@ def goal_list(policy, snapshot, mem, Goal, query=None, limit=pin.LIMIT):
 
 
 def hunt_price(policy, snapshot):
-    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat, priced from
-    the encounter rate of the target the hunt chose."""
+    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat or a catch the
+    battle would refuse (hunt_refused), priced from the encounter rate of the target the hunt chose."""
     target = policy.collection.get('target')
     if not target:
         return Tier.PROGRESS, values.SMALL, ERRAND_FRAMES
     species = target['species']
     repeat = (species in snapshot.owned and not policy.demand.get(species)
-              and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot))
+              and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot)
+              or hunt_refused(policy, snapshot, species))
     return (Tier.PROGRESS, values.SMALL if repeat else values.NEW_ENTRY,
             target_expected(policy, snapshot, target) * DECISION_FRAMES)
 
@@ -1486,11 +1538,14 @@ def hunt_price(policy, snapshot):
 def hunt_blocked(policy, snapshot):
     """Why the Pokédex hunt cannot start, or None. A hunt whose catch the battle would refuse to throw at,
     by the spare ball rule (planning/throws.py), waits for balls or money, so a run whose last balls are
-    kept does other work instead of fleeing every target it finds."""
+    kept does other work instead of fleeing every target it finds. So does a hunt whose battle would
+    refuse nearly every copy it meets (hunt_refused)."""
     from .ledger import spare_throw
     target = policy.collection.get('target')
     if target and not spare_throw(policy.data, snapshot, target['species']):
         return NO_SPARE_BALL
+    if target and hunt_refused(policy, snapshot, target['species']):
+        return CATCH_REFUSED
     return None
 
 
@@ -1499,12 +1554,15 @@ RETURNED_LEGENDS = frozenset({243, 244, 245, 249, 250, 251})
 
 def return_price(policy, snapshot, dex):
     """The tier and value of a trip to the walking return of owned legendary ``dex``: a new entry when a
-    plan demands another copy, otherwise one better-DV catch against the best copy held."""
-    from .postgame import best_tail, catch_value
-    from ..policies.collection import HUNT_TIER
+    plan demands another copy, otherwise the rule Red, Blue and Yellow share (values.delivered_return),
+    from the copies held, the best one's tail and the days since the claim's delivery."""
+    from .postgame import best_tail
     if policy.demand.get(dex):
         return Tier.PROGRESS, values.NEW_ENTRY
-    return HUNT_TIER, catch_value(best_tail(policy.data, snapshot, dex))
+    mons = snapshot.party + snapshot.stored + tuple(mon for mon in getattr(snapshot, 'daycare', ()) if mon)
+    held = any(mon.species == dex and not mon.egg for mon in mons)
+    return values.delivered_return(held, best_tail(policy.data, snapshot, dex),
+                                   values.days_since(getattr(policy, 'returned_at', {}).get(dex)))
 
 
 def postgame_price(policy, snapshot):
@@ -1531,6 +1589,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
     # With every box full and nothing to release, a hunt could never keep a catch.
     room = not policy.no_room(snapshot)
     hunted = hunt_wanted(policy, snapshot)
+    lift_refusals(policy, snapshot)
     leaves = {}
 
     def hopeless(species, level):
@@ -1545,9 +1604,12 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
     if (target and (not hunted(target['species']) or not matching_time(target['time'], current_time)
                    or not room or standing_down(policy, hunt_key(target['species']))
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
+        key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
             # Caught, or its item found: the search is done, so its spent decisions go too.
-            forget(policy, hunt_key(target['species']))
+            forget(policy, key)
+        elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
+            stand_down_refused(policy, snapshot, target['species'])
         state['target'] = target = None
     if target is None:
         # Each species in the table is asked once, and a table nobody is hunted on is not walked. A Crystal
