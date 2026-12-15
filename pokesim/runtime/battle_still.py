@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 BATTLE_STILL_INPUTS = 80
 # The escalation, one stage each time an input reaches the bound, then round again: B, A, a run in a wild battle
 # the game lets the player leave from a foe no catch rule wants, and a switch to another member who can fight. A
-# stage that cannot be taken passes to the next; B and A can always be taken.
+# stage that cannot be taken passes to the next. B and A can always be taken.
 STAGES = ('b', 'a', 'run', 'switch')
 
 
