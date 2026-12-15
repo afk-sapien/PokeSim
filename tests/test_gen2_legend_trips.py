@@ -32,6 +32,18 @@ def at(place, party=(), stored=()):
     return Snapshot(place, tuple(party), tuple(stored))
 
 
+@dataclass(frozen=True)
+class Flagged(Snapshot):
+    flags: frozenset = frozenset()
+
+    def event(self, name):
+        return name in self.flags
+
+
+def fought(place, *flags):
+    return Flagged(place, (), (), frozenset(flags))
+
+
 def test_a_static_trip_logs_its_frames_priced_maps_and_walk_once_it_is_caught(caplog):
     owner = policy()
     lugia = goal('legend_lugia', 'WHIRL')
@@ -73,3 +85,37 @@ def test_a_trip_set_aside_or_given_up_says_so_and_one_never_on_its_map_walked_no
     assert [record.getMessage() for record in caplog.records] == [
         'A legend trip ended: roamer, given up, 12000 frames, 3 priced maps, no frames walked',
         'A legend trip ended: event, left, 0 frames, 1 priced maps, no frames walked']
+
+
+def test_a_roaming_search_is_one_trip_across_its_shift_and_hunt_steps(caplog):
+    caplog.set_level(logging.INFO, logger='pokesim.gen2.trips')
+    owner = policy()
+    trips.follow(owner, at(1), goal('collection_roam_shift', 'PC'))
+    owner.clock = 2000
+    trips.follow(owner, at(2), goal('collection_roam_hunt', 'WHIRL'))
+    trips.follow(owner, at(9), goal('collection_roam_shift', 'PC'))
+    assert not caplog.records and owner.collection['legend_trip']['start'] == 1000
+
+
+def test_a_static_fought_without_a_catch_is_missed_and_a_refused_return_says_refused(caplog):
+    """A legend knocked out or fled from is met again after a wait (legendary.Recovery), and a refused return
+    closes until the next milestone, so the lines give the share of trips that are made again."""
+    caplog.set_level(logging.INFO, logger='pokesim.gen2.trips')
+    owner = policy()
+    lugia, ho_oh = goal('legend_lugia', 'WHIRL'), goal('legend_ho_oh', 'WHIRL')
+    trips.follow(owner, fought(9), lugia)
+    trips.follow(owner, fought(9, 'EVENT_FOUGHT_LUGIA'), None)
+    # The battle refused a walking return: it went into policy.declined, and the store closes the claim.
+    owner.returned = {250}
+    trips.follow(owner, fought(9), ho_oh)
+    owner.declined = {250}
+    trips.follow(owner, fought(9, 'EVENT_FOUGHT_HO_OH'), None)
+    owner.declined, owner.returned = set(), {249}
+    trips.follow(owner, fought(9), lugia)
+    owner.returned = set()
+    trips.follow(owner, fought(9, 'EVENT_FOUGHT_LUGIA'), None)
+    # Set aside before its battle.
+    trips.follow(owner, fought(9), lugia)
+    trips.follow(owner, fought(9), None)
+    assert [record.getMessage().split(',')[1].strip() for record in caplog.records] == [
+        'missed', 'refused', 'refused', 'left']

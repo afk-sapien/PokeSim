@@ -2,7 +2,8 @@
 
 A trip's price is its setup, its walk and its battle (collection.LEGEND_FRAMES). The line says what a trip took,
 so the price can be checked against it in every area: its kind, how it ended, its frames from the first step,
-the maps its walk was priced at and the frames until it first stood on its goal's map.
+the maps its walk was priced at and the frames until it first stood on its goal's map. The share of static
+trips that end missed counts the attempts a trip takes.
 """
 import logging
 
@@ -17,12 +18,28 @@ TRIPS = {
     'legend_celebi': ('event', (251,)),
     'collection_roam_hunt': ('roamer', (243, 244, 245)),
 }
+# A roaming search moves the beast as well as hunting it, and both steps are one trip.
+SAME_TRIP = {'collection_roam_shift': 'collection_roam_hunt'}
 
 
 def copies(snapshot, species):
     """Copies of ``species`` in the party and the boxes, eggs left out."""
     mons = tuple(getattr(snapshot, 'party', ())) + tuple(getattr(snapshot, 'stored', ()))
     return sum(1 for mon in mons if mon.species in species and not mon.egg)
+
+
+def fought(snapshot, species):
+    """Whether the legend ``species`` waits for, one that stays at its spot, has been fought."""
+    from .returns import STATICS
+    event = getattr(snapshot, 'event', None)
+    return len(species) == 1 and species[0] in STATICS and event is not None and event(STATICS[species[0]][1][0])
+
+
+def refused(policy, species):
+    """Species of ``species`` whose walking return the battle refused: declined this battle, or no longer a return
+    (store_observe moves a declined claim out of policy.returned)."""
+    declined, returns = set(getattr(policy, 'declined', ())), set(getattr(policy, 'returned', ()))
+    return {dex for dex in species if dex in declined or dex not in returns}
 
 
 def follow(policy, snapshot, goal):
@@ -33,18 +50,20 @@ def follow(policy, snapshot, goal):
     """
     state = policy.collection
     trip = None if goal is None else getattr(goal, 'trip', None) or goal
+    key = None if trip is None else SAME_TRIP.get(trip.key, trip.key)
     running = state.get('legend_trip')
-    if running is not None and (trip is None or trip.key != running['key']):
+    if running is not None and key != running['key']:
         ended(policy, snapshot, state.pop('legend_trip'))
         running = None
-    if trip is None or trip.key not in TRIPS:
+    if key not in TRIPS:
         return goal
     if running is None:
         from .collection import MAP_FRAMES, Rungs
-        kind, species = TRIPS[trip.key]
+        kind, species = TRIPS[key]
         running = state['legend_trip'] = {
-            'key': trip.key, 'kind': kind, 'start': policy.clock, 'copies': copies(snapshot, species),
-            'maps': round(Rungs(policy, snapshot).travel(goal) / MAP_FRAMES), 'walked': None}
+            'key': key, 'kind': kind, 'start': policy.clock, 'copies': copies(snapshot, species),
+            'maps': round(Rungs(policy, snapshot).travel(goal) / MAP_FRAMES), 'walked': None,
+            'fought': fought(snapshot, species), 'returning': sorted(set(species) - refused(policy, species))}
     if running['walked'] is None and policy.data.map_ids.get(trip.map_name) == snapshot.map:
         running['walked'] = policy.clock - running['start']
     return goal
@@ -53,12 +72,18 @@ def follow(policy, snapshot, goal):
 def ended(policy, snapshot, trip):
     """Write the line for ``trip``, which just ended, and return it.
 
-    It ended caught when a copy of its species joined the party or the boxes, given up when a roaming beasts'
-    search ran out of time (quests.roamers), and left otherwise: missed, fled or set aside for other work.
+    It ended caught when a copy of its species joined the party or the boxes, refused when the battle declined a
+    walking return (its claim closes until the next milestone), missed when a legend that waits at its spot was
+    fought and not caught (knocked out or fled from, so it is met again after a wait, legendary.Recovery), given up
+    when a roaming beasts' search ran out of time (quests.roamers), and left otherwise: set aside for other work.
     """
     kind, species = TRIPS[trip['key']]
     if copies(snapshot, species) > trip['copies']:
         outcome = 'caught'
+    elif refused(policy, trip.get('returning', ())):
+        outcome = 'refused'
+    elif fought(snapshot, species) and not trip.get('fought', True):
+        outcome = 'missed'
     elif kind == 'roamer' and policy.collection.get('roam_after', 0) > policy.decisions:
         outcome = 'given up'
     else:
