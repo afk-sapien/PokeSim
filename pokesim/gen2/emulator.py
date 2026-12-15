@@ -529,15 +529,18 @@ class Emulator(EmulatorBase):
         """Write the Johto Marathon's start and finish to the journal, each with a screenshot.
 
         Checkpoint rows in the same queue go to progress_events instead. A row a reload to a save taken
-        during the race already wrote is dropped (policies.marathon.written). Then, as after a Red, Blue or
-        Yellow decision (invariants.decided), the search read's charge goes to the goal the watch still
-        holds (invariants.spare) before the watch takes the goal now running.
+        during the race already wrote is dropped (policies.marathon.written), and a checkpoint left restarts
+        the quiet stretch (stalls.raced). Then, as after a Red, Blue or Yellow decision (invariants.decided),
+        the search read's charge goes to the goal the watch still holds (invariants.spare) before the watch
+        takes the goal now running.
         """
         from ..events import Event
         from ..policies.marathon import written
         from ..progress_events import drain
+        from ..stalls import raced
         from .marathon import race, take_events
-        for row in drain(self.store, written(self.store, take_events(self.policy), race(self.policy))):
+        rows = written(self.store, take_events(self.policy), race(self.policy))
+        for row in drain(self.store, raced(self, rows)):
             self._event(Event(**row), snapshot)
         if watch := getattr(self, 'goal_watch', None):
             from .standdown import goal_key, hunt

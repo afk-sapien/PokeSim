@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 
 from .state import journal
 
@@ -199,6 +200,22 @@ def run_ended(watch, policy):
     count = runs_ended(policy)
     seen, watch.runs_seen = getattr(watch, 'runs_seen', None), count
     return seen is not None and count > seen
+
+
+def raced(host, rows):
+    """``rows``, a host's queue of journal entries and progress rows, as a list, after restarting ``host``'s
+    quiet stretch if they reach a Marathon checkpoint (progress_events.checkpoints).
+
+    Each checkpoint is new and the race is bounded, so one reached is progress, as the progress ledger
+    already reads it (runtime/ledger.py). A Silver race's leg of 27 game minutes after a long shiny session
+    reached the no_progress line between two checkpoints (Dec 15). Pass the rows policies.marathon.written
+    leaves, so a checkpoint a reload to a save taken during the race writes again counts nothing, and a race
+    stuck between two checkpoints still stalls."""
+    rows = list(rows)
+    stall = getattr(host, 'stall', None)
+    if stall is not None and any(isinstance(row, dict) and row.get('progress') == 'checkpoint' for row in rows):
+        stall.progress(host.play_clock.frames, time.time())
+    return rows
 
 
 def held(snapshot):

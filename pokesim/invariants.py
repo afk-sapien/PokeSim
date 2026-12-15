@@ -45,7 +45,7 @@ from .runtime.ledger import LIMIT as QUIET_LIMIT
 from .runtime.ledger import pokemon_key
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
-from .stalls import GEN1_HELD_RISE, held
+from .stalls import GEN1_HELD_RISE, held, raced
 from .state.journal import best_level, counted_from, last_progress_id, progress_rows
 from .state.schema import busy
 
@@ -571,10 +571,12 @@ def decided(host, snapshot, memory, preparation=None):
 
 def write_activity_rows(host, collection):
     """Write the progress rows a Red, Blue or Yellow ``collection`` queued and return its journal entries, less
-    the Marathon rows a reload to a save taken during the race already wrote (policies.marathon.written)."""
+    the Marathon rows a reload to a save taken during the race already wrote (policies.marathon.written). A
+    checkpoint among them restarts the quiet stretch (stalls.raced)."""
     from .policies.marathon import written
     project = collection.project if (collection.project or {}).get('method') == 'marathon' else None
-    return progress_events.drain(host.store, written(host.store, collection.take_activity_events(), project))
+    rows = written(host.store, collection.take_activity_events(), project)
+    return progress_events.drain(host.store, raced(host, rows))
 
 
 def spare(host, watch, collection):

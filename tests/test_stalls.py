@@ -280,3 +280,28 @@ def test_a_red_blue_or_yellow_repeat_filler_that_ends_its_runs_raises_no_help_re
     never = gen1_game()
     request = play(never, range(0, 131, 10), ends=())
     assert request['reason'] == 'The policy has stopped making game progress' and never.quiet == []
+
+
+def test_a_red_blue_or_yellow_race_checkpoint_restarts_the_quiet_stretch_once(tmp_path):
+    """A Marathon checkpoint row the run writes restarts the stall watch's quiet stretch, as a Johto race's does
+    (test_gen2_marathon). The same row again, as after a reload to a save taken during the race, counts
+    nothing, so a race stuck between two checkpoints still reaches the alert line."""
+    from pokesim import invariants, progress_events
+    from pokesim.stalls import ALERT_GAME_MINUTES
+    from pokesim.store import Store
+    store = Store(tmp_path / 'store')
+    store.clock = lambda: 0
+    project = {'method': 'marathon', 'checkpoint': 3}
+    rows = progress_events.checkpoints(1, 3, 'marathon:repeat', None)
+    collection = SimpleNamespace(project=project, take_activity_events=lambda: [dict(row) for row in rows])
+    stall = StallWatch(real_minutes=0)
+    stall.progress(0, 0)
+    host = SimpleNamespace(store=store, stall=stall, play_clock=SimpleNamespace(frames=30 * MINUTE))
+    try:
+        invariants.write_activity_rows(host, collection)
+        assert stall.frame == 30 * MINUTE
+        host.play_clock.frames = 50 * MINUTE
+        invariants.write_activity_rows(host, collection)
+        assert stall.frame == 30 * MINUTE and stall.alerting((30 + ALERT_GAME_MINUTES) * MINUTE)
+    finally:
+        store.close()
