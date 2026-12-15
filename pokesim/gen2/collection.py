@@ -9,7 +9,7 @@ import operator
 from ..planning import values
 from ..planning import arbiter, decide, pin, throws
 from ..planning.arbiter import Candidate, Tier
-from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE
+from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE, GEN2_PACE
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
 from ..progress_events import READ_FRAMES
@@ -350,20 +350,12 @@ def charge(policy, frames, key, pace, record):
         policy.charged = (frames, key, pace, record)
 
 
-# Frames of one Headbutt from the field move menu, a guess from a rod cast's 516, and the Headbutts a bad
-# tree (score 5 to 9 in the trainer's tree table, treemons.asm) takes for one battle, at 10%.
-HEADBUTT_FRAMES, BAD_TREE_TRIES = 600, 10
-
-
 def pace(row):
     """The frames a search of the encounter ``row`` expects from one wild battle on its map to the next, for
-    the goal watch's gap test (progress_events.GoalWatch.healthy). A walk, Surf or rod search takes
-    FRAMES_PER_BATTLE, the walk and battle together: hosted shiny sessions kept 1,075 to 1,267 frames a battle,
-    and a measured 2% Surf hunt and rod hunts kept 2,056 and 2,614 to 2,999, inside SHARE paces. A Headbutt
-    hunt keeps the tree it stands at, which may be a bad one."""
-    if row.get('method') == 'headbutt':
-        return HEADBUTT_FRAMES * BAD_TREE_TRIES + FRAMES_PER_BATTLE
-    return FRAMES_PER_BATTLE
+    the goal watch's gap test (progress_events.GoalWatch.healthy): its method's figure in cost.GEN2_PACE, the
+    one owner, where each figure's count and source are kept. A row with no method, such as a shiny session's
+    walk, takes FRAMES_PER_BATTLE."""
+    return GEN2_PACE.get(row.get('method'), FRAMES_PER_BATTLE)
 
 
 PEER_STORE = 'peer_store'
@@ -628,10 +620,11 @@ def hunt_noted(policy, pick):
         return
     if not record or record.get('hunt_chance', 1) >= 1:
         return
-    noted = (kind, record['species'], record['hunt_chance'], record['hunt_F'])
+    method = (record.get('row') or record).get('method')
+    noted = (kind, record['species'], method, record['hunt_chance'], record['hunt_F'])
     if noted != getattr(policy, 'hunt_noted', None):
         policy.hunt_noted = noted
-        log.info(values.PICK_LINE.format(kind=kind, species=species_name(policy, record['species']),
+        log.info(values.PICK_LINE.format(kind=kind, species=species_name(policy, record['species']), method=method,
                                          p=record['hunt_chance'], F=record['hunt_F']))
 
 

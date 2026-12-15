@@ -125,6 +125,17 @@ def test_a_headbutt_hunt_at_a_bad_tree_is_judged_at_its_own_pace(method, exempt)
     assert host.play_clock.exempt == exempt
 
 
+@pytest.mark.parametrize('method, exempt', [('old rod', 21 * 9_000), ('good rod', 21 * 9_000),
+                                            ('super rod', 21 * 9_000), ('grass', 21 * 6_000)])
+def test_a_rod_hunt_at_its_normal_rate_reads_healthy(method, exempt):
+    """A rod hunt meets a battle about each 3,100 frames (gen2.collection.pace), the casts until a bite
+    included, and a run of casts with no bite can last three times that. A battle each 9,000 frames keeps a
+    rod hunt healthy throughout, and a grass hunt only for the first 6,000 frames of each gap."""
+    owner = hunter({**RARE, 'method': method})
+    host = hunt(owner, 21 * 9_000, met=9_000)
+    assert host.play_clock.exempt == exempt
+
+
 def test_a_battle_off_the_hunts_map_keeps_nothing_healthy():
     """A battle on the way to the hunt's map is no battle of the hunt: only the window after its start spares."""
     owner = hunter()

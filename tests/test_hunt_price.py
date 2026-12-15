@@ -140,8 +140,8 @@ def test_a_picked_hunt_keeps_its_pass_chance_and_f_in_its_project(monkeypatch, c
     with caplog.at_level(logging.INFO, logger='pokesim.policies.collection'):
         drawn(c, [option], {'hunt': hunt})
     assert c.project['hunt_chance'] == 0.075 and c.project['hunt_F'] == pytest.approx(0.729, abs=0.001)
-    assert any(record.getMessage().startswith('A hunt was picked: ') and 'chance 0.075, F 0.729' in record.getMessage()
-               for record in caplog.records)
+    assert any(record.getMessage().startswith('A hunt was picked: dv_hunt, ')
+               and record.getMessage().endswith(', grass, chance 0.075, F 0.729') for record in caplog.records)
 
 
 def test_a_floor_refusal_count_is_kept_per_floor(tmp_path):

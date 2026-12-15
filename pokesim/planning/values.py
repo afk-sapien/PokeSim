@@ -67,10 +67,11 @@ def passing_catch(odds, chance):
 
 # The lines a hunt's price writes in both generations: one when a floor refuses a hunt the price ranked
 # above the decision's pick, and one when a hunt is picked, so the pass chance and F of each pick can be
-# read from the log. The goal rows keep no project, so the log is where they are kept.
+# read from the log. The goal rows keep no project, so the log is where they are kept. The pick line names
+# the hunt's encounter method, such as grass or good rod, as its end line does (progress_events.END_LINE).
 FLOOR_LINE = ('A floor refused a hunt the price ranked first: {floor}, {species}, chance {p:.3g}, F {F:.3g}, '
               'value {v:.3g}, frames {f:.0f}')
-PICK_LINE = 'A hunt was picked: {kind}, {species}, chance {p:.3g}, F {F:.3g}'
+PICK_LINE = 'A hunt was picked: {kind}, {species}, {method}, chance {p:.3g}, F {F:.3g}'
 
 
 def full_chance(chance, tries):

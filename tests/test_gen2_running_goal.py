@@ -60,7 +60,8 @@ def decide(owner, host, store, here, frames=60):
     host.play_clock.frames += frames
     collection.observe_search(owner, here)
     invariants.spare(host, store.goal_watch, owner)
-    store.goal_watch.observe(store, *standdown.goal_key(owner), hunt=standdown.hunt(owner, here), place=here.map)
+    store.goal_watch.observe(store, *standdown.goal_key(owner), hunt=standdown.hunt(owner, here), place=here.map,
+                             method=standdown.hunt_method(owner))
 
 
 @pytest.mark.parametrize('kind', ['shiny', 'quality'])

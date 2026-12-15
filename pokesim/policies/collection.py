@@ -580,6 +580,14 @@ def name(sid):
     return SPECIES.get(sid, {}).get('name', 'Unknown').replace('_', ' ').title()
 
 
+def hunt_method(project):
+    """The encounter method ``project`` hunts by, a fish project's by its rod as Gold, Silver and Crystal name
+    theirs (good rod), for its pick and end lines (values.PICK_LINE, progress_events.END_LINE), or None."""
+    project = project or {}
+    method, rod = project.get('method'), project.get('rod')
+    return rod.lower().replace('_', ' ') if method == 'fish' and rod else method
+
+
 def dex(sid):
     return SPECIES.get(sid, {}).get('dex', 0)
 
@@ -1955,8 +1963,8 @@ class Collection:
         self.project = GoalRun.start(project, kinds.rules(project['method']))
         if project.get('dv_hunt') and 'hunt_chance' in project:
             log.info(values.PICK_LINE.format(kind='comeback' if project.get('comeback') else 'dv_hunt',
-                                             species=name(project['species']), p=project['hunt_chance'],
-                                             F=project['hunt_F']))
+                                             species=name(project['species']), method=hunt_method(project),
+                                             p=project['hunt_chance'], F=project['hunt_F']))
         if project.get('comeback'):
             # The walk in counts against a comeback's bound, so its clock starts with the project.
             self.project['comeback_start'] = self.clock

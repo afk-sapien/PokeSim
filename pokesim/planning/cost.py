@@ -26,6 +26,20 @@ FRAMES_PER_CAST = 240
 # hunts that ended at their target or their budget: a hooked battle runs longest and a park battle, one
 # ball or bait at a time, shortest. No surf hunt was measured, so surf takes grass.
 GEN1_BATTLE_FRAMES = {'grass': 748, 'surf': 748, 'fish': 1921, 'safari': 632}
+# A Gen II hunt's pace: the frames from one wild battle on its map to the next, by how it meets its foes, for the
+# goal watch's gap test (progress_events.GoalWatch.healthy). Each figure is the gap between wild battles inside a
+# running hunt in local deep-save replays, taken toward the slow side: a pace set too fast stands down a hunt at
+# work, and one set too slow is still bounded by the hunt's price. All are on the not-proven list until the
+# hosted hunt line, which names the method, gives a real count per method.
+# - rods: q3 of n 3 good rod gaps in Gold (q1 1,972, median 3,052, q3 3,103); the old and super rods take it.
+# - grass: not measured (n 2 in Gold, 865 and 1,207), so it keeps FRAMES_PER_BATTLE.
+# - Surf and Rock Smash: not measured yet, FRAMES_PER_BATTLE.
+# - Headbutt: not measured; a bad tree (score 5 to 9 in the trainer's tree table, treemons.asm) gives a battle on
+#   one Headbutt in ten, at about 600 frames a Headbutt from the field move menu, plus the battle.
+GEN2_ROD_PACE = 3100
+GEN2_PACE = {'grass': FRAMES_PER_BATTLE, 'surf': FRAMES_PER_BATTLE, 'rock smash': FRAMES_PER_BATTLE,
+             'old rod': GEN2_ROD_PACE, 'good rod': GEN2_ROD_PACE, 'super rod': GEN2_ROD_PACE,
+             'headbutt': 10 * 600 + FRAMES_PER_BATTLE}
 # What each catch costs on top of meeting the Pokémon: the throws, the box and the heal and restock
 # trips the catches bring. Measured on three Red and three Yellow postgame saves, quality hunts took
 # 30000 to 60000 frames per catch beyond the encounters themselves.

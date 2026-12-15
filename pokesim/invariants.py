@@ -567,6 +567,7 @@ def decided(host, snapshot, memory, preparation=None):
     goal watch take the running project. Returns the journal entries the queue held, for the host to
     journal. The count reads the run's League wins (events.league_wins, from the run's ``memory``) in
     place of the cartridge's Hall of Fame count, which stops at 255."""
+    from .policies.collection import hunt_method
     count(host, snapshot, preparation.state if preparation else None, league_wins(snapshot, memory))
     collection = getattr(host.policy, 'collection', None)
     if preparation or collection is None:
@@ -577,7 +578,7 @@ def decided(host, snapshot, memory, preparation=None):
         spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot),
-                      place=getattr(snapshot, 'map', None))
+                      place=getattr(snapshot, 'map', None), method=hunt_method(collection.project))
     return events
 
 
@@ -600,7 +601,7 @@ def reported(host, snapshot, journal):
     the goal the watch still holds (spare) before the watch takes the goal now running."""
     from .events import Event
     from .gen2.marathon import race, take_events
-    from .gen2.standdown import goal_key, hunt
+    from .gen2.standdown import goal_key, hunt, hunt_method
     from .policies.marathon import written
     policy = host.policy
     rows = written(host.store, take_events(policy), race(policy))
@@ -608,7 +609,8 @@ def reported(host, snapshot, journal):
         journal(Event(**row))
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         spare(host, watch, policy)
-        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy, snapshot), place=getattr(snapshot, 'map', None))
+        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy, snapshot), place=getattr(snapshot, 'map', None),
+                      method=hunt_method(policy))
 
 
 def spare(host, watch, collection):

@@ -42,6 +42,11 @@ FLAGS_KEY = 'goal-watch-flags-v1'
 # The running goal and the frame of its map's last wild battle (GoalWatch.state_dict), which a Red, Blue or Yellow
 # worker restart keeps so a healthy hunt goes on being judged on its own pace. A new game empties it.
 WATCH_KEY = 'goal-watch-rate-v1'
+# The line a hunt logs when it ends (GoalWatch.ended): its kind, its target species or any, its encounter
+# method, the frames from its start, its wild battles on its map and the frames from the first to the last,
+# so the hosted log gives each method's pace from its own hunts (planning.cost.GEN2_PACE).
+END_LINE = ('A hunt ended: {kind}, {species}, {method}, {frames} frames, {battles} wild battles, '
+            '{spread} frames from the first to the last')
 
 
 def frame(store):
@@ -186,6 +191,7 @@ def encounter(store, species, dvs):
         if hunt:
             # Any wild battle on the hunt's map is the hunt at work, its target or not (GoalWatch.healthy).
             watch.last = at
+            watch.battles = [watch.battles[0] + 1, watch.battles[1] or at, at]
 
 
 def packed(dvs):
@@ -258,6 +264,12 @@ class GoalWatch:
     next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
     species and DV bytes, until one is caught or received (improved). ``last`` is the PlayClock frame of
     the last wild battle of any species on the hunt's map, or of the hunt's start, for its health (healthy).
+
+    A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
+    as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild
+    battles on its map and the frames from the first of them to the last, so the log gives each method's
+    pace. ``start`` is its starting frame and ``battles`` the count, first and last frame of those battles.
+    A worker restart counts them from the restart.
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
@@ -268,6 +280,7 @@ class GoalWatch:
         self.key, self.tier, self.hunt, self.place = None, '', None, None
         self.pending, self.expected = [], {}
         self.last = None
+        self.method, self.start, self.battles = None, None, [0, None, None]
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
         # Whether a copy noted in ``expected`` arrived since the last take_kept.
@@ -320,9 +333,9 @@ class GoalWatch:
         """Whether the last decision was on the running hunt's map, or the hunt names none."""
         return len(self.hunt) < 3 or self.hunt[2] is None or self.hunt[2] == self.place
 
-    def observe(self, store, key, tier='', hunt=None, place=None):
+    def observe(self, store, key, tier='', hunt=None, place=None, method=None):
         """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
-        running.
+        running, with the encounter method ``method`` of its hunt.
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
         its row. A hunt bound to another target, map or kind under the same key starts again, so one key
@@ -330,9 +343,13 @@ class GoalWatch:
         """
         self.flush(store)
         self.place = place
+        method = method if hunt else None
         if key == self.key:
             if bound(hunt) != bound(self.hunt):
                 self.last = frame(store)
+            if (bound(hunt), method) != (bound(self.hunt), self.method):
+                self.ended(store)
+                self.began(store, hunt, method)
             self.hunt = hunt
             return
         if self.key:
@@ -343,10 +360,26 @@ class GoalWatch:
                     raise
                 log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
                 return
+        self.ended(store)
         self.key, self.tier, self.hunt = key, tier, hunt
+        self.began(store, hunt, method)
         resumed, self.resumed = self.resumed, None
         last = resumed.get('last') if resumed is not None and resumed['key'] == key else None
         self.last = frame(store) if last is None else last
+
+    def began(self, store, hunt, method):
+        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet."""
+        self.method, self.start, self.battles = method, frame(store) if hunt else None, [0, None, None]
+
+    def ended(self, store):
+        """Log END_LINE for the hunt that ran until now, if one did."""
+        at = frame(store)
+        if not self.hunt or self.start is None or at is None:
+            return
+        count, first, last = self.battles
+        log.info(END_LINE.format(kind=self.hunt[3] if len(self.hunt) > 3 else None,
+                                 species='any' if self.hunt[0] is None else self.hunt[0], method=self.method,
+                                 frames=at - self.start, battles=count, spread=last - first if count else 0))
 
     def flush(self, store):
         """Add the pending encounters to ``encounter_counts``, one row per goal per game hour.
@@ -377,6 +410,7 @@ class GoalWatch:
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
         self.last, self.resumed = None, None
+        self.method, self.start, self.battles = None, None, [0, None, None]
 
 
 def bound(hunt):

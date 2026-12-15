@@ -146,6 +146,21 @@ def hunt(policy, snapshot):
     return None if counters is None else (*counters, rules.place(record), rules.kind)
 
 
+def hunt_method(policy):
+    """The encounter method of the row the running goal walks, such as grass or good rod: the Pokédex
+    hunt's target or a search's row. The goal watch logs a hunt's end line with it (progress_events.END_LINE)
+    and reads it only while ``hunt`` gives a hunt."""
+    collection = getattr(policy, 'collection', None)
+    if not isinstance(collection, dict):
+        return None
+    from .kinds import Activity, running
+    rules, record = running(collection)
+    if rules is None or not isinstance(record, dict):
+        return None
+    row = rules.search_row(record) if isinstance(rules, Activity) else record
+    return (row or {}).get('method')
+
+
 def site_key(mid):
     """A training site that gave a whole stint without experience."""
     return f'site:{int(mid)}'
