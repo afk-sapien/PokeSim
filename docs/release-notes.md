@@ -1,59 +1,79 @@
-# PokeSim 0.7.7 release
+# PokeSim 0.7.8 release
 
-The emulator moves to PyBoy RS 0.2.0, the player rides the Bicycle in all six games and flies
-in the Red, Blue and Yellow postgame, and battles and training take fewer frames.
+This release fixes runs that stalled, looped or reloaded without end in all six games. Gold,
+Silver and Crystal teams train faster after the Champion, and finished Red, Blue and Yellow
+adventures spend their time on better copies and training instead of League laps.
 
-These are the changes of 0.7.6, which was tagged but not published because its macOS and
-Windows test jobs failed. 0.7.7 fixes those tests and changes nothing in the application.
+## Fixes
 
-## PyBoy RS 0.2.0
-
-PyBoy RS 0.2.0 follows real hardware timing, so the same presses from the same save play out
-differently than under 0.1.9. The emulator alone runs 6.8% faster on a deep Red save, 7.6% on
-a deep Gold save and 4.6% on a deep Crystal save.
-
-An 8-adventure library played from its newest backup for 30 minutes on this release. All 8
-adventures kept running with no restart or error, and all 8 newest checkpoints were in the new
-format.
+- Battles that could not end now end. In Red, Blue and Yellow, a battler held by a foe's Wrap
+  and put to sleep stayed asleep for about 200 turns, and the battle timeout reloaded the same
+  battle three times. The battler now hands over or leaves, and a battle reload that changed
+  nothing is not repeated.
+- Gold, Silver and Crystal legendary trips that waited forever now start. A Silver save with two legendary trips
+  swapped the party order on every decision and never started either. It now starts its trip
+  in 4 game minutes. A Silver Champion that patrolled Route 29 for hours, waiting on a hunt its
+  balls could not start, now buys balls or trains.
+- A trained-out Gold, Silver or Crystal adventure stays out of the reload loop. A Silver save
+  in a shiny loop reloaded 6 times with no progress over 1,600,000 frames, and now reloads 0
+  times.
+- The Gold, Silver and Crystal Bicycle step no longer holds the story while Rockets block the
+  bike shop door. On a Silver replay it held the story for 717,604 frames, and now for 15,608.
+- Red, Blue and Yellow walks no longer count a step the game held as a wall. The run picks up
+  the Pokémon Tower 6F Rare Candy when its ball is the only way on, and finishes the Seafoam
+  Islands current puzzle after any reload.
+- A gift, prize or pickup offered into a full bag no longer sends the run back for it forever.
+  The run makes room first, in all six games.
+- Red, Blue and Yellow no longer record a false level 100 from a party read the game is still
+  writing during a withdraw.
 
 ## Gameplay
 
-- The player rides the Bicycle in all six games once it has one and 20 rideable steps lie
-  ahead. Gold, Silver and Crystal register it to SELECT. Cycling Road stays closed.
-- After the League, Red, Blue and Yellow fetch HM02 and fly. On two deep Red saves, a League
-  win after the first took 75,876 and 76,022 frames on average instead of 154,822 and 144,407.
-- Battles press as soon as the game waits for a button. Over 40 saved training battles each,
-  the median battle took 1,466 frames instead of 1,749.5 in Gold and 1,793.5 instead of 2,074
-  in Red.
-- After the Hall of Fame, a TM still lying in a ball is picked up when it would help. Over 30
-  paired Red, Blue and Yellow runs, League wins rose from 17 to 20.
-- Gold, Silver and Crystal heal and pick the lead by the members that can fight where they
-  train. On a deep Gold save the trainee gained 37,246 experience an hour instead of 24,049.
+- Gold, Silver and Crystal trainees earn more on the training walk. Over postgame runs of
+  432,000 frames on seeds 7, 8 and 9, net experience per frame rose 2.10x in Gold, 1.79x in
+  Crystal and 1.08x in Silver.
+- A finished Red, Blue or Yellow adventure hunts better copies and trains them instead of
+  running the League back to back. On a finished Red save, the League's share of play time fell
+  from 72.2% to 13.1%, and better copies caught rose from 0 to 47.
+- After the Champion, a boxed Red, Blue or Yellow Pokémon with nothing left to learn walks to
+  level 100 at the Day Care. The PC and Pokédex pages show it there.
+- Red, Blue and Yellow catch a wanted wild Pokémon by one rule on every goal. On a Red postgame
+  save over three seeds of 5,000,000 frames, wanted foes caught rose from 38 to 61.
+- A Gold, Silver or Crystal Pokémon holding the Exp. Share, the Lucky Egg or another item a
+  plan wants never leaves with it. The item comes off first, or the trade stops and asks the
+  owner to free a bag slot.
 
-## For hosts
+## For hosts and contributors
 
-- Only the newest 1,000 repeat milestones keep their save and screenshot. Set
-  `EVENT_MILESTONE_SAVE_KEEP` and `EVENT_MILESTONE_SHOT_KEEP` to change the count, or to 0 to
-  keep all. The first of each kind stays forever: each badge, each new Pokédex entry, the first
-  win over each trainer and the first League victory. A trimmed repeat keeps its journal text.
-  Autosaves and other named saves are never touched. Each autosave clears at most 500, so a
-  long journal's backlog clears over its next hours of play.
-- Battle animations are a setting of each adventure, in its settings or on the new adventure
-  form, running or stopped. Off, battles skip move animations and play faster. The
-  `BATTLE_ANIMATIONS` setting never reached a Library adventure before, so every adventure
-  played with animations on. It is now what new adventures start with.
+- The Library database and each adventure's database now use SQLite's WAL mode, so a busy
+  read no longer fails a game's write. See Upgrading below.
+- A fresh `pip install pokesim` serves pages again. opentelemetry-api 1.46.0 made every page
+  answer 500 with FastAPI 0.165.1. The container image was never affected.
+- A login, setup or invite form sent at once by a password manager now waits for the page's
+  session instead of failing with "Reload this page before making changes".
+- A restart or rewind that cannot save the old game first stops and says why on the page.
+  Library startup with 16,941 journal saves took 2.5 s instead of 33.5 s with a cold cache.
+- A run that loops or stalls asks for help named by the kind of trouble. A held battle's alert
+  names the battle, for example "held in a trainer battle at Route 22".
+- For contributors, every save manifest names the cartridge bytes it was played on, and the
+  replay tools refuse other bytes.
 
-See the [changelog](../CHANGELOG.md#077) for every change.
+See the [changelog](../CHANGELOG.md#078) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.7`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.8`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore moves to 0.13.0 and PyBoy RS to 0.2.0.
+[installation guide](desktop.md). pokecore moves to 0.13.1 and PyBoy RS stays at 0.2.0.
 
-Adventures continue from their saves. Each adventure's save moves to the PyBoy RS 0.2 format at
-its first checkpoint. 0.7.5 refuses those saves with "Unsupported checkpoint emulator or state
-format", so a return to 0.7.5 needs the library backup taken before the upgrade.
+Adventures continue from their saves. 0.7.8 changes no table, index or schema version in the
+Library database or in any adventure's database, and saves keep their format. Some stored
+values gain new fields, and 0.7.8 reads values written by 0.7.7 as before.
 
-0.7.7 adds two indexes to the Library database and changes no table.
+At first open, the Library database and each adventure's database move to SQLite's WAL
+journal mode, which stays set in the file. Each can then have `-wal` and `-shm` files beside
+it, holding its newest changes. Copy a data folder only with PokeSim stopped or through a
+backup, and keep those files with their database. When you put a database back, remove the
+ones beside the old file first. To return to 0.7.7, restore the library backup taken before
+the upgrade.
