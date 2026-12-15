@@ -392,7 +392,7 @@ class Scenario:
     max_reloads: int = 2
     # An event type that must happen, such as badge or champion. Both generations also mark a new
     # Pokédex entry (owned) and a stand-down (stand_down). Gen II marks a timed hunt (timed_hunt), a
-    # ladder pick (rung) and a static legendary battle (legend). Red, Blue and Yellow mark a returned
+    # ladder pick (rung), a static legendary battle (legend) and a battle turn (turn). Red, Blue and Yellow mark a returned
     # walking event completed (event_return) and one more copy of a species another adventure asked
     # for (demand). Both mark a battle reload that brought the same battle back (repeat), which ends the
     # replay as it ends the application's reloads. Add a colon and a detail to name one, as in owned:61,
@@ -724,6 +724,7 @@ class Gen2Watch(PlannerMarks):
         self.collection = collection
         self.fought = None
         self.lit = None
+        self.turn = None
         self.reset_marks()
 
     def stand_downs(self):
@@ -732,13 +733,13 @@ class Gen2Watch(PlannerMarks):
 
     def marks(self, snapshot=None):
         """What the planner just did, as (kind, detail, title): a ladder pick, a timed hunt, a static
-        legendary battle, a move learned, a Pokédex entry or a stand-down.
+        legendary battle, a battle turn, a move learned, a Pokédex entry or a stand-down.
 
         These are not progress. A scenario can wait for one, and the same goal standing down more than
         three times in a row is a retry loop, which ``loop`` names.
         """
         policy = self.run.policy
-        found = self.legend_marks(snapshot) + self.flash_marks(snapshot)
+        found = self.legend_marks(snapshot) + self.flash_marks(snapshot) + self.turn_marks(snapshot)
         rung = getattr(policy, 'ladder_rung', None)
         if rung != self.rung and rung is not None:
             found.append(('rung', rung, f'The ladder picked {rung}'))
@@ -766,6 +767,17 @@ class Gen2Watch(PlannerMarks):
             ('legend', str(dex), f'Met {self.run.data.species[dex]["name"]}') for dex in sorted(fought - self.fought)]
         self.fought = fought
         return found
+
+    def turn_marks(self, snapshot):
+        """A battle turn passing (turn): the foe's HP, the party's HP, PP or status, or the bag changing in a battle,
+        so a battle held on one screen never shows it. The first look in a battle only sets it."""
+        if snapshot is None or not snapshot.valid or not snapshot.started or not getattr(snapshot, 'in_battle', 0):
+            self.turn = None
+            return []
+        turn = (snapshot.enemy_species, snapshot.enemy_hp, snapshot.items,
+                tuple((mon.species, mon.hp, tuple(mon.pp), mon.status) for mon in snapshot.party))
+        before, self.turn = self.turn, turn
+        return [] if before is None or before == turn else [('turn', None, 'A battle turn passed')]
 
     def flash_marks(self, snapshot):
         """Flash lighting a dark cave (flash), a PALETTE_DARK map whose snapshot turns ``flash`` on.
