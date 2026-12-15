@@ -197,7 +197,7 @@ def test_after_two_reloads_into_the_same_battle_the_next_goes_to_the_newest_save
 
 
 def test_a_save_before_the_battle_older_than_a_reload_reaches_is_not_loaded_and_help_names_the_battle(real_data, caplog):
-    from pokesim.gen2.same_battle import of, reach
+    from pokesim.runtime.same_battle import of, reach
     battle = wild(real_data)
     # The Gold run's save from before the stall was 21.8 million frames behind the battle it was held in.
     store = Saves([START + 5_000, START + 9_000], before=START - reach() - 1)
@@ -205,18 +205,21 @@ def test_a_save_before_the_battle_older_than_a_reload_reaches_is_not_loaded_and_
     read(emu, battle)
     land(emu, real_data, START + LIMIT + 1)
     land(emu, real_data, START + LIMIT + 1)
-    caplog.set_level(logging.ERROR, logger='pokesim.gen2')
+    caplog.set_level(logging.ERROR, logger='pokesim.runtime.same_battle')
     land(emu, real_data, START + LIMIT + 1)
     # Nothing loads: the run stays in the battle, whose backstop keeps cycling, and asks for help naming it.
     assert emu.loaded == ['auto-v1-0.state'] * 2 and emu.battle_frame == START
     reason = of(emu).refused
-    assert 'wild battle at Route 39' in reason
+    assert reason == ('The run is stuck in a wild battle at Route 39 that it cannot finish. The last save from before '
+                      'the battle is too old to go back to, so the run keeps trying to leave the battle by itself.')
     request = Supervisor().help_request(None, 0, battle=reason)
     assert request['reason'] == reason
     # The next stall in the battle loads nothing either and says nothing new.
     land(emu, real_data, START + 2 * LIMIT + 2)
     assert emu.loaded == ['auto-v1-0.state'] * 2 and of(emu).refused == reason
-    assert sum('older than' in record.getMessage() for record in caplog.records) == 1
+    # The counts stay in the log line, said once.
+    logged = [record.getMessage() for record in caplog.records if record.getMessage().startswith(reason)]
+    assert len(logged) == 1 and '2 reloads landed back in it' in logged[0] and f'reach {reach()} frames' in logged[0]
     # The battle ending clears it.
     read(emu, wild(real_data, in_battle=0))
     assert of(emu).refused is None

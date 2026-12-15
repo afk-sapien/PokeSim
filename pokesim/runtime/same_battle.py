@@ -1,28 +1,28 @@
-"""The battle a run is still in after a reload or a hold, so the battle's start survives them.
+"""The battle a run is still in after a reload or a hold, so the battle's start survives them, in all six games.
 
-Each reload or hold restarts the stuck clocks (Emulator._reset_watch), and it cleared the battle's start
-with them. A reload that landed inside the same battle then started it afresh, so the next reload counted
-back from the landing, its autosaves taken part way through the battle passed the autosave hold, and in
-a Gold run held 39 hours in one wild battle every save from before it rotated out. The start is kept now
-for a reload or hold that lands in the same battle, so the autosave hold and the reload's lookback count
-from the battle's real start. A hold restarts only the clock the timeout counts, as a ball thrown does
+Each reload or hold restarts the stuck clocks (Emulator._reset_watch in each generation), and it cleared the
+battle's start with them. A reload that landed inside the same battle then started it afresh, so the next reload
+counted back from the landing, its autosaves taken part way through the battle passed the autosave hold, and in
+a Gold run held 39 hours in one wild battle every save from before it rotated out. The start is kept now for a
+reload or hold that lands in the same battle, so the autosave hold and the reload's lookback count from the
+battle's real start. A hold restarts only the clock the timeout counts, as a ball thrown does
 (runtime/battle_clock.py), so it still waits a full timeout.
 
-After SAME_BATTLE_RELOADS reloads landed in the same battle, the next reload goes to the newest save from
-before it, kept autosaves and the save kept from before a stall alike. A save older than the furthest the
-ordinary reload goes back (``reach``) is never loaded, since it would throw away more play than any
-reload does. The run then stays in the battle, whose backstop (policy/still.py) keeps cycling its inputs,
-and asks the owner for help once, naming the battle.
+After SAME_BATTLE_RELOADS reloads landed in the same battle, the next reload goes to the newest save from before
+it, kept autosaves and the save kept from before a stall alike. A save older than the furthest the ordinary
+reload goes back (``reach``) is never loaded, since it would throw away more play than any reload does. The run
+then stays in the battle, whose backstop (runtime/battle_still.py) keeps cycling its inputs, and asks the owner
+for help once, naming the battle.
 """
 from __future__ import annotations
 
 import logging
 
 from .. import config
-from ..runtime.emulator import DAMAGED, readable_metadata
-from ..runtime.reload import FRAMES_PER_SECOND, settled
-from ..runtime.supervision import battle_key
-from ..runtime import capture
+from . import capture
+from .emulator import DAMAGED, readable_metadata
+from .reload import FRAMES_PER_SECOND, settled
+from .supervision import battle_key
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +43,14 @@ def of(emulator):
     if same is None:
         same = emulator.same_battle = SameBattle()
     return same
+
+
+def help_reason(kind, place, old):
+    """The owner's help request for a battle no reload may leave: plain words, no counts."""
+    why = ('The last save from before the battle is too old to go back to' if old else
+           'There is no save from before the battle to go back to')
+    return (f'The run is stuck in a {kind} battle at {place} that it cannot finish. {why}, so the run keeps trying '
+            f'to leave the battle by itself.')
 
 
 class SameBattle:
@@ -98,8 +106,8 @@ class SameBattle:
         return self.key is not None and battle_key(snapshot) == self.key and self.landed >= SAME_BATTLE_RELOADS
 
     def save_before(self, emulator):
-        """The newest settled save from before the battle that a reload may load, or None, with the reason
-        for the owner when there is none or it is older than ``reach``."""
+        """The newest settled save from before the battle that a reload may load, or None with the owner's
+        help reason and the detail for the log, when there is none or it is older than ``reach``."""
         store = emulator.store
         paths = list(store.autosaves())
         kept = capture.before(store)
@@ -117,13 +125,16 @@ class SameBattle:
             return best[0], None
         place = getattr(emulator.snapshot, 'map_name', '') or 'an unnamed place'
         kind = 'trainer' if self.key[1] == 2 else 'wild'
-        why = ('there is no save from before it' if best is None else
-               f'the newest save from before it is older than a reload goes back ({reach() // 3600} game minutes)')
-        return None, (f'The run is stuck in a {kind} battle at {place}. {SAME_BATTLE_RELOADS} reloads landed back in '
-                      f'it and {why}, so none was loaded.')
+        detail = (f'{self.landed} reloads landed back in it, ' +
+                  ('no settled save from before it' if best is None else
+                   f'the newest settled save from before it is {emulator.frame - best[1]} frames old') +
+                  f', reach {reach()} frames, none loaded')
+        return None, (help_reason(kind, place, best is not None), detail)
 
-    def refuse(self, reason):
-        """Keep ``reason`` for the status's help request, the same until the battle ends, and log it once."""
+    def refuse(self, refused):
+        """Keep the help reason of ``refused`` (reason, detail) for the status's help request, the same until
+        the battle ends, and log it once with its detail."""
         if self.refused is None:
-            log.error('%s', reason)
+            reason, detail = refused
+            log.error('%s (%s)', reason, detail)
             self.refused = reason

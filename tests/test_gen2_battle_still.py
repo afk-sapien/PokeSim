@@ -39,18 +39,19 @@ def battle(real_data, in_battle=1, party=None):
 
 def press(policy, snapshot, values, action, times):
     """The buttons the backstop lets through for ``action`` chosen ``times`` times in a row."""
+    from pokesim.gen2.policy import still
     out = []
     for _ in range(times):
         mem = SimpleNamespace(byte=lambda name: values.get(name, 0))
         policy.reads = symbol_reads(mem)
-        out.append(policy.battle_still.watch(policy, snapshot, mem, action).button)
+        out.append(still.watch(policy, snapshot, mem, action).button)
     return out
 
 
 def test_one_input_repeated_with_no_turn_passing_escalates_in_a_fixed_order(real_data):
     """The Gold run pressed Down at the no-PP refusal for 39 hours. Each time one input reaches the bound the
     battle step takes the next stage: B, then A, then a run in a wild battle, then a switch, then round again."""
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data)
     buttons = press(policy, snapshot, values, Action('down', 8, 40), 5 * N)
     assert [index for index, button in enumerate(buttons) if button != 'down'] == [N - 1, 2 * N - 1, 3 * N - 1,
@@ -61,7 +62,7 @@ def test_one_input_repeated_with_no_turn_passing_escalates_in_a_fixed_order(real
 
 
 def test_a_trainer_battle_is_never_run_from(real_data):
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data, in_battle=2)
     buttons = press(policy, snapshot, values, Action('a', 8, 24), 3 * N)
     assert [buttons[k * N - 1] for k in range(1, 4)] == ['b', 'a', 'Send']
@@ -70,14 +71,14 @@ def test_a_trainer_battle_is_never_run_from(real_data):
 
 def test_a_stage_that_cannot_be_taken_passes_to_the_next(real_data):
     """Alone in a trainer battle there is no run and no switch, so the round goes back to B."""
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, tasks = battle(real_data, in_battle=2, party=[member(), member(hp=0), member(egg=True)])
     buttons = press(policy, snapshot, values, Action('down', 8, 40), 3 * N)
     assert [buttons[k * N - 1] for k in range(1, 4)] == ['b', 'a', 'b'] and not tasks
 
 
 def test_a_turn_passing_starts_the_count_and_the_round_again(real_data):
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, _ = battle(real_data)
     assert press(policy, snapshot, values, Action('down'), N)[-1] == 'b'
     assert set(press(policy, snapshot, values, Action('down'), N - 1)) == {'down'}
@@ -89,7 +90,7 @@ def test_a_turn_passing_starts_the_count_and_the_round_again(real_data):
 
 def test_inputs_that_take_turns_count_each(real_data):
     """A and B in turn, as a refusal closed with B and the refused move picked again with A would be."""
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, _ = battle(real_data)
     buttons = []
     for _ in range(N):
@@ -98,8 +99,18 @@ def test_inputs_that_take_turns_count_each(real_data):
     assert buttons[:-2] == ['a', 'b'] * (N - 1) and buttons[-2] == 'b' and policy.battle_still.fired['b'] == 1
 
 
+def test_a_ball_thrown_is_a_turn_even_when_the_foe_does_nothing(real_data):
+    """A catch against a foe that splashes changes no HP, PP or status, but the ball leaves the bag."""
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
+    policy, snapshot, values, _ = battle(real_data)
+    snapshot.items = ((5, 10),)
+    assert set(press(policy, snapshot, values, Action('a'), N - 1)) == {'a'}
+    snapshot.items = ((5, 9),)
+    assert set(press(policy, snapshot, values, Action('a'), N - 1)) == {'a'}
+
+
 def test_a_wait_counts_as_an_input(real_data):
-    from pokesim.gen2.policy.still import BATTLE_STILL_INPUTS as N
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
     policy, snapshot, values, _ = battle(real_data)
     assert press(policy, snapshot, values, Action(None, 0, 24), N)[-1] == 'b'
 

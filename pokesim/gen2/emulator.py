@@ -33,7 +33,8 @@ from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, run_end
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
-from . import journal, same_battle
+from . import journal
+from ..runtime import same_battle
 from .ledger import balls
 from .policy import Policy, back_out
 from .release import headroom
@@ -701,7 +702,7 @@ class Emulator(EmulatorBase):
             return
         opponents = getattr(self, 'battle_opponents', None)
         if self.battle_frame is None or opponents is None:
-            # A reload or hold that left the run in the same battle keeps the battle's start (same_battle.py).
+            # A reload or hold that left the run in the same battle keeps the battle's start (runtime/same_battle.py).
             self.battle_frame, opponents = same_battle.of(self).land(snapshot, self.frame) or (self.frame, set())
         opponent = (snapshot.enemy_species, snapshot.enemy_level)
         if opponent not in opponents:
@@ -763,7 +764,7 @@ class Emulator(EmulatorBase):
         """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
         counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
         restored policy, so a reload never counts as one (stalls.run_ended). The battle's start is cleared
-        too, and kept aside for a reload or hold that leaves the run in the same battle (same_battle.py)."""
+        too, and kept aside for a reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
         same_battle.of(self).leave(getattr(self, 'snapshot', None), getattr(self, 'battle_frame', None),
                                    getattr(self, 'battle_opponents', None), self.frame)
         self.explored = set()
@@ -1064,7 +1065,7 @@ class Emulator(EmulatorBase):
             # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
         elif frame - self.screen_frame >= SCREEN_FRAMES and not getattr(snapshot, 'in_battle', 0):
-            # A battle that stops advancing is the battle backstop's (policy/still.py), whose stages a back-out
+            # A battle that stops advancing is the battle backstop's (runtime/battle_still.py), whose stages a back-out
             # would cut across.
             level = back_out(self.policy)
             self.screen_frame = frame

@@ -174,7 +174,7 @@ class Gen2Adapter:
             self.screen_key, self.screen_frame = screen, run.frame
         elif run.frame - self.screen_frame >= SCREEN_FRAMES and not snapshot.in_battle:
             # The guards back out of a screen that stopped changing, then mix in other buttons. A battle that
-            # stops advancing is the battle backstop's (policy/still.py).
+            # stops advancing is the battle backstop's (runtime/battle_still.py).
             from .policy import back_out
             back_out(run.policy)
             self.screen_frame = run.frame

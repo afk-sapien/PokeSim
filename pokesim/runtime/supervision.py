@@ -612,7 +612,7 @@ class Supervisor:
         """Ask the owner for a hand, the same in all six games, or None.
 
         A loop asks first, then ``battle``, the reason a run stuck in one battle did not reload out of it
-        (gen2/same_battle.py), then a stall, then ``invariant``, the request of an invariant counter that
+        (runtime/same_battle.py), then a stall, then ``invariant``, the request of an invariant counter that
         tripped (pokesim/invariants.py). ``full`` says a missing entry is left uncaught for want of a
         slot, with nothing in the PC that may go. It reads the boxes, so it is asked only when the run
         is not stalled. ``action`` is what the policy is doing.
