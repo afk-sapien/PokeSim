@@ -608,16 +608,19 @@ class Supervisor:
                 or until is not None and frames is not None and frames < until)
 
     def help_request(self, stall, frames, *, held=False, waiting=False, loop=None, full=lambda: False, action='',
-                     invariant=None):
+                     invariant=None, battle=None):
         """Ask the owner for a hand, the same in all six games, or None.
 
-        A loop asks first, then a stall, then ``invariant``, the request of an invariant counter that
+        A loop asks first, then ``battle``, the reason a run stuck in one battle did not reload out of it
+        (gen2/same_battle.py), then a stall, then ``invariant``, the request of an invariant counter that
         tripped (pokesim/invariants.py). ``full`` says a missing entry is left uncaught for want of a
         slot, with nothing in the PC that may go. It reads the boxes, so it is asked only when the run
         is not stalled. ``action`` is what the policy is doing.
         """
         if held:
             return None
+        if battle and not loop:
+            return {'reason': battle, 'action': action}
         if self.stuck(stall, frames, waiting=waiting, loop=loop):
             return {'reason': f'The run is caught in a loop. {loop}' if loop else STOPPED, 'action': action}
         if invariant:
