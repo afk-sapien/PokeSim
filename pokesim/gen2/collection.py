@@ -1275,7 +1275,8 @@ def journey(policy, snapshot, mem, Goal):
     offer('postgame', Tier.RACE, values.SMALL, 0, lambda: postgame.journey(policy, snapshot, mem, Goal, current_time),
           price=lambda goal: postgame_price(policy, snapshot))
     # The battle keeps a walking return of an owned legendary only for a better roll (release.keeps_another),
-    # so its trip is priced as one encounter of a better-DV hunt, not as a new entry.
+    # so with a copy held its trip is priced as one better-DV catch that gains a little each week it waits.
+    # With none held it is the species' copy, a new entry (return_price).
     for dex in sorted(policy.returned & set(snapshot.owned) & RETURNED_LEGENDS):
         offer('returned', *return_price(policy, snapshot, dex), LEGEND_FRAMES,
               lambda dex=dex: legends(policy, snapshot, Goal, returned={dex}))
@@ -1499,12 +1500,15 @@ RETURNED_LEGENDS = frozenset({243, 244, 245, 249, 250, 251})
 
 def return_price(policy, snapshot, dex):
     """The tier and value of a trip to the walking return of owned legendary ``dex``: a new entry when a
-    plan demands another copy, otherwise one better-DV catch against the best copy held."""
-    from .postgame import best_tail, catch_value
-    from ..policies.collection import HUNT_TIER
+    plan demands another copy, otherwise the rule Red, Blue and Yellow share (values.delivered_return),
+    from the copies held, the best one's tail and the days since the claim's delivery."""
+    from .postgame import best_tail
     if policy.demand.get(dex):
         return Tier.PROGRESS, values.NEW_ENTRY
-    return HUNT_TIER, catch_value(best_tail(policy.data, snapshot, dex))
+    mons = snapshot.party + snapshot.stored + tuple(mon for mon in getattr(snapshot, 'daycare', ()) if mon)
+    held = any(mon.species == dex and not mon.egg for mon in mons)
+    return values.delivered_return(held, best_tail(policy.data, snapshot, dex),
+                                   values.days_since(getattr(policy, 'returned_at', {}).get(dex)))
 
 
 def postgame_price(policy, snapshot):

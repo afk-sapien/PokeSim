@@ -42,6 +42,7 @@ def observe(host, snapshot, now):
     Returns ``(events, changed)``. A return or retry that restores an encounter writes the cartridge,
     so ``changed`` says the snapshot must be read again."""
     from . import returns
+    from .. import return_claims
     from .emulator import Event
     from .legendary import first_notice
     from .release import keeps_another
@@ -57,6 +58,7 @@ def observe(host, snapshot, now):
         policy.declined = set()
     ready, closed = returns.claims(store)
     policy.returned = ready | returns.returned_events(store)
+    policy.returned_at = return_claims.delivered_at(store)
     retries = host.legendary_recovery
     for species in retries.observe(snapshot, memory, now, repeat=ready, blocked=closed):
         changed = True

@@ -49,6 +49,7 @@ def observe(host, snap, now, *, returns=True):
         collection = getattr(policy, 'collection', None)
         from . import champion_shop, mew_returns, step_events
         from .legendary_returns import claims, observe as returns_observe
+        from .return_claims import delivered_at
         tracker = getattr(host, 'step_tracker', None)
         if tracker is not None:
             tracker.flush()
@@ -68,6 +69,7 @@ def observe(host, snap, now, *, returns=True):
         ready, closed = claims(store)
         if collection is not None:
             collection.returned_legendaries, collection.closed_legendaries = ready, closed
+            collection.returned_at = delivered_at(store)
         recovery_events, recovered = host.legendary_recovery.observe(snap, memory, now, repeat=ready,
                                                                      blocked=closed)
         restored |= recovered
@@ -91,7 +93,8 @@ def rows(db, generation):
     none. So do the Gold, Silver and Crystal Mew claims, which only a League reward opens.
 
     Wall-clock times stay out too, so two runs of one save write the same manifest and trace the
-    same game: when the step count began and when each claim last changed. Play reads neither."""
+    same game: when the step count began, when each claim last changed and when it was delivered.
+    The load dates them anew (put_rows)."""
     from .legendary_returns import STEPS
     from .return_claims import EVENT, MEW, SOURCE
     from .state import claims, domains, kv
@@ -100,22 +103,33 @@ def rows(db, generation):
     if STEPS in values:
         values[STEPS] = {name: value for name, value in values[STEPS].items() if name != 'started_at'}
     sources = (SOURCE, EVENT, MEW) if generation == 1 else (SOURCE, EVENT)
-    return {'kv': values, 'claims': [{field: row[field] for field in claims.FIELDS if field != 'ts'}
+    return {'kv': values, 'claims': [{field: row[field] for field in claims.FIELDS if field not in CLOCKS}
                                      for source in sources for row in claims.rows(db, source)]}
+
+
+# The claims fields a checkpoint leaves out (rows) and its load dates (put_rows).
+CLOCKS = ('ts', 'delivered_at')
 
 
 def put_rows(store, carried, generation):
     """Write the rows a checkpoint of ``generation`` carries (``rows``) into ``store``, in one
-    transaction. Each claim takes the load's time, as a claim written then would."""
+    transaction. Each claim takes the load's time, as a claim written then would, and so does a
+    delivered claim's delivery date."""
     import time
 
     from .state import claims, domains, kv
     now = time.time()
+
+    def value(row, field):
+        if field == 'ts':
+            return now
+        if field == 'delivered_at':
+            return now if row['state'] == claims.DELIVERED else None
+        return row[field]
     with store.transaction() as db:
         for domain in domains.carried(generation):
             if domain.key in carried['kv']:
                 kv.put(db, domain.key, carried['kv'][domain.key])
         db.executemany(f'INSERT OR REPLACE INTO claims({", ".join(claims.FIELDS)}) '
                        f'VALUES ({", ".join("?" * len(claims.FIELDS))})',
-                       [tuple(now if field == 'ts' else row[field] for field in claims.FIELDS)
-                        for row in carried['claims']])
+                       [tuple(value(row, field) for field in claims.FIELDS) for row in carried['claims']])

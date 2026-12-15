@@ -90,6 +90,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.monitor_tables = Tables(clock=lambda: self.clock)
         # Owned one-time encounters that a walking return brought back for another capture.
         self.returned = set()
+        # When each returned legendary's claim was delivered, by dex (return_claims.delivered_at).
+        self.returned_at = {}
         # The party seen at this PC visit, so a member deposited at it is no spare (pcvalue.VisitTeam).
         from ...pcvalue import VisitTeam
         self.visit_team = VisitTeam()

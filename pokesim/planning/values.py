@@ -5,6 +5,9 @@ legendary counts as one entry. Money has no worth of its own. It is worth what i
 is worth its prize only while the purse is short, and otherwise only the experience it pays. A shiny
 search is filler and gets no extra worth.
 """
+import time
+
+from .arbiter import Tier
 
 NEW_ENTRY = 1.0
 # A species' first level 100 credit.
@@ -15,6 +18,31 @@ PERFECT = 0.5
 QUALITY = 0.5
 # Filler such as a rematch the purse does not need, a marathon, exploring or a shiny search.
 SMALL = 0.05
+# The wall clock a waiting return's age is read from (days_since). Tests set their own.
+clock = time.time
+DAY = 86400
+
+
+def days_since(at, now=None):
+    """Whole days from wall-clock time ``at`` to ``now``, the clock's time unless given. None, a claim
+    with no delivery date, is 0 days, and so is a clock set back past ``at``."""
+    if at is None:
+        return 0
+    return max(0, int(((clock() if now is None else now) - at) // DAY))
+
+
+def delivered_return(held, odds, days):
+    """The tier and value of a trip to a walking return that waits delivered in the cartridge, for
+    both generations.
+
+    With no copy ``held`` in the party, the boxes or the Day Care, the catch is the species' copy:
+    a new entry. Otherwise the battle keeps it only for a better roll, one better-DV catch against the
+    best copy's tail ``odds``. A return the run leaves waiting gains SMALL for each week of the
+    ``days`` since its delivery, so it is fetched in the end and not left behind training forever.
+    """
+    if not held:
+        return Tier.PROGRESS, NEW_ENTRY
+    return Tier.UPGRADE, quality_catch(odds) + SMALL * days / 7
 
 
 def quality_catch(odds):

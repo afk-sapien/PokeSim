@@ -257,7 +257,8 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None):
     release bars by species): it pays the targets met until one passes (passing_frames) and is worth the
     drop in the species' best DV tail that a passing copy brings. A
     hunt for another copy of a registered species sits in HUNT_TIER, below training for a credit.
-    A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
+    A legendary or event return waiting delivered is priced by values.delivered_return, for both
+    generations. A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
     """
     method, sid = project['method'], project.get('species')
     chance = (hunt_chance(tails, sid, bars) if project.get('dv_hunt') and tails.get(sid) is not None
@@ -278,6 +279,11 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None):
     elif method == 'day_care':
         # The Day Care walks its copy to 100, so an errand for a family short of its credit counts as training.
         tier, value = (Tier.UPGRADE, values.LEVEL_100) if project.get('mastery_needed') else (Tier.FILLER, values.SMALL)
+    elif project.get('legendary_return') or project.get('event_return') and method != 'return_fossil':
+        # A walking return waiting in the cartridge, priced by the rule Gold, Silver and Crystal share. A
+        # project a goal saved before it carried ``held`` reads the Pokédex, as it was priced then.
+        tier, value = values.delivered_return(bool(project.get('held', dex(sid) in owned)),
+                                              tails.get(sid, 100) / 100, project.get('return_days', 0))
     elif legendary_project(project):
         # A returned legendary the Pokédex already has is a repeat, not an entry.
         tier, value = (Tier.PROGRESS, values.NEW_ENTRY) if dex(sid) not in owned else (Tier.UPGRADE, values.SMALL)
@@ -485,6 +491,15 @@ def held_count(snapshot, species):
     stored = snapshot.stored_pokemon
     boxed = [(sid, level) for box, sid, level, nick in stored] if stored else snapshot.boxed_pokemon
     return sum(mon.species == species for mon in snapshot.party) + sum(sid == species for sid, level in boxed)
+
+
+def returned(snapshot, species, at):
+    """What a walking return of ``species`` delivered at wall-clock time ``at`` carries into its price
+    (values.delivered_return): whether a copy is held in the party, the boxes or the Day Care, and the
+    whole days it has waited. The days, not the time, so the project a goal saves stays the same."""
+    daycare = getattr(snapshot, 'daycare', None)
+    return {'held': held_count(snapshot, species) > 0 or daycare is not None and daycare.species == species,
+            'return_days': values.days_since(at)}
 
 
 GIFT_METHODS = {'gift', 'fossil'}
@@ -2023,7 +2038,8 @@ class Collection:
                 event_key = self.returned_event(sid, source)
                 if event_key:
                     project.update(event_return=event_key, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                   needed_capture=dex(sid) not in s.owned)
+                                   needed_capture=dex(sid) not in s.owned,
+                                   **returned(s, sid, self.returned_events[event_key].get('delivered_at')))
                 elif mode == 'fossil' and dex(sid) in s.owned:
                     project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
                 if mode in REPEATABLE:
@@ -2070,7 +2086,8 @@ class Collection:
                     project['legendary'] = True
                     if dex(sid) in getattr(self, 'returned_legendaries', ()):
                         project.update(legendary_return=True, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                       needed_capture=dex(sid) not in s.owned)
+                                       needed_capture=dex(sid) not in s.owned,
+                                       **returned(s, sid, getattr(self, 'returned_at', {}).get(dex(sid))))
                 goal = kinds.rules(project['method']).target(kinds.View(self, s), project)
                 if not goal or not goal.targets:
                     skip(project, NO_STEP)

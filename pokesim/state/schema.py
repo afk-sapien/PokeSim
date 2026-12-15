@@ -9,7 +9,8 @@ Version 1 is the shape every database had before versions. A database from befor
 any part of it, so migration 1 creates what is missing and runs the column checks and the one-time
 changes that each start used to run. Version 2 adds the claims ledger (pokesim/state/claims.py).
 Version 3 moves the legendary returns' tickets into its rows (pokesim/return_claims.py), version 4
-the event returns' tickets, and version 5 the Mew returns' delivered counts.
+the event returns' tickets, and version 5 the Mew returns' delivered counts. Version 6 dates each
+delivered claim (claims.delivered_at).
 """
 from contextlib import closing
 import logging
@@ -157,26 +158,44 @@ def _version_2(db):
     adopt(db)
 
 
+def _delivered_at(db):
+    """The claims column version 6 adds, on a ledger an older PokeSim made. Versions 3 to 5 write rows
+    as claims.put writes them now, which fills it, so they add it first too."""
+    if 'delivered_at' not in _columns(db, 'claims'):
+        db.execute('ALTER TABLE claims ADD COLUMN delivered_at REAL')
+
+
 def _version_3(db):
     """The legendary returns' tickets, both generations, moved from their kv values into claims rows."""
     from ..return_claims import adopt
+    _delivered_at(db)
     adopt(db)
 
 
 def _version_4(db):
     """The event returns' tickets, both generations, moved into claims rows and walking clocks."""
     from ..return_claims import adopt_events
+    _delivered_at(db)
     adopt_events(db)
 
 
 def _version_5(db):
     """The Mew returns' delivered counts, both generations, moved into claims rows."""
     from ..return_claims import adopt_mew
+    _delivered_at(db)
     adopt_mew(db)
 
 
-MIGRATIONS = {1: _version_1, 2: _version_2, 3: _version_3, 4: _version_4, 5: _version_5}
-VERSION = 5
+def _version_6(db):
+    """When each delivered claim was delivered. A delivered row's last write was its delivery, since no
+    write rewrote a delivered row in place, so its ts is the date. A row a version 3 to 5 migration moved
+    has that migration's time, so its age only counts from then."""
+    _delivered_at(db)
+    db.execute("UPDATE claims SET delivered_at=ts WHERE state='delivered'")
+
+
+MIGRATIONS = {1: _version_1, 2: _version_2, 3: _version_3, 4: _version_4, 5: _version_5, 6: _version_6}
+VERSION = 6
 
 
 def version(db):
