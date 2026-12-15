@@ -32,7 +32,7 @@ from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
 from .shopping import ShoppingController
-from .catch_watch import CatchWatch, hunt_label
+from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
                          legendary_project, reserve_allows, snorlax_project)
@@ -258,7 +258,7 @@ class StrategicPolicy(Policy):
         self.battle_still = BattleStill()
         # Run attempts the battle stance made over the whole run, which the replay audit reads.
         self.flees = Counter()
-        self.catch_watch = CatchWatch()
+        self.catch_watch = CatchWatch(hunt=lambda: hunt_name(self.collection.project, gen1_name))
         # The PlayClock frame of the latest decision, never saved. The detour's waits count on it, so a
         # reload neither restarts nor stretches them.
         self.clock = 0

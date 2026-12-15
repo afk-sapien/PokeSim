@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from pokesim import pcvalue
 from pokesim.policies.battle import W_ENEMY_MON, Decision, choose_battle
-from pokesim.policies.catch_watch import CatchWatch, hunt_label
+from pokesim.policies.catch_watch import TALLY_CHECK, CatchWatch, gen1_name, hunt_label, hunt_name
 from pokesim.policies.collection import Collection
 from pokesim.planning.stance import HUNT
 from pokesim.strategy_data import ITEMS, SPECIES
@@ -205,14 +205,72 @@ def test_a_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_and_r
     assert watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.SPARE) == (
         f'A wild hunt target was refused: spare, fish hunt, {pidgey}, roll unknown')
     end(watch)
-    # A target no hunt is for, a returned legendary or a DV hunt's other species on its map, logs the same line.
-    assert watch.decided(wild, Decision('fight'), 'no hunt', pcvalue.SPARE, roll=0.25) == (
+    # A target no hunt is for, a returned legendary or a DV hunt's other species on its map, is counted (the
+    # next test), unless it is shiny or a catch rule wants it (CatchWatch.wanted): those log the same line.
+    assert watch.decided(wild, Decision('fight'), 'no hunt', pcvalue.SPARE, roll=0.25) is None
+    end(watch)
+    assert watch.decided(replace(wild, enemy_shiny=True), Decision('fight'), 'no hunt', pcvalue.SPARE, roll=0.25) == (
+        f'A wild hunt target was refused: spare, no hunt, {pidgey}, roll 0.25')
+    end(watch)
+    assert watch.decided(wild, Decision('item', catch=True), 'no hunt', pcvalue.SPARE, roll=0.25) == (
         f'A wild hunt target was refused: spare, no hunt, {pidgey}, roll 0.25')
     end(watch)
     # A kept target and a trainer's copy log nothing.
     assert watch.decided(wild, Decision('item', catch=True), 'fish hunt', None) is None
     end(watch, boxed=4)
     assert watch.decided(replace(wild, in_battle=2), Decision('fight'), 'fish hunt', pcvalue.SPARE) is None
+
+
+def test_refusals_of_foes_no_hunt_is_for_are_one_line_each_once_the_hunt_ends(caplog):
+    # A DV hunt's other species on its map logged one refused line a battle. They are counted by species and
+    # reason while the hunt runs, and each count is one line once it ends or stands down.
+    running = ['fish DV hunt for Rattata']
+    watch = CatchWatch(hunt=lambda: running[0])
+    pidgey, spearow = SPECIES[sid(16)]['name'], SPECIES[sid(21)]['name']
+
+    def meet(species, reason, roll=None):
+        wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,), enemy_species=sid(species))
+        line = watch.decided(wild, Decision('fight'), 'no hunt', reason, roll=roll)
+        end(watch)
+        return line
+
+    def step(frame):
+        watch.observe(snap(party=(mon(),), items=BAG, box_counts=(3,), frame=frame), memory(30))
+
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        assert {meet(16, pcvalue.SPARE, 0.5), meet(16, pcvalue.SPARE, 0.01234), meet(16, pcvalue.SPARE, 0.25),
+                meet(16, pcvalue.PUSHES_OUT, 0.03), meet(21, pcvalue.SPARE)} == {None}
+        # While the hunt runs nothing is written, however long it runs.
+        step(10 * TALLY_CHECK)
+        assert not caplog.records
+        running[0] = None
+        step(11 * TALLY_CHECK)
+    assert [record.getMessage() for record in caplog.records] == [
+        f'Wild foes were refused over a hunt: spare, fish DV hunt for Rattata, {pidgey}, count 3, rolls 0.0123 to 0.5',
+        f'Wild foes were refused over a hunt: rarer copy, fish DV hunt for Rattata, {pidgey}, count 1, '
+        'rolls 0.03 to 0.03',
+        f'Wild foes were refused over a hunt: spare, fish DV hunt for Rattata, {spearow}, count 1, rolls unknown']
+    caplog.clear()
+    # A count starts again with the next hunt, and a refusal that meets a new hunt writes the old one's first.
+    with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
+        meet(16, pcvalue.SPARE, 0.5)
+        running[0] = 'surf DV hunt for Tentacool'
+        meet(16, pcvalue.SPARE, 0.75)
+        assert [record.getMessage() for record in caplog.records] == [
+            f'Wild foes were refused over a hunt: spare, no hunt, {pidgey}, count 1, rolls 0.5 to 0.5']
+        # A load keeps the count: the hunt it belongs to has not ended.
+        watch.reset()
+        running[0] = None
+        step(12 * TALLY_CHECK + 1)
+    assert caplog.records[-1].getMessage() == (
+        f'Wild foes were refused over a hunt: spare, surf DV hunt for Tentacool, {pidgey}, count 1, rolls 0.75 to 0.75')
+
+
+def test_the_running_hunt_is_named_by_its_label_and_species():
+    assert hunt_name(None, gen1_name) is None
+    assert hunt_name(FISH, gen1_name) == f'fish hunt for {SPECIES[0x99]["name"]}'
+    # A shiny session names no species: any shiny on its map is its target.
+    assert hunt_name({'method': 'grass', 'shiny': True, 'species': None}, gen1_name) == 'grass shiny hunt'
 
 
 def test_a_park_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal(caplog, monkeypatch):

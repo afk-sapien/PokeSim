@@ -63,10 +63,12 @@ def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_
         f'A wild hunt target was refused: spare, grass DV hunt, {data.species[PIDGEY]["name"]}, roll 0.0312']
 
 
-def test_a_returned_target_the_pc_refuses_logs_the_same_line_with_no_hunt(data, monkeypatch, caplog):
+def test_a_returned_target_the_pc_refuses_is_counted_until_the_hunt_changes(data, monkeypatch, caplog):
     # Only a hunt's own target logged its refusal, so a returned or requested copy the keep rule refused left
-    # no line to read its species and roll from.
-    from pokesim.gen2 import release
+    # no line to read its species and roll from. It is counted under the running hunt, none here, and the
+    # count is one line once a hunt starts.
+    from pokesim.gen2 import postgame, release
+    from pokesim.policies.catch_watch import TALLY_CHECK
     monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: False)
     monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.PUSHES_OUT, 0.5))
     policy = policy_for(data)
@@ -75,11 +77,19 @@ def test_a_returned_target_the_pc_refuses_logs_the_same_line_with_no_hunt(data, 
     snapshot = wild(data, SENTRET, {RAIKOU, SENTRET}, [(data.items['ULTRA_BALL'], 20)])
     mem = plain_memory()
     reading(policy, mem)
+    assert policy.running_hunt() is None
     with caplog.at_level(logging.INFO, WATCH):
         policy.battle(snapshot, mem)
         policy.battle(snapshot, mem)
+        assert not caplog.records
+        monkeypatch.setattr(postgame, 'running_search', lambda policy: (
+            {'species': PIDGEY, 'map': 1, 'method': 'grass'}, {'kind': 'quality', 'species': PIDGEY}))
+        assert policy.running_hunt() == f'grass DV hunt for {data.species[PIDGEY]["name"]}'
+        snapshot.in_battle, snapshot.frame = 0, TALLY_CHECK
+        policy.catch_watch.observe(snapshot, mem)
     assert [record.getMessage() for record in caplog.records] == [
-        f'A wild hunt target was refused: rarer copy, no hunt, {data.species[SENTRET]["name"]}, roll 0.5']
+        f'Wild foes were refused over a hunt: rarer copy, no hunt, {data.species[SENTRET]["name"]}, count 1, '
+        'rolls 0.5 to 0.5']
 
 
 def test_a_catch_target_that_leaves_uncaught_logs_how_it_ended_and_the_balls_left_by_class(data, caplog):

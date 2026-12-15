@@ -12,9 +12,13 @@ battle or at its first step out. A park battle and the
 Bug-Catching Contest throw their own balls, so neither is ever watched.
 
 A target the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep rule
-release.keeps_another) logs one line a wild battle with the class of the refusal, the hunt that met it or
-'no hunt', the species and the roll, the met copy's DV rarity (pcvalue.Worth.rarity), so a refusal can be
-checked against the PC it was made on.
+release.keeps_another) is told with the class of the refusal, the species and the roll, the met copy's DV
+rarity (pcvalue.Worth.rarity), so a refusal can be checked against the PC it was made on. The running hunt's
+own target, a shiny and a foe a catch rule wants (wanted) log one line a wild battle at once, with the hunt
+that met it or 'no hunt'. Any other, such as a DV hunt's other species on its map, is counted by species and
+reason while the running hunt lasts, and each count is one line, with its lowest and highest roll, once that
+hunt ends or stands down, read at most every TALLY_CHECK frames. A load keeps the counts, and a restart loses
+them.
 
 A wild foe the keep test took (target_kept) gives one catch receipt once a copy more is held, in the
 battle or at its first step out (receipt). A repeat counts the larger of these receipts and the copies
@@ -31,6 +35,9 @@ log = logging.getLogger(__name__)
 
 # The class of each refusal reason (pcvalue.worth) in the refused line. Any other reason is 'other'.
 REFUSALS = {PUSHES_OUT: 'rarer copy', SPARE: 'spare', UPGRADE_ONLY: 'reserve'}
+
+# Frames between reads of whether the hunt that counted refusals still runs, ten seconds of play.
+TALLY_CHECK = 600
 
 # The balls of each class by item name, in the line's order. Gold, Silver and Crystal add Kurt's and the
 # other special balls as one class.
@@ -83,17 +90,31 @@ def hunt_label(project, species):
                                   'shiny' if project.get('shiny') else None, 'hunt')))
 
 
+def hunt_name(project, name):
+    """The running hunt as the counted refusal line names it: its label (hunt_label) and the species it is
+    for, by ``name``, or None when no hunt runs. A shiny session's names no species."""
+    if not project:
+        return None
+    species = project.get('species')
+    label = hunt_label(project, species)
+    return label if species is None else f'{label} for {name(species)}'
+
+
 class CatchWatch:
-    def __init__(self, balls=balls, foe_hp=gen1_foe_hp, name=gen1_name):
+    def __init__(self, balls=balls, foe_hp=gen1_foe_hp, name=gen1_name, hunt=lambda: None):
         """``balls`` reads the bag's balls by class (ball_counter), ``foe_hp`` the foe's HP from the
-        snapshot and memory of a battle step, and ``name`` a species' name from the id its snapshot holds."""
-        self.balls, self.foe_hp, self.name = balls, foe_hp, name
+        snapshot and memory of a battle step, ``name`` a species' name from the id its snapshot holds, and
+        ``hunt`` the running hunt's name (hunt_name), or None."""
+        self.balls, self.foe_hp, self.name, self.hunt = balls, foe_hp, name, hunt
         self.battle = None
         self.refused = False
         self.kept = None
         # Whether the battle's latest decision is a catch rule's that is no run (wanted), which the battle
         # backstop's run stage reads.
         self.wanted = False
+        # The refusals counted while the hunt ``counted`` runs: [count, lowest roll, highest roll] by species
+        # name and refusal class, and the frame its end was last read at.
+        self.counts, self.counted, self.checked = {}, None, 0
 
     def reset(self):
         """A load drops the battle being watched and its kept target."""
@@ -129,18 +150,43 @@ class CatchWatch:
             self.battle['last'] = kind
 
     def target_refused(self, snapshot, hunt, refusal, roll=None, species=None):
-        """Each catch rule's answer for the foe. The first ``refusal`` of a target in a wild battle, a hunt's
-        or not, logs the refused line, which it returns, and None otherwise. ``species`` is the refused copy's,
-        the foe's unless given, and ``roll`` its DV rarity, None when that cannot be told. The park battle,
-        whose balls are not the bag's, asks only this."""
+        """Each catch rule's answer for the foe. The first ``refusal`` of a target in a wild battle logs the
+        refused line, which it returns, when ``hunt`` hunts it, it is shiny or a catch rule wants it, and is
+        counted (count) otherwise. ``species`` is the refused copy's, the foe's unless given, and ``roll`` its
+        DV rarity, None when that cannot be told. The park battle, whose balls are not the bag's, asks only
+        this."""
         if not refusal or snapshot.in_battle != 1 or self.refused:
             return None
         self.refused = True
         name = self.name(snapshot.enemy_species if species is None else species)
-        line = (f'A wild hunt target was refused: {REFUSALS.get(refusal, "other")}, {hunt}, {name}, '
+        reason = REFUSALS.get(refusal, 'other')
+        if hunt == 'no hunt' and not getattr(snapshot, 'enemy_shiny', False) and not self.wanted:
+            self.count(name, reason, roll)
+            return None
+        line = (f'A wild hunt target was refused: {reason}, {hunt}, {name}, '
                 f'roll {"unknown" if roll is None else format(roll, ".3g")}')
         log.info(line)
         return line
+
+    def count(self, name, reason, roll):
+        """Counts a refusal under the running hunt, first writing the counts of a hunt that has ended."""
+        running = self.hunt()
+        if running != self.counted:
+            self.write_counts()
+            self.counted = running
+        entry = self.counts.setdefault((name, reason), [0, None, None])
+        entry[0] += 1
+        if roll is not None:
+            entry[1] = roll if entry[1] is None else min(entry[1], roll)
+            entry[2] = roll if entry[2] is None else max(entry[2], roll)
+
+    def write_counts(self):
+        """Logs one line for each species and refusal class counted under the hunt, and clears them."""
+        for (name, reason), (number, low, high) in self.counts.items():
+            rolls = 'unknown' if low is None else f'{low:.3g} to {high:.3g}'
+            log.info(f'Wild foes were refused over a hunt: {reason}, {self.counted or "no hunt"}, {name}, '
+                     f'count {number}, rolls {rolls}')
+        self.counts.clear()
 
     def target_kept(self, snapshot):
         """The keep test took the wild foe as a hunt's or a return's target (Collection.repeat_target). The
@@ -164,7 +210,12 @@ class CatchWatch:
 
     def observe(self, snapshot, mem):
         """Each step. Logs and returns the line once the watched battle has ended with its target uncaught
-        and a ball still in the bag, and returns None otherwise."""
+        and a ball still in the bag, and returns None otherwise. Writes the refusal counts once the hunt
+        they were counted under has ended."""
+        if self.counts and abs(snapshot.frame - self.checked) >= TALLY_CHECK:
+            self.checked = snapshot.frame
+            if self.hunt() != self.counted:
+                self.write_counts()
         if not snapshot.in_battle:
             self.refused = self.wanted = False
         if self.battle is None:

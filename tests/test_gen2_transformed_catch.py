@@ -57,12 +57,16 @@ def test_a_transformed_ditto_is_not_thrown_the_master_ball(real_data):
 
 
 def test_the_keep_rule_judges_the_ditto_by_its_own_dvs(real_data, monkeypatch):
+    from pokesim import pcvalue
     from pokesim.gen2 import postgame, release
     policy = policy_for(real_data)
     policy.capture_move = lambda *args, **kwargs: None
-    seen = []
+    seen, rolled = [], []
     monkeypatch.setattr(release, 'keeps_another',
                         lambda policy, snapshot, dex, level=5, dvs=None: seen.append((dex, dvs)) and False)
+    # The refused line's roll is the same Ditto's.
+    monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None: rolled.append(
+        (dex, dvs)) or pcvalue.Worth(False, pcvalue.SPARE, 0.5))
     monkeypatch.setattr(postgame, 'quality_species', lambda policy: DITTO)
     snapshot = meeting(real_data, owned={RAIKOU, DITTO}, balls=[(real_data.items['ULTRA_BALL'], 20)])
     mem = transformed_memory()
@@ -72,3 +76,4 @@ def test_the_keep_rule_judges_the_ditto_by_its_own_dvs(real_data, monkeypatch):
     policy.reads.enemy.shown_dvs = b'\xff\xff'
     policy.battle(snapshot, mem)
     assert seen and seen[0] == (DITTO, (0, 0, 0, 0, 0))
+    assert rolled == [(DITTO, (0, 0, 0, 0, 0))]

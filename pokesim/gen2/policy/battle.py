@@ -336,6 +336,12 @@ class BattlePart:
             return Action('a', 8, 40)
         return Action('a', 8, 24)
 
+    def running_hunt(self):
+        """The running hunt as the counted refusal line names it (policies.catch_watch.hunt_name), or None."""
+        from ...policies.catch_watch import hunt_name
+        from ..postgame import hunt_project
+        return hunt_name(hunt_project(self), self.catch_watch.name)
+
     def watch_catch(self, snapshot, species, catch, refused, floor):
         """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
         at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
