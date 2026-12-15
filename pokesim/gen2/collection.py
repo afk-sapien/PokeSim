@@ -17,8 +17,8 @@ from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
 from ..planning.monitor import SPENT, STOOD_DOWN
-from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, setup_key,
-                        spend, stand_down, standing_down, train_key)
+from .standdown import (DECISION_FRAMES, exhausted, forget, forget_hunt, hold_key, hunt_count, hunt_key, rung_key,
+                        search_expected, setup_key, spend, stand_down, standing_down, train_key)
 from .standdown import bound as standdown_bound
 from .standdown import monitor as standdown_monitor
 from . import kinds
@@ -276,7 +276,8 @@ def travelling(snapshot, row):
 
 
 def observe_search(policy, snapshot):
-    """Count each decision a hunt spends searching against its species, across target restarts.
+    """Count each decision a hunt spends searching against its species at its site (standdown.hunt_count), the
+    site its budget is priced for, across target restarts there.
 
     The search counted is the running one (postgame.running_search): a postgame search whose goal holds
     the plan, else the Pokédex hunt's target. A target kept while training, storage or another errand
@@ -316,7 +317,7 @@ def observe_search(policy, snapshot):
         if travelling(snapshot, row) or (catching(snapshot, row['species'])
                                          and row['species'] not in item_hunts(policy, snapshot)):
             return
-        spend(policy, key, row['expected'])
+        spend(policy, key, row['expected'], count=hunt_count(row['species'], row))
         charge(policy, frames, key, pace(row), row)
         return
     if travelling(snapshot, row):
@@ -326,7 +327,8 @@ def observe_search(policy, snapshot):
         events = ('catch',) if caught > activity.get('counted', 0) else ()
         activity['counted'] = caught
         expected = activity.get('expected') or search_expected(row.get('chance', 10))
-        spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0)
+        spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0,
+              count=hunt_count(activity['species'], row))
         charge(policy, frames, 'quality', pace(row), activity)
     elif activity['kind'] == 'shiny':
         # A shiny search is for any wild battle on its map, so each one met is its progress. It stands
@@ -1761,8 +1763,8 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
         key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
-            # Caught, or its item found: the search is done, so its spent decisions go too.
-            forget(policy, key)
+            # Caught, or its item found: the search is done, so what it spent at each site goes too.
+            forget_hunt(policy, target['species'])
         elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
             stand_down_refused(policy, snapshot, target['species'])
             floored(policy, target['species'])

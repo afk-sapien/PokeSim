@@ -15,7 +15,7 @@ from ..planning.goals import GoalRun, Rules
 from ..stalls import ended
 from . import postgame as pg
 from .ledger import hunt_balls
-from .standdown import forget, hunt_key, standing_down, train_key
+from .standdown import forget, forget_hunt, hunt_key, standing_down, train_key
 
 
 class Kind(Rules):
@@ -187,7 +187,7 @@ class Quality(Activity):
         species = str(activity['species'])
         data['searches'] = {**data['searches'], species: data['searches'].get(species, 0) + 1}
         data['effort'] = {**data.get('effort', {}), species: list(pg.effort(policy, activity['species'], activity))}
-        forget(policy, hunt_key(activity['species']))
+        forget_hunt(policy, activity['species'])
 
     def label(self, policy, activity):
         return f'Search for a stronger {policy.data.species[activity["species"]]["name"]}'
