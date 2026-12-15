@@ -329,7 +329,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
             self.flee_tries, self.fleeing = 0, False
-            self.battle_still.clear()
+            self.battle_still.left()
         if self.rescue:
             self.mode = 'finding another approach'
             self.backing_out = True

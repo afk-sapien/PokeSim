@@ -534,7 +534,7 @@ class StrategicPolicy(Policy):
             # The one owner of a battle that is not advancing (runtime/battle_still.py).
             actions = still.watch(self, ctx, actions)
         else:
-            self.battle_still.clear()
+            self.battle_still.left()
         ballot, self.committing = self.committing, None
         if self.detour.ran is not None:
             # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still

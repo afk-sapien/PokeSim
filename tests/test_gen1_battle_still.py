@@ -4,6 +4,7 @@ The backstop is the one owner of a battle that is not advancing in all six games
 repeated BATTLE_STILL_INPUTS times with no turn passing escalates B, then A, then a run in a wild battle, then a
 switch.
 """
+import logging
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
@@ -143,6 +144,19 @@ def test_a_ball_thrown_is_a_turn_even_when_the_foe_does_nothing():
     press(policy, s, memory, N - 1)
     s = replace(s, items=((4, 4),))
     assert press(policy, s, memory, N - 1) == ['a'] * (N - 1)
+
+
+def test_a_battle_not_advancing_logs_its_first_escalation_and_its_counts_once_left(caplog):
+    """Two lines a battle, whatever its length: a battle that never ends still shows once in the log."""
+    policy, s, memory, _ = stuck()
+    with caplog.at_level(logging.INFO, 'pokesim.runtime.battle_still'):
+        press(policy, s, memory, 3 * N)
+        press(policy, replace(s, in_battle=0), memory, 2)
+        press(policy, s, memory, N - 1)
+        press(policy, replace(s, in_battle=0), memory, 1)
+    assert [record.getMessage() for record in caplog.records if record.name == 'pokesim.runtime.battle_still'] == [
+        f'A battle is not advancing: the input a repeated {N} times with no turn passing, so the backstop takes b',
+        'A battle that was not advancing was left after 3 escalations: b 1, a 1, run 1, switch 0']
 
 
 def test_leaving_the_battle_clears_the_count():

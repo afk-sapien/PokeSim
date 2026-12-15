@@ -1,4 +1,5 @@
 """The battle backstop: one input repeated with no turn passing escalates B, A, run (wild only), then switch."""
+import logging
 import os
 from types import SimpleNamespace
 
@@ -59,6 +60,18 @@ def test_one_input_repeated_with_no_turn_passing_escalates_in_a_fixed_order(real
     assert [buttons[k * N - 1] for k in range(1, 6)] == ['b', 'a', 'Flee', 'Send', 'b']
     assert [type(task).__name__ for task in tasks] == ['Flee', 'Send'] and tasks[1].slot == 1
     assert policy.mode.startswith('Battle not advancing')
+
+
+def test_a_battle_not_advancing_logs_its_first_escalation_and_its_counts_once_left(real_data, caplog):
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
+    policy, snapshot, values, _ = battle(real_data)
+    with caplog.at_level(logging.INFO, 'pokesim.runtime.battle_still'):
+        press(policy, snapshot, values, Action('down', 8, 40), 4 * N)
+        policy.battle_still.left()
+        policy.battle_still.left()
+    assert [record.getMessage() for record in caplog.records if record.name == 'pokesim.runtime.battle_still'] == [
+        f'A battle is not advancing: the input down repeated {N} times with no turn passing, so the backstop takes b',
+        'A battle that was not advancing was left after 4 escalations: b 1, a 1, run 1, switch 1']
 
 
 def test_a_trainer_battle_is_never_run_from(real_data):
