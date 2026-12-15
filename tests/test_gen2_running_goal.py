@@ -5,7 +5,7 @@ keeps its target meanwhile. The search read charges the running goal (collection
 postgame.running_search), and the goal watch takes the running goal for the no-progress guards
 (standdown.goal_key and standdown.hunt, through kinds.running). With a search suspended on one map and the
 target hunted on another, the watch held the search, so the frames charged to the hunt spared nothing
-(invariants.spare) and the targets met on the hunt's map never counted as found (progress_events.encounter).
+(invariants.spare) and the battles on the hunt's map never kept it healthy (progress_events.encounter).
 """
 from types import SimpleNamespace
 
@@ -78,19 +78,20 @@ def test_a_suspended_search_is_never_the_goal_watchs_key(kind):
 
 def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_suspended():
     """End to end: a shiny search suspended on its map and the target hunted on another. The hunt's charge
-    goes to the key the watch holds, so a healthy hunt spares its frames, and the target met on the hunt's own
-    map counts as found."""
+    goes to the key the watch holds, so a healthy hunt spares its frames, and a battle on the hunt's own map
+    is its last battle."""
     owner = policy()
     owner.collection['postgame'] = {'activity': search('shiny', suspended=True)}
     host, store = worker()
     here = SimpleNamespace(map=TARGET_MAP, in_battle=0)
     decide(owner, host, store, here, frames=0)
+    met = host.play_clock.frames
     for _ in range(3):
         progress_events.encounter(store, 147, (1, 2))
     decide(owner, host, store, here)
     watch = store.goal_watch
     assert watch.key == hunt_key(147)
-    assert watch.found == 3
+    assert watch.last == met
     assert host.play_clock.exempt == 60
 
 
@@ -125,10 +126,11 @@ def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():
     host, store = worker()
     here = SimpleNamespace(map=SEARCH_MAP, in_battle=0)
     decide(owner, host, store, here, frames=0)
+    met = host.play_clock.frames
     for _ in range(3):
         progress_events.encounter(store, 19, (1, 2))
     decide(owner, host, store, here)
     watch = store.goal_watch
     assert watch.key == 'shiny' and watch.hunt[2] == SEARCH_MAP
-    assert watch.found == 3
+    assert watch.last == met
     assert host.play_clock.exempt == 60

@@ -579,7 +579,7 @@ def write_activity_rows(host, collection):
 
 def spare(host, watch, collection):
     """Count the frames this decision charged to the running hunt's budget as no quiet when its ``watch``
-    meets the targets at a quarter of the expected rate or better (progress_events.GoalWatch.healthy).
+    saw a wild battle on the hunt's map within SHARE paces (progress_events.GoalWatch.healthy).
     ``collection`` is Red, Blue or Yellow's Collection or the Gold, Silver or Crystal policy, whose search
     read charged them (Collection.charged, gen2/collection.py observe_search). They go on ``host``'s
     PlayClock.exempt, which StallWatch, the quiet_unclimbed rung (Quiet), the progress ledger and the Gold,
@@ -587,18 +587,20 @@ def spare(host, watch, collection):
     not healthy, and a hunt from the decision that finds it no longer healthy. Health is judged on spending
     decisions only. A charge is taken once, so a decision whose read charged nothing new spares nothing.
 
-    A charge carries the key of the project it was charged to, that project's price at the read and its
-    record, so a project the decision installs after it judges nothing. The watch judges by the rate of the
-    goal it holds, so a charge to any other project spares nothing. One hunt spares at most HUNT_CAP
-    frames (allowance), counted on the record as the decision left it (live).
+    A charge carries the key of the project it was charged to, that project's pace at the read (the frames
+    from one wild battle on its map to the next) and its record, so a project the decision installs after it
+    judges nothing. The watch judges by the last battle of the goal it holds, so a charge to any other
+    project spares nothing. One hunt spares at most HUNT_CAP frames (allowance), counted on the record as
+    the decision left it (live), and its own budget, three times its price, ends it before then (Gold,
+    Silver and Crystal's standdown.spend, Red, Blue and Yellow's Kind.budget).
 
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
     clock = host.play_clock
     if charge:
-        frames, key, price, record = charge
-        if frames > 0 and key == watch.key and watch.healthy(clock.frames, price):
+        frames, key, pace, record = charge
+        if frames > 0 and key == watch.key and watch.healthy(clock.frames, pace):
             clock.exempt += allowance(clock, live(collection, record), frames)
     clock.settled = clock.frames
 

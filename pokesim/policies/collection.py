@@ -812,7 +812,7 @@ class Collection:
         self.project = None
         self.remaining = 0
         # What the last read charged to the project's budget, which a healthy hunt counts as no quiet
-        # (invariants.spare): the frames, the project's key and its price at the read
+        # (invariants.spare): the frames, the project's key and its pace at the read
         # (encounter_frames), or None.
         self.charged = None
         # Why the last repeat_target refused its target (pcvalue.worth's reason), or None.
@@ -1207,12 +1207,13 @@ class Collection:
         return dex(species), rule, project.get('map'), project.get('method')
 
     def encounter_frames(self):
-        """The frames the running hunt expects to take per target met once there, its price without the
-        catch, or None when it is no hunt priced by its place (progress_events.GoalWatch.healthy)."""
+        """The frames the running hunt expects from one wild battle of any species on its map to the next,
+        its pace (cost.encounter_frames), or None when it is no hunt priced by its place
+        (progress_events.GoalWatch.healthy)."""
         project = self.project or {}
         if project.get('method') not in REPEATABLE or project.get('map') is None or not project.get('species'):
             return None
-        return per_target(project, self.wild)
+        return cost.encounter_frames(self.wild, project['method'], project['map'], project.get('rod'))
 
     @property
     def remaining(self):
@@ -1590,7 +1591,7 @@ class Collection:
             if budgeted(project):
                 self.spend_budget(project, spent, events)
                 # Progress clears the count, so it charges nothing (planning.monitor.Monitor.observe). The
-                # charge keeps this project's key, price and record, which a project that ends in this read
+                # charge keeps this project's key, pace and record, which a project that ends in this read
                 # loses, and invariants.allowance numbers the record and marks it capped.
                 self.charged = (None if events or not spent
                                 else (spent, self.project_key, self.encounter_frames(), project))

@@ -304,43 +304,48 @@ def test_wild_encounters_count_per_goal_and_game_hour(tmp_path, caplog):
         store.close()
 
 
-def test_a_hunt_counts_targets_only_on_its_own_map_and_starts_its_rate_again_when_its_binding_changes(tmp_path):
-    """A hunt's binding is its target, place and kind (hunt[0] and hunt[2:]). A target met off the hunt's
-    map counts as an encounter and not as a target met (docs/design/trained-out-adventure.md section 6),
-    judged by the map at the last decision. A new binding under the same goal key starts the hunt's rate
-    again, from the PlayClock frame it changed at, so a key held across two places, targets or kinds never
-    lends one's rate to the other. A new rule alone, as a DV hunt's catch rule changes with the box, keeps it."""
+def test_a_hunt_keeps_its_last_battle_only_on_its_own_map_and_starts_again_when_its_binding_changes(tmp_path):
+    """A hunt's binding is its target, place and kind (hunt[0] and hunt[2:]). A wild battle off the hunt's
+    map counts as an encounter and not as the hunt's last battle (docs/design/trained-out-adventure.md
+    section 6), judged by the map at the last decision. A new binding under the same goal key starts the
+    hunt again, from the PlayClock frame it changed at, so a key held across two places, targets or kinds
+    never lends one's last battle to the other. A new rule alone, as a DV hunt's catch rule changes with the
+    box, keeps it."""
     at = [10]
     store = Store(tmp_path)
     store.clock = lambda: at[0]
     watch = store.goal_watch = progress_events.GoalWatch()
     try:
         watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=7)
+        assert watch.last == 10
+        at[0] = 15
         progress_events.encounter(store, 16, b'\x00\x00')
-        assert watch.found == 1
+        assert watch.last == 15
         at[0] = 20
         watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=8)
         progress_events.encounter(store, 16, b'\x00\x00')
-        assert (watch.found, watch.began) == (1, 10)
+        assert watch.last == 15
         watch.observe(store, 'shiny', hunt=(None, lambda raw: True, 7, 'shiny'), place=7)
+        assert watch.last == 15
         progress_events.encounter(store, 16, b'\x00\x00')
-        assert (watch.found, watch.began) == (2, 10)
+        assert watch.last == 20
         # The hunt moves to another map under the same key.
         at[0] = 30
         watch.observe(store, 'shiny', hunt=(None, None, 9, 'shiny'), place=9)
-        assert (watch.found, watch.began) == (0, 30)
+        assert watch.last == 30
         progress_events.encounter(store, 19, b'\x00\x00')
         # Another target, and another kind, under the same key.
         at[0] = 40
         watch.observe(store, 'shiny', hunt=(19, None, 9, 'shiny'), place=9)
-        assert (watch.found, watch.began) == (0, 40)
+        assert watch.last == 40
         at[0] = 50
         watch.observe(store, 'shiny', hunt=(19, None, 9, 'quality'), place=9)
-        assert (watch.found, watch.began) == (0, 50)
-        # A hunt with no map of its own counts its targets anywhere.
+        assert watch.last == 50
+        # A hunt with no map of its own counts its battles anywhere.
         watch.observe(store, 'shiny', hunt=(19, None, None, 'quality'), place=4)
+        at[0] = 60
         progress_events.encounter(store, 19, b'\x00\x00')
-        assert watch.found == 1
+        assert watch.last == 60
         watch.flush(store)
         # The off-map encounter is a row with no target met.
         assert counts(store) == [('shiny', 0, 5, 4, 4)]

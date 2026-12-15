@@ -5,6 +5,7 @@ import random
 import pytest
 
 from pokesim.policies.collection import COINS_PRICE, Collection, DATA, EVOS, dex, kind_frames, project_budget
+from pokesim.planning import cost
 from pokesim.planning.cost import FRAMES_PER_TILE
 from pokesim.policies.ledger import funds_needed
 from pokesim.policies.battle import choose_battle, needs_healing
@@ -579,15 +580,15 @@ def test_a_read_says_the_frames_it_charged_to_the_hunts_budget():
     # A frame a healthy hunt spends from its budget is no quiet (invariants.spare), so each read says the
     # frames it charged. A support trip, the walk back from it and a visit that sets the hunt aside charge
     # none, and so does the first read, with no frames before it. A charge carries the hunt it was charged
-    # to, that hunt's price at the read and its record, so a goal that runs after it judges nothing and the
+    # to, that hunt's pace at the read and its record, so a goal that runs after it judges nothing and the
     # cap counts against the hunt charged (invariants.allowance). The read that spends the last of the
-    # budget charged its frames at the ended hunt's price, and the read after, with the project ended,
-    # charges none.
+    # budget charged its frames at the ended hunt's pace, and the read after, with the project ended,
+    # charges none. The pace is one wild battle of any species on the hunt's map, not one Ditto.
     c = Collection()
     c.project = {'method': 'grass', 'species': sid(132), 'key': 'ditto', 'map': MAPS['ROUTE_2']}
     project = c.project
     price = c.encounter_frames()
-    assert price
+    assert price == cost.encounter_frames(c.wild, 'grass', MAPS['ROUTE_2'])
     charged, frame = [], 0
     for route, frames, kw in (('ROUTE_2', 240, {}), ('ROUTE_1', 240, {'support': True}), ('ROUTE_3', 240, {}),
                               ('ROUTE_2', 240, {}), ('ROUTE_2', 240, {'suspended': True})):

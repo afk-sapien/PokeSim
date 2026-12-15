@@ -286,7 +286,7 @@ def observe_search(policy, snapshot):
     spent the whole budget, so the hunt stood down with its species biting at 70%.
 
     A read that spends also charges the PlayClock frames since the last read, at most READ_FRAMES, to the
-    running goal's key with its price in frames per target met and its record (policy.charged), as Red,
+    running goal's key with its pace (pace) and its record (policy.charged), as Red,
     Blue and Yellow's Collection.charged does, for invariants.spare. A target spare marked capped stands
     down as one out of budget does. A capped postgame search is done (kinds.Activity.done).
     """
@@ -313,7 +313,7 @@ def observe_search(policy, snapshot):
                                          and row['species'] not in item_hunts(policy, snapshot)):
             return
         spend(policy, key, row['expected'])
-        charge(policy, frames, key, row['expected'] * DECISION_FRAMES, row)
+        charge(policy, frames, key, pace(row), row)
         return
     if travelling(snapshot, row):
         return
@@ -323,7 +323,7 @@ def observe_search(policy, snapshot):
         activity['counted'] = caught
         expected = activity.get('expected') or search_expected(row.get('chance', 10))
         spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0)
-        charge(policy, frames, 'quality', expected * DECISION_FRAMES, activity)
+        charge(policy, frames, 'quality', pace(row), activity)
     elif activity['kind'] == 'shiny':
         # A shiny search is for any wild battle on its map, so each one met is its progress. It stands
         # down only when its map stops giving battles, as when its grass cannot be reached.
@@ -333,14 +333,31 @@ def observe_search(policy, snapshot):
         activity['counted'] = met
         spend(policy, f'shiny:{activity["row"]["map"]}', search_expected(100, activity.get('maps', 0)), events,
               progressed=met > 0)
-        charge(policy, frames, 'shiny', FRAMES_PER_BATTLE, activity)
+        charge(policy, frames, 'shiny', pace(row), activity)
 
 
-def charge(policy, frames, key, price, record):
-    """Charge ``frames`` of a search read to the goal ``key``, priced at ``price`` frames per target met, for
-    invariants.spare. The key is the one the goal watch holds (standdown.goal_key)."""
+def charge(policy, frames, key, pace, record):
+    """Charge ``frames`` of a search read to the goal ``key``, whose ``pace`` is the frames from one wild
+    battle on its map to the next, for invariants.spare. The key is the one the goal watch holds
+    (standdown.goal_key)."""
     if frames:
-        policy.charged = (frames, key, price, record)
+        policy.charged = (frames, key, pace, record)
+
+
+# Frames of one Headbutt from the field move menu, a guess from a rod cast's 516, and the Headbutts a bad
+# tree (score 5 to 9 in the trainer's tree table, treemons.asm) takes for one battle, at 10%.
+HEADBUTT_FRAMES, BAD_TREE_TRIES = 600, 10
+
+
+def pace(row):
+    """The frames a search of the encounter ``row`` expects from one wild battle on its map to the next, for
+    the goal watch's gap test (progress_events.GoalWatch.healthy). A walk, Surf or rod search takes
+    FRAMES_PER_BATTLE, the walk and battle together: hosted shiny sessions kept 1,075 to 1,267 frames a battle,
+    and a measured 2% Surf hunt and rod hunts kept 2,056 and 2,614 to 2,999, inside SHARE paces. A Headbutt
+    hunt keeps the tree it stands at, which may be a bad one."""
+    if row.get('method') == 'headbutt':
+        return HEADBUTT_FRAMES * BAD_TREE_TRIES + FRAMES_PER_BATTLE
+    return FRAMES_PER_BATTLE
 
 
 PEER_STORE = 'peer_store'

@@ -166,11 +166,23 @@ def catch_frames(odds, method, map_id, species, needed=1, rod=None):
         chance, bite = odds.cast(rod, map_id, species) if odds is not None else (UNPRICED_CHANCE, 1)
         search = search_expected(chance, needed=needed, per_battle=FRAMES_PER_CAST + bite * battle)
     else:
-        chance, steps = (odds.encounter(method, map_id, species) if odds is not None
-                         else (UNPRICED_CHANCE, UNPRICED_STEPS))
-        search = search_expected(chance, needed=needed,
-                                 per_battle=battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE)
+        chance = odds.encounter(method, map_id, species)[0] if odds is not None else UNPRICED_CHANCE
+        search = search_expected(chance, needed=needed, per_battle=encounter_frames(odds, method, map_id))
     return search + needed * FRAMES_PER_CATCH
+
+
+def encounter_frames(odds, method, map_id, rod=None):
+    """Frames from one wild battle of any species on ``map_id`` to the next once there, the hunt's pace for
+    the goal watch's gap test (progress_events.GoalWatch.healthy), from ``odds`` (a WildOdds) or the unpriced
+    estimate when ``odds`` is None. A step search pays one battle of its method and the steps that find the
+    next. A rod pays a hooked battle and the casts until the next bite. None when nothing bites there.
+    """
+    battle = GEN1_BATTLE_FRAMES[method]
+    if method == 'fish':
+        bite = odds.cast(rod, map_id, None)[1] if odds is not None else 1
+        return FRAMES_PER_CAST / bite + battle if bite else None
+    steps = odds.encounter(method, map_id, None)[1] if odds is not None else UNPRICED_STEPS
+    return battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE
 
 
 def gen2_rows(data, rows):

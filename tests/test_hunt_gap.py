@@ -115,11 +115,21 @@ def test_a_hunt_that_stops_meeting_foes_spares_up_to_share_paces_after_the_last(
     assert host.play_clock.exempt == 2 * window
 
 
+@pytest.mark.parametrize('method, exempt', [('headbutt', 21 * 7_200), ('grass', 21 * 6_000)])
+def test_a_headbutt_hunt_at_a_bad_tree_is_judged_at_its_own_pace(method, exempt):
+    """A bad tree gives a battle on one Headbutt in ten, 7,500 frames a battle (gen2.collection.pace), past the
+    6,000 frames SHARE paces of 1,500 give a walk. A battle each 7,200 frames keeps a Headbutt hunt healthy
+    throughout, and a grass hunt only for the first 6,000 frames of each gap."""
+    owner = hunter({**RARE, 'method': method})
+    host = hunt(owner, 21 * 7_200, met=7_200)
+    assert host.play_clock.exempt == exempt
+
+
 def test_a_battle_off_the_hunts_map_keeps_nothing_healthy():
-    """A battle on the way to the hunt's map is no battle of the hunt."""
+    """A battle on the way to the hunt's map is no battle of the hunt: only the window after its start spares."""
     owner = hunter()
     host = hunt(owner, LIMIT + 42_000, met=MET_EVERY, place=RARE['map'] + 1)
-    assert host.play_clock.exempt == 0
+    assert host.play_clock.exempt == progress_events.GoalWatch.SHARE * FRAMES_PER_BATTLE
     assert reloads(host, 1000) == ['no progress']
 
 
