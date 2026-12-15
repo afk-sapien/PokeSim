@@ -352,6 +352,33 @@ def test_a_capture_replays_with_the_stand_downs_that_were_still_waiting(real_dat
     assert reload.monitor_tables['stood_down'] == {hunt_key(152): 1}
 
 
+def test_a_refused_hunt_stays_stood_down_through_a_stall_reload(real_data, monkeypatch):
+    # The stand-down is kept in the monitor's tables (runtime/supervision.Tables), in the adventure store
+    # and not in the save. A stall reload brings back the save's target, and the next decision drops it
+    # again, even once the battle would keep the catch, until the stand-down's wait runs out.
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Policy
+    from pokesim.gen2.standdown import hunt_key, standing_down
+    policy = Policy(real_data, seed=3, starter='totodile')
+    policy.clock = 500_000
+    policy.no_room = lambda snapshot: False
+    view = SimpleNamespace(owned=frozenset(range(1, 252)), party=(), stored=(), items=(), pockets={'balls': ((5, 10),)})
+    row = next(row for row in real_data.encounters if row['species'] == 16 and row['time'] in {'any', 'day'})
+    policy.collection['prerequisites'] = [16]
+    policy.collection['target'] = {**row, 'started': 0}
+    save = json.loads(json.dumps(policy.state_dict()))
+    refused = {16}
+    monkeypatch.setattr(collection, 'hunt_refused', lambda policy, snapshot, species: species in refused)
+    monkeypatch.setattr(collection, 'hunt', lambda policy, snapshot, Goal: 'walk')
+    assert collection.pokedex_hunt(policy, view, None, 'day') is None
+    assert policy.collection['target'] is None and standing_down(policy, hunt_key(16))
+    policy.load_state_dict(save)
+    assert policy.collection['target']['species'] == 16
+    refused.clear()
+    assert collection.pokedex_hunt(policy, view, None, 'day') is None
+    assert policy.collection['target'] is None and standing_down(policy, hunt_key(16))
+
+
 def test_lighthouse_route_does_not_walk_across_a_hole(real_data):
     from pokesim.gen2.routes import Regions
     source = real_data.map_ids['OLIVINE_LIGHTHOUSE_4F']

@@ -441,6 +441,89 @@ def test_a_battle_keeps_every_copy_its_hunt_opened_for(monkeypatch):
     assert keeps_another(family, two, 147, dvs=better) and keeps_another(family, two, 147, dvs=worse)
 
 
+SPREAD = [even(3), even(6), even(9), even(11), even(13)]
+# A Pidgey the adventure's own plan needs, with no copy held, and the PC each case leaves it. Every box
+# is full but the roomy one's, and the battle keeps a wild Pidgey only as rare as the case allows. Counted
+# over all 65,536 rolls, the rare spares leave 132 kept (0.2%, as a PC like the Crystal hunt's does), the
+# last slot none, the plain spares 59,109 (90%) and the roomy boxes every one.
+PREREQUISITE_CASES = {
+    'rare spares': (False, lambda: snapshot([mon(19, position=i, dvs=SPREAD[i % 5]) for i in range(12)])),
+    'last slot': (False, lambda: snapshot([mon(19)], [mon(19, box=None, position=i, moves=(33,)) for i in range(6)],
+                                          boxes=(20,) * 13 + (19,))),
+    'plain spares': (True, lambda: snapshot([mon(19, position=i, dvs=even(6)) for i in range(12)])),
+    'roomy': (True, lambda: snapshot([mon(19, position=i, dvs=SPREAD[i % 5]) for i in range(12)], boxes=(10,) * 14)),
+}
+
+
+def prerequisite_hunt(case):
+    """A Pokédex hunt policy whose plan needs Pidgey and holds none, with the PC the case leaves."""
+    names = {16: 'Pidgey', 19: 'Rattata'}
+    rows = [{'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}]
+    policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
+                                                  game='crystal', encounters=rows),
+                             demand={}, collection={'prerequisites': [16]}, trade_preferences=lambda: {},
+                             monitor_tables={}, clock=500_000, decisions=0, no_room=lambda snapshot: False)
+    hunted, held = PREREQUISITE_CASES[case]
+    view = SimpleNamespace(**vars(held()), owned=frozenset(names), hall_of_fame_count=1, items=(),
+                           pockets={'balls': ((5, 10),)})
+    return policy, view, hunted
+
+
+@pytest.mark.parametrize('case', list(PREREQUISITE_CASES))
+def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in_a_hundred(monkeypatch, case):
+    # A Crystal hunt for a copy its plan needed went back each decision to a battle that refused every copy
+    # it met, since a catch would push out a rarer copy. The hunt never asked the battle's rule. Whether a
+    # hunt is opened, its price, its block and its drop now read one test, the battle's own rule asked
+    # for the commonest of the rarest 1% of copies.
+    from pokesim.gen2 import collection
+    from pokesim.gen2.release import keeps_another
+    from pokesim.planning import decide, values
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
+    policy, view, hunted = prerequisite_hunt(case)
+    # The last slot refuses whatever the roll, and the other cases keep a perfect copy.
+    assert keeps_another(policy, view, 16, dvs=(15,) * 5) is (case != 'last slot')
+    assert collection.hunt_refused(policy, view, 16) is not hunted
+    assert collection.hunt_wanted(policy, view)(16) is hunted
+    policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
+    assert collection.hunt_price(policy, view)[1] == (values.NEW_ENTRY if hunted else values.SMALL)
+    blocked = collection.hunt_blocked(policy, view)
+    assert blocked is None if hunted else blocked.kind == decide.NOT_NOW
+    # A missing entry is kept by its own rule whatever the PC holds.
+    assert not collection.hunt_refused(policy, SimpleNamespace(**{**vars(view), 'owned': frozenset({19})}), 16)
+
+
+@pytest.mark.parametrize('case', list(PREREQUISITE_CASES))
+def test_a_refused_hunt_target_is_dropped_and_stood_down(monkeypatch, case):
+    from pokesim.gen2 import collection
+    from pokesim.gen2.standdown import hunt_key, standing_down
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr(collection, 'hunt', lambda policy, snapshot, Goal: 'walk')
+    policy, view, hunted = prerequisite_hunt(case)
+    target = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30, 'started': 0}
+    policy.collection['target'] = dict(target)
+    assert collection.pokedex_hunt(policy, view, None, 'day') == ('walk' if hunted else None)
+    assert policy.collection['target'] == (target if hunted else None)
+    assert standing_down(policy, hunt_key(16)) is not hunted
+    # The next decision does not open it again.
+    assert collection.pokedex_hunt(policy, view, None, 'day') == ('walk' if hunted else None)
+    assert policy.collection['target'] == (target if hunted else None)
+
+
+def test_the_probe_copy_is_the_commonest_of_the_rarest_share_and_never_shiny():
+    # The battle keeps a shiny whatever its rarity, so a shiny probe would say nothing of the others.
+    from pokesim.rarity import GENERIC, generic, roll_within
+    from pokesim.shiny import is_shiny
+    rolls = [((a & 1) << 3 | (b & 1) << 2 | (c & 1) << 1 | d & 1, a, b, c, d)
+             for a in range(16) for b in range(16) for c in range(16) for d in range(16)]
+    plain = {dvs: generic(16, dvs) for dvs in rolls if not is_shiny({'dvs': list(dvs)})}
+    for share in (0.01, 0.3):
+        probe = roll_within(GENERIC, share)
+        assert probe in plain and plain[probe] == max(rarity for rarity in plain.values() if rarity <= share)
+    # A share too small for any copy asks about the best one.
+    assert roll_within(GENERIC, 0) == (15,) * 5
+
+
 def test_trade_demand_collects_enough_spare_copies(monkeypatch):
     # One linked adventure asking means one copy more than the adventure's own, counted by the PC's
     # rating (pcvalue.copies_needed) as the hunt above counts it. A missing entry is wanted either way.
