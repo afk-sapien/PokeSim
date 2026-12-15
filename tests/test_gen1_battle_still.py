@@ -102,6 +102,22 @@ def test_a_trainer_battle_never_runs():
     assert taken == [('switch_pokemon', 1)] and policy.battle_still.fired == Counter(b=2, a=1, switch=1)
 
 
+def test_a_foe_the_run_wants_is_never_run_from():
+    """A shiny, a legendary or a hunt's target lost to a run may never be met again, and a few more minutes in a
+    stuck battle cost only time. While the battle's latest catch verdict (policies.catch_watch) wants the foe, the
+    round skips the run: B, A, then a switch."""
+    policy, s, memory, taken = stuck()
+    policy.catch_watch.decided(s, Decision('item', 1, catch=True), 'no hunt')
+    sent = press(policy, s, memory, 4 * N)
+    assert [sent[n * N - 1] for n in range(1, 5)] == ['b', 'a', 'a', 'b']
+    assert taken == [('switch_pokemon', 1)] and policy.battle_still.fired == Counter(b=2, a=1, switch=1)
+    # A catch rule that runs from the foe itself gives the catch up, so the run stage may take it.
+    policy, s, memory, taken = stuck()
+    policy.catch_watch.decided(s, Decision('run', catch=True), 'no hunt')
+    press(policy, s, memory, 3 * N)
+    assert taken == ['run']
+
+
 def test_a_last_member_standing_cycles_the_buttons_and_the_run():
     policy, s, memory, taken = stuck(party=(mon(), mon(hp=0)))
     sent = press(policy, s, memory, 4 * N)

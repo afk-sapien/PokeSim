@@ -44,8 +44,9 @@ def escalate(policy, s, mem, stage):
         # The Old Man's catch, the Safari Zone and Yellow's first Pikachu battle have no run or switch to take.
         return None
     if stage == 'run':
-        # A wild battle the game lets the player leave, not a trainer's.
-        return policy._run(s) if s.in_battle == 1 else None
+        # A wild battle the game lets the player leave, not a trainer's, and never from a foe a catch rule wants
+        # (CatchWatch.wanted): a lost shiny or legendary is gone, and more time in a stuck battle is not.
+        return policy._run(s) if s.in_battle == 1 and not policy.catch_watch.wanted else None
     active = mem[W_PLAYER_MON_NUMBER]
     slot = next((index for index, member in enumerate(s.party) if index != active and member.hp), None)
     if slot is None:

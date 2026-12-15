@@ -71,6 +71,26 @@ def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
     assert SPECIES[0x99]['name'].lower() not in line.lower()
 
 
+def test_the_battle_wants_the_foe_while_its_latest_decision_is_a_catch():
+    """The battle backstop's run stage reads this (policies/still.py, gen2/policy/still.py)."""
+    watch = CatchWatch()
+    state = battle(watch, 'item')
+    assert watch.wanted
+    # A catch rule's own run, or a decision from no catch rule, such as one past the ball limit, gives it up.
+    watch.decided(state, Decision('run', catch=True), 'fish hunt')
+    assert not watch.wanted
+    watch.decided(state, Decision('item', catch=True), 'fish hunt')
+    watch.decided(state, Decision('fight'), 'fish hunt')
+    assert not watch.wanted
+    # The step out of the battle and a load clear it.
+    watch.decided(state, Decision('item', catch=True), 'fish hunt')
+    end(watch)
+    assert not watch.wanted
+    battle(watch, 'item')
+    watch.reset()
+    assert not watch.wanted
+
+
 def test_a_target_the_ball_limit_gave_up_logs_limit_and_not_fainted(caplog, monkeypatch):
     # A kept capture every move knocks out gets a ball as it stands, but only 5. After the fifth the battle
     # fights on, and a Red replay logged that knockout as fainted, the class of a target knocked out by mistake.

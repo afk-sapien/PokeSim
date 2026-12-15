@@ -69,6 +69,19 @@ def test_a_trainer_battle_is_never_run_from(real_data):
     assert [type(task).__name__ for task in tasks] == ['Send']
 
 
+def test_a_foe_the_run_wants_is_never_run_from(real_data):
+    """A shiny, a legendary or a hunt's target lost to a run may never be met again, and a few more minutes in a
+    stuck battle cost only time. While the battle's latest catch verdict (policies.catch_watch) wants the foe, the
+    round skips the run: B, A, then a switch."""
+    from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N
+    policy, snapshot, values, tasks = battle(real_data)
+    snapshot.box_counts, snapshot.pockets = (0,), {'balls': [(policy.data.items['ULTRA_BALL'], 5)]}
+    policy.catch_watch.decided(snapshot, SimpleNamespace(catch=True, kind=None), 'no hunt')
+    buttons = press(policy, snapshot, values, Action('down', 8, 40), 4 * N)
+    assert [buttons[k * N - 1] for k in range(1, 5)] == ['b', 'a', 'Send', 'b']
+    assert [type(task).__name__ for task in tasks] == ['Send']
+
+
 def test_a_stage_that_cannot_be_taken_passes_to_the_next(real_data):
     """Alone in a trainer battle there is no run and no switch, so the round goes back to B."""
     from pokesim.runtime.battle_still import BATTLE_STILL_INPUTS as N

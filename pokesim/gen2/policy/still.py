@@ -38,7 +38,10 @@ def escalate(policy, snapshot, mem, stage):
         return Action(stage, 8, 24)
     if stage == 'run':
         from .battle import NO_ESCAPE
-        if snapshot.in_battle != 1 or battle.trapped or battle.battle_type in NO_ESCAPE:
+        # Never from a foe a catch rule wants (CatchWatch.wanted): a lost shiny or legendary is gone, and more
+        # time in a stuck battle is not.
+        if (snapshot.in_battle != 1 or battle.trapped or battle.battle_type in NO_ESCAPE
+                or policy.catch_watch.wanted):
             return None
         return policy.run_away(snapshot, mem)
     active = battle.player_slot
