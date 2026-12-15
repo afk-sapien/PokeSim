@@ -34,7 +34,7 @@ from .policies.team import storage_headroom
 from .ram import SPECIES_NAMES, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
 from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_options
 from .runtime.policy import BUTTONS, Action
-from .runtime import battle_clock, capture, trace
+from .runtime import battle_clock, capture, same_battle, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
@@ -306,7 +306,8 @@ class Emulator(EmulatorBase):
         return self.supervisor.help_request(getattr(self, 'stall', None), self.play_clock.frames,
                                             held=self.paused or self.manual_mode, loop=guard and guard.reason,
                                             full=full, action=strategy.get('action', ''),
-                                            invariant=invariants.help_request(self))
+                                            invariant=invariants.help_request(self),
+                                            battle=same_battle.of(self).refused)
 
     def progress_status(self):
         """The status page's progress line (Supervisor.progress)."""
@@ -579,17 +580,25 @@ class Emulator(EmulatorBase):
             self.invalid_frame = self.frame if self.invalid_frame is None else self.invalid_frame
         else:
             self.invalid_frame = None
-        if snap.in_battle and snap.started:
-            self.battle_frame = self.frame if self.battle_frame is None else self.battle_frame
-        else:
-            self.battle_frame = None
-        battle_clock.note_throws(self, snap, battle_clock.gen1_balls)
+        Emulator._time_battle(self, snap)
         if events:
             self._handle_events(events, snap)
             if any(event.type == 'playtime' for event in events):
                 self.store.set(PLAYTIME_MILESTONES, sorted(self.mem.playtime_milestones))
         if restored_legendary:
             self._autosave()
+
+    def _time_battle(self, snap):
+        """Start the battle clock at a battle's first read and clear it outside one. A reload or hold that left
+        the run in the same battle keeps the battle's start (runtime/same_battle.py). A ball thrown restarts
+        the clock the timeout counts (runtime.battle_clock)."""
+        if snap.in_battle and snap.started:
+            if self.battle_frame is None:
+                self.battle_frame = (same_battle.of(self).land(snap, self.frame) or (self.frame,))[0]
+        else:
+            self.battle_frame = None
+            same_battle.of(self).clear()
+        battle_clock.note_throws(self, snap, battle_clock.gen1_balls)
 
     def _handle_events(self, events, snap):
         if any(ev.type in ('catch', 'obtain', 'evolve', 'champion', 'trainer') for ev in events):
@@ -679,7 +688,10 @@ class Emulator(EmulatorBase):
     def _reset_watch(self):
         """Restart the guard clocks from the current frame, which a reload has just rewound, and the invariant
         counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
-        restored policy, so a reload never counts as one (stalls.run_ended)."""
+        restored policy, so a reload never counts as one (stalls.run_ended). The battle's start is cleared too,
+        and kept aside for a reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
+        same_battle.of(self).leave(getattr(self, 'snapshot', None), getattr(self, 'battle_frame', None), (),
+                                   self.frame)
         self.stuck_frame = self.last_reload_frame = self.frame
         self.last_reload = time.time()
         self.invalid_frame = self.battle_frame = self.throws = self.parked = self.runs_seen = None
@@ -761,6 +773,16 @@ class Emulator(EmulatorBase):
             # gives up where it stands, and the battle ends in a black out that sends the team to train.
             log.warning('%s and the League attempt restarted without a new Hall of Fame entry, calling it off', why)
             return
+        same = same_battle.of(self)
+        if entry is None and same.spent(snapshot):
+            # Reloads keep landing back in this battle, so this one goes to the newest save from before it, or,
+            # when that is older than any reload goes back, nowhere, and the battle backstop keeps at it.
+            before, refused = same.save_before(self)
+            if before is None:
+                same.refuse(refused)
+                Emulator._reset_watch(self)
+                return
+            target, saves = before, [before]
         if rung.report and snapshot is not None and snapshot.valid and snapshot.started:
             title, body = stuck_report(why, snapshot.map_name)
             self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
@@ -783,6 +805,7 @@ class Emulator(EmulatorBase):
                 Emulator._reset_watch(self)
                 return
             self.supervisor.loaded(rung, entry is not None and restored == entry)
+            same.loading()
             if rung.battle is None and entry is None:
                 self.supervisor.reloaded(restored.name, target.name)
             # The emulator is deterministic, so the same save and the same choices would replay the
@@ -860,8 +883,8 @@ class Emulator(EmulatorBase):
                 log.warning('stationary objective abandoned, replanning without a save reload')
             else:
                 self._unstick(self.stuck_frame, "stuck")
-        elif (self.battle_frame is not None
-              and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND):
+        elif (self.battle_frame is not None and frame - same_battle.of(self).timed_from(battle_clock.timed_from(self))
+              > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND):
             self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(self.snapshot):
             # The player has worked out that neither side can finish, so the timeout has nothing to wait for.

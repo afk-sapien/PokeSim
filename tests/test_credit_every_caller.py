@@ -93,11 +93,11 @@ def gen2(minute, tape):
     experience, changes = tape.at(minute)
     vaporeon = SimpleNamespace(trainer_id=1, dvs=(1, 2, 3, 4), species=134, dex=134, level=60 + changes.get('level_up', 0),
                                experience=experience, egg=False, friendship=0, nick='VAPOREON', name='VAPOREON',
-                               hp=100, status=0)
+                               hp=100, status=0, pp=(10, 10, 10, 10))
     return SimpleNamespace(valid=True, started=True, map=1, map_name='Route 1', x=5, y=5,
                            owned=frozenset({134}), badges=changes['badges'] | 0x0100, hall_of_fame_count=3,
                            event_flags=changes['flags'], party=(vaporeon,), stored=(),
-                           in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50,
+                           in_battle=int(changes.get('battle', False)), enemy_species=130, enemy_level=50, enemy_hp=100,
                            all_fainted=False, pockets={'balls': ()}, tiles=(), playtime_seconds=minute * 60, items=(),
                            step_count=0, breeding_compatible=False)
 

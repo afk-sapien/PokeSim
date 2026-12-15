@@ -225,6 +225,35 @@ def test_the_watch_marks_flash_lighting_a_dark_cave():
     assert matches('flash', 'flash', 'Rock Tunnel 1F')
 
 
+def test_the_watch_marks_a_battle_turn_passing():
+    # A battle held on one screen changes none of the foe's HP, the party's HP, PP and status or the bag, so its
+    # guard waits for this mark. The first look in a battle, and the first after a reload, only sets it.
+    run = crystal_run()
+    run.data.events = {}
+    mon = SimpleNamespace(species=25, hp=40, pp=(15, 0, 2, 20), status=0)
+    snapshot = SimpleNamespace(valid=True, started=True, owned=set(), event=lambda flag: False, in_battle=1,
+                               enemy_species=113, enemy_hp=38, items=((1, 5),), party=(mon,))
+    watch = Gen2Watch(run)
+    turn = [('turn', None, 'A battle turn passed')]
+    assert watch.marks(snapshot) == []
+    assert watch.marks(snapshot) == []                              # the same screen again
+    snapshot.party = (SimpleNamespace(**{**vars(mon), 'pp': (14, 0, 2, 20)}),)
+    assert watch.marks(snapshot) == turn
+    assert watch.marks(snapshot) == []
+    snapshot.enemy_hp = 20
+    assert watch.marks(snapshot) == turn
+    snapshot.items = ((1, 4),)                                      # a ball thrown
+    assert watch.marks(snapshot) == turn
+    snapshot.in_battle = 0
+    assert watch.marks(snapshot) == []
+    snapshot.in_battle, snapshot.enemy_hp = 1, 30                   # the next battle's first look
+    assert watch.marks(snapshot) == []
+    watch.reset()
+    snapshot.enemy_hp = 10
+    assert watch.marks(snapshot) == []                              # a reload's first look
+    assert matches('turn', 'turn', None)
+
+
 def test_gen2_scenarios_refuse_an_edit_they_do_not_have():
     with pytest.raises(ValueError, match='items'):
         apply_gen2_edits(crystal_run(), {'items': {'POTION': 0}})

@@ -34,6 +34,7 @@ from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elap
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
 from . import journal
+from ..runtime import same_battle
 from .ledger import balls
 from .policy import Policy, back_out
 from .release import headroom
@@ -697,10 +698,12 @@ class Emulator(EmulatorBase):
         battle_clock.note_throws(self, snapshot, balls)
         if not snapshot.in_battle:
             self.battle_frame, self.battle_opponents = None, set()
+            same_battle.of(self).clear()
             return
         opponents = getattr(self, 'battle_opponents', None)
         if self.battle_frame is None or opponents is None:
-            self.battle_frame, opponents = self.frame, set()
+            # A reload or hold that left the run in the same battle keeps the battle's start (runtime/same_battle.py).
+            self.battle_frame, opponents = same_battle.of(self).land(snapshot, self.frame) or (self.frame, set())
         opponent = (snapshot.enemy_species, snapshot.enemy_level)
         if opponent not in opponents:
             if opponents:
@@ -760,7 +763,10 @@ class Emulator(EmulatorBase):
     def _reset_watch(self):
         """Restart the stuck clocks after a reload, which also rewinds the frame counter, and the invariant
         counters' reads of the policy and party it restored. The goal runs ended are counted afresh from the
-        restored policy, so a reload never counts as one (stalls.run_ended)."""
+        restored policy, so a reload never counts as one (stalls.run_ended). The battle's start is cleared
+        too, and kept aside for a reload or hold that leaves the run in the same battle (runtime/same_battle.py)."""
+        same_battle.of(self).leave(getattr(self, 'snapshot', None), getattr(self, 'battle_frame', None),
+                                   getattr(self, 'battle_opponents', None), self.frame)
         self.explored = set()
         if counters := getattr(self, 'invariants', None):
             counters.reset()
@@ -897,6 +903,16 @@ class Emulator(EmulatorBase):
             log.error('%s in the battle the last reload left, restarting once more to call the League run off', why)
             capture.keep(self, 'repeat', why)
         all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
+        same = same_battle.of(self)
+        if entry is None and same.spent(self.snapshot):
+            # Reloads keep landing back in this battle, so this one goes to the newest save from before it, or,
+            # when that is older than any reload goes back, nowhere, and the battle backstop keeps at it.
+            before, refused = same.save_before(self)
+            if before is None:
+                same.refuse(refused)
+                self._reset_watch()
+                return
+            target, saves = before, [before]
         stuck = self.snapshot
         # A restart from the League entry save reports after the call-off, so a League run the call-off
         # frees never asks the owner for help. Any other reload reports first, as in Red, Blue and Yellow.
@@ -994,6 +1010,8 @@ class Emulator(EmulatorBase):
         self.policy.menu = None
         self.reloads += 1
         self.last_reload = time.time()
+        if restored:
+            same.loading()
         self._reset_watch()
 
     def _check_guards(self):
@@ -1035,7 +1053,8 @@ class Emulator(EmulatorBase):
             self._unstick(self.invalid_frame, 'game state glitched')
         elif self.failure_streak >= 3:
             self._unstick(self.stuck_frame, 'a menu task kept failing')
-        elif self.battle_frame is not None and frame - battle_clock.timed_from(self) > config.BATTLE_TIMEOUT_SECONDS * 60:
+        elif (self.battle_frame is not None and frame - same_battle.of(self).timed_from(battle_clock.timed_from(self))
+              > config.BATTLE_TIMEOUT_SECONDS * 60):
             self._unstick(self.battle_frame, NEVER_ENDED)
         elif self.battle_frame is not None and self.policy.hopeless_battle(snapshot):
             # Nobody standing can hurt the foe and Struggle is out of reach, so the timeout has nothing to wait for.
@@ -1045,7 +1064,9 @@ class Emulator(EmulatorBase):
         elif frame - self.progress_frame - (self.play_clock.exempt - self.progress_exempt) > 3 * limit:
             # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
-        elif frame - self.screen_frame >= SCREEN_FRAMES:
+        elif frame - self.screen_frame >= SCREEN_FRAMES and not getattr(snapshot, 'in_battle', 0):
+            # A battle that stops advancing is the battle backstop's (runtime/battle_still.py), whose stages a back-out
+            # would cut across.
             level = back_out(self.policy)
             self.screen_frame = frame
             log.warning('the screen has not changed for %d frames, recovery level %d', SCREEN_FRAMES, level)
@@ -1197,7 +1218,7 @@ class Emulator(EmulatorBase):
                 'glitched': self.invalid_frame is not None and self.frame - self.invalid_frame > 300,
                 'help_request': observe_help(self, self.supervisor.help_request(
                     self.stall, frames, full=full, action=self.policy.mode, invariant=invariants.help_request(self),
-                    **shared)),
+                    battle=same_battle.of(self).refused, **shared)),
                 'progress': self.supervisor.progress(
                     self.stall, frames, time.time(), achievement=self.last_achievement, glitched=self.invalid_frame is not None,
                     last_reload=self.last_reload, mode=self.policy.mode, **shared)}

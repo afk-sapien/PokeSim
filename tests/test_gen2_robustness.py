@@ -79,6 +79,40 @@ def move_menu(nick):
     return rows
 
 
+def no_pp_prompt(nick):
+    """The game's refusal of a move with no PP, as a Gold run's screen held it: the text box covers the move
+    list and the refused move's info box stays drawn above it."""
+    rows = fight_menu(nick)
+    rows[8:] = ['┌─────────┐   100♂  ', '│TYPE/    │         ', '│ FIGHTING│244/277” ', '│     0/20│       ぇ ',
+                '┌──────────────────┐', '│                  │', "│There's no PP left │", '│                  │',
+                '│for this move!    │', '└─────────────────▼┘']
+    return rows
+
+
+def disabled_prompt(nick):
+    """The game's refusal of the disabled move. Its info box says "Disabled!" in place of the type (MoveInfoBox)."""
+    rows = no_pp_prompt(nick)
+    rows[9:12] = ['│         │         ', '│Disabled!│244/277” ', '│         │       ぇ ']
+    rows[14:17] = ['│The move is       │', '│                  │', '│DISABLED!         │']
+    return rows
+
+
+def disabled_list(nick):
+    """The move list itself, its cursor on the disabled move, before any refusal."""
+    rows = disabled_prompt(nick)
+    rows[12:] = ['    ┌───────────────┐', '    │ COMET PUNCH   │', '    │ COUNTER       │', '    │▶STRENGTH      │',
+                 '    │ MEGA PUNCH    │', '    └───────────────┘']
+    return rows
+
+
+def counter_list(nick):
+    """The battle's own move list, its cursor on Counter (no PP left), with Counter's info box above it."""
+    rows = no_pp_prompt(nick)
+    rows[12:] = ['    ┌───────────────┐', '    │ COMET PUNCH   │', '    │▶COUNTER       │', '    │ STRENGTH      │',
+                 '    │ MEGA PUNCH    │', '    └───────────────┘']
+    return rows
+
+
 def party_menu(nick):
     rows = [''] * 18
     rows[1:12:2] = [f'▶  {nick:<10}349/351', '   MOPCHIEF  112/112', '   MOPTHIEF  110/110',
@@ -107,7 +141,7 @@ def dialogue(nick):
     return rows
 
 
-LAYOUTS = (fight_menu, move_menu, party_menu, which_screen, pack_quit, dialogue)
+LAYOUTS = (fight_menu, move_menu, party_menu, which_screen, pack_quit, dialogue, no_pp_prompt, disabled_prompt)
 
 
 def decision(policy, layout, nick, **values):
@@ -153,6 +187,48 @@ def test_mosquito_nickname_is_not_the_quit_item_menu(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data, seed=1, starter='cyndaquil')
     assert decision(policy, which_screen, 'MOSQUITO') == decision(policy, which_screen, 'ZZZZ')
+
+
+def refused_move(real_data, layout, policy=None, **values):
+    """The battle button for ``layout`` with a level 100 Hitmonchan out against a wild level 12 Nidoran♂, as
+    in the Gold run the no-PP refusal held for 39 hours. Counter (slot 2) has no PP left."""
+    from pokesim.gen2.policy import Policy
+    lead = mon(species=107, level=100, moves=(4, 68, 70, 5), pp=(15, 0, 2, 20), hp=244, max_hp=277,
+               stats=(277, 245, 199, 186, 109, 251))
+    snapshot = screen(layout('ZZZZ'), party=[lead], in_battle=1, enemy_species=32, enemy_level=12)
+    button, *_ = action_of(policy or Policy(real_data, seed=1, starter='cyndaquil'), snapshot, **values)
+    return button
+
+
+def test_a_learn_flag_left_from_an_earlier_battle_does_not_answer_the_battle_move_list(real_data):
+    """The Gold run's saved policy still held the flag of a level-up learn from long before, since only the
+    FIGHT menu's answer cleared it and every battle since was fled. The battle's own move list was then
+    answered as the forget list: its target was Counter, the move a learn would replace, and A was pressed
+    on it with no PP left. The forget list says "Which move should be forgotten?" and has no info box."""
+    from pokesim.gen2.policy import Policy
+    policy = Policy(real_data, seed=1, starter='cyndaquil')
+    policy.learning = True
+    assert refused_move(real_data, counter_list, policy, wMenuCursorY=2) in ('up', 'down')
+    assert not policy.learning
+
+
+def test_the_no_pp_refusal_is_closed_with_b(real_data):
+    """The refusal waits for A or B. The game counts the move list's cursor from 0 once A picked a move, so the
+    move list's answer read Counter's slot as one above the target and pressed Down at the refusal for good."""
+    assert refused_move(real_data, no_pp_prompt, wMenuCursorY=1) == 'b'
+
+
+def test_the_disabled_refusal_is_closed_with_b(real_data):
+    """Strength (slot 3) is disabled. The refusal is a text box too, over an info box that says "Disabled!"."""
+    assert refused_move(real_data, disabled_prompt, wMenuCursorY=2, wPlayerDisableCount=0x35,
+                        wDisabledMove=70) == 'b'
+
+
+def test_the_disabled_info_box_alone_is_still_the_move_list(real_data):
+    """With no refusal drawn, "Disabled!" is only the info box of the move under the cursor, and the move list
+    is answered by moving to the move the battle picks."""
+    assert refused_move(real_data, disabled_list, wMenuCursorY=3, wPlayerDisableCount=0x35,
+                        wDisabledMove=70) in ('up', 'down')
 
 
 def test_a_refused_remedy_is_not_rebuilt_every_battle_decision(real_data):

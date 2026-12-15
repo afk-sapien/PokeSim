@@ -84,19 +84,25 @@ class CatchWatch:
         self.battle = None
         self.refused = False
         self.kept = None
+        # Whether the battle's latest decision is a catch rule's that is no run (wanted), which the battle
+        # backstop's run stage reads.
+        self.wanted = False
 
     def reset(self):
         """A load drops the battle being watched and its kept target."""
         self.battle = None
         self.refused = False
         self.kept = None
+        self.wanted = False
 
     def decided(self, snapshot, decision, hunt, refusal=None, kept=False, limit=False):
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
         last the battle made. A ``refusal`` logs as in target_refused, whose line it returns. ``kept`` says
         the keep test took the foe (target_kept). ``limit`` says the catch rule's ball limit alone gave the
         catch up, since the same battle with no ball thrown would still catch. A Gold, Silver or Crystal
-        decision has no kind, and its inputs come to pressed instead."""
+        decision has no kind, and its inputs come to pressed instead. A catch rule's own run gives the foe
+        up, so the battle wants it only while its latest decision is a catch rule's and no run."""
+        self.wanted = bool(decision.catch) and decision.kind != 'run'
         if kept:
             self.target_kept(snapshot)
         if self.battle is None and decision.catch:
@@ -149,7 +155,7 @@ class CatchWatch:
         """Each step. Logs and returns the line once the watched battle has ended with its target uncaught
         and a ball still in the bag, and returns None otherwise."""
         if not snapshot.in_battle:
-            self.refused = False
+            self.refused = self.wanted = False
         if self.battle is None:
             return None
         # Gold, Silver and Crystal clear the battle mode before the party's hit points show the blackout
