@@ -493,6 +493,26 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     assert not collection.hunt_refused(policy, SimpleNamespace(**{**vars(view), 'owned': frozenset({19})}), 16)
 
 
+@pytest.mark.parametrize('kept_up_to', [0.1, 0.02, 0.005, 0])
+def test_a_repeat_hunt_is_priced_at_the_largest_share_of_copies_its_battle_keeps(monkeypatch, kept_up_to):
+    # The battle keeps every copy at least as rare as one bar, so the largest share on the ladder it keeps
+    # is a lower bound on the chance a met copy is kept. A Pidgey turns up once in 250 decisions and the
+    # hunt stands down after three times that, so it meets three, and none is held, so the best tail is 1.
+    from pokesim.gen2 import collection
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
+    monkeypatch.setattr('pokesim.gen2.release.keeps_share',
+                        lambda policy, snapshot, dex, share=0.01: share <= kept_up_to)
+    policy, view, _ = prerequisite_hunt('roomy')
+    policy.collection['prerequisites'] = []
+    policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
+    chance = kept_up_to
+    assert collection.hunt_price(policy, view)[1] == pytest.approx(0.5 * (1 - chance / 2) * (1 - (1 - chance) ** 3))
+    assert policy.collection['target']['hunt_chance'] == chance
+    # Under release.REFUSED_BELOW the floor still blocks the hunt.
+    assert (collection.hunt_blocked(policy, view) is None) is (chance >= 0.01)
+
+
 @pytest.mark.parametrize('case', list(PREREQUISITE_CASES))
 def test_a_refused_hunt_target_is_dropped_and_stood_down(monkeypatch, case):
     from pokesim.gen2 import collection

@@ -398,6 +398,19 @@ def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, mo
     assert postgame.choose(policy, state, clock(), 'day') == {'kind': 'league'}
 
 
+def test_a_better_copy_hunt_is_worth_its_catch_times_the_chance_one_turns_up_in_its_budget(data):
+    # A wild copy beats the best one with chance ``odds``. The hunt stands down after three times its
+    # expected decisions, so it meets three catches' worth of battles, and a better copy turns up in them
+    # with F = 1 - (1 - odds) ** 3.
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    state = snapshot([lead()], [mon(16)])
+    odds = postgame.best_tail(data, state, 16)
+    assert 0 < odds < 1
+    hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'expected': postgame.search_expected(30)}
+    assert postgame.candidate(policy, state, hunt).value == pytest.approx(0.25 * odds * (1 - (1 - odds) ** 3))
+
+
 def test_training_goes_ahead_of_a_better_copy_hunt_and_a_shiny_search(data, monkeypatch):
     from pokesim.gen2 import postgame
     policy = expedition(data)
