@@ -807,8 +807,10 @@ def hunt_candidates(choices):
     return candidates
 
 
-# Frames of one map crossed on the way to a rung's goal, about thirty steps.
-MAP_FRAMES = 30 * FRAMES_PER_TILE
+# Frames of one map crossed on the way to a rung's goal, the battles and turns on the way included: 61 crossings
+# measured in two areas, caves on 2 of them, came to about 75 steps' frames. It is a thin sample, so each
+# legend trip's log line carries its priced maps and frames walked.
+MAP_FRAMES = 75 * FRAMES_PER_TILE
 # Frames a rung's work takes once its walk is over. A short errand is a talk, a gift, a pickup or a
 # purchase, as Gen I prices it (policies/strategic.py).
 ERRAND_FRAMES = 3000
