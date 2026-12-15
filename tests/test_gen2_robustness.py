@@ -105,6 +105,14 @@ def disabled_list(nick):
     return rows
 
 
+def counter_list(nick):
+    """The battle's own move list, its cursor on Counter (no PP left), with Counter's info box above it."""
+    rows = no_pp_prompt(nick)
+    rows[12:] = ['    ┌───────────────┐', '    │ COMET PUNCH   │', '    │▶COUNTER       │', '    │ STRENGTH      │',
+                 '    │ MEGA PUNCH    │', '    └───────────────┘']
+    return rows
+
+
 def party_menu(nick):
     rows = [''] * 18
     rows[1:12:2] = [f'▶  {nick:<10}349/351', '   MOPCHIEF  112/112', '   MOPTHIEF  110/110',
@@ -181,15 +189,27 @@ def test_mosquito_nickname_is_not_the_quit_item_menu(real_data):
     assert decision(policy, which_screen, 'MOSQUITO') == decision(policy, which_screen, 'ZZZZ')
 
 
-def refused_move(real_data, layout, **values):
+def refused_move(real_data, layout, policy=None, **values):
     """The battle button for ``layout`` with a level 100 Hitmonchan out against a wild level 12 Nidoran♂, as
     in the Gold run the no-PP refusal held for 39 hours. Counter (slot 2) has no PP left."""
     from pokesim.gen2.policy import Policy
     lead = mon(species=107, level=100, moves=(4, 68, 70, 5), pp=(15, 0, 2, 20), hp=244, max_hp=277,
                stats=(277, 245, 199, 186, 109, 251))
     snapshot = screen(layout('ZZZZ'), party=[lead], in_battle=1, enemy_species=32, enemy_level=12)
-    button, *_ = action_of(Policy(real_data, seed=1, starter='cyndaquil'), snapshot, **values)
+    button, *_ = action_of(policy or Policy(real_data, seed=1, starter='cyndaquil'), snapshot, **values)
     return button
+
+
+def test_a_learn_flag_left_from_an_earlier_battle_does_not_answer_the_battle_move_list(real_data):
+    """The Gold run's saved policy still held the flag of a level-up learn from long before, since only the
+    FIGHT menu's answer cleared it and every battle since was fled. The battle's own move list was then
+    answered as the forget list: its target was Counter, the move a learn would replace, and A was pressed
+    on it with no PP left. The forget list says "Which move should be forgotten?" and has no info box."""
+    from pokesim.gen2.policy import Policy
+    policy = Policy(real_data, seed=1, starter='cyndaquil')
+    policy.learning = True
+    assert refused_move(real_data, counter_list, policy, wMenuCursorY=2) in ('up', 'down')
+    assert not policy.learning
 
 
 def test_the_no_pp_refusal_is_closed_with_b(real_data):

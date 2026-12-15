@@ -312,6 +312,12 @@ class BattlePart:
             return Action('b', 8, 24)
         if ('TYPE/' in text or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text
                 or self.learning and '▶' in text and 'Which move' in text):
+            # The forget list says "Which move should be forgotten?" and draws no info box. The learn flag alone
+            # does not make a list the forget list: it is saved with the policy and only the FIGHT menu's answer
+            # cleared it, so after a battle fled from that menu it outlived the learn and turned the battle's own
+            # list into the forget list, whose target is the weakest move whatever its PP. The battle's own list
+            # ends the flag.
+            self.learning = self.learning and 'Which move' in text
             slot = min(reads.ui.party_slot if self.learning else battle.player_slot, max(0, len(snapshot.party) - 1))
             if snapshot.party:
                 mon = snapshot.party[slot]
