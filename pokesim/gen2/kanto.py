@@ -78,7 +78,8 @@ def journey(policy, snapshot, mem, Goal):
         goal = red_funding(policy, snapshot, Goal)
         return goal or step('red', 'Challenge Red on Mt. Silver')
     from .collection import journey as collect
-    return collect(policy, snapshot, mem, Goal)
+    from .trips import follow
+    return follow(policy, snapshot, collect(policy, snapshot, mem, Goal))
 
 
 def red_beaten(policy, snapshot):
