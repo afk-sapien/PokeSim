@@ -1,4 +1,5 @@
-"""The legend trips the collection takes, followed from their first step to their end for one log line each.
+"""The legend trips the collection takes, followed from their first step to their end or a set-aside, each of
+which writes one log line.
 
 A trip's price is its setup, its walk and its battle (collection.LEGEND_FRAMES). The line says what a trip took,
 so the price can be checked against it in every area: its kind, how it ended, its frames from the first step,
@@ -75,7 +76,9 @@ def ended(policy, snapshot, trip):
     It ended caught when a copy of its species joined the party or the boxes, refused when the battle declined a
     walking return (its claim closes until the next milestone), missed when a legend that waits at its spot was
     fought and not caught (knocked out or fled from, so it is met again after a wait, legendary.Recovery), given up
-    when a roaming beasts' search ran out of time (quests.roamers), and left otherwise: set aside for other work.
+    when a roaming beasts' search ran out of time (quests.roamers), and set aside otherwise: other work took the
+    collection's goal before the trip ended. A set-aside is not an end of the trip, so a trip set aside and taken up
+    again writes one line per stretch, and a roaming search can write several.
     """
     kind, species = TRIPS[trip['key']]
     if copies(snapshot, species) > trip['copies']:
@@ -87,7 +90,7 @@ def ended(policy, snapshot, trip):
     elif kind == 'roamer' and policy.collection.get('roam_after', 0) > policy.decisions:
         outcome = 'given up'
     else:
-        outcome = 'left'
+        outcome = 'set aside'
     walked = 'no' if trip['walked'] is None else trip['walked']
     line = (f'A legend trip ended: {kind}, {outcome}, {policy.clock - trip["start"]} frames, '
             f'{trip["maps"]} priced maps, {walked} frames walked')

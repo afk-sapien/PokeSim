@@ -1,4 +1,5 @@
-"""Each legend trip writes one line when it ends, with what it took against the maps its walk was priced at."""
+"""Each legend trip writes one line when it ends or is set aside, with what it took against the maps its walk was
+priced at."""
 from dataclasses import dataclass
 import logging
 from types import SimpleNamespace
@@ -84,7 +85,7 @@ def test_a_trip_set_aside_or_given_up_says_so_and_one_never_on_its_map_walked_no
     trips.follow(owner, at(1, [mon(245, egg=True)]), goal('collection_box', 'PC'))
     assert [record.getMessage() for record in caplog.records] == [
         'A legend trip ended: roamer, given up, 12000 frames, 3 priced maps, no frames walked',
-        'A legend trip ended: event, left, 0 frames, 1 priced maps, no frames walked']
+        'A legend trip ended: event, set aside, 0 frames, 1 priced maps, no frames walked']
 
 
 def test_a_roaming_search_is_one_trip_across_its_shift_and_hunt_steps(caplog):
@@ -118,4 +119,4 @@ def test_a_static_fought_without_a_catch_is_missed_and_a_refused_return_says_ref
     trips.follow(owner, fought(9), lugia)
     trips.follow(owner, fought(9), None)
     assert [record.getMessage().split(',')[1].strip() for record in caplog.records] == [
-        'missed', 'refused', 'refused', 'left']
+        'missed', 'refused', 'refused', 'set aside']
