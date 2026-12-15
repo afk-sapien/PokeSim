@@ -304,6 +304,12 @@ class BattlePart:
                     reads.ui.party_slot, len(snapshot.party) - 1)])), snapshot, mem)
                 if action:
                     return action
+        if 'no PP left' in text or 'DISABLED!' in text:
+            # The game refuses a move with no PP ("There's no PP left for this move!") or the disabled one ("The
+            # move is DISABLED!") in a text box over the move list, with the move's info box still drawn above it.
+            # The box waits for A or B and the arrows do nothing there, so the move list's answer below pressed
+            # Down at it for good. B closes it and the game draws the move list again.
+            return Action('b', 8, 24)
         if ('TYPE/' in text or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text
                 or self.learning and '▶' in text and 'Which move' in text):
             slot = min(reads.ui.party_slot if self.learning else battle.player_slot, max(0, len(snapshot.party) - 1))
