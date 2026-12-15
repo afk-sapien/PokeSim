@@ -339,15 +339,18 @@ class BattlePart:
     def watch_catch(self, snapshot, species, catch, refused, floor):
         """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
         at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
-        refusal's reason is read only for the hunt's own target, once a battle."""
+        refusal's reason and the copy's DV rarity, its roll, are read for any refused target, a hunt's or not,
+        once a battle."""
         from ...policies.catch_watch import hunt_label
         from ..postgame import hunt_project
         hunt = hunt_label(hunt_project(self, species if self.wild_shiny(snapshot) else None), species)
-        refusal = None
-        if refused and hunt != 'no hunt' and not self.catch_watch.refused:
+        refusal = roll = None
+        if refused and not self.catch_watch.refused:
             from ..release import catch_worth
-            refusal = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).reason
-        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor)
+            found = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs)
+            refusal, roll = found.reason, found.rarity
+        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor,
+                                 roll=roll, species=species)
 
     def wild_species(self, snapshot):
         """The species a throw catches. The native capture routine restores a transformed wild

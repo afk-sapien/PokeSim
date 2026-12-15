@@ -11,8 +11,10 @@ class. It never names the target. A catch, an empty bag and a lost battle log no
 battle or at its first step out. A park battle and the
 Bug-Catching Contest throw their own balls, so neither is ever watched.
 
-A hunt's own target that the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep
-rule release.keeps_another) logs one line a wild battle with the class of the refusal, and nothing else.
+A target the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep rule
+release.keeps_another) logs one line a wild battle with the class of the refusal, the hunt that met it or
+'no hunt', the species and the roll, the met copy's DV rarity (pcvalue.Worth.rarity), so a refusal can be
+checked against the PC it was made on.
 
 A wild foe the keep test took (target_kept) gives one catch receipt once a copy more is held, in the
 battle or at its first step out (receipt). A repeat counts the larger of these receipts and the copies
@@ -22,7 +24,7 @@ import logging
 
 from ..pcvalue import PUSHES_OUT, SPARE, UPGRADE_ONLY
 from ..stalls import held
-from ..strategy_data import ITEMS
+from ..strategy_data import ITEMS, SPECIES
 from .battle import W_ENEMY_MON, read_battler
 
 log = logging.getLogger(__name__)
@@ -66,6 +68,11 @@ def gen1_foe_hp(snapshot, mem):
     return read_battler(mem, W_ENEMY_MON).hp
 
 
+def gen1_name(species):
+    """A Red, Blue or Yellow species' name from its internal id."""
+    return SPECIES.get(species, {}).get('name', str(species))
+
+
 def hunt_label(project, species):
     """The hunt that met ``species``: the collection project's method, and whether it is a comeback, a DV or
     a shiny hunt, when the project hunts that species, and 'no hunt' otherwise."""
@@ -77,10 +84,10 @@ def hunt_label(project, species):
 
 
 class CatchWatch:
-    def __init__(self, balls=balls, foe_hp=gen1_foe_hp):
-        """``balls`` reads the bag's balls by class (ball_counter), and ``foe_hp`` the foe's HP from the
-        snapshot and memory of a battle step."""
-        self.balls, self.foe_hp = balls, foe_hp
+    def __init__(self, balls=balls, foe_hp=gen1_foe_hp, name=gen1_name):
+        """``balls`` reads the bag's balls by class (ball_counter), ``foe_hp`` the foe's HP from the
+        snapshot and memory of a battle step, and ``name`` a species' name from the id its snapshot holds."""
+        self.balls, self.foe_hp, self.name = balls, foe_hp, name
         self.battle = None
         self.refused = False
         self.kept = None
@@ -95,9 +102,10 @@ class CatchWatch:
         self.kept = None
         self.wanted = False
 
-    def decided(self, snapshot, decision, hunt, refusal=None, kept=False, limit=False):
+    def decided(self, snapshot, decision, hunt, refusal=None, kept=False, limit=False, roll=None, species=None):
         """Each battle decision. The first one from a catch rule starts the watch, and the latest one is the
-        last the battle made. A ``refusal`` logs as in target_refused, whose line it returns. ``kept`` says
+        last the battle made. A ``refusal`` logs as in target_refused, with ``roll`` and ``species``, and its
+        line is returned. ``kept`` says
         the keep test took the foe (target_kept). ``limit`` says the catch rule's ball limit alone gave the
         catch up, since the same battle with no ball thrown would still catch. A Gold, Silver or Crystal
         decision has no kind, and its inputs come to pressed instead. A catch rule's own run gives the foe
@@ -112,7 +120,7 @@ class CatchWatch:
             if decision.kind is not None:
                 self.battle['last'] = decision.kind
             self.battle['limit'] |= limit
-        return self.target_refused(snapshot, hunt, refusal)
+        return self.target_refused(snapshot, hunt, refusal, roll, species)
 
     def pressed(self, kind):
         """The input a Gold, Silver or Crystal battle step started: 'run' for a run, as Decision.kind names
@@ -120,14 +128,17 @@ class CatchWatch:
         if self.battle is not None:
             self.battle['last'] = kind
 
-    def target_refused(self, snapshot, hunt, refusal):
-        """Each catch rule's answer for the foe. The first ``refusal`` of the hunt's own target in a wild
-        battle logs the refused line, which it returns, and None otherwise. The park battle, whose balls
-        are not the bag's, asks only this."""
-        if not refusal or hunt == 'no hunt' or snapshot.in_battle != 1 or self.refused:
+    def target_refused(self, snapshot, hunt, refusal, roll=None, species=None):
+        """Each catch rule's answer for the foe. The first ``refusal`` of a target in a wild battle, a hunt's
+        or not, logs the refused line, which it returns, and None otherwise. ``species`` is the refused copy's,
+        the foe's unless given, and ``roll`` its DV rarity, None when that cannot be told. The park battle,
+        whose balls are not the bag's, asks only this."""
+        if not refusal or snapshot.in_battle != 1 or self.refused:
             return None
         self.refused = True
-        line = f'A wild hunt target was refused: {REFUSALS.get(refusal, "other")}, {hunt}'
+        name = self.name(snapshot.enemy_species if species is None else species)
+        line = (f'A wild hunt target was refused: {REFUSALS.get(refusal, "other")}, {hunt}, {name}, '
+                f'roll {"unknown" if roll is None else format(roll, ".3g")}')
         log.info(line)
         return line
 

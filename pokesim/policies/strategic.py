@@ -855,7 +855,7 @@ class StrategicPolicy(Policy):
             targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
                                                      self.catch_rating(s), self.goal_watch) == s.enemy_species
             self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
-                                            self.collection.refusal)
+                                            self.collection.refusal, self.collection.refusal_roll)
             if targeted and s.can_catch:
                 self.catch_watch.target_kept(s)
             if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
@@ -914,7 +914,8 @@ class StrategicPolicy(Policy):
                 probe = decide(0) if self.catch_attempts and not self.intent.catch else None
                 limit = probe is not None and probe.catch and probe.kind != 'run'
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit)
+                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit,
+                                         roll=self.collection.refusal_roll, species=enemy.species)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a

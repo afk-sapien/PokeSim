@@ -44,11 +44,12 @@ def catching(data, balls):
     return policy, mem
 
 
-def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_once_a_battle(data, monkeypatch, caplog):
+def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_and_roll_once_a_battle(
+        data, monkeypatch, caplog):
     from pokesim.gen2 import postgame, release
     monkeypatch.setattr(postgame, 'running_search', lambda policy: (
         {'species': PIDGEY, 'map': 1, 'method': 'grass'}, {'kind': 'quality', 'species': PIDGEY}))
-    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.SPARE))
+    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.SPARE, 0.03125))
     policy = policy_for(data)
     policy.capture_move = lambda *args, **kwargs: None
     snapshot = wild(data, PIDGEY, {RAIKOU, PIDGEY}, [(data.items['ULTRA_BALL'], 20)])
@@ -59,7 +60,26 @@ def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_once_a_battl
         # Each later turn of the battle refuses it again and logs nothing.
         policy.battle(snapshot, mem)
     assert [record.getMessage() for record in caplog.records] == [
-        'A wild hunt target was refused: spare, grass DV hunt']
+        f'A wild hunt target was refused: spare, grass DV hunt, {data.species[PIDGEY]["name"]}, roll 0.0312']
+
+
+def test_a_returned_target_the_pc_refuses_logs_the_same_line_with_no_hunt(data, monkeypatch, caplog):
+    # Only a hunt's own target logged its refusal, so a returned or requested copy the keep rule refused left
+    # no line to read its species and roll from.
+    from pokesim.gen2 import release
+    monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: False)
+    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.PUSHES_OUT, 0.5))
+    policy = policy_for(data)
+    policy.capture_move = lambda *args, **kwargs: None
+    policy.returned = {SENTRET}
+    snapshot = wild(data, SENTRET, {RAIKOU, SENTRET}, [(data.items['ULTRA_BALL'], 20)])
+    mem = plain_memory()
+    reading(policy, mem)
+    with caplog.at_level(logging.INFO, WATCH):
+        policy.battle(snapshot, mem)
+        policy.battle(snapshot, mem)
+    assert [record.getMessage() for record in caplog.records] == [
+        f'A wild hunt target was refused: rarer copy, no hunt, {data.species[SENTRET]["name"]}, roll 0.5']
 
 
 def test_a_catch_target_that_leaves_uncaught_logs_how_it_ended_and_the_balls_left_by_class(data, caplog):

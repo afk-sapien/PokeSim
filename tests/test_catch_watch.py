@@ -1,7 +1,7 @@
 """A wild catch target that leaves a Red, Blue or Yellow battle uncaught while balls are still in the bag logs
 one line: how the battle ended, the hunt that met it, the balls thrown and the balls left by class, and
-nothing that names the target. A hunt's own target that the PC refuses logs one line with the class of the
-refusal."""
+nothing that names the target. A target the PC refuses, a hunt's or not, logs one line with the class of the
+refusal, the hunt, the species and the roll."""
 import logging
 from dataclasses import replace
 
@@ -182,27 +182,36 @@ def test_the_hunt_is_named_by_its_method_and_kind_only_when_it_hunts_the_foe():
     assert hunt_label(FISH, 0x24) == hunt_label(None, 0x99) == 'no hunt'
 
 
-def test_a_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal_once_a_battle(caplog):
+def test_a_target_the_pc_refuses_logs_the_class_of_the_refusal_its_species_and_roll_once_a_battle(caplog):
     watch = CatchWatch()
-    wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,))
+    wild = snap(party=(mon(),), in_battle=1, items=BAG, box_counts=(3,), enemy_species=sid(16))
+    pidgey = SPECIES[sid(16)]['name']
     with caplog.at_level(logging.INFO, 'pokesim.policies.catch_watch'):
-        line = watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.PUSHES_OUT)
+        line = watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.PUSHES_OUT, roll=0.01234)
         watch.observe(wild, memory(30))
         # Each later decision of the battle refuses it again and logs nothing.
-        assert watch.decided(wild, Decision('run'), 'fish hunt', pcvalue.PUSHES_OUT) is None
+        assert watch.decided(wild, Decision('run'), 'fish hunt', pcvalue.PUSHES_OUT, roll=0.01234) is None
         # The battle ends with no catch decision, so no uncaught line follows.
         assert end(watch) is None
-    assert line == 'A wild hunt target was refused: rarer copy, fish hunt'
+    # The roll is the met copy's DV rarity (pcvalue.Worth.rarity), to three figures.
+    assert line == f'A wild hunt target was refused: rarer copy, fish hunt, {pidgey}, roll 0.0123'
     assert [record.getMessage() for record in caplog.records] == [line]
     for reason, name in ((pcvalue.SPARE, 'spare'), (pcvalue.UPGRADE_ONLY, 'reserve'),
                          ('Not rare enough', 'other'), (pcvalue.STORY_FIRST, 'other')):
-        assert watch.decided(wild, Decision('fight'), 'fish DV hunt', reason) == (
-            f'A wild hunt target was refused: {name}, fish DV hunt')
+        assert watch.decided(wild, Decision('fight'), 'fish DV hunt', reason, roll=0.5) == (
+            f'A wild hunt target was refused: {name}, fish DV hunt, {pidgey}, roll 0.5')
         end(watch)
-    # A kept target, a foe no hunt is for and a trainer's copy log nothing.
+    # A copy whose rarity cannot be told says so.
+    assert watch.decided(wild, Decision('fight'), 'fish hunt', pcvalue.SPARE) == (
+        f'A wild hunt target was refused: spare, fish hunt, {pidgey}, roll unknown')
+    end(watch)
+    # A target no hunt is for, a returned legendary or a DV hunt's other species on its map, logs the same line.
+    assert watch.decided(wild, Decision('fight'), 'no hunt', pcvalue.SPARE, roll=0.25) == (
+        f'A wild hunt target was refused: spare, no hunt, {pidgey}, roll 0.25')
+    end(watch)
+    # A kept target and a trainer's copy log nothing.
     assert watch.decided(wild, Decision('item', catch=True), 'fish hunt', None) is None
     end(watch, boxed=4)
-    assert watch.decided(wild, Decision('fight'), 'no hunt', pcvalue.SPARE) is None
     assert watch.decided(replace(wild, in_battle=2), Decision('fight'), 'fish hunt', pcvalue.SPARE) is None
 
 
@@ -212,7 +221,7 @@ def test_a_park_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal(caplog,
     from pokesim.screen import Screen
     from test_capture_diversity import collection
     from test_strategy import menu
-    monkeypatch.setattr(pcvalue, 'verdict', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.SPARE))
+    monkeypatch.setattr(pcvalue, 'verdict', lambda *args, **kwargs: pcvalue.Worth(False, pcvalue.SPARE, 0.25))
     policy = StrategicPolicy(7)
     state = collection(enemy_species=sid(67), enemy_level=41)
     policy.collection.project = {'species': sid(67), 'method': 'safari', 'repeat': True, 'map': state.map,
@@ -222,7 +231,7 @@ def test_a_park_hunt_target_the_pc_refuses_logs_the_class_of_the_refusal(caplog,
         policy._dispatch(state, Screen(memory), 'safari', memory)
         policy._dispatch(state, Screen(memory), 'safari', memory)
     assert [record.getMessage() for record in caplog.records] == [
-        'A wild hunt target was refused: spare, safari hunt']
+        f'A wild hunt target was refused: spare, safari hunt, {SPECIES[sid(67)]["name"]}, roll 0.25']
 
 
 def test_a_catch_of_a_target_the_keep_test_took_is_one_receipt():

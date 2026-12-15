@@ -131,7 +131,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.runs = 0
         # The catch lines of a wild battle (policies/catch_watch.py). Never saved.
         from ...policies.catch_watch import CatchWatch, gen2_balls
-        self.catch_watch = CatchWatch(gen2_balls(data.items), lambda snapshot, memory: snapshot.enemy_hp)
+        self.catch_watch = CatchWatch(gen2_balls(data.items), lambda snapshot, memory: snapshot.enemy_hp,
+                                      lambda species: data.species.get(species, {}).get('name', str(species)))
         # The battle a blackout lost, since the battle mode clears before the blackout shows.
         from ...planning.losses import LastBattle
         self.last_battle = LastBattle()

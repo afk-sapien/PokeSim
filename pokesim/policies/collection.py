@@ -837,8 +837,10 @@ class Collection:
         # (invariants.spare): the frames, the project's key and its pace at the read
         # (encounter_frames), or None.
         self.charged = None
-        # Why the last repeat_target refused its target (pcvalue.worth's reason), or None.
+        # Why the last repeat_target refused its target (pcvalue.worth's reason), or None, and the refused copy's
+        # DV rarity, the roll the refusal line gives (policies/catch_watch.py).
         self.refusal = None
+        self.refusal_roll = None
         self.last_frame = None
         # The cartridge's encounter odds, which the host attaches once per adventure. None prices
         # every catch with the unpriced estimate.
@@ -1175,10 +1177,10 @@ class Collection:
             target = species
         else:
             target = project.get('species') if project.get('repeat') else None
-        self.refusal = None
+        self.refusal = self.refusal_roll = None
         found = target == species and snapshot is not None and dvs is not None and catch_worth(snapshot, species, dvs, rated, watch)
         if found and not found.keep:
-            self.refusal = found.reason
+            self.refusal, self.refusal_roll = found.reason, found.rarity
             # A trainer's copy is neither a hunt's target nor a return, so only a wild battle's refusal
             # ends a hunt or closes a return.
             wild = snapshot.in_battle == 1
