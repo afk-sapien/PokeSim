@@ -1045,7 +1045,9 @@ class Emulator(EmulatorBase):
         elif frame - self.progress_frame - (self.play_clock.exempt - self.progress_exempt) > 3 * limit:
             # The frames a healthy hunt spared since progress last came are no quiet (invariants.spare).
             self._unstick(self.progress_frame, NO_PROGRESS)
-        elif frame - self.screen_frame >= SCREEN_FRAMES:
+        elif frame - self.screen_frame >= SCREEN_FRAMES and not getattr(snapshot, 'in_battle', 0):
+            # A battle that stops advancing is the battle backstop's (policy/still.py), whose stages a back-out
+            # would cut across.
             level = back_out(self.policy)
             self.screen_frame = frame
             log.warning('the screen has not changed for %d frames, recovery level %d', SCREEN_FRAMES, level)

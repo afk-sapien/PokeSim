@@ -138,6 +138,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # way, and counts over the whole run that the replay audit reads.
         self.flee_tries, self.fleeing = 0, False
         self.flees = Counter()
+        # The one owner of a battle that is not advancing (still.py). Never saved.
+        from .still import BattleStill
+        self.battle_still = BattleStill()
         self.failure = None
         self.menu_ref, self.menu_steps = None, 0
         self.partner_move = None
@@ -325,6 +328,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
             self.flee_tries, self.fleeing = 0, False
+            self.battle_still.clear()
         if self.rescue:
             self.mode = 'finding another approach'
             self.backing_out = True
@@ -372,11 +376,12 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             button = self.menu_step(snapshot, mem)
             if button:
                 self.mode = 'Heal the team' if isinstance(self.menu, Remedy) else 'battle'
-                return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
+                action = Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
+                return self.battle_still.watch(self, snapshot, mem, action) if snapshot.in_battle else action
             self.menu = None
         if snapshot.in_battle:
             self.mode = 'battle'
-            return self.battle(snapshot, mem)
+            return self.battle_still.watch(self, snapshot, mem, self.battle(snapshot, mem))
         if not ('┌' in snapshot.tiles[12] or snapshot.script_running):
             self.talk_key, self.talk_frames = None, 0
         # A script holds the pad while it runs and while it waits, as when a trainer walks up.
