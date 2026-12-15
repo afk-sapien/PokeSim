@@ -51,10 +51,12 @@ def test_the_tower_lead_and_the_level_lead_do_not_swap_forever(crystal):
     assert policy.menu == Lead(1, (2, (1, 2, 3, 4, 5)))
     policy.menu = None
     reordered = view(crystal, [strong, high, third])
-    assert journey(policy, reordered, Goal).key == 'tower_enter'
+    # The policy runs the goal it picked, so the challenge's goal owns the lead (Goal.lead).
+    policy.goal = journey(policy, reordered, Goal)
+    assert policy.goal.key == 'tower_enter'
     assert policy.level_lead(reordered) is None
-    # Outside a prepared challenge the highest level still leads.
-    policy.collection.pop('tower')
+    # Under any other goal the highest level still leads, even with the challenge's record still kept.
+    policy.goal = Goal('walk', 'Walk', 'NEW_BARK_TOWN', 0, 0)
     assert policy.level_lead(reordered) == Lead(1, (1, (1, 2, 3, 4, 5)))
 
 

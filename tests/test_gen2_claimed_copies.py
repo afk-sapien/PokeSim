@@ -102,6 +102,19 @@ def test_a_copy_withdrawn_to_show_bills_grandfather_stays_until_the_show():
     assert not carried(run, party, copy)
 
 
+def test_the_roaming_sleeper_stays_out_of_a_hatching_swap_only_while_a_beast_roams():
+    """The roaming search keeps its sleeper while a beast it is for still roams. Once every beast is caught the
+    search never runs again to clear its record, so the record keeps no one."""
+    sleeper = mon(5, 20, dvs(5, 6, 7, 8))
+    run = policy('collection_hatch', roam_lead=identity(sleeper))
+    run.returned, run.data.maps = set(), {0: {}}
+    party = view((LEAD, sleeper))
+    party.roamers = ({'species': 243, 'map': 0},)
+    assert hatch_spares(run, party) == []
+    party.roamers = ()
+    assert hatch_spares(run, party) == [1]
+
+
 DITTO, EEVEE = 132, 133
 
 

@@ -1088,7 +1088,8 @@ def holds(policy, snapshot, mem, Goal):
     if (not snapshot.can_catch or box_switch(policy, snapshot) is not None) and not policy.in_league(snapshot):
         if any(count < 20 for count in snapshot.box_counts):
             goal = policy.storage_goal(snapshot)
-            return replace(goal, key='collection_box', label='Make room for new catches')
+            # A box change between other work keeps the lead it finds (Goal.lead).
+            return replace(goal, key='collection_box', label='Make room for new catches', lead='keep')
     if state.get('funding') is not None:
         goal = funding_run(policy, snapshot, Goal)
         if state.get('funding') is not None:

@@ -800,6 +800,7 @@ class Gen2Watch(PlannerMarks):
             old = previous.get(pokemon_key(mon))
             if old and mon.level > old.level and not mon.egg:
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
+        gained += self.trainee_gain(policy, snapshot, previous)
         self.reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
         earned = bool(self.reasons)
         from .gen2.postgame import tail
@@ -814,6 +815,22 @@ class Gen2Watch(PlannerMarks):
             self.clock.progress(getattr(self.run, 'frame', 0), 0)
         self.previous = snapshot
         return gained, earned
+
+    @staticmethod
+    def trainee_gain(policy, snapshot, previous):
+        """The training project's trainee gaining experience since the last reading (experience), the end a
+        stuck training walk's scenario waits for. Another member's experience is no such mark."""
+        if not (getattr(policy, 'collection', None) or {}).get('training'):
+            return []
+        from .gen2.training import trainee_index
+        slot = trainee_index(policy, snapshot)
+        if slot is None:
+            return []
+        mon = snapshot.party[slot]
+        old = previous.get(pokemon_key(mon))
+        if old is None or mon.experience <= old.experience:
+            return []
+        return [('experience', f'{mon.nick} gained {mon.experience - old.experience} experience')]
 
     def battle_clock(self, snapshot, since, frame):
         """The runtime restarts its hung-battle clock each time a new opposing Pokémon enters, and each

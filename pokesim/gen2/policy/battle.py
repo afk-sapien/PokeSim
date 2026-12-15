@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
-from ...runtime.ledger import pokemon_key
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
@@ -790,47 +789,29 @@ class BattlePart:
         return target
 
     def level_lead(self, snapshot):
-        """Move the highest-level Pokémon to the front when the lead lags well behind it."""
-        from ..quests import beasts_roaming
-        from ..tower import holds_lead
-        from ..training import level_lead_slot, trainee_slot
-        # Without an Exp. Share the partner in training leads instead, so it joins every battle.
-        trainee = trainee_slot(self, snapshot)
-        # The roaming-beast sleeper stays on record after the search is set aside for later, and the search
-        # names it again when it resumes. On the training walk it would keep the trainee out of every battle.
-        training = trainee is not None and self.goal is not None and self.goal.key == 'collection_train'
-        # Once every beast is caught the search never runs again to clear its sleeper. Crystal kept a level 20
-        # sleeper in front of a level 100 team, and each Sudowoodo return lost it in Victory Road and went back.
-        if self.collection.get('roam_lead') and not beasts_roaming(self, snapshot):
-            self.collection.pop('roam_lead')
-        # A roaming-beast or static-legendary sleeper leads on purpose even when it is far below the rest of the
-        # party, and so does the Tower team's chosen lead, which the Tower preparation would otherwise swap back.
-        # The static-legendary sleeper also keeps the lead while the journey is still on the legendary quest
-        # under another goal, and through a PC visit to free box slots, which comes and goes between quest steps.
-        # Chaotic Escape swapped the sleeper and its level 100 lead back and forth for half an hour at a PC.
-        sleeper = getattr(self, 'static_sleeper', None)
-        storage = self.goal is not None and self.goal.key in {'collection_release', 'collection_box'}
-        quest = getattr(self, 'legend_decision', None)
-        questing = (quest is not None and quest == getattr(self, 'decisions', None) or storage) and not training
-        if (self.collection.get('roam_lead') and not training or holds_lead(self)
-                or self.goal and self.goal.key in {'legend_lugia', 'legend_ho_oh', 'legend_suicune', 'collection_static_lead'}
-                or questing and sleeper and snapshot.party and pokemon_key(snapshot.party[0]) == sleeper):
+        """The reorder the running goal's lead calls for, or None to keep the party's order.
+
+        The goal that runs now owns the lead (Goal.lead), and no record another goal left behind decides it.
+        A roaming search, a static legendary trip and a prepared Battle Tower challenge lead with the member
+        they chose, and a PC errand keeps whoever leads, so none of them is reordered here. Chaotic Escape
+        swapped a sleeper and its level 100 lead back and forth for half an hour at a PC. The training walk
+        leads with a trainee that has no Exp. Share, then with the member its map calls for (training_lead).
+        Every other goal falls to one rule: a trainee with no Exp. Share leads so it joins every battle, then
+        the highest-level Pokémon moves to the front once the lead lags well behind it.
+        """
+        from ..training import level_lead_slot, trainee_slot, training_lead
+        owner = self.goal.lead if self.goal is not None else None
+        if owner in {'roam', 'static', 'tower', 'keep'}:
             return None
-        if trainee is not None:
-            mon = snapshot.party[trainee]
-            return Lead(trainee, (mon.trainer_id, mon.dvs)) if trainee else None
-        # On the training walk a worn lead gives way to a member that can still fight there, and the trainee
-        # leads while it can (training_lead).
-        from ..training import training_lead
-        slot = training_lead(self, snapshot)
-        if slot is not None:
-            mon = snapshot.party[slot]
-            return Lead(slot, (mon.trainer_id, mon.dvs)) if slot else None
-        strongest = level_lead_slot(snapshot.party)
-        if strongest is None:
+        slot = trainee_slot(self, snapshot)
+        if slot is None and owner == 'train':
+            slot = training_lead(self, snapshot)
+        if slot is None:
+            slot = level_lead_slot(snapshot.party)
+        if not slot:
             return None
-        mon = snapshot.party[strongest]
-        return Lead(strongest, (mon.trainer_id, mon.dvs))
+        mon = snapshot.party[slot]
+        return Lead(slot, (mon.trainer_id, mon.dvs))
 
     def trainee_switch(self, snapshot, active):
         """Swap a leading trainee for the strongest healthy partner when it would lose the battle.

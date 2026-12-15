@@ -291,7 +291,13 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     state, party = policy.collection, snapshot.party
     partners = {key for key in plan_partners(state if trainee else {**state, 'training': None})
                 if not isinstance(key, str)}
-    partners.update(filter(None, map(partner, (state.get('share_holder'), state.get('roam_lead')))))
+    # The roaming search's sleeper stays only while a beast it is for still roams. Once every beast is caught the
+    # search never runs again to clear its record.
+    from .quests import beasts_roaming
+    sleeper = state.get('roam_lead')
+    if sleeper and not beasts_roaming(policy, snapshot):
+        sleeper = None
+    partners.update(filter(None, map(partner, (state.get('share_holder'), sleeper))))
     share = policy.data.items.get('EXP_SHARE')
     project = state.get('training') or {}
     trainee_copy = None if trainee else partner(project.get('identity'), project.get('species'))

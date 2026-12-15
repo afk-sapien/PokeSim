@@ -74,11 +74,16 @@ def journey(policy, snapshot, mem, Goal):
         return step('blue', 'Challenge Blue')
     if not snapshot.event('EVENT_OPENED_MT_SILVER'):
         return step('oak', 'Show Professor Oak all sixteen badges')
-    if 'red' not in policy.completed and not snapshot.event('EVENT_RED_IN_MT_SILVER'):
+    if not red_beaten(policy, snapshot):
         goal = red_funding(policy, snapshot, Goal)
         return goal or step('red', 'Challenge Red on Mt. Silver')
     from .collection import journey as collect
     return collect(policy, snapshot, mem, Goal)
+
+
+def red_beaten(policy, snapshot):
+    """Red is beaten, so the run has moved on to the collection ladder (collection.journey)."""
+    return 'red' in policy.completed or snapshot.event('EVENT_RED_IN_MT_SILVER')
 
 
 def red_funding(policy, snapshot, Goal):

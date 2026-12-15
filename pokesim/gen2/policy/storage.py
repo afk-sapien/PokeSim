@@ -129,7 +129,8 @@ class StoragePart:
         goal = self.storage_goal(snapshot)
         if goal.key != 'storage':
             return None
-        return replace(goal, key='collection_release', label='Make room in storage')
+        # The visit comes and goes between the steps of other work, so it keeps the lead it finds (Goal.lead).
+        return replace(goal, key='collection_release', label='Make room in storage', lead='keep')
 
     def storage_goal(self, snapshot):
         region = self.travel_region(snapshot)

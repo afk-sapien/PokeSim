@@ -40,14 +40,15 @@ def outside_the_route_32_center(data, *party):
     """Where a Gold run blacked out to after losing to the rival in Azalea Town, with the Zephyr and Hive
     Badges and the Sudowoodo still on Route 36."""
     return SimpleNamespace(data=data, map=data.map_ids['ROUTE_32'], x=11, y=74, badges=3, party=party, stored=(),
-                           items=(), event=lambda name: False)
+                           items=(), event=lambda name: False, in_battle=0)
 
 
 def at_mr_pokemons_house(data, *party):
     """Where a Gold run stood for hours once the Exp. Share errand ended (#359), with every Johto badge."""
     mid = data.map_ids['MR_POKEMONS_HOUSE']
     door = data.maps[mid]['warps'][0]
-    return SimpleNamespace(map=mid, x=door['x'], y=door['y'], badges=0xFF, party=party, stored=(), items=())
+    return SimpleNamespace(map=mid, x=door['x'], y=door['y'], badges=0xFF, party=party, stored=(), items=(),
+                           in_battle=0)
 
 
 def mid_jump_outside_silver_cave(data, *party):
@@ -60,7 +61,8 @@ def mid_jump_outside_silver_cave(data, *party):
     mid = data.map_ids['SILVER_CAVE_OUTSIDE']
     entry = data.maps[mid]
     assert entry['collision'][20 * entry['width'] + 21] == 0xA1
-    return SimpleNamespace(map=mid, x=20, y=20, badges=0xFF, party=party, stored=(), items=(), objects=())
+    return SimpleNamespace(map=mid, x=20, y=20, badges=0xFF, party=party, stored=(), items=(), objects=(),
+                           in_battle=0)
 
 
 def policy_for(data):

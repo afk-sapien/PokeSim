@@ -28,6 +28,12 @@ class Goal:
     # offers the step under the trip's key and prices it as the trip (collection.Rungs.offer), so no setup
     # outranks the trip it prepares. None for any other goal.
     trip: Goal | None = None
+    # Who chooses the party's lead while the goal runs (battle.level_lead): 'roam' (a roaming beast's search
+    # and its setups), 'static' (a static legendary's trip and its steps), 'tower' (the Bell Tower or Lugia
+    # trip), 'train' (a training walk, the trainee or its partner) or 'keep' (a PC errand that moves the
+    # party and keeps the lead it found). None is the default rule: the shareless trainee, then the
+    # strongest member by level.
+    lead: str | None = None
 
 
 # The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.

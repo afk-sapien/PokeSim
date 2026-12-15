@@ -605,12 +605,15 @@ def _clefs(real_data):
 def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data):
     from pokesim.gen2.training import kept_projects, projects
     lead, clefable, clefairy, stone = _clefs(real_data)
-    policy = SimpleNamespace(data=real_data, demand={36: 1}, monitor_tables={}, clock=0, decisions=0,
+    policy = SimpleNamespace(data=real_data, demand={36: 1}, monitor_tables={}, clock=0, decisions=0, returned=frozenset(),
                              collection={'training': {'identity': [13132, [1, 12, 14, 14, 11]], 'species': 36,
                                                       'target': 36, 'postgame': True}})
+    # Raikou still roams, so a roaming search's sleeper is kept (breeding.hatch_spares).
+    roamers = ({'species': 243, 'map': real_data.map_ids['CHERRYGROVE_CITY']},)
 
     def view(party, stored):
-        return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}))
+        return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}),
+                               roamers=roamers)
     # A peer asks for Clefable. A Silver run withdrew its Clefable to train, and the Clefable in the
     # party started a Moon Stone project for the Clefairy, which dropped the training. The peer store
     # then boxed the Clefable, and the boxed copy ended the stone project, so training withdrew it
@@ -2791,12 +2794,13 @@ def test_static_lead_is_the_sleeper_most_likely_to_land_sleep(real_data, monkeyp
     assert static_lead(policy, snapshot, 249, Goal) is None
 
 
-def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monkeypatch):
+def chaotic_escape(real_data, monkeypatch):
+    """Chaotic Escape: a level 100 lead and a much lower sleeper for Lugia, with every box full. The PC goal
+    stands in for the walk to the nearest PC, and every Pokémon in the boxes may go."""
     # The tower module keeps the teams.key it finds when first imported, so it is imported before the patch.
     from pokesim.gen2 import teams, tower  # noqa: F401
-    from pokesim.gen2.menus import Lead
     from pokesim.gen2.policy import Goal, Policy
-    from pokesim.gen2.quests import static_lead
+    from pokesim.gen2.release import BOX_CAPACITY
     monkeypatch.setattr(teams, 'key', lambda mon: mon.name)
     policy = Policy(real_data)
 
@@ -2804,24 +2808,76 @@ def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monk
         return SimpleNamespace(species=species, level=level, moves=moves, pp=tuple(10 if m else 0 for m in moves),
                                egg=False, box=None, stats=stats, trainer_id=level, dvs=(level, 0, 0, 0),
                                name=real_data.species[species]['name'], held_item=0, hp=stats[0])
-    # Chaotic Escape: a level 100 lead and a much lower sleeper, with a full box to clear first.
     leader = mon(160, 100, (57, 250, 15, 70), (363, 284, 272, 234, 238, 246))
     sleeper = mon(40, 54, (47, 50, 111, 3), (219, 95, 54, 62, 94, 67))
     snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
-                               x=1, y=1, active_box=0)
+                               x=1, y=1, active_box=0, owned=frozenset({251}), can_catch=True, bug_contest=False,
+                               box_counts=(BOX_CAPACITY,) * 14)
+    policy.storage_target = lambda snapshot: object()
+    policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
+    return policy, snapshot, leader, sleeper
+
+
+def test_the_static_sleeper_keeps_the_lead_through_a_box_release(real_data, monkeypatch):
+    from pokesim.gen2 import collection
+    from pokesim.gen2.menus import Lead
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import legends, static_lead
+    from pokesim.gen2.release import BOX_CAPACITY
+    policy, snapshot, leader, sleeper = chaotic_escape(real_data, monkeypatch)
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
     assert policy.menu == Lead(1, (54, (54, 0, 0, 0)))
     snapshot.party = [sleeper, leader]
     # The release visit takes over the goal, and the level reorder used to put the level 100 lead back each step.
-    for key in ('collection_release', 'collection_box'):
-        policy.goal = Goal(key, 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
-        assert policy.level_lead(snapshot) is None
-    # A later quest step under its own goal keeps the sleeper too, but only on the decision the quest ran.
-    policy.goal = Goal('collection_static', 'Lugia', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 13, 'up')
-    policy.legend_decision = policy.decisions
+    policy.goal = policy.release_goal(snapshot, None)
+    assert policy.goal.key == 'collection_release'
     assert policy.level_lead(snapshot) is None
-    policy.decisions += 1
+    # So does the box goal once a catch has nowhere to go and a box has room.
+    snapshot.can_catch, snapshot.box_counts = False, (BOX_CAPACITY,) * 13 + (BOX_CAPACITY - 1,)
+    policy.goal = collection.holds(policy, snapshot, None, Goal)
+    assert policy.goal.key == 'collection_box'
+    assert policy.level_lead(snapshot) is None
+    # A later quest step under its own goal keeps the sleeper too.
+    policy.goal = legends(policy, snapshot, Goal)
+    assert policy.goal.key == 'collection_box'
+    assert policy.level_lead(snapshot) is None
+    # The same step built bare, with no owner, reorders.
+    step = policy.goal
+    policy.goal = Goal(step.key, step.label, step.map_name, step.x, step.y, step.face)
     assert policy.level_lead(snapshot) == Lead(1, (100, (100, 0, 0, 0)))
+
+
+@pytest.mark.parametrize('errand', ['release', 'box'])
+def test_a_pc_errand_and_the_static_lead_step_reorder_the_party_once_between_them(real_data, monkeypatch, errand):
+    """Two goals that take turns may not each reorder the party in turn. Chaotic Escape's release visit put
+    the level 100 lead back in front at each step, and the static lead step put the sleeper back at the next."""
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import static_lead
+    from pokesim.gen2.release import BOX_CAPACITY
+    policy, snapshot, leader, sleeper = chaotic_escape(real_data, monkeypatch)
+    if errand == 'box':
+        snapshot.can_catch, snapshot.box_counts = False, (BOX_CAPACITY,) * 13 + (BOX_CAPACITY - 1,)
+    reorders = 0
+
+    def move(slot):
+        nonlocal reorders
+        reorders += 1
+        party = list(snapshot.party)
+        party[0], party[slot] = party[slot], party[0]
+        snapshot.party = party
+    for _ in range(4):
+        policy.menu = None
+        policy.goal = static_lead(policy, snapshot, 249, Goal)
+        if policy.goal is not None:
+            move(policy.menu.slot)
+        policy.goal = (policy.release_goal(snapshot, None) if errand == 'release'
+                       else collection.holds(policy, snapshot, None, Goal))
+        assert policy.goal.key == f'collection_{errand}'
+        lead = policy.level_lead(snapshot)
+        if lead is not None:
+            move(lead.slot)
+    assert reorders <= 1 and snapshot.party[0] is sleeper
 
 
 def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_the_sleeper(real_data, monkeypatch):
@@ -2845,11 +2901,15 @@ def test_a_pokemon_of_another_family_with_the_sleepers_trainer_and_dvs_is_not_th
     snapshot = SimpleNamespace(party=[leader, sleeper], stored=[], map=real_data.map_ids['CHERRYGROVE_CITY'],
                                x=1, y=1, active_box=0)
     assert static_lead(policy, snapshot, 249, Goal).key == 'collection_static_lead'
-    policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up')
+    # The release visit keeps whoever leads, as policy/storage.py builds it (Goal.lead).
+    policy.goal = Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 3, 1, 'up', lead='keep')
     snapshot.party = [sleeper, leader]
     assert policy.level_lead(snapshot) is None
-    # The sleeper left in the release and a Ditto with its trainer and DVs leads, so the level reorder goes on.
+    # The sleeper left in the release and a Ditto with its trainer and DVs leads. The quest picks its sleeper by
+    # sleep chance, so it never takes the Ditto for one, and a goal with no lead of its own reorders by level.
     snapshot.party = [mon(132, 54, (144, 0, 0, 0), (169, 100, 100, 100, 100, 100)), leader]
+    assert static_lead(policy, snapshot, 249, Goal) is None
+    policy.goal = Goal('walk', 'Walk', 'CHERRYGROVE_CITY', 1, 1)
     assert policy.level_lead(snapshot) == Lead(1, (100, (100, 0, 0, 0)))
 
 
