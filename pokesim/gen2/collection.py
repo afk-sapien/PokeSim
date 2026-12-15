@@ -24,6 +24,8 @@ from .facts import facts
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
 NO_SPARE_BALL = decide.Failure(decide.NEEDS, 'needs ' + throws.spare_words(2))
+# Why the Pokédex hunt waits when its battle would refuse nearly every copy it meets (hunt_refused).
+CATCH_REFUSED = decide.Failure(decide.NOT_NOW, 'the PC would keep almost no copy it catches')
 
 
 def matching_time(value, current):
@@ -418,12 +420,27 @@ def wanted(policy, snapshot, species):
 
 def own_wanted(policy, snapshot, species):
     """Whether this adventure wants a copy of ``species`` for itself: a missing entry, a plan's
-    missing prerequisite, a missing Unown letter or a carrier of a trade item. Only a carrier species
-    asks item_hunts, which scans the party and every box."""
+    missing prerequisite, a missing Unown letter or a carrier of a trade item."""
+    return (own_rule(policy, snapshot, species)
+            or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
+
+
+def own_rule(policy, snapshot, species):
+    """Whether a copy of ``species`` is wanted for a reason its DVs cannot change: a missing entry, a
+    missing Unown letter or a carrier of a trade item. Only a carrier species asks item_hunts, which scans
+    the party and every box."""
     return (species not in snapshot.owned
-            or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species]
             or species == UNOWN and bool(unown_missing(policy, snapshot))
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
+
+
+def hunt_refused(policy, snapshot, species):
+    """Whether the battle would refuse nearly every copy of ``species`` a hunt meets: no rule of its own
+    keeps one, and the battle's catch rule keeps under release.REFUSED_BELOW of the wild copies
+    (release.keeps_share). Whether the Pokédex hunt opens (hunt_wanted), its price, its block and its drop
+    all read this, so none of them goes for a catch the battle would refuse."""
+    from .release import keeps_share
+    return not own_rule(policy, snapshot, species) and not keeps_share(policy, snapshot, species)
 
 
 def peer_wanted(policy, snapshot, species, short=None):
@@ -455,8 +472,9 @@ def hunt_wanted(policy, snapshot):
     for is hunted while the battle would keep the worst copy the hunt may meet (release.keeps_worst_copy).
     Once copies kept for trade filled the boxes, each such catch released another kept copy, and that
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
-    each that way in under an hour. The PC is rated only when such a copy comes up. Each species is
-    answered once, though the encounter table lists most of them on many rows."""
+    each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle
+    would refuse nearly every one (hunt_refused). The PC is rated only when such a copy comes up. Each
+    species is answered once, though the encounter table lists most of them on many rows."""
     from .release import keeps_worst_copy
 
     @cache
@@ -465,7 +483,7 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
-        return (own_wanted(policy, snapshot, species)
+        return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species)
                 or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species))
     return hunted
 
@@ -1472,14 +1490,15 @@ def goal_list(policy, snapshot, mem, Goal, query=None, limit=pin.LIMIT):
 
 
 def hunt_price(policy, snapshot):
-    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat, priced from
-    the encounter rate of the target the hunt chose."""
+    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat or a catch the
+    battle would refuse (hunt_refused), priced from the encounter rate of the target the hunt chose."""
     target = policy.collection.get('target')
     if not target:
         return Tier.PROGRESS, values.SMALL, ERRAND_FRAMES
     species = target['species']
     repeat = (species in snapshot.owned and not policy.demand.get(species)
-              and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot))
+              and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot)
+              or hunt_refused(policy, snapshot, species))
     return (Tier.PROGRESS, values.SMALL if repeat else values.NEW_ENTRY,
             target_expected(policy, snapshot, target) * DECISION_FRAMES)
 
@@ -1487,11 +1506,14 @@ def hunt_price(policy, snapshot):
 def hunt_blocked(policy, snapshot):
     """Why the Pokédex hunt cannot start, or None. A hunt whose catch the battle would refuse to throw at,
     by the spare ball rule (planning/throws.py), waits for balls or money, so a run whose last balls are
-    kept does other work instead of fleeing every target it finds."""
+    kept does other work instead of fleeing every target it finds. So does a hunt whose battle would
+    refuse nearly every copy it meets (hunt_refused)."""
     from .ledger import spare_throw
     target = policy.collection.get('target')
     if target and not spare_throw(policy.data, snapshot, target['species']):
         return NO_SPARE_BALL
+    if target and hunt_refused(policy, snapshot, target['species']):
+        return CATCH_REFUSED
     return None
 
 
@@ -1549,9 +1571,14 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
     if (target and (not hunted(target['species']) or not matching_time(target['time'], current_time)
                    or not room or standing_down(policy, hunt_key(target['species']))
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
+        key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
             # Caught, or its item found: the search is done, so its spent decisions go too.
-            forget(policy, hunt_key(target['species']))
+            forget(policy, key)
+        elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
+            # Stood down where a stall reload keeps it (standdown.py), so the target a reload brings back is
+            # dropped again.
+            stand_down(policy, key)
         state['target'] = target = None
     if target is None:
         # Each species in the table is asked once, and a table nobody is hunted on is not walked. A Crystal

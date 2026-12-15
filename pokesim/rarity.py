@@ -115,6 +115,27 @@ def tail(forms, dvs):
     return (COMBOS - bisect_left(scores, score(forms, dvs) - low)) / COMBOS
 
 
+@lru_cache(maxsize=512)
+def _roll_within(key, share):
+    rest, attack = _combos()
+    best = numpy.max([constant + 2 * (rest + weight * attack) for constant, weight in key], axis=0).astype(numpy.int64)
+    at_least = COMBOS - numpy.searchsorted(numpy.sort(best), best)
+    values = numpy.arange(COMBOS)
+    shiny = (values >> 12 & 2 > 0) & (values >> 8 & 15 == 10) & (values >> 4 & 15 == 10) & (values & 15 == 10)
+    plain = numpy.flatnonzero(~shiny)
+    within = plain[at_least[plain] <= share * COMBOS]
+    value = int(within[numpy.argmax(at_least[within])] if within.size else plain[numpy.argmax(best[plain])])
+    attack, defense, speed, special = value >> 12 & 15, value >> 8 & 15, value >> 4 & 15, value & 15
+    return ((attack & 1) << 3 | (defense & 1) << 2 | (speed & 1) << 1 | special & 1, attack, defense, speed, special)
+
+
+def roll_within(forms, share):
+    """The DVs of the commonest copy of the family whose ``tail`` is at most ``share``, or of the best
+    copy when none is that rare. Gen II's shiny DVs are left out, since its catch rule keeps a shiny
+    whatever its rarity. Worked out once per family shape and share."""
+    return _roll_within(shape(forms), share)
+
+
 # The family shape for a copy without species data: every stat counts and every base is equal.
 GENERIC = ((0, 1),)
 
@@ -197,3 +218,8 @@ class Families:
         """``tail``, or the plain DV total's for a species these tables do not hold."""
         value = self.tail(key, dvs)
         return generic(key, dvs) if value is None else value
+
+    def roll_within(self, key, share):
+        """``roll_within`` for the family of ``key``, by the plain DV total as ``rarity`` rates it for a
+        species these tables do not hold."""
+        return roll_within(self.forms(key) or GENERIC, share)

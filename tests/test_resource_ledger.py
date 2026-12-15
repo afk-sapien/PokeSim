@@ -217,6 +217,8 @@ def test_one_spare_ball_rule_keeps_three_balls_in_gen2_and_none_in_gen1():
 def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible():
     from pokesim.gen2 import collection
     policy, snapshot = money_policy(balls=[('ULTRA_BALL', 1), ('POKE_BALL', 2)], money=1399)
+    # Every target is a missing entry, which the battle keeps whatever its roll (collection.hunt_refused).
+    snapshot.owned = frozenset()
     policy.collection = {'target': {'species': 177}}
     assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
     assert str(collection.NO_SPARE_BALL) == 'needs more than 3 Poké Balls or the money to buy more'
