@@ -550,6 +550,67 @@ def test_the_trainee_holds_the_lucky_egg_only_while_it_leads_its_walk(data, plac
     assert egg == (lead is not None and lead.slot == 2)
 
 
+@pytest.mark.parametrize('trainee, item', [('leads', 'LUCKY_EGG'), ('too low', 'EXP_SHARE'),
+                                           ('no attack', 'EXP_SHARE')])
+def test_the_lucky_egg_goes_to_the_trainee_the_walk_leads_with(data, trainee, item):
+    """One rule picks both the walk's lead and the trainee's item. A trainee that can fight on the walk's map
+    leads and holds the egg. One too low for the map, or with no attack, walks behind a partner and holds the
+    Exp. Share, the only item that pays a member that does not fight. A Gold replay trained a Ditto that knew
+    only Transform: the egg went on it while a partner led, and it gained nothing in 28 battles."""
+    from pokesim.gen2.training import LEAD_MARGIN, held_wanted
+    policy, top, party, snapshot = sleeper_walk(data, 'egg')
+    if trainee == 'too low':
+        party[2].level = top + LEAD_MARGIN - 1
+    elif trainee == 'no attack':
+        transform = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'TRANSFORM')
+        party[2].species = party[2].dex = 132
+        party[2].moves, party[2].pp = (transform,), (data.moves[transform]['pp'],)
+    lead = policy.level_lead(snapshot)
+    assert held_wanted(policy, snapshot, policy.collection['training'], party[2]) == data.items[item]
+    assert (lead is not None and lead.slot == 2) == (item == 'LUCKY_EGG')
+
+
+def test_a_walk_whose_only_tall_member_cannot_attack_heals_by_the_usual_rule(data):
+    """A member that knows no attack is no fighter however tall (walk_fit), so a party whose only tall member is
+    a Transform-only Ditto has no walk fighters and heals by the rule for any party with none that far above the
+    map: at the usual line, not at full HP. Counting the Ditto as a fighter with no room sent the party to the
+    nurse at full HP on every decision."""
+    from pokesim.gen2.training import training_spent, walk_fighters
+    policy, top = walk(data)
+    transform = next(mid for mid, entry in data.moves.items() if entry['constant'] == 'TRANSFORM')
+    party = [mon(data, 9, top), mon(data, 1, top + 30), mon(data, 2, top)]
+    party[1].species = party[1].dex = 132
+    party[1].moves, party[1].pp = (transform,), (data.moves[transform]['pp'],)
+    snapshot = train(policy, party, 2)
+    assert walk_fighters(policy, snapshot) is None and training_spent(policy, snapshot) is None
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is None
+    party[0].hp = 30
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is not None and goal.key == 'heal'
+
+
+@pytest.mark.parametrize('wear', ['hp', 'pp'])
+def test_a_worn_trainee_with_the_egg_heals_before_another_walk_battle(data, wear):
+    """Wear is the one thing that parts the lead from the item: a worn trainee gives the lead to a partner, while
+    the egg stays on it. Its own wear sends the party to heal (training_spent), so no walk battle begins with the
+    egg behind another member."""
+    from pokesim.gen2.training import held_wanted, training_lead
+    policy, top, party, snapshot = sleeper_walk(data, 'egg')
+    egg = data.items['LUCKY_EGG']
+    assert training_lead(policy, snapshot) == 2
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is None
+    if wear == 'hp':
+        party[2].hp = 30
+    else:
+        party[2].pp = (0,)
+    assert training_lead(policy, snapshot) != 2
+    assert held_wanted(policy, snapshot, policy.collection['training'], party[2]) == egg
+    goal, _ = policy.heal.offer(policy, snapshot)
+    assert goal is not None and goal.key == 'heal'
+
+
 @pytest.mark.parametrize('record', ['roam', 'quest', 'tower'])
 def test_a_goal_with_no_lead_of_its_own_leads_with_the_shareless_trainee(data, record):
     """A hunt, a story step and every other goal with no lead of its own fall to one rule: a trainee with no
