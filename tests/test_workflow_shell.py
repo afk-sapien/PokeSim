@@ -47,18 +47,15 @@ GATE = job('install gate', 'failure')
 PASSED = job('install', 'success')
 
 
-@pytest.mark.linux_host
-@pytest.mark.parametrize('failed, attempt, reruns', [
-    # A job GitHub found no runner for is tried again, up to three times.
-    ([NO_RUNNER], 1, True), ([NO_RUNNER, NO_RUNNER], 3, True), ([NO_RUNNER], 4, False),
-    # A job that ran and failed gets one rerun, also beside a job that never got a runner.
-    ([RAN], 1, True), ([RAN], 2, False), ([NO_RUNNER, RAN], 1, True), ([NO_RUNNER, RAN], 2, False),
-])
-def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, attempt, reruns, tmp_path):
-    jobs = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))['jobs']
+def rerun_step(failed, attempt, tmp_path, event=None):
+    """Run the rerun step on a failed attempt and return the gh calls it made past reading the jobs."""
+    found = yaml.safe_load((ROOT / '.github/workflows/rerun-failed-main.yml').read_text(encoding='utf-8'))
     # The step holds the whole attempt rule, so the job runs on every failed attempt that asks for it.
-    assert 'if' not in jobs['rerun']
-    found = jobs['rerun']['steps'][0]
+    assert 'if' not in found['jobs']['rerun']
+    # The input defaults to push, so the CI gate, which never passes it, keeps the push rule.
+    assert found[True]['workflow_dispatch']['inputs']['event']['default'] == 'push'
+    found = found['jobs']['rerun']['steps'][0]
+    assert found['env']['EVENT'] == '${{ inputs.event }}'
     tools = tmp_path / 'bin'
     tools.mkdir()
     # The gate fails whenever a job it waits on fails, and a passed job is no failure.
@@ -70,11 +67,35 @@ def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, att
     script.write_text(found['run'], encoding='utf-8')
     env = {**os.environ, 'PATH': f'{tools}{os.pathsep}{os.environ["PATH"]}', 'JOBS': str(tmp_path / 'jobs.json'),
            'CALLS': str(tmp_path / 'calls'), 'GITHUB_STEP_SUMMARY': str(tmp_path / 'summary'),
-           'GITHUB_REPOSITORY': 'owner/repo', 'RUN': '7', 'ATTEMPT': str(attempt), 'NAME': 'CI', 'SHA': 'abc'}
+           'GITHUB_REPOSITORY': 'owner/repo', 'RUN': '7', 'ATTEMPT': str(attempt), 'NAME': 'CI', 'SHA': 'abc',
+           'EVENT': event or 'push'}
     result = subprocess.run([*SHELLS[found.get('shell')], str(script)], cwd=tmp_path, env=env,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
-    calls = (tmp_path / 'calls').read_text(encoding='utf-8') if (tmp_path / 'calls').exists() else ''
+    return (tmp_path / 'calls').read_text(encoding='utf-8') if (tmp_path / 'calls').exists() else ''
+
+
+@pytest.mark.linux_host
+@pytest.mark.parametrize('failed, attempt, reruns', [
+    # A job GitHub found no runner for is tried again, up to three times.
+    ([NO_RUNNER], 1, True), ([NO_RUNNER, NO_RUNNER], 3, True), ([NO_RUNNER], 4, False),
+    # A job that ran and failed gets one rerun, also beside a job that never got a runner.
+    ([RAN], 1, True), ([RAN], 2, False), ([NO_RUNNER, RAN], 1, True), ([NO_RUNNER, RAN], 2, False),
+])
+def test_rerun_failed_main_retries_only_jobs_that_never_got_a_runner(failed, attempt, reruns, tmp_path):
     # The run asks from its gate, so the step waits for it to finish before reading its jobs.
-    assert calls == ('run watch 7 --repo owner/repo --interval 10\n'
-                     + ('run rerun 7 --failed --repo owner/repo\n' if reruns else ''))
+    assert rerun_step(failed, attempt, tmp_path) == ('run watch 7 --repo owner/repo --interval 10\n'
+                                                     + ('run rerun 7 --failed --repo owner/repo\n' if reruns else ''))
+
+
+@pytest.mark.linux_host
+@pytest.mark.parametrize('failed, attempt, reruns', [
+    # A nightly run whose macOS job never got a runner is tried once more, and only once.
+    ([NO_RUNNER], 1, True), ([NO_RUNNER], 2, False),
+    # A nightly job that ran and failed is a real failure and stays failed, also beside one with no runner.
+    ([RAN], 1, False), ([NO_RUNNER, RAN], 1, False),
+])
+def test_rerun_failed_main_retries_a_scheduled_run_once_only_when_no_job_ran(failed, attempt, reruns, tmp_path):
+    assert rerun_step(failed, attempt, tmp_path, event='schedule') == (
+        'run watch 7 --repo owner/repo --interval 10\n'
+        + ('run rerun 7 --failed --repo owner/repo\n' if reruns else ''))
