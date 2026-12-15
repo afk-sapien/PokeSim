@@ -225,6 +225,8 @@ class StrategicPolicy(Policy):
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
+        # Store.attach gives the policy the hunt floors' refusal count, and the collection's floor_check adds to it.
+        self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
         # Always the adventure-choices stream, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
         self.fossil = choices.choice(('HELIX_FOSSIL', 'DOME_FOSSIL'))

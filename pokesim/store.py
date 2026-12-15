@@ -27,6 +27,8 @@ TRADE_KEY_RETRY_SECONDS = 30
 MILESTONE_PRIORITY = 4
 # The most entries one prune clears, so a long backlog clears over several autosaves (Store._clear_oldest).
 ATTACHMENT_ROUND = 500
+# The count of hunts each floor refused that the price ranked above the pick, by floor (note_floor_refusal).
+FLOOR_REFUSALS = 'floor-refusals-v1'
 
 
 def kept(read):
@@ -436,9 +438,20 @@ class Store:
         value = self.get('pc_favor')
         return value if value in ('shiny', 'dvs') else None
 
+    def note_floor_refusal(self, floor):
+        """Add one to the count of hunts ``floor`` refused that the price ranked above the decision's pick.
+
+        A hunt's price weighs the chance a copy that passes turns up (planning.values.hunt_catch), so the
+        floors that refuse an unlikely hunt, Gen I's PASS_FLOOR and Gen II's REFUSED_BELOW, are backstops.
+        The count says how often one still decides a pick."""
+        with self.transaction():
+            counts = self.get(FLOOR_REFUSALS) or {}
+            counts[floor] = counts.get(floor, 0) + 1
+            self.set(FLOOR_REFUSALS, counts)
+
     def attach(self, policy, generation=1):
-        """Give a policy the stored trade settings, the release inputs pcvalue reads, its boss losses and
-        the progress monitor's tables (runtime.supervision.Tables)."""
+        """Give a policy the stored trade settings, the release inputs pcvalue reads, its boss losses, the
+        progress monitor's tables (runtime.supervision.Tables) and the hunt floors' refusal count."""
         from .planning.losses import Losses
         from .runtime.supervision import Tables
         policy.losses = Losses(self)
@@ -451,6 +464,7 @@ class Store:
         policy.release_requests = self.release_requests
         policy.prune_release_requests = self.prune_release_requests
         policy.pc_favor = self.pc_favor
+        policy.floor_refused = self.note_floor_refusal
 
     def upgrade_trade_preferences(self, collection):
         """Move trade settings saved under older trainer and DV keys, once per process.

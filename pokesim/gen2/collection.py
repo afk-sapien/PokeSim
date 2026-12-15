@@ -3,6 +3,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
 from functools import cache, partial
+import logging
 import operator
 
 from ..planning import values
@@ -18,9 +19,12 @@ from pokecore.gen2.ram import Memory
 from ..planning.monitor import STOOD_DOWN
 from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, setup_key,
                         spend, stand_down, standing_down, train_key)
+from .standdown import bound as standdown_bound
 from .standdown import monitor as standdown_monitor
 from . import kinds
 from .facts import facts
+
+log = logging.getLogger(__name__)
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
 NO_SPARE_BALL = decide.Failure(decide.NEEDS, 'needs ' + throws.spare_words(2))
@@ -506,7 +510,8 @@ def hunt_wanted(policy, snapshot):
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
     each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle
     would refuse nearly every one (hunt_refused). The PC is rated only when such a copy comes up. Each
-    species is answered once, though the encounter table lists most of them on many rows."""
+    species is answered once, though the encounter table lists most of them on many rows. A copy the
+    floor refused is noted for the decision's floor check (floored)."""
     from .release import keeps_worst_copy
 
     @cache
@@ -515,9 +520,100 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
-        return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species)
-                or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species))
+        own = own_wanted(policy, snapshot, species)
+        refused = own and hunt_refused(policy, snapshot, species)
+        if own and not refused or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species):
+            return True
+        if refused:
+            floored(policy, species)
+        return False
     return hunted
+
+
+def floored(policy, species):
+    """Note that the floor (release.REFUSED_BELOW) refused the hunt for ``species`` in this decision, which
+    the decision's floor check prices against its pick (floor_check)."""
+    noted = getattr(policy, 'floored', None)
+    if noted is not None:
+        noted.add(species)
+
+
+def floor_check(policy, snapshot, pick, pinned, current_time):
+    """Log values.FLOOR_LINE and add one to the floor's count for each hunt the floor refused in this
+    decision (floored) whose price the arbiter would order ahead of ``pick``, with the manager's ``pinned``
+    key. With no pick, any value counts. A species is logged once per PC the floor read (release.pc_digest).
+
+    The refused hunt is priced as hunt_price prices a repeat, at the best encounter rate the table has for
+    it now. A hunt the battle keeps no share of on the ladder (hunt_share) is worth nothing, so it is not
+    asked again on that PC."""
+    noted, policy.floored = getattr(policy, 'floored', None), set()
+    if not noted:
+        return
+    from .postgame import best_tail
+    from .release import pc_digest
+    logged = getattr(policy, 'floor_logged', None)
+    if logged is None:
+        logged = policy.floor_logged = set()
+    digest = pc_digest(policy, snapshot)
+    for species in sorted(noted):
+        if (species, digest) in logged:
+            continue
+        chance, rate = hunt_share(policy, snapshot, species), best_rate(policy, species, current_time)
+        if not chance or not rate:
+            logged.add((species, digest))
+            continue
+        per = target_expected(policy, snapshot, {'species': species, 'chance': rate})
+        tries = standdown_bound(per) / per
+        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, tries)
+        option = Candidate(f'hunt:{hunt_key(species)}', Tier.PROGRESS, value, per * DECISION_FRAMES)
+        if value <= 0 or pick is not None and arbiter.rank([option, pick.candidate], pinned)[0] is not option:
+            continue
+        logged.add((species, digest))
+        log.info(values.FLOOR_LINE.format(floor='REFUSED_BELOW', species=species_name(policy, species), p=chance,
+                                          F=values.full_chance(chance, tries), v=value, f=option.expected_frames))
+        count = getattr(policy, 'floor_refused', None)
+        if count is not None:
+            count('REFUSED_BELOW')
+
+
+def best_rate(policy, species, current_time):
+    """The best encounter rate in percent the table gives ``species`` at ``current_time``, summed over the
+    rows of one map and method as the hunt's draw sums them, or 0. Each answer is kept until the time of
+    day changes."""
+    kept = facts(policy).answer('best rate', current_time, dict)
+    if species not in kept:
+        rates = Counter()
+        for row in policy.data.encounters:
+            if row['species'] == species and matching_time(row['time'], current_time):
+                rates[row['map'], row['method'], row['time'] == 'rare trees'] += row['chance']
+        kept[species] = max(rates.values(), default=0)
+    return kept[species]
+
+
+def species_name(policy, species):
+    """The name of ``species``, or its number when the data has none."""
+    return getattr(policy.data, 'species', {}).get(species, {}).get('name', species)
+
+
+def hunt_noted(policy, pick):
+    """Log values.PICK_LINE when ``pick`` runs a Pokédex hunt that is a repeat, or a better-DV hunt, whose
+    price kept its pass chance and F (hunt_price, postgame.choose), once each time the hunt or its terms
+    change. A new entry's hunt (chance 1) is not logged."""
+    if pick.source == 'hunt':
+        kind, record = 'hunt', policy.collection.get('target')
+    elif pick.source == 'postgame':
+        from .postgame import state as postgame_state
+        kind, record = 'quality', postgame_state(policy).get('activity')
+        record = record if record and record.get('kind') == 'quality' else None
+    else:
+        return
+    if not record or record.get('hunt_chance', 1) >= 1:
+        return
+    noted = (kind, record['species'], record['hunt_chance'], record['hunt_F'])
+    if noted != getattr(policy, 'hunt_noted', None):
+        policy.hunt_noted = noted
+        log.info(values.PICK_LINE.format(kind=kind, species=species_name(policy, record['species']),
+                                         p=record['hunt_chance'], F=record['hunt_F']))
 
 
 def throw_signature(snapshot):
@@ -1261,6 +1357,8 @@ def journey(policy, snapshot, mem, Goal):
         return goal
     current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))] if hasattr(mem, 'byte') else 'day'
     rungs = Rungs(policy, snapshot)
+    # The hunts the floor refuses while the rungs are asked, for the floor check after the pick (floored).
+    policy.floored = set()
     new = values.NEW_ENTRY
     offer = rungs.offer
     UPKEEP, PROGRESS = Tier.UPKEEP, Tier.PROGRESS
@@ -1354,6 +1452,8 @@ def journey(policy, snapshot, mem, Goal):
         frames = LEAGUE_FRAMES + (rungs.travel(goal) if goal is not None else 0)
         return _alone(policy, goal, 'funding', Tier.UPKEEP, new, frames)
     pick = rungs.decision().pick
+    if not rungs.survey:
+        floor_check(policy, snapshot, pick, rungs.pinned_key, current_time)
     rungs.settle(pick)
     if pick is None:
         policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
@@ -1372,6 +1472,8 @@ def journey(policy, snapshot, mem, Goal):
     # The step reads the menu task and the collection the pick wrote right after this, so they land now and
     # the step's ballot carries the offers without their writes.
     pick.commit()
+    if not rungs.survey:
+        hunt_noted(policy, pick)
     count_setup(policy, pick)
     policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
     policy.ladder_record = pick.source
@@ -1521,9 +1623,28 @@ def goal_list(policy, snapshot, mem, Goal, query=None, limit=pin.LIMIT):
     return [], 'Nothing to do until the game changes'
 
 
+# The shares of met copies the hunt's price asks the battle about, largest first (hunt_share).
+HUNT_SHARES = (0.1, 0.05, 0.02, 0.01, 0.005)
+
+
+def hunt_share(policy, snapshot, species):
+    """The largest share on HUNT_SHARES whose copies the battle keeps (release.keeps_share), or 0.
+
+    The battle keeps every copy at least as rare as one bar, so the share is a lower bound on the chance a
+    met copy is kept."""
+    from .release import keeps_share
+    return next((share for share in HUNT_SHARES if keeps_share(policy, snapshot, species, share)), 0)
+
+
 def hunt_price(policy, snapshot):
-    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat or a catch the
-    battle would refuse (hunt_refused), priced from the encounter rate of the target the hunt chose."""
+    """The Pokédex hunt's tier, value and frames, with its frames from the encounter rate of the target the
+    hunt chose.
+
+    A new entry is worth NEW_ENTRY. A repeat, or a catch the battle would refuse (hunt_refused), is worth
+    the catch a kept copy makes times the chance one turns up before the hunt stands down
+    (values.hunt_catch): the chance a met copy is kept is hunt_share and the copies met are those in the
+    stand-down bound (standdown.bound). The target keeps the chance and F as hunt_chance and hunt_F, which
+    land only when the hunt is picked."""
     target = policy.collection.get('target')
     if not target:
         return Tier.PROGRESS, values.SMALL, ERRAND_FRAMES
@@ -1531,8 +1652,17 @@ def hunt_price(policy, snapshot):
     repeat = (species in snapshot.owned and not policy.demand.get(species)
               and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot)
               or hunt_refused(policy, snapshot, species))
-    return (Tier.PROGRESS, values.SMALL if repeat else values.NEW_ENTRY,
-            target_expected(policy, snapshot, target) * DECISION_FRAMES)
+    per = target_expected(policy, snapshot, target)
+    if repeat:
+        from .postgame import best_tail
+        chance, tries = hunt_share(policy, snapshot, species), standdown_bound(target.get('expected') or per) / per
+        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, tries)
+        full = values.full_chance(chance, tries)
+    else:
+        value, chance, full = values.NEW_ENTRY, 1, 1
+    if (target.get('hunt_chance'), target.get('hunt_F')) != (chance, full):
+        policy.collection['target'] = kinds.target({**target, 'hunt_chance': chance, 'hunt_F': full})
+    return Tier.PROGRESS, value, per * DECISION_FRAMES
 
 
 def hunt_blocked(policy, snapshot):
@@ -1610,6 +1740,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
             forget(policy, key)
         elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
             stand_down_refused(policy, snapshot, target['species'])
+            floored(policy, target['species'])
         state['target'] = target = None
     if target is None:
         # Each species in the table is asked once, and a table nobody is hunted on is not walked. A Crystal

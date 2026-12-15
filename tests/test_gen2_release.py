@@ -486,7 +486,9 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     assert collection.hunt_refused(policy, view, 16) is not hunted
     assert collection.hunt_wanted(policy, view)(16) is hunted
     policy.collection['target'] = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30}
-    assert collection.hunt_price(policy, view)[1] == (values.NEW_ENTRY if hunted else values.SMALL)
+    # A refused hunt is priced at the largest share on the ladder its battle keeps (hunt_share). Neither
+    # refusing PC keeps one copy in 200, so the hunt is worth nothing.
+    assert collection.hunt_price(policy, view)[1] == (values.NEW_ENTRY if hunted else 0.0)
     blocked = collection.hunt_blocked(policy, view)
     assert blocked is None if hunted else blocked.kind == decide.NOT_NOW
     # A missing entry is kept by its own rule whatever the PC holds.

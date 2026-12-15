@@ -29,6 +29,7 @@ from ..planning.values import QUALITY, quality_catch
 from ..policies.collection import HUNT_TIER
 from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
                         train_key)
+from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
@@ -330,6 +331,10 @@ def choose(policy, snapshot, mem, current_time):
         shadow.compare('postgame', lambda: options, pick.key)
     if pick is not None:
         activity = found[pick.key]
+        if pick.key == 'quality':
+            # The picked hunt keeps the chance a met copy is better and F, the chance one turns up.
+            chance, full = quality_chance(policy, snapshot, activity)
+            activity.update(hunt_chance=chance, hunt_F=full)
         kinds.activity(activity).picked(policy, activity)
         return activity
     # A League run is the fallback once nothing else is left. In the old rotation it took about one
@@ -350,13 +355,30 @@ def outranked(policy, snapshot, activity, current_time):
 TRAIN_DECISIONS = 3400
 
 
+def quality_tries(activity, per_catch):
+    """The catches a better-DV hunt makes before it stands down (standdown.bound), at ``per_catch``
+    decisions each."""
+    return standdown_bound(activity.get('expected') or search_expected(activity['row'].get('chance', 10))) / per_catch
+
+
+def quality_chance(policy, snapshot, activity):
+    """A better-DV hunt's chance a met copy is better, its best DV tail, and F, the chance one turns up
+    before it stands down."""
+    species = activity['species']
+    odds = best_tail(policy.data, snapshot, species)
+    decisions, catches = effort(policy, species)
+    per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
+    return odds, values.full_chance(odds, quality_tries(activity, per_catch))
+
+
 def candidate(policy, snapshot, activity):
     """The arbiter's candidate for a postgame activity, in decisions.
 
-    A better-DV hunt is worth each catch's expected drop in the best DV tail, for the catches it takes
-    to find one better copy, priced from the rate on site after the effort spent there. Training is
-    worth its share of the level 100 credit. A race and a shiny search are worth SMALL, and their tiers
-    rank them.
+    A better-DV hunt is worth its catch times the chance a better copy turns up before it stands down
+    (values.hunt_catch), where a met copy is better with the best DV tail's odds. Its frames are the
+    catches it takes to find one better copy, priced from the rate on site after the effort spent there.
+    Training is worth its share of the level 100 credit. A race and a shiny search are worth SMALL, and
+    their tiers rank them.
     """
     kind = activity['kind']
     if kind == 'quality':
@@ -367,8 +389,8 @@ def candidate(policy, snapshot, activity):
         per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
         on_site = search_expected(activity['row'].get('chance', 10))
         travel = max(0, (activity.get('expected') or on_site) - on_site)
-        return Candidate('quality', HUNT_TIER, catch_value(odds) * needed, travel + per_catch * needed,
-                         goal='postgame quality')
+        return Candidate('quality', HUNT_TIER, values.hunt_catch(odds, odds, quality_tries(activity, per_catch)),
+                         travel + per_catch * needed, goal='postgame quality')
     if kind == 'train':
         from .training import find
         trainee = find(held(snapshot), activity['identity'], activity.get('species'))

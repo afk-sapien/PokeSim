@@ -12,7 +12,7 @@ from pokesim.pcvalue import RARITY_STEP
 from pokesim.planning import cost, values
 from pokesim.policies import collection
 from pokesim.policies.collection import (FRAMES_PER_TILE, NO_BETTER, PASS_FLOOR, UNLIKELY, Collection, candidate,
-                                         hunt_chance, kind_frames, pass_chance)
+                                         hunt_bound, hunt_chance, kind_frames, pass_chance)
 from pokesim.strategy_data import MAPS
 from test_collection import sid
 from test_comeback_hunts import PERFECT, draw, hunts
@@ -31,32 +31,45 @@ def test_a_dv_hunt_no_wild_copy_could_pass_is_never_offered():
         assert reasons == {NO_BETTER}
 
 
+def tries(hunt, travel):
+    """The targets a DV hunt's bound holds once the walk of ``travel`` tiles and a catch are paid."""
+    each = kind_frames(hunt) - cost.FRAMES_PER_CATCH
+    return (hunt_bound(hunt, travel) - travel * FRAMES_PER_TILE - cost.FRAMES_PER_CATCH) / each
+
+
 def test_a_dv_hunt_is_priced_at_the_chance_a_met_copy_is_kept():
+    # The catch a kept copy makes is weighed by F, the chance one turns up in the targets the bound holds.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
     step = 0.4 / RARITY_STEP
+
+    def priced(chance):
+        return pytest.approx(values.passing_catch(0.4, chance) * (1 - (1 - chance) ** tries(hunt, 0)))
     assert hunt_chance(tails, sid(16)) == step
-    assert candidate(hunt, 0, tails, False, set()).value == values.passing_catch(0.4, step)
+    assert candidate(hunt, 0, tails, False, set()).value == priced(step)
     # A release bar below the step binds, and one above it changes nothing.
     assert hunt_chance(tails, sid(16), {sid(16): 0.05}) == 0.05
-    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05}).value == values.passing_catch(0.4, 0.05)
-    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.3}).value == values.passing_catch(0.4, step)
+    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05}).value == priced(0.05)
+    assert candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.3}).value == priced(step)
 
 
 def test_a_dv_hunt_is_priced_for_one_copy_that_passes():
-    # The hunt waits for a met copy that passes, so it pays the targets met until one does, and the catch is
-    # worth the drop in the species' best tail that a passing copy brings.
+    # The hunt waits for a met copy that passes, so it pays the targets met until one does or its bound
+    # ends, F over the chance of them, and the catch is worth the drop in the species' best tail that a
+    # passing copy brings, times F.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     tails = {sid(16): 40.0}
     step = 0.4 / RARITY_STEP
     each = kind_frames(hunt) - cost.FRAMES_PER_CATCH
     option = candidate(hunt, 5, tails, False, set())
-    assert option.expected_frames == pytest.approx(each / step + cost.FRAMES_PER_CATCH + 5 * FRAMES_PER_TILE)
-    assert option.value == pytest.approx(values.QUALITY * (0.4 - step / 2))
+    full = 1 - (1 - step) ** tries(hunt, 5)
+    assert option.expected_frames == pytest.approx(each * full / step + cost.FRAMES_PER_CATCH + 5 * FRAMES_PER_TILE)
+    assert option.value == pytest.approx(values.QUALITY * (0.4 - step / 2) * full)
     barred = candidate(hunt, 0, tails, False, set(), bars={sid(16): 0.05})
-    assert barred.expected_frames == pytest.approx(each / 0.05 + cost.FRAMES_PER_CATCH)
+    full = 1 - (1 - 0.05) ** tries(hunt, 0)
+    assert barred.expected_frames == pytest.approx(each * full / 0.05 + cost.FRAMES_PER_CATCH)
 
 
 def test_the_draw_hunts_one_passing_copy_at_a_time():
@@ -102,9 +115,10 @@ def test_the_floor_reads_the_budget_the_pick_would_give():
     assert pass_chance(0.01, room, each) <= PASS_FLOOR < pass_chance(0.1, room, each)
 
 
-def test_a_dv_hunt_whose_species_has_no_dv_tail_keeps_its_plain_price():
-    # With no copy held, or no table to rate one, a met copy's chance has no price, so the hunt is drawn at
-    # the price for one met copy and the floor does not read it.
+def test_a_dv_hunt_whose_species_has_no_dv_tail_is_priced_for_one_met_copy():
+    # With no copy held, or no table to rate one, there is no best to beat, so any met copy passes: the
+    # hunt is drawn at the frames for one met copy, worth 0.25, a passing catch at odds 1
+    # (tests/test_hunt_price.py), and the floor does not read it.
     hunt = {'method': 'grass', 'key': 'hunt', 'species': sid(16), 'map': MAPS['ROUTE_1'], 'repeat': True,
             'dv_hunt': True, 'catch_goal': 1}
     priced = [candidate(hunt, 0, {}, False, set())]
@@ -122,7 +136,10 @@ def test_the_draw_prices_each_hunt_on_its_species_release_bar(monkeypatch):
     priced = [option for option in options + [option for _, _, option in skipped.values() if option]
               if projects[option.key].get('dv_hunt') and projects[option.key]['species'] == common.species]
     odds = rarity(asdict(common)) * 100 / 100
-    assert priced and all(option.value == values.passing_catch(odds, 0.001) for option in priced)
+    # Each is worth its catch times F, which its project keeps with the chance.
+    assert priced and all(projects[option.key]['hunt_chance'] == 0.001 for option in priced)
+    assert all(option.value == pytest.approx(values.passing_catch(odds, 0.001) * projects[option.key]['hunt_F'])
+               for option in priced)
 
 
 def test_a_trainee_waits_only_for_a_hunt_the_draw_offers(monkeypatch):
