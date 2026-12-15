@@ -48,10 +48,15 @@ def exhausted(policy, key, budget, amount=1, events=()):
     return True
 
 
+def bound(expected):
+    """The decisions a goal expected to take ``expected`` may spend without progress before it stands down:
+    three times that, and never more than MOST_DECISIONS. A hunt's price counts the targets it meets in it."""
+    return min(MOST_DECISIONS, round(3 * expected))
+
+
 def spend(policy, key, expected, events=(), amount=1, progressed=False):
-    """Count decisions against ``key`` and stand it down once it spent three times ``expected`` without progress."""
-    budget = min(MOST_DECISIONS, round(3 * expected))
-    if not exhausted(policy, key, budget, amount, events):
+    """Count decisions against ``key`` and stand it down once it spent its bound without progress."""
+    if not exhausted(policy, key, bound(expected), amount, events):
         return False
     monitor(policy).stand_down(key, policy.clock, progressed=progressed)
     return True

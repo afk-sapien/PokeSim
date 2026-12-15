@@ -3,6 +3,8 @@ import json
 import logging
 from types import SimpleNamespace
 
+import pytest
+
 from pokesim.gen2.collection import hunt_candidates
 from pokesim.gen2.postgame import QUALITY_WEIGHT, catch_value
 from pokesim.pcvalue import RARITY_STEP
@@ -10,7 +12,7 @@ from pokesim.planning import values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.shadow import Shadow
 from pokesim.planning import cost
-from pokesim.policies.collection import EXPECTED_FRAMES, FRAMES_PER_EXPERIENCE, Collection, candidate
+from pokesim.policies.collection import EXPECTED_FRAMES, FRAMES_PER_EXPERIENCE, Collection, candidate, hunt_bound
 from pokesim.policies.progression import Goal
 from pokesim.policies.pipeline import ERRAND_FRAMES, Ballot
 from pokesim.policies.strategic import StrategicPolicy, goal_candidate
@@ -84,11 +86,14 @@ def test_gen1_projects_take_the_approved_values():
     assert (built.tier, built.value, built.goal) == (Tier.PROGRESS, values.NEW_ENTRY, 'collection new entry')
     assert built.expected_frames == cost.catch_frames(None, 'grass', 12, 1) + 10 * 16
     quality = candidate({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 1}, 0, {1: 40}, False, {1})
-    # A Gen I copy is kept only when RARITY_STEP times rarer than the held best, so it is priced at that chance.
+    # A Gen I copy is kept only when RARITY_STEP times rarer than the held best, so it is priced at that chance,
+    # times F, the chance a kept copy turns up in the targets its bound holds.
     step = 0.4 / RARITY_STEP
-    assert quality.value == values.passing_catch(0.4, step) and quality.goal == 'collection quality'
     each = cost.catch_frames(None, 'grass', 12, 1) - cost.FRAMES_PER_CATCH
-    assert quality.expected_frames == each / step + cost.FRAMES_PER_CATCH
+    tries = (hunt_bound({**entry, 'repeat': True, 'dv_hunt': True, 'catch_goal': 1}, 0) - cost.FRAMES_PER_CATCH) / each
+    full = 1 - (1 - step) ** tries
+    assert quality.value == pytest.approx(values.passing_catch(0.4, step) * full) and quality.goal == 'collection quality'
+    assert quality.expected_frames == pytest.approx(each * full / step + cost.FRAMES_PER_CATCH)
     rematch = candidate({'method': 'rematch', 'key': 'rematch'}, 0, {}, True, set())
     assert (rematch.tier, rematch.value) == (Tier.UPKEEP, values.NEW_ENTRY)
     assert rematch.expected_frames == EXPECTED_FRAMES['rematch']

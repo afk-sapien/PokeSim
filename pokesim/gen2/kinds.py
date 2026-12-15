@@ -50,9 +50,9 @@ class Kind(Rules):
 class Hunt(Kind):
     """The Pokédex hunt's target, an encounter row the hunt walks until it catches the species."""
     kind = 'hunt'
-    # The walk's expected decisions, which a target from an older save or a replay fills in later, and the
-    # number and cap invariants.allowance writes.
-    run = frozenset({'expected', 'hunt_number', 'capped'})
+    # The walk's expected decisions, which a target from an older save or a replay fills in later, the
+    # number and cap invariants.allowance writes, and the chance and F its price wrote (collection.hunt_price).
+    run = frozenset({'expected', 'hunt_number', 'capped', 'hunt_chance', 'hunt_F'})
 
     def goal_key(self, record):
         return hunt_key(record['species']), ''
@@ -147,7 +147,8 @@ class Activity(Kind):
 class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
-    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
+    # The chance and F its price wrote when it was picked (postgame.choose) are run fields too.
+    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
 
     def search_row(self, activity):
         return activity['row']

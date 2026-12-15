@@ -8,6 +8,7 @@ search is filler and gets no extra worth.
 import time
 
 from .arbiter import Tier
+from .cost import FRAMES_PER_CATCH
 
 NEW_ENTRY = 1.0
 # A species' first level 100 credit.
@@ -62,6 +63,46 @@ def passing_catch(odds, chance):
     tail by ``odds - chance / 2``.
     """
     return QUALITY * (odds - chance / 2)
+
+
+# The lines a hunt's price writes in both generations: one when a floor refuses a hunt the price ranked
+# above the decision's pick, and one when a hunt is picked, so the pass chance and F of each pick can be
+# read from the log. The goal rows keep no project, so the log is where they are kept.
+FLOOR_LINE = ('A floor refused a hunt the price ranked first: {floor}, {species}, chance {p:.3g}, F {F:.3g}, '
+              'value {v:.3g}, frames {f:.0f}')
+PICK_LINE = 'A hunt was picked: {kind}, {species}, chance {p:.3g}, F {F:.3g}'
+
+
+def full_chance(chance, tries):
+    """The chance that a hunt meeting ``tries`` targets, each passing with ``chance``, meets one that passes."""
+    if chance <= 0 or tries <= 0:
+        return 0.0
+    return 1 - (1 - min(chance, 1.0)) ** tries
+
+
+def pass_chance(p, room, per_target):
+    """The chance that a hunt with ``room`` frames to meet targets, ``per_target`` frames each, meets
+    one that passes, when each passes with chance ``p`` (full_chance)."""
+    if room <= 0 or per_target <= 0:
+        return 0.0
+    return full_chance(p, room / per_target)
+
+
+def hunt_catch(odds, chance, tries):
+    """What a hunt is worth when a met copy passes with ``chance`` and it meets ``tries`` targets before
+    its bound ends: the passing catch for a best copy with DV tail ``odds``, times the chance F that a
+    copy that passes turns up at all (full_chance). A hunt that meets one target in a hundred that
+    passes and has room for 17 finds one with F 0.16, so it is worth a sixth of its catch."""
+    return max(0.0, passing_catch(odds, chance)) * full_chance(chance, tries)
+
+
+def hunt_frames(per_target, chance, tries):
+    """What a hunt takes once there: the targets met, ``per_target`` frames each, until one passes with
+    ``chance`` or the ``tries`` its bound holds run out, F over ``chance`` targets on average, and a
+    catch. With no chance to price, it is the ``tries`` it may meet and a catch."""
+    if chance <= 0:
+        return per_target * max(0, tries) + FRAMES_PER_CATCH
+    return per_target * full_chance(chance, tries) / min(chance, 1.0) + FRAMES_PER_CATCH
 
 
 def rematch(short, gain=SMALL):
