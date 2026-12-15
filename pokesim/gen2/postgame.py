@@ -350,13 +350,16 @@ def outranked(policy, snapshot, activity, current_time):
 TRAIN_DECISIONS = 3400
 
 
-def candidate(policy, snapshot, activity):
+def candidate(policy, snapshot, activity, walk=True):
     """The arbiter's candidate for a postgame activity, in decisions.
 
     A better-DV hunt is worth each catch's expected drop in the best DV tail, for the catches it takes
     to find one better copy, priced from the rate on site after the effort spent there. Training is
     worth its share of the level 100 credit. A race and a shiny search are worth SMALL, and their tiers
     rank them.
+
+    A hunt and a shiny search count the walk to their map from its map count at the start, unless ``walk`` is
+    False: the collection rungs add the walk to a goal's map themselves (collection.Rungs.travel).
     """
     kind = activity['kind']
     if kind == 'quality':
@@ -366,7 +369,7 @@ def candidate(policy, snapshot, activity):
         decisions, catches = effort(policy, species)
         per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
         on_site = search_expected(activity['row'].get('chance', 10))
-        travel = max(0, (activity.get('expected') or on_site) - on_site)
+        travel = max(0, (activity.get('expected') or on_site) - on_site) if walk else 0
         return Candidate('quality', HUNT_TIER, catch_value(odds) * needed, travel + per_catch * needed,
                          goal='postgame quality')
     if kind == 'train':
@@ -381,7 +384,8 @@ def candidate(policy, snapshot, activity):
         from ..policies.marathon import BUDGET
         return Candidate('marathon', Tier.RACE, values.SMALL, BUDGET // (FRAMES_PER_BATTLE // DECISIONS_PER_BATTLE),
                          goal='postgame marathon')
-    return Candidate('shiny', Tier.FILLER, values.SMALL, activity.get('expected') or search_expected(100, odds=1 / SHINY_ODDS),
+    on_site = search_expected(100, odds=1 / SHINY_ODDS)
+    return Candidate('shiny', Tier.FILLER, values.SMALL, (activity.get('expected') if walk else None) or on_site,
                      goal='postgame shiny')
 
 

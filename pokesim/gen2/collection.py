@@ -794,14 +794,14 @@ def hunt_candidates(choices):
     """The arbiter's candidates for the hunt pick, for shadow mode only.
 
     A species the Pokédex lacks, or one a request, prerequisite or carried item asks for, is worth a
-    new entry. Any other is a repeat. Frames are the walk there and the wild battles the encounter
-    chance says it takes, at the shared estimates in planning/cost.py.
+    new entry. Any other is a repeat. Frames are the walk there, MAP_FRAMES for each map crossing on its
+    route, and the wild battles the encounter chance says it takes, at the shared estimates in planning/cost.py.
     """
     candidates = []
-    for elsewhere, owned, route, species, mid, method, row in choices:
-        walk = route - 50 / max(1, row['chance'])
+    for elsewhere, owned, rank, species, mid, method, row in choices:
+        crossings = rank - 50 / max(1, row['chance'])
         kind = 'hunt new entry' if not owned else 'hunt repeat' if elsewhere else 'hunt request'
-        frames = walk * FRAMES_PER_TILE + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
+        frames = crossings * MAP_FRAMES + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
         candidates.append(Candidate(choice_key(row), Tier.PROGRESS, values.SMALL if kind == 'hunt repeat' else values.NEW_ENTRY,
                                     frames, goal=kind))
     return candidates
@@ -1590,12 +1590,13 @@ def return_price(policy, snapshot, dex):
 
 
 def postgame_price(policy, snapshot):
-    """The postgame activity's own tier, value and frames, or a filler League run's."""
+    """The postgame activity's own tier, value and frames, or a filler League run's. The walk to its map is
+    left out, since the rung adds it (Rungs.travel)."""
     from . import postgame
     activity = postgame.state(policy).get('activity')
     if not activity:
         return Tier.FILLER, values.SMALL, LEAGUE_FRAMES
-    candidate = postgame.candidate(policy, snapshot, activity)
+    candidate = postgame.candidate(policy, snapshot, activity, walk=False)
     return candidate.tier, candidate.value, candidate.expected_frames * DECISION_FRAMES
 
 

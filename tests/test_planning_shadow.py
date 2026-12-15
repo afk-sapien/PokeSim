@@ -139,6 +139,16 @@ def test_gen2_hunts_value_new_entries():
     assert repeat.expected_frames < new.expected_frames
 
 
+def test_a_gen2_shadow_hunt_prices_its_walk_by_the_maps_crossed():
+    """A hunt choice counts the crossings on its route (routes.Regions.route), so its walk is MAP_FRAMES a
+    crossing, as the rungs price every walk, and not one tile's frames."""
+    from pokesim.gen2.collection import MAP_FRAMES
+    row = {'species': 7, 'map': 3, 'method': 'grass', 'chance': 20}
+    (hunt,) = hunt_candidates([(False, False, 2 + 50 / 20, 7, 3, 'grass', row)])
+    search = cost.search_expected(20, per_battle=cost.FRAMES_PER_BATTLE + 10 * cost.FRAMES_PER_TILE)
+    assert hunt.expected_frames == 2 * MAP_FRAMES + search
+
+
 def test_the_audit_reports_agreement_shares_and_disagreements(tmp_path, capsys):
     base = {'game': 'red', 'frames': 100, 'errors': 0, 'recoveries': 0, 'frames_by_goal': {'heal': 100},
             'wasted': {}, 'titles': {}, 'stand_downs': [], 'rows': True}
