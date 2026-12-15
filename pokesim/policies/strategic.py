@@ -25,7 +25,9 @@ from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Go
                           story_goal)
 from ..planning.losses import Losses, ace_slot
 from . import flight
+from . import still
 from . import training
+from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
@@ -249,6 +251,9 @@ class StrategicPolicy(Policy):
         self.map_view = None
         self.escape_attempted = False
         self.shortcut = ShortcutRunner()
+        # One battle input repeated with no turn passing (runtime/battle_still.py). Not saved: a reload starts
+        # the count again, as a turn does.
+        self.battle_still = BattleStill()
         # Run attempts the battle stance made over the whole run, which the replay audit reads.
         self.flees = Counter()
         self.catch_watch = CatchWatch()
@@ -525,6 +530,11 @@ class StrategicPolicy(Policy):
         self.pick, self.decided, self.pipeline_pick, self.committing = None, False, None, None
         self.detour.ran = None
         actions = self._step(ctx)
+        if ctx.snapshot.in_battle:
+            # The one owner of a battle that is not advancing (runtime/battle_still.py).
+            actions = still.watch(self, ctx, actions)
+        else:
+            self.battle_still.clear()
         ballot, self.committing = self.committing, None
         if self.detour.ran is not None:
             # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still
@@ -774,7 +784,8 @@ class StrategicPolicy(Policy):
             if kind == "overworld":
                 return wait()
             return self._back_out(kind, 'action timed out')
-        if self.unchanged_since is not None and frame - self.unchanged_since > 1800:
+        # In a battle the backstop owns a screen that does not change (runtime/battle_still.py).
+        if not s.in_battle and self.unchanged_since is not None and frame - self.unchanged_since > 1800:
             self.recoveries += 1
             self.intent = None
             self.unchanged_since = frame
