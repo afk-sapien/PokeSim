@@ -615,24 +615,36 @@ def may_go_for(row, rarity):
     return bool(row.entry.requested) or row.rarity is None or rarity is None or row.rarity >= rarity
 
 
+def added_release(rows, needed, active_box=None):
+    """The release the catch of the new copy, last in ``rows``, adds to the visit ``releases`` makes:
+    the ``needed``-th lowest in value, or the highest of fewer when the PC holds fewer that may go, and
+    None when it holds none. The ones before it go whatever is caught, so a catch is charged with this
+    one alone (pushes_out, release_bar)."""
+    chosen = releases(rows, needed, active_box) if needed > 0 else []
+    before = {id(row) for row in releases(rows, len(chosen) - 1, active_box)}
+    return next((row for row in chosen if id(row) not in before), None)
+
+
 def pushes_out(rows, needed, active_box=None):
-    """Whether the visit ``releases`` would make with the new copy last in ``rows`` takes that copy
-    or one it may not go for (may_go_for)."""
+    """Whether the visit ``releases`` would make with the new copy last in ``rows`` takes that copy,
+    or adds a release (added_release) it may not go for (may_go_for)."""
     if needed <= 0:
         return False
     new = rows[-1]
-    return any(row is new or not may_go_for(row, new.rarity) for row in releases(rows, needed, active_box))
+    if any(row is new for row in releases(rows, needed, active_box)):
+        return True
+    added = added_release(rows, needed, active_box)
+    return added is not None and not may_go_for(added, new.rarity)
 
 
 def release_bar(rows, needed, active_box=None):
     """The rarity a new copy, last in ``rows``, must not be above for the visit it brings to release no
-    rarer copy (pushes_out): the rarest rated copy that visit would release other than the new one, or
-    None when the visit releases none, or only requests and copies with no DVs to rate."""
-    if needed <= 0:
+    rarer copy (pushes_out): the rarity of the release the catch adds (added_release), or None when the
+    visit adds none, or adds the new copy, a request or a copy with no DVs to rate."""
+    added = added_release(rows, needed, active_box)
+    if added is None or added is rows[-1] or may_go_for(added, math.inf):
         return None
-    new = rows[-1]
-    return min((row.rarity for row in releases(rows, needed, active_box)
-                if row is not new and not may_go_for(row, math.inf)), default=None)
+    return added.rarity
 
 
 REFUSED = ('Keep', 'In the party', 'Team member', 'Egg')

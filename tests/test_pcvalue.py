@@ -402,8 +402,9 @@ def test_a_fresh_rare_copy_stays_and_the_common_one_goes():
     assert [row.entry for row in pcvalue.releases(list(rated.values()), 1)] == [older]
 
 
-def test_a_release_never_takes_a_copy_rarer_than_the_catch_that_pushed_it_out():
-    # Of any species, with the visit the release path makes once the catch is boxed.
+def test_the_release_a_catch_adds_is_never_rarer_than_the_catch():
+    # Of any species, with the visit the release path makes once the catch is boxed. The releases before the
+    # needed-th go whatever is caught, so only the one the catch adds (added_release) is held to it.
     rng = random.Random(11)
     caught = pushed = 0
     for _ in range(600):
@@ -419,9 +420,10 @@ def test_a_release_never_takes_a_copy_rarer_than_the_catch_that_pushed_it_out():
         rated = rate([*rows, candidate])
         chosen = pcvalue.releases(rated, needed, active)
         assert rated[-1] not in chosen
-        for row in chosen:
+        added = pcvalue.added_release(rated, needed, active)
+        if added is not None:
             pushed += 1
-            assert row.rarity >= found.rarity
+            assert added in chosen and added.rarity >= found.rarity
     assert caught > 20 and pushed > 20
 
 
@@ -485,6 +487,34 @@ def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
     # A visit for one takes the old Rattata, and one for two the rarer Pidgey too.
     assert pcvalue.release_bar(rows, 1) == rows[2].rarity
     assert pcvalue.release_bar(rows, 2) == rows[1].rarity < rows[2].rarity
+
+
+def added_release_pc():
+    """A PC whose visit for two takes a spare Pidgey rarer than the new Rattata first, then the old Rattata,
+    kept for trade and commoner than the new one, as the second: the one release the catch adds."""
+    tails = {(1,) * 5: 0.01, (3,) * 5: 0.5, (5,) * 5: 0.05, (6,) * 5: 0.001}
+    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.9), demand={19: 1})
+    held = [mon(16, (0, 0), dvs=(6,) * 5), mon(16, (0, 1), dvs=(1,) * 5), mon(19, (0, 2), dvs=(3,) * 5)]
+    rows = rate([*held, mon(19, (9, 0), 5, dvs=(5,) * 5)], inputs)
+    assert [row.entry.slot for row in pcvalue.releases(rows, 2)] == [(0, 1), (0, 2)]
+    assert rows[1].rarity < rows[-1].rarity < rows[2].rarity
+    return rows
+
+
+def test_pushes_out_charges_only_the_release_the_catch_adds():
+    rows = added_release_pc()
+    # The spare Pidgey goes first whatever is caught. Only the needed-th release, the old Rattata, is the
+    # catch's own, and it is commoner than the new copy.
+    assert not pcvalue.pushes_out(rows, 2)
+    assert pcvalue.verdict(rows, needed=2).keep
+    # A visit for one takes only the rarer spare, and that is the catch's own release.
+    assert pcvalue.pushes_out(rows, 1)
+
+
+def test_the_release_bar_is_the_release_the_catch_adds():
+    rows = added_release_pc()
+    assert pcvalue.release_bar(rows, 2) == rows[2].rarity
+    assert pcvalue.release_bar(rows, 1) == rows[1].rarity
 
 
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():
