@@ -30,6 +30,7 @@ SLEEPERS = {243: 96, 244: 102, 245: 103, 249: 40, 250: 94}
 # Raikou and Entei roam in both games, and each wants its own lead here.
 ROAMING = {243, 244}
 SETUPS = {'collection_static_lead', 'collection_roam_lead'}
+LEGENDS = {245: 'legend_suicune', 249: 'legend_lugia', 250: 'legend_ho_oh'}
 
 
 def mon(data, species, trainer):
@@ -47,7 +48,7 @@ class Returns:
     swaps its sleeper to the front, and a trip ends the run.
     """
 
-    def __init__(self, data, monkeypatch, maps, front=None):
+    def __init__(self, data, monkeypatch, maps, front=None, roaming=ROAMING):
         from pokesim.gen2.policy import Goal, Policy
         self.Goal, self.maps = Goal, dict(maps)
         policy = self.policy = Policy(data)
@@ -67,7 +68,7 @@ class Returns:
         monkeypatch.setattr(quests, 'roam_lead', lambda policy, snapshot, wanted: (self.sleepers[wanted[0]['species']], 1))
         monkeypatch.setattr(quests, 'roam_search', lambda policy, snapshot, wanted, Goal:
                             Goal('collection_roam_shift', 'Search', ROOMS[wanted[0]['species']], 1, 1))
-        roamers = tuple({'species': dex, 'map': data.map_ids[ROOMS[dex]], 'level': 40} for dex in sorted(maps) if dex in ROAMING)
+        roamers = tuple({'species': dex, 'map': data.map_ids[ROOMS[dex]], 'level': 40} for dex in sorted(maps) if dex in roaming)
         party = [mon(data, 160, 1)] + [self.sleepers[dex] for dex in sorted(maps)]
         if front is not None:
             party.remove(self.sleepers[front])
@@ -145,6 +146,133 @@ def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data,
     maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
     returns = Returns(real_data, monkeypatch, maps, front)
     assert returns.run() == (ROOMS[near], 0 if front == near else 1)
+
+
+@pytest.mark.parametrize('front', [None, 250])
+@pytest.mark.parametrize('near', [243, 249, 250])
+def test_five_returns_at_once_start_ho_ohs_trip_without_a_setup_stand_down(real_data, monkeypatch, near, front):
+    """Silver, Dec 13: all five legendaries came back at once, each with its own sleeper, and Ho-Oh's trip
+    stood down at SETUP_LIMIT, so it was never made. Every trip starts in turn, nearest first, the party
+    order changes at most once per trip started, and no trip's setups stand down. Gold and Silver's Suicune
+    roams, Crystal's waits in the Tin Tower."""
+    from pokesim.gen2.standdown import setup_key, standing_down
+    roaming = ROAMING if real_data.game == 'crystal' else ROAMING | {245}
+    maps = {dex: 3 if dex == near else 5 + dex % 5 for dex in (243, 244, 245, 249, 250)}
+    returns = Returns(real_data, monkeypatch, maps, front, roaming)
+    policy = returns.policy
+    rooms = {room: dex for dex, room in ROOMS.items()}
+    trips, orders, keys = [], 0, set()
+    for _ in range(40):
+        if not policy.returned:
+            break
+        pick = returns.decide()
+        keys.add(pick.candidate.key)
+        menu, policy.menu = policy.menu, None
+        if pick.goal.key in SETUPS:
+            party = returns.snapshot.party
+            party[0], party[menu.slot] = party[menu.slot], party[0]
+            orders += 1
+            continue
+        # The trip starts, and its legendary is met and declined: it is no longer a return.
+        dex = rooms[pick.goal.map_name]
+        trips.append(dex)
+        policy.returned.discard(dex)
+        del returns.maps[dex]
+    assert trips[0] == near and sorted(trips) == [243, 244, 245, 249, 250]
+    assert orders <= len(trips)
+    assert not any(standing_down(policy, setup_key(key)) for key in keys)
+
+
+def test_roamers_met_between_ho_ohs_lead_steps_do_not_stand_its_trip_down(real_data, monkeypatch):
+    """Silver, Dec 13, the live order: five returns came back at once. Ho-Oh's lead step put its sleeper in
+    front, then a roaming beast came onto a near route, and its roam lead put its own sleeper in front
+    instead. That happened for Suicune, Entei and Raikou in turn, each trip made and each beast met and
+    refused, so Ho-Oh's lead started four times with its trip never made, and its setups stood down 7 s
+    after Raikou was refused. Every pick in between was a trip made, so it was no loop: Ho-Oh's trip starts
+    once the last roamer is gone, and no setup stands down."""
+    from pokesim.gen2.standdown import setup_key, standing_down
+    if real_data.game == 'crystal':
+        pytest.skip("Crystal's Suicune waits in the Tin Tower, so only two beasts roam")
+    maps = {243: 12, 244: 12, 245: 12, 249: 8, 250: 3}
+    returns = Returns(real_data, monkeypatch, maps, None, ROAMING | {245})
+    policy, party = returns.policy, returns.snapshot.party
+    rooms = {room: dex for dex, room in ROOMS.items()}
+    hooh = returns.sleepers[250]
+
+    def step():
+        pick = returns.decide()
+        menu, policy.menu = policy.menu, None
+        if pick.goal.key in SETUPS:
+            party[0], party[menu.slot] = party[menu.slot], party[0]
+        return pick
+
+    for roamer in (245, 244, 243):
+        pick = step()
+        assert pick.goal.key == 'collection_static_lead' and party[0] is hooh
+        # The beast comes onto the next route, so its search is nearer than Ho-Oh's tower: its lead, then its
+        # trip, and the beast is met and refused.
+        returns.maps[roamer] = 0
+        assert step().goal.key == 'collection_roam_lead' and party[0] is returns.sleepers[roamer]
+        pick = step()
+        assert rooms[pick.goal.map_name] == roamer
+        policy.returned.discard(roamer)
+        del returns.maps[roamer]
+    picks = [step() for _ in range(2)]
+    assert [pick.goal.key for pick in picks] == ['collection_static_lead', 'legend_ho_oh']
+    assert not standing_down(policy, setup_key('returned:legend_ho_oh'))
+
+
+def test_two_leads_flipping_with_no_trip_started_still_stand_down(real_data, monkeypatch):
+    """The other edge of the setup count, setup steps repeated with no trip made in between: Lugia's and
+    Ho-Oh's lead steps take turns, each undoing the other, and neither trip starts. Each trip's setups reach
+    SETUP_LIMIT and stand down, so the loop guard keeps its job."""
+    from pokesim.gen2.collection import SETUP_LIMIT
+    from pokesim.gen2.standdown import setup_key, standing_down
+    returns = Returns(real_data, monkeypatch, {249: 3, 250: 5})
+    policy, party = returns.policy, returns.snapshot.party
+    for turn in range(2 * SETUP_LIMIT):
+        # Each lead step leaves the other trip the nearer one, so the next decision undoes it.
+        near, far = (249, 250) if turn % 2 == 0 else (250, 249)
+        returns.maps.update({near: 3, far: 5})
+        pick = returns.decide()
+        menu, policy.menu = policy.menu, None
+        assert pick.goal.key == 'collection_static_lead' and pick.candidate.key == f'returned:{LEGENDS[near]}'
+        party[0], party[menu.slot] = party[menu.slot], party[0]
+        assert party[0] is returns.sleepers[near]
+    assert standing_down(policy, setup_key('returned:legend_lugia'))
+    assert standing_down(policy, setup_key('returned:legend_ho_oh'))
+
+
+def test_a_lead_taking_turns_with_a_release_visit_still_stands_down(real_data, monkeypatch):
+    """A trip is a goal that a counted setup prepared, so only its start clears the setup counts. A release
+    visit is not one: no setup prepared it. Lugia's lead step takes turns with a release visit that puts the
+    old leader back in front (#234, before the visit kept the lead), and Lugia's trip never starts. Each lead
+    is a new start, the visit clears nothing, and the lead's setups stand down at SETUP_LIMIT."""
+    from pokesim.gen2.collection import ERRAND_FRAMES, SETUP_LIMIT
+    from pokesim.gen2.standdown import setup_key, standing_down
+    from pokesim.planning.arbiter import Tier
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    policy, snapshot, party = returns.policy, returns.snapshot, returns.snapshot.party
+    key, leader = setup_key('returned:legend_lugia'), party[0]
+    for turn in range(1, SETUP_LIMIT + 1):
+        pick = returns.decide()
+        menu, policy.menu = policy.menu, None
+        assert pick.goal.key == 'collection_static_lead' and pick.candidate.key == 'returned:legend_lugia'
+        party[0], party[menu.slot] = party[menu.slot], party[0]
+        assert started(policy, 'returned:legend_lugia') == turn % SETUP_LIMIT
+        assert standing_down(policy, key) == (turn == SETUP_LIMIT)
+        rungs = Rungs(policy, snapshot)
+        rungs.offer('release', Tier.UPKEEP, 1.0, ERRAND_FRAMES,
+                    lambda: returns.Goal('collection_release', 'Make room in storage', 'CHERRYGROVE_POKECENTER_1F', 1, 1))
+        visit = rungs.decision().pick
+        visit.commit()
+        collection.count_setup(policy, visit)
+        policy.decisions += 1
+        assert visit.goal.trip is None
+        # The visit counts nothing, clears nothing and puts the old leader back in front.
+        assert started(policy, 'returned:legend_lugia') == turn % SETUP_LIMIT
+        slot = party.index(leader)
+        party[0], party[slot] = leader, party[0]
 
 
 def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monkeypatch):
