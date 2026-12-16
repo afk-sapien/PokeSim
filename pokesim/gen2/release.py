@@ -11,6 +11,7 @@ counts in what the release costs, as it does for a release straight from the box
 item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
 the bag or another Pokémon keeps a copy, so the last copy never leaves.
 """
+from functools import cache
 from hashlib import blake2b
 
 from pokecore.identity import family
@@ -329,14 +330,9 @@ def keeps_worst_copy(policy, snapshot, dex):
     Training and the hunt took turns every minute for nearly three hours.
 
     The answers are kept in the facts, by species, while the rating, the slots, the open box, the
-    Pokédex and the Hall of Fame mark hold. pc_rated hands back the same rated list until rating_key
-    changes, and only pcvalue.rate writes its rows."""
-    from ..pcvalue import WORST_WILD
-    boxed, inputs = _hunt_pc(policy, snapshot)
-    kept = facts(policy).answer('worst copy kept', inputs, dict)
-    if dex not in kept:
-        kept[dex] = catch_worth(policy, snapshot, dex, dvs=WORST_WILD, boxed=boxed).keep
-    return kept[dex]
+    Pokédex and the Hall of Fame mark hold (hunt_keeps). pc_rated hands back the same rated list until
+    rating_key changes, and nothing writes its rows."""
+    return hunt_keeps(policy, snapshot)(dex)
 
 
 # Not measured: a set floor until a hunt's price weighs the chance its catch is kept. A hunt whose
@@ -354,12 +350,27 @@ def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
     over all 65,536 rolls in five PC states, no other copy was kept. So one copy answers for the share:
     the commonest among the rarest ``share`` (rarity.roll_within), rated as keeps_worst_copy rates the
     worst, and its answers are kept in the facts on the same inputs."""
-    boxed, inputs = _hunt_pc(policy, snapshot)
-    kept = facts(policy).answer('share kept', inputs, dict)
-    if (dex, share) not in kept:
-        dvs = families(policy.data).roll_within(dex, share)
-        kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
-    return kept[dex, share]
+    return hunt_keeps(policy, snapshot)(dex, share)
+
+
+def hunt_keeps(policy, snapshot):
+    """keeps_worst_copy as a test of the species, and keeps_share with a ``share``, for every ask of one
+    hunt scan (collection.hunt_wanted). The PC inputs are worked out at the first ask only. A deep Crystal
+    scan asked about 66 species, and each built rating_key again for the same snapshot."""
+    from ..pcvalue import WORST_WILD
+
+    @cache
+    def pc():
+        boxed, inputs = _hunt_pc(policy, snapshot)
+        return boxed, facts(policy).answer('hunt copy kept', inputs, dict)
+
+    def keeps(dex, share=None):
+        boxed, kept = pc()
+        if (dex, share) not in kept:
+            dvs = WORST_WILD if share is None else families(policy.data).roll_within(dex, share)
+            kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
+        return kept[dex, share]
+    return keeps
 
 
 def pc_digest(policy, snapshot):

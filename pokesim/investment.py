@@ -218,7 +218,8 @@ def automatic_trade_protected(mon, copies):
 
 
 def training_investment(mon, copies, *, hunt_available=False, searches=0):
-    """Select useful upgrades and bound the search before optional level-100 training."""
+    """Whether a copy is worth optional level-100 training: not when a level-100 copy of its species is
+    close in potential, and not while a hunt for a better candidate is offered within its budget."""
     odds = dv_probabilities(mon.get('dvs'))
     tail = odds['at_least_probability'] if odds else None
     perfect = tail == 1 / 65536
@@ -228,10 +229,6 @@ def training_investment(mon, copies, *, hunt_available=False, searches=0):
     previous = max((potential_power(other) or 0 for other in completed), default=0)
     gain = (ceiling / previous - 1) if ceiling and previous else None
     if completed and gain is not None and gain < MIN_UPGRADE and not perfect:
-        return {'eligible': False, 'priority': 0, 'reason': 'Existing level-100 partner is close in potential'}
-    if (tail is not None and tail > GOOD_TAIL and hunt_available
-            and searches < SEARCH_BUDGET and mon['level'] < 80):
-        return {'eligible': False, 'priority': 0, 'reason': 'Search for a better candidate first'}
-    priority = 3 if tail is not None and tail <= RARE_TAIL else 2 if tail is not None and tail <= GOOD_TAIL else 1
-    return {'eligible': True, 'priority': priority,
-            'reason': 'Exceptional DVs' if priority == 3 else 'Strong DVs' if priority == 2 else 'Best available candidate'}
+        return False
+    return not (tail is not None and tail > GOOD_TAIL and hunt_available
+                and searches < SEARCH_BUDGET and mon['level'] < 80)

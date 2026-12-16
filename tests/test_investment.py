@@ -71,21 +71,20 @@ def test_automatic_trade_protects_rare_candidate_and_trained_veteran():
 def test_hunting_budget_then_training_and_no_delay_for_unavailable_species():
     poor = partner(dvs=POOR)
     for count in range(3):
-        assert not training_investment(poor, [poor], hunt_available=True, searches=count)['eligible']
-    assert training_investment(poor, [poor], hunt_available=True, searches=3)['eligible']
-    assert training_investment(poor, [poor], hunt_available=False)['eligible']
-    assert training_investment(partner(95, POOR), [], hunt_available=True)['eligible']
+        assert not training_investment(poor, [poor], hunt_available=True, searches=count)
+    assert training_investment(poor, [poor], hunt_available=True, searches=3)
+    assert training_investment(poor, [poor], hunt_available=False)
+    assert training_investment(partner(95, POOR), [], hunt_available=True)
 
 
 def test_equal_duplicate_does_not_restart_training_but_substantial_upgrade_does():
     veteran = partner(100, POOR)
-    assert not training_investment(partner(5, POOR), [veteran])['eligible']
-    result = training_investment(partner(), [veteran])
-    assert result['eligible'] and result['priority'] == 3
+    assert not training_investment(partner(5, POOR), [veteran])
+    assert training_investment(partner(), [veteran])
     # Rarity alone does not make a nearly equivalent fully trained replacement worthwhile.
     near_perfect = partner(100, (15, 15, 15, 15, 13))
-    assert not training_investment(partner(5, (15, 15, 15, 13, 15)), [near_perfect])['eligible']
-    assert training_investment(partner(dvs=(15,) * 5), [near_perfect])['eligible']
+    assert not training_investment(partner(5, (15, 15, 15, 13, 15)), [near_perfect])
+    assert training_investment(partner(dvs=(15,) * 5), [near_perfect])
 
 
 def test_collection_search_budget_survives_restart_and_counts_failures():

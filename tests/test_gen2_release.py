@@ -381,6 +381,29 @@ def test_a_copy_for_trade_is_hunted_only_while_no_rated_copy_would_go_for_it(mon
     assert not keeps_worst_copy(policy, story, 79) and not hunt_wanted(policy, story)(79)
 
 
+def test_a_hunt_scan_works_out_the_pc_once_for_every_species_it_asks(monkeypatch):
+    from pokesim.gen2 import collection, release
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    names = {16: 'Pidgey', 19: 'Rattata', 21: 'Spearow', 79: 'Slowpoke'}
+    policy = SimpleNamespace(data=SimpleNamespace(species={dex: {'name': name} for dex, name in names.items()},
+                                                  game='crystal'),
+                             demand={16: 1, 79: 1}, collection={'prerequisites': [21]}, trade_preferences=lambda: {})
+    stored = snapshot([mon(79, position=19), mon(16, position=0), mon(19, position=1), mon(19, position=2)])
+    view = SimpleNamespace(**vars(stored), owned=frozenset(names), hall_of_fame_count=1)
+    built, hunt_pc, asked, catch_worth = [], release._hunt_pc, [], release.catch_worth
+    monkeypatch.setattr(release, '_hunt_pc', lambda *args: built.append(args) or hunt_pc(*args))
+    monkeypatch.setattr(release, 'catch_worth', lambda *args, **kwargs: asked.append(args[2]) or catch_worth(*args, **kwargs))
+    # The peer's Pidgey and Slowpoke ask the worst copy and the prerequisite Spearow the floor's share,
+    # all on the PC inputs worked out at the first ask.
+    hunted = collection.hunt_wanted(policy, view)
+    answers = [hunted(species) for species in (16, 79, 21, 19)]
+    assert sorted(asked) == [16, 21, 79] and len(built) == 1
+    # A lone caller works them out for its own ask, and gets the same answers.
+    alone = [release.keeps_worst_copy(policy, view, 16), release.keeps_worst_copy(policy, view, 79),
+             not collection.hunt_refused(policy, view, 21), False]
+    assert answers == alone and len(built) == 4
+
+
 def test_a_peer_hunt_opens_only_while_its_battle_keeps_the_worst_copy_it_may_meet(monkeypatch):
     # With six in the party and one free box slot, the visit reserve needs no PC visit, so a room test
     # opened the hunt. The battle's catch rule keeps only an upgrade in the last slot (pcvalue.reserve_allows),
@@ -758,6 +781,7 @@ def test_facts_keep_an_answer_until_its_inputs_or_arguments_change():
 
 
 def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(monkeypatch):
+    from pokesim import pcvalue
     from pokesim.gen2 import release
     from pokesim.gen2.facts import Facts
     from pokesim.gen2.policy.storage import StoragePart
@@ -768,6 +792,8 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
         ratings.append(bool(extra))
         return rate(policy, snapshot, **extra)
     monkeypatch.setattr(release, 'release_rated', counted)
+    added, adding = [], pcvalue.Rating.adding
+    monkeypatch.setattr(pcvalue.Rating, 'adding', lambda rating, extra: added.append(extra) or adding(rating, extra))
     noted = []
 
     class Policy(StoragePart):
@@ -784,14 +810,14 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     policy, rarest = Policy(), (0, 0, 9, 14, 15)
     view = snapshot([mon(16, dvs=even(8))])
     policy.pc_rated(view)
-    # Every battle step asks again with the same wild DVs. The PC is rated with the catch once, apart
-    # from the plain rating, and every step still notes the catch on the goal watch.
+    # Every battle step asks again with the same wild DVs. The PC is rated with the catch once, by adding
+    # its row to the plain rating, and every step still notes the catch on the goal watch.
     assert all(release.keeps_another(policy, view, 16, dvs=rarest) for _ in range(3))
     policy.pc_rated(view)
-    assert ratings == [False, True] and noted == [(16, rarest)] * 3
+    assert ratings == [False] and len(added) == 1 and noted == [(16, rarest)] * 3
     release.keeps_another(policy, view, 16, dvs=even(2))
     release.keeps_another(policy, snapshot([mon(16, dvs=even(9))]), 16, dvs=even(2))
-    assert ratings == [False, True, True, True] and len(noted) == 5
+    assert ratings == [False, False] and len(added) == 3 and len(noted) == 5
 
 
 def test_a_better_dv_hunt_keeps_only_a_copy_the_pc_keeps(monkeypatch):

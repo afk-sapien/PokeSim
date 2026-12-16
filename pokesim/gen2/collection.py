@@ -51,10 +51,14 @@ def clock_wait(policy, snapshot, mem, current_time):
         return wait
     if wanted(policy, snapshot, LAPRAS) and mem.byte('wCurDay') % 7 != FRIDAY:
         return 'Lapras waits for Friday'
+    # Each (time, species) pair once, kept in the facts since the tables never change. The tables repeat a
+    # pair about ten times, and on a deep Silver save walking every row took 8% of the run.
+    pairs = facts(policy).answer('encounter times', (policy.data.encounters,), lambda: frozenset(
+        (row['time'], row['species']) for row in policy.data.encounters))
     later = {}
-    for row in policy.data.encounters:
-        if wanted(policy, snapshot, row['species']) and not matching_time(row['time'], current_time):
-            later.setdefault(row['time'], set()).add(row['species'])
+    for when, species in pairs:
+        if wanted(policy, snapshot, species) and not matching_time(when, current_time):
+            later.setdefault(when, set()).add(species)
     if later:
         time = min(later, key=lambda name: (-len(later[name]), name))
         names = sorted(policy.data.species[species]['name'] for species in later[time])
@@ -452,13 +456,15 @@ def own_rule(policy, snapshot, species):
             or species in ITEM_CARRIERS and species in item_hunts(policy, snapshot))
 
 
-def hunt_refused(policy, snapshot, species):
+def hunt_refused(policy, snapshot, species, keeps=None):
     """Whether the battle would refuse nearly every copy of ``species`` a hunt meets: no rule of its own
     keeps one, and the battle's catch rule keeps under release.REFUSED_BELOW of the wild copies
     (release.keeps_share). Whether the Pokédex hunt opens (hunt_wanted), its price, its block and its drop
-    all read this, so none of them goes for a catch the battle would refuse."""
-    from .release import keeps_share
-    return not own_rule(policy, snapshot, species) and not keeps_share(policy, snapshot, species)
+    all read this, so none of them goes for a catch the battle would refuse. ``keeps`` is a hunt scan's
+    release.hunt_keeps."""
+    from .release import REFUSED_BELOW, keeps_share
+    return not own_rule(policy, snapshot, species) and not (
+        keeps(species, REFUSED_BELOW) if keeps else keeps_share(policy, snapshot, species))
 
 
 def stand_down_refused(policy, snapshot, species):
@@ -521,9 +527,10 @@ def hunt_wanted(policy, snapshot):
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
     each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle
     would refuse nearly every one (hunt_refused). The PC is rated only when such a copy comes up. Each
-    species is answered once, though the encounter table lists most of them on many rows. A copy the
-    floor refused is noted for the decision's floor check (floored)."""
-    from .release import keeps_worst_copy
+    species is answered once, though the encounter table lists most of them on many rows, and one
+    release.hunt_keeps serves them all. A refused copy is noted for the floor check (floored)."""
+    from .release import hunt_keeps
+    keeps = hunt_keeps(policy, snapshot)
 
     @cache
     def short():
@@ -532,8 +539,8 @@ def hunt_wanted(policy, snapshot):
     @cache
     def hunted(species):
         own = own_wanted(policy, snapshot, species)
-        refused = own and hunt_refused(policy, snapshot, species)
-        if own and not refused or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species):
+        refused = own and hunt_refused(policy, snapshot, species, keeps)
+        if own and not refused or peer_wanted(policy, snapshot, species, short) and keeps(species):
             return True
         if refused:
             floored(policy, species)
