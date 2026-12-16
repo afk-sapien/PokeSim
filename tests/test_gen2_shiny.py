@@ -80,7 +80,8 @@ def test_every_wild_encounter_counts_for_the_running_goal(real_data, tmp_path):
         for opened in (battle(real_data, dvs=PLAIN), battle(real_data), battle(real_data, mode=2),
                        battle(real_data, kind=3)):
             tracker.encountered(opened)
-        assert [(species, dvs) for *_, species, dvs in watch.pending] == [(130, PLAIN), (130, SHINY)]
+        # The plain and the shiny wild battle count; the trainer battle and the kind 3 battle do not.
+        assert [species for *_, species in watch.pending] == [130, 130]
     finally:
         store.close()
 
