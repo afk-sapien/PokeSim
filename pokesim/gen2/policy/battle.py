@@ -105,10 +105,9 @@ class BattlePart:
         needed = self.needed_move(snapshot)
         partner = (not any(needed in self.data.species[mon.species]['machines'] for mon in snapshot.party if not mon.egg)
                    and needed in self.data.species.get(catch_species, {}).get('machines', []))
-        requested = (self.demand.get(catch_species, 0)
-                     and sum(mon.species == catch_species and not mon.egg
-                             for mon in snapshot.party + snapshot.stored) <= self.demand[catch_species])
-        requested |= (catch_species in self.collection.get('prerequisites', ())
+        # A linked adventure's request asks keeps_another below, which counts held copies per letter and DVs.
+        requested = bool(self.demand.get(catch_species))
+        requested |=(catch_species in self.collection.get('prerequisites', ())
                       and not any(mon.species == catch_species and not mon.egg
                                   for mon in snapshot.party + snapshot.stored))
         own_rule = False
