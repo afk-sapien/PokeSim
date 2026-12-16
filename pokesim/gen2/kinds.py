@@ -112,7 +112,7 @@ class Activity(Kind):
         return False
 
     def done(self, policy, snapshot, activity, current_time):
-        if policy.no_room(snapshot) or not snapshot.can_catch or hunt_balls(policy.data, snapshot) < 1:
+        if policy.no_room(snapshot) or not snapshot.can_catch or hunt_balls(policy, snapshot) < 1:
             return True
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):

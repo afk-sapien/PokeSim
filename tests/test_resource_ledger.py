@@ -148,8 +148,10 @@ def money_policy(items=(), balls=(), money=0, badges=65535):
         item: {'price': MONEY_PRICES.get(name, 3000)} for name, item in MONEY_ITEMS.items()})
     pockets = {'items': tuple((MONEY_ITEMS[name], count) for name, count in items),
                'balls': tuple((MONEY_ITEMS[name], count) for name, count in balls)}
-    snapshot = SimpleNamespace(pockets=pockets, items=pockets['items'], money=money, badges=badges)
-    return SimpleNamespace(data=data), snapshot
+    # Red is not beaten, so no legendary trip keeps Ultra Balls from a hunt (quests.reserved_ultras).
+    snapshot = SimpleNamespace(pockets=pockets, items=pockets['items'], money=money, badges=badges,
+                               event=lambda name: False)
+    return SimpleNamespace(data=data, completed=set()), snapshot
 
 
 def owe(monkeypatch, fees):
@@ -184,21 +186,21 @@ def test_gen2_last_balls_wait_for_money_unless_the_encounter_comes_once():
     from pokesim.gen2 import ledger
     # The money to buy the floor back is the cash reserve and five Poké Balls.
     policy, snapshot = money_policy(balls=[('POKE_BALL', 3)], money=1399)
-    assert not ledger.spare_throw(policy.data, snapshot, 16)
-    assert ledger.spare_throw(policy.data, snapshot, 243)
+    assert not ledger.spare_throw(policy, snapshot, 16)
+    assert ledger.spare_throw(policy, snapshot, 243)
     snapshot.money = 1400
-    assert ledger.spare_throw(policy.data, snapshot, 16)
+    assert ledger.spare_throw(policy, snapshot, 16)
     policy, snapshot = money_policy(balls=[('POKE_BALL', 4)])
-    assert ledger.spare_throw(policy.data, snapshot, 16)
+    assert ledger.spare_throw(policy, snapshot, 16)
     # A Master Ball is not one of the last balls an ordinary catch throws.
     policy, snapshot = money_policy(balls=[('MASTER_BALL', 1), ('POKE_BALL', 3)])
-    assert not ledger.spare_throw(policy.data, snapshot, 16)
+    assert not ledger.spare_throw(policy, snapshot, 16)
     # With no ball and no money a one-time encounter has nothing to throw, so its hunt waits instead of
     # fleeing every one it finds.
     policy, snapshot = money_policy(money=1399)
-    assert not ledger.spare_throw(policy.data, snapshot, 243)
+    assert not ledger.spare_throw(policy, snapshot, 243)
     snapshot.money = 1400
-    assert ledger.spare_throw(policy.data, snapshot, 243)
+    assert ledger.spare_throw(policy, snapshot, 243)
 
 
 def test_one_spare_ball_rule_keeps_three_balls_in_gen2_and_none_in_gen1():

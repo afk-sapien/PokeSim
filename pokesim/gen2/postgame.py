@@ -274,7 +274,7 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot):
     """Whether a hunt may start: room for a catch, a ball pocket that can catch and HUNT_BALLS balls."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy.data, snapshot) >= HUNT_BALLS
+    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def hunt_coming(policy, snapshot):
@@ -282,7 +282,7 @@ def hunt_coming(policy, snapshot):
     room, or the shop's ball errand, which buys only with money past the reservations. Without either,
     a copy that waited for its hunt waited on nothing."""
     data = policy.data
-    return not policy.no_room(snapshot) and (hunt_balls(data, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
+    return not policy.no_room(snapshot) and (hunt_balls(policy, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):

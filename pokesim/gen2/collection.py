@@ -1691,7 +1691,7 @@ def hunt_blocked(policy, snapshot):
     refuse nearly every copy it meets (hunt_refused)."""
     from .ledger import spare_throw
     target = policy.collection.get('target')
-    if target and not spare_throw(policy.data, snapshot, target['species']):
+    if target and not spare_throw(policy, snapshot, target['species']):
         return NO_SPARE_BALL
     if target and hunt_refused(policy, snapshot, target['species']):
         return CATCH_REFUSED

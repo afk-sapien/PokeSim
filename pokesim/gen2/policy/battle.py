@@ -144,10 +144,13 @@ class BattlePart:
             self.declined = getattr(self, 'declined', set()) | {catch_species}
             self.returned = self.returned - {catch_species}
         catch = (snapshot.in_battle == 1 and (catch_species not in snapshot.owned or partner or own_rule or shiny or upgrade)
-                 and snapshot.can_catch and any(self.data.item_names.get(item, '').casefold() in
-                    {label.casefold() for label in self.ball_labels(snapshot)} for item, count in snapshot.pockets['balls'] if count))
+                 and snapshot.can_catch)
+        if catch:
+            labels = {label.casefold() for label in self.ball_labels(snapshot)}
+            catch = any(self.data.item_names.get(item, '').casefold() in labels
+                        for item, count in snapshot.pockets['balls'] if count)
         from ..ledger import spare_throw
-        floor = catch and not partner and not shiny and not spare_throw(self.data, snapshot, catch_species)
+        floor = catch and not partner and not shiny and not spare_throw(self, snapshot, catch_species)
         if floor:
             catch = False
         from ..collection import box_switch
@@ -379,9 +382,9 @@ class BattlePart:
         return 132 if self.reads and self.reads.enemy.transformed else snapshot.enemy_species
 
     def roamer(self, snapshot):
-        """The wild opponent is a roaming beast: Raikou, Entei, and Suicune outside Crystal."""
-        species = self.wild_species(snapshot)
-        return species in {243, 244} or species == 245 and self.data.game != 'crystal'
+        """The wild opponent is a roaming beast (quests.roams)."""
+        from ..quests import roams
+        return roams(self.data, self.wild_species(snapshot))
 
     @staticmethod
     def wild_shiny(snapshot):
@@ -713,7 +716,17 @@ class BattlePart:
             # A shiny may have the Master Ball once every other ball is spent, as it may never be seen
             # again, but not while a legend still to catch needs it.
             master = ('MASTER BALL',)
-        return master + REGULAR_BALLS if self.roamer(snapshot) else REGULAR_BALLS + master
+        labels = master + REGULAR_BALLS if self.roamer(snapshot) else REGULAR_BALLS + master
+        # An ordinary catch leaves the Ultra Balls a due Lugia or Ho-Oh trip waits for (quests.reserved_ultras),
+        # so with only those left it has no ball to throw. The ball floor asks the same predicate (ledger.spare_throw).
+        from ..ledger import keeps_every_ball
+        if keeps_every_ball(self, snapshot, self.wild_species(snapshot)):
+            return labels
+        from ..quests import reserved_ultras
+        ultras = dict(snapshot.pockets['balls']).get(self.data.items['ULTRA_BALL'], 0)
+        if ultras and ultras <= reserved_ultras(self, snapshot):
+            return tuple(label for label in labels if label != 'ULTRA BALL')
+        return labels
 
     def long_odds(self, snapshot, species, active, *, escape):
         """What a catch does when its battler cannot weaken the target and the next throw is under

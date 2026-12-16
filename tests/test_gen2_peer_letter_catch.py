@@ -49,7 +49,7 @@ def meeting(real_data, demand):
         text='FIGHT', tiles=(), map=real_data.map_ids['ROUTE_36'], in_battle=1, enemy_species=UNOWN, enemy_hp=60,
         enemy_max_hp=60, enemy_level=30, owned=set(range(1, 252)), can_catch=True, badges=65535, money=10000, items=(),
         pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]}, bug_contest=False, box_counts=(2,) + (0,) * 13,
-        active_box=0, hall_of_fame_count=1, daycare=(None, None))
+        active_box=0, hall_of_fame_count=1, daycare=(None, None), event=lambda name: False)
     mem = SimpleNamespace(byte=lambda name: 1 if name in {'wMenuCursorX', 'wMenuCursorY'} else 0,
                           word=lambda name: 40,
                           read=lambda name, size: LETTER_C_BYTES if name.endswith('DVs') else bytes(size))

@@ -3379,7 +3379,7 @@ def test_master_ball_is_a_last_resort_for_a_shiny(real_data):
     policy = Policy(real_data)
     legends = {243, 244, 245, 249, 250}
     snapshot = SimpleNamespace(enemy_species=130, owned={130} | legends, roamers=(), in_battle=1, enemy_shiny=False,
-                               event=lambda name: False)
+                               event=lambda name: False, pockets={'balls': ()})
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
     snapshot.enemy_shiny = True
     assert policy.ball_labels(snapshot)[-1] == 'MASTER BALL'
