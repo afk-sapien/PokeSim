@@ -110,11 +110,6 @@ def needs(sites):
     return table
 
 
-def gather(sources, view):
-    """Every offer from ``sources``, in source order. A source is a function of the view that only reads."""
-    return [offer for source in sources for offer in source(view) or ()]
-
-
 def latest(offers):
     """The latest offer of each goal, in the order each goal was last offered. A later offer of a goal under
     way is its update, so it stays under way."""

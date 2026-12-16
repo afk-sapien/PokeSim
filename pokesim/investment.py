@@ -8,7 +8,7 @@ from pathlib import Path
 from pokecore.dvs import dv_probabilities
 
 from .game_data import load
-from .pokemon import experience_at_level, stored_strength
+from .pokemon import stored_strength
 from .rarity import SELF_KO, Families, RatingUnavailable
 from .strategy_data import MOVES, SPECIES
 
@@ -233,9 +233,5 @@ def training_investment(mon, copies, *, hunt_available=False, searches=0):
             and searches < SEARCH_BUDGET and mon['level'] < 80):
         return {'eligible': False, 'priority': 0, 'reason': 'Search for a better candidate first'}
     priority = 3 if tail is not None and tail <= RARE_TAIL else 2 if tail is not None and tail <= GOOD_TAIL else 1
-    growth = SPECIES.get(mon['species'], {}).get('growth')
-    remaining = max(0, experience_at_level(100, growth) - experience_at_level(mon['level'], growth))
-    # Quality leads, while remaining training and any replacement gain shape choices within a tier.
-    weight = (1 + min(1, max(0, gain or 0)) * 10) / (0.1 + remaining / max(1, experience_at_level(100, growth)))
-    return {'eligible': True, 'priority': priority, 'weight': weight,
+    return {'eligible': True, 'priority': priority,
             'reason': 'Exceptional DVs' if priority == 3 else 'Strong DVs' if priority == 2 else 'Best available candidate'}

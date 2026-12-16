@@ -126,7 +126,6 @@ def test_repeat_batch_and_rotation_survive_checkpoint():
     c = Collection()
     c.project = {'species':sid(10), 'method':'grass', 'repeat':True, 'dv_hunt':True,
                  'initial_count':1, 'catch_goal':3, 'key':'caterpie'}
-    c.last_hunt[str(sid(10))] = 123
     c.remaining = 108000
     s = postgame(party=(individual(100, 1),), stored_pokemon=((0,sid(10),3,'A'),))
     c.observe(s)
@@ -140,7 +139,6 @@ def test_repeat_batch_and_rotation_survive_checkpoint():
     assert restored.project['gains']['catches'] == 2
     restored.observe(replace(s, frame=240, stored_pokemon=s.stored_pokemon * 2), caught=sid(10))
     assert restored.project is None
-    assert restored.last_hunt == c.last_hunt
     assert restored.director.outcomes[-1]['gains']['catches'] == 3
 
 

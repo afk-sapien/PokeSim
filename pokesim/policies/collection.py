@@ -646,7 +646,6 @@ TOO_STRONG = decide.Failure(decide.NOT_NOW, 'the wild Pokémon there are too str
 DEFERRED = decide.Failure(decide.NOT_NOW, 'it waits for a new move, party member or ball to catch it')
 NO_BETTER = decide.Failure(decide.NOT_NOW, 'not even a perfect wild copy would be kept over the copies held')
 KEEPS_NONE = decide.Failure(decide.NOT_NOW, 'the PC would keep no copy this hunt could meet')
-NEEDED_SEARCHED = decide.Failure(decide.NOT_NOW, 'its searches for a copy another adventure needs are spent')
 TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains first')
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
 LAP_ONLY = decide.Failure(decide.NOT_NOW, 'it comes back only where a League lap would be the pick')
@@ -876,13 +875,9 @@ class Collection:
         self.was_in_battle = False
         self.director = AdventureDirector()
         self.milestones = {}
-        self.last_repeat = {}
-        self.last_hunt = {}
         self.quality_searches = {}
         # Whether the last comeback hunt ended with no better copy, so the next pick is not another one.
         self.dry_comeback = False
-        # Hunts for a copy another adventure needs that ended without a catch, by species.
-        self.capture_searches = {}
         # Species left for a new move, member or ball, by throw_signature (planning.throws).
         self.deferred_catches = {}
         # The partners other adventures ask for, from the coordinator's last note (set_demand). Never saved.
@@ -1199,7 +1194,7 @@ class Collection:
         return target
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','last_repeat','last_hunt','quality_searches','dry_comeback','capture_searches','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','quality_searches','dry_comeback','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
                 'director': self.director.state_dict(self.clock)}
 
     def defer(self, s, species):
@@ -1346,7 +1341,6 @@ class Collection:
         self.project = None
         self.remaining = 0
         self.idle_token = None
-        self.idle_frames = 0
         self.project_maps = []
         self.project_flags = []
         self.progress_token = None
@@ -1431,18 +1425,12 @@ class Collection:
             spent = self.director.monitor.spent(budget_key(project))
             log.info(budget_line(project, f'ended ({reason})', spent))
 
-    def record_quality_search(self, caught=False):
-        """Count the ending hunt against its species' searches: a DV hunt always, and a hunt for a
-        copy another adventure needs when it ends without ``caught``."""
+    def record_quality_search(self):
+        """Count an ending DV hunt against its species' searches."""
         project = self.project or {}
-        if not project.get('species'):
-            return
-        key = str(project['species'])
-        if project.get('dv_hunt'):
+        if project.get('species') and project.get('dv_hunt'):
+            key = str(project['species'])
             self.quality_searches[key] = min(SEARCH_BUDGET, self.quality_searches.get(key, 0) + 1)
-        elif (project.get('repeat') and project.get('needed_capture') and project.get('method') in REPEATABLE
-              and not caught):
-            self.capture_searches[key] = min(SEARCH_BUDGET, self.capture_searches.get(key, 0) + 1)
 
     @staticmethod
     def support_trip(project, s, support, delta):
@@ -1649,10 +1637,8 @@ class Collection:
                 self.log_budget_end(project, reason)
                 # A project done or out of budget starts its next turn with the whole budget.
                 self.director.monitor.set_spent(budget_key(project), 0)
-                self.record_quality_search(caught=bool(finished))
+                self.record_quality_search()
                 self.finish_marathon(bool(finished))
-                if finished and project.get('repeat'):
-                    self.last_repeat[str(project.get('species'))] = self.clock
                 self.dry_comeback = self.dry_comeback or bool(project.get('comeback') and not finished)
                 self.history =(self.history + [f'{"Completed" if finished else "Will revisit"}: {rules.label(project)}'])[-6:]
                 self.director.finish(project, self.clock, bool(finished), reason, made_progress(project))
@@ -1973,8 +1959,6 @@ class Collection:
         if project['method'] == 'marathon':
             self.next_marathon = self.clock + marathon.INTERVAL
             self.marathon_previous = None
-        if project.get('dv_hunt'):
-            self.last_hunt[str(project['species'])] = self.clock
         if project['method'] == 'day_care' and not project.get('return_leg'):
             self.day_care_errand = dict(project)
         self.idle_frames = 0
@@ -2123,8 +2107,7 @@ class Collection:
                     # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
                     # copy must pass that one's tail and the next draw prices it so (candidate).
                     project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                   dv_hunt=not project['needed_capture'],
-                                   last_hunt=self.last_hunt.get(str(sid), -1))
+                                   dv_hunt=not project['needed_capture'])
                     if project['dv_hunt']:
                         # A hunt no met copy can pass has no chance to price, so it is left out. Read at
                         # each draw, it comes back once the held best leaves or loses its rank. With no
@@ -2143,13 +2126,6 @@ class Collection:
                         # making progress. Past it the species comes back, and only in a League lap's turn
                         # (passing_hunts, comeback_turn).
                         project['comeback'] = True
-                    if not project['dv_hunt'] and self.capture_searches.get(str(sid), 0) >= SEARCH_BUDGET:
-                        # The catch rule (repeat_target) takes only a copy the PC visit would not trade
-                        # for a rarer spare, so with the boxes nearly full a hunt for a copy another
-                        # adventure needs met its species again and again with no catch. Each place
-                        # kept its own budget, and the hunt moved between places with no end.
-                        skip(project, NEEDED_SEARCHED)
-                        continue
                 if offered is not None:
                     project.update(parent=source['give'], box=offered.get('box'),
                                    give_key=identity(offered))
@@ -2276,8 +2252,6 @@ class Collection:
             add({**reference, 'method': 'train', 'parent': sid, 'family': family,
                  'trainee_key': key, 'box': box, 'initial_level': level,
                  'target_level': min(100, level - level % 10 + 10),
-                 'investment_priority': investment['priority'],
-                 'investment_reason': investment['reason'],
                  'perfect_partner': is_perfect(mon),
                  'mastery_needed': self.credit_short(family, s)})
         if self.day_care_errand is None:
