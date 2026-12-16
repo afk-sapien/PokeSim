@@ -110,7 +110,9 @@ to permanently remove an individual backup after confirmation. Current adventure
 and copies already downloaded are unaffected. Backups are not automatically pruned.
 
 To recover one adventure, choose **Load** next to a saved backup, or **Load backup
-file** to upload a downloaded ZIP (up to 2 GB). Pick the adventure and name its
+file** to upload a downloaded ZIP (up to 16 GiB, the largest backup PokeSim
+writes). A reverse proxy in front of PokeSim may set its own, lower upload limit.
+Pick the adventure and name its
 restored copy. PokeSim verifies the archive checksums before loading it. The copy
 starts stopped with automatic startup and automatic trading disabled. Current
 adventures and global settings are preserved. This is useful for inspecting old

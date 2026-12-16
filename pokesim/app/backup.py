@@ -18,6 +18,8 @@ from .errors import Conflict, Refused
 from .registry import identifier
 
 MAX_EXPANDED = 16 * 1024**3
+# Free disk a backup upload leaves for the running games.
+FREE_RESERVE = 1024**3
 ENTRY_BLOCK = 4096
 RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} | {
     prefix + number for prefix in ('COM', 'LPT') for number in '123456789¹²³'

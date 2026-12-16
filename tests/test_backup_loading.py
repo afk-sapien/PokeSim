@@ -85,6 +85,27 @@ def test_a_backup_too_large_to_restore_is_refused_with_its_size(saved_library, m
     assert sorted((manager.root / 'backups').iterdir()) == before
 
 
+def test_upload_takes_any_backup_the_app_writes_and_refuses_past_its_bound(saved_library, monkeypatch):
+    import shutil
+    from types import SimpleNamespace
+    from pokesim.app import backup as backups
+    manager, client, headers, _, backup = saved_library
+    data = Path(backup['path']).read_bytes()
+    directory = manager.root / 'backups'
+    monkeypatch.setattr(backups, 'MAX_EXPANDED', len(data))
+    assert client.post('/api/v1/backups/upload', content=data, headers=headers).status_code == 200
+    monkeypatch.setattr(backups, 'MAX_EXPANDED', len(data) - 1)
+    over = client.post('/api/v1/backups/upload', content=data, headers=headers)
+    assert over.status_code == 413 and 'exceeds' in over.json()['detail']
+    monkeypatch.setattr(backups, 'MAX_EXPANDED', len(data))
+    real = shutil.disk_usage
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: SimpleNamespace(free=backups.FREE_RESERVE)
+                        if Path(path) == directory else real(path))
+    assert client.post('/api/v1/backups/upload', content=data, headers=headers).status_code == 507
+    assert len(list(directory.glob('*.zip'))) == 2
+    assert not list(directory.glob('*.pending'))
+
+
 def test_upload_backup_and_reject_invalid_archives_without_artifacts(saved_library):
     manager, client, headers, original, backup = saved_library
     data = Path(backup['path']).read_bytes()

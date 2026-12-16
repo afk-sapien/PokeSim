@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -1653,7 +1654,7 @@ def create_app(manager, shutdown=lambda: None):
 
     @app.post('/api/v1/backups/upload')
     async def upload_backup(request: Request):
-        from .backup import inspect_backup
+        from .backup import FREE_RESERVE, MAX_EXPANDED, inspect_backup, size_text
         manager.check_available()
         directory = manager.root / 'backups'
         directory.mkdir(exist_ok=True)
@@ -1664,8 +1665,11 @@ def create_app(manager, shutdown=lambda: None):
             with pending.open('xb') as output:
                 async for chunk in request.stream():
                     total += len(chunk)
-                    if total > 2 * 1024**3:
-                        raise HTTPException(413, 'Backup upload exceeds 2 GB')
+                    # The same bound create_backup keeps, so any backup this app wrote uploads.
+                    if total > MAX_EXPANDED:
+                        raise HTTPException(413, f'Backup upload exceeds {size_text(MAX_EXPANDED)}')
+                    if shutil.disk_usage(directory).free - len(chunk) < FREE_RESERVE:
+                        raise HTTPException(507, 'Not enough free disk space for this backup')
                     output.write(chunk)
             await after_body(request)
             result = await asyncio.to_thread(inspect_backup, manager, pending)
