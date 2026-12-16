@@ -1,9 +1,9 @@
 # PokeSim 0.7.11 release
 
 This release plays deep postgame saves faster with the same decisions, most of all in Gold,
-Silver and Crystal. In our tests, the PC rating change alone cut a deep Crystal save's CPU per
-game hour by 64%. Gold, Silver and Crystal also keep Ultra Balls for a due Lugia or Ho-Oh trip,
-and keep looking for a roaming beast that comes back. There is no database change.
+Silver and Crystal. In our tests, this release's speed changes cut a deep Crystal save's CPU
+per game hour by 64%. Gold, Silver and Crystal also keep Ultra Balls for a due Lugia or Ho-Oh
+trip, and keep looking for a roaming beast that comes back. There is no database change.
 
 ## Fixes
 
@@ -23,8 +23,9 @@ and keep looking for a roaming beast that comes back. There is no database chang
 
 Rating the PC with one more copy now rates again only the part of the PC that copy changes.
 A Gold, Silver or Crystal hunt scan works out what the PC would keep once for all its
-species. These numbers measure that change alone. One game hour of play, 3 runs each, used
-this much CPU on average:
+species. The Gold, Silver and Crystal clock wait reads each encounter time and species once.
+These numbers measure the three speed changes together, without the rest of the release. One
+game hour of play, 3 runs each, used this much CPU on average:
 
 | Deep postgame save | Before | After | Change |
 |---|---|---|---|
