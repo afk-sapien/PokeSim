@@ -139,7 +139,7 @@ class ShinyTracker:
             return
         dvs = bytes(mem[W_ENEMY_DVS:W_ENEMY_DVS + 2])
         from . import progress_events
-        progress_events.encounter(self.store, SPECIES[species]['dex'], dvs)
+        progress_events.encounter(self.store, SPECIES[species]['dex'])
         if not shiny_bytes(dvs):
             return
         fingerprint = hashlib.sha256(bytes(mem[WRAM_START:WRAM_END])).hexdigest()

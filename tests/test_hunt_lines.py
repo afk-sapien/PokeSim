@@ -64,7 +64,7 @@ def run(owner, store, host, frames, met):
     while host.play_clock.frames - start < frames:
         decide(owner, host, store, here)
         if (host.play_clock.frames - start) % met == 0:
-            progress_events.encounter(store, 19, (1, 2))
+            progress_events.encounter(store, 19)
     return here
 
 

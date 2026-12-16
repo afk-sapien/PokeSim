@@ -299,7 +299,7 @@ def gen1_hunt(version):
 
 
 def gen2_hunt(game, monkeypatch):
-    from pokesim.gen2.postgame import hunt_catch
+    from pokesim.gen2.release import keeps_another
     from test_gen2_release import mon as stored, snapshot
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     policy = SimpleNamespace(data=SimpleNamespace(species={16: {'name': 'Pidgey'}}, game=game), demand={},
@@ -307,7 +307,7 @@ def gen2_hunt(game, monkeypatch):
                                                                    'row': {'chance': 50}}}},
                              trade_preferences=lambda: {})
     view = snapshot([stored(16, dvs=even(6))], boxes=(10,) * 14)
-    return [bool(hunt_catch(policy, view, 16, bytes([value << 4 | value] * 2))) for value in FOUND]
+    return [bool(keeps_another(policy, view, 16, dvs=even(value))) for value in FOUND]
 
 
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)

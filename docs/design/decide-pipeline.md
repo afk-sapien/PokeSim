@@ -182,7 +182,7 @@ The lead approved all three on 2026-11-11.
 | clearing the swap | strategic.py:638-639 | party box |
 | `supplies_prepared` on the project, when the supplies plan offers its own goal | strategic.py:1024 | supplies |
 | the supplies abandon, when the supplies plan offers its own goal | strategic.py:1026 | supplies |
-| a new project and what it reads: `project`, `league_appearances` for a rematch, `pin.started`, the marathon timer and `marathon_previous`, `last_hunt` for a DV hunt, `idle_frames`, `project_maps`, `project_flags`, `progress_token`, the budget in `remaining`, the cleared walk, and `weighed`, the candidate it won with | `policies/collection.py:1127-1148`, now `Collection._start` | collection (slice 3) |
+| a new project and what it reads: `project`, `league_appearances` for a rematch, `pin.started`, the marathon timer and `marathon_previous`, `idle_frames`, `project_maps`, `project_flags`, `progress_token`, the budget in `remaining`, the cleared walk, and `weighed`, the candidate it won with | `policies/collection.py:1127-1148`, now `Collection._start` | collection (slice 3) |
 | the pickup's `active`, its `expires` and the cleared walk | `policies/pickups.py:110-112`, now `Pickups._start` | pickup (slice 3) |
 | `tm_plan` and `tm_frame` for a TM purchase | strategic.py:1664-1665, now `_commit_purchase` | TM development (slice 3) |
 | `next_goal`, the goal shown behind an errand | strategic.py:1067, L1075, now `_commit_pick` | collection, pickup (slice 3) |

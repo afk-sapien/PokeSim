@@ -13,7 +13,7 @@ whether a row counts as progress, from the Kinds table. The rows are written in 
 reads them for a decision yet, and a stall, LoopGuard or the watchdog still go by the journal.
 
 ``encounter_counts`` keeps one row per goal per game hour. The cartridge's wild battle hook counts
-each encounter in memory and the next decision writes them, judged by the hunt's target and rule.
+each encounter in memory and the next decision writes them, judged by the hunt's target.
 Both tables come from the schema version (pokesim.state).
 
 On a slow host another connection can hold the database past the busy timeout. The writers a play
@@ -181,13 +181,13 @@ def loss(store, boss):
         log.exception('Cannot record the loss row')
 
 
-def encounter(store, species, dvs):
+def encounter(store, species):
     """Count a wild encounter for the running goal. It stays in memory until the next decision."""
     watch, at = getattr(store, 'goal_watch', None), frame(store)
     if watch is not None and at is not None:
         # Only an encounter on the hunt's own map, as the last decision read it, can be its target.
         hunt = watch.hunt if watch.hunt and watch.on_map() else None
-        watch.pending.append((watch.key or '', at // HOUR, hunt, species, bytes(dvs)))
+        watch.pending.append((watch.key or '', at // HOUR, hunt, species))
         if hunt:
             # Any wild battle on the hunt's map is the hunt at work, its target or not (GoalWatch.healthy).
             watch.last = at
@@ -258,11 +258,11 @@ class GoalWatch:
     """The running goal as the shadow writers see it, kept on the store as ``store.goal_watch``.
 
     It writes a ``goal`` row when the running goal ends, seen as its key changing between decisions.
-    ``hunt`` is the goal's target species and rule for the encounter counters, then its map and kind
-    when it names them, or None. A target of None takes any species, a rule of None takes any DVs and a
-    map of None any map. ``place`` is the map at the last decision. ``pending`` holds the encounters the
-    next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
-    species and DV bytes, until one is caught or received (improved). ``last`` is the PlayClock frame of
+    ``hunt`` is the goal's target species for the encounter counters, then its map and kind when it
+    names them, or None. A target of None takes any species and a map of None any map. ``place`` is the
+    map at the last decision. ``pending`` holds the encounters the next decision writes. ``expected``
+    holds the copies the worth oracle kept for an improve reason, by species and DV bytes, until one is
+    caught or received (improved). ``last`` is the PlayClock frame of
     the last wild battle of any species on the hunt's map, or of the hunt's start, for its health (healthy).
 
     A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
@@ -331,7 +331,7 @@ class GoalWatch:
 
     def on_map(self):
         """Whether the last decision was on the running hunt's map, or the hunt names none."""
-        return len(self.hunt) < 3 or self.hunt[2] is None or self.hunt[2] == self.place
+        return len(self.hunt) < 2 or self.hunt[1] is None or self.hunt[1] == self.place
 
     def observe(self, store, key, tier='', hunt=None, place=None, method=None):
         """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
@@ -339,15 +339,15 @@ class GoalWatch:
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
         its row. A hunt bound to another target, map or kind under the same key starts again, so one key
-        held across two hunts never lends one's last battle to the other. A new rule alone keeps it.
+        held across two hunts never lends one's last battle to the other.
         """
         self.flush(store)
         self.place = place
         method = method if hunt else None
         if key == self.key:
-            if bound(hunt) != bound(self.hunt):
+            if hunt != self.hunt:
                 self.last = frame(store)
-            if (bound(hunt), method) != (bound(self.hunt), self.method):
+            if (hunt, method) != (self.hunt, self.method):
                 self.ended(store)
                 self.began(store, hunt, method)
             self.hunt = hunt
@@ -377,7 +377,7 @@ class GoalWatch:
         if not self.hunt or self.start is None or at is None:
             return
         count, first, last = self.battles
-        log.info(END_LINE.format(kind=self.hunt[3] if len(self.hunt) > 3 else None,
+        log.info(END_LINE.format(kind=self.hunt[2] if len(self.hunt) > 2 else None,
                                  species='any' if self.hunt[0] is None else self.hunt[0], method=self.method,
                                  frames=at - self.start, battles=count, spread=last - first if count else 0))
 
@@ -389,12 +389,10 @@ class GoalWatch:
         if not self.pending:
             return
         counts = {}
-        for goal, hour, hunt, species, dvs in self.pending:
-            row = counts.setdefault((goal, hour), [0, 0, 0])
+        for goal, hour, hunt, species in self.pending:
+            row = counts.setdefault((goal, hour), [0, 0])
             row[0] += 1
-            if hunt and hunt[0] in (None, species):
-                row[1] += 1
-                row[2] += met(hunt[1], dvs)
+            row[1] += bool(hunt) and hunt[0] in (None, species)
         pending, self.pending = self.pending, []
         try:
             with store.transaction() as db:
@@ -411,11 +409,6 @@ class GoalWatch:
         self.pending, self.expected = [], {}
         self.last, self.resumed = None, None
         self.method, self.start, self.battles = None, None, [0, None, None]
-
-
-def bound(hunt):
-    """What a hunt is bound to, its target, map and kind, without the rule its DVs are judged by."""
-    return None if not hunt else (hunt[0], tuple(hunt[2:]))
 
 
 def union(seen, flags):
@@ -435,15 +428,3 @@ def stored_flags(store):
 def save_flags(store, flags):
     if hasattr(store, 'set'):
         store.set(FLAGS_KEY, flags.hex())
-
-
-def met(rule, dvs):
-    """Whether a target encounter's DVs meet the hunt's rule. A rule that fails counts as not met, so
-    the shadow counters never stop a game."""
-    if rule is None:
-        return 1
-    try:
-        return int(bool(rule(dvs)))
-    except Exception:
-        log.exception('The hunt rule failed on a wild encounter')
-        return 0

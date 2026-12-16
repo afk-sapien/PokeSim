@@ -647,11 +647,26 @@ def balls(snapshot):
     return sum(count for _, count in snapshot.pockets['balls'])
 
 
-def hunt_balls(data, snapshot):
-    """The balls an ordinary catch throws: the pocket without the Master Ball. The hunt's start, the
-    shop's floor and the League's ball money all count with this one."""
-    master = data.items['MASTER_BALL']
-    return sum(count for item, count in snapshot.pockets['balls'] if item != master)
+def keeps_every_ball(policy, snapshot, species):
+    """Whether a catch of ``species`` may throw every ball, the Ultra Balls a due Lugia or Ho-Oh trip waits for
+    (quests.reserved_ultras) too: a shiny, a one-time encounter (ONE_CHANCE), a roaming beast and a contest catch.
+    The battle's ball list (battle.ball_labels) and the ball floor (spare_throw) ask this one predicate, so they
+    never disagree on a pack of only those Ultra Balls."""
+    from .policy.battle import BattlePart
+    from .quests import roams
+    return (species in ONE_CHANCE or roams(policy.data, species) or bool(getattr(snapshot, 'bug_contest', False))
+            or BattlePart.wild_shiny(snapshot))
+
+
+def hunt_balls(policy, snapshot, every=False):
+    """The balls an ordinary catch throws: the pocket without the Master Ball and without the Ultra Balls a due
+    Lugia or Ho-Oh trip waits for (quests.reserved_ultras), which the battle leaves too (battle.ball_labels). A
+    catch that keeps ``every`` ball (keeps_every_ball) counts those Ultra Balls. The hunt's start and end, the
+    shop's floor, the spare throw and the League's ball money all count with this one."""
+    from .quests import reserved_ultras
+    master = policy.data.items['MASTER_BALL']
+    balls = sum(count for item, count in snapshot.pockets['balls'] if item != master)
+    return balls if every else balls - reserved_ultras(policy, snapshot)
 
 
 def ball_affordable(data, snapshot):
@@ -726,7 +741,7 @@ def ball_names(snapshot):
 
 def supplies(policy, snapshot):
     """What the shop restocks, most needed first: (goal, item names by preference, units)."""
-    from .quests import ULTRA_STOCK, ball_wait, static_wanted
+    from .quests import ULTRA_STOCK, static_wanted
     data = policy.data
     collection = policy.collection
     unique = policy.goal is not None and policy.goal.key in {'sudowoodo', 'snorlax', 'collection_lapras'}
@@ -745,16 +760,12 @@ def supplies(policy, snapshot):
     # itself waits for (quests.ball_ready), unless a legendary is the work now. A Crystal run with 17
     # Ultra Balls and a static legendary still to catch left Route 10 for Saffron Mart over prize money
     # for three more, and so never walked Rock Tunnel to the Power Plant.
-    # A static legendary trip that waits for balls alone (quests.ball_wait) always has the row that ends its
-    # wait, whichever rung this decision picked. A Silver run with a delivered Lugia return waited for its
-    # Ultra Ball stock while only the legends rung or a missing legendary bought it, so neither moved.
-    wait = ball_wait(policy, snapshot)
-    if ((legendary or wait == 'ultras') and ultras < (BALL_STOCK if stocking else ULTRA_STOCK)
+    if (legendary and ultras < (BALL_STOCK if stocking else ULTRA_STOCK)
             and snapshot.money - held_money(data, snapshot) >= price(data, 'ULTRA_BALL') * min(5, BALL_STOCK - ultras)):
         rows.append(('ultras', ('ULTRA_BALL',), BALL_STOCK - ultras))
-    # Any ball still beats none when no Ultra Ball counter can be reached.
-    if (hunt_balls(data, snapshot) < (BALL_STOCK if stocking else HUNT_BALLS) and snapshot.can_catch
-            or wait == 'balls'):
+    # Any ball still beats none when no Ultra Ball counter can be reached. A stock for a legendary meeting counts
+    # every ball, as the meeting throws them all.
+    if hunt_balls(policy, snapshot, every=stocking) < (BALL_STOCK if stocking else HUNT_BALLS) and snapshot.can_catch:
         rows.append(('balls', ball_names(snapshot), BALL_STOCK_REFILL if stocking else BALL_REFILL))
     if snapshot.badges & 64 and 'red' not in policy.completed and (not snapshot.hall_of_fame_count
                                                                    or snapshot.badges == 65535):
@@ -784,14 +795,16 @@ def supplies(policy, snapshot):
     return rows
 
 
-def spare_throw(data, snapshot, species):
+def spare_throw(policy, snapshot, species):
     """Whether an ordinary catch may throw a ball, by the rule in planning/throws.py: a one-time
     encounter with a ball in the bag, more than the last few balls, or money past the reservations to
     buy the floor back."""
+    data = policy.data
     def restock():
         books = money_books(data, snapshot, sales=False)
         return books.reserve('throw', Need(money=price(data, 'POKE_BALL') * HUNT_BALLS)).ok
-    return throws.spare_throw(2, hunt_balls(data, snapshot), species in ONE_CHANCE, restock)
+    every = keeps_every_ball(policy, snapshot, species)
+    return throws.spare_throw(2, hunt_balls(policy, snapshot, every), species in ONE_CHANCE, restock)
 
 
 def funding_short(policy, snapshot):
@@ -801,7 +814,10 @@ def funding_short(policy, snapshot):
     needs = money_needs(data, snapshot)
     if 'daycare' in needs and snapshot.money < held_money(data, snapshot):
         return 'daycare'
-    if hunt_balls(data, snapshot) >= HUNT_BALLS:
+    # The Ultra Balls a due legendary trip keeps count here: a League run for hunt balls would come before the
+    # trip that spends them. A trip is due only while its rung can offer it (quests.trip_due), so the trip goes
+    # and its leftovers are hunt balls again, or it is passed over and they are hunt balls now.
+    if hunt_balls(policy, snapshot, every=True) >= HUNT_BALLS:
         return None
     best = ball_names(snapshot)[0]
     return 'balls' if snapshot.money < held_money(data, snapshot, 'balls') + price(data, best) * HUNT_BALLS else None

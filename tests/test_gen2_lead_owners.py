@@ -431,10 +431,12 @@ LEGEND_SKIPS = {
         "'legend_suicune'": 'Only Crystal keeps Suicune in the Tin Tower',
         '245, Goal, trip': 'Only Crystal keeps Suicune in the Tin Tower',
         "'rainbow_wing'": 'Only Crystal gives the Rainbow Wing for the three beasts',
+        "return 'no_rock_smash'": 'The walk can smash the rock; test_gen2_ultra_reserve meets one no one can',
     },
     'crystal': {
         "return 'rock_smash'": 'Crystal releases the beasts in its story',
         "return 'collection_release_rock'": 'Crystal releases the beasts in its story',
+        "return 'no_rock_smash'": 'Crystal releases the beasts in its story',
         "Goal('collection_release_rock'": 'Crystal releases the beasts in its story',
         "return 'release_beasts'": 'Crystal releases the beasts in its story',
         "Goal('release_beasts'": 'Crystal releases the beasts in its story',

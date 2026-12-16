@@ -151,7 +151,7 @@ def watched(tmp_path, at=42):
 
 
 def counts(store):
-    return [tuple(row) for row in store.db.execute('SELECT goal, hour, encounters, target, met_rule '
+    return [tuple(row) for row in store.db.execute('SELECT goal, hour, encounters, target '
                                                    'FROM encounter_counts ORDER BY goal, hour')]
 
 
@@ -274,81 +274,75 @@ def test_a_league_win_a_reload_took_back_is_no_event_after_the_worker_starts_aga
         store.close()
 
 
-def test_wild_encounters_count_per_goal_and_game_hour(tmp_path, caplog):
+def test_wild_encounters_count_per_goal_and_game_hour(tmp_path):
     at = [10]
     store = Store(tmp_path)
     store.clock = lambda: at[0]
     watch = store.goal_watch = progress_events.GoalWatch()
     try:
-        progress_events.encounter(store, 16, b'\x00\x00')
-        watch.observe(store, 'hunt:16', hunt=(16, lambda raw: raw[0] > 0))
-        for species, raw in ((16, b'\x10\x00'), (16, b'\x00\x00'), (19, b'\x10\x00')):
-            progress_events.encounter(store, species, raw)
+        progress_events.encounter(store, 16)
+        watch.observe(store, 'hunt:16', hunt=(16,))
+        for species in (16, 16, 19):
+            progress_events.encounter(store, species)
         at[0] = progress_events.HOUR + 5
-        progress_events.encounter(store, 16, b'\x10\x00')
-        watch.observe(store, 'hunt:16', hunt=(16, lambda raw: 1 / 0))
-        # A rule that fails counts the encounter as not met and the game goes on.
-        with caplog.at_level('ERROR', logger='pokesim.progress_events'):
-            progress_events.encounter(store, 16, b'\x10\x00')
-            watch.observe(store, 'shiny', hunt=(None, None))
-        progress_events.encounter(store, 19, b'\x00\x00')
+        progress_events.encounter(store, 16)
+        progress_events.encounter(store, 16)
+        watch.observe(store, 'shiny', hunt=(None,))
+        progress_events.encounter(store, 19)
         watch.flush(store)
-        assert counts(store) == [('', 0, 1, 0, 0), ('hunt:16', 0, 3, 2, 1), ('hunt:16', 1, 2, 2, 1),
-                                 ('shiny', 1, 1, 1, 1)]
-        assert any('hunt rule failed' in record.getMessage() for record in caplog.records)
+        assert counts(store) == [('', 0, 1, 0), ('hunt:16', 0, 3, 2), ('hunt:16', 1, 2, 2), ('shiny', 1, 1, 1)]
         # Without a PlayClock, as for a page or a trade worker, nothing is counted.
         store.clock = None
-        progress_events.encounter(store, 16, b'\x10\x00')
+        progress_events.encounter(store, 16)
         assert watch.pending == []
     finally:
         store.close()
 
 
 def test_a_hunt_keeps_its_last_battle_only_on_its_own_map_and_starts_again_when_its_binding_changes(tmp_path):
-    """A hunt's binding is its target, place and kind (hunt[0] and hunt[2:]). A wild battle off the hunt's
-    map counts as an encounter and not as the hunt's last battle (docs/design/trained-out-adventure.md
-    section 6), judged by the map at the last decision. A new binding under the same goal key starts the
-    hunt again, from the PlayClock frame it changed at, so a key held across two places, targets or kinds
-    never lends one's last battle to the other. A new rule alone, as a DV hunt's catch rule changes with the
-    box, keeps it."""
+    """A hunt's binding is its target, place and kind. A wild battle off the hunt's map counts as an
+    encounter and not as the hunt's last battle (docs/design/trained-out-adventure.md section 6), judged
+    by the map at the last decision. A new binding under the same goal key starts the hunt again, from the
+    PlayClock frame it changed at, so a key held across two places, targets or kinds never lends one's
+    last battle to the other."""
     at = [10]
     store = Store(tmp_path)
     store.clock = lambda: at[0]
     watch = store.goal_watch = progress_events.GoalWatch()
     try:
-        watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=7)
+        watch.observe(store, 'shiny', hunt=(None, 7, 'shiny'), place=7)
         assert watch.last == 10
         at[0] = 15
-        progress_events.encounter(store, 16, b'\x00\x00')
+        progress_events.encounter(store, 16)
         assert watch.last == 15
         at[0] = 20
-        watch.observe(store, 'shiny', hunt=(None, None, 7, 'shiny'), place=8)
-        progress_events.encounter(store, 16, b'\x00\x00')
+        watch.observe(store, 'shiny', hunt=(None, 7, 'shiny'), place=8)
+        progress_events.encounter(store, 16)
         assert watch.last == 15
-        watch.observe(store, 'shiny', hunt=(None, lambda raw: True, 7, 'shiny'), place=7)
+        watch.observe(store, 'shiny', hunt=(None, 7, 'shiny'), place=7)
         assert watch.last == 15
-        progress_events.encounter(store, 16, b'\x00\x00')
+        progress_events.encounter(store, 16)
         assert watch.last == 20
         # The hunt moves to another map under the same key.
         at[0] = 30
-        watch.observe(store, 'shiny', hunt=(None, None, 9, 'shiny'), place=9)
+        watch.observe(store, 'shiny', hunt=(None, 9, 'shiny'), place=9)
         assert watch.last == 30
-        progress_events.encounter(store, 19, b'\x00\x00')
+        progress_events.encounter(store, 19)
         # Another target, and another kind, under the same key.
         at[0] = 40
-        watch.observe(store, 'shiny', hunt=(19, None, 9, 'shiny'), place=9)
+        watch.observe(store, 'shiny', hunt=(19, 9, 'shiny'), place=9)
         assert watch.last == 40
         at[0] = 50
-        watch.observe(store, 'shiny', hunt=(19, None, 9, 'quality'), place=9)
+        watch.observe(store, 'shiny', hunt=(19, 9, 'quality'), place=9)
         assert watch.last == 50
         # A hunt with no map of its own counts its battles anywhere.
-        watch.observe(store, 'shiny', hunt=(19, None, None, 'quality'), place=4)
+        watch.observe(store, 'shiny', hunt=(19, None, 'quality'), place=4)
         at[0] = 60
-        progress_events.encounter(store, 19, b'\x00\x00')
+        progress_events.encounter(store, 19)
         assert watch.last == 60
         watch.flush(store)
         # The off-map encounter is a row with no target met.
-        assert counts(store) == [('shiny', 0, 5, 4, 4)]
+        assert counts(store) == [('shiny', 0, 5, 4)]
     finally:
         store.close()
 
@@ -377,7 +371,7 @@ def test_a_busy_database_keeps_the_shadow_rows_for_the_next_decision(tmp_path, c
         achievements = Achievements(store)
         achievements.flagged(b'\x01\x00')
         for _ in range(3):
-            progress_events.encounter(store, 16, b'\x10\x00')
+            progress_events.encounter(store, 16)
         with held(store), caplog.at_level('WARNING'):
             watch.observe(store, 'hunt:16', hunt=(16, None))
             assert achievements.flagged(b'\x03\x00')
@@ -390,7 +384,7 @@ def test_a_busy_database_keeps_the_shadow_rows_for_the_next_decision(tmp_path, c
         watch.observe(store, 'hunt:16', hunt=(16, None))
         assert not achievements.flagged(b'\x03\x00')
         watch.observe(store, 'hunt:16', hunt=(16, None))
-        assert counts(store) == [('race', 0, 3, 0, 0)] and watch.pending == []
+        assert counts(store) == [('race', 0, 3, 0)] and watch.pending == []
         assert [(kind, goal, score) for kind, _, goal, _, _, _, score, _ in rows(store, 'goal', 'event')] == [
             ('goal', 'race', None), ('event', 'race', 2)]
     finally:
@@ -417,7 +411,7 @@ def test_a_database_error_that_is_not_busy_still_fails_the_pass():
             yield
 
     watch = progress_events.GoalWatch()
-    watch.pending = [('hunt:16', 0, None, 16, b'\x00\x00')]
+    watch.pending = [('hunt:16', 0, None, 16)]
     with pytest.raises(sqlite3.OperationalError):
         watch.flush(Broken())
     with pytest.raises(sqlite3.OperationalError):
@@ -436,7 +430,7 @@ def test_the_gen1_wild_battle_hook_counts_every_wild_encounter(tmp_path):
         tracker.encounter(SimpleNamespace(memory=memory))
         memory[0xd057] = 1
         tracker.encounter(SimpleNamespace(memory=memory))
-        assert [(species, dvs) for *_, species, dvs in store.goal_watch.pending] == [(1, b'\x22\x22')]
+        assert [species for *_, species in store.goal_watch.pending] == [1]
     finally:
         store.close()
 
@@ -521,34 +515,27 @@ def test_the_reload_row_records_the_pin_that_was_in_force(tmp_path, monkeypatch)
     assert game.policy.pin is None and gen2.policy.pin is None
 
 
-def test_the_hunt_helpers_name_the_target_rule_map_and_kind():
+def test_the_hunt_helpers_name_the_target_map_and_kind():
     from pokesim.gen2.standdown import hunt
     from pokesim.policies.collection import Collection
-    from test_duplicates import snapshot, stored
     policy = SimpleNamespace(collection={'target': None})
-    assert hunt(policy, None) is None
+    assert hunt(policy) is None
     policy.collection['target'] = {'species': 16}
-    assert hunt(policy, None) == (16, None, None, 'hunt')
+    assert hunt(policy) == (16, None, 'hunt')
     policy.collection['target'] = {'species': 16, 'map': 3}
-    assert hunt(policy, None) == (16, None, 3, 'hunt')
+    assert hunt(policy) == (16, 3, 'hunt')
     policy.collection['postgame'] = {'activity': {'kind': 'shiny', 'row': {'map': 5}}}
-    species, rule, place, kind = hunt(policy, None)
-    assert species is None and rule(b'\x2a\xaa') and not rule(b'\x22\x22')
-    assert (place, kind) == (5, 'postgame.shiny')
+    assert hunt(policy) == (None, 5, 'postgame.shiny')
     policy.collection['postgame'] = {'activity': {'kind': 'marathon'}}
-    assert hunt(policy, None) is None
+    assert hunt(policy) is None
     collection = Collection()
-    assert collection.hunt(None) is None
+    assert collection.hunt() is None
     collection.project = {'method': 'gift', 'species': sid(133)}
-    assert collection.hunt(None) is None
+    assert collection.hunt() is None
     collection.project = {'method': 'grass', 'species': sid(16)}
-    assert collection.hunt(None) == (16, None, None, 'grass')
-    collection.project = {'method': 'grass', 'species': sid(16), 'map': 12}
-    assert collection.hunt(None) == (16, None, 12, 'grass')
-    # A DV hunt's rule is the catch rule: a shiny is kept, a copy as plain as the one held is not.
-    collection.project = {'method': 'grass', 'species': 0x99, 'dv_hunt': True}
-    species, rule, _, _ = collection.hunt(snapshot([stored(0, dvs=(0, 8, 8, 8, 8))]))
-    assert species == 1 and rule(b'\x2a\xaa') and not rule(b'\x22\x22')
+    assert collection.hunt() == (16, None, 'grass')
+    collection.project = {'method': 'grass', 'species': sid(16), 'map': 12, 'dv_hunt': True}
+    assert collection.hunt() == (16, 12, 'grass')
 
 
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)
@@ -557,11 +544,8 @@ def test_both_write_one_improve_row_for_a_copy_the_worth_oracle_kept_better(tmp_
     that asked, and a plain catch or a new entry writes none (its dex row is the progress)."""
     from pokesim.catches import CatchTracker
     from pokesim.gen2 import activity
-    from pokecore.gen2.ram import Memory
-    from pokesim.gen2.postgame import wild_dvs as gen2_dvs
     from pokesim.gen2.tracking import Tracker
     from pokesim.pcvalue import FAMILY, Worth
-    from pokesim.policies.collection import wild_dvs as gen1_dvs
     from test_behavior_parity import GEN1_ROMS, replace_game
     from test_gen2_activity import Emulator, fake_data
 
@@ -573,9 +557,10 @@ def test_both_write_one_improve_row_for_a_copy_the_worth_oracle_kept_better(tmp_
 
     first = watching(Store(tmp_path / 'gen1'))
     tracker = CatchTracker(first, GEN1_ROMS[gen1], fresh=True)
-    raw = (0x9a, 0xbc)
-    first.goal_watch.expect(16, gen1_dvs(raw), Worth(True, 'Rarer'))
-    first.goal_watch.expect(19, gen1_dvs(raw), Worth(True, 'New entry'))
+    # The two DV bytes the cartridge holds and the five DVs worth reads from them, HP from the other four.
+    raw, five = (0x9a, 0xbc), (10, 9, 10, 11, 12)
+    first.goal_watch.expect(16, five, Worth(True, 'Rarer'))
+    first.goal_watch.expect(19, five, Worth(True, 'New entry'))
     for trainer, species in ((1, 16), (2, 16), (3, 19)):
         memory = bytearray(0x10000)
         memory[0xd11c], memory[0xd057] = sid(species), 1
@@ -595,7 +580,7 @@ def test_both_write_one_improve_row_for_a_copy_the_worth_oracle_kept_better(tmp_
         pb.memory.put('wEnemyMonDVs', *dvs)
         if noted:
             # Both rules key a copy by the two DV bytes the cartridge holds, from the five DVs worth reads.
-            second.goal_watch.expect(16, gen2_dvs(Memory(pb.memory, data).read('wEnemyMonDVs', 2)), Worth(True, FAMILY))
+            second.goal_watch.expect(16, five, Worth(True, FAMILY))
         gen2_tracker.captured(pb)
     try:
         for store in (first, second):

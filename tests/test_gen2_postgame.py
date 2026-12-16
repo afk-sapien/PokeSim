@@ -424,17 +424,38 @@ def test_the_postgame_rung_prices_the_walk_to_its_map_once(data):
         assert rungs.candidates[-1].expected_frames == prices[0] + 3 * collection.MAP_FRAMES, activity['kind']
 
 
-def test_a_better_copy_hunt_is_worth_its_catch_times_the_chance_one_turns_up_in_its_budget(data):
-    # A wild copy beats the best one with chance ``odds``. The hunt stands down after three times its
-    # expected decisions, so it meets three catches' worth of battles, and a better copy turns up in them
-    # with F = 1 - (1 - odds) ** 3.
-    from pokesim.gen2 import postgame
+def test_a_better_copy_hunt_is_worth_its_catch_times_the_chance_a_kept_one_turns_up_in_its_budget(data):
+    # The battle keeps a met copy with the share hunt_share finds, at most the best copy's tail ``odds``
+    # over RARITY_STEP. The hunt stands down after three times its expected decisions, so it meets three
+    # catches' worth of battles, and a kept copy turns up in them with F = 1 - (1 - chance) ** 3.
+    from pokesim.gen2 import collection, postgame
+    from pokesim.pcvalue import RARITY_STEP
+    from pokesim.planning.values import QUALITY
     policy = expedition(data)
     state = snapshot([lead()], [mon(16)])
     odds = postgame.best_tail(data, state, 16)
-    assert 0 < odds < 1
+    chance = collection.hunt_share(policy, state, 16)
+    assert 0 < chance <= odds / RARITY_STEP < odds < 1
     hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'expected': postgame.search_expected(30)}
-    assert postgame.candidate(policy, state, hunt).value == pytest.approx(0.25 * odds * (1 - (1 - odds) ** 3))
+    assert postgame.quality_chance(policy, state, hunt) == pytest.approx((chance, 1 - (1 - chance) ** 3))
+    expected = QUALITY * (odds - chance / 2) * (1 - (1 - chance) ** 3)
+    assert postgame.candidate(policy, state, hunt).value == pytest.approx(expected)
+
+
+def test_a_better_copy_hunt_opens_only_when_the_battle_keeps_a_perfect_copy(data, monkeypatch):
+    # Six in the party and one free box slot, so only an upgrade may take the slot (pcvalue.reserve_allows).
+    # The one Pidgey held is in the party and may not go, so no catch is an upgrade.
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {16: [row(5)]})
+    monkeypatch.setattr(postgame, 'reachable', lambda policy, snapshot, rows: rows[0])
+    policy = expedition(data)
+    party = [mon(157 + 3 * index, box=None, position=index, dvs=PERFECT, moves=(57, 15, 53, 0), level=100,
+                 trainer_id=1) for index in range(5)] + [mon(16, box=None, position=5)]
+    full = snapshot(party)
+    full.box_counts = (19,) + (20,) * 13
+    assert [species for species, _ in postgame.actionable(policy, full, 'day')] == []
+    room = snapshot([lead()], [mon(16)])
+    assert [species for species, _ in postgame.actionable(policy, room, 'day')] == [16]
 
 
 def test_training_goes_ahead_of_a_better_copy_hunt_and_a_shiny_search(data, monkeypatch):

@@ -84,13 +84,6 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
-def wild_dvs(raw):
-    """The five DVs of a wild Pokémon from its two DV bytes, HP derived from the other four."""
-    attack, defense, speed, special = raw[0] >> 4, raw[0] & 15, raw[1] >> 4, raw[1] & 15
-    hp = (attack & 1) << 3 | (defense & 1) << 2 | (speed & 1) << 1 | special & 1
-    return (hp, attack, defense, speed, special)
-
-
 def catch_value(odds):
     """What the next catch is worth to a species whose best copy has DV tail ``odds``, as the arbiter values it."""
     return quality_catch(odds)
@@ -189,15 +182,6 @@ def hunt_project(policy, shiny=None):
             'shiny': kind == 'shiny'}
 
 
-def hunt_catch(policy, snapshot, species, raw):
-    """Whether a better-DV hunt catches the wild ``species`` with DV bytes ``raw``: only a copy of its
-    species the PC would keep (release.keeps_another), so the next PC visit never releases it."""
-    if species != quality_species(policy):
-        return False
-    from .release import keeps_another
-    return keeps_another(policy, snapshot, species, dvs=wild_dvs(raw))
-
-
 def shiny_session(policy, snapshot):
     """Whether a shiny session is walking its map, where its wild battles count as encounters.
 
@@ -290,7 +274,7 @@ def done(policy, snapshot, activity, current_time):
 
 def hunting(policy, snapshot):
     """Whether a hunt may start: room for a catch, a ball pocket that can catch and HUNT_BALLS balls."""
-    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy.data, snapshot) >= HUNT_BALLS
+    return not policy.no_room(snapshot) and snapshot.can_catch and hunt_balls(policy, snapshot) >= HUNT_BALLS
 
 
 def hunt_coming(policy, snapshot):
@@ -298,7 +282,7 @@ def hunt_coming(policy, snapshot):
     room, or the shop's ball errand, which buys only with money past the reservations. Without either,
     a copy that waited for its hunt waited on nothing."""
     data = policy.data
-    return not policy.no_room(snapshot) and (hunt_balls(data, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
+    return not policy.no_room(snapshot) and (hunt_balls(policy, snapshot) >= HUNT_BALLS or ball_affordable(data, snapshot))
 
 
 def offers(policy, snapshot, current_time, shiny_search=True):
@@ -362,21 +346,23 @@ def quality_tries(activity, per_catch):
 
 
 def quality_chance(policy, snapshot, activity):
-    """A better-DV hunt's chance a met copy is better, its best DV tail, and F, the chance one turns up
-    before it stands down."""
+    """A better-DV hunt's chance a met copy is kept, the share the battle's catch rule keeps
+    (collection.hunt_share), and F, the chance one turns up before it stands down."""
+    from .collection import hunt_share
     species = activity['species']
-    odds = best_tail(policy.data, snapshot, species)
+    chance = hunt_share(policy, snapshot, species)
     decisions, catches = effort(policy, species)
     per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
-    return odds, values.full_chance(odds, quality_tries(activity, per_catch))
+    return chance, values.full_chance(chance, quality_tries(activity, per_catch))
 
 
 def candidate(policy, snapshot, activity, walk=True):
     """The arbiter's candidate for a postgame activity, in decisions.
 
-    A better-DV hunt is worth its catch times the chance a better copy turns up before it stands down
-    (values.hunt_catch), where a met copy is better with the best DV tail's odds. Its frames are the
-    catches it takes to find one better copy, priced from the rate on site after the effort spent there.
+    A better-DV hunt is worth its catch times the chance a kept copy turns up before it stands down
+    (values.hunt_catch), where a met copy is kept with the share the battle keeps (quality_chance). Its
+    frames are the catches it takes to find one kept copy, priced from the rate on site after the effort
+    spent there.
     Training is worth its share of the level 100 credit. A race and a shiny search are worth SMALL, and
     their tiers rank them.
 
@@ -386,14 +372,13 @@ def candidate(policy, snapshot, activity, walk=True):
     kind = activity['kind']
     if kind == 'quality':
         species = activity['species']
-        odds = best_tail(policy.data, snapshot, species)
-        needed = 1 / max(odds, 1e-6)
+        chance, _ = quality_chance(policy, snapshot, activity)
         decisions, catches = effort(policy, species)
         per_catch = (search_expected(activity['row'].get('chance', 10)) + decisions) / (1 + catches)
         on_site = search_expected(activity['row'].get('chance', 10))
         travel = max(0, (activity.get('expected') or on_site) - on_site) if walk else 0
-        return Candidate('quality', HUNT_TIER, values.hunt_catch(odds, odds, quality_tries(activity, per_catch)),
-                         travel + per_catch * needed, goal='postgame quality')
+        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, quality_tries(activity, per_catch))
+        return Candidate('quality', HUNT_TIER, value, travel + per_catch / max(chance, 1e-6), goal='postgame quality')
     if kind == 'train':
         from .training import find
         trainee = find(held(snapshot), activity['identity'], activity.get('species'))
@@ -449,14 +434,16 @@ def actionable(policy, snapshot, current_time):
     """The better-DV hunts that can start at ``current_time``, as (species, row), best first.
 
     A held species qualifies when an encounter row lists it at this time of day, its next catch earns
-    at least WORTH, searches for it remain, it is not standing down and not wanted, and a row is
-    reachable. Only the six that earn the most per decision are tried. ``quality`` offers the first,
+    at least WORTH, searches for it remain, it is not standing down and not wanted, the battle would keep
+    a perfect copy (release.keeps_another), and a row is reachable. Only the six that earn the most per
+    decision are tried. ``quality`` offers the first,
     and ``trainee`` holds a copy back only for one of them. While the quality kind stands down (offers),
     none can start, so the list is empty and no copy waits on a hunt that is not offered.
     """
     if standing_down(policy, kind_key('quality')):
         return
     from .collection import wanted
+    from .release import keeps_another
     searches = state(policy)['searches']
     rows = huntable(policy, snapshot, current_time)
     best = {}
@@ -467,7 +454,8 @@ def actionable(policy, snapshot, current_time):
     for species, odds in best.items():
         spent = effort(policy, species)
         if (not worth_hunting(odds, rows[species], spent) or searches.get(str(species), 0) >= SEARCH_BUDGET
-                or standing_down(policy, hunt_key(species)) or wanted(policy, snapshot, species)):
+                or standing_down(policy, hunt_key(species)) or wanted(policy, snapshot, species)
+                or not keeps_another(policy, snapshot, species, dvs=(15,) * 5)):
             continue
         rate = max(catch_rate(odds, row, spent) for row in rows[species])
         candidates.append((-rate, species, odds, spent))

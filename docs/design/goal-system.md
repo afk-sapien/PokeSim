@@ -245,9 +245,9 @@ Encounters are not rows. A shiny hunt would write about 20000 of them. S4 keeps 
 | `hour` | active PlayClock frames divided by 216000 |
 | `encounters` | all wild encounters in that hour |
 | `target` | encounters with the target species |
-| `met_rule` | target encounters whose DVs met the hunt's rule, for the observed DV rate |
+| `met_rule` | no longer written; nothing read it, so the column keeps its default 0 |
 
-The rates in the absolute checks and the observed DV rate read these counters. They never count as net. The cartridge's wild battle hook counts each encounter in memory, and the next decision adds them to the counters with the running goal's target and rule.
+The rates in the absolute checks read these counters. They never count as net. The cartridge's wild battle hook counts each encounter in memory, and the next decision adds them to the counters with the running goal's target.
 
 ### Which definitions it replaces
 

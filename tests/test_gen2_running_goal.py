@@ -60,7 +60,7 @@ def decide(owner, host, store, here, frames=60):
     host.play_clock.frames += frames
     collection.observe_search(owner, here)
     invariants.spare(host, store.goal_watch, owner)
-    store.goal_watch.observe(store, *standdown.goal_key(owner), hunt=standdown.hunt(owner, here), place=here.map,
+    store.goal_watch.observe(store, *standdown.goal_key(owner), hunt=standdown.hunt(owner), place=here.map,
                              method=standdown.hunt_method(owner))
 
 
@@ -70,11 +70,10 @@ def test_a_suspended_search_is_never_the_goal_watchs_key(kind):
     search's."""
     owner = policy()
     owner.collection['postgame'] = {'activity': search(kind, suspended=True)}
-    here = SimpleNamespace(map=TARGET_MAP, in_battle=0)
     row, activity = postgame.running_search(owner)
     assert activity is None and row is owner.collection['target']
     assert standdown.goal_key(owner) == (hunt_key(147), '')
-    assert standdown.hunt(owner, here) == (147, None, TARGET_MAP, 'hunt')
+    assert standdown.hunt(owner) == (147, TARGET_MAP, 'hunt')
 
 
 def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_suspended():
@@ -88,7 +87,7 @@ def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_
     decide(owner, host, store, here, frames=0)
     met = host.play_clock.frames
     for _ in range(3):
-        progress_events.encounter(store, 147, (1, 2))
+        progress_events.encounter(store, 147)
     decide(owner, host, store, here)
     watch = store.goal_watch
     assert watch.key == hunt_key(147)
@@ -129,9 +128,9 @@ def test_a_search_that_holds_the_plan_is_the_watchs_key_on_its_own_map():
     decide(owner, host, store, here, frames=0)
     met = host.play_clock.frames
     for _ in range(3):
-        progress_events.encounter(store, 19, (1, 2))
+        progress_events.encounter(store, 19)
     decide(owner, host, store, here)
     watch = store.goal_watch
-    assert watch.key == 'shiny' and watch.hunt[2] == SEARCH_MAP
+    assert watch.key == 'shiny' and watch.hunt[1] == SEARCH_MAP
     assert watch.last == met
     assert host.play_clock.exempt == 60
