@@ -16,7 +16,7 @@ from unittest.mock import Mock
 import pytest
 
 from pokesim import config, progress_events
-from pokesim.gen2.standdown import hunt_key, search_expected, standing_down
+from pokesim.gen2.standdown import hunt_key, monitor, search_expected, standing_down
 from pokesim.planning.cost import FRAMES_PER_BATTLE
 from pokesim.runtime.supervision import Tables
 from test_gen2_running_goal import decide, search, worker
@@ -51,7 +51,8 @@ def hunter(row=RARE, activity=None):
 
 def hunt(owner, frames, met=None, species=19, place=RARE['map']):
     """Decide each 60 frames on ``place`` for ``frames`` frames, meeting a wild ``species`` once each ``met``
-    frames and fleeing it. Returns the worker's host."""
+    frames and fleeing it. A postgame activity counts each battle as its encounter, as kinds.Shiny.observe
+    does. Returns the worker's host."""
     host, store = worker()
     here = SimpleNamespace(map=place, in_battle=0)
     decide(owner, host, store, here, frames=0)
@@ -60,6 +61,8 @@ def hunt(owner, frames, met=None, species=19, place=RARE['map']):
         decide(owner, host, store, here)
         if met and (host.play_clock.frames - start) % met == 0:
             progress_events.encounter(store, species)
+            if 'postgame' in owner.collection:
+                owner.collection['postgame']['activity']['encounters'] += 1
     return host
 
 
@@ -149,6 +152,8 @@ def test_a_shiny_session_that_flees_every_battle_is_not_reloaded():
     owner = hunter(activity=search('shiny'))
     host = hunt(owner, LIMIT + 42_000, met=MET_EVERY, place=5)
     assert reloads(host, 1000) == []
+    # The search itself is still up, so the guard passed it as a live session, not as one stood down.
+    assert monitor(owner).since('shiny:5') is None
 
 
 @pytest.mark.parametrize('end', ['bound', 'cap'])
