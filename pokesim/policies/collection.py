@@ -136,12 +136,13 @@ def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
     A met copy passes with hunt_chance from ``tails`` and ``bars``. The bound, less the walk of ``travel``
     tiles and a catch, holds the targets the hunt may meet, per_target frames each. The hunt is worth
     values.hunt_catch and takes passing_frames. A species with no tail has no copy held, so any copy the
-    PC keeps passes and lowers a tail of 1: chance 1, worth a quarter of a unit once the bound holds a
-    target. A hunt the PC would keep no copy from never gets here (offers leaves it out with KEEPS_NONE).
+    PC keeps passes and lowers a tail of 1: chance 1, or the release bar when the catch's PC visit would
+    release a copy (hunt_chance). A hunt the PC would keep no copy from never gets here (offers leaves it
+    out with KEEPS_NONE).
     """
     sid = project['species']
     if tails.get(sid) is None:
-        odds = chance = 1.0
+        odds, chance = 1.0, (bars or {}).get(sid, 1.0)
     else:
         odds, chance = tails[sid] / 100, hunt_chance(tails, sid, bars)
     if bound is None:
