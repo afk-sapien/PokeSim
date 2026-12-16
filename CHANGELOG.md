@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.10
+
+- Stop taking a hunt for a rare Pokémon for a stuck run. The stall watch judged a hunt by its target, so a Gold Pokédex hunt for Chansey that met none was reloaded four times on December 12. A hunt now counts as healthy while its map keeps giving wild battles of any kind at a quarter or more of its method's usual pace. A hunt that stops meeting them stands down and the next decision picks other work.
+- Price a hunt by the chance that a copy worth keeping turns up before its time runs out, in all six games. A hunt that meets one passing target in a hundred and has room for 17 is worth a sixth of its catch, so likelier work goes first. The old floors stay as backstops, and each time one still decides a pick it is logged and counted.
+- Stop refusing a catch because its PC visit would release a rarer spare that goes anyway. A catch was charged with every copy the visit releases. It is now judged by the one release the catch adds.
+- Give the Lucky Egg only to a Gold, Silver or Crystal trainee that leads the training walk. In a local Gold run a level 70 Ditto that knew only Transform held the egg for 28 battles while a level 100 partner led, and gained nothing. The walk's lead and the egg now follow one test: no egg yet, an attacking move, and a level well above the map's wild Pokémon.
+- Count each Marathon checkpoint reached as progress. A hosted Silver race's last leg took 27 game minutes and reached the no-progress alert between two checkpoints. A race stuck between two checkpoints still alerts after 60 game minutes.
+- For hosts, the log names each hunt's method when it is picked and when it ends, writes one line per Gold, Silver or Crystal legendary trip with its outcome and frames, and sums refused wild Pokémon into one line per hunt. A Gold, Silver or Crystal walk to a postgame map is priced once, not twice.
+
 ## 0.7.9
 
 - End a battle that stops advancing, in all six games. A live Gold run spent days in one wild battle with "There's no PP left for this move!" on screen. A move list left marked as the "which move to forget" list after an old level-up aimed every battle at a move with 0 PP, and every reload brought the same battle back. The move list now counts as that list only while "Which move should be forgotten?" is on screen, and the Gold, Silver and Crystal "no PP left" and "move is disabled" prompts are closed with B. A battle where 80 inputs pass with no turn gets one backstop that backs out, presses on, runs from a wild battle or switches, and a reload that lands back in the same battle keeps counting that battle's age. A replay of the copied Gold save played 9 battles with 0 presses on a move with no PP.
