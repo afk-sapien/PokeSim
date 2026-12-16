@@ -1,14 +1,14 @@
-# Release status: 0.7.9 prepared for publication
+# Release status: 0.7.10 prepared for publication
 
-PokeSim 0.7.9 ends battles that sat for days without a turn passing in all six games, fetches
-legendary and event returns that have waited for days ahead of training, and drops Gold, Silver
-and Crystal hunts for a Pokémon the PC would refuse. Each adventure's database moves to schema
-version 6, and a return to 0.7.8 needs the backup taken before the upgrade. pokecore stays at
-0.13.1 and PyBoy RS at 0.2.0. See the [release notes](docs/release-notes.md).
+PokeSim 0.7.10 stops reloading a hunt for a rare Pokémon as if the run were stuck, prices every
+hunt by the chance it finds a copy worth keeping, and gives the Gold, Silver and Crystal Lucky
+Egg only to a trainee that leads the training walk. No database changes, so 0.7.9 can open what
+0.7.10 writes. pokecore stays at 0.13.1 and PyBoy RS at 0.2.0. See the
+[release notes](docs/release-notes.md).
 The publication workflow must verify the exact tagged commit, build the packages and both
 container images, and verify the uploaded assets before making the release public. The
-publication receipt is recorded after that succeeds. PokeSim 0.7.8 was published on
-December 15, 2026 ([notes](docs/release-0.7.8.md)).
+publication receipt is recorded after that succeeds. PokeSim 0.7.9 was published on
+December 15, 2026 ([notes](docs/release-0.7.9.md)).
 
 0.5.0 moves every adventure to the Rust emulator (PyBoy RS 0.1.2 through Core 0.7.0) and adds
 Gold, Silver and Crystal. See the [0.5.0 release notes](docs/release-0.5.0.md). Core and PyBoy RS

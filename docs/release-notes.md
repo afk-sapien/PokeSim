@@ -1,45 +1,41 @@
-# PokeSim 0.7.9 release
+# PokeSim 0.7.10 release
 
-This release ends battles that sat for days without a turn passing, and sends legendary and
-event returns that have waited for days ahead of training. Gold, Silver and Crystal also drop
-hunts for a Pokémon the PC would refuse to keep. Each adventure's database moves to schema
-version 6. See Upgrading below.
+This release stops runs from reloading a hunt for a rare Pokémon as if it were stuck, and
+prices every hunt by the chance it finds a copy worth keeping. Gold, Silver and Crystal give
+the Lucky Egg only to a trainee that leads the training walk. There is no database change.
 
 ## Fixes
 
-- A battle that stops advancing now ends. A live Gold run spent days in one wild battle with
-  "There's no PP left for this move!" on screen, and every reload brought the same battle back.
-  The run now closes the prompt and picks a move that has PP. In all six games, a battle where
-  80 inputs pass with no turn gets one backstop. It backs out, presses on, runs from a wild
-  battle or switches, in that order.
-- A legendary or event return that has waited for days now goes ahead of training. In Gold, a
-  Lugia return that had waited 17 days lost to a level 90 training step every time. A return
-  is now priced by how long it has waited, by one rule in all six games. When the adventure
-  holds only a weak copy, the return goes first from the day it comes back.
-- A Gold, Silver or Crystal hunt for a Pokémon the PC would refuse is dropped. A hunt walked to
-  a target that the PC's keep rule would release at almost every catch. A target kept on fewer
-  than 1 in 100 catches is now dropped, and its hunt waits until the PC changes.
+- A hunt for a rare Pokémon is no longer taken for a stuck run. In Gold, a Pokédex hunt for
+  Chansey that met none was reloaded four times in one day. A hunt now counts as healthy
+  while its map keeps giving wild battles at its method's usual pace, whatever it meets. A
+  hunt that stops meeting them stands down, and the run picks other work.
+- A hunt is priced by the chance that a copy worth keeping turns up before its time runs out,
+  by one rule in all six games. A hunt that rarely meets a copy worth keeping now waits behind
+  likelier work.
+- A catch is no longer refused because its PC visit would release a rarer spare that goes
+  anyway. A catch is judged by the one release it adds.
+- In Gold, Silver and Crystal, the Lucky Egg goes only to a trainee that leads the training
+  walk. A level 70 Ditto that knew only Transform held the egg for 28 battles while a partner
+  led, and gained nothing.
+- A Marathon race between two checkpoints no longer reaches the no-progress alert. Each
+  checkpoint reached counts as progress, and a race stuck between two still alerts.
 
 ## For hosts and contributors
 
-- Each adventure's database moves to schema version 6, which records when each return was
-  delivered. See Upgrading below.
-- A nightly install run that never got a macOS runner is retried once, so main no longer goes
-  red with no code at fault.
+- The log names each hunt's method when it is picked and when it ends, writes one line per
+  Gold, Silver or Crystal legendary trip with its outcome, and sums refused wild Pokémon into
+  one line per hunt.
+- Each adventure keeps a count of the hunts a backstop floor refused. 0.7.9 ignores it.
 
-See the [changelog](../CHANGELOG.md#079) for every change.
+See the [changelog](../CHANGELOG.md#0710) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.9`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.10`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
 [installation guide](desktop.md). pokecore stays at 0.13.1 and PyBoy RS stays at 0.2.0.
 
-Adventures continue from their saves. At first open, each adventure's database moves from
-schema version 5 to schema version 6. The move adds one column to the claims table and dates
-each delivered return from its last change. A copy of the database is kept beside it before
-the move.
-
-0.7.8 refuses a version 6 database with "This adventure was saved by a newer PokeSim
-version". To return to 0.7.8, restore the library backup taken before the upgrade.
+Adventures continue from their saves. Each adventure's database stays at schema version 6,
+and the Library database stays at version 2, so 0.7.9 can open everything 0.7.10 writes.
