@@ -368,7 +368,7 @@ def test_a_refused_hunt_stays_stood_down_through_a_stall_reload(real_data, monke
     policy.collection['target'] = {**row, 'started': 0}
     save = json.loads(json.dumps(policy.state_dict()))
     refused = {16}
-    monkeypatch.setattr(collection, 'hunt_refused', lambda policy, snapshot, species: species in refused)
+    monkeypatch.setattr(collection, 'hunt_refused', lambda policy, snapshot, species, keeps=None: species in refused)
     monkeypatch.setattr(collection, 'hunt', lambda policy, snapshot, Goal: 'walk')
     assert collection.pokedex_hunt(policy, view, None, 'day') is None
     assert policy.collection['target'] is None and standing_down(policy, hunt_key(16))
