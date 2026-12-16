@@ -2164,7 +2164,7 @@ class Collection:
                 evolved = dict(mon, species=evo['species'])
                 upgrade = (key and potential_power(evolved) is not None
                            and potential_power(evolved) > best_potential.get(evo['species'], -1)
-                           and training_investment(evolved, individuals)['eligible'])
+                           and training_investment(evolved, individuals))
                 if registered and not upgrade:
                     continue
                 if (dex(sid) == 133 and self.eevee_choice not in s.owned
@@ -2233,9 +2233,8 @@ class Collection:
             if dex(sid) not in REFUSES_EVOLUTION and any(evo['method'] != 'trade' and dex(evo['species']) not in s.owned
                                                          for evo in EVOS.get(sid, [])):
                 continue
-            investment = training_investment(mon, individuals, hunt_available=sid in huntable,
-                                             searches=self.quality_searches.get(str(sid), 0))
-            if not investment['eligible']:
+            if not training_investment(mon, individuals, hunt_available=sid in huntable,
+                                       searches=self.quality_searches.get(str(sid), 0)):
                 continue
             # A copy that would train once the purse covers its TM keeps the rematch's prize worth
             # winning (below), since the purse grows only from prizes.
