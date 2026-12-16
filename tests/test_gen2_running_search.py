@@ -6,7 +6,7 @@ import pytest
 
 from pokesim.gen2 import collection, postgame
 from pokesim.gen2.collection import Rungs
-from pokesim.gen2.standdown import hunt_key, monitor, search_expected
+from pokesim.gen2.standdown import hunt_count, monitor, search_expected
 from pokesim.planning import values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.pin import Pin
@@ -14,7 +14,9 @@ from pokesim.runtime.supervision import Tables
 
 # The Pokédex hunt keeps a Dratini target on map 50.
 KEPT = {'species': 147, 'map': 50, 'method': 'grass', 'chance': 10, 'time': 'any', 'expected': search_expected(10)}
-SEARCH_KEYS = [('quality', hunt_key(16)), ('shiny', 'shiny:5')]
+# The better-DV search counts at its site, Pidgey's grass on map 5.
+PIDGEY = hunt_count(16, {'map': 5, 'method': 'grass'})
+SEARCH_KEYS = [('quality', PIDGEY), ('shiny', 'shiny:5')]
 
 
 def policy():
@@ -41,7 +43,7 @@ def test_a_running_search_spends_its_own_budget_while_a_hunt_target_is_kept(kind
     for _ in range(10):
         collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
     assert monitor(owner).spent(key) == 10
-    assert monitor(owner).spent(hunt_key(147)) == 0
+    assert monitor(owner).spent(hunt_count(147, KEPT)) == 0
 
 
 @pytest.mark.parametrize('kind, key', SEARCH_KEYS)
@@ -91,5 +93,5 @@ def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
     assert owner.collection['target'] == KEPT
     assert not owner.collection['postgame']['activity']['suspended']
     collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
-    assert monitor(owner).spent(hunt_key(16)) == 1
-    assert monitor(owner).spent(hunt_key(147)) == 0
+    assert monitor(owner).spent(PIDGEY) == 1
+    assert monitor(owner).spent(hunt_count(147, KEPT)) == 0

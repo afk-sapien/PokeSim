@@ -32,7 +32,7 @@ from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
 from .shopping import ShoppingController
-from .catch_watch import CatchWatch, hunt_label
+from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
                          legendary_project, reserve_allows, snorlax_project)
@@ -225,6 +225,8 @@ class StrategicPolicy(Policy):
         self.collection.trade_preferences = lambda: self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
         self.collection.release_requests = lambda: self.release_requests() if hasattr(self, 'release_requests') else {}
         self.collection.pc_rated = lambda snapshot, extra=(): self.pc_rated(snapshot, extra=extra)
+        # Store.attach gives the policy the hunt floors' refusal count, and the collection's floor_check adds to it.
+        self.collection.floor_refused = lambda floor: self.floor_refused(floor) if hasattr(self, 'floor_refused') else None
         # Always the adventure-choices stream, so a run with no seed still replays the same choices.
         choices = random.Random(f'{seed}:adventure-choices')
         self.fossil = choices.choice(('HELIX_FOSSIL', 'DOME_FOSSIL'))
@@ -256,7 +258,7 @@ class StrategicPolicy(Policy):
         self.battle_still = BattleStill()
         # Run attempts the battle stance made over the whole run, which the replay audit reads.
         self.flees = Counter()
-        self.catch_watch = CatchWatch()
+        self.catch_watch = CatchWatch(hunt=lambda: hunt_name(self.collection.project, gen1_name))
         # The PlayClock frame of the latest decision, never saved. The detour's waits count on it, so a
         # reload neither restarts nor stretches them.
         self.clock = 0
@@ -296,13 +298,13 @@ class StrategicPolicy(Policy):
     def tm_compatible(self, compatible):
         self.collection.tm_compatible = compatible
 
-    @property
-    def hunt_rod(self):
-        """The rod a running fish hunt casts, or None. The invariants leave its casts to the hunt's budget."""
+    def hunt_casts(self, menu):
+        """Whether ``menu``, a shortcut's machine, is the running hunt's own cast: the rod a fish hunt casts. Grass
+        and Surf hunts walk into their encounters, so a rod is the only one. The invariants leave its casts to the
+        hunt's budget."""
         project = self.collection.project
-        if getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish':
-            return ITEMS[project['rod']]
-        return None
+        return bool(getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish'
+                    and getattr(menu, 'item', None) == ITEMS[project['rod']])
 
     @property
     def monitor_tables(self):
@@ -853,7 +855,7 @@ class StrategicPolicy(Policy):
             targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
                                                      self.catch_rating(s), self.goal_watch) == s.enemy_species
             self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
-                                            self.collection.refusal)
+                                            self.collection.refusal, self.collection.refusal_roll)
             if targeted and s.can_catch:
                 self.catch_watch.target_kept(s)
             if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
@@ -912,7 +914,8 @@ class StrategicPolicy(Policy):
                 probe = decide(0) if self.catch_attempts and not self.intent.catch else None
                 limit = probe is not None and probe.catch and probe.kind != 'run'
                 self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit)
+                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit,
+                                         roll=self.collection.refusal_roll, species=enemy.species)
                 self.intent_since = s.frame
                 if self.intent.defer:
                     # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a

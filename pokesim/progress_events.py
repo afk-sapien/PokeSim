@@ -39,9 +39,14 @@ HOUR = 216000
 # The story flags this run has seen set, as hex. A reload and a worker restart keep it, and a new game
 # empties it (state/domains.py).
 FLAGS_KEY = 'goal-watch-flags-v1'
-# The running goal and its targets met since it began (GoalWatch.state_dict), which a Red, Blue or Yellow
-# worker restart keeps so a healthy hunt goes on being judged on its own rate. A new game empties it.
+# The running goal and the frame of its map's last wild battle (GoalWatch.state_dict), which a Red, Blue or Yellow
+# worker restart keeps so a healthy hunt goes on being judged on its own pace. A new game empties it.
 WATCH_KEY = 'goal-watch-rate-v1'
+# The line a hunt logs when it ends (GoalWatch.ended): its kind, its target species or any, its encounter
+# method, the frames from its start, its wild battles on its map and the frames from the first to the last,
+# so the hosted log gives each method's pace from its own hunts (planning.cost.GEN2_PACE).
+END_LINE = ('A hunt ended: {kind}, {species}, {method}, {frames} frames, {battles} wild battles, '
+            '{spread} frames from the first to the last')
 
 
 def frame(store):
@@ -183,8 +188,10 @@ def encounter(store, species, dvs):
         # Only an encounter on the hunt's own map, as the last decision read it, can be its target.
         hunt = watch.hunt if watch.hunt and watch.on_map() else None
         watch.pending.append((watch.key or '', at // HOUR, hunt, species, bytes(dvs)))
-        if hunt and hunt[0] in (None, species):
-            watch.found += 1
+        if hunt:
+            # Any wild battle on the hunt's map is the hunt at work, its target or not (GoalWatch.healthy).
+            watch.last = at
+            watch.battles = [watch.battles[0] + 1, watch.battles[1] or at, at]
 
 
 def packed(dvs):
@@ -255,18 +262,25 @@ class GoalWatch:
     when it names them, or None. A target of None takes any species, a rule of None takes any DVs and a
     map of None any map. ``place`` is the map at the last decision. ``pending`` holds the encounters the
     next decision writes. ``expected`` holds the copies the worth oracle kept for an improve reason, by
-    species and DV bytes, until one is caught or received (improved). ``found`` counts the targets met
-    on the hunt's map since the goal ``began``, at a PlayClock frame, for the hunt's rate (healthy).
+    species and DV bytes, until one is caught or received (improved). ``last`` is the PlayClock frame of
+    the last wild battle of any species on the hunt's map, or of the hunt's start, for its health (healthy).
+
+    A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
+    as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild
+    battles on its map and the frames from the first of them to the last, so the log gives each method's
+    pace. ``start`` is its starting frame and ``battles`` the count, first and last frame of those battles.
+    A worker restart counts them from the restart.
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
-    # A hunt is healthy while it meets its targets at a quarter of the rate its price expects, or better.
+    # A hunt is healthy while its map gave a wild battle within this many paces.
     SHARE = 4
 
     def __init__(self):
         self.key, self.tier, self.hunt, self.place = None, '', None, None
         self.pending, self.expected = [], {}
-        self.found, self.began = 0, None
+        self.last = None
+        self.method, self.start, self.battles = None, None, [0, None, None]
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
         # Whether a copy noted in ``expected`` arrived since the last take_kept.
@@ -275,14 +289,15 @@ class GoalWatch:
         self.resumed = None
 
     def state_dict(self):
-        # A worker that stops again before its first decision hands on the rate it resumed, not an empty goal.
+        # A worker that stops again before its first decision hands on the battle it resumed, not an empty goal.
         if self.key is None and self.resumed is not None:
-            return {name: self.resumed.get(name) for name in ('key', 'found', 'began')}
-        return {'key': self.key, 'found': self.found, 'began': self.began}
+            return {name: self.resumed.get(name) for name in ('key', 'last')}
+        return {'key': self.key, 'last': self.last}
 
     def restore(self, saved):
-        """Resume the rate of the goal a worker restart left (state_dict) if the first goal after it is that
-        goal, so a healthy hunt stays healthy through the restart (healthy). Another goal counts its own."""
+        """Resume the last battle of the goal a worker restart left (state_dict) if the first goal after it is
+        that goal, so a healthy hunt stays healthy through the restart (healthy). Another goal counts from its
+        own start. A save from before the gap test holds no battle, so its goal counts from the restart."""
         self.resumed = saved if isinstance(saved, dict) and saved.get('key') else None
         return self
 
@@ -294,12 +309,14 @@ class GoalWatch:
         kept, self.kept = self.kept, False
         return kept
 
-    def healthy(self, at, price):
-        """Whether the running hunt meets its targets at a quarter of the expected rate or better at the
-        PlayClock frame ``at``. ``price`` is the frames it expects to take per target met, or None when it
-        is no priced hunt. A hunt that met none is not healthy (docs/design/progress-and-recovery.md 4.3)."""
-        return (bool(price) and self.found > 0 and self.began is not None and at is not None
-                and self.SHARE * self.found * price >= at - self.began)
+    def healthy(self, at, pace):
+        """Whether the running hunt's map gave a wild battle of any species, or the hunt started, within
+        SHARE paces of the PlayClock frame ``at``. ``pace`` is the frames it expects from one wild battle there
+        to the next, or None when it is no hunt priced by its place, which is never healthy. The target is
+        left out: a rare one is met in one battle in a hundred or fewer, and a hunt fleeing every other foe on
+        its map is at work all the same. Its budget, at most HUNT_CAP, ends a hunt that never meets it
+        (docs/design/progress-and-recovery.md 4.3)."""
+        return bool(pace) and self.last is not None and at is not None and at - self.last <= self.SHARE * pace
 
     def expect(self, species, dvs, found):
         """Note a copy ``found`` (pcvalue.Worth) keeps for an improve reason, under the running goal."""
@@ -316,19 +333,23 @@ class GoalWatch:
         """Whether the last decision was on the running hunt's map, or the hunt names none."""
         return len(self.hunt) < 3 or self.hunt[2] is None or self.hunt[2] == self.place
 
-    def observe(self, store, key, tier='', hunt=None, place=None):
+    def observe(self, store, key, tier='', hunt=None, place=None, method=None):
         """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
-        running.
+        running, with the encounter method ``method`` of its hunt.
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
-        its row. A hunt bound to another target, map or kind under the same key starts its rate again, so
-        one key held across two hunts never lends one's rate to the other. A new rule alone keeps it.
+        its row. A hunt bound to another target, map or kind under the same key starts again, so one key
+        held across two hunts never lends one's last battle to the other. A new rule alone keeps it.
         """
         self.flush(store)
         self.place = place
+        method = method if hunt else None
         if key == self.key:
             if bound(hunt) != bound(self.hunt):
-                self.found, self.began = 0, frame(store)
+                self.last = frame(store)
+            if (bound(hunt), method) != (bound(self.hunt), self.method):
+                self.ended(store)
+                self.began(store, hunt, method)
             self.hunt = hunt
             return
         if self.key:
@@ -339,12 +360,26 @@ class GoalWatch:
                     raise
                 log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
                 return
+        self.ended(store)
         self.key, self.tier, self.hunt = key, tier, hunt
+        self.began(store, hunt, method)
         resumed, self.resumed = self.resumed, None
-        if resumed is not None and resumed['key'] == key:
-            self.found, self.began = int(resumed.get('found') or 0), resumed.get('began')
-        else:
-            self.found, self.began = 0, frame(store)
+        last = resumed.get('last') if resumed is not None and resumed['key'] == key else None
+        self.last = frame(store) if last is None else last
+
+    def began(self, store, hunt, method):
+        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet."""
+        self.method, self.start, self.battles = method, frame(store) if hunt else None, [0, None, None]
+
+    def ended(self, store):
+        """Log END_LINE for the hunt that ran until now, if one did."""
+        at = frame(store)
+        if not self.hunt or self.start is None or at is None:
+            return
+        count, first, last = self.battles
+        log.info(END_LINE.format(kind=self.hunt[3] if len(self.hunt) > 3 else None,
+                                 species='any' if self.hunt[0] is None else self.hunt[0], method=self.method,
+                                 frames=at - self.start, battles=count, spread=last - first if count else 0))
 
     def flush(self, store):
         """Add the pending encounters to ``encounter_counts``, one row per goal per game hour.
@@ -374,7 +409,8 @@ class GoalWatch:
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
-        self.found, self.resumed = 0, None
+        self.last, self.resumed = None, None
+        self.method, self.start, self.battles = None, None, [0, None, None]
 
 
 def bound(hunt):

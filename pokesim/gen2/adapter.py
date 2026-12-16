@@ -65,6 +65,7 @@ class Gen2Adapter:
         run.pb.set_emulation_speed(0)
         follow_game_time(run.pb)
         self._open_store(run)
+        self.hear_wild_battles(run)
         # The clerk lists the planned Champion counter item, as the runtime adds it. Without it every
         # visit ended "This mart does not sell that item" and stood down.
         run.store_stock = StoreStock(self.data, champion=lambda: store_observe.catalogue(run))
@@ -83,9 +84,19 @@ class Gen2Adapter:
         run.steps.attach(run.pb)
         run.legendary_recovery = Recovery()
 
+    def hear_wild_battles(self, run):
+        """Count each wild battle for the running goal, as the worker's Tracker does, so the goal watch judges
+        a hunt's health by its battles (progress_events.GoalWatch.healthy)."""
+        from .tracking import hear_wild_battles
+        hear_wild_battles(run.pb, run.store, self.data)
+
     def new_policy(self, run, seed):
+        from .. import invariants
         from .policy import Policy
-        return Policy(self.data, seed=seed)
+        policy = Policy(self.data, seed=seed)
+        # The worker's goal watch, built as the worker builds it.
+        invariants.attach_gen2(run, policy)
+        return policy
 
     def start_fresh(self, run):
         # A new game, as the runtime starts one with no autosave: the clock follows game time from the
@@ -108,9 +119,11 @@ class Gen2Adapter:
         return snapshot
 
     def decided(self, run, snapshot):
-        # As the Gen II worker counts a decision. The run has no goal watch, so pick_repeat stays at none.
+        """Count the decision and report it, as the Gen II worker does (Emulator._report_marathon), journaling
+        the entries it queued in the run's store."""
         from .. import invariants
         invariants.count(run, snapshot)
+        invariants.reported(run, snapshot, lambda event: run.store.add_event(event, snapshot, None, None))
 
     def options(self, pb):
         write_options(pb, self.data)

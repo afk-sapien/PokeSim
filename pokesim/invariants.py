@@ -4,7 +4,7 @@ Seven classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
-- task_repeat: one menu task started outside battle and outside a running fish hunt's casts, per 60 game
+- task_repeat: one menu task started outside battle and outside a running hunt's own casts, per 60 game
   minutes, or one trade preparation phase begun, per preparation, or either held past a game-minute budget
   in one stretch.
 - back_outs: back-outs of a screen, per 60 game minutes, whatever their screen or cause. A trip names the
@@ -45,7 +45,7 @@ from .runtime.ledger import LIMIT as QUIET_LIMIT
 from .runtime.ledger import pokemon_key
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
-from .stalls import GEN1_HELD_RISE, held
+from .stalls import GEN1_HELD_RISE, held, raced
 from .state.journal import best_level, counted_from, last_progress_id, progress_rows
 from .state.schema import busy
 
@@ -314,11 +314,12 @@ def menu_task(policy):
 
 
 def hunt_cast(policy, menu):
-    """Whether ``menu`` casts the rod a running fish hunt fishes with, the policy's ``hunt_rod``. The hunt's
-    own budget ends a hunt (policies/collection.py spend_budget, gen2/collection.py observe_search), as the
-    battle timeout ends a battle. A Red hunt cast 169 times inside its budget in one game hour."""
-    rod = getattr(policy, 'hunt_rod', None)
-    return rod is not None and getattr(menu, 'item', None) == rod
+    """Whether ``menu`` is the running hunt's own cast, as the policy's ``hunt_casts`` tells it: a rod in every
+    game, and Headbutt or Rock Smash in Gold, Silver and Crystal. The hunt's own budget ends a hunt
+    (policies/collection.py spend_budget, gen2/collection.py observe_search), as the battle timeout ends a
+    battle. A Red hunt cast 169 times inside its budget in one game hour, and a Gold headbutt hunt 65 times."""
+    casts = getattr(policy, 'hunt_casts', None)
+    return menu is not None and casts is not None and casts(menu) is True
 
 
 def label(key):
@@ -539,6 +540,18 @@ def attach(host, policy):
         policy.collection.repeats = host.invariants.repeats
 
 
+def attach_gen2(host, policy):
+    """Wire a Gold, Silver or Crystal ``policy`` to ``host``'s store, as the live worker and a headless run
+    both do: one goal watch on the host, its store and the policy, its level gains judged against the next
+    boss (planning.league.gain_band). The gains read the policy ``host`` holds then, which a new game
+    replaces."""
+    from .gen2.readiness import BOSS_TABLE, aces
+    from .planning.league import gain_band
+    host.goal_watch = host.store.goal_watch = policy.goal_watch = progress_events.GoalWatch()
+    host.goal_watch.readiness = lambda snapshot, key, species: gain_band(
+        BOSS_TABLE, snapshot, aces(host.data), getattr(host.policy, 'losses', None))
+
+
 def worker(host, generation):
     """The counters of a live worker on ``host``, built at boot and again at an owner restart by this one
     helper, so the two cannot differ: the progress ledger hears each climb, and the Quiet rung reads the
@@ -555,6 +568,7 @@ def decided(host, snapshot, memory, preparation=None):
     goal watch take the running project. Returns the journal entries the queue held, for the host to
     journal. The count reads the run's League wins (events.league_wins, from the run's ``memory``) in
     place of the cartridge's Hall of Fame count, which stops at 255."""
+    from .policies.collection import hunt_method
     count(host, snapshot, preparation.state if preparation else None, league_wins(snapshot, memory))
     collection = getattr(host.policy, 'collection', None)
     if preparation or collection is None:
@@ -565,21 +579,44 @@ def decided(host, snapshot, memory, preparation=None):
         spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot),
-                      place=getattr(snapshot, 'map', None))
+                      place=getattr(snapshot, 'map', None), method=hunt_method(collection.project))
     return events
 
 
 def write_activity_rows(host, collection):
     """Write the progress rows a Red, Blue or Yellow ``collection`` queued and return its journal entries, less
-    the Marathon rows a reload to a save taken during the race already wrote (policies.marathon.written)."""
+    the Marathon rows a reload to a save taken during the race already wrote (policies.marathon.written). A
+    checkpoint among them restarts the quiet stretch (stalls.raced)."""
     from .policies.marathon import written
     project = collection.project if (collection.project or {}).get('method') == 'marathon' else None
-    return progress_events.drain(host.store, written(host.store, collection.take_activity_events(), project))
+    rows = written(host.store, collection.take_activity_events(), project)
+    return progress_events.drain(host.store, raced(host, rows))
+
+
+def reported(host, snapshot, journal):
+    """What follows a Gold, Silver or Crystal decision on ``host``, the live worker (Emulator._report_marathon)
+    or a headless run (gen2/adapter.py), after its count: the Johto Marathon's start and finish go to
+    ``journal`` and its checkpoint rows to progress_events. A row a reload to a save taken during the race
+    already wrote is dropped (policies.marathon.written), and a checkpoint left restarts the quiet stretch
+    (stalls.raced). Then, as after a Red, Blue or Yellow decision (decided), the search read's charge goes to
+    the goal the watch still holds (spare) before the watch takes the goal now running."""
+    from .events import Event
+    from .gen2.marathon import race, take_events
+    from .gen2.standdown import goal_key, hunt, hunt_method
+    from .policies.marathon import written
+    policy = host.policy
+    rows = written(host.store, take_events(policy), race(policy))
+    for row in progress_events.drain(host.store, raced(host, rows)):
+        journal(Event(**row))
+    if (watch := getattr(host, 'goal_watch', None)) is not None:
+        spare(host, watch, policy)
+        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy, snapshot), place=getattr(snapshot, 'map', None),
+                      method=hunt_method(policy))
 
 
 def spare(host, watch, collection):
     """Count the frames this decision charged to the running hunt's budget as no quiet when its ``watch``
-    meets the targets at a quarter of the expected rate or better (progress_events.GoalWatch.healthy).
+    saw a wild battle on the hunt's map within SHARE paces (progress_events.GoalWatch.healthy).
     ``collection`` is Red, Blue or Yellow's Collection or the Gold, Silver or Crystal policy, whose search
     read charged them (Collection.charged, gen2/collection.py observe_search). They go on ``host``'s
     PlayClock.exempt, which StallWatch, the quiet_unclimbed rung (Quiet), the progress ledger and the Gold,
@@ -587,18 +624,20 @@ def spare(host, watch, collection):
     not healthy, and a hunt from the decision that finds it no longer healthy. Health is judged on spending
     decisions only. A charge is taken once, so a decision whose read charged nothing new spares nothing.
 
-    A charge carries the key of the project it was charged to, that project's price at the read and its
-    record, so a project the decision installs after it judges nothing. The watch judges by the rate of the
-    goal it holds, so a charge to any other project spares nothing. One hunt spares at most HUNT_CAP
-    frames (allowance), counted on the record as the decision left it (live).
+    A charge carries the key of the project it was charged to, that project's pace at the read (the frames
+    from one wild battle on its map to the next) and its record, so a project the decision installs after it
+    judges nothing. The watch judges by the last battle of the goal it holds, so a charge to any other
+    project spares nothing. One hunt spares at most HUNT_CAP frames (allowance), counted on the record as
+    the decision left it (live), and its own budget, three times its price, ends it before then (Gold,
+    Silver and Crystal's standdown.spend, Red, Blue and Yellow's Kind.budget).
 
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
     clock = host.play_clock
     if charge:
-        frames, key, price, record = charge
-        if frames > 0 and key == watch.key and watch.healthy(clock.frames, price):
+        frames, key, pace, record = charge
+        if frames > 0 and key == watch.key and watch.healthy(clock.frames, pace):
             clock.exempt += allowance(clock, live(collection, record), frames)
     clock.settled = clock.frames
 
@@ -746,8 +785,8 @@ class Invariants:
         if self.stood:
             self.quiet.climbed(frame, STAND_DOWN)
         menu, key = menu_task(policy)
-        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle. A fish
-        # hunt's cast is its budget's to judge. A cast still held too long trips task_minutes.
+        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle. A running
+        # hunt's own cast is its budget's to judge. A cast still held too long trips task_minutes.
         outside = not getattr(snapshot, 'in_battle', 0)
         counted = outside and not hunt_cast(policy, menu)
         self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=counted)

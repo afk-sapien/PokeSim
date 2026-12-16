@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import logging
 import math
 import re
 from types import SimpleNamespace
+from typing import NamedTuple
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
-from ..menus import Attack, Flee, Lead, Learn, Send, Throw
+from ..menus import Attack, Flee, Lead, Learn, Send, Throw, block_key
 from .reads import Battlers
+
+log = logging.getLogger(__name__)
 
 # The wPlayerSubStatus5 bit the battle engine sets while the player's Pokémon is Transformed.
 SUBSTATUS_TRANSFORMED = 8
@@ -68,6 +72,13 @@ def party_target(mon):
     """Party Pokémon ``mon`` as the target of the foe's moves in move_score, as it stands now."""
     return SimpleNamespace(enemy_species=mon.species, enemy_level=mon.level, enemy_hp=mon.hp,
                            enemy_defense=mon.stats[2], enemy_special_defense=mon.stats[5], enemy_status=mon.status)
+
+
+class Wanted(NamedTuple):
+    """What a wild foe a catch rule wants gets this turn (BattlePart.wanted): the move slot of the gentle hit that
+    weakens it, or the ball to throw at it. One of the two is set."""
+    move: int | None
+    ball: int | None
 
 
 class BattlePart:
@@ -275,15 +286,13 @@ class BattlePart:
                 action = self.battle_task(Flee(), snapshot, mem)
                 if action:
                     return action
-            if catch and weaken is None:
-                labels = [label.casefold() for label in self.ball_labels(snapshot)]
-                balls = {self.data.item_names.get(item, '').casefold(): item for item, count in snapshot.pockets['balls'] if count}
-                ball = next((balls[label] for label in labels if label in balls), None)
-                action = ball is not None and self.battle_task(Throw(ball), snapshot, mem)
-                if action:
-                    return action
+            answer = self.wanted(snapshot, catch, weaken)
+            if answer is not None and answer.ball is not None:
+                # A refused Throw never falls through to an attack on the foe it was for.
+                return (self.battle_task(Throw(answer.ball), snapshot, mem)
+                        or self.throw_refused(snapshot, mem, answer.ball, catch_species, shiny, can_escape))
             mon = transformed(player, snapshot.party[min(active, len(snapshot.party) - 1)]) if snapshot.party else None
-            move = weaken if catch and weaken is not None else self.move_choice(snapshot, mon, opponent, None) if mon else None
+            move = answer.move if answer is not None else self.move_choice(snapshot, mon, opponent, None) if mon else None
             if move is None and mon and not any(mon.pp):
                 move = 0  # FIGHT with no PP left is Struggle, which the Core shortcut runs.
             action = move is not None and self.battle_task(Attack(move), snapshot, mem)
@@ -328,7 +337,13 @@ class BattlePart:
                         return Action('b')
                     target = forget + 1
                 else:
-                    move = self.move_choice(snapshot, transformed(player, mon), opponent, weaken)
+                    answer = self.wanted(snapshot, catch, weaken)
+                    if answer is not None and answer.ball is not None:
+                        # The list opened under a foe that gets a ball, as a blind A on a blank box lands on FIGHT
+                        # unseen. B goes back to the menu, which throws it.
+                        return Action('b', 8, 24)
+                    move = (answer.move if answer is not None
+                            else self.move_choice(snapshot, transformed(player, mon), opponent, None))
                     target = 1 if move is None else move + 1
                 cursor = reads.ui.menu_cursor[1]
                 if cursor != target:
@@ -336,18 +351,27 @@ class BattlePart:
             return Action('a', 8, 40)
         return Action('a', 8, 24)
 
+    def running_hunt(self):
+        """The running hunt as the counted refusal line names it (policies.catch_watch.hunt_name), or None."""
+        from ...policies.catch_watch import hunt_name
+        from ..postgame import hunt_project
+        return hunt_name(hunt_project(self), self.catch_watch.name)
+
     def watch_catch(self, snapshot, species, catch, refused, floor):
         """A wild battle step's catch for the catch lines (policies.catch_watch): whether a catch rule throws
         at the foe, whether the keep rule refused it and whether the ball floor alone gave the catch up. The
-        refusal's reason is read only for the hunt's own target, once a battle."""
+        refusal's reason and the copy's DV rarity, its roll, are read for any refused target, a hunt's or not,
+        once a battle."""
         from ...policies.catch_watch import hunt_label
         from ..postgame import hunt_project
         hunt = hunt_label(hunt_project(self, species if self.wild_shiny(snapshot) else None), species)
-        refusal = None
-        if refused and hunt != 'no hunt' and not self.catch_watch.refused:
+        refusal = roll = None
+        if refused and not self.catch_watch.refused:
             from ..release import catch_worth
-            refusal = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs).reason
-        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor)
+            found = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs)
+            refusal, roll = found.reason, found.rarity
+        self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor,
+                                 roll=roll, species=species)
 
     def wild_species(self, snapshot):
         """The species a throw catches. The native capture routine restores a transformed wild
@@ -500,6 +524,54 @@ class BattlePart:
             self.fleeing = True
             self.flees['attempts'] += 1
         return action
+
+    def wanted(self, snapshot, catch, weaken):
+        """What the wild foe gets this turn when a catch rule wants it (``catch``), or None when none does: the gentle
+        hit ``weaken`` (capture_move) while there is one, else the first ball of ball_labels the bag holds.
+
+        The FIGHT menu and the move list both ask this, so a wanted foe gets one answer whichever is on the screen.
+        They once answered apart. In a Gold Headbutt hunt the blank box after "Go!" took the default A press, which
+        landed on FIGHT unseen and opened the move list. The list answered as for any foe, with the strongest
+        attack, and a level 100 lead's Mega Punch knocked out the level 10 target it held 20 Great Balls for.
+        """
+        if not catch:
+            return None
+        if weaken is not None:
+            return Wanted(weaken, None)
+        labels = [label.casefold() for label in self.ball_labels(snapshot)]
+        balls = {self.data.item_names.get(item, '').casefold(): item for item, count in snapshot.pockets['balls'] if count}
+        ball = next((balls[label] for label in labels if label in balls), None)
+        return None if ball is None else Wanted(None, ball)
+
+    def throw_refused(self, snapshot, mem, ball, species, shiny, escape):
+        """What a wanted wild foe gets while the game refuses the Throw shortcut, which blocks it for a minute
+        (policy.menus.block). Never an attack.
+
+        The foe does nothing while the menu is open, so a refusal waits out its block on the menu and the Throw is
+        asked again, as a run would cost the foe. A second refusal in the same battle runs from an ordinary foe when
+        the battle lets the player leave and the stance has tries left. A shiny or a one-time foe (ledger.ONE_CHANCE,
+        a battle a map script started) is never run from: each refusal logs a line and the wait goes on. The battle
+        timeout bounds that wait (config.BATTLE_TIMEOUT_SECONDS, 15 minutes or about 14 refusals), reloading a save
+        from before the battle, and REFUSAL_LIMIT refusals in a row fail the plan first if they come sooner.
+        """
+        from ...runtime.supervision import REFUSED_SHORTCUT
+        from ..ledger import ONE_CHANCE
+        until = self.blocked.get(block_key(Throw(ball), getattr(snapshot, 'active_box', None)), -1)
+        if until <= self.clock:
+            # Not blocked: the catching tutorial takes no input, or the shortcut gave no button this step.
+            return Action(None, 0, 24)
+        once = shiny or species in ONE_CHANCE or self.reads.battle.from_script
+        # A block set before this battle began is no refusal of this foe.
+        if until not in self.throw_blocks and until - REFUSED_SHORTCUT.frames >= (self.battle_began or 0):
+            self.throw_blocks.add(until)
+            if once:
+                log.info('A refused Throw at a %s foe, species %d: waiting out the block, refusal %d in this battle',
+                         'shiny' if shiny else 'one-time', species, len(self.throw_blocks))
+        if len(self.throw_blocks) >= 2 and not once and escape and self.flee_tries < FLEE_TRIES:
+            action = self.run_away(snapshot, mem)
+            if action:
+                return action
+        return Action(None, 0, min(600, until - self.clock))
 
     def battle_task(self, task, snapshot, mem):
         """Start a Core battle shortcut now, or return None when the game refused it recently."""

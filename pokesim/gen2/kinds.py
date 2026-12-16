@@ -15,7 +15,7 @@ from ..planning.goals import GoalRun, Rules
 from ..stalls import ended
 from . import postgame as pg
 from .ledger import hunt_balls
-from .standdown import forget, hunt_key, standing_down, train_key
+from .standdown import forget, forget_hunt, hunt_key, standing_down, train_key
 
 
 class Kind(Rules):
@@ -50,9 +50,9 @@ class Kind(Rules):
 class Hunt(Kind):
     """The Pokédex hunt's target, an encounter row the hunt walks until it catches the species."""
     kind = 'hunt'
-    # The walk's expected decisions, which a target from an older save or a replay fills in later, and the
-    # number and cap invariants.allowance writes.
-    run = frozenset({'expected', 'hunt_number', 'capped'})
+    # The walk's expected decisions, which a target from an older save or a replay fills in later, the
+    # number and cap invariants.allowance writes, and the chance and F its price wrote (collection.hunt_price).
+    run = frozenset({'expected', 'hunt_number', 'capped', 'hunt_chance', 'hunt_F'})
 
     def goal_key(self, record):
         return hunt_key(record['species']), ''
@@ -147,7 +147,8 @@ class Activity(Kind):
 class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
-    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail'}
+    # The chance and F its price wrote when it was picked (postgame.choose) are run fields too.
+    run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
 
     def search_row(self, activity):
         return activity['row']
@@ -186,7 +187,7 @@ class Quality(Activity):
         species = str(activity['species'])
         data['searches'] = {**data['searches'], species: data['searches'].get(species, 0) + 1}
         data['effort'] = {**data.get('effort', {}), species: list(pg.effort(policy, activity['species'], activity))}
-        forget(policy, hunt_key(activity['species']))
+        forget_hunt(policy, activity['species'])
 
     def label(self, policy, activity):
         return f'Search for a stronger {policy.data.species[activity["species"]]["name"]}'

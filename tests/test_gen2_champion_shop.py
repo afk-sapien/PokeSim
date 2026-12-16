@@ -27,7 +27,7 @@ def on(monkeypatch):
 
 def mon(species, level=100, moves=(70, 15, 29, 76), **extra):
     return SimpleNamespace(**{'species': species, 'level': level, 'moves': tuple(moves), 'egg': False, 'held_item': 0,
-                              'hp': 300, 'status': 0, 'trainer_id': 1, 'nick': 'PAL', 'dvs': (5, 4, 11, 12, 5),
+                              'hp': 300, 'max_hp': 300, 'status': 0, 'trainer_id': 1, 'nick': 'PAL', 'dvs': (5, 4, 11, 12, 5),
                               'stat_exp': (40000,) * 5, 'friendship': 200, 'pp': (10,) * len(moves),
                               'max_pp': (10,) * len(moves), 'box': None, 'position': 0, **extra})
 

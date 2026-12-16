@@ -124,8 +124,10 @@ def test_peer_requests_take_priority_over_routine_repeat_hunts(monkeypatch):
     c.choose(state(map=MAPS['ROUTE_1'], owned=frozenset(range(1, 152)), money=50000),
              nav, random.Random(1), Goal('collect_plan', '', ''))
     assert c.project['species'] == sid(69) and c.project['needed_capture']
-    # The routine hunt is still offered, and a requested copy is worth a new entry to it.
-    assert sorted(option.value for option in captured) == [values.SMALL, values.NEW_ENTRY]
+    # The routine hunt is still offered, and a requested copy is worth a new entry to it. No Pidgey is held,
+    # so the routine hunt has no tail: any copy the PC keeps passes, and it is rated as one (values.hunt_catch
+    # at chance 1), not SMALL.
+    assert sorted(option.value for option in captured) == [values.hunt_catch(1.0, 1.0, 1), values.NEW_ENTRY]
 
 
 def needed_hunt(target):

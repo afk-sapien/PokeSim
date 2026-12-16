@@ -294,3 +294,53 @@ def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monk
         assert marathon.records(policy)['records']['completed'] == 1
     finally:
         store.close()
+
+
+def test_a_race_checkpoint_restarts_the_quiet_stretch_and_a_race_stuck_between_two_still_alerts(
+        data, monkeypatch, tmp_path):
+    """Each checkpoint reached is new and the race is bounded, so the stall watch counts it as progress, as the
+    progress ledger already does. A Silver race's last leg took 27 game minutes after a long shiny session,
+    and the quiet stretch reached the no_progress line between checkpoints 9 and 10 (Dec 15). A checkpoint a
+    reload to a mid-race save writes again counts nothing, and a race stuck between two still alerts."""
+    import copy
+
+    from pokesim.gen2.emulator import Emulator
+    from pokesim.stalls import ALERT_GAME_MINUTES, FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
+    from pokesim.store import Store
+    points = marathon.course(data).points
+    policy = runner_policy(data)
+    start(policy, at(points[0], 1000), monkeypatch)
+    store = Store(tmp_path / 'store')
+    store.clock = lambda: policy.clock
+
+    def journal(event, snapshot):
+        if event.on_write is not None:
+            event.on_write()
+
+    stall = StallWatch(real_minutes=0)
+    stall.progress(0, 0)
+    host = SimpleNamespace(store=store, policy=policy, _event=journal, stall=stall,
+                           play_clock=SimpleNamespace(frames=0))
+
+    def report(minutes):
+        host.play_clock.frames = minutes * MINUTE
+        Emulator._report_marathon(host, None)
+
+    try:
+        frame = run_course(policy, points[:3], 1000)
+        report(50)
+        assert stall.frame == 50 * MINUTE
+        save = copy.deepcopy(policy.collection)
+        frame = run_course(policy, points[3:5], frame)
+        report(100)
+        assert stall.frame == 100 * MINUTE
+        # The reload restores the saved race, whose checkpoints 4 and 5 were written before it.
+        policy.collection, policy.marathon_previous = save, None
+        run_course(policy, points[3:5], frame)
+        report(140)
+        assert stall.frame == 100 * MINUTE and not stall.alerting(host.play_clock.frames)
+        # No checkpoint since: the race is stuck between two, and the quiet stretch reaches the alert line.
+        report(100 + ALERT_GAME_MINUTES)
+        assert stall.alerting(host.play_clock.frames)
+    finally:
+        store.close()

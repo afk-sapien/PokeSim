@@ -131,7 +131,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.runs = 0
         # The catch lines of a wild battle (policies/catch_watch.py). Never saved.
         from ...policies.catch_watch import CatchWatch, gen2_balls
-        self.catch_watch = CatchWatch(gen2_balls(data.items), lambda snapshot, memory: snapshot.enemy_hp)
+        self.catch_watch = CatchWatch(gen2_balls(data.items), lambda snapshot, memory: snapshot.enemy_hp,
+                                      lambda species: data.species.get(species, {}).get('name', str(species)),
+                                      lambda: self.running_hunt())
         # The battle a blackout lost, since the battle mode clears before the blackout shows.
         from ...planning.losses import LastBattle
         self.last_battle = LastBattle()
@@ -141,6 +143,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # way, and counts over the whole run that the replay audit reads.
         self.flee_tries, self.fleeing = 0, False
         self.flees = Counter()
+        # The PlayClock frame the battle under way began on, and the end frames of the Throw blocks set since,
+        # which count its refusals (battle.throw_refused). Never saved.
+        self.battle_began, self.throw_blocks = 0, set()
         # The one owner of a battle that is not advancing (runtime/battle_still.py). Never saved.
         from ...runtime.battle_still import BattleStill
         self.battle_still = BattleStill()
@@ -192,6 +197,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # A pin belongs to the moment it was set, so it never outlives a load, even of a save it cannot read.
         self.pin = None
         self.catch_watch.reset()
+        # A reload may land in another battle, which begins at the next step.
+        self.battle_began, self.throw_blocks = None, set()
         saved = Saved.read(state)
         if saved is None:
             self.on_restore()
@@ -331,7 +338,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.note_boss_loss(snapshot, lost)
         if not snapshot.in_battle:
             self.flee_tries, self.fleeing = 0, False
+            self.battle_began, self.throw_blocks = None, set()
             self.battle_still.left()
+        elif self.battle_began is None:
+            self.battle_began = self.clock
         if self.rescue:
             self.mode = 'finding another approach'
             self.backing_out = True

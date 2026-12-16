@@ -5,7 +5,8 @@ A hunt or a training project that stalled is remembered by key: ``hunt:<species>
 restores, so the run does not walk straight back into the same trouble.
 
 The shared ``Monitor`` keeps the record in the supervisor's tables (runtime/supervision.py), which a
-reload keeps. A stand-down waits on the PlayClock and a budget counts decisions.
+reload keeps. A stand-down waits on the PlayClock and a budget counts decisions. A hunt's budget is
+counted per site (hunt_count), the site its bound is priced for, and its stand-down is per species.
 """
 import json
 
@@ -48,10 +49,16 @@ def exhausted(policy, key, budget, amount=1, events=()):
     return True
 
 
-def spend(policy, key, expected, events=(), amount=1, progressed=False):
-    """Count decisions against ``key`` and stand it down once it spent three times ``expected`` without progress."""
-    budget = min(MOST_DECISIONS, round(3 * expected))
-    if not exhausted(policy, key, budget, amount, events):
+def bound(expected):
+    """The decisions a goal expected to take ``expected`` may spend without progress before it stands down:
+    three times that, and never more than MOST_DECISIONS. A hunt's price counts the targets it meets in it."""
+    return min(MOST_DECISIONS, round(3 * expected))
+
+
+def spend(policy, key, expected, events=(), amount=1, progressed=False, count=None):
+    """Count decisions against ``key`` and stand it down once it spent its bound without progress. A hunt
+    counts under ``count``, its site (hunt_count), and stands down under its species."""
+    if not exhausted(policy, count or key, bound(expected), amount, events):
         return False
     monitor(policy).stand_down(key, policy.clock, progressed=progressed)
     return True
@@ -64,6 +71,20 @@ def forget(policy, key):
 
 def hunt_key(species):
     return f'hunt:{int(species)}'
+
+
+def hunt_count(species, row):
+    """The decisions a hunt for ``species`` spent at the site of encounter ``row``: its map and method, the
+    site the hunt's bound is priced for. A pick at another site starts its count afresh, and the same site
+    picked again keeps its count, so a hunt dropped and picked again each night still reaches its bound."""
+    return 'hunt:' + json.dumps([int(species), row.get('map'), row.get('method')])
+
+
+def forget_hunt(policy, species):
+    """Drop what a hunt for ``species`` spent at each of its sites, as when it is caught or its search ends."""
+    spent, prefix = policy.monitor_tables.get(SPENT) or {}, 'hunt:' + json.dumps([int(species)])[:-1] + ','
+    for key in [key for key in spent if key.startswith(prefix)]:
+        forget(policy, key)
 
 
 def train_key(identity):
@@ -123,6 +144,21 @@ def hunt(policy, snapshot):
     rules, record = running(collection)
     counters = rules.counters(policy, snapshot, record) if rules else None
     return None if counters is None else (*counters, rules.place(record), rules.kind)
+
+
+def hunt_method(policy):
+    """The encounter method of the row the running goal walks, such as grass or good rod: the Pokédex
+    hunt's target or a search's row. The goal watch logs a hunt's end line with it (progress_events.END_LINE)
+    and reads it only while ``hunt`` gives a hunt."""
+    collection = getattr(policy, 'collection', None)
+    if not isinstance(collection, dict):
+        return None
+    from .kinds import Activity, running
+    rules, record = running(collection)
+    if rules is None or not isinstance(record, dict):
+        return None
+    row = rules.search_row(record) if isinstance(rules, Activity) else record
+    return (row or {}).get('method')
 
 
 def site_key(mid):
@@ -192,6 +228,11 @@ def migrate(policy, decisions):
     tower(policy)
     saved = {name: state.pop(name) for name in (STOOD_DOWN, STAND_DOWNS, SPENT, ATTEMPTS) if name in state}
     policy.monitor_tables.adopt(saved, decisions, DECISION_FRAMES)
+    # Older saves counted a hunt's decisions under its species alone, across every site it searched. The count
+    # is kept per site now (hunt_count), so theirs belongs to no site and is dropped.
+    spent = policy.monitor_tables.get(SPENT) or {}
+    for key in [key for key in spent if key.startswith('hunt:') and key[5:].isdigit()]:
+        del spent[key]
 
 
 def stalled_objectives(policy, source=None, snapshot=None):

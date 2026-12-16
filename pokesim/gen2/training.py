@@ -9,7 +9,7 @@ from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from ..stalls import ended
 from .facts import facts
-from .ledger import fight_room, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
+from .ledger import fight_room, fighter, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
                         rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -219,23 +219,33 @@ def walk_top(policy):
     return wild_levels(policy).get(policy.data.map_ids.get(goal.map_name))
 
 
+def walk_fit(policy, mon, top):
+    """Whether ``mon`` can fight on a training walk whose map's top wild level is ``top``: it is no egg, knows an
+    attack (ledger.fighter) and stands at least LEAD_MARGIN above ``top``, so a wild battle there costs it little.
+
+    The one test both for the walk's fighters (walk_fighters) and for the trainee's lead and item (walk_lead), so
+    the item can never go by a rule the lead does not. A Gold replay trained a Ditto that knew only Transform: a
+    level test alone gave it the Lucky Egg while a partner led, and it gained nothing in 28 battles."""
+    return (top is not None and not mon.egg and mon.level >= top + LEAD_MARGIN
+            and bool(fighter(policy.data, mon).strong_max))
+
+
 def walk_fighters(policy, snapshot):
     """The party slots that can fight on the training walk, each with its room (ledger.fight_room), or
     None to leave the heal walk and the lead to their usual rules.
 
-    A fighter has room left and a level at least LEAD_MARGIN above the top wild level of the map the walk
-    trains on, so a wild battle there costs it little. None off the training walk and when no member
-    stands that far above the map, where any member's wear still sends the party to heal (ledger.battle_room).
-    Callers pass the party as the field cures in the bag leave it (ledger.cured), as the heal check reads it.
+    A fighter is fit for the walk's map (walk_fit) and has room left. None off the training walk and when no
+    member is fit, where any member's wear still sends the party to heal (ledger.battle_room). Callers pass the
+    party as the field cures in the bag leave it (ledger.cured), as the heal check reads it.
     """
     top = walk_top(policy)
     if top is None:
         return None
     data, party = policy.data, snapshot.party
-    tall = [i for i, mon in enumerate(party) if not mon.egg and mon.level >= top + LEAD_MARGIN]
-    if not tall:
+    fit = [i for i, mon in enumerate(party) if walk_fit(policy, mon, top)]
+    if not fit:
         return None
-    rooms = {i: fight_room(data, party[i]) for i in tall}
+    rooms = {i: fight_room(data, party[i]) for i in fit}
     return {i: room for i, room in rooms.items() if room}
 
 
@@ -251,17 +261,16 @@ def walk_map(policy, project, map_name=None):
 
 
 def walk_lead(policy, project, mon, map_name=None):
-    """Whether the trainee ``mon`` leads the training walk: it stands LEAD_MARGIN over the top wild level of the
-    walk's map (walk_map), as every fighter there does (walk_fighters), and has not given the lead back to a
-    partner for its project (heal_trip).
+    """Whether the trainee ``mon`` leads the training walk: it is fit for the walk's map (walk_map), by the test
+    every fighter there passes (walk_fit), and has not given the lead back to a partner for its project
+    (heal_trip).
 
     One answer gives both the lead (training_lead) and the Lucky Egg (held_wanted). The egg pays only the member
     that fights, so a trainee that holds it never walks behind another member. Gold's trainee held the egg for
-    the project's site while its walk ran on a harder map, where a partner led."""
+    the project's site while its walk ran on a harder map, where a partner led. Only wear can still part the two
+    while the walk runs, and a leading trainee's own wear sends the party to heal (training_spent)."""
     top = wild_levels(policy).get(policy.data.map_ids.get(walk_map(policy, project, map_name)))
-    if top is None or mon.level < top + LEAD_MARGIN:
-        return False
-    return not standing_down(policy, lead_key(project))
+    return walk_fit(policy, mon, top) and not standing_down(policy, lead_key(project))
 
 
 def share_lead(policy, snapshot, slot):

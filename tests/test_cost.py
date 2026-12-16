@@ -67,6 +67,27 @@ def test_a_gen1_wild_battle_is_priced_by_how_it_was_met():
     assert battle['safari'] < battle['grass'] == battle['surf'] < battle['fish']
 
 
+def test_a_gen1_hunts_pace_is_the_frames_from_one_wild_battle_on_its_map_to_the_next():
+    """The gap test's pace (progress_events.GoalWatch.healthy): one battle and the steps or casts until the
+    next of any species, so how rarely the map gives the target prices nothing into it."""
+    class Odds:
+        def encounter(self, method, map_id, species):
+            return (20 if species else 0), 8
+
+        def cast(self, rod, map_id, species):
+            return (40 if species else 0), 0.8
+    battle = cost.GEN1_BATTLE_FRAMES
+    assert cost.encounter_frames(Odds(), 'grass', 1) == battle['grass'] + 8 * cost.FRAMES_PER_TILE
+    assert cost.encounter_frames(Odds(), 'fish', 1, 'OLD_ROD') == cost.FRAMES_PER_CAST / 0.8 + battle['fish']
+    assert cost.encounter_frames(None, 'surf', 1) == battle['surf'] + cost.UNPRICED_STEPS * cost.FRAMES_PER_TILE
+    assert cost.encounter_frames(None, 'fish', 1) == cost.FRAMES_PER_CAST + battle['fish']
+
+    class Dry(Odds):
+        def cast(self, rod, map_id, species):
+            return 0, 0
+    assert cost.encounter_frames(Dry(), 'fish', 1, 'OLD_ROD') is None
+
+
 @pytest.mark.parametrize('version', ['red', 'blue', 'yellow'])
 def test_gen1_odds_come_from_the_cartridge(version):
     import os

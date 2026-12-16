@@ -180,9 +180,10 @@ def test_battles_on_the_way_do_not_spend_a_hunt_budget():
 
 def test_each_search_read_charges_its_frames_to_the_running_hunt():
     """Each read that spends a hunt's budget hands invariants.spare the PlayClock frames since the last
-    read, at most READ_FRAMES, with the running goal's key, its price in frames per target met and the
-    hunt's record, as Collection.charged does in Red, Blue and Yellow. The first read after a start charges
-    nothing, and so does a read that spends nothing. A shiny search's target is any wild encounter on its map."""
+    read, at most READ_FRAMES, with the running goal's key, its pace in frames from one wild battle on its map
+    to the next and the hunt's record, as Collection.charged does in Red, Blue and Yellow. The first read
+    after a start charges nothing, and so does a read that spends nothing. Every kind of search takes the
+    pace of its encounter row (collection.pace)."""
     from pokesim.planning.cost import FRAMES_PER_BATTLE
     from pokesim.progress_events import READ_FRAMES
     policy = Policy('collection_hunt')
@@ -192,7 +193,7 @@ def test_each_search_read_charges_its_frames_to_the_running_hunt():
     assert policy.charged is None
     policy.clock += 60
     collection.observe_search(policy, SimpleNamespace(map=50))
-    assert policy.charged == (60, hunt_key(147), row['expected'] * DECISION_FRAMES, row)
+    assert policy.charged == (60, hunt_key(147), FRAMES_PER_BATTLE, row)
     policy.clock += 10 * READ_FRAMES
     collection.observe_search(policy, SimpleNamespace(map=50))
     assert policy.charged[0] == READ_FRAMES
@@ -203,7 +204,7 @@ def test_each_search_read_charges_its_frames_to_the_running_hunt():
     policy.collection['postgame'] = {'activity': activity}
     policy.clock += 60
     collection.observe_search(policy, SimpleNamespace())
-    assert policy.charged == (60, 'quality', 9 * DECISION_FRAMES, activity)
+    assert policy.charged == (60, 'quality', FRAMES_PER_BATTLE, activity)
     activity = {'kind': 'shiny', 'row': {'map': 50}}
     policy.collection['postgame'] = {'activity': activity}
     policy.clock += 60

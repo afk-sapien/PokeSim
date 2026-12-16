@@ -219,7 +219,8 @@ def test_refused_legendary_return_closes_until_the_next_milestone(tracking, monk
     c.choose(plan, nav, random.Random(1), Goal('collect_plan', 'Plan', 'Plan'))
     assert c.project['legendary_return']
     # The PC already holds a better Mewtwo, so the battle refuses the catch.
-    monkeypatch.setattr('pokesim.policies.collection.catch_worth', lambda *args: SimpleNamespace(keep=False, reason='Rarer'))
+    monkeypatch.setattr('pokesim.policies.collection.catch_worth',
+                        lambda *args: SimpleNamespace(keep=False, reason='Rarer', rarity=0.5))
     battle = replace(plan, map=MAPS['CERULEAN_CAVE_B1F'], in_battle=1, enemy_species=sid(150))
     assert c.repeat_target(sid(150), battle.map, battle, (1, 1)) is None
     for number in c.declined_returns:

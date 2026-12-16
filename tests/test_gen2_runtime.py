@@ -3015,7 +3015,7 @@ def test_item_hunts_are_worked_out_again_only_when_an_input_changes(real_data, m
 
 def test_a_carrier_hunt_stands_down_after_its_decision_budget(real_data):
     from pokesim.gen2.collection import observe_search, target_expected
-    from pokesim.gen2.standdown import MOST_DECISIONS, STAND_DOWN, hunt_key, standing_down
+    from pokesim.gen2.standdown import MOST_DECISIONS, STAND_DOWN, hunt_count, hunt_key, standing_down
 
     def mon(species):
         return SimpleNamespace(species=species, held_item=0, egg=False, box=0, position=0, dvs=(1, 2, 3, 4, 5))
@@ -3038,8 +3038,8 @@ def test_a_carrier_hunt_stands_down_after_its_decision_budget(real_data):
             policy.decisions += 1
             observe_search(policy, snapshot)
 
-    # Decisions add up across target restarts. None count without a carrier target, or while
-    # training runs first with the target kept.
+    # Decisions add up across target restarts at the same site. None count without a carrier target, or
+    # while training runs first with the target kept.
     step(budget // 2)
     policy.collection['target'] = None
     step(100)
@@ -3048,7 +3048,7 @@ def test_a_carrier_hunt_stands_down_after_its_decision_budget(real_data):
     step(100)
     policy.goal = hunt
     step(budget // 2 - 1)
-    assert policy.monitor_tables['progress_frames'] == {hunt_key(61): budget - 1}
+    assert policy.monitor_tables['progress_frames'] == {hunt_count(61, target): budget - 1}
     assert not standing_down(policy, hunt_key(61))
     step()
     assert standing_down(policy, hunt_key(61)) and policy.monitor_tables['progress_frames'] == {}

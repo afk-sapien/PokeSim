@@ -273,11 +273,13 @@ S4 keeps three numbers per goal, all over active PlayClock frames.
 
 ### The stall rule
 
-A goal is stalled when no `net` row lands in the window, unless the active goal reports a healthy rate. A hunt's rate is healthy while its target encounter rate stays at or above a quarter of its expected rate. A goal that is waiting on a clock or a condition is parked, not stalled.
+A goal is stalled when no `net` row lands in the window, unless the active goal is a healthy hunt. A hunt is healthy while its map gives a wild battle of any species within four paces of the last one, the pace being the frames it expects from one battle there to the next (docs/design/progress-and-recovery.md 4.3.1). Its target plays no part, and its budget bounds a hunt that meets battles and never its target. A goal that is waiting on a clock or a condition is parked, not stalled.
 
 Liveness is a separate check (section 6). A hung worker writes no rows and reports no rate, so it would look the same as a stall. The liveness check tells them apart.
 
 Churn rate separates a loop from quiet work. A loop that traded one goal for another and back made 160 to 195 goal changes a game hour, and no replay that passed on main made more than 84 in any 60 game minutes, so a preflight replay fails past 120. The live stall detector does not read it.
+
+A setup step, such as putting a legendary's sleeper in front before its trip, loops when two setups undo each other with no trip made, and a party swap resets the stuck clocks, so only the setup count sees it (Gold, Silver and Crystal, `collection.count_setup`). A trip is a goal that a counted setup prepared, so its start clears every setup count. A goal that is no such trip, such as a release visit, clears nothing. A trip's setups stand down once `SETUP_LIMIT` of them started with no trip made in between.
 
 ## 5. The worth oracle
 
@@ -305,6 +307,7 @@ class Worth:
 4. Hatches are not locked. A hatched mon is kept by family demand and plan needs, as any other mon is. A lock on every hatch would fill the boxes with eggs nobody needs.
 5. Demand counts by evolution family. A family is the evolution tree from the generated data. It keeps one mon per stage the dex still needs, plus one per open plan need, and no more. A bred Squirtle then counts toward Wartortle and Blastoise. It is not a spare just because a Blastoise is held. This fixes the case where a bred Squirtle was released as a spare Blastoise, which `plan_partners` (`gen2/release.py:53`) could not see. A mon kept for this reason writes an `improve` row (section 4). Before the Champion no wild copy is caught for family demand alone, since the Pokédex waits for the story. Blue's ladder caught three such copies on the way to Bill and blacked out on Route 6.
 6. The hunt's `focus` sets the family's focus weight (`WEIGHTS['focus']` 150). The best candidate for an open DV hunt is locked until the hunt ends.
+7. A hunt for a copy the PC must keep is priced at its catch times F, the chance a kept copy turns up in the targets its bound holds (`values.hunt_catch`). F is `1 - (1 - chance) ** tries`. Its frames are the targets met until a kept copy turns up or the bound ends, F over the chance on average, plus one catch. Gen I reads the chance from the held best and the release bar, and its tries from the hunt's bound less the walk and a catch. A Gen I DV hunt with no copy held is refused with its own reason when the PC keeps no copy, and is otherwise priced at 0.25, a passing catch at odds 1, at `HUNT_TIER`. Gen II reads the chance as the largest share in the ladder 0.005, 0.01, 0.02, 0.05 and 0.1 that `keeps_share` keeps, or 0 when it keeps none, and its tries from the stand-down bound. A better-DV hunt in the Gen II postgame uses its best DV tail's odds as the chance. The picked hunt keeps the chance and F in its project (`hunt_chance`, `hunt_F`) and writes one INFO line. The floors (`PASS_FLOOR` 0.1 in Gen I, `REFUSED_BELOW` 0.01 in Gen II) still refuse a hunt. A refused hunt the price ranks ahead of the pick writes one INFO line and adds one to its floor's count in the store key `floor-refusals-v1`.
 
 ### Box full of locked mons
 

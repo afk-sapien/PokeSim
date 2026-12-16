@@ -212,8 +212,8 @@ Stuck or needs attention, and lists current problems above the adventure cards.
 The adventure reports how long it has played since its last progress and when that should
 alert, and the watchdog compares the two. New Pokédex entries, badges, League wins, maps
 never visited before and experience gained count as progress. Walking around does not. In
-Red, Blue and Yellow, a hunt that meets its targets at a quarter or more of the expected rate alerts only once its
-budget has ended and an hour has passed. A help request from Gold, Silver or Crystal appears in
+every game, a hunt that keeps meeting wild Pokémon on its map at a quarter or more of the pace its method
+expects alerts only once its budget has ended and an hour has passed. A help request from Gold, Silver or Crystal appears in
 the list only, since that adventure already sends its own Stuck notification.
 
 Each problem sends one alert when it starts and one short note when it clears. The same

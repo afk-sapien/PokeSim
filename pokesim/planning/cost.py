@@ -26,6 +26,25 @@ FRAMES_PER_CAST = 240
 # hunts that ended at their target or their budget: a hooked battle runs longest and a park battle, one
 # ball or bait at a time, shortest. No surf hunt was measured, so surf takes grass.
 GEN1_BATTLE_FRAMES = {'grass': 748, 'surf': 748, 'fish': 1921, 'safari': 632}
+# A Gen II hunt's pace: the frames from one wild battle on its map to the next, by how it meets its foes, for the
+# goal watch's gap test (progress_events.GoalWatch.healthy). Each figure is the gap between wild battles inside a
+# running hunt in local deep-save replays, taken toward the slow side: a pace set too fast stands down a hunt at
+# work, and one set too slow is still bounded by the hunt's price. All are on the not-proven list until the
+# hosted hunt line, which names the method, gives a real count per method.
+# - rods: q3 of n 3 good rod gaps in Gold (q1 1,972, median 3,052, q3 3,103); the old and super rods take it.
+# - grass: not measured (n 2 in Gold, 865 and 1,207), so it keeps FRAMES_PER_BATTLE.
+# - Surf: n 66 gaps in Gold with only Surf hunts allowed (q1 1,236, median 1,629, q3 2,430), the median rounded
+#   up. The first battle after a Surf hunt starts comes later (n 18: q1 2,292, median 2,826, q3 4,993), as the
+#   walk to the water is in it.
+# - Rock Smash: not measured yet, FRAMES_PER_BATTLE.
+# - Headbutt: not measured (the same replay with only Headbutt hunts allowed offered none, n 0); a bad tree
+#   (score 5 to 9 in the trainer's tree table, treemons.asm) gives a battle on one Headbutt in ten, at about 600
+#   frames a Headbutt from the field move menu, plus the battle.
+GEN2_ROD_PACE = 3100
+GEN2_SURF_PACE = 1700
+GEN2_PACE = {'grass': FRAMES_PER_BATTLE, 'surf': GEN2_SURF_PACE, 'rock smash': FRAMES_PER_BATTLE,
+             'old rod': GEN2_ROD_PACE, 'good rod': GEN2_ROD_PACE, 'super rod': GEN2_ROD_PACE,
+             'headbutt': 10 * 600 + FRAMES_PER_BATTLE}
 # What each catch costs on top of meeting the Pokémon: the throws, the box and the heal and restock
 # trips the catches bring. Measured on three Red and three Yellow postgame saves, quality hunts took
 # 30000 to 60000 frames per catch beyond the encounters themselves.
@@ -166,11 +185,23 @@ def catch_frames(odds, method, map_id, species, needed=1, rod=None):
         chance, bite = odds.cast(rod, map_id, species) if odds is not None else (UNPRICED_CHANCE, 1)
         search = search_expected(chance, needed=needed, per_battle=FRAMES_PER_CAST + bite * battle)
     else:
-        chance, steps = (odds.encounter(method, map_id, species) if odds is not None
-                         else (UNPRICED_CHANCE, UNPRICED_STEPS))
-        search = search_expected(chance, needed=needed,
-                                 per_battle=battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE)
+        chance = odds.encounter(method, map_id, species)[0] if odds is not None else UNPRICED_CHANCE
+        search = search_expected(chance, needed=needed, per_battle=encounter_frames(odds, method, map_id))
     return search + needed * FRAMES_PER_CATCH
+
+
+def encounter_frames(odds, method, map_id, rod=None):
+    """Frames from one wild battle of any species on ``map_id`` to the next once there, the hunt's pace for
+    the goal watch's gap test (progress_events.GoalWatch.healthy), from ``odds`` (a WildOdds) or the unpriced
+    estimate when ``odds`` is None. A step search pays one battle of its method and the steps that find the
+    next. A rod pays a hooked battle and the casts until the next bite. None when nothing bites there.
+    """
+    battle = GEN1_BATTLE_FRAMES[method]
+    if method == 'fish':
+        bite = odds.cast(rod, map_id, None)[1] if odds is not None else 1
+        return FRAMES_PER_CAST / bite + battle if bite else None
+    steps = odds.encounter(method, map_id, None)[1] if odds is not None else UNPRICED_STEPS
+    return battle + (steps or UNPRICED_STEPS) * FRAMES_PER_TILE
 
 
 def gen2_rows(data, rows):

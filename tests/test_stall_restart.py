@@ -83,41 +83,45 @@ def test_the_worker_watch_goes_on_with_the_kept_stretch_on_the_configured_lines(
         assert stall.repeat_seconds == config.STALL_ALERT_REPEAT_HOURS * 3600
 
 
-def test_a_goal_watch_resumes_the_rate_of_the_goal_a_restart_left_only_for_that_goal(tmp_path):
+def test_a_goal_watch_resumes_the_last_battle_of_the_goal_a_restart_left_only_for_that_goal(tmp_path):
     with closing(Store(tmp_path)) as store:
         store.clock = lambda: 500 * MINUTE
         watch = GoalWatch()
-        watch.key, watch.found, watch.began = 'hunt:surf', 3, 80 * MINUTE
+        watch.key, watch.last = 'hunt:surf', 80 * MINUTE
         saved = json.loads(json.dumps(watch.state_dict()))
         same = GoalWatch().restore(saved)
         same.observe(store, 'hunt:surf')
-        assert (same.key, same.found, same.began) == ('hunt:surf', 3, 80 * MINUTE)
+        assert (same.key, same.last) == ('hunt:surf', 80 * MINUTE)
         other = GoalWatch().restore(saved)
         other.observe(store, 'walk:x')
         other.observe(store, 'hunt:surf')
-        assert other.found == 0 and other.began == 500 * MINUTE
-        # A new game keeps nothing of the old one's rate.
+        assert other.last == 500 * MINUTE
+        # A new game keeps nothing of the old one's battles.
         new = GoalWatch().restore(saved)
         new.restart()
         new.observe(store, 'hunt:surf')
-        assert new.found == 0 and new.began == 500 * MINUTE
+        assert new.last == 500 * MINUTE
         for nothing in (None, {}, 'x'):
             fresh = GoalWatch().restore(nothing)
             fresh.observe(store, 'hunt:surf')
-            assert fresh.found == 0 and fresh.began == 500 * MINUTE
+            assert fresh.last == 500 * MINUTE
+        # A save from before the gap test holds the targets met and no battle, so its goal starts again.
+        old = GoalWatch().restore({'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE})
+        old.observe(store, 'hunt:surf')
+        assert old.last == 500 * MINUTE
 
 
-def test_a_restart_that_stops_before_its_first_goal_keeps_the_hunts_rate_for_the_next(tmp_path):
+def test_a_restart_that_stops_before_its_first_goal_keeps_the_hunts_last_battle_for_the_next(tmp_path):
     """A worker restarted and stopped again before its first decision had read no goal, so its autosave
-    wrote an empty key and the next restart lost the hunt's rate. It keeps the rate until a goal reads it."""
+    wrote an empty key and the next restart lost the hunt's last battle. It keeps it until a goal reads it."""
     with closing(Store(tmp_path)) as store:
         store.clock = lambda: 500 * MINUTE
-        saved = {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+        saved = {'key': 'hunt:surf', 'last': 80 * MINUTE}
         stopped = GoalWatch().restore(saved)
         again = GoalWatch().restore(json.loads(json.dumps(stopped.state_dict())))
         again.observe(store, 'hunt:surf')
-        assert (again.found, again.began) == (3, 80 * MINUTE)
-        # Once a goal has read it, the watch keeps its own goal's rate.
+        assert again.last == 80 * MINUTE
+        # Once a goal has read it, the watch keeps its own goal's last battle.
         assert again.state_dict() == saved
         # A new game keeps nothing to hand on.
         stopped.restart()
@@ -143,17 +147,17 @@ def red_shell(store):
     return emu
 
 
-def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_rate_beside_the_play_clock(tmp_path):
+def test_a_red_autosave_keeps_the_quiet_stretch_and_the_hunts_last_battle_beside_the_play_clock(tmp_path):
     with closing(Store(tmp_path)) as store:
         emu = red_shell(store)
         emu.stall = quiet_stretch()
         emu.goal_watch = GoalWatch()
-        emu.goal_watch.key, emu.goal_watch.found, emu.goal_watch.began = 'hunt:surf', 3, 80 * MINUTE
+        emu.goal_watch.key, emu.goal_watch.last = 'hunt:surf', 80 * MINUTE
         emu.play_clock.exempt = 40 * MINUTE
         emu._autosave()
     with closing(Store(tmp_path)) as store:
         assert store.get(KEY) == json.loads(json.dumps(emu.stall.state_dict()))
-        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE}
+        assert store.get(progress_events.WATCH_KEY) == {'key': 'hunt:surf', 'last': 80 * MINUTE}
         assert PlayClock(store.get('play_clock')).exempt == 40 * MINUTE
 
 
@@ -192,14 +196,14 @@ def test_an_autosave_keeps_the_clock_and_the_stretch_beside_it_together_or_not_a
         assert store.get(progress_events.WATCH_KEY) is None
 
 
-def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_rate(tmp_path):
+def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_battle(tmp_path):
     with closing(Store(tmp_path)) as store:
         emu = red_shell(store)
         emu._boot, emu.input_epoch = Mock(), 0
         emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
         emu.stall = quiet_stretch()
         store.set(KEY, emu.stall.state_dict())
-        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE})
+        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'last': 80 * MINUTE})
         emu._handle_command('restart', None)
         assert kept(emu.stall) == kept(StallWatch())
         assert not store.get(KEY) and not store.get(progress_events.WATCH_KEY)
@@ -219,18 +223,18 @@ def test_the_quiet_rung_after_an_owner_restart_reads_the_exempt_count_as_at_boot
         assert emu.invariants.quiet.counted(100 * MINUTE) == 60 * MINUTE
 
 
-def test_a_red_worker_built_again_on_its_store_goes_on_with_the_stretch_and_the_hunts_rate(tmp_path):
+def test_a_red_worker_built_again_on_its_store_goes_on_with_the_stretch_and_the_hunts_last_battle(tmp_path):
     rom = Path(os.environ.get('ROM_PATH', 'roms/pokered.gb'))
     if not rom.exists():
         pytest.skip('no ROM')
     with closing(Store(tmp_path)) as store:
         store.set(KEY, quiet_stretch().state_dict())
-        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'found': 3, 'began': 80 * MINUTE})
+        store.set(progress_events.WATCH_KEY, {'key': 'hunt:surf', 'last': 80 * MINUTE})
         emu = Emulator(store)
         assert kept(emu.stall) == kept(quiet_stretch())
         store.clock = lambda: 500 * MINUTE
         emu.goal_watch.observe(store, 'hunt:surf')
-        assert (emu.goal_watch.found, emu.goal_watch.began) == (3, 80 * MINUTE)
+        assert emu.goal_watch.last == 80 * MINUTE
 
 
 def test_a_gold_silver_or_crystal_autosave_keeps_the_quiet_stretch_and_a_restart_drops_it(tmp_path):

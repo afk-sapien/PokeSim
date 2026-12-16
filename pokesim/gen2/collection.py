@@ -3,24 +3,28 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
 from functools import cache, partial
+import logging
 import operator
 
 from ..planning import values
 from ..planning import arbiter, decide, pin, throws
 from ..planning.arbiter import Candidate, Tier
-from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE
+from ..planning.cost import FRAMES_PER_BATTLE, FRAMES_PER_TILE, GEN2_PACE
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
 from ..progress_events import READ_FRAMES
 from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
-from ..planning.monitor import STOOD_DOWN
-from .standdown import (DECISION_FRAMES, exhausted, forget, hold_key, hunt_key, rung_key, search_expected, setup_key,
-                        spend, stand_down, standing_down, train_key)
+from ..planning.monitor import SPENT, STOOD_DOWN
+from .standdown import (DECISION_FRAMES, exhausted, forget, forget_hunt, hold_key, hunt_count, hunt_key, rung_key,
+                        search_expected, setup_key, spend, stand_down, standing_down, train_key)
+from .standdown import bound as standdown_bound
 from .standdown import monitor as standdown_monitor
 from . import kinds
 from .facts import facts
+
+log = logging.getLogger(__name__)
 
 # Why a catch goal waits when the battle would keep its last balls (planning/throws.py).
 NO_SPARE_BALL = decide.Failure(decide.NEEDS, 'needs ' + throws.spare_words(2))
@@ -272,7 +276,8 @@ def travelling(snapshot, row):
 
 
 def observe_search(policy, snapshot):
-    """Count each decision a hunt spends searching against its species, across target restarts.
+    """Count each decision a hunt spends searching against its species at its site (standdown.hunt_count), the
+    site its budget is priced for, across target restarts there.
 
     The search counted is the running one (postgame.running_search): a postgame search whose goal holds
     the plan, else the Pokédex hunt's target. A target kept while training, storage or another errand
@@ -286,7 +291,7 @@ def observe_search(policy, snapshot):
     spent the whole budget, so the hunt stood down with its species biting at 70%.
 
     A read that spends also charges the PlayClock frames since the last read, at most READ_FRAMES, to the
-    running goal's key with its price in frames per target met and its record (policy.charged), as Red,
+    running goal's key with its pace (pace) and its record (policy.charged), as Red,
     Blue and Yellow's Collection.charged does, for invariants.spare. A target spare marked capped stands
     down as one out of budget does. A capped postgame search is done (kinds.Activity.done).
     """
@@ -312,8 +317,8 @@ def observe_search(policy, snapshot):
         if travelling(snapshot, row) or (catching(snapshot, row['species'])
                                          and row['species'] not in item_hunts(policy, snapshot)):
             return
-        spend(policy, key, row['expected'])
-        charge(policy, frames, key, row['expected'] * DECISION_FRAMES, row)
+        spend(policy, key, row['expected'], count=hunt_count(row['species'], row))
+        charge(policy, frames, key, pace(row), row)
         return
     if travelling(snapshot, row):
         return
@@ -322,8 +327,9 @@ def observe_search(policy, snapshot):
         events = ('catch',) if caught > activity.get('counted', 0) else ()
         activity['counted'] = caught
         expected = activity.get('expected') or search_expected(row.get('chance', 10))
-        spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0)
-        charge(policy, frames, 'quality', expected * DECISION_FRAMES, activity)
+        spend(policy, hunt_key(activity['species']), expected, events, progressed=caught > 0,
+              count=hunt_count(activity['species'], row))
+        charge(policy, frames, 'quality', pace(row), activity)
     elif activity['kind'] == 'shiny':
         # A shiny search is for any wild battle on its map, so each one met is its progress. It stands
         # down only when its map stops giving battles, as when its grass cannot be reached.
@@ -333,14 +339,23 @@ def observe_search(policy, snapshot):
         activity['counted'] = met
         spend(policy, f'shiny:{activity["row"]["map"]}', search_expected(100, activity.get('maps', 0)), events,
               progressed=met > 0)
-        charge(policy, frames, 'shiny', FRAMES_PER_BATTLE, activity)
+        charge(policy, frames, 'shiny', pace(row), activity)
 
 
-def charge(policy, frames, key, price, record):
-    """Charge ``frames`` of a search read to the goal ``key``, priced at ``price`` frames per target met, for
-    invariants.spare. The key is the one the goal watch holds (standdown.goal_key)."""
+def charge(policy, frames, key, pace, record):
+    """Charge ``frames`` of a search read to the goal ``key``, whose ``pace`` is the frames from one wild
+    battle on its map to the next, for invariants.spare. The key is the one the goal watch holds
+    (standdown.goal_key)."""
     if frames:
-        policy.charged = (frames, key, price, record)
+        policy.charged = (frames, key, pace, record)
+
+
+def pace(row):
+    """The frames a search of the encounter ``row`` expects from one wild battle on its map to the next, for
+    the goal watch's gap test (progress_events.GoalWatch.healthy): its method's figure in cost.GEN2_PACE, the
+    one owner, where each figure's count and source are kept. A row with no method, such as a shiny session's
+    walk, takes FRAMES_PER_BATTLE."""
+    return GEN2_PACE.get(row.get('method'), FRAMES_PER_BATTLE)
 
 
 PEER_STORE = 'peer_store'
@@ -506,7 +521,8 @@ def hunt_wanted(policy, snapshot):
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
     each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle
     would refuse nearly every one (hunt_refused). The PC is rated only when such a copy comes up. Each
-    species is answered once, though the encounter table lists most of them on many rows."""
+    species is answered once, though the encounter table lists most of them on many rows. A copy the
+    floor refused is noted for the decision's floor check (floored)."""
     from .release import keeps_worst_copy
 
     @cache
@@ -515,9 +531,101 @@ def hunt_wanted(policy, snapshot):
 
     @cache
     def hunted(species):
-        return (own_wanted(policy, snapshot, species) and not hunt_refused(policy, snapshot, species)
-                or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species))
+        own = own_wanted(policy, snapshot, species)
+        refused = own and hunt_refused(policy, snapshot, species)
+        if own and not refused or peer_wanted(policy, snapshot, species, short) and keeps_worst_copy(policy, snapshot, species):
+            return True
+        if refused:
+            floored(policy, species)
+        return False
     return hunted
+
+
+def floored(policy, species):
+    """Note that the floor (release.REFUSED_BELOW) refused the hunt for ``species`` in this decision, which
+    the decision's floor check prices against its pick (floor_check)."""
+    noted = getattr(policy, 'floored', None)
+    if noted is not None:
+        noted.add(species)
+
+
+def floor_check(policy, snapshot, pick, pinned, current_time):
+    """Log values.FLOOR_LINE and add one to the floor's count for each hunt the floor refused in this
+    decision (floored) whose price the arbiter would order ahead of ``pick``, with the manager's ``pinned``
+    key. With no pick, any value counts. A species is logged once per PC the floor read (release.pc_digest).
+
+    The refused hunt is priced as hunt_price prices a repeat, at the best encounter rate the table has for
+    it now. A hunt the battle keeps no share of on the ladder (hunt_share) is worth nothing, so it is not
+    asked again on that PC."""
+    noted, policy.floored = getattr(policy, 'floored', None), set()
+    if not noted:
+        return
+    from .postgame import best_tail
+    from .release import pc_digest
+    logged = getattr(policy, 'floor_logged', None)
+    if logged is None:
+        logged = policy.floor_logged = set()
+    digest = pc_digest(policy, snapshot)
+    for species in sorted(noted):
+        if (species, digest) in logged:
+            continue
+        chance, rate = hunt_share(policy, snapshot, species), best_rate(policy, species, current_time)
+        if not chance or not rate:
+            logged.add((species, digest))
+            continue
+        per = target_expected(policy, snapshot, {'species': species, 'chance': rate})
+        tries = standdown_bound(per) / per
+        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, tries)
+        option = Candidate(f'hunt:{hunt_key(species)}', Tier.PROGRESS, value, per * DECISION_FRAMES)
+        if value <= 0 or pick is not None and arbiter.rank([option, pick.candidate], pinned)[0] is not option:
+            continue
+        logged.add((species, digest))
+        log.info(values.FLOOR_LINE.format(floor='REFUSED_BELOW', species=species_name(policy, species), p=chance,
+                                          F=values.full_chance(chance, tries), v=value, f=option.expected_frames))
+        count = getattr(policy, 'floor_refused', None)
+        if count is not None:
+            count('REFUSED_BELOW')
+
+
+def best_rate(policy, species, current_time):
+    """The best encounter rate in percent the table gives ``species`` at ``current_time``, summed over the
+    rows of one map and method as the hunt's draw sums them, or 0. Each answer is kept until the time of
+    day changes."""
+    kept = facts(policy).answer('best rate', current_time, dict)
+    if species not in kept:
+        rates = Counter()
+        for row in policy.data.encounters:
+            if row['species'] == species and matching_time(row['time'], current_time):
+                rates[row['map'], row['method'], row['time'] == 'rare trees'] += row['chance']
+        kept[species] = max(rates.values(), default=0)
+    return kept[species]
+
+
+def species_name(policy, species):
+    """The name of ``species``, or its number when the data has none."""
+    return getattr(policy.data, 'species', {}).get(species, {}).get('name', species)
+
+
+def hunt_noted(policy, pick):
+    """Log values.PICK_LINE when ``pick`` runs a Pokédex hunt that is a repeat, or a better-DV hunt, whose
+    price kept its pass chance and F (hunt_price, postgame.choose), once each time the hunt or its terms
+    change. A new entry's hunt (chance 1) is not logged."""
+    if pick.source == 'hunt':
+        kind, record = 'hunt', policy.collection.get('target')
+    elif pick.source == 'postgame':
+        from .postgame import state as postgame_state
+        kind, record = 'quality', postgame_state(policy).get('activity')
+        record = record if record and record.get('kind') == 'quality' else None
+    else:
+        return
+    if not record or record.get('hunt_chance', 1) >= 1:
+        return
+    method = (record.get('row') or record).get('method')
+    noted = (kind, record['species'], method, record['hunt_chance'], record['hunt_F'])
+    if noted != getattr(policy, 'hunt_noted', None):
+        policy.hunt_noted = noted
+        log.info(values.PICK_LINE.format(kind=kind, species=species_name(policy, record['species']), method=method,
+                                         p=record['hunt_chance'], F=record['hunt_F']))
 
 
 def throw_signature(snapshot):
@@ -777,14 +885,14 @@ def hunt_candidates(choices):
     """The arbiter's candidates for the hunt pick, for shadow mode only.
 
     A species the Pokédex lacks, or one a request, prerequisite or carried item asks for, is worth a
-    new entry. Any other is a repeat. Frames are the walk there and the wild battles the encounter
-    chance says it takes, at the shared estimates in planning/cost.py.
+    new entry. Any other is a repeat. Frames are the walk there, MAP_FRAMES for each map crossing on its
+    route, and the wild battles the encounter chance says it takes, at the shared estimates in planning/cost.py.
     """
     candidates = []
-    for elsewhere, owned, route, species, mid, method, row in choices:
-        walk = route - 50 / max(1, row['chance'])
+    for elsewhere, owned, rank, species, mid, method, row in choices:
+        crossings = rank - 50 / max(1, row['chance'])
         kind = 'hunt new entry' if not owned else 'hunt repeat' if elsewhere else 'hunt request'
-        frames = walk * FRAMES_PER_TILE + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
+        frames = crossings * MAP_FRAMES + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
         candidates.append(Candidate(choice_key(row), Tier.PROGRESS, values.SMALL if kind == 'hunt repeat' else values.NEW_ENTRY,
                                     frames, goal=kind))
     return candidates
@@ -1173,8 +1281,12 @@ def funding_run(policy, snapshot, Goal):
 
 def count_setup(policy, pick):
     """Count a setup step the pick starts against its trip (policy/state.py Goal.trip), and stand the trip's
-    setups down once SETUP_LIMIT started with no trip. A trip that starts forgets its count. A step picked
-    again in the next decision goes on, so it counts once, and any other pick in between makes it a new start.
+    setups down once SETUP_LIMIT started with no trip. A step picked again in the next decision goes on, so
+    it counts once, and any other pick in between makes it a new start.
+
+    A trip is a goal that a counted setup prepared, so its start clears every setup count: the setups before
+    it were the run at work, as when roaming beasts came onto near routes between Ho-Oh's lead steps (Silver,
+    Dec 13) and each beast's trip was made. A goal that is no such trip, as a release visit, clears nothing.
 
     Two setups that undo each other, as two returns' leads did when each was priced apart from its trip,
     flip the party with no trip started, and a party swap resets the stuck clocks, so no other guard sees it.
@@ -1182,7 +1294,10 @@ def count_setup(policy, pick):
     state, key = policy.collection, pick.candidate.key
     if getattr(pick.goal, 'trip', None) is None:
         state.pop('setup', None)
-        forget(policy, setup_key(key))
+        if standdown_monitor(policy).spent(setup_key(key)):
+            counted = standdown_monitor(policy).rows(SPENT)
+            for name in [name for name in counted if name.startswith(setup_key(''))]:
+                forget(policy, name)
         return
     step = [pick.goal.key, key]
     if state.get('setup') == step:
@@ -1261,6 +1376,8 @@ def journey(policy, snapshot, mem, Goal):
         return goal
     current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))] if hasattr(mem, 'byte') else 'day'
     rungs = Rungs(policy, snapshot)
+    # The hunts the floor refuses while the rungs are asked, for the floor check after the pick (floored).
+    policy.floored = set()
     new = values.NEW_ENTRY
     offer = rungs.offer
     UPKEEP, PROGRESS = Tier.UPKEEP, Tier.PROGRESS
@@ -1354,6 +1471,8 @@ def journey(policy, snapshot, mem, Goal):
         frames = LEAGUE_FRAMES + (rungs.travel(goal) if goal is not None else 0)
         return _alone(policy, goal, 'funding', Tier.UPKEEP, new, frames)
     pick = rungs.decision().pick
+    if not rungs.survey:
+        floor_check(policy, snapshot, pick, rungs.pinned_key, current_time)
     rungs.settle(pick)
     if pick is None:
         policy.ladder_rung = policy.ladder_pick = policy.ladder_record = None
@@ -1372,6 +1491,8 @@ def journey(policy, snapshot, mem, Goal):
     # The step reads the menu task and the collection the pick wrote right after this, so they land now and
     # the step's ballot carries the offers without their writes.
     pick.commit()
+    if not rungs.survey:
+        hunt_noted(policy, pick)
     count_setup(policy, pick)
     policy.ladder_rung, policy.ladder_pick = pick.source, pick.candidate.key
     policy.ladder_record = pick.source
@@ -1521,9 +1642,28 @@ def goal_list(policy, snapshot, mem, Goal, query=None, limit=pin.LIMIT):
     return [], 'Nothing to do until the game changes'
 
 
+# The shares of met copies the hunt's price asks the battle about, largest first (hunt_share).
+HUNT_SHARES = (0.1, 0.05, 0.02, 0.01, 0.005)
+
+
+def hunt_share(policy, snapshot, species):
+    """The largest share on HUNT_SHARES whose copies the battle keeps (release.keeps_share), or 0.
+
+    The battle keeps every copy at least as rare as one bar, so the share is a lower bound on the chance a
+    met copy is kept."""
+    from .release import keeps_share
+    return next((share for share in HUNT_SHARES if keeps_share(policy, snapshot, species, share)), 0)
+
+
 def hunt_price(policy, snapshot):
-    """The Pokédex hunt's tier, value and frames: a new entry, or a small gain for a repeat or a catch the
-    battle would refuse (hunt_refused), priced from the encounter rate of the target the hunt chose."""
+    """The Pokédex hunt's tier, value and frames, with its frames from the encounter rate of the target the
+    hunt chose.
+
+    A new entry is worth NEW_ENTRY. A repeat, or a catch the battle would refuse (hunt_refused), is worth
+    the catch a kept copy makes times the chance one turns up before the hunt stands down
+    (values.hunt_catch): the chance a met copy is kept is hunt_share and the copies met are those in the
+    stand-down bound (standdown.bound). The target keeps the chance and F as hunt_chance and hunt_F, which
+    land only when the hunt is picked."""
     target = policy.collection.get('target')
     if not target:
         return Tier.PROGRESS, values.SMALL, ERRAND_FRAMES
@@ -1531,8 +1671,17 @@ def hunt_price(policy, snapshot):
     repeat = (species in snapshot.owned and not policy.demand.get(species)
               and species not in policy.collection.get('prerequisites', ()) and species not in item_hunts(policy, snapshot)
               or hunt_refused(policy, snapshot, species))
-    return (Tier.PROGRESS, values.SMALL if repeat else values.NEW_ENTRY,
-            target_expected(policy, snapshot, target) * DECISION_FRAMES)
+    per = target_expected(policy, snapshot, target)
+    if repeat:
+        from .postgame import best_tail
+        chance, tries = hunt_share(policy, snapshot, species), standdown_bound(target.get('expected') or per) / per
+        value = values.hunt_catch(best_tail(policy.data, snapshot, species), chance, tries)
+        full = values.full_chance(chance, tries)
+    else:
+        value, chance, full = values.NEW_ENTRY, 1, 1
+    if (target.get('hunt_chance'), target.get('hunt_F')) != (chance, full):
+        policy.collection['target'] = kinds.target({**target, 'hunt_chance': chance, 'hunt_F': full})
+    return Tier.PROGRESS, value, per * DECISION_FRAMES
 
 
 def hunt_blocked(policy, snapshot):
@@ -1566,12 +1715,13 @@ def return_price(policy, snapshot, dex):
 
 
 def postgame_price(policy, snapshot):
-    """The postgame activity's own tier, value and frames, or a filler League run's."""
+    """The postgame activity's own tier, value and frames, or a filler League run's. The walk to its map is
+    left out, since the rung adds it (Rungs.travel)."""
     from . import postgame
     activity = postgame.state(policy).get('activity')
     if not activity:
         return Tier.FILLER, values.SMALL, LEAGUE_FRAMES
-    candidate = postgame.candidate(policy, snapshot, activity)
+    candidate = postgame.candidate(policy, snapshot, activity, walk=False)
     return candidate.tier, candidate.value, candidate.expected_frames * DECISION_FRAMES
 
 
@@ -1606,10 +1756,11 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
                    or deferred(policy, snapshot, target['species']) or hopeless(target['species'], target.get('level')))):
         key = hunt_key(target['species'])
         if not wanted(policy, snapshot, target['species']):
-            # Caught, or its item found: the search is done, so its spent decisions go too.
-            forget(policy, key)
+            # Caught, or its item found: the search is done, so what it spent at each site goes too.
+            forget_hunt(policy, target['species'])
         elif hunt_refused(policy, snapshot, target['species']) and not standing_down(policy, key):
             stand_down_refused(policy, snapshot, target['species'])
+            floored(policy, target['species'])
         state['target'] = target = None
     if target is None:
         # Each species in the table is asked once, and a table nobody is hunted on is not walked. A Crystal
@@ -1677,6 +1828,9 @@ def postgame_league(policy, snapshot, mem, current_time):
 
 
 HUNT_METHODS = {'grass', 'surf', 'old rod', 'good rod', 'super rod', 'headbutt', 'rock smash'}
+# The field move each field hunt method starts its encounters with, as (move, menu label). Its machine is
+# TM_ and the label.
+FIELD_HUNTS = {'headbutt': (29, 'HEADBUTT'), 'rock smash': (249, 'ROCK SMASH')}
 
 
 def usable(policy, snapshot, row, items):
@@ -1685,9 +1839,9 @@ def usable(policy, snapshot, row, items):
     data, method = policy.data, row['method']
     if method not in HUNT_METHODS:
         return False
-    if method in {'headbutt', 'rock smash'}:
-        move = 29 if method == 'headbutt' else 249
-        machine = data.items['TM_HEADBUTT' if move == 29 else 'TM_ROCK_SMASH']
+    if method in FIELD_HUNTS:
+        move, label = FIELD_HUNTS[method]
+        machine = data.items['TM_' + label.replace(' ', '_')]
         return any(move in mon.moves or machine in items and move in data.species[mon.species]['machines']
                    and not all(known in FIELD_MOVES for known in mon.moves)
                    for mon in snapshot.party if not mon.egg)
@@ -1701,12 +1855,31 @@ def active_target(policy):
     return running_search(policy)[0] or searching(policy)
 
 
-def hunt_rod(policy):
-    """The rod item the running fish hunt (goal collection_fish) casts, or None while none runs."""
-    if getattr(getattr(policy, 'goal', None), 'key', None) != 'collection_fish':
-        return None
+def method_cast(policy, method):
+    """The menu task a hunt ``method`` starts each encounter with, as (task class, what it names): Use and the
+    rod for the Old, Good and Super Rod, FieldMove and the move's label for Headbutt and Rock Smash. None for
+    grass and Surf, which walk into their encounters. arrive starts the cast from it, and hunt_casts tells it."""
+    if method.endswith('rod'):
+        return Use, policy.data.items[method.upper().replace(' ', '_')]
+    if method in FIELD_HUNTS:
+        return FieldMove, FIELD_HUNTS[method][1]
+    return None
+
+
+def hunt_casts(policy, menu):
+    """Whether ``menu`` is the running hunt's own cast: the task its encounter row's method starts each encounter
+    with (method_cast), while a hunt goal searches for that row's target. The hunt's budget ends each target
+    (observe_search), as the battle timeout ends a battle, so the invariants leave these casts to it. The same
+    task outside a hunt goal, or under a goal that names another target, is no such cast."""
+    goal = getattr(policy, 'goal', None)
+    if menu is None or getattr(goal, 'key', None) not in HUNT_GOALS:
+        return False
     row = active_target(policy)
-    return policy.data.items[row['method'].upper().replace(' ', '_')] if row else None
+    cast = method_cast(policy, row['method']) if row else None
+    if cast is None or row.get('species') != goal.species:
+        return False
+    kind, value = cast
+    return isinstance(menu, kind) and (menu.item if kind is Use else menu.label) == value
 
 
 # Where the run passes time when nothing else is useful, the last resort of the plan.
@@ -1895,14 +2068,14 @@ def arrive(policy, snapshot):
             policy.menu = ChangeBox(box)
             return 'a'
     if key == 'collection_fish':
-        rod = Use(hunt_rod(policy))
+        row = active_target(policy)
+        rod = Use(method_cast(policy, row['method'])[1] if row else None)
         if not policy.allowed(rod, snapshot):
             return give_up(policy)
         policy.menu = rod
         return 'wait'
     if key == 'collection_field':
-        method = active_target(policy)['method']
-        move = 29 if method == 'headbutt' else 249
+        move, label = FIELD_HUNTS.get(active_target(policy)['method'], FIELD_HUNTS['rock smash'])
         slot = next((i for i, mon in enumerate(snapshot.party) if not mon.egg and move in mon.moves), None)
         if slot is None:
             slot = next((i for i, mon in enumerate(snapshot.party) if not mon.egg
@@ -1910,7 +2083,7 @@ def arrive(policy, snapshot):
                          and not all(known in FIELD_MOVES for known in mon.moves)), None)
             task = Teach(move, slot) if slot is not None else None
         else:
-            task = FieldMove(slot, 'HEADBUTT' if move == 29 else 'ROCK SMASH')
+            task = FieldMove(slot, label)
         if task is None or not policy.allowed(task, snapshot):
             return give_up(policy)
         policy.menu = task

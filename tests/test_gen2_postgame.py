@@ -398,6 +398,45 @@ def test_the_arbiter_ranks_the_postgame_by_tier_then_value_per_decision(data, mo
     assert postgame.choose(policy, state, clock(), 'day') == {'kind': 'league'}
 
 
+def test_the_postgame_rung_prices_the_walk_to_its_map_once(data):
+    """The rungs add the walk to a goal's map, MAP_FRAMES a map (Rungs.travel). The postgame price added it again
+    from the activity's own map count, 150 decisions a map, for a better-DV hunt and a shiny search alike."""
+    from pokesim.gen2 import collection, postgame
+    from pokesim.planning.arbiter import Tier
+    policy = expedition(data)
+    policy.nav, policy.menu = SimpleNamespace(walk=lambda snapshot, target: [None] * 3), None
+    state = snapshot([lead()], [mon(16)])
+    hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'started': policy.decisions, 'caught': 0}
+    search = {'kind': 'shiny', 'row': row(7, None), 'shinies': 0}
+    walks = {'quality': lambda maps: postgame.search_expected(30, maps),
+             'shiny': lambda maps: postgame.search_expected(100, maps, odds=1 / postgame.SHINY_ODDS)}
+    away = next(name for name, mid in data.map_ids.items() if mid != state.map)
+    for activity in (hunt, search):
+        prices = []
+        for maps in (0, 3):
+            postgame.state(policy)['activity'] = dict(activity, expected=walks[activity['kind']](maps))
+            prices.append(collection.postgame_price(policy, state)[2])
+        # Three maps away the price is the same work on site, and the rung's candidate adds the walk once.
+        assert prices[0] == prices[1], activity['kind']
+        rungs = collection.Rungs(policy, state)
+        goal = SimpleNamespace(key='postgame', label='postgame', map_name=away, x=1, y=1, face=None)
+        rungs.offer('postgame', Tier.RACE, 0, 0, lambda: goal, price=lambda goal: collection.postgame_price(policy, state))
+        assert rungs.candidates[-1].expected_frames == prices[0] + 3 * collection.MAP_FRAMES, activity['kind']
+
+
+def test_a_better_copy_hunt_is_worth_its_catch_times_the_chance_one_turns_up_in_its_budget(data):
+    # A wild copy beats the best one with chance ``odds``. The hunt stands down after three times its
+    # expected decisions, so it meets three catches' worth of battles, and a better copy turns up in them
+    # with F = 1 - (1 - odds) ** 3.
+    from pokesim.gen2 import postgame
+    policy = expedition(data)
+    state = snapshot([lead()], [mon(16)])
+    odds = postgame.best_tail(data, state, 16)
+    assert 0 < odds < 1
+    hunt = {'kind': 'quality', 'species': 16, 'row': row(5), 'expected': postgame.search_expected(30)}
+    assert postgame.candidate(policy, state, hunt).value == pytest.approx(0.25 * odds * (1 - (1 - odds) ** 3))
+
+
 def test_training_goes_ahead_of_a_better_copy_hunt_and_a_shiny_search(data, monkeypatch):
     from pokesim.gen2 import postgame
     policy = expedition(data)
