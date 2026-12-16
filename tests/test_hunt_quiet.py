@@ -50,8 +50,8 @@ class Hunt:
     def encounter_frames(self):
         return self.pace if self.hunting else None
 
-    def hunt(self, snapshot):
-        return (None, None) if self.hunting else None
+    def hunt(self):
+        return (None,) if self.hunting else None
 
     def take_activity_events(self):
         return []
@@ -109,7 +109,7 @@ def play(tmp_path, collection, until, meet=None, meet_until=None):
                 trips.append((minute, 'stall'))
             meeting = meet and (meet_until is None or minute <= meet_until)
             if meeting and collection.searching(frame) and frame // meet > (frame - MINUTE) // meet:
-                progress_events.encounter(store, 1, b'\x00\x00')
+                progress_events.encounter(store, 1)
             collection.decide(frame)
             decided(host, SNAPSHOT, RunMemory())
             ledger.look(SNAPSHOT)

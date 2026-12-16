@@ -11,7 +11,6 @@ import pytest
 from pokesim.gen2 import kinds, postgame, standdown
 from pokesim.planning.goals import GoalRun, ParamWrite
 from pokesim.policies import marathon as race
-from pokesim.shiny import shiny_bytes
 
 IDENTITY = [24680, [15, 12, 9, 14, 10]]
 ROW = {'map': 'ROUTE_29', 'species': 16, 'method': 'grass', 'time': 'morn', 'chance': 30, 'started': 40}
@@ -140,15 +139,15 @@ def test_goal_key_and_counters_follow_the_goal_in_progress():
     assert standdown.goal_key(policy(activity=MARATHON)) == ('marathon', 'RACE')
     assert standdown.goal_key(policy(activity=TRAIN)) == ('train', '')
 
-    assert standdown.hunt(policy(), None) is None
-    assert standdown.hunt(policy(training=training), None) is None
-    assert standdown.hunt(policy(target=target), None) == (16, None, 'ROUTE_29', 'hunt')
-    shiny = standdown.hunt(policy(target=target, activity=SHINY), None)
-    assert shiny[:2] == (None, shiny_bytes) and shiny[3] == 'postgame.shiny'
-    species, rule, _, kind = standdown.hunt(policy(activity=QUALITY), None)
-    assert species == 16 and callable(rule) and kind == 'postgame.quality'
+    assert standdown.hunt(policy()) is None
+    assert standdown.hunt(policy(training=training)) is None
+    assert standdown.hunt(policy(target=target)) == (16, 'ROUTE_29', 'hunt')
+    shiny = standdown.hunt(policy(target=target, activity=SHINY))
+    assert shiny[0] is None and shiny[2] == 'postgame.shiny'
+    species, _, kind = standdown.hunt(policy(activity=QUALITY))
+    assert species == 16 and kind == 'postgame.quality'
     for record in (TRAIN, MARATHON, LEAGUE):
-        assert standdown.hunt(policy(target=target, activity=record), None) is None
+        assert standdown.hunt(policy(target=target, activity=record)) is None
 
 
 def test_search_rows_and_stall_keys_come_from_the_searches_alone():

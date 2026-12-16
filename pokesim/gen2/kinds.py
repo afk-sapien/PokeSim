@@ -37,8 +37,8 @@ class Kind(Rules):
         """The goal's key and tier for the goal rows in progress_events."""
         return None, self.tier
 
-    def counters(self, policy, snapshot, record):
-        """The target species and DV rule the encounter counters take, or None (standdown.hunt)."""
+    def counters(self, record):
+        """The target species the encounter counters take, as a 1-tuple, or None (standdown.hunt)."""
         return None
 
     def place(self, record):
@@ -57,8 +57,8 @@ class Hunt(Kind):
     def goal_key(self, record):
         return hunt_key(record['species']), ''
 
-    def counters(self, policy, snapshot, record):
-        return record['species'], None
+    def counters(self, record):
+        return (record['species'],)
 
     def place(self, record):
         return record.get('map')
@@ -156,9 +156,8 @@ class Quality(Activity):
     def stall_key(self, activity):
         return hunt_key(activity['species'])
 
-    def counters(self, policy, snapshot, record):
-        species = record['species']
-        return species, lambda raw: pg.hunt_catch(policy, snapshot, species, raw)
+    def counters(self, record):
+        return (record['species'],)
 
     def searched(self, policy, snapshot, activity):
         new = {repr(row) for row in activity['seen']}
@@ -204,9 +203,8 @@ class Shiny(Activity):
     def stall_key(self, activity):
         return f'shiny:{activity["row"]["map"]}'
 
-    def counters(self, policy, snapshot, record):
-        from ..shiny import shiny_bytes
-        return None, shiny_bytes
+    def counters(self, record):
+        return (None,)
 
     def observe(self, policy, snapshot, activity):
         # Count each wild battle once, including across a checkpoint restored during that battle.

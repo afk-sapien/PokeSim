@@ -84,13 +84,6 @@ def tail(data, mon):
     return 1.0 if odds is None else odds
 
 
-def wild_dvs(raw):
-    """The five DVs of a wild Pokémon from its two DV bytes, HP derived from the other four."""
-    attack, defense, speed, special = raw[0] >> 4, raw[0] & 15, raw[1] >> 4, raw[1] & 15
-    hp = (attack & 1) << 3 | (defense & 1) << 2 | (speed & 1) << 1 | special & 1
-    return (hp, attack, defense, speed, special)
-
-
 def catch_value(odds):
     """What the next catch is worth to a species whose best copy has DV tail ``odds``, as the arbiter values it."""
     return quality_catch(odds)
@@ -187,15 +180,6 @@ def hunt_project(policy, shiny=None):
     species = activity['species'] if kind == 'quality' else shiny if kind == 'shiny' else row.get('species')
     return {'species': species, 'method': row.get('method'), 'dv_hunt': kind == 'quality',
             'shiny': kind == 'shiny'}
-
-
-def hunt_catch(policy, snapshot, species, raw):
-    """Whether a better-DV hunt catches the wild ``species`` with DV bytes ``raw``: only a copy of its
-    species the PC would keep (release.keeps_another), so the next PC visit never releases it."""
-    if species != quality_species(policy):
-        return False
-    from .release import keeps_another
-    return keeps_another(policy, snapshot, species, dvs=wild_dvs(raw))
 
 
 def shiny_session(policy, snapshot):

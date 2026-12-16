@@ -54,7 +54,7 @@ class Drawing:
     """A policy's collection as a decision's count reads it: the running project, with no hunt."""
     repeats = project = project_key = None
 
-    def hunt(self, snapshot):
+    def hunt(self):
         return None
 
     def take_activity_events(self):

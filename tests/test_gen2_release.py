@@ -794,20 +794,18 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     assert ratings == [False, True, True, True] and len(noted) == 5
 
 
-def test_a_better_dv_hunt_catches_only_a_copy_the_pc_keeps(monkeypatch):
-    from pokesim.gen2.postgame import hunt_catch, wild_dvs
+def test_a_better_dv_hunt_keeps_only_a_copy_the_pc_keeps(monkeypatch):
+    from pokesim.gen2 import release
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
     hunt = {'postgame': {'activity': {'kind': 'quality', 'species': 16, 'row': {'chance': 50}}}}
     policy = SimpleNamespace(data=SimpleNamespace(species={16: {'name': 'Pidgey'}}, game='gold'), demand={},
                              collection=hunt, trade_preferences=lambda: {})
-    assert wild_dvs(bytes([0xC9, 0xEF])) == (5, 12, 9, 14, 15)
     view = snapshot([mon(16, dvs=even(6)), mon(19, position=1, dvs=even(2))], boxes=(10,) * 14)
-    assert hunt_catch(policy, view, 16, bytes([0xCC, 0xCC]))
-    assert not hunt_catch(policy, view, 16, bytes([0x66, 0x66]))
-    assert not hunt_catch(policy, view, 19, bytes([0xCC, 0xCC]))
+    assert release.keeps_another(policy, view, 16, dvs=even(12))
+    assert not release.keeps_another(policy, view, 16, dvs=even(6))
     # With the boxes full the visit it brings would release the rarer of what is held, not the spare.
     full = snapshot([mon(16, dvs=even(6)), mon(19, position=1, dvs=even(14)), mon(19, position=2, dvs=even(15))])
-    assert not hunt_catch(policy, full, 16, bytes([0xCC, 0xCC]))
+    assert not release.keeps_another(policy, full, 16, dvs=even(12))
 
 
 def test_both_generations_judge_a_copy_by_one_rule():

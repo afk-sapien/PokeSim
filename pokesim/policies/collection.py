@@ -592,13 +592,6 @@ def dex(sid):
     return SPECIES.get(sid, {}).get('dex', 0)
 
 
-def wild_dvs(raw):
-    """A wild Pokémon's two DV bytes as HP, Attack, Defense, Speed and Special, the order held copies use."""
-    from pokecore.dvs import hp_dv
-    attack, defense, speed, special = raw[0] >> 4, raw[0] & 15, raw[1] >> 4, raw[1] & 15
-    return hp_dv(attack, defense, speed, special), attack, defense, speed, special
-
-
 def picker_group(project, title, owned):
     """The group and label a manager picks ``project`` under: one thing they want, whatever the place.
 
@@ -1235,19 +1228,17 @@ class Collection:
         """The goal runs a search read may have charged, as they stand now (invariants.live)."""
         return (self.project,)
 
-    def hunt(self, snapshot):
-        """The project's target species, DV rule, map and kind for the encounter counters, or None.
+    def hunt(self):
+        """The project's target species, map and kind for the encounter counters, or None.
 
-        Only a project that catches wild Pokémon over and over is a hunt. A DV hunt's rule is the
-        catch rule it throws a ball by (improves). Any other hunt takes any DVs. A project with no map
-        param counts its targets on any map (progress_events.GoalWatch).
+        Only a project that catches wild Pokémon over and over is a hunt. A project with no map param
+        counts its targets on any map (progress_events.GoalWatch).
         """
         project = self.project or {}
         species = project.get('species')
         if not kinds.rules(project.get('method')).wild or not species:
             return None
-        rule = (lambda raw: improves(snapshot, species, wild_dvs(raw))) if project.get('dv_hunt') else None
-        return dex(species), rule, project.get('map'), project.get('method')
+        return dex(species), project.get('map'), project.get('method')
 
     def encounter_frames(self):
         """The frames the running hunt expects from one wild battle of any species on its map to the next,

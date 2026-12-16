@@ -578,7 +578,7 @@ def decided(host, snapshot, memory, preparation=None):
         # The read charged the goal that ran since the last decision, which the watch still holds.
         spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
-        watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(snapshot),
+        watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(),
                       place=getattr(snapshot, 'map', None), method=hunt_method(collection.project))
     return events
 
@@ -610,7 +610,7 @@ def reported(host, snapshot, journal):
         journal(Event(**row))
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         spare(host, watch, policy)
-        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy, snapshot), place=getattr(snapshot, 'map', None),
+        watch.observe(host.store, *goal_key(policy), hunt=hunt(policy), place=getattr(snapshot, 'map', None),
                       method=hunt_method(policy))
 
 

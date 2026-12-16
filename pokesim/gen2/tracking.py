@@ -27,7 +27,7 @@ def wild_battle(store, data, pb):
     if not 1 <= species <= 251 or mem.byte('wBattleMode') != 1 or mem.byte('wBattleType') in (2, 3):
         return None
     dvs = mem.read('wEnemyMonDVs', 2)
-    progress_events.encounter(store, species, dvs)
+    progress_events.encounter(store, species)
     return species, dvs
 
 

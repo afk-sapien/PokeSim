@@ -100,12 +100,12 @@ def last_progress_id(db):
     return db.execute('SELECT MAX(id) FROM progress_events').fetchone()[0] or 0
 
 
-def add_encounters(db, goal, hour, encounters, target, met_rule):
-    """Add to the encounter counters of one goal in one game hour."""
-    db.execute('INSERT INTO encounter_counts(goal, hour, encounters, target, met_rule) VALUES (?, ?, ?, ?, ?) '
+def add_encounters(db, goal, hour, encounters, target):
+    """Add to the encounter counters of one goal in one game hour. ``met_rule`` keeps its default, 0."""
+    db.execute('INSERT INTO encounter_counts(goal, hour, encounters, target) VALUES (?, ?, ?, ?) '
                'ON CONFLICT(goal, hour) DO UPDATE SET encounters = encounters + excluded.encounters, '
-               'target = target + excluded.target, met_rule = met_rule + excluded.met_rule',
-               (goal, hour, encounters, target, met_rule))
+               'target = target + excluded.target',
+               (goal, hour, encounters, target))
 
 
 # --- stall truth ---

@@ -59,7 +59,7 @@ def hunt(owner, frames, met=None, species=19, place=RARE['map']):
     while host.play_clock.frames - start < frames:
         decide(owner, host, store, here)
         if met and (host.play_clock.frames - start) % met == 0:
-            progress_events.encounter(store, species, (1, 2))
+            progress_events.encounter(store, species)
     return host
 
 
@@ -107,7 +107,7 @@ def test_a_hunt_that_stops_meeting_foes_spares_up_to_share_paces_after_the_last(
     decide(owner, host, store, here, frames=0)
     for _ in range(window // 60):
         decide(owner, host, store, here)
-    progress_events.encounter(store, 19, (1, 2))
+    progress_events.encounter(store, 19)
     met = host.play_clock.frames
     for _ in range(400):
         decide(owner, host, store, here)

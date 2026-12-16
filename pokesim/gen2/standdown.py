@@ -130,19 +130,18 @@ def goal_key(policy):
     return rules.goal_key(record) if rules else (None, '')
 
 
-def hunt(policy, snapshot):
-    """The running goal's target species, DV rule, map and kind for the encounter counters, or None.
+def hunt(policy):
+    """The running goal's target species, map and kind for the encounter counters, or None.
 
     It follows goal_key, so the counters land under the same goal. A target of None takes any
-    species, as a shiny session does, and a rule of None takes any DVs, as a collection hunt does. A map
-    of None takes encounters anywhere (progress_events.GoalWatch).
+    species, as a shiny session does. A map of None takes encounters anywhere (progress_events.GoalWatch).
     """
     collection = getattr(policy, 'collection', None)
     if not isinstance(collection, dict):
         return None
     from .kinds import running
     rules, record = running(collection)
-    counters = rules.counters(policy, snapshot, record) if rules else None
+    counters = rules.counters(record) if rules else None
     return None if counters is None else (*counters, rules.place(record), rules.kind)
 
 
