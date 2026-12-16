@@ -142,6 +142,7 @@ def legends(policy, snapshot, Goal, returned=frozenset()):
         return celebi
     owned = snapshot.owned - returned
     if {243, 244, 245, 249, 250} <= owned:
+        policy.collection.pop('roam_started', None)
         return None
     # The quest owns the lead on every step it returns, so the sleeper static_lead picked keeps the lead
     # through steps such as making box room that do not ask for it again. A goal another journey owns,
@@ -599,16 +600,18 @@ def roamers(policy, snapshot, Goal, returned=frozenset()):
     owned = snapshot.owned - returned
     if policy.decisions < state.get('roam_after', 0):
         return None
-    started = state.setdefault('roam_started', policy.decisions)
-    if policy.decisions - started > 12000:
-        state['roam_after'] = policy.decisions + 18000
-        state.pop('roam_started', None)
-        state.pop('roam_lead', None)
-        return None
     state.pop('roam_destination', None)
     wanted = [row for row in snapshot.roamers
               if row['species'] and row['species'] not in owned and row['map'] in data.maps]
     if not wanted:
+        # The search's clock runs only while a beast roams, so one that comes back gets its whole window.
+        state.pop('roam_lead', None)
+        state.pop('roam_started', None)
+        return None
+    started = state.setdefault('roam_started', policy.decisions)
+    if policy.decisions - started > 12000:
+        state['roam_after'] = policy.decisions + 18000
+        state.pop('roam_started', None)
         state.pop('roam_lead', None)
         return None
     # The search owns the lead (Goal.lead), and so do its setups, which carry it.

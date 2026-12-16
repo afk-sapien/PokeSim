@@ -1911,7 +1911,7 @@ def test_imported_legends_do_not_require_the_local_wing_quest(monkeypatch):
     from pokesim.gen2.quests import legends
     monkeypatch.setattr(celebi, 'journey', lambda *args: None)
     snapshot = SimpleNamespace(owned={243, 244, 245, 249, 250})
-    assert legends(SimpleNamespace(), snapshot, None) is None
+    assert legends(SimpleNamespace(collection={}), snapshot, None) is None
 
 
 def test_pokedex_hunt_asks_each_species_once_and_skips_a_table_nobody_is_hunted_on(monkeypatch):
