@@ -1,5 +1,7 @@
 """A due Lugia or Ho-Oh trip keeps its Ultra Ball stock from ordinary catches (quests.reserved_ultras), and a hunt
 left with only those balls has none to throw."""
+from types import SimpleNamespace
+
 import pytest
 
 from tests.test_gen2_return_balls import crystal, data, postgame, rows, trip  # noqa: F401
@@ -19,10 +21,10 @@ def test_a_hunt_left_with_only_the_trips_ultra_balls_stands_down_and_the_shop_re
     (postgame.hunting), one under way ends (kinds.Activity.done), the battle has no ball for an ordinary catch
     (battle.ball_labels, ledger.spare_throw) and the shop's ball row buys the hunt its own (ledger.supplies)."""
     from pokesim.gen2 import kinds, ledger, postgame as pg
-    from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, ball_wait, reserved_ultras, trip_due
+    from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, reserved_ultras, trip_due
     ultra = data.items['ULTRA_BALL']
     policy, snapshot = postgame(data, 249, 'missing', [(ultra, ULTRA_STOCK)], 50000)
-    assert trip_due(policy, snapshot) and ball_ready(policy, snapshot) and ball_wait(policy, snapshot) is None
+    assert trip_due(policy, snapshot) and ball_ready(policy, snapshot)
     assert reserved_ultras(policy, snapshot) == ULTRA_STOCK
     assert ledger.hunt_balls(policy, snapshot) == 0
     assert not pg.hunting(policy, snapshot)
@@ -57,8 +59,8 @@ def test_a_trip_past_a_rock_no_one_can_smash_keeps_its_ultra_balls_before_the_st
     monkeypatch.setattr(quests, 'rock_smash_task', lambda policy, snapshot: None)
     assert quests.static_gate(policy, snapshot, snapshot.owned) == 'no_rock_smash'
     assert not standing_down(policy, quests.RELEASE_ROCK_KEY)
-    # The shop buys the stock the trip waits for.
-    assert quests.trip_due(policy, snapshot) and quests.ball_wait(policy, snapshot) == 'ultras'
+    # The trip waits for its stock, and the shop row a missing legendary keeps buys it.
+    assert quests.trip_due(policy, snapshot) and not quests.ball_ready(policy, snapshot)
     assert 'ultras' in rows(policy, snapshot)
     # With the stock in the pack an ordinary catch leaves it.
     snapshot.pockets['balls'] = [(great, 20), (ultra, quests.ULTRA_STOCK)]
@@ -99,7 +101,7 @@ def test_a_due_trip_the_ladder_passes_over_keeps_no_ultra_ball(data, whose, why)
     over while the watchdog stands its rung down (rung), while its setups stand down (setup) and while its walk
     waits after no route (route), so reserved_ultras releases the stock for as long (quests.trip_waits)."""
     from pokesim.gen2 import ledger, postgame as pg
-    from pokesim.gen2.quests import ULTRA_STOCK, ball_wait, reserved_ultras, trip_due
+    from pokesim.gen2.quests import ULTRA_STOCK, reserved_ultras, trip_due
     from pokesim.gen2.standdown import rung_key, setup_key, stand_down
     ultra = data.items['ULTRA_BALL']
     policy, snapshot = postgame(data, 249, whose, [(ultra, ULTRA_STOCK)], 0)
@@ -112,7 +114,7 @@ def test_a_due_trip_the_ladder_passes_over_keeps_no_ultra_ball(data, whose, why)
         stand_down(policy, setup_key(f'{rung}:legend_lugia'))
     else:
         policy.unreachable().record('legend_lugia', 'WHIRL_ISLAND_LUGIA_CHAMBER', [(9, 13)], policy.clock)
-    assert not trip_due(policy, snapshot) and ball_wait(policy, snapshot) is None
+    assert not trip_due(policy, snapshot)
     assert reserved_ultras(policy, snapshot) == 0 and ledger.hunt_balls(policy, snapshot) == ULTRA_STOCK
     assert pg.hunting(policy, snapshot)
     battle(snapshot, 98)
@@ -134,14 +136,20 @@ def test_a_stood_down_rung_keeps_the_stock_for_the_other_rungs_due_trip(data):
 
 
 @pytest.mark.parametrize('dex', [249, 250])
-def test_a_delivered_return_reserves_as_a_missing_legendary_does(data, dex):
-    """The returned rung's trip is due as the legends rung's is (quests.trip_due), so its stock is kept too."""
+def test_only_a_return_worth_a_new_entry_reserves_as_a_missing_legendary_does(data, dex):
+    """A delivered return with no copy held is the species' copy, a new entry (collection.return_price), so its
+    trip keeps its stock as a missing legendary's does. With a copy held it is worth one better roll, and the
+    hunts keep every Ultra Ball: on the Silver save that return lost every ballot to training while its trip
+    held ten Ultra Balls back."""
     from pokesim.gen2 import ledger
-    from pokesim.gen2.quests import ULTRA_STOCK, reserved_ultras
+    from pokesim.gen2.quests import ULTRA_STOCK, reserved_ultras, trip_due
     ultra = data.items['ULTRA_BALL']
     policy, snapshot = postgame(data, dex, 'returned', [(ultra, ULTRA_STOCK)], 50000)
     assert dex in snapshot.owned and policy.returned == {dex}
     assert reserved_ultras(policy, snapshot) == ULTRA_STOCK and ledger.hunt_balls(policy, snapshot) == 0
+    snapshot.stored = [SimpleNamespace(species=dex, egg=False, dvs=(15, 15, 15, 15, 15), trainer_id=1)]
+    assert not trip_due(policy, snapshot)
+    assert reserved_ultras(policy, snapshot) == 0 and ledger.hunt_balls(policy, snapshot) == ULTRA_STOCK
 
 
 @pytest.mark.parametrize('case', ['beast', 'red'])

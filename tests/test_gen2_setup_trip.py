@@ -289,6 +289,46 @@ def test_a_setup_is_priced_as_its_trip_and_offered_under_its_key(real_data, monk
     assert setup.expected_frames == LEGEND_FRAMES + 3 * collection.MAP_FRAMES
 
 
+def short_of_ultras(returns, monkeypatch, mart_maps):
+    """``returns`` with three Ultra Balls and twenty Great Balls, so Lugia's trip starts with the buy of its
+    stock (quests.ball_buy), and the walk to Blackthorn Mart ``mart_maps`` maps long. A step's walk goes on
+    from its own map to its trip's (Rungs.travel), from a copy of the snapshot on the step's map."""
+    data, policy, snapshot = returns.policy.data, returns.policy, returns.snapshot
+    snapshot.pockets['balls'] = [(data.items['GREAT_BALL'], 20), (data.items['ULTRA_BALL'], 3)]
+    mart, room = data.map_ids['BLACKTHORN_MART'], data.map_ids[ROOMS[249]]
+    policy.nav.walk = lambda snapshot, target: [None] * {mart: mart_maps, room: returns.maps[249]}.get(target, 0)
+    monkeypatch.setattr(collection, 'replace', lambda snapshot, **changes: SimpleNamespace(**{**vars(snapshot), **changes}))
+    return policy, snapshot
+
+
+def test_a_trip_short_of_balls_is_priced_from_its_buy_step(real_data, monkeypatch):
+    """The ball buy is the trip's first step: offered under the trip's key at the trip's price, with the walk
+    to the shop and on from it to the trip."""
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    policy, snapshot = short_of_ultras(returns, monkeypatch, 2)
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('returned', *return_price(policy, snapshot, 249), LEGEND_FRAMES,
+                lambda: quests.legends(policy, snapshot, returns.Goal, returned={249}))
+    buy, = rungs.candidates
+    goal = rungs.offers[0].goal
+    assert goal.key == 'collection_static_balls' and goal.map_name == 'BLACKTHORN_MART'
+    assert goal.trip.key == 'legend_lugia' and buy.key == 'returned:legend_lugia'
+    assert buy.expected_frames == LEGEND_FRAMES + (2 + 3) * collection.MAP_FRAMES
+
+
+def test_a_trip_that_buys_its_balls_and_leads_its_sleeper_starts(real_data, monkeypatch):
+    """A healthy trip can take three setup steps: the buy, the withdraw of its sleeper and the lead. None of
+    them stands the trip down (collection.SETUP_LIMIT), and the trip starts after the buy and the lead."""
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    policy, snapshot = short_of_ultras(returns, monkeypatch, 1)
+    data = policy.data
+    first = returns.decide()
+    assert first.goal.key == 'collection_static_balls' and started(policy, 'returned:legend_lugia') == 1
+    snapshot.pockets['balls'] = [(data.items['GREAT_BALL'], 20), (data.items['ULTRA_BALL'], 10)]
+    assert returns.run() == (ROOMS[249], 1)
+    assert collection.SETUP_LIMIT >= 2 * 3
+
+
 def started(policy, key):
     """Setup steps counted for the trip offered under ``key`` since it last started (collection.count_setup)."""
     from pokesim.gen2.standdown import monitor, setup_key
