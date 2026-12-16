@@ -51,10 +51,14 @@ def clock_wait(policy, snapshot, mem, current_time):
         return wait
     if wanted(policy, snapshot, LAPRAS) and mem.byte('wCurDay') % 7 != FRIDAY:
         return 'Lapras waits for Friday'
+    # Each (time, species) pair once, kept in the facts since the tables never change. The tables repeat a
+    # pair about ten times, and on a deep Silver save walking every row took 8% of the run.
+    pairs = facts(policy).answer('encounter times', (policy.data.encounters,), lambda: frozenset(
+        (row['time'], row['species']) for row in policy.data.encounters))
     later = {}
-    for row in policy.data.encounters:
-        if wanted(policy, snapshot, row['species']) and not matching_time(row['time'], current_time):
-            later.setdefault(row['time'], set()).add(row['species'])
+    for when, species in pairs:
+        if wanted(policy, snapshot, species) and not matching_time(when, current_time):
+            later.setdefault(when, set()).add(species)
     if later:
         time = min(later, key=lambda name: (-len(later[name]), name))
         names = sorted(policy.data.species[species]['name'] for species in later[time])
