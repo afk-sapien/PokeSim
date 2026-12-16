@@ -71,8 +71,9 @@ def needs_encoding(call):
     mode = argument(call, 0, 'mode')
     if mode is None:
         built = func.value
-        return (isinstance(built, ast.BinOp) and isinstance(built.op, ast.Div)
-                or isinstance(built, ast.Call) and isinstance(built.func, ast.Name) and built.func.id == 'Path')
+        return argument(call, 2, 'encoding') is None and (
+            isinstance(built, ast.BinOp) and isinstance(built.op, ast.Div)
+            or isinstance(built, ast.Call) and isinstance(built.func, ast.Name) and built.func.id == 'Path')
     value = literal(mode)
     return bool(value) and set(value) <= MODE_LETTERS and argument(call, 2, 'encoding') is None
 

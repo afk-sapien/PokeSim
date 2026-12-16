@@ -333,9 +333,10 @@ link to one. `tools/image_trial.py` reads the same root.
 
 `fetch` copies the host's newest backup and its json into `backups` in the soak root under a partial name,
 checks the copy's sha256 against the host's, renames it and prints the copy's path. A copy already there under
-that name is left as it is: with the host's sha256 fetch prints its path, with another it refuses. `prepare`, `smoke`, `run` and `fetch` each write an
-`owner.json` marker in the folder they make (beside the copy for `fetch`), hold it locked while they run,
-and then remove older folders of their own kind: they keep the 2 newest smokes, always with the newest
+that name is left as it is: with the host's sha256 fetch prints its path, with another it refuses.
+
+`prepare`, `smoke`, `run` and `fetch` each write an `owner.json` marker in the folder they make (beside the
+copy for `fetch`), hold it locked while they run, and then remove older folders of their own kind: they keep the 2 newest smokes, always with the newest
 passing one, the 2 newest runs, the 2 newest inputs and the newest backup copy, ordered by the time
 inside the marker. A folder stays when it has no marker, another command holds its marker or a file in
 it, or a kept run names the inputs or a kept input names the backup. A prune that fails prints one line
