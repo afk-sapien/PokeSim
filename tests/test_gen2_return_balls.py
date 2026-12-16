@@ -76,8 +76,9 @@ BUY = 'collection_static_balls'
 
 def test_a_delivered_return_short_of_its_ultra_balls_buys_them_as_its_trips_first_step(data):
     """The Silver autosave: a delivered Lugia return with no copy held, a pocket of Great Balls with fewer than
-    ten Ultra Balls and money for the rest. The quest's step is the buy, with the trip as its trip, so the rung
-    prices it as the trip and it runs only when the trip wins. No shop row buys for the trip under another goal.
+    ten Ultra Balls and money for the rest. The quest's step is the walk to the clerk, with the trip as its trip,
+    so the rung prices it as the trip and it runs only when the trip wins. No shop row buys for the trip under
+    another goal.
     Once the stock is in the bag the trip itself is offered."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, legends, trip_balls, ultra_shortfall
@@ -86,31 +87,11 @@ def test_a_delivered_return_short_of_its_ultra_balls_buys_them_as_its_trips_firs
     assert not ball_ready(policy, snapshot) and not ultra_shortfall(policy, snapshot)
     step = legends(policy, snapshot, Goal, returned={249})
     assert step.key == BUY and step.trip.key == 'legend_lugia' and sells(data, step, ultra)
-    assert trip_balls(policy, snapshot)[0] == (ultra, ULTRA_STOCK - 3)
+    assert trip_balls(policy, snapshot)[0] == ultra
     assert 'ultras' not in rows(policy, snapshot)
     snapshot.pockets['balls'] = [(great, 20), (ultra, ULTRA_STOCK)]
     assert ball_ready(policy, snapshot)
     assert going(legends(policy, snapshot, Goal, returned={249}), 'legend_lugia')
-
-
-def test_at_the_clerk_the_buy_step_buys_and_a_refused_buy_stands_the_trips_setups_down(data):
-    """At the clerk the step asks for what the trip still needs (quests.trip_balls). A buy the game refused
-    lately stands the trip's setups down, so the rung passes the trip over instead of talking again."""
-    from pokesim.gen2.menus import Buy
-    from pokesim.gen2.policy import Goal
-    from pokesim.gen2.quests import ULTRA_STOCK, arrive, legends
-    from pokesim.gen2.standdown import setup_key, standing_down
-    great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
-    policy, snapshot = postgame(data, 249, 'returned', [(great, 20), (ultra, 3)], 50000)
-    policy.goal = legends(policy, snapshot, Goal, returned={249})
-    policy.collection['setup'] = [BUY, 'returned:legend_lugia']
-    snapshot.map = data.map_ids[policy.goal.map_name]
-    assert arrive(policy, snapshot) == 'wait'
-    assert policy.menu == Buy(ultra, ULTRA_STOCK - 3, dict(snapshot.items).get(ultra, 0))
-    policy.menu = None
-    policy.allowed = lambda task, snapshot: False
-    assert arrive(policy, snapshot) == 'b' and policy.menu is None
-    assert standing_down(policy, setup_key('returned:legend_lugia'))
 
 
 @pytest.fixture(scope='module')
@@ -139,7 +120,8 @@ def test_each_rung_asks_the_quest_with_its_own_pokedex(crystal):
 
 def test_only_the_trips_own_step_holds_it_back_for_balls():
     """ball_ready holds a trip back in one place, static_trip, which then returns the buy (quests.ball_buy), so no
-    trip waits for balls without the step that buys them. static_quest sends each trip in TRIPS through it."""
+    trip waits for balls without the step that starts their buy. static_quest sends each trip in TRIPS through
+    it."""
     from pokesim.gen2 import quests
     tree = ast.parse(inspect.getsource(quests))
     callers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
@@ -174,7 +156,7 @@ def test_every_trip_short_of_balls_buys_them_first_then_goes(data, dex, why, who
     assert not ball_ready(policy, snapshot)
     step = legends(policy, snapshot, Goal, returned=returned)
     assert step.key == BUY and step.trip.key == TRIPS[dex] and sells(data, step, bought[0])
-    assert trip_balls(policy, snapshot)[0] == bought
+    assert trip_balls(policy, snapshot)[0] == bought[0]
     snapshot.pockets['balls'] = stocked
     snapshot.money -= bought[1] * data.item_attributes[bought[0]]['price']
     assert ball_ready(policy, snapshot)
@@ -193,7 +175,7 @@ def test_a_trip_never_walks_in_with_no_ball_to_throw(data, whose):
     assert not ball_ready(policy, snapshot)
     step = legends(policy, snapshot, Goal, returned=returned)
     assert step.key == BUY and step.trip.key == 'legend_lugia'
-    assert trip_balls(policy, snapshot)[0] == (ultra, ULTRA_STOCK)
+    assert trip_balls(policy, snapshot)[0] == ultra
     snapshot.money = 0
     assert trip_balls(policy, snapshot) == []
     assert not trip(legends(policy, snapshot, Goal, returned=returned), 'legend_lugia')
@@ -201,7 +183,7 @@ def test_a_trip_never_walks_in_with_no_ball_to_throw(data, whose):
 
 def test_the_shop_row_for_a_legendary_is_the_one_before_the_buy_step(data):
     """A legendary missing from the Pokédex keeps its Ultra Ball row under any goal (ledger.supplies,
-    quests.static_wanted). A delivered return has none: its trip buys its own balls as its first step."""
+    quests.static_wanted). A delivered return has none: its trip's first step opens the row while it is the work."""
     great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
     policy, snapshot = postgame(data, 249, 'missing', [(great, 20), (ultra, 3)], 50000)
     assert 'ultras' in rows(policy, snapshot)

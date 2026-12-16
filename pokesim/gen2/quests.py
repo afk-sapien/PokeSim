@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from .ledger import make_room
-from .menus import Buy, ChangeBox, FieldMove, ShowPartner, Storage, Teach
+from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, unclaim
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
@@ -261,42 +261,38 @@ def static_quest(policy, snapshot, Goal, owned, returned):
 
 
 def static_trip(policy, snapshot, species, Goal, trip):
-    """The first step of ``trip`` to static legendary ``species``: the buy of the balls it waits for (ball_buy)
-    while ball_ready holds it back, then its sleeper's lead (static_lead) or the trip itself. None when no ball
-    it could use can be bought, so the quest goes on past it."""
+    """The first step of ``trip`` to static legendary ``species``: the walk to buy the balls it waits for
+    (ball_buy) while ball_ready holds it back, then its sleeper's lead (static_lead) or the trip itself. None
+    when no ball it could use can be bought, so the quest goes on past it."""
     if not ball_ready(policy, snapshot):
         return ball_buy(policy, snapshot, trip)
     return static_lead(policy, snapshot, species, Goal, trip) or trip
 
 
-# The ball buy that starts a static legendary trip (ball_buy).
+# The walk to the clerk that starts a static legendary trip short of balls (ball_buy).
 BALL_BUY = 'collection_static_balls'
 
 
 def trip_balls(policy, snapshot):
-    """The balls that end a static legendary trip's wait (ball_ready), as (item, amount) by preference: the
-    Ultra Ball stock when the money covers it (ultra_shortfall), else the best ball the money buys. Balls come
-    before the cash reserve (ledger.held_money). Empty when no such ball can be bought."""
-    from .ledger import ball_names, fits, held_money
+    """The balls that end a static legendary trip's wait (ball_ready), by preference: Ultra Balls when the money
+    covers the stock (ultra_shortfall), else the best ball the money buys. Balls come before the cash reserve
+    (ledger.held_money). Empty when no such ball can be bought."""
+    from .ledger import ball_names, fits, held_money, price
     data = policy.data
-    pocket = dict(snapshot.pockets['balls'])
     spend = snapshot.money - held_money(data, snapshot, 'balls')
     names = ball_names(snapshot) if ultra_shortfall(policy, snapshot) else ('ULTRA_BALL',)
-    order = []
-    for item in (data.items[name] for name in names):
-        amount = min(ULTRA_STOCK - pocket.get(item, 0), spend // data.item_attributes[item]['price'])
-        if amount > 0 and fits(data, snapshot, item):
-            order.append((item, amount))
-    return order
+    return [data.items[name] for name in names
+            if price(data, name) <= spend and fits(data, snapshot, data.items[name])]
 
 
 def ball_buy(policy, snapshot, trip):
-    """``trip``'s first step while it waits for balls: their buy at the nearest clerk in this region who sells
-    one it can use (trip_balls). The step carries the trip, so the rung offers it under the trip's key at the
-    trip's price, with the walk to the shop and on to the trip (collection.Rungs.offer). None when no clerk
-    can be reached."""
+    """``trip``'s first step while it waits for balls: the walk to the nearest clerk in this region who sells one
+    it can use (trip_balls). The step carries the trip, so the rung offers it under the trip's key at the trip's
+    price, with the walk to the shop and on to the trip (collection.Rungs.offer). Its pick names the trip's phase,
+    which opens the shop's rows for the meeting (ledger.supplies), so the shop errand buys the balls in its place,
+    on the way or at the clerk (planning/decide.serve). None when no clerk can be reached."""
     data = policy.data
-    for item, _ in trip_balls(policy, snapshot):
+    for item in trip_balls(policy, snapshot):
         shops = []
         for mid, entry in data.maps.items():
             if entry['region'] != policy.travel_region(snapshot):
@@ -769,22 +765,6 @@ def roam_search(policy, snapshot, wanted, Goal):
 
 
 def arrive(policy, snapshot):
-    if policy.goal.key == BALL_BUY:
-        # The buy asks for what the trip still needs here. One the game refused lately stands the trip's setups
-        # down (collection.count_setup), so the rung passes the trip over instead of talking again.
-        shops = policy.data.maps[policy.data.map_ids[policy.goal.map_name]]['shops']
-        order = [row for row in trip_balls(policy, snapshot) if any(row[0] in shop['items'] for shop in shops)]
-        if not order:
-            return 'b'
-        item, amount = order[0]
-        task = Buy(item, amount, dict(snapshot.items).get(item, 0))
-        if not policy.allowed(task, snapshot):
-            setup = policy.collection.get('setup')
-            if setup:
-                stand_down(policy, setup_key(setup[1]))
-            return 'b'
-        policy.menu = task
-        return 'wait'
     if policy.goal.key == 'collection_release_rock':
         task = rock_smash_task(policy, snapshot)
         if task is None or not policy.allowed(task, snapshot):

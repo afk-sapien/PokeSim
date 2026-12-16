@@ -329,6 +329,40 @@ def test_a_trip_that_buys_its_balls_and_leads_its_sleeper_starts(real_data, monk
     assert collection.SETUP_LIMIT >= 2 * 3
 
 
+def test_the_shop_errand_buys_a_trips_balls_and_the_buy_step_counts_once(real_data, monkeypatch):
+    """The buy step starts the trip, and the shop errand buys. The step's pick names the phase (collection.journey),
+    which opens the shop's rows for the meeting (ledger.supplies), and the errand meets that need in the step's
+    place (planning/decide.serve), on the way to the shop and at it. The rung picks the step again in each of
+    those decisions, so it counts as one setup start (collection.count_setup)."""
+    from dataclasses import replace
+    from pokesim.gen2.ledger import BALL_STOCK
+    from pokesim.gen2.pipeline import Ballot
+    from pokesim.planning.decide import NEED
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    policy, snapshot = short_of_ultras(returns, monkeypatch, 1)
+    data, ultra = policy.data, policy.data.items['ULTRA_BALL']
+    # Hops as the map route gives them, and Blackthorn Mart the one shop whose clerk can be walked to.
+    mart, maps = data.map_ids['BLACKTHORN_MART'], {data.map_ids['BLACKTHORN_MART']: 1, data.map_ids[ROOMS[249]]: 3}
+    policy.nav.walk = lambda snapshot, target: [(None, target, None, None)] * maps.get(target, 0)
+    policy.nav.regions = SimpleNamespace(route=lambda snapshot, mid, *args, **kwargs: [] if mid == mart else None,
+                                         between=lambda *args: False)
+    policy.completed['red'] = 1
+    snapshot.hall_of_fame_count = 1
+    snapshot.event = lambda name, event=snapshot.event: name == 'EVENT_GAVE_MYSTERY_EGG_TO_ELM' or event(name)
+    for _ in range(3):
+        pick = returns.decide()
+        policy.collection['phase'] = pick.source
+        ballot = Ballot()
+        ballot.extend([replace(pick, commit=None)])
+        errand, commit = policy.shop.offer(policy, snapshot)
+        assert pick.goal.key == 'collection_static_balls' and errand is not None
+        assert ballot.errand(errand, 'shop', commit=commit) is errand and ballot.decision.rule == NEED
+        assert started(policy, 'returned:legend_lugia') == 1
+        ballot.commit()
+        assert errand.map_name == pick.goal.map_name and policy.shop.purchase == (ultra, BALL_STOCK - 3)
+        snapshot.map = mart
+
+
 def started(policy, key):
     """Setup steps counted for the trip offered under ``key`` since it last started (collection.count_setup)."""
     from pokesim.gen2.standdown import monitor, setup_key
