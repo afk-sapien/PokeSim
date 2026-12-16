@@ -32,11 +32,11 @@ def file_checksum(path):
 
 
 def expanded_size(sizes):
-    """The room files of these sizes take once restored, at least one disk block each.
+    """The room files of these sizes take once restored, each rounded up to whole disk blocks.
 
     Many small or empty files then meet the same bound as a few large ones.
     """
-    return sum(max(size, ENTRY_BLOCK) for size in sizes)
+    return sum(-(-max(size, 1) // ENTRY_BLOCK) * ENTRY_BLOCK for size in sizes)
 
 
 def size_text(size):
@@ -46,13 +46,18 @@ def size_text(size):
     return f'{size / 1024:.1f} KiB'
 
 
-def extract_archive(archive, destination, max_expanded=MAX_EXPANDED):
+def extract_archive(archive, destination, max_expanded=MAX_EXPANDED, copies=lambda name: 1):
+    """`copies(name)` is how many copies of a member the caller keeps on disk at once; 0 skips it."""
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
         # Nothing is written when the archive is over the bound.
         if expanded_size(info.file_size for info in bundle.infolist()) > max_expanded:
             raise Conflict('Archive exceeds the expanded size limit')
+        needed = sum(expanded_size([info.file_size]) * copies(info.filename) for info in bundle.infolist())
+        if (free := shutil.disk_usage(destination).free) - needed < FREE_RESERVE:
+            raise Conflict(f'Not enough free disk space: this needs {size_text(needed)} plus 1 GiB kept free, '
+                           f'and {size_text(free)} is free')
         for info in bundle.infolist():
             relative = PurePosixPath(info.filename)
             mode = info.external_attr >> 16
@@ -66,6 +71,8 @@ def extract_archive(archive, destination, max_expanded=MAX_EXPANDED):
                     or ':' in info.filename or unsafe_component
                     or mode & 0o170000 == 0o120000):
                 raise Conflict('Archive contains unsafe paths')
+            if not copies(info.filename):
+                continue
             path = destination.joinpath(*relative.parts)
             if any(parent.is_symlink() for parent in (path, *path.parents) if parent != destination):
                 raise Conflict('Archive contains unsafe paths through a symbolic link')
@@ -194,21 +201,22 @@ def _create_backup(manager):
                                             error=str(error))
 
 
-def restore_backup(archive, destination):
+def restore_backup(archive, destination, copies=lambda name: 1):
     destination = Path(destination).resolve()
     if destination.exists() and any(destination.iterdir()):
         raise Conflict('Restore requires an empty destination directory')
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.pokesim-restore-', dir=destination.parent) as temporary:
-        staging = extract_archive(archive, Path(temporary) / 'verified')
+        staging = extract_archive(archive, Path(temporary) / 'verified', copies=copies)
         manifest = json.loads((staging / 'backup.json').read_text(encoding='utf-8'))
         if not isinstance(manifest, dict) or manifest.get('format') != 1 or not isinstance(manifest.get('files'), dict):
             raise Conflict('Unsupported backup format')
-        actual = {p.relative_to(staging).as_posix() for p in staging.rglob('*') if p.is_file()} - {'backup.json'}
+        with zipfile.ZipFile(archive) as bundle:
+            actual = {info.filename for info in bundle.infolist() if not info.is_dir()} - {'backup.json'}
         if actual != set(manifest['files']) or 'app.sqlite' not in actual:
             raise Conflict('Backup file list is incomplete')
         for relative, expected in manifest['files'].items():
-            if file_checksum(staging / relative) != expected:
+            if copies(relative) and file_checksum(staging / relative) != expected:
                 raise Conflict(f'Backup verification failed for {relative}')
         with closing(sqlite3.connect(staging / 'app.sqlite')) as db:
             if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
@@ -226,6 +234,7 @@ def restore_backup(archive, destination):
 def _backup_adventures(root):
     """Read only the metadata needed to choose a saved adventure."""
     from .registry import validate_id
+    files = json.loads((root / 'backup.json').read_text(encoding='utf-8'))['files']
     with closing(sqlite3.connect(f'file:{root / "app.sqlite"}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute('SELECT id,name,version,rom_id,settings,summary FROM adventures').fetchall()
@@ -240,23 +249,25 @@ def _backup_adventures(root):
         if not isinstance(item['settings'], dict) or not isinstance(item['name'], str):
             raise Conflict('Backup contains invalid adventure metadata')
         item['summary'] = json.loads(item['summary']) if item['summary'] else {}
-        item['restorable'] = (root / 'adventures' / item['id'] / 'pokesim.sqlite').is_file()
+        item['restorable'] = f'adventures/{item["id"]}/pokesim.sqlite' in files
         result.append(item)
     return result
 
 
 @contextmanager
-def _verified_backup(manager, archive):
+def _verified_backup(manager, archive, copies):
     try:
         with tempfile.TemporaryDirectory(prefix='.pokesim-verify-', dir=manager.root) as temporary:
-            root = restore_backup(archive, Path(temporary) / 'verified')
+            root = restore_backup(archive, Path(temporary) / 'verified', copies)
             yield root
     except (zipfile.BadZipFile, sqlite3.DatabaseError, FileNotFoundError, UnicodeError) as error:
         raise Conflict('Choose a complete, valid PokeSim backup ZIP') from error
+    except OSError as error:
+        raise Conflict(f'The backup could not be checked or loaded: {error.strerror or "the disk refused a file"}') from error
 
 
 def inspect_backup(manager, archive):
-    with _verified_backup(manager, archive) as root:
+    with _verified_backup(manager, archive, {'backup.json', 'app.sqlite'}.__contains__) as root:
         manifest = json.loads((root / 'backup.json').read_text(encoding='utf-8'))
         created_at = manifest.get('created_at')
         if type(created_at) not in (int, float) or not math.isfinite(created_at) or not 0 <= created_at <= time.time() + 86400:
@@ -275,21 +286,25 @@ def load_backup_adventure(manager, archive, adventure_id, name, request_id, owne
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
         raise Conflict('Choose an adventure name of 1 to 120 characters')
     fingerprint = digest({'backup': Path(archive).stem, 'adventure': adventure_id, 'name': name.strip()})
-    with manager.maintenance, manager.registry.lock:
-        manager.check_available()
-        previous = manager.registry.db.execute('SELECT * FROM operations WHERE id=?', (request_id,)).fetchone()
-        if previous:
-            if previous['kind'] != 'backup-load' or previous['digest'] != fingerprint:
-                raise Conflict('This request ID already belongs to another operation')
-            return manager.registry.adventure(json.loads(previous['result'])['id'])
-        with _verified_backup(manager, archive) as root:
-            row = next((item for item in _backup_adventures(root) if item['id'] == adventure_id), None)
-            if not row or not row['restorable']:
-                raise Conflict('This backup does not contain that saved adventure')
-            settings = manager.validate_adventure_settings({**row['settings'], 'auto_start': False})
-            rom = root / 'assets' / 'roms' / row['rom_id'] / 'rom.gb'
-            if file_checksum(rom) != row['rom_id']:
-                raise Conflict('The backup ROM does not match this adventure')
+    # Only this adventure, the library database and the ROMs are read and checked, before the locks,
+    # so play goes on meanwhile; `pokesim restore` still checks every file. import_directory then
+    # stages a copy of the adventure and copies that into place, so it needs room three times.
+    with _verified_backup(manager, archive, lambda member: 3 if member.startswith(f'adventures/{adventure_id}/') else
+                          member in ('backup.json', 'app.sqlite') or member.startswith('assets/roms/')) as root:
+        row = next((item for item in _backup_adventures(root) if item['id'] == adventure_id), None)
+        if not row or not row['restorable']:
+            raise Conflict('This backup does not contain that saved adventure')
+        settings = manager.validate_adventure_settings({**row['settings'], 'auto_start': False})
+        rom = root / 'assets' / 'roms' / row['rom_id'] / 'rom.gb'
+        if file_checksum(rom) != row['rom_id']:
+            raise Conflict('The backup ROM does not match this adventure')
+        with manager.maintenance, manager.registry.lock:
+            manager.check_available()
+            previous = manager.registry.db.execute('SELECT * FROM operations WHERE id=?', (request_id,)).fetchone()
+            if previous:
+                if previous['kind'] != 'backup-load' or previous['digest'] != fingerprint:
+                    raise Conflict('This request ID already belongs to another operation')
+                return manager.registry.adventure(json.loads(previous['result'])['id'])
             restored = import_directory(manager, root / 'adventures' / adventure_id,
                                         rom=rom,
                                         name=name.strip(), stopped=True, owner=owner)

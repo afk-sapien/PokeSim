@@ -1,15 +1,22 @@
 """Loading individual adventures must preserve current progress and isolate copies."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
+from types import SimpleNamespace
 import zipfile
 
 from fastapi.testclient import TestClient
 import pytest
 
 from pokesim import desktop_setup
-from pokesim.app.backup import create_backup
+from pokesim.app import backup as backups
+from pokesim.app.backup import create_backup, expanded_size, inspect_backup, load_backup_adventure, restore_backup
+from pokesim.app.errors import Conflict
 from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import identifier
 from pokesim.store import Store
@@ -33,6 +40,151 @@ def saved_library(tmp_path, monkeypatch):
     with TestClient(create_app(manager)) as client:
         headers = {'X-PokeSim-CSRF': client.get('/api/v1/session').json()['csrf_token']}
         yield manager, client, headers, row, backup
+
+
+def two_adventure_backup(manager):
+    first = manager.registry.adventures()[0]
+    second = manager.registry.create('Second', first['rom_id'], {'speed': 4}, identifier())
+    with closing(Store(manager.root / 'adventures' / second['id'])) as store:
+        store.set('test_progress', 300)
+    return first, second, create_backup(manager)
+
+
+def rewritten(backup, path, change):
+    """The backup's ZIP with each member passed through change(name, raw); None leaves the member out."""
+    with zipfile.ZipFile(backup['path']) as source, zipfile.ZipFile(path, 'w') as output:
+        for name in source.namelist():
+            if (raw := change(name, source.read(name))) is not None:
+                output.writestr(name, raw)
+    return path
+
+
+def test_expanded_size_rounds_each_file_up_to_whole_blocks():
+    assert expanded_size([0, 1, 4096, 4097]) == 5 * 4096
+
+
+def test_load_checks_only_its_adventure_and_restore_still_checks_every_file(saved_library, tmp_path):
+    manager = saved_library[0]
+    first, second, backup = two_adventure_backup(manager)
+    damaged = rewritten(backup, tmp_path / 'damaged.zip', lambda name, raw:
+                        raw + b'x' if name == f"adventures/{second['id']}/pokesim.sqlite" else raw)
+    assert [row['id'] for row in inspect_backup(manager, damaged)['adventures']] == [first['id'], second['id']]
+    copy = load_backup_adventure(manager, damaged, first['id'], 'Copy', identifier())
+    with closing(Store(manager.root / 'adventures' / copy['id'])) as store:
+        assert store.get('test_progress') == 200
+    with pytest.raises(Conflict, match=f"verification failed for adventures/{second['id']}/"):
+        load_backup_adventure(manager, damaged, second['id'], 'Copy', identifier())
+    with pytest.raises(Conflict, match=f"verification failed for adventures/{second['id']}/"):
+        restore_backup(damaged, tmp_path / 'restored')
+    assert not list(manager.root.glob('.pokesim-verify-*'))
+
+
+def test_load_still_refuses_a_missing_or_unsafe_file_in_another_adventure(saved_library, tmp_path):
+    manager = saved_library[0]
+    first, second, backup = two_adventure_backup(manager)
+    target = f"adventures/{second['id']}/pokesim.sqlite"
+    missing = rewritten(backup, tmp_path / 'missing.zip', lambda name, raw: None if name == target else raw)
+    with pytest.raises(Conflict, match='file list is incomplete'):
+        load_backup_adventure(manager, missing, first['id'], 'Copy', identifier())
+    unsafe = rewritten(backup, tmp_path / 'unsafe.zip', lambda name, raw: raw)
+    with zipfile.ZipFile(unsafe, 'a') as bundle:
+        bundle.writestr(f"adventures/{second['id']}/../../../escape", b'')
+    with pytest.raises(Conflict, match='unsafe paths'):
+        load_backup_adventure(manager, unsafe, first['id'], 'Copy', identifier())
+    assert len(manager.registry.adventures()) == 2
+
+
+def test_load_verifies_outside_the_locks_and_counts_room_for_the_import_copies(saved_library, monkeypatch):
+    manager, _, _, original, backup = saved_library
+    checksum, free = backups.file_checksum, []
+
+    def unlocked(path):
+        locks = (manager.maintenance, manager.registry.lock)
+        with ThreadPoolExecutor(1) as pool:
+            free.append(pool.submit(lambda: all(lock.acquire(blocking=False) and not lock.release() for lock in locks)).result())
+        return checksum(path)
+    monkeypatch.setattr(backups, 'file_checksum', unlocked)
+    folder = f"adventures/{original['id']}/"
+    with zipfile.ZipFile(backup['path']) as bundle:
+        sizes = {info.filename: info.file_size for info in bundle.infolist()}
+    adventure = expanded_size(size for name, size in sizes.items() if name.startswith(folder))
+    others = expanded_size(size for name, size in sizes.items() if name in ('backup.json', 'app.sqlite')
+                           or name.startswith('assets/roms/'))
+    # The extracted adventure, the copy import_directory stages and the one it puts in place.
+    for room, loads in ((others + 2 * adventure, False), (others + 3 * adventure, True)):
+        monkeypatch.setattr(shutil, 'disk_usage', lambda path: SimpleNamespace(free=backups.FREE_RESERVE + room))
+        if loads:
+            load_backup_adventure(manager, backup['path'], original['id'], 'Copy', identifier())
+        else:
+            with pytest.raises(Conflict, match=r'Not enough free disk space: this needs .+ plus 1 GiB kept free, and .+ free$'):
+                load_backup_adventure(manager, backup['path'], original['id'], 'Copy', identifier())
+    assert free and all(free)
+    assert len(manager.registry.adventures()) == 2
+
+
+@pytest.mark.parametrize('stage', ['extraction', 'import staging', 'import into place'])
+def test_a_disk_that_fills_during_a_load_refuses_and_leaves_the_games_alone(saved_library, monkeypatch, stage):
+    manager, client, headers, original, backup = saved_library
+    adventures = str(manager.root / 'adventures')
+
+    def filling(target):
+        target = os.fspath(target) if isinstance(target, (str, os.PathLike)) else getattr(target, 'name', '')
+        return Path(target).name == 'pokesim.sqlite' and {
+            'extraction': '.pokesim-verify-' in target, 'import staging': '.pokesim-import-' in target,
+            'import into place': target.startswith(adventures)}[stage]
+
+    def full(copy):
+        def copying(source, target, *args, **options):
+            if filling(target):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            return copy(source, target, *args, **options)
+        return copying
+    monkeypatch.setattr(shutil, 'copyfileobj', full(shutil.copyfileobj))
+    monkeypatch.setattr(shutil, 'copyfile', full(shutil.copyfile))
+    before = {row['id']: row['state'] for row in manager.registry.adventures()}
+    response = client.post(f"/api/v1/backups/{backup['id']}/load", headers=headers,
+                           json={'adventure_id': original['id'], 'name': 'Copy', 'request_id': identifier()})
+    # copytree gathers each file's error into one shutil.Error, which has no strerror.
+    assert response.status_code == 409 and response.json()['detail'] == 'The backup could not be checked or loaded: ' + (
+        os.strerror(errno.ENOSPC) if stage == 'extraction' else 'the disk refused a file')
+    assert not list(manager.root.glob('.pokesim-verify-*')) and not list(manager.root.glob('.pokesim-import-*'))
+    assert all(lock.acquire(blocking=False) and not lock.release() for lock in (manager.maintenance, manager.registry.lock))
+    assert not manager.suspended
+    after = {row['id']: row['state'] for row in manager.registry.adventures()}
+    added = {aid: state for aid, state in after.items() if aid not in before}
+    # Only a copy into the library that fails keeps its row, marked failed, and the files it wrote.
+    assert list(added.values()) == (['failed'] if stage == 'import into place' else [])
+    assert sorted(path.name for path in Path(adventures).iterdir()) == sorted([*before, *added])
+    assert after[original['id']] == before[original['id']]
+    with closing(Store(manager.root / 'adventures' / original['id'])) as store:
+        assert store.get('test_progress') == 200
+
+
+def test_a_legacy_archive_still_meets_its_own_2_gib_bound(saved_library, tmp_path, monkeypatch):
+    from pokesim.app.migration import import_archive
+    # Each small member then counts as one whole GiB.
+    monkeypatch.setattr(backups, 'ENTRY_BLOCK', 1024**3)
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: SimpleNamespace(free=8 * 1024**3))
+    for count, refusal in ((2, 'must include rom.gb'), (3, 'expanded size limit')):
+        archive = tmp_path / f'{count}.zip'
+        with zipfile.ZipFile(archive, 'w') as bundle:
+            for index in range(count):
+                bundle.writestr(f'{index}.txt', b'x')
+        with pytest.raises(Conflict, match=refusal):
+            import_archive(saved_library[0], archive)
+
+
+def test_an_upload_with_no_room_to_check_it_leaves_nothing_behind(saved_library, monkeypatch):
+    manager, client, headers, _, backup = saved_library
+    real = shutil.disk_usage
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: SimpleNamespace(free=backups.FREE_RESERVE)
+                        if '.pokesim-verify-' in str(path) else real(path))
+    response = client.post('/api/v1/backups/upload', content=Path(backup['path']).read_bytes(), headers=headers)
+    assert response.status_code == 409 and response.json()['detail'].startswith('Not enough free disk space')
+    assert response.json()['detail'].endswith(', and 1.0 GiB is free')
+    assert len(list((manager.root / 'backups').glob('*.zip'))) == 1
+    assert not list((manager.root / 'backups').glob('*.pending'))
+    assert not list(manager.root.glob('.pokesim-verify-*'))
 
 
 def test_load_backup_copy_preserves_source_and_settings_and_retries(saved_library):
@@ -86,9 +238,6 @@ def test_a_backup_too_large_to_restore_is_refused_with_its_size(saved_library, m
 
 
 def test_upload_takes_any_backup_the_app_writes_and_refuses_past_its_bound(saved_library, monkeypatch):
-    import shutil
-    from types import SimpleNamespace
-    from pokesim.app import backup as backups
     manager, client, headers, _, backup = saved_library
     data = Path(backup['path']).read_bytes()
     directory = manager.root / 'backups'
