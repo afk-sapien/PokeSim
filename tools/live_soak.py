@@ -287,8 +287,9 @@ def prepare(args):
 
 
 def fetch(args):
-    """Copy the host's newest backup and its json into the soak's backups folder, check the copy's sha256
-    against the host's, mark the copy as the soak's own and prune older copies. Prints the copy's path last."""
+    """Copy the host's newest backup and its json into the soak's backups folder under a fixed partial name, check
+    the copy's sha256 against the host's, then give it its name, mark it as the soak's own and prune older copies.
+    A copy already there under that name is left as it is. Prints the copy's path last."""
     def ssh(command):
         return subprocess.run(['ssh', args.host, command], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -297,15 +298,21 @@ def fetch(args):
         raise SystemExit('fetch: the host has no backup')
     backups = soak_root() / 'backups'
     backups.mkdir(parents=True, exist_ok=True)
-    source = f'{args.folder}/{newest}'
-    subprocess.run(['scp', '-q', f'{args.host}:{source}', f'{args.host}:{source.removesuffix(".tar.gz")}.json',
-                    str(backups)], check=True)
-    copy = backups / Path(newest).name
-    there, here = ssh(f"sha256sum '{source}'").split()[0], checksum(copy)
-    if there != here:
-        copy.unlink()
-        raise SystemExit("fetch: the copy's sha256 differs from the host's, removed it")
-    hold(copy.with_name(f'{copy.name}.{MARKER}'), kind='backup', source=copy.name, sha256=here)
+    copy, there = backups / Path(newest).name, ssh(f"sha256sum '{args.folder}/{newest}'").split()[0]
+    if copy.exists():
+        if checksum(copy) != there:
+            raise SystemExit(f"fetch: {copy} is there and its sha256 differs from the host's, kept it")
+        print(copy)
+        return 0
+    # The next fetch overwrites a partial copy that a failed one left.
+    pairs = [(newest, '.fetch-partial.tar.gz'), (f'{newest.removesuffix(".tar.gz")}.json', '.fetch-partial.json')]
+    for source, partial in pairs:
+        subprocess.run(['scp', '-q', f'{args.host}:{args.folder}/{source}', str(backups / partial)], check=True)
+    if checksum(backups / pairs[0][1]) != there:
+        raise SystemExit("fetch: the copy's sha256 differs from the host's")
+    for source, partial in pairs:
+        (backups / partial).replace(backups / Path(source).name)
+    hold(copy.with_name(f'{copy.name}.{MARKER}'), kind='backup', source=copy.name, sha256=there)
     prune('backup')
     print(copy)
     return 0

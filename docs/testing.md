@@ -331,8 +331,9 @@ The inputs, runs and reports live in the soak root, `LIVE_SOAK_ROOT`, by default
 with a small system disk set `LIVE_SOAK_ROOT` to a folder on a data drive, or make the default folder a
 link to one. `tools/image_trial.py` reads the same root.
 
-`fetch` copies the host's newest backup and its json into `backups` in the soak root, checks the copy's
-sha256 against the host's and prints the copy's path. `prepare`, `smoke`, `run` and `fetch` each write an
+`fetch` copies the host's newest backup and its json into `backups` in the soak root under a partial name,
+checks the copy's sha256 against the host's, renames it and prints the copy's path. A copy already there under
+that name is left as it is: with the host's sha256 fetch prints its path, with another it refuses. `prepare`, `smoke`, `run` and `fetch` each write an
 `owner.json` marker in the folder they make (beside the copy for `fetch`), hold it locked while they run,
 and then remove older folders of their own kind: they keep the 2 newest smokes, always with the newest
 passing one, the 2 newest runs, the 2 newest inputs and the newest backup copy, ordered by the time

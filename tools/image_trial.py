@@ -298,9 +298,10 @@ def run(args):
         return gated
     sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
     backup, work = args.backup.resolve(), args.work.resolve()
-    # A folder with a commit file is a failed trial's, which the next trial empties. Any other stays.
+    # A folder with a commit file is a failed trial's, which the next trial empties. Any other stays, a soak
+    # folder (which has a commit file and owner.json) included.
     leftover = work.exists() and any(work.iterdir())
-    if leftover and _owner(work) is None:
+    if leftover and (_owner(work) is None or (work / MARKER).exists()):
         raise SystemExit(f'image trial: {work} is not empty')
     env = {key: os.environ[key] for key in DOCKER_ENV if key in os.environ}
     if subprocess.run(['docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={PROJECT}'],
