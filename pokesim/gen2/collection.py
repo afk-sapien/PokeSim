@@ -1828,6 +1828,9 @@ def postgame_league(policy, snapshot, mem, current_time):
 
 
 HUNT_METHODS = {'grass', 'surf', 'old rod', 'good rod', 'super rod', 'headbutt', 'rock smash'}
+# The field move each field hunt method starts its encounters with, as (move, menu label). Its machine is
+# TM_ and the label.
+FIELD_HUNTS = {'headbutt': (29, 'HEADBUTT'), 'rock smash': (249, 'ROCK SMASH')}
 
 
 def usable(policy, snapshot, row, items):
@@ -1836,9 +1839,9 @@ def usable(policy, snapshot, row, items):
     data, method = policy.data, row['method']
     if method not in HUNT_METHODS:
         return False
-    if method in {'headbutt', 'rock smash'}:
-        move = 29 if method == 'headbutt' else 249
-        machine = data.items['TM_HEADBUTT' if move == 29 else 'TM_ROCK_SMASH']
+    if method in FIELD_HUNTS:
+        move, label = FIELD_HUNTS[method]
+        machine = data.items['TM_' + label.replace(' ', '_')]
         return any(move in mon.moves or machine in items and move in data.species[mon.species]['machines']
                    and not all(known in FIELD_MOVES for known in mon.moves)
                    for mon in snapshot.party if not mon.egg)
@@ -1852,12 +1855,31 @@ def active_target(policy):
     return running_search(policy)[0] or searching(policy)
 
 
-def hunt_rod(policy):
-    """The rod item the running fish hunt (goal collection_fish) casts, or None while none runs."""
-    if getattr(getattr(policy, 'goal', None), 'key', None) != 'collection_fish':
-        return None
+def method_cast(policy, method):
+    """The menu task a hunt ``method`` starts each encounter with, as (task class, what it names): Use and the
+    rod for the Old, Good and Super Rod, FieldMove and the move's label for Headbutt and Rock Smash. None for
+    grass and Surf, which walk into their encounters. arrive starts the cast from it, and hunt_casts tells it."""
+    if method.endswith('rod'):
+        return Use, policy.data.items[method.upper().replace(' ', '_')]
+    if method in FIELD_HUNTS:
+        return FieldMove, FIELD_HUNTS[method][1]
+    return None
+
+
+def hunt_casts(policy, menu):
+    """Whether ``menu`` is the running hunt's own cast: the task its encounter row's method starts each encounter
+    with (method_cast), while a hunt goal searches for that row's target. The hunt's budget ends each target
+    (observe_search), as the battle timeout ends a battle, so the invariants leave these casts to it. The same
+    task outside a hunt goal, or under a goal that names another target, is no such cast."""
+    goal = getattr(policy, 'goal', None)
+    if menu is None or getattr(goal, 'key', None) not in HUNT_GOALS:
+        return False
     row = active_target(policy)
-    return policy.data.items[row['method'].upper().replace(' ', '_')] if row else None
+    cast = method_cast(policy, row['method']) if row else None
+    if cast is None or row.get('species') != goal.species:
+        return False
+    kind, value = cast
+    return isinstance(menu, kind) and (menu.item if kind is Use else menu.label) == value
 
 
 # Where the run passes time when nothing else is useful, the last resort of the plan.
@@ -2046,14 +2068,14 @@ def arrive(policy, snapshot):
             policy.menu = ChangeBox(box)
             return 'a'
     if key == 'collection_fish':
-        rod = Use(hunt_rod(policy))
+        row = active_target(policy)
+        rod = Use(method_cast(policy, row['method'])[1] if row else None)
         if not policy.allowed(rod, snapshot):
             return give_up(policy)
         policy.menu = rod
         return 'wait'
     if key == 'collection_field':
-        method = active_target(policy)['method']
-        move = 29 if method == 'headbutt' else 249
+        move, label = FIELD_HUNTS.get(active_target(policy)['method'], FIELD_HUNTS['rock smash'])
         slot = next((i for i, mon in enumerate(snapshot.party) if not mon.egg and move in mon.moves), None)
         if slot is None:
             slot = next((i for i, mon in enumerate(snapshot.party) if not mon.egg
@@ -2061,7 +2083,7 @@ def arrive(policy, snapshot):
                          and not all(known in FIELD_MOVES for known in mon.moves)), None)
             task = Teach(move, slot) if slot is not None else None
         else:
-            task = FieldMove(slot, 'HEADBUTT' if move == 29 else 'ROCK SMASH')
+            task = FieldMove(slot, label)
         if task is None or not policy.allowed(task, snapshot):
             return give_up(policy)
         policy.menu = task

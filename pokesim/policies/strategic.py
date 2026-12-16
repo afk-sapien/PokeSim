@@ -298,13 +298,13 @@ class StrategicPolicy(Policy):
     def tm_compatible(self, compatible):
         self.collection.tm_compatible = compatible
 
-    @property
-    def hunt_rod(self):
-        """The rod a running fish hunt casts, or None. The invariants leave its casts to the hunt's budget."""
+    def hunt_casts(self, menu):
+        """Whether ``menu``, a shortcut's machine, is the running hunt's own cast: the rod a fish hunt casts. Grass
+        and Surf hunts walk into their encounters, so a rod is the only one. The invariants leave its casts to the
+        hunt's budget."""
         project = self.collection.project
-        if getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish':
-            return ITEMS[project['rod']]
-        return None
+        return bool(getattr(self.goal, 'key', None) == 'collect_hunt' and project and project['method'] == 'fish'
+                    and getattr(menu, 'item', None) == ITEMS[project['rod']])
 
     @property
     def monitor_tables(self):

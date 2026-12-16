@@ -153,7 +153,7 @@ def cast(counters, policy, casts, frame, task=('Use', 61)):
     for _ in range(casts):
         policy.menu = None
         tripped += counters.observe(policy, read(LEAD), frame)
-        policy.menu = Task(*task)
+        policy.menu = Task(*task) if isinstance(task, tuple) else task
         tripped += counters.observe(policy, read(LEAD), frame + MINUTE // 4)
         frame += MINUTE // 2
     return tripped, frame
@@ -164,8 +164,8 @@ HEADBUTT = ('FieldMove', 0, 'HEADBUTT')
 
 def test_a_field_hunts_moves_for_different_targets_count_apart():
     # Each hunt target ends on its own budget (gen2/collection.py observe_search). A Crystal replay cast 65
-    # times in one game hour across three targets, three healthy hunts, and tripped at 64. Casts are now the
-    # hunt's own, and a field hunt's headbutts still count apart by target.
+    # times in one game hour across three targets, three healthy hunts, and tripped at 64. A move task that is
+    # no running hunt's own cast (here a fake task) still counts apart by target.
     counters, policy = Invariants(2), hunting('collection_field', 129)
     tripped, frame = cast(counters, policy, 22, 0, HEADBUTT)
     for species in (118, 147):
@@ -176,10 +176,68 @@ def test_a_field_hunts_moves_for_different_targets_count_apart():
     assert counters.report()['task_repeat'] == [22, 'FieldMove 0 HEADBUTT hunt:129']
 
 
+def gold_hunt(goal, species, method, row_species=None):
+    """A Gold policy whose goal ``goal`` searches for ``species`` while the hunt's encounter row walks ``method``
+    for ``row_species`` (``species`` unless given). Its hunt_casts is the Gen II policy's own."""
+    from pokesim.gen2.policy.menus import MenuPart
+    policy = hunting(goal, species)
+    policy.collection = {'target': {'method': method, 'species': species if row_species is None else row_species}}
+    policy.data = SimpleNamespace(items={'OLD_ROD': 58, 'GOOD_ROD': 59, 'SUPER_ROD': 61})
+    policy.hunt_casts = lambda menu: MenuPart.hunt_casts(policy, menu)
+    return policy
+
+
+def test_headbutts_inside_a_running_headbutt_hunt_are_left_to_its_budget():
+    # A Gold headbutt hunt for one target on Route 30 started Headbutt 65 times in a game hour, about one foe
+    # for each 1.4 headbutts, and tripped task_repeat at 64 while it caught. Like a rod's, a field hunt's cast is
+    # its budget's to judge (gen2/collection.py observe_search).
+    from pokesim.gen2.menus import FieldMove
+    for method, label in (('headbutt', 'HEADBUTT'), ('rock smash', 'ROCK SMASH')):
+        counters, policy = Invariants(2), gold_hunt('collection_field', 190, method)
+        tripped, frame = cast(counters, policy, 65, 0, FieldMove(0, label))
+        assert frame < 60 * MINUTE and tripped == []
+        assert counters.report()['task_repeat'] == [0, None]
+
+
+def test_headbutts_outside_a_running_headbutt_hunt_still_count():
+    from pokesim.gen2.menus import FieldMove
+    # No hunt goal runs, though the hunt's row is kept.
+    counters, policy = Invariants(2), gold_hunt('collection_wait', None, 'headbutt', row_species=190)
+    tripped, _ = cast(counters, policy, 65, 0, FieldMove(0, 'HEADBUTT'))
+    assert tripped == ['task_repeat']
+    assert counters.tripped['task_repeat'] == 'the FieldMove 0 HEADBUTT menu task started 65 times in 60 game minutes, more than 64'
+    # The goal searches for another target than the hunt's row, so the headbutts are another hunt's key.
+    counters, policy = Invariants(2), gold_hunt('collection_field', 74, 'headbutt', row_species=190)
+    tripped, _ = cast(counters, policy, 65, 0, FieldMove(0, 'HEADBUTT'))
+    assert tripped == ['task_repeat']
+    assert counters.tripped['task_repeat'] == ('the FieldMove 0 HEADBUTT hunt:74 menu task started 65 times in 60 game minutes, '
+                                               'more than 64')
+
+
+def test_a_cast_of_another_method_inside_a_hunt_still_counts():
+    from pokesim.gen2.menus import FieldMove, Use
+    for method, task in (('headbutt', Use(61)), ('headbutt', FieldMove(0, 'ROCK SMASH')), ('rock smash', FieldMove(0, 'HEADBUTT')),
+                         ('super rod', FieldMove(0, 'HEADBUTT')), ('super rod', Use(59)), ('grass', FieldMove(0, 'HEADBUTT'))):
+        goal = 'collection_fish' if method.endswith('rod') else 'collection_hunt' if method == 'grass' else 'collection_field'
+        counters, policy = Invariants(2), gold_hunt(goal, 190, method)
+        tripped, _ = cast(counters, policy, 65, 0, task)
+        assert tripped == ['task_repeat'], (method, task)
+
+
+def test_each_gold_hunt_method_names_the_cast_it_starts_encounters_with():
+    from pokesim.gen2.collection import HUNT_METHODS, method_cast
+    from pokesim.gen2.menus import FieldMove, Use
+    policy = SimpleNamespace(data=SimpleNamespace(items={'OLD_ROD': 58, 'GOOD_ROD': 59, 'SUPER_ROD': 61}))
+    assert {method: method_cast(policy, method) for method in HUNT_METHODS} == {
+        'grass': None, 'surf': None, 'old rod': (Use, 58), 'good rod': (Use, 59), 'super rod': (Use, 61),
+        'headbutt': (FieldMove, 'HEADBUTT'), 'rock smash': (FieldMove, 'ROCK SMASH')}
+
+
 def gen1_casts(counters, rod, casts, hunt_rod):
     """Cast ``rod`` ``casts`` times in a Red policy whose fish hunt casts ``hunt_rod``, None with no hunt
     running, 20 frames apart. Returns what tripped."""
-    policy = SimpleNamespace(shortcut=SimpleNamespace(machine=None, key=None), hunt_rod=hunt_rod)
+    policy = SimpleNamespace(shortcut=SimpleNamespace(machine=None, key=None),
+                             hunt_casts=lambda menu: hunt_rod is not None and menu.item == hunt_rod)
     tripped = []
     for step in range(casts):
         policy.shortcut.machine, policy.shortcut.key = None, None
@@ -196,27 +254,23 @@ def test_casts_inside_a_running_fish_hunt_are_left_to_its_budget_in_both_games()
     counters = Invariants(1)
     assert gen1_casts(counters, 78, 200, hunt_rod=78) == []
     assert counters.report()['task_repeat'] == [0, None]
-    counters, policy = Invariants(2), hunting('collection_fish', 148)
-    policy.hunt_rod = 61
-    tripped, _ = cast(counters, policy, 65, 0)
+    from pokesim.gen2.menus import Use
+    counters, policy = Invariants(2), gold_hunt('collection_fish', 148, 'super rod')
+    tripped, _ = cast(counters, policy, 65, 0, Use(61))
     assert tripped == [] and counters.report()['task_repeat'] == [0, None]
 
 
-def test_each_game_names_the_rod_only_its_running_fish_hunt_casts():
-    from pokesim.gen2.collection import hunt_rod
+def test_red_names_only_its_running_fish_hunts_rod_as_a_hunt_cast():
+    # Red, Blue and Yellow walk into their grass and Surf encounters, so a rod is their only hunt cast.
     from pokesim.policies.strategic import StrategicPolicy
     from pokesim.strategy_data import ITEMS
     red = StrategicPolicy(1)
     red.collection.project = {'method': 'fish', 'species': 129, 'map': 0, 'rod': 'SUPER_ROD', 'key': 'k'}
     red.goal = SimpleNamespace(key='collect_hunt')
-    assert red.hunt_rod == ITEMS['SUPER_ROD']
+    assert red.hunt_casts(SimpleNamespace(item=ITEMS['SUPER_ROD'])) is True
+    assert red.hunt_casts(SimpleNamespace(item=ITEMS['GOOD_ROD'])) is False
     red.goal = SimpleNamespace(key='collect_train')
-    assert red.hunt_rod is None
-    gold = SimpleNamespace(goal=SimpleNamespace(key='collection_fish'), collection={'target': {'method': 'super rod'}},
-                           data=SimpleNamespace(items={'SUPER_ROD': 61}))
-    assert hunt_rod(gold) == 61
-    gold.goal = SimpleNamespace(key='fish_surf')
-    assert hunt_rod(gold) is None
+    assert red.hunt_casts(SimpleNamespace(item=ITEMS['SUPER_ROD'])) is False
 
 
 def test_a_cast_with_no_fish_hunt_running_still_counts_in_both_games():
@@ -227,9 +281,9 @@ def test_a_cast_with_no_fish_hunt_running_still_counts_in_both_games():
     counters = Invariants(1)
     assert gen1_casts(counters, 20, 200, hunt_rod=78) == ['task_repeat']
     # A Gold party that fishes for a Pokémon to teach Surf (goal fish_surf) runs no hunt.
-    counters, policy = Invariants(2), hunting('fish_surf', None)
-    policy.hunt_rod = None
-    tripped, _ = cast(counters, policy, 65, 0)
+    from pokesim.gen2.menus import Use
+    counters, policy = Invariants(2), gold_hunt('fish_surf', None, 'super rod', row_species=148)
+    tripped, _ = cast(counters, policy, 65, 0, Use(61))
     assert tripped == ['task_repeat']
     assert counters.tripped['task_repeat'] == 'the Use 61 menu task started 65 times in 60 game minutes, more than 64'
 

@@ -4,7 +4,7 @@ Seven classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
-- task_repeat: one menu task started outside battle and outside a running fish hunt's casts, per 60 game
+- task_repeat: one menu task started outside battle and outside a running hunt's own casts, per 60 game
   minutes, or one trade preparation phase begun, per preparation, or either held past a game-minute budget
   in one stretch.
 - back_outs: back-outs of a screen, per 60 game minutes, whatever their screen or cause. A trip names the
@@ -314,11 +314,12 @@ def menu_task(policy):
 
 
 def hunt_cast(policy, menu):
-    """Whether ``menu`` casts the rod a running fish hunt fishes with, the policy's ``hunt_rod``. The hunt's
-    own budget ends a hunt (policies/collection.py spend_budget, gen2/collection.py observe_search), as the
-    battle timeout ends a battle. A Red hunt cast 169 times inside its budget in one game hour."""
-    rod = getattr(policy, 'hunt_rod', None)
-    return rod is not None and getattr(menu, 'item', None) == rod
+    """Whether ``menu`` is the running hunt's own cast, as the policy's ``hunt_casts`` tells it: a rod in every
+    game, and Headbutt or Rock Smash in Gold, Silver and Crystal. The hunt's own budget ends a hunt
+    (policies/collection.py spend_budget, gen2/collection.py observe_search), as the battle timeout ends a
+    battle. A Red hunt cast 169 times inside its budget in one game hour, and a Gold headbutt hunt 65 times."""
+    casts = getattr(policy, 'hunt_casts', None)
+    return menu is not None and casts is not None and casts(menu) is True
 
 
 def label(key):
@@ -784,8 +785,8 @@ class Invariants:
         if self.stood:
             self.quiet.climbed(frame, STAND_DOWN)
         menu, key = menu_task(policy)
-        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle. A fish
-        # hunt's cast is its budget's to judge. A cast still held too long trips task_minutes.
+        # Each battle turn begins a move or ball task, and the battle timeout already judges a battle. A running
+        # hunt's own cast is its budget's to judge. A cast still held too long trips task_minutes.
         outside = not getattr(snapshot, 'in_battle', 0)
         counted = outside and not hunt_cast(policy, menu)
         self.look_held(self.task, 'task', menu, label(key), frame, outside, found, counted=counted)
