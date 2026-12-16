@@ -217,8 +217,9 @@ def test_a_folder_a_failed_trial_left_is_emptied_before_the_next_trial(tmp_path,
     assert (work / 'commit').read_text(encoding='utf-8') == 'a' * 40 + '\n'
 
 
-@pytest.mark.parametrize('owner, containers, problem', [(False, '', 'is not empty'),
-                                                        (True, 'f00d\n', 'container is left from another trial')])
+@pytest.mark.parametrize('owner, containers, problem', [(None, '', 'is not empty'),
+                                                        ('smoke', '', 'is not empty'),
+                                                        ('trial', 'f00d\n', 'container is left from another trial')])
 def test_a_folder_the_trial_did_not_make_or_a_left_container_still_refuses(tmp_path, monkeypatch, owner, containers,
                                                                            problem):
     work = tmp_path / 'work'
@@ -226,6 +227,8 @@ def test_a_folder_the_trial_did_not_make_or_a_left_container_still_refuses(tmp_p
     (work / 'notes.txt').write_text('mine', encoding='utf-8')
     if owner:
         (work / 'commit').write_text('b' * 40 + '\n', encoding='utf-8')
+    if owner == 'smoke':
+        (work / 'owner.json').write_text('{"kind": "smoke"}', encoding='utf-8')
     stopped, commands = stopped_trial(tmp_path, monkeypatch, containers)
     assert problem in stopped
     assert (work / 'notes.txt').exists()

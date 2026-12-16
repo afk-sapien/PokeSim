@@ -1033,28 +1033,77 @@ def test_a_failed_prune_prints_one_line_and_never_fails_its_caller(monkeypatch, 
     assert len(capsys.readouterr().out.splitlines()) == 1
 
 
-def test_fetch_copies_the_newest_host_backup_checks_it_and_marks_the_copy(tmp_path, monkeypatch):
+def host_backups(tmp_path, monkeypatch):
+    """Fake ssh and scp onto a host folder holding new.tar.gz. Set 'claimed' to fake the host's sha256, and 'cut'
+    to make the next archive copy die part way."""
     host = tmp_path / 'host' / 'backups'
     host.mkdir(parents=True)
     (host / 'new.tar.gz').write_bytes(b'backup')
     (host / 'new.json').write_text('{}', encoding='utf-8')
-    fetched(live_soak.soak_root() / 'backups', 'old', 1, 'f' * 64)
-    claimed = []
+    state = {'claimed': None, 'cut': False}
 
     def run(command, **kwargs):
         if command[0] == 'scp':
-            for source in command[2:-1]:
-                (Path(command[-1]) / Path(source).name).write_bytes((host / Path(source).name).read_bytes())
+            data = (host / Path(command[-2]).name).read_bytes()
+            Path(command[-1]).write_bytes(data[:2] if state['cut'] else data)
+            if state['cut']:
+                state['cut'] = False
+                raise subprocess.CalledProcessError(1, command)
             return SimpleNamespace(returncode=0, stdout='')
-        digest = claimed[0] if claimed else live_soak.checksum(host / 'new.tar.gz')
+        digest = state['claimed'] or live_soak.checksum(host / 'new.tar.gz')
         return SimpleNamespace(returncode=0, stdout='backups/new.tar.gz\n' if 'ls -t' in command[-1] else f'{digest}  x\n')
 
     monkeypatch.setattr(live_soak.subprocess, 'run', run)
-    assert live_soak.fetch(SimpleNamespace(host='host', folder='/srv/app')) == 0
+    return state
+
+
+def fetch():
+    return live_soak.fetch(SimpleNamespace(host='host', folder='/srv/app'))
+
+
+def test_fetch_copies_the_newest_host_backup_checks_it_and_marks_the_copy(tmp_path, monkeypatch):
+    state = host_backups(tmp_path, monkeypatch)
     backups = live_soak.soak_root() / 'backups'
+    fetched(backups, 'old', 1, 'f' * 64)
+    state['claimed'] = 'e' * 64
+    with pytest.raises(SystemExit, match='sha256'):
+        fetch()
+    assert 'new.tar.gz' not in names(backups)
+    state['claimed'] = None
+    assert fetch() == 0
     assert names(backups) == ['new.json', 'new.tar.gz', f'new.tar.gz.{live_soak.MARKER}']
     marker = json.loads((backups / f'new.tar.gz.{live_soak.MARKER}').read_text(encoding='utf-8'))
-    assert marker['source'] == 'new.tar.gz' and marker['sha256'] == live_soak.checksum(host / 'new.tar.gz')
-    claimed.append('e' * 64)
+    assert marker['source'] == 'new.tar.gz' and marker['sha256'] == live_soak.checksum(backups / 'new.tar.gz')
+
+
+def test_fetch_after_a_copy_that_died_part_way_leaves_only_the_good_copy(tmp_path, monkeypatch):
+    state = host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    state['cut'] = True
+    with pytest.raises(subprocess.CalledProcessError):
+        fetch()
+    assert 'new.tar.gz' not in names(backups)
+    assert fetch() == 0
+    assert names(backups) == ['new.json', 'new.tar.gz', f'new.tar.gz.{live_soak.MARKER}']
+    assert (backups / 'new.tar.gz').read_bytes() == b'backup'
+
+
+def test_fetch_leaves_a_hand_placed_copy_of_the_same_backup_unmarked(tmp_path, monkeypatch, capsys):
+    host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    backups.mkdir(parents=True)
+    (backups / 'new.tar.gz').write_bytes(b'backup')
+    assert fetch() == 0
+    assert names(backups) == ['new.tar.gz']
+    assert capsys.readouterr().out.splitlines()[-1] == str(backups / 'new.tar.gz')
+
+
+def test_fetch_refuses_and_keeps_a_copy_of_the_same_name_with_another_sha256(tmp_path, monkeypatch):
+    host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    backups.mkdir(parents=True)
+    (backups / 'new.tar.gz').write_bytes(b'hand placed')
     with pytest.raises(SystemExit, match='sha256'):
-        live_soak.fetch(SimpleNamespace(host='host', folder='/srv/app'))
+        fetch()
+    assert names(backups) == ['new.tar.gz']
+    assert (backups / 'new.tar.gz').read_bytes() == b'hand placed'
