@@ -3,7 +3,6 @@
 The journal titles come from the real producers, so a change to a title breaks these tests and not
 only the gate.
 """
-import fcntl
 import json
 import os
 import sqlite3
@@ -15,15 +14,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_store_busy import wal_only_rows
 
-from pokesim.events import release_title
-from pokesim.gen2.rewards import gift_title as gen2_gift_title
-from pokesim.ram import SPECIES_NAMES
-from pokesim.runtime.reward_delivery import gift_title
-from pokesim.strategy_data import SPECIES
-from tools import image_trial, live_soak
-from tools.stage_ladder import attempt
+# The soak tools lock with fcntl, which Windows lacks. The linux_host mark skips every test here off Linux,
+# but Windows still collects the module, so it skips at the import.
+fcntl = pytest.importorskip('fcntl', reason='the soak tools are Linux host tools')
+from test_store_busy import wal_only_rows  # noqa: E402
+
+from pokesim.events import release_title  # noqa: E402
+from pokesim.gen2.rewards import gift_title as gen2_gift_title  # noqa: E402
+from pokesim.ram import SPECIES_NAMES  # noqa: E402
+from pokesim.runtime.reward_delivery import gift_title  # noqa: E402
+from pokesim.strategy_data import SPECIES  # noqa: E402
+from tools import image_trial, live_soak  # noqa: E402
+from tools.stage_ladder import attempt  # noqa: E402
 
 pytestmark = pytest.mark.linux_host
 

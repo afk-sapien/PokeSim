@@ -10,10 +10,14 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_store_busy import wal_only_rows
 
-from pokesim.app.coordinator import SUMMARY
-from tools import image_trial
+# tools/image_trial.py imports tools/live_soak.py, which locks with fcntl. Windows lacks it, and the linux_host
+# mark skips every test here off Linux, but Windows still collects the module, so it skips at the import.
+pytest.importorskip('fcntl', reason='the soak tools are Linux host tools')
+from test_store_busy import wal_only_rows  # noqa: E402
+
+from pokesim.app.coordinator import SUMMARY  # noqa: E402
+from tools import image_trial  # noqa: E402
 
 pytestmark = pytest.mark.linux_host
 
