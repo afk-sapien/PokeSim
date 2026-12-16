@@ -107,7 +107,7 @@ class BattlePart:
                    and needed in self.data.species.get(catch_species, {}).get('machines', []))
         # A linked adventure's request asks keeps_another below, which counts held copies per letter and DVs.
         requested = bool(self.demand.get(catch_species))
-        requested |=(catch_species in self.collection.get('prerequisites', ())
+        requested |= (catch_species in self.collection.get('prerequisites', ())
                       and not any(mon.species == catch_species and not mon.egg
                                   for mon in snapshot.party + snapshot.stored))
         own_rule = False
