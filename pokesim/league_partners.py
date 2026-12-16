@@ -68,8 +68,12 @@ def resolve(value, mons, *, allow_rename=True):
         sig = signature(mon)
         if sig:
             groups[sig].append(i)
+    # One pass over the records finds every group's, not one pass per group.
+    by_sig = defaultdict(list)
+    for key, entry in value['partners'].items():
+        by_sig[entry['signature']].append(key)
     for sig, indices in groups.items():
-        entries = {key: entry for key, entry in value['partners'].items() if entry['signature'] == sig}
+        entries = {key: value['partners'][key] for key in by_sig[sig]}
         names = Counter(nickname(mons[i]) for i in indices)
         used = set()
         pending = []
@@ -215,17 +219,21 @@ def _merge_counts(entry, incoming):
     entry['incomplete'] = entry.get('incomplete', False) or incoming.get('incomplete', False)
 
 
-def totals(value, entry, legacy):
+def prefixes(value):
+    """How many records share each legacy key, the DV part of a signature."""
+    return Counter(entry['signature'].split(':')[0] for entry in value['partners'].values())
+
+
+def totals(value, entry, legacy, shared=None):
     counts = dict(entry.get('counts', {}))
     old_key = entry.get('signature', '').split(':')[0]
     old = legacy.get('partners', {}).get(old_key, {})
-    candidates = [row for row in value['partners'].values()
-                  if row['signature'].split(':')[0] == old_key]
+    shared = prefixes(value) if shared is None else shared
     incomplete = bool(entry.get('incomplete'))
     for origin, count in old.get('counts', {}).items():
         if origin == value['origin'] and value.get('history_complete'):
             continue
-        if len(candidates) == 1 and not old.get('ambiguous'):
+        if shared[old_key] == 1 and not old.get('ambiguous'):
             counts[origin] = max(counts.get(origin, 0), count)
         elif count > counts.get(origin, 0):
             incomplete = True
@@ -242,9 +250,10 @@ def apply(payload, store):
     storage = payload.get('storage')
     boxed = [dict(mon) for mon in (storage or {}).get('pokemon', ())]
     keys = resolve(value, party + boxed)
+    shared = prefixes(value)
     for mon, key in zip(party + boxed, keys):
         entry = value['partners'].get(key, {})
-        counts, incomplete = totals(value, entry, legacy)
+        counts, incomplete = totals(value, entry, legacy, shared)
         known = bool(key and not entry.get('ambiguous'))
         mon['elite_four_wins'] = sum(counts.values()) if known else None
         mon['elite_four_wins_incomplete'] = incomplete
