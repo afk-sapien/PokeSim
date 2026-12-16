@@ -758,6 +758,7 @@ def test_facts_keep_an_answer_until_its_inputs_or_arguments_change():
 
 
 def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(monkeypatch):
+    from pokesim import pcvalue
     from pokesim.gen2 import release
     from pokesim.gen2.facts import Facts
     from pokesim.gen2.policy.storage import StoragePart
@@ -768,6 +769,8 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
         ratings.append(bool(extra))
         return rate(policy, snapshot, **extra)
     monkeypatch.setattr(release, 'release_rated', counted)
+    added, adding = [], pcvalue.Rating.adding
+    monkeypatch.setattr(pcvalue.Rating, 'adding', lambda rating, extra: added.append(extra) or adding(rating, extra))
     noted = []
 
     class Policy(StoragePart):
@@ -784,14 +787,14 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     policy, rarest = Policy(), (0, 0, 9, 14, 15)
     view = snapshot([mon(16, dvs=even(8))])
     policy.pc_rated(view)
-    # Every battle step asks again with the same wild DVs. The PC is rated with the catch once, apart
-    # from the plain rating, and every step still notes the catch on the goal watch.
+    # Every battle step asks again with the same wild DVs. The PC is rated with the catch once, by adding
+    # its row to the plain rating, and every step still notes the catch on the goal watch.
     assert all(release.keeps_another(policy, view, 16, dvs=rarest) for _ in range(3))
     policy.pc_rated(view)
-    assert ratings == [False, True] and noted == [(16, rarest)] * 3
+    assert ratings == [False] and len(added) == 1 and noted == [(16, rarest)] * 3
     release.keeps_another(policy, view, 16, dvs=even(2))
     release.keeps_another(policy, snapshot([mon(16, dvs=even(9))]), 16, dvs=even(2))
-    assert ratings == [False, True, True, True] and len(noted) == 5
+    assert ratings == [False, False] and len(added) == 3 and len(noted) == 5
 
 
 def test_a_better_dv_hunt_keeps_only_a_copy_the_pc_keeps(monkeypatch):

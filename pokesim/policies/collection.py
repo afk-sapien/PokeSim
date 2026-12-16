@@ -10,7 +10,7 @@ from ..pokemon import experience_at_level
 from ..investment import automatic_trade_protected, training_investment, potential_power, rarity, SEARCH_BUDGET
 from ..pcvalue import RARITY_STEP
 from ..stalls import FRAMES_PER_GAME_MINUTE, GATE_QUIET
-from functools import lru_cache, partial
+from functools import cache, lru_cache, partial
 from ..game_data import current_variant, load
 
 from .progression import GRASS_TILES, Goal
@@ -1148,16 +1148,16 @@ class Collection:
         left standing (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
         self.peer_demand = dict(requests)
 
-    def keeps_worst_copy(self, s, species):
+    def keeps_worst_copy(self, s, species, rated=None):
         """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt
         may meet (pcvalue.WORST_WILD), with the PC rated as the next release rates it. A hunt for a copy a
         linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
         once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
         test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
         and one free box slot, where the battle keeps only an upgrade. Gen II's release.keeps_worst_copy is
-        the same test."""
+        the same test. ``rated`` is as in improves."""
         from ..pcvalue import WORST_WILD
-        return catch_worth(s, species, WORST_WILD, lambda extra: self.pc_rated(s, extra=extra)).keep
+        return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra))).keep
 
     def repeat_target(self, species, map_id=None, snapshot=None, dvs=None, rated=None, watch=None):
         """The species a wild battle should catch as a repeat, or None.
@@ -2024,9 +2024,12 @@ class Collection:
         # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
         hunted, kept = {}, {}
 
+        rated = cache(partial(self.pc_rated, s))
+
         def catch_rated(extra):
-            # The PC with a wild copy's row, rated as the battle's catch rule rates it (improves).
-            return self.pc_rated(s, extra=extra)
+            # The PC with a wild copy's row, rated as the battle's catch rule rates it (improves): the PC
+            # once a pass, then only what the copy changes (Rating.adding).
+            return rated().adding(extra)
 
         held_individuals = [asdict(mon) for mon in s.party] + s.storage_entries()
         # A quality hunt is valued by the species' best copy as the PC rates it (investment.rarity).
@@ -2101,7 +2104,7 @@ class Collection:
                     # alone opened it with the adventure's own copy and the peer's both held, and the battle
                     # then ran from each copy no rarer than the held ones.
                     if dex(sid) in s.owned and self.demand().get(dex(sid)) and sid not in kept:
-                        kept[sid] = self.keeps_worst_copy(s, sid)
+                        kept[sid] = self.keeps_worst_copy(s, sid, catch_rated)
                     project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False)
                 if mode in REPEATABLE and dex(sid) in s.owned:
                     # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second

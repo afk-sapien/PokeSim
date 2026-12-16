@@ -54,13 +54,14 @@ class StoragePart:
         and the owner's requests. Kept in the facts until rating_key changes, so a waiting request does
         not rate the whole PC on every decision. A rating with extra League reward ``marks`` or ``extra``
         rows is kept apart, the latest one, so a wild battle rates the PC with its catch once per
-        encounter and not on every battle step."""
+        encounter and not on every battle step. Rows alone are added to the kept rating (Rating.adding)."""
         from ..release import release_rated
         key = self.rating_key(snapshot)
+        plain = lambda: self.facts.answer('pc rating', key, lambda: release_rated(self, snapshot))  # noqa: E731
         if marks or extra:
             return self.facts.answer('pc rating with extra', key, lambda marks, extra: release_rated(
-                self, snapshot, marks=marks, extra=extra), marks, extra)
-        return self.facts.answer('pc rating', key, lambda: release_rated(self, snapshot))
+                self, snapshot, marks=marks, extra=extra) if marks else plain().adding(extra), marks, extra)
+        return plain()
 
     def release_target(self, snapshot):
         """The spare duplicate to release next straight from the box, or None."""

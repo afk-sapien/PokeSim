@@ -233,12 +233,12 @@ def _rank(rated):
 class Rating(list):
     """Rated rows in the order given, and the ``inputs`` they were rated with, which a trade ships so
     another adventure rates an offer as this PC would (trade/worth.py shipped). ``copies`` counts the
-    copies by group (an Unown by letter), and ``needed`` gives how many of a species the PC keeps
-    (copies_needed)."""
+    copies by group (an Unown by letter) and ``held`` by dex number, ``needed`` gives how many of a species
+    the PC keeps (copies_needed), and ``unrated`` marks a PC no rarity could be read for."""
 
-    def __init__(self, rows, inputs, copies, needed):
+    def __init__(self, rows, inputs, copies, needed, held, unrated=False):
         super().__init__(rows)
-        self.inputs, self.needed = inputs, needed
+        self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
         # Each Unown letter keeps its own copies, so a trade may give one only past its letter's own, and
         # the letter holding the most counts. All letters together left a peer's hunt shut with one A and
         # one B held. The hunts ask for each species they weigh, so this is counted once.
@@ -251,6 +251,25 @@ class Rating(list):
         adventure lacks opens only while one is short, so its battle keeps each copy it meets."""
         return max(0, self.needed(dex) - self.fullest[dex])
 
+    def adding(self, extra):
+        """This rating with the ``extra`` rows last, as rate rates them all, for a hunt that asks it of each
+        species it weighs. A copy changes only its own group and, through family_need, the copies its earlier
+        stages keep, so only those groups are rated again, and with no rarity every row is marked (rate)."""
+        entries = [row.entry for row in self] + list(extra)
+        if self.unrated:
+            return rate(entries, self.inputs)
+        held = self.held + Counter(entry.dex for entry in extra if not entry.egg)
+        needed = copies_needed(held, self.inputs)
+        moved = {dex for dex in held if needed(dex) != self.needed(dex)}
+        groups = {entry.group for entry in extra}
+        again = [entry for entry in entries if entry.group in groups or entry.dex in moved]
+        try:
+            fresh = dict(zip(again, _rate(again, self.inputs, needed)))
+        except RatingUnavailable:
+            return rate(entries, self.inputs)
+        return Rating([fresh.get(entry, row) for entry, row in zip(entries, [*self, *extra])], self.inputs,
+                      self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+
 
 def rate(entries, inputs=Inputs()):
     """Score every Pokémon and mark which ones may go. Returns Rated rows in the order given, as a Rating.
@@ -259,13 +278,15 @@ def rate(entries, inputs=Inputs()):
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
     The only copy of a species keeps its reason, so a request still needs the last-copy confirm."""
     copies = Counter(entry.group for entry in entries if not entry.egg)
-    needed = copies_needed(Counter(entry.dex for entry in entries if not entry.egg), inputs)
+    held = Counter(entry.dex for entry in entries if not entry.egg)
+    needed = copies_needed(held, inputs)
     try:
-        return Rating(_rate(entries, inputs, needed), inputs, copies, needed)
+        return Rating(_rate(entries, inputs, needed), inputs, copies, needed, held)
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)
-        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, copies, needed)
+        return Rating([Rated(entry, 0, [], 'floor', reason(entry)) for entry in entries], inputs, copies, needed, held,
+                      unrated=True)
 
 
 def copies_needed(held, inputs=Inputs()):

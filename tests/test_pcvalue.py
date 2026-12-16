@@ -364,6 +364,66 @@ def test_an_open_hunt_locks_its_best_candidate():
     assert found.keep and found.reason == 'Rarer' and pcvalue.locked(rate([*held, mon(16, (0, 2), dvs=RAREST)], hunt)[-1])
 
 
+FAMILIES = {7: (8,), 8: (9,), 16: (17,), 43: (44,), 44: (45, 182), 133: (134, 135, 196), 147: (148,)}
+SPECIES = (7, 8, 9, 16, 17, 19, 43, 44, 45, 182, 133, 134, 135, 196, pcvalue.UNOWN, 147, 148)
+
+
+def random_pc(seed):
+    """A PC with evolution families, Unown letters, eggs, party, team, Keep, plan, stock, trade, request and
+    trained rows, and the Inputs a release reads it with."""
+    from collections import Counter
+    rng = random.Random(seed)
+    # Some species are not held, so a copy of a later stage changes what its earlier stages keep.
+    present = rng.sample(SPECIES, rng.randint(3, 10))
+    entries = []
+    for index in range(rng.randint(20, 70)):
+        dex = rng.choice(present)
+        dvs = rng.choice([(), PLAIN, SHINY, tuple(rng.randrange(16) for _ in range(5))])
+        entries.append(Entry(None if index < 6 else divmod(index, 20), pcvalue.group(dex, dvs), f'#{dex}',
+                             rng.randint(2, 100), rng.randrange(10 ** 6), dvs, (rng.choice([0, 0, 70000]),) * 5,
+                             egg=rng.random() < 0.05, origin=rng.choice(['caught', 'caught', 'gift', 'legendary', 'traded']),
+                             locked=rng.random() < 0.05, role=rng.random() < 0.05, stock=rng.random() < 0.15,
+                             requested=rng.choice(['', '', '', 'release', LAST_COPY]), trade=rng.random() < 0.1))
+    boxed = [entry for entry in entries if entry.slot and len(entry.dvs) == 5]
+    return entries, Inputs(
+        demand={7: 1, pcvalue.UNOWN: 1, 133: 2, 147: 1}, focus=frozenset({16, 147}), wishes=Counter({7: 1, 133: 2}),
+        favor=rng.choice([None, 'shiny', 'dvs']), team=frozenset((entry.dex, entry.dvs) for entry in boxed[:2]),
+        rarity=lambda dex, dvs: (dex * 31 + sum(value * 7 ** place for place, value in enumerate(dvs))) % 997 / 1000 + 0.001,
+        evolutions=FAMILIES, owned=frozenset(rng.sample(SPECIES, rng.randint(0, 4))))
+
+
+@pytest.mark.parametrize('seed', range(12))
+def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
+    import copy
+    entries, inputs = random_pc(seed)
+    base = rate(entries, inputs)
+    before = copy.deepcopy(list(base))
+    for dex in (*SPECIES, 150):
+        for dvs in ((), pcvalue.WORST_WILD, SHINY):
+            phantom = pcvalue.incoming(dex, f'#{dex}', 5, dvs=dvs, gift=dex == 133)
+            short, full = base.adding((phantom,)), rate([*entries, phantom], inputs)
+            assert list(short) == list(full)
+            assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
+            assert short.inputs is full.inputs
+            assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
+    # The short way shares the base's rows and writes none of them.
+    assert list(base) == before
+
+
+def test_one_more_copy_marks_every_row_when_the_pc_cannot_be_rated():
+    from pokesim.rarity import RatingUnavailable
+
+    def unreadable(dex, dvs):
+        raise RatingUnavailable('The cartridge could not be read.')
+    table = Inputs(rarity=unreadable)
+    unknown = [mon(16, (0, 0), dvs=()), mon(16, (0, 1), dvs=()), mon(17, (0, 2), dvs=())]
+    known = [mon(16, (0, 0)), mon(17, (0, 1))]
+    # A PC rated without DVs and a copy with them, then a PC already not rated and a copy with or without.
+    for held, dvs in ((unknown, PLAIN), (known, ()), (known, PLAIN)):
+        phantom = pcvalue.incoming(16, '#16', 5, dvs=dvs)
+        assert list(rate(held, table).adding((phantom,))) == list(rate([*held, phantom], table))
+
+
 def test_the_last_slot_takes_a_copy_twice_as_rare_while_the_pc_still_needs_copies():
     # The last free slot takes only an upgrade (reserve_allows): a shiny, or a copy twice as rare as the
     # rarest held. A copy the PC still needs is kept whatever its rank, and its rarity still makes it one.
