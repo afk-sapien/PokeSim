@@ -33,11 +33,16 @@ GEN1_BATTLE_FRAMES = {'grass': 748, 'surf': 748, 'fish': 1921, 'safari': 632}
 # hosted hunt line, which names the method, gives a real count per method.
 # - rods: q3 of n 3 good rod gaps in Gold (q1 1,972, median 3,052, q3 3,103); the old and super rods take it.
 # - grass: not measured (n 2 in Gold, 865 and 1,207), so it keeps FRAMES_PER_BATTLE.
-# - Surf and Rock Smash: not measured yet, FRAMES_PER_BATTLE.
-# - Headbutt: not measured; a bad tree (score 5 to 9 in the trainer's tree table, treemons.asm) gives a battle on
-#   one Headbutt in ten, at about 600 frames a Headbutt from the field move menu, plus the battle.
+# - Surf: n 66 gaps in Gold with only Surf hunts allowed (q1 1,236, median 1,629, q3 2,430), the median rounded
+#   up. The first battle after a Surf hunt starts comes later (n 18: q1 2,292, median 2,826, q3 4,993), as the
+#   walk to the water is in it.
+# - Rock Smash: not measured yet, FRAMES_PER_BATTLE.
+# - Headbutt: not measured (the same replay with only Headbutt hunts allowed offered none, n 0); a bad tree
+#   (score 5 to 9 in the trainer's tree table, treemons.asm) gives a battle on one Headbutt in ten, at about 600
+#   frames a Headbutt from the field move menu, plus the battle.
 GEN2_ROD_PACE = 3100
-GEN2_PACE = {'grass': FRAMES_PER_BATTLE, 'surf': FRAMES_PER_BATTLE, 'rock smash': FRAMES_PER_BATTLE,
+GEN2_SURF_PACE = 1700
+GEN2_PACE = {'grass': FRAMES_PER_BATTLE, 'surf': GEN2_SURF_PACE, 'rock smash': FRAMES_PER_BATTLE,
              'old rod': GEN2_ROD_PACE, 'good rod': GEN2_ROD_PACE, 'super rod': GEN2_ROD_PACE,
              'headbutt': 10 * 600 + FRAMES_PER_BATTLE}
 # What each catch costs on top of meeting the Pokémon: the throws, the box and the heal and restock
