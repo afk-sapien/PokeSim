@@ -319,6 +319,7 @@ each game with a full PC and 30 League gifts waiting. Notifications, trades and 
 dropped from the copy, and the inputs are hashed before and after each run, so a run never changes them.
 
 ```sh
+uv run --locked python tools/live_soak.py fetch HOST APP_FOLDER
 uv run --locked python tools/live_soak.py prepare backup.tar.gz --roms roms --ladders data/ladder
 uv run --locked python tools/live_soak.py smoke --candidate HEAD --roms roms
 uv run --locked python tools/live_soak.py run --candidate HEAD --deployed DEPLOYED_SHA --roms roms
@@ -329,6 +330,17 @@ The inputs, runs and reports live in the soak root, `LIVE_SOAK_ROOT`, by default
 `~/.local/share/pokesim-live-soak`, never in the checkout. They grow to about 100 GB, so on a machine
 with a small system disk set `LIVE_SOAK_ROOT` to a folder on a data drive, or make the default folder a
 link to one. `tools/image_trial.py` reads the same root.
+
+`fetch` copies the host's newest backup and its json into `backups` in the soak root under a partial name,
+checks the copy's sha256 against the host's, renames it and prints the copy's path. A copy already there under
+that name is left as it is: with the host's sha256 fetch prints its path, with another it refuses.
+
+`prepare`, `smoke`, `run` and `fetch` each write an `owner.json` marker in the folder they make (beside the
+copy for `fetch`), hold it locked while they run, and then remove older folders of their own kind: they keep the 2 newest smokes, always with the newest
+passing one, the 2 newest runs, the 2 newest inputs and the newest backup copy, ordered by the time
+inside the marker. A folder stays when it has no marker, another command holds its marker or a file in
+it, or a kept run names the inputs or a kept input names the backup. A prune that fails prints one line
+and the command goes on.
 
 `smoke` and `run` build each commit from its own archive, refuse a commit whose data schema is older
 than the copied data, and take the heavy load lock.

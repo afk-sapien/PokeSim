@@ -1,7 +1,7 @@
 """Run the exact image a deploy will ship, as a container with the host's compose file, on a copy of a
 cold backup of the host's app folder, before tools/deploy_host.sh may ship it.
 
-  python3 tools/image_trial.py run --candidate <full sha> --backup <cold backup .tar.gz> --work <empty folder>
+  python3 tools/image_trial.py run --candidate <full sha> --backup <cold backup .tar.gz> --work <folder>
                                    [--game-data <folder holding gen2/<game>>]
   python3 tools/image_trial.py check <full sha> <image tag>
   python3 tools/image_trial.py clean <full sha> <image tag>
@@ -59,7 +59,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
-from tools.live_soak import OWNER, reports_dir as soak_reports, same_tree_report, soak_root  # noqa: E402
+from tools.live_soak import (  # noqa: E402
+    MARKER, OWNER, hold, lock_alone, reports_dir as soak_reports, same_tree_report, soak_root)
 
 PROJECT = 'pokesim-trial'
 MIN_SECONDS = 30 * 60
@@ -297,13 +298,12 @@ def run(args):
         return gated
     sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
     backup, work = args.backup.resolve(), args.work.resolve()
-    if work.exists() and any(work.iterdir()):
+    # A folder with a commit file is a failed trial's, which the next trial empties. Any other stays, a soak
+    # folder (which has a commit file and owner.json) included.
+    leftover = work.exists() and any(work.iterdir())
+    if leftover and (_owner(work) is None or (work / MARKER).exists()):
         raise SystemExit(f'image trial: {work} is not empty')
-    work.mkdir(parents=True, exist_ok=True)
-    (work / OWNER).write_text(sha + '\n', encoding='utf-8')
     env = {key: os.environ[key] for key in DOCKER_ENV if key in os.environ}
-    trial = work / 'trial'
-    trial.mkdir()
     if subprocess.run(['docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={PROJECT}'],
                       capture_output=True, text=True, env=env).stdout.strip():
         raise SystemExit(f'image trial: a {PROJECT} container is left from another trial, remove it with '
@@ -311,13 +311,24 @@ def run(args):
     tag, version, schema = image_tag(sha)
     print(f'image trial: building {tag}', file=sys.stderr)
     built = build(sha, tag, version, schema)
+    if leftover:
+        with (work / OWNER).open(encoding='utf-8') as lock:
+            if not lock_alone(lock) or not remove_as_root(tag, work):
+                raise SystemExit(f'image trial: {work} is in use or could not be emptied')
+        print(f'image trial: emptied {work}, which a failed trial left', file=sys.stderr)
+    work.mkdir(parents=True, exist_ok=True)
+    (work / OWNER).write_text(sha + '\n', encoding='utf-8')
+    hold(work / OWNER)
+    hold(backup.with_name(f'{backup.name}.{MARKER}'))
+    trial = work / 'trial'
+    trial.mkdir()
     print(f'image trial: copying ./app from {backup.name}', file=sys.stderr)
     copy = extract(tag, backup, work)
     data = install_game_data(tag, work, args.game_data.resolve() if args.game_data else None)
     if data['missing']:
         raise SystemExit(f'image trial: {", ".join(data["missing"])} need Gen II game data with schema '
                          f'{data["schema"]} that {backup.name} does not hold, and the trial has no network to '
-                         f'download it. Run again on an empty --work with --game-data and a folder holding '
+                         f'download it. Run again with --game-data and a folder holding '
                          f'gen2/<game> for this commit, such as GEN2_DATA_DIR')
     if data['copied']:
         print(f'image trial: copied Gen II game data schema {data["schema"]} for {", ".join(data["copied"])}',
@@ -427,6 +438,13 @@ def _owner(path):
         return None
 
 
+def remove_as_root(tag, path):
+    """Remove a folder the container's user owns, as root through the image. True once it is gone."""
+    subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'rm',
+                    '-v', f'{path.parent}:/p', tag, '-rf', f'/p/{path.name}'], capture_output=True)
+    return not path.exists()
+
+
 def clean(args):
     """Remove the smoke and image trial work folders the commit's reports name. Each holds a copy of every
     adventure. A folder stays unless its commit file names the commit of the report that points at it, since
@@ -446,9 +464,7 @@ def clean(args):
             print(f'image trial: not {article} {name} work folder, kept: {folder}', file=sys.stderr)
             kept += 1
             continue
-        subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'rm',
-                        '-v', f'{path.parent}:/p', args.tag, '-rf', f'/p/{path.name}'], capture_output=True)
-        if path.exists():
+        if not remove_as_root(args.tag, path):
             print(f'image trial: could not remove the {name} work folder {path}', file=sys.stderr)
             kept += 1
         else:
@@ -463,8 +479,8 @@ def main(argv=None):
     running = commands.add_parser('run', help='play the image on a copy of a cold backup and write the report')
     running.add_argument('--candidate', required=True, help='the commit to build and deploy')
     running.add_argument('--backup', required=True, type=Path, help="a cold backup .tar.gz of the host's app folder")
-    running.add_argument('--work', required=True, type=Path, help='an empty folder for the copy, which '
-                         'tools/deploy_host.sh removes after a healthy deploy')
+    running.add_argument('--work', required=True, type=Path, help='an empty folder for the copy, or one a '
+                         'failed trial left, removed after a healthy deploy')
     running.add_argument('--minutes', type=int, default=MIN_SECONDS // 60, help='how long to run, 30 to pass')
     running.add_argument('--game-data', type=Path, help='Gen II game data to install when the commit wants data '
                          'the backup does not hold, a folder holding gen2/<game>')

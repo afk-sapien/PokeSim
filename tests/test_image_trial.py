@@ -1,6 +1,7 @@
 """tools/image_trial.py judges a container trial of the deploy image and gates the deploy on its report."""
 import io
 import json
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -178,6 +179,59 @@ def test_a_run_missing_game_data_never_starts_the_container(tmp_path, monkeypatc
     assert not [command for command in commands if 'compose' in command]
     # The folder names its run's commit, which a deploy's cleanup reads before it removes the folder.
     assert (tmp_path / 'work' / 'commit').read_text(encoding='utf-8') == 'a' * 40 + '\n'
+
+
+def stopped_trial(tmp_path, monkeypatch, containers=''):
+    """Run a trial up to its game data check, with docker faked. Removing a folder through the image removes it."""
+    commands = []
+    monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'soak'))
+    monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
+    monkeypatch.setattr(image_trial, 'git', lambda *args: 'a' * 40 + '\n')
+    monkeypatch.setattr(image_trial, 'image_tag', lambda sha: ('pokesim:0.7.0-local-aaaaaaa', '0.7.0', '7'))
+    monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
+    monkeypatch.setattr(image_trial, 'extract', lambda *args: {'url': 'https://app.example', 'wanted': 7})
+    monkeypatch.setattr(image_trial, 'install_game_data', lambda tag, work, data: {'schema': 7, 'missing': ['gold']})
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if 'rm' in command and command[command.index('rm') - 1] == '--entrypoint':
+            shutil.rmtree(tmp_path / 'work')
+        return SimpleNamespace(stdout=containers if command[:2] == ['docker', 'ps'] else '', returncode=0)
+
+    monkeypatch.setattr(image_trial.subprocess, 'run', run)
+    args = SimpleNamespace(candidate='main', backup=tmp_path / 'cold.tar.gz', work=tmp_path / 'work', minutes=30,
+                           game_data=None, argv=[])
+    with pytest.raises(SystemExit) as stopped:
+        image_trial.run(args)
+    return str(stopped.value), commands
+
+
+def test_a_folder_a_failed_trial_left_is_emptied_before_the_next_trial(tmp_path, monkeypatch):
+    work = tmp_path / 'work'
+    (work / 'trial').mkdir(parents=True)
+    (work / 'commit').write_text('b' * 40 + '\n', encoding='utf-8')
+    (work / 'app.sqlite').write_bytes(b'left by a failed trial')
+    stopped, commands = stopped_trial(tmp_path, monkeypatch)
+    assert 'gold need Gen II game data' in stopped
+    assert not (work / 'app.sqlite').exists()
+    assert (work / 'commit').read_text(encoding='utf-8') == 'a' * 40 + '\n'
+
+
+@pytest.mark.parametrize('owner, containers, problem', [(None, '', 'is not empty'),
+                                                        ('smoke', '', 'is not empty'),
+                                                        ('trial', 'f00d\n', 'container is left from another trial')])
+def test_a_folder_the_trial_did_not_make_or_a_left_container_still_refuses(tmp_path, monkeypatch, owner, containers,
+                                                                           problem):
+    work = tmp_path / 'work'
+    work.mkdir()
+    (work / 'notes.txt').write_text('mine', encoding='utf-8')
+    if owner:
+        (work / 'commit').write_text('b' * 40 + '\n', encoding='utf-8')
+    if owner == 'smoke':
+        (work / 'owner.json').write_text('{"kind": "smoke"}', encoding='utf-8')
+    stopped, commands = stopped_trial(tmp_path, monkeypatch, containers)
+    assert problem in stopped
+    assert (work / 'notes.txt').exists()
 
 
 @pytest.fixture

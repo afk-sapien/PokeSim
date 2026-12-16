@@ -1,5 +1,6 @@
 """Gate a deploy on a copy of the live adventures, and compare a candidate's play with the deployed commit's.
 
+    python tools/live_soak.py fetch HOST FOLDER
     python tools/live_soak.py prepare BACKUP --roms DIR
     python tools/live_soak.py smoke --candidate SHA --roms DIR
     python tools/live_soak.py run --candidate SHA --deployed SHA --roms DIR
@@ -29,11 +30,15 @@ A newer one migrates its own copy. The inputs are hashed before and after, so a 
 
 The private inputs, runs and reports live under LIVE_SOAK_ROOT, by default pokesim-live-soak in the user's
 data folder (XDG_DATA_HOME), never in the checkout. tools/image_trial.py reads the same root.
+``fetch`` copies the host's newest backup there. Each command marks the folder it makes as its own, holds
+the marker locked while it runs, and then removes older folders of its kind past KEEP. It never removes a
+folder without a marker, one another command holds, or one a kept folder names.
 """
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import hashlib
 import json
 import os
@@ -66,6 +71,11 @@ TRADE_PASS = 'trade-pass'
 # cleanup removes a folder only when this file names the commit of the report that points at it, since a
 # later run can reuse the path (tools/image_trial.py clean).
 OWNER = 'commit'
+# The JSON marker that makes a folder the soak's own to prune: its kind, the time it was written, and what it
+# names. A backup copy's sits beside it as <copy>.owner.json. Each command holds its markers locked while it runs.
+MARKER = 'owner.json'
+KEEP = {'smoke': 2, 'run': 2, 'inputs': 2, 'backup': 1}
+_HELD = []
 # Worker log lines a healthy run never writes. The soak's two hour runs write none.
 WORKER_ERROR = re.compile(r' ERROR |^Traceback')
 # The smoke also fails a refused save. Gen 1 logs one as a warning and falls back to an older save.
@@ -112,7 +122,75 @@ def checksum(path):
 def hashes(folder):
     folder = Path(folder)
     return {str(path.relative_to(folder)): checksum(path) for path in sorted(folder.rglob('*'))
-            if path.is_file() and path.name != 'manifest.json'}
+            if path.is_file() and path.name not in ('manifest.json', MARKER)}
+
+
+def hold(marker, **fields):
+    """Hold a shared lock on a folder's marker for the rest of this process, so no prune removes the folder, after
+    writing ``fields`` into it with the time when given. A folder without a marker is no prune's, so needs none."""
+    if fields:
+        Path(marker).write_text(json.dumps({'written': time.time(), **fields}) + '\n', encoding='utf-8')
+    elif not Path(marker).exists():
+        return
+    stream = Path(marker).open(encoding='utf-8')
+    fcntl.flock(stream, fcntl.LOCK_SH)
+    _HELD.append(stream)
+
+
+def lock_alone(stream):
+    """Take an exclusive lock on an open marker, or return False while another open of it holds a lock."""
+    try:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _stale(kind):
+    """The markers of the soak's own folders of one kind that a prune may remove: all but the newest KEEP[kind] by
+    the time inside each marker, never mtime, and none a kept folder names. The newest passing smoke always stays."""
+    root = soak_root()
+    folder, pattern = {'inputs': ('inputs', f'*/{MARKER}'), 'backup': ('backups', f'*.tar.gz.{MARKER}')}.get(
+        kind, ('runs', f'*/{MARKER}'))
+    mine = [(path, row) for path in (root / folder).glob(pattern) if (row := _read_report(path) or {}).get('kind') == kind]
+    mine.sort(key=lambda pair: pair[1].get('written', 0), reverse=True)
+    kept = mine[:KEEP[kind]]
+    if kind == 'smoke' and not any(row.get('passed') for _, row in kept):
+        kept[-1:] = [pair for pair in mine if pair[1].get('passed')][:1] or kept[-1:]
+    named = set()
+    if kind == 'inputs':
+        named = {(_read_report(path) or {}).get('inputs') for path in (root / 'runs').glob(f'*/{MARKER}')}
+    elif kind == 'backup':
+        named = {(_read_report(path) or {}).get('backup_sha256') for path in (root / 'inputs').glob('*/manifest.json')}
+    keep = {path for path, _ in kept}
+    return [path for path, row in mine if path not in keep
+            and (row.get('sha256') if kind == 'backup' else path.parent.name) not in named]
+
+
+def _remove(marker, kind):
+    """Remove one folder, or a backup copy with its json and marker, unless it is a link or someone holds it: a
+    lock on its marker, or a file under it another process has open."""
+    target = marker.with_name(marker.name.removesuffix(f'.{MARKER}')) if kind == 'backup' else marker.parent
+    with marker.open(encoding='utf-8') as lock:
+        if not lock_alone(lock) or target.is_symlink() or holders(target):
+            print(f'prune: {target} is a link or in use, kept')
+            return
+        if kind == 'backup':
+            for path in (target, target.with_name(target.name.removesuffix('.tar.gz') + '.json'), marker):
+                path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(target)
+    print(f'prune: removed {target}')
+
+
+def prune(kind):
+    """Remove the soak's own older folders of one kind. A prune only frees space, so a failure prints one line
+    and never fails the command that pruned."""
+    try:
+        for marker in _stale(kind):
+            _remove(marker, kind)
+    except Exception as error:
+        print(f'prune {kind}: stopped, {error}')
 
 
 def species_key(name):
@@ -183,6 +261,7 @@ def prepare(args):
     out = (args.out or soak_root() / 'inputs' / backup.name.removesuffix('.tar.gz')).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists, remove it or pass --out')
+    hold(backup.with_name(f'{backup.name}.{MARKER}'))
     backup_hash = checksum(backup)
     scratch = out.parent / f'.{out.name}-registry'
     scratch.mkdir(parents=True, exist_ok=False)
@@ -201,7 +280,41 @@ def prepare(args):
     manifest = {'backup': backup.name, 'backup_sha256': backup_hash, 'schema': schema, 'adventures': running,
                 'rungs': rungs, 'files': hashes(out)}
     (out / 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8')
+    hold(out / MARKER, kind='inputs', backup_sha256=backup_hash)
     print(f'{len(running)} adventures and {len(rungs)} rungs in {out}, {len(manifest["files"])} files hashed')
+    prune('inputs')
+    return 0
+
+
+def fetch(args):
+    """Copy the host's newest backup and its json into the soak's backups folder under a fixed partial name, check
+    the copy's sha256 against the host's, then give it its name, mark it as the soak's own and prune older copies.
+    A copy already there under that name is left as it is. Prints the copy's path last."""
+    def ssh(command):
+        return subprocess.run(['ssh', args.host, command], capture_output=True, text=True, check=True).stdout.strip()
+
+    newest = ssh(f"cd '{args.folder}' && ls -t backups/*.tar.gz | grep -v '^backups/rewind-undo-' | head -1")
+    if not newest:
+        raise SystemExit('fetch: the host has no backup')
+    backups = soak_root() / 'backups'
+    backups.mkdir(parents=True, exist_ok=True)
+    copy, there = backups / Path(newest).name, ssh(f"sha256sum '{args.folder}/{newest}'").split()[0]
+    if copy.exists():
+        if checksum(copy) != there:
+            raise SystemExit(f"fetch: {copy} is there and its sha256 differs from the host's, kept it")
+        print(copy)
+        return 0
+    # The next fetch overwrites a partial copy that a failed one left.
+    pairs = [(newest, '.fetch-partial.tar.gz'), (f'{newest.removesuffix(".tar.gz")}.json', '.fetch-partial.json')]
+    for source, partial in pairs:
+        subprocess.run(['scp', '-q', f'{args.host}:{args.folder}/{source}', str(backups / partial)], check=True)
+    if checksum(backups / pairs[0][1]) != there:
+        raise SystemExit("fetch: the copy's sha256 differs from the host's")
+    for source, partial in pairs:
+        (backups / partial).replace(backups / Path(source).name)
+    hold(copy.with_name(f'{copy.name}.{MARKER}'), kind='backup', source=copy.name, sha256=there)
+    prune('backup')
+    print(copy)
     return 0
 
 
@@ -1383,7 +1496,8 @@ def holders(folder):
                 target = os.readlink(fds / name)
             except OSError:
                 continue
-            if target == folder or target.startswith(folder + os.sep):
+            # A soak's lock on a marker is no reader of the folder's files.
+            if (target == folder or target.startswith(folder + os.sep)) and Path(target).name != MARKER:
                 found.add(pid)
                 break
     return sorted(found)
@@ -1397,6 +1511,7 @@ def _inputs(folder):
     inputs = (folder or max((soak_root() / 'inputs').glob('*/manifest.json'), key=os.path.getmtime).parent).resolve()
     if held := holders(inputs):
         raise SystemExit(f'processes {", ".join(map(str, held))} hold files in {inputs} open, close them first')
+    hold(inputs / MARKER)
     manifest = json.loads((inputs / 'manifest.json').read_text(encoding='utf-8'))
     before = hashes(inputs)
     if before != manifest['files']:
@@ -1446,6 +1561,8 @@ def run(args):
     candidate, deployed = full_sha(args.candidate), full_sha(args.deployed)
     work = (args.work or soak_root() / 'runs' / f'{candidate[:12]}-{time.strftime("%Y%m%d-%H%M%S")}').resolve()
     work.mkdir(parents=True)
+    hold(work / MARKER, kind='run', commit=candidate, deployed=deployed, inputs=inputs.name)
+    prune('run')
     began = time.monotonic()
     roles = {'candidate': candidate, 'deployed': deployed}
     envs = {role: stage(sha, work / role, inputs, manifest) for role, sha in roles.items()}
@@ -1478,6 +1595,8 @@ def smoke(args):
     work = (args.work or soak_root() / 'runs' / f'smoke-{candidate[:12]}-{time.strftime("%Y%m%d-%H%M%S")}').resolve()
     work.mkdir(parents=True)
     (work / OWNER).write_text(candidate + '\n', encoding='utf-8')
+    hold(work / MARKER, kind='smoke', commit=candidate, inputs=inputs.name, passed=None)
+    prune('smoke')
     began = time.monotonic()
     env = stage(candidate, work / 'candidate', inputs, manifest)
     results = play_staged(work / 'candidate', env, 'smoke-runner', inputs, args)
@@ -1494,6 +1613,9 @@ def smoke(args):
               'wall_seconds': round(time.monotonic() - began, 1),
               'inputs': {**_inputs_info(inputs, manifest), 'folder': inputs.name},
               'problems': problems, 'results': results, 'work': str(work)}
+    # Rewriting the marker in place keeps the lock this process holds on it.
+    (work / MARKER).write_text(json.dumps({**(_read_report(work / MARKER) or {}), 'passed': not problems}) + '\n',
+                               encoding='utf-8')
     reports = reports_dir() / 'smoke'
     reports.mkdir(parents=True, exist_ok=True)
     path = reports / f'{candidate}.json'
@@ -1508,6 +1630,7 @@ def smoke(args):
 
 def rejudge(args):
     """Judge a finished run again, after a change to the invariants, without playing it again."""
+    hold(args.work.resolve() / MARKER)
     return write_report(args.work.resolve())
 
 
@@ -1625,6 +1748,10 @@ def main(argv=None):
     preparing.add_argument('--ladders', type=Path, default=ROOT / 'data' / 'ladder')
     preparing.add_argument('--out', type=Path)
     preparing.set_defaults(action=prepare)
+    fetching = commands.add_parser('fetch', help="copy the host's newest backup here and check its sha256")
+    fetching.add_argument('host')
+    fetching.add_argument('folder', help="the app's folder on the host")
+    fetching.set_defaults(action=fetch)
     seeding = commands.add_parser('seed-rung', help=argparse.SUPPRESS)
     seeding.add_argument('rung', type=Path)
     seeding.add_argument('rom', type=Path)

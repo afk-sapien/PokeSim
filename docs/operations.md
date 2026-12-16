@@ -260,7 +260,9 @@ A deploy has four steps, in this order:
 3. Run the image trial on the commit and that backup, described below.
 4. Run `tools/deploy_host.sh`, then check the session endpoint at once, before the post-deploy watch.
 
-`python3 tools/image_trial.py run --candidate <full commit sha> --backup <cold backup .tar.gz> --work <empty folder>`
+`python3 tools/image_trial.py run --candidate <full commit sha> --backup <cold backup .tar.gz> --work <folder>`
+takes an empty folder, or one a failed trial left (it holds the trial's `commit` file), which it empties
+through the image once no trial container is left. It refuses any other folder that is not empty. It
 builds the image the deploy will ship and runs it for 30 minutes as a container, with the host's
 `compose.yaml` from the backup, on a copy of the backup's `app` folder. The copy keeps every adventure
 the backup runs and never takes the backup's `.env`, `auth.sqlite` or tokens. An override puts the

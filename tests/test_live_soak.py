@@ -3,11 +3,15 @@
 The journal titles come from the real producers, so a change to a title breaks these tests and not
 only the gate.
 """
+import fcntl
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 import tarfile
+import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +29,18 @@ pytestmark = pytest.mark.linux_host
 
 HOUR = live_soak.FRAMES_PER_HOUR
 SQUIRTLE = 177
+
+
+@pytest.fixture(autouse=True)
+def soak_root(tmp_path, monkeypatch):
+    """Every command prunes the soak root, so no test may reach the real one. A command holds its markers locked
+    for its whole life, so each test lets go of the ones it took."""
+    monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'soak'))
+    yield
+    held = getattr(live_soak, '_HELD', [])
+    for stream in held:
+        stream.close()
+    held.clear()
 
 
 def result(events=(), receipts=(), catches=(), reloads=None, name='Red', **changes):
@@ -634,6 +650,9 @@ def test_the_smoke_work_folder_names_its_commit_before_anything_is_copied_in(tmp
     with pytest.raises(SystemExit, match='stop after'):
         live_soak.smoke(SimpleNamespace(inputs=tmp_path / 'inputs', candidate='main', work=work))
     assert (work / live_soak.OWNER).read_text(encoding='utf-8') == candidate + '\n'
+    # The marker makes the folder the soak's own to prune later, and records the result once the smoke ends.
+    owner = json.loads((work / live_soak.MARKER).read_text(encoding='utf-8'))
+    assert (owner['kind'], owner['commit'], owner['inputs'], owner['passed']) == ('smoke', candidate, 'inputs', None)
 
 
 def test_the_smoke_passes_an_adventure_that_plays_saves_and_reloads(tmp_path, monkeypatch):
@@ -917,3 +936,174 @@ def test_the_soak_root_defaults_outside_the_checkout_for_both_tools(tmp_path, mo
     assert image_trial.soak_root() == live_soak.soak_root()
     monkeypatch.setenv('LIVE_SOAK_ROOT', str(tmp_path / 'drive'))
     assert image_trial.soak_root() == live_soak.soak_root() == tmp_path / 'drive'
+
+
+# Each command prunes the older folders of its own kind. Only a folder with the tool's marker is its own, the
+# time written inside the marker orders them, and a folder whose marker someone holds locked stays.
+
+def owned(folder, kind, written, **fields):
+    folder.mkdir(parents=True)
+    (folder / live_soak.MARKER).write_text(json.dumps({'kind': kind, 'written': written, **fields}), encoding='utf-8')
+    return folder
+
+
+def names(folder):
+    return sorted(path.name for path in folder.iterdir())
+
+
+def test_a_prune_keeps_the_newest_two_smokes_and_every_folder_it_did_not_make_or_cannot_lock(capsys):
+    runs = live_soak.soak_root() / 'runs'
+    for written in range(1, 5):
+        owned(runs / f'smoke-{written}', 'smoke', written, passed=True)
+    (runs / 'smoke-before-markers').mkdir()
+    (runs / 'smoke-before-markers' / live_soak.OWNER).write_text('c' * 40 + '\n', encoding='utf-8')
+    owned(runs / 'run', 'run', 0)
+    held = owned(runs / 'smoke-held', 'smoke', 0, passed=True)
+    # A job between two opens holds only the lock, so no open file under the folder shows it.
+    with (held / live_soak.MARKER).open(encoding='utf-8') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        assert live_soak.holders(held) == []
+        live_soak.prune('smoke')
+    assert names(runs) == ['run', 'smoke-3', 'smoke-4', 'smoke-before-markers', 'smoke-held']
+    out = capsys.readouterr().out
+    assert out.count('removed') == 2 and out.count('in use, kept') == 1
+
+
+def test_the_newest_passing_smoke_stays_after_two_failed_ones():
+    runs = live_soak.soak_root() / 'runs'
+    owned(runs / 'good', 'smoke', 1, passed=True)
+    owned(runs / 'failed-2', 'smoke', 2, passed=False)
+    owned(runs / 'failed-3', 'smoke', 3, passed=False)
+    live_soak.prune('smoke')
+    assert names(runs) == ['failed-3', 'good']
+
+
+def test_the_time_inside_the_marker_orders_the_folders_never_their_mtime():
+    runs = live_soak.soak_root() / 'runs'
+    for written in (1, 2, 3):
+        owned(runs / f'run-{written}', 'run', written)
+    later = time.time() + 3600
+    os.utime(runs / 'run-1' / live_soak.MARKER, (later, later))
+    os.utime(runs / 'run-1', (later, later))
+    live_soak.prune('run')
+    assert names(runs) == ['run-2', 'run-3']
+
+
+def test_an_old_input_a_kept_run_names_stays_past_the_count():
+    inputs = live_soak.soak_root() / 'inputs'
+    for written in range(4):
+        owned(inputs / f'in-{written}', 'inputs', written)
+    owned(live_soak.soak_root() / 'runs' / 'smoke', 'smoke', 9, passed=True, inputs='in-1')
+    live_soak.prune('inputs')
+    assert names(inputs) == ['in-1', 'in-2', 'in-3']
+
+
+def fetched(backups, name, written, sha256):
+    backups.mkdir(parents=True, exist_ok=True)
+    (backups / f'{name}.tar.gz').write_bytes(b'copy')
+    (backups / f'{name}.json').write_text('{}', encoding='utf-8')
+    marker = {'kind': 'backup', 'written': written, 'source': f'{name}.tar.gz', 'sha256': sha256}
+    (backups / f'{name}.tar.gz.{live_soak.MARKER}').write_text(json.dumps(marker), encoding='utf-8')
+
+
+def test_a_hand_placed_backup_and_one_a_kept_input_names_stay():
+    backups = live_soak.soak_root() / 'backups'
+    for written, name in enumerate(('a', 'b', 'c')):
+        fetched(backups, name, written, name * 64)
+    (backups / 'cold.tar.gz').write_bytes(b'hand placed')
+    owned(live_soak.soak_root() / 'inputs' / 'in', 'inputs', 5)
+    (live_soak.soak_root() / 'inputs' / 'in' / 'manifest.json').write_text(json.dumps({'backup_sha256': 'a' * 64}),
+                                                                          encoding='utf-8')
+    live_soak.prune('backup')
+    assert names(backups) == ['a.json', 'a.tar.gz', f'a.tar.gz.{live_soak.MARKER}', 'c.json', 'c.tar.gz',
+                              f'c.tar.gz.{live_soak.MARKER}', 'cold.tar.gz']
+
+
+def test_a_failed_prune_prints_one_line_and_never_fails_its_caller(monkeypatch, capsys):
+    runs = live_soak.soak_root() / 'runs'
+    for written in range(4):
+        owned(runs / f'run-{written}', 'run', written)
+
+    def refuse(path):
+        raise PermissionError(f'cannot remove {path}')
+
+    monkeypatch.setattr(live_soak.shutil, 'rmtree', refuse)
+    live_soak.prune('run')
+    assert names(runs) == ['run-0', 'run-1', 'run-2', 'run-3']
+    assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+def host_backups(tmp_path, monkeypatch):
+    """Fake ssh and scp onto a host folder holding new.tar.gz. Set 'claimed' to fake the host's sha256, and 'cut'
+    to make the next archive copy die part way."""
+    host = tmp_path / 'host' / 'backups'
+    host.mkdir(parents=True)
+    (host / 'new.tar.gz').write_bytes(b'backup')
+    (host / 'new.json').write_text('{}', encoding='utf-8')
+    state = {'claimed': None, 'cut': False}
+
+    def run(command, **kwargs):
+        if command[0] == 'scp':
+            data = (host / Path(command[-2]).name).read_bytes()
+            Path(command[-1]).write_bytes(data[:2] if state['cut'] else data)
+            if state['cut']:
+                state['cut'] = False
+                raise subprocess.CalledProcessError(1, command)
+            return SimpleNamespace(returncode=0, stdout='')
+        digest = state['claimed'] or live_soak.checksum(host / 'new.tar.gz')
+        return SimpleNamespace(returncode=0, stdout='backups/new.tar.gz\n' if 'ls -t' in command[-1] else f'{digest}  x\n')
+
+    monkeypatch.setattr(live_soak.subprocess, 'run', run)
+    return state
+
+
+def fetch():
+    return live_soak.fetch(SimpleNamespace(host='host', folder='/srv/app'))
+
+
+def test_fetch_copies_the_newest_host_backup_checks_it_and_marks_the_copy(tmp_path, monkeypatch):
+    state = host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    fetched(backups, 'old', 1, 'f' * 64)
+    state['claimed'] = 'e' * 64
+    with pytest.raises(SystemExit, match='sha256'):
+        fetch()
+    assert 'new.tar.gz' not in names(backups)
+    state['claimed'] = None
+    assert fetch() == 0
+    assert names(backups) == ['new.json', 'new.tar.gz', f'new.tar.gz.{live_soak.MARKER}']
+    marker = json.loads((backups / f'new.tar.gz.{live_soak.MARKER}').read_text(encoding='utf-8'))
+    assert marker['source'] == 'new.tar.gz' and marker['sha256'] == live_soak.checksum(backups / 'new.tar.gz')
+
+
+def test_fetch_after_a_copy_that_died_part_way_leaves_only_the_good_copy(tmp_path, monkeypatch):
+    state = host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    state['cut'] = True
+    with pytest.raises(subprocess.CalledProcessError):
+        fetch()
+    assert 'new.tar.gz' not in names(backups)
+    assert fetch() == 0
+    assert names(backups) == ['new.json', 'new.tar.gz', f'new.tar.gz.{live_soak.MARKER}']
+    assert (backups / 'new.tar.gz').read_bytes() == b'backup'
+
+
+def test_fetch_leaves_a_hand_placed_copy_of_the_same_backup_unmarked(tmp_path, monkeypatch, capsys):
+    host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    backups.mkdir(parents=True)
+    (backups / 'new.tar.gz').write_bytes(b'backup')
+    assert fetch() == 0
+    assert names(backups) == ['new.tar.gz']
+    assert capsys.readouterr().out.splitlines()[-1] == str(backups / 'new.tar.gz')
+
+
+def test_fetch_refuses_and_keeps_a_copy_of_the_same_name_with_another_sha256(tmp_path, monkeypatch):
+    host_backups(tmp_path, monkeypatch)
+    backups = live_soak.soak_root() / 'backups'
+    backups.mkdir(parents=True)
+    (backups / 'new.tar.gz').write_bytes(b'hand placed')
+    with pytest.raises(SystemExit, match='sha256'):
+        fetch()
+    assert names(backups) == ['new.tar.gz']
+    assert (backups / 'new.tar.gz').read_bytes() == b'hand placed'
