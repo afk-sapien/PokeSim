@@ -2,9 +2,9 @@
 from dataclasses import replace
 
 from .ledger import make_room
-from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
+from .menus import Buy, ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, unclaim
-from .standdown import exhausted, stand_down, standing_down
+from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
 from ..planning.decide import NO_GIFT
 from ..planning.ledger import FIELD_MOVES
@@ -161,8 +161,7 @@ def static_gate(policy, snapshot, owned, past_rock=False):
     """The step static_quest takes before Lugia's and Ho-Oh's trips, by its goal key, or None once it has passed
     every one: room for a catch, Elm's Master Ball, the beasts released in Gold and Silver, the wing from Pewter
     and Crystal's Suicune. 'no_rock_smash' is the Burned Tower rock with no one who can smash it, which the quest
-    stands down and goes past. The quest and the shop (ball_wait) read this one answer, so the shop buys for a
-    trip exactly when the quest has reached the trip's wait for balls.
+    stands down and goes past.
 
     ``past_rock`` passes that rock as the quest does. Its stand-down is a write of the legends rung's build, which
     lands only when the rung's writes do (collection.draft), so a reader outside the quest (static_due) would see
@@ -243,26 +242,81 @@ def static_quest(policy, snapshot, Goal, owned, returned):
         trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT)
         return static_lead(policy, snapshot, 245, Goal, trip) or trip
     items = dict(snapshot.items)
-    # Lugia's and Ho-Oh's trips wait for balls (ball_ready), and the shop buys what they wait for (ball_wait).
     due = static_due(policy, snapshot, owned)
-    if 249 in due and ball_ready(policy, snapshot):
-        trip = hunt(policy.person(snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia'))
-        return static_lead(policy, snapshot, 249, Goal, trip) or trip
+    if 249 in due:
+        goal = static_trip(policy, snapshot, 249, Goal, hunt(policy.person(
+            snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia')))
+        if goal:
+            return goal
     if (data.game == 'crystal' and 250 not in snapshot.owned and data.items['RAINBOW_WING'] not in items
             and holds_the_beasts(policy, snapshot)):
         return policy.person(snapshot, 'rainbow_wing', 'Return to the Tin Tower with the three beasts',
                              'TIN_TOWER_1F', 'TinTower1FSage5Script')
-    if 250 in due and ball_ready(policy, snapshot):
-        trip = hunt(policy.person(snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh'))
-        return static_lead(policy, snapshot, 250, Goal, trip) or trip
+    if 250 in due:
+        goal = static_trip(policy, snapshot, 250, Goal, hunt(policy.person(
+            snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh')))
+        if goal:
+            return goal
     return roamers(policy, snapshot, Goal, returned)
 
 
+def static_trip(policy, snapshot, species, Goal, trip):
+    """The first step of ``trip`` to static legendary ``species``: the buy of the balls it waits for (ball_buy)
+    while ball_ready holds it back, then its sleeper's lead (static_lead) or the trip itself. None when no ball
+    it could use can be bought, so the quest goes on past it."""
+    if not ball_ready(policy, snapshot):
+        return ball_buy(policy, snapshot, trip)
+    return static_lead(policy, snapshot, species, Goal, trip) or trip
+
+
+# The ball buy that starts a static legendary trip (ball_buy).
+BALL_BUY = 'collection_static_balls'
+
+
+def trip_balls(policy, snapshot):
+    """The balls that end a static legendary trip's wait (ball_ready), as (item, amount) by preference: the
+    Ultra Ball stock when the money covers it (ultra_shortfall), else the best ball the money buys. Balls come
+    before the cash reserve (ledger.held_money). Empty when no such ball can be bought."""
+    from .ledger import ball_names, fits, held_money
+    data = policy.data
+    pocket = dict(snapshot.pockets['balls'])
+    spend = snapshot.money - held_money(data, snapshot, 'balls')
+    names = ball_names(snapshot) if ultra_shortfall(policy, snapshot) else ('ULTRA_BALL',)
+    order = []
+    for item in (data.items[name] for name in names):
+        amount = min(ULTRA_STOCK - pocket.get(item, 0), spend // data.item_attributes[item]['price'])
+        if amount > 0 and fits(data, snapshot, item):
+            order.append((item, amount))
+    return order
+
+
+def ball_buy(policy, snapshot, trip):
+    """``trip``'s first step while it waits for balls: their buy at the nearest clerk in this region who sells
+    one it can use (trip_balls). The step carries the trip, so the rung offers it under the trip's key at the
+    trip's price, with the walk to the shop and on to the trip (collection.Rungs.offer). None when no clerk
+    can be reached."""
+    data = policy.data
+    for item, _ in trip_balls(policy, snapshot):
+        shops = []
+        for mid, entry in data.maps.items():
+            if entry['region'] != policy.travel_region(snapshot):
+                continue
+            for shop in entry['shops']:
+                if item in shop['items'] and policy.clerk_present(snapshot, entry, shop):
+                    route = policy.nav.walk(snapshot, mid)
+                    if route is not None:
+                        shops.append((len(route), mid, entry['constant'], shop['script']))
+        if shops:
+            _, _, name, script = min(shops)
+            return replace(policy.person(snapshot, BALL_BUY, 'Buy balls for the legendary trip', name, script), trip=trip)
+    return None
+
+
 def static_due(policy, snapshot, owned):
-    """Lugia and Ho-Oh, by Pokédex number, whose trips static_quest offers once the balls are ready (ball_ready):
-    none before the quest has passed every step before them (static_gate), then each one missing from ``owned``
-    and not yet fought, with the Rainbow Wing in the bag for Ho-Oh. A rock no one can smash is passed as the quest
-    passes it (static_gate's ``past_rock``)."""
+    """Lugia and Ho-Oh, by Pokédex number, whose trips static_quest offers (static_trip): none before the quest has
+    passed every step before them (static_gate), then each one missing from ``owned`` and not yet fought, with the
+    Rainbow Wing in the bag for Ho-Oh. A rock no one can smash is passed as the quest passes it (static_gate's
+    ``past_rock``)."""
     if static_gate(policy, snapshot, owned, past_rock=True) is not None:
         return set()
     due = set()
@@ -286,7 +340,7 @@ def trip_waits(policy, rung, dex):
     """Whether rung ``rung`` passes over its trip to ``dex`` now, as collection.Rungs.offer does: the watchdog
     stood the rung down (emulator._give_up), the trip's setups stood down (collection.count_setup), or the walk to
     it found no route lately (policy.no_route). No hold or lead stand-down ever names a legendary trip."""
-    from .standdown import rung_key, setup_key
+    from .standdown import rung_key
     trip = TRIP_KEYS[dex]
     if standing_down(policy, rung_key(rung)) or standing_down(policy, setup_key(f'{rung}:{trip}')):
         return True
@@ -299,30 +353,22 @@ def trip_waits(policy, rung, dex):
 
 
 def trip_due(policy, snapshot):
-    """Whether a Lugia or Ho-Oh trip is due (static_due), for a legendary missing from the Pokédex or a delivered
-    return (policy.returned) alike, and its rung can offer it (trip_waits). Each asks the quest with its own
-    Pokédex (collection.journey): the legends rung with every owned entry, a returned rung without its return.
-    Before Red is beaten the ladder does not run, so no trip is due. The shop's wait (ball_wait) and the Ultra
-    Balls ordinary catches leave (reserved_ultras) read this one answer, so a trip the ladder passes over neither
-    buys its stock nor keeps it from the hunts."""
+    """Whether a Lugia or Ho-Oh trip worth a new entry is due (static_due) and its rung can offer it (trip_waits):
+    a legendary missing from the Pokédex, or a delivered return (policy.returned) its rung prices as one
+    (collection.return_price). Each asks the quest with its own Pokédex (collection.journey): the legends rung
+    with every owned entry, a returned rung without its return. Before Red is beaten the ladder does not run, so
+    no trip is due. The Ultra Balls ordinary catches leave (reserved_ultras) read this answer, so neither a trip
+    the ladder passes over nor a return worth only a better roll keeps its stock from the hunts."""
+    from ..planning.arbiter import Tier
+    from .collection import return_price
     from .kanto import red_beaten
     if not red_beaten(policy, snapshot):
         return False
     owned = set(snapshot.owned)
-    rungs = [('legends', set())] + [('returned', {dex}) for dex in policy.returned]
+    rungs = [('legends', set())] + [('returned', {dex}) for dex in policy.returned
+                                    if return_price(policy, snapshot, dex)[0] == Tier.PROGRESS]
     return any(not trip_waits(policy, rung, dex)
                for rung, returned in rungs for dex in static_due(policy, snapshot, owned - returned))
-
-
-def ball_wait(policy, snapshot):
-    """The shop row (ledger.supplies) that buys what a due static legendary trip (trip_due) waits for when
-    ball_ready alone holds it back: 'balls' for any ball but the Master Ball, 'ultras' for the Ultra Ball stock.
-    None when no trip waits for balls, so the legends rung and each returned rung have the offer that ends their
-    wait."""
-    if not trip_due(policy, snapshot) or ball_ready(policy, snapshot):
-        return None
-    master = policy.data.items['MASTER_BALL']
-    return 'ultras' if any(item != master and count for item, count in snapshot.pockets['balls']) else 'balls'
 
 
 def holds_the_beasts(policy, snapshot):
@@ -497,21 +543,23 @@ def static_wanted(policy, snapshot):
 
 
 def ball_ready(policy, snapshot):
-    """A ball other than the Master Ball is in the pack, or no roaming beast still needs the Master Ball,
-    and the Ultra Ball stock is full or cannot be afforded yet.
+    """A ball other than the Master Ball is in the pack, or the Master Ball is and no roaming beast still needs
+    it, and the Ultra Ball stock is full or cannot be afforded yet.
 
-    Without a ball, a static legendary battle could only knock it out, so the trip waits for a restock.
+    Without a ball, a static legendary battle could only knock it out, so the trip starts with their buy
+    (static_trip).
     """
     master = policy.data.items['MASTER_BALL']
     regular = any(item != master and count for item, count in snapshot.pockets['balls'])
-    return (regular or not beasts_roaming(policy, snapshot)) and not (
+    held = any(item == master and count for item, count in snapshot.pockets['balls'])
+    return (regular or held and not beasts_roaming(policy, snapshot)) and not (
         regular and ULTRA_STOCK > dict(snapshot.pockets['balls']).get(policy.data.items['ULTRA_BALL'], 0)
         and not ultra_shortfall(policy, snapshot))
 
 
 def reserved_ultras(policy, snapshot):
-    """The Ultra Balls an ordinary catch leaves in the pack: up to the ULTRA_STOCK a due Lugia or Ho-Oh trip
-    waits for (trip_due, ball_ready), none while no such trip is due.
+    """The Ultra Balls an ordinary catch leaves in the pack: up to the ULTRA_STOCK a due Lugia or Ho-Oh trip worth
+    a new entry waits for (trip_due, ball_ready), none while no such trip is due.
 
     A Silver hunt for Shellder and Seel copies threw all 20 Ultra Balls first while 40 Poké Balls stayed in the
     pack, and the Lugia trip it then waited for came 30 minutes later, after a League run. A shiny, a one-time
@@ -721,6 +769,22 @@ def roam_search(policy, snapshot, wanted, Goal):
 
 
 def arrive(policy, snapshot):
+    if policy.goal.key == BALL_BUY:
+        # The buy asks for what the trip still needs here. One the game refused lately stands the trip's setups
+        # down (collection.count_setup), so the rung passes the trip over instead of talking again.
+        shops = policy.data.maps[policy.data.map_ids[policy.goal.map_name]]['shops']
+        order = [row for row in trip_balls(policy, snapshot) if any(row[0] in shop['items'] for shop in shops)]
+        if not order:
+            return 'b'
+        item, amount = order[0]
+        task = Buy(item, amount, dict(snapshot.items).get(item, 0))
+        if not policy.allowed(task, snapshot):
+            setup = policy.collection.get('setup')
+            if setup:
+                stand_down(policy, setup_key(setup[1]))
+            return 'b'
+        policy.menu = task
+        return 'wait'
     if policy.goal.key == 'collection_release_rock':
         task = rock_smash_task(policy, snapshot)
         if task is None or not policy.allowed(task, snapshot):

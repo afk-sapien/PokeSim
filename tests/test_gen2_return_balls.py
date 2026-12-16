@@ -43,7 +43,7 @@ def postgame(data, dex, whose, balls, money, roaming=False):
              'EVENT_RED_IN_MT_SILVER'}
     flags |= {flag for number, flag in FLAGS.items() if flag and number != dex}
     wings = ((data.items['RAINBOW_WING'], 1), (data.items['SILVER_WING'], 1))
-    snapshot = SimpleNamespace(map=data.map_ids['ECRUTEAK_CITY'], x=1, y=1, items=wings, party=[], stored=[],
+    snapshot = SimpleNamespace(map=data.map_ids['ECRUTEAK_CITY'], x=1, y=1, items=wings, party=(), stored=(),
                                owned=owned, roamers=roamers, pockets={'balls': list(balls), 'items': wings},
                                money=money, can_catch=True, badges=65535, hall_of_fame_count=1,
                                event=lambda name: name in flags)

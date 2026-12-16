@@ -147,7 +147,7 @@ def test_only_a_return_worth_a_new_entry_reserves_as_a_missing_legendary_does(da
     policy, snapshot = postgame(data, dex, 'returned', [(ultra, ULTRA_STOCK)], 50000)
     assert dex in snapshot.owned and policy.returned == {dex}
     assert reserved_ultras(policy, snapshot) == ULTRA_STOCK and ledger.hunt_balls(policy, snapshot) == 0
-    snapshot.stored = [SimpleNamespace(species=dex, egg=False, dvs=(15, 15, 15, 15, 15), trainer_id=1)]
+    snapshot.stored = (SimpleNamespace(species=dex, egg=False, dvs=(15, 15, 15, 15, 15), trainer_id=1),)
     assert not trip_due(policy, snapshot)
     assert reserved_ultras(policy, snapshot) == 0 and ledger.hunt_balls(policy, snapshot) == ULTRA_STOCK
 
