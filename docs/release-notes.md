@@ -11,10 +11,10 @@ was the same:
 
 | Game | Less CPU |
 |---|---|
-| Red | 9.0% |
-| Silver | 10.4% |
-| Crystal | 10.5% |
-| Gold | 2.2% |
+| Red | 9.6% |
+| Silver | 13.5% |
+| Crystal | 13.8% |
+| Gold | 2.9% |
 
 - The autosave prune finds the entries it may cut through three new indexes, instead of reading
   every entry.
