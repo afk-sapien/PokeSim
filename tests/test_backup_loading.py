@@ -110,6 +110,27 @@ def test_restore_writes_nothing_beside_its_folder_and_keeps_no_wider_mode(saved_
     assert destination.stat().st_mode & 0o7777 == fresh_folder_mode(tmp_path) & mode
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX folder modes')
+def test_restore_into_a_folder_it_may_write_but_not_own_keeps_the_owners_mode(saved_library, tmp_path, monkeypatch):
+    """A bind mount root set to 777 lets the app write but not change the mode, so the restore keeps root's mode."""
+    backup = saved_library[4]
+    destination = tmp_path / 'data'
+    destination.mkdir()
+    destination.chmod(0o777)
+    real = Path.chmod
+
+    def chmod(self, *args, **kwargs):
+        if self == destination.resolve():
+            raise PermissionError(errno.EPERM, os.strerror(errno.EPERM), str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'chmod', chmod)
+    assert restore_backup(backup['path'], destination) == destination.resolve()
+    assert (destination / 'app.sqlite').is_file() and (destination / 'backup.json').is_file()
+    assert not list(destination.glob('.pokesim-restore-*'))
+    assert destination.stat().st_mode & 0o7777 == 0o777
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='SIGKILL')
 @pytest.mark.parametrize('stage', ['verify', 'move'])
 def test_a_restore_killed_midway_leaves_only_its_own_folder_to_empty(saved_library, tmp_path, stage):

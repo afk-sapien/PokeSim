@@ -1,7 +1,7 @@
 """Quiesced portable backups with checksummed, bounded restore."""
 from __future__ import annotations
 
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 
 import hashlib
 import json
@@ -232,9 +232,11 @@ def restore_backup(archive, destination, copies=lambda name: 1):
                 # A newer PokeSim's adventure is refused here, before anything restores it.
                 if not schema.intact(database):
                     raise Conflict(f'The backup copy of adventure {database.parent.name} is damaged')
-            # A folder that was already there keeps no permission a new one would not have.
+            # A folder that was already there keeps no permission a new one would not have. One the app may
+            # write but does not own, such as a bind mount root opened to all, keeps the mode its owner set.
             if wider := destination.stat().st_mode & 0o7777 & ~staging.stat().st_mode:
-                destination.chmod(destination.stat().st_mode & 0o7777 & ~wider)
+                with suppress(PermissionError):
+                    destination.chmod(destination.stat().st_mode & 0o7777 & ~wider)
             for entry in staging.iterdir():
                 entry.rename(destination / entry.name)
     except BaseException:
