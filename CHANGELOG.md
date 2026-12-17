@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.14
+
+- Play with less CPU and the same decisions. Measured uncapped on four test games, the same 216,000 frames took 9.0% less CPU in Red, 10.4% in Silver, 10.5% in Crystal and 2.2% in Gold, and every decision was the same. The autosave prune finds the entries it may cut through three new indexes instead of reading every entry. The trace encodes each record once. The Gold, Silver and Crystal breeding search starts again only when something it reads of a Pokémon changes, not on a change to its HP, PP, experience or friendship.
+- Keep the Library pages answering while a backup runs. The six Library pages that read the Library database waited for the backup: up to 154.8 s of a 155.3 s backup in a test on a copy of a postgame library with 8 games. They now read without waiting. A game's own page can still say its game is stopping or starting, for a few seconds around that game's own stop and start.
+- For hosts who deploy with `tools/deploy_host.sh`: the host needs no internet. The deploying machine sends the copy helper together with the app image, so the host builds nothing and pulls nothing. An empty value the deploy hands the host now keeps its place. Before, it was dropped and the values after it moved up one.
+- For contributors: pokecore moves to 0.14.0. A trace sink's `record` now also gets the record's encoded text, so a sink of your own whose `record` takes only the record must take a second argument. The nightly and the overnight watch run offline after one sync, and a night without network says "no network, tests not run" instead of failing on its fetch.
+- Each adventure's database gets three indexes when it opens. There is no schema version change, so 0.7.13 opens what 0.7.14 writes.
+
 ## 0.7.13
 
 - Restore a backup into a Docker volume with `pokesim restore`. The restore staged its copy in the folder above the destination and renamed it into place, which fails at a volume's root, a folder the app can neither write above nor rename, so a restore into a volume stopped with Permission denied. It now stages inside the destination, moves each entry up and writes nothing outside that folder. A folder the app may write but not own, such as a bind mount opened to everyone, keeps the mode its owner set.
