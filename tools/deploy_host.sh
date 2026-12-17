@@ -63,6 +63,9 @@ MIN_FREE_GB=${MIN_FREE_GB:-10}
 WAL_SAFE_FROM=${WAL_SAFE_FROM:-b555ea75c143c78f348f7948c0350101986d67bf}
 REPO=afk-sapien/PokeSim
 ROOT=$(git rev-parse --show-toplevel)
+# ssh hands the host's shell its arguments joined by spaces, so an empty one would vanish and the ones after
+# it would move. Every value a host step takes goes to it single-quoted.
+quote() { for arg; do printf "'%s' " "$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")"; done; }
 
 case $SHA in
   *[!0-9a-f]* | '') echo "deploy: $SHA is not a full commit sha" >&2; exit 2 ;;
@@ -78,7 +81,7 @@ SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA 
 
 # The image the host is set to run, the commit in its revision label, and the schema of the live data.
 # compose run reads the data through the app's own mounts, so this works while the app is stopped too.
-live=$(ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" <<'LIVE'
+live=$(ssh -o BatchMode=yes "$HOST" "sh -s -- $(quote "$DIR")" <<'LIVE'
 set -eu
 cd "$1"
 image=$(sed -n 's/^POKESIM_IMAGE=//p' .env)
@@ -190,10 +193,10 @@ docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk ad
   | docker build -q -t "$RSYNC" - >/dev/null || { echo "deploy: the $RSYNC image could not be built" >&2; exit 1; }
 # The host step holds the lock from the first check to the last prune.
 docker save "$TAG" "$RSYNC" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
-ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" \
-  "$LACKS_WAL_SAFE" "$RSYNC" <<'REMOTE'
+ARGS=$(quote "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" "$LACKS_WAL_SAFE" "$RSYNC")
+ssh -o BatchMode=yes "$HOST" "sh -s -- $ARGS" <<'REMOTE'
 set -eu
-DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-} LACKS_WAL_SAFE=${7:-} RSYNC=$8
+DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=$5 COMPOSE_SHA=$6 LACKS_WAL_SAFE=$7 RSYNC=$8
 SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)

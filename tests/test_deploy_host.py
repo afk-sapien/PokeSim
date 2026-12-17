@@ -195,8 +195,9 @@ def test_an_unknown_deployed_commit_is_refused(tmp_path, repo):
 def fake_host(tmp_path, shas, running=None):
     """Writes a host folder here and the fakes that a deploy of the main commit past every gate runs with,
     and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
-    commit on. The fake ssh answers the checks' read with the
-    base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
+    commit on. The fake ssh, as the real one does, hands the host's shell its arguments joined by spaces, so
+    an empty one vanishes. It answers the checks' read with the base commit on schema 1 and runs the host
+    step in this shell. The fake docker logs each call, gives
     ``running``, by default the base commit, as the revision of the image the host runs, has no copy helper
     until a build of it, runs what the copy helper runs here, runs the rm that removes a work folder here,
     runs the script AT_STOP
@@ -222,8 +223,9 @@ def fake_host(tmp_path, shas, running=None):
         f'"{real_rsync}" "$@" || exit\n' 'eval "exit \\${RSYNC_EXIT_$n:-0}"\n', encoding='utf-8')
     (bin_dir / 'ssh').write_text(
         '#!/bin/sh\necho "ssh $*" >> "$CALLS"\nwhile [ "$1" = -o ]; do shift 2; done\nshift\n'
-        f'case $# in\n  1) cat >/dev/null ;;\n  4) cat >/dev/null; printf "%s\\n%s\\n" {shas["base"]} 1 ;;\n'
-        '  *) exec "$@" ;;\nesac\n', encoding='utf-8')
+        'command=$*\n[ "$command" = "gunzip | docker load" ] && { cat >/dev/null; exit 0; }\n'
+        f'eval "set -- $command"\n[ $# = 4 ] && {{ cat >/dev/null; printf "%s\\n%s\\n" {shas["base"]} 1; exit 0; }}\n'
+        'exec sh -c "$command"\n', encoding='utf-8')
     (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n', encoding='utf-8')
     (bin_dir / 'docker').write_text(
         '#!/bin/sh\necho "docker $*" >> "$CALLS"\n'
@@ -671,6 +673,22 @@ def test_a_store_whose_header_cannot_be_read_is_refused_under_the_lock(tmp_path,
     assert "refused: could not read the stores' journal modes" in (host / 'deploy.log').read_text(encoding='utf-8')
     assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+@pytest.mark.parametrize('wal_safe', ['feature', 'base'], ids=['lacks-wal-safe', 'both-empty'])
+def test_a_rollback_hands_the_host_step_each_value_in_its_place_when_some_are_empty(tmp_path, repo, wal_safe):
+    """ssh joins its arguments by spaces for the host's shell, so an empty one vanished and the ones after it
+    moved. A rollback has no compose.yaml to check, and a commit with WAL_SAFE_FROM no missing commit to name."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['WAL_SAFE_FROM'] = shas[wal_safe]
+    result = subprocess.run(['sh', str(SCRIPT), '--rollback-to', shas['main']], cwd=repo, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
+    calls = (tmp_path / 'calls').read_text(encoding='utf-8')
+    # The stores' journal modes are read only for a commit without WAL_SAFE_FROM.
+    assert calls.count('for f in app/app.sqlite app/adventures/') == (wal_safe == 'feature')
 
 
 def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
