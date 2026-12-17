@@ -17,6 +17,7 @@
 #   nightly <date> <sha7>: <N> passed, only the known <K> failed
 #   nightly <date> <sha7>: <N> passed, none failed
 #   nightly <date> <sha7>: NEW FAILURES <test ids>
+#   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 # A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
 # known-failures.txt in the scenarios folder or in a scenarios/index.toml row that expects stuck.
 # Before the tests, tools/main_checks.py reads main's required checks on GitHub. A gate that is red on
@@ -29,7 +30,7 @@
 #   POKESIM_NIGHTLY_SCENARIOS   the stuck scenarios, by default the scenarios folder in the data folder
 #   POKESIM_NIGHTLY_NOTIFY_COMMAND  optional, a shell command that reads one verdict line on stdin
 #   POKESIM_NIGHTLY_SOAK        optional, the soak's fixtures, by default speed-fixtures in the data folder
-# The service exits nonzero on a new failure, a red main or a broken run, and its OnFailure unit runs
+# The service exits nonzero on a new failure, a red main, a broken run or no network, and its OnFailure unit runs
 # notify. So a night with only the known failures, or none, and a green main sends nothing. Without a notify command the line stays in
 # the journal. The soak's service does the same on a failed or broken soak.
 # Turn the nightly off with systemctl --user disable --now pokesim-nightly.timer, and the soak with
@@ -59,14 +60,32 @@ soaklog=$soakdir/soak.log
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
 red=''
+no_network=''
+# What git and uv print when the machine has no network.
+NO_NETWORK='Could not resolve host|Failed to connect to|Could not connect to server|Network is unreachable|Temporary failure in name resolution|dns error|tcp connect error|failed to lookup address'
+
+# Runs a step that needs the network and prints its output. A failure that names a missing network
+# sets no_network, so the night reports that it ran no tests rather than a new failure.
+online() {
+  local out rc
+  out=$("$@" 2>&1)
+  rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || ! grep -qE "$NO_NETWORK" <<<"$out" || no_network=1
+  return "$rc"
+}
 
 # A run that cannot finish still writes a verdict, so a broken night never looks like a quiet one.
 broke() {
   local sha
   sha=$(git -C "$1" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
   echo "-- $2"
-  printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
-    "${red:+ | RED MAIN $red}" "$log" >"$txt"
+  if [ -n "$no_network" ]; then
+    printf 'nightly %s %s: no network, tests not run (%s)\nlog: %s\n' "$DAY" "$sha" "$2" "$log" >"$txt"
+  else
+    printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
+      "${red:+ | RED MAIN $red}" "$log" >"$txt"
+  fi
   exit 1
 }
 
@@ -88,16 +107,25 @@ soak_verdict() {
 
 soak_broke() {
   echo "-- $1"
-  soak_verdict " | SOAK BROKE $1"
+  if [ -n "$no_network" ]; then
+    soak_verdict " | SOAK no network, not played ($1)"
+  else
+    soak_verdict " | SOAK BROKE $1"
+  fi
   exit 1
 }
 
-# Moves the clone to origin/$BRANCH, so tonight's run follows tonight's main. The arguments are the
-# command that fails the night, which gets the reason last.
+# Moves the clone to origin/$BRANCH, so tonight's run follows tonight's main, and syncs its environment.
+# That sync is the night's one uv call on the network: uv run --locked asks GitHub again for every
+# platform's pyboy-rs wheel once its cached copy goes stale, so the later calls run offline from what
+# the sync cached, with the lock still checked. The arguments are the command that fails the night,
+# which gets the reason last.
 move_clone() {
-  [ -d "$CLONE/.git" ] || git clone -q "$REPO" "$CLONE" || "$@" "could not clone $REPO"
-  git -C "$CLONE" fetch -q origin && git -C "$CLONE" reset -q --hard "origin/$BRANCH" \
+  [ -d "$CLONE/.git" ] || online git clone -q "$REPO" "$CLONE" || "$@" "could not clone $REPO"
+  online git -C "$CLONE" fetch -q origin && git -C "$CLONE" reset -q --hard "origin/$BRANCH" \
     && git -C "$CLONE" clean -qfdx -e .venv -e .release-local || "$@" "could not move the clone to origin/$BRANCH"
+  online uv --directory "$CLONE" sync -q --locked --extra dev || "$@" "could not sync the clone's environment"
+  export UV_OFFLINE=1
 }
 
 case ${1:-} in
