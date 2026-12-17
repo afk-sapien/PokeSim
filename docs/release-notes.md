@@ -1,46 +1,56 @@
-# PokeSim 0.7.13 release
+# PokeSim 0.7.14 release
 
-This release fixes restores and stops. `pokesim restore` now works into a Docker volume, a stop
-with a page open saves every game at once, a refused backup says why, and the app clears at
-start what a cut-off backup left behind. There is no database change.
+This release plays with less CPU and the same decisions. It also keeps the Library pages
+answering while a backup runs and lets a host deploy with no internet. There is no schema
+version change.
+
+## Faster play
+
+Measured uncapped on four test games, the same 216,000 frames took less CPU, and every decision
+was the same:
+
+| Game | Less CPU |
+|---|---|
+| Red | 9.6% |
+| Silver | 13.5% |
+| Crystal | 13.8% |
+| Gold | 2.9% |
+
+- The autosave prune finds the entries it may cut through three new indexes, instead of reading
+  every entry.
+- The trace encodes each record once.
+- In Gold, Silver and Crystal, the breeding search starts again only when something it reads of
+  a Pokémon changes. A change to HP, PP, experience or friendship no longer starts it.
 
 ## Fixes
 
-- `pokesim restore` works into a Docker volume. It staged its copy in the folder above the
-  destination, which the app cannot write at a volume's root, so the restore stopped with
-  Permission denied. It now stages inside the destination and writes nothing outside it. A
-  folder the app may write but not own, such as a bind mount opened to everyone, keeps the mode
-  its owner set.
-- Stopping the app with a game screen or trade preview open saves every game at once. The
-  server waited up to 60 s for open pages before the games wrote their final saves, and those
-  pages never end by themselves, so a stop grace shorter than that wait ended the games before
-  they saved.
-  Open screens now end as soon as the server stops. A save export, backup, upload or Load still
-  finishes whole.
-- A refused backup says why. It now says a Cable Club trade or session is under way, to try
-  again when it finishes, and that the adventure's trading page shows how it is going.
-- A backup, upload, Load or import cut off by a stop could leave a staging folder the size of
-  the library, or a partial upload, that nothing removed. The app now clears them when it starts,
-  and a folder that cannot be removed never stops a start.
+- The Library pages answer while a backup runs. The six Library pages that read the Library
+  database waited for the backup: up to 154.8 s of a 155.3 s backup in a test on a copy of a
+  postgame library. They now read without waiting. A game's own page can still say its game is
+  stopping or starting, for a few seconds around that game's own stop and start.
 
 ## For hosts
 
-- To restore with Docker, stop the app and run `pokesim restore` in a temporary container with
-  an empty volume or folder as `/data`. The [operations guide](operations.md#back-up-and-restore)
-  gives the command. The container runs as user 10001, so a bind-mounted folder must belong to
-  that user first. A new named volume needs nothing.
-- `tools/deploy_host.sh` stops the app only to copy what changed and the databases. It copies
-  the rest while the games play and archives the copy after the new image passes its smoke
-  check.
+- `tools/deploy_host.sh` needs no internet on the host. The deploying machine sends the copy
+  helper together with the app image, so the host builds nothing and pulls nothing. An empty
+  value the deploy hands the host now keeps its place.
 
-See the [changelog](../CHANGELOG.md#0713) for every change.
+## For contributors
+
+- pokecore moves to 0.14.0. A trace sink's `record` now also gets the record's encoded text, so
+  a sink of your own whose `record` takes only the record must take a second argument.
+- The nightly and the overnight watch run offline after one sync. A night without network says
+  "no network, tests not run" instead of failing on its fetch.
+
+See the [changelog](../CHANGELOG.md#0714) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.13`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.14`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore stays at 0.13.1 and PyBoy RS stays at 0.2.0.
+[installation guide](desktop.md). pokecore moves to 0.14.0 and PyBoy RS stays at 0.2.0.
 
-Adventures continue from their saves. Each adventure's database stays at schema version 6,
-and the Library database stays at version 2, so 0.7.12 can open everything 0.7.13 writes.
+Adventures continue from their saves. Each adventure's database gets three indexes when it
+opens and stays at schema version 6, and the Library database stays at version 2, so 0.7.13
+can open everything 0.7.14 writes.
