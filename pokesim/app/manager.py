@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import hmac
 import ipaddress
 import json
@@ -115,6 +115,12 @@ class Manager:
         self.lock = (self.root / 'application.lock').open('a+b')
         try:
             lock_file(self.lock)
+            # Left by a backup, upload, Load or import cut off by a stop. The lock above keeps out any other copy
+            # of the app, and a folder that cannot be removed never stops a start.
+            for pattern in ('backups/*.pending', 'backups/.pokesim-backup-*', '.pokesim-verify-*', '.pokesim-import-*'):
+                for path in self.root.glob(pattern):
+                    with suppress(OSError):
+                        shutil.rmtree(path, ignore_errors=True) if path.is_dir() and not path.is_symlink() else path.unlink()
             self.registry = Registry(self.root)
             self.auth = AuthStore(self.root)
             self.auth_mode = self.resolve_auth(auth)
@@ -718,7 +724,7 @@ def cache_policy(path, query, content_type):
     return 'no-store'
 
 
-def create_app(manager, shutdown=lambda: None):
+def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     @asynccontextmanager
     async def lifespan(app):
         manager.background(manager.start)
@@ -1998,7 +2004,7 @@ def create_app(manager, shutdown=lambda: None):
                     async def provisional_frames():
                         checked = time.monotonic()
                         try:
-                            while not manager.closing:
+                            while not manager.closing and not stopping():
                                 if time.monotonic() - checked >= STREAM_RECHECK_SECONDS:
                                     if not await run_in_threadpool(still_allowed, request, aid):
                                         break
@@ -2094,6 +2100,10 @@ def create_app(manager, shutdown=lambda: None):
             checked = time.monotonic()
             try:
                 async for chunk in response.aiter_bytes():
+                    # The server waits for open requests before any game saves, and a screen never
+                    # ends by itself. A finite reply, such as a save export, still finishes whole.
+                    if path == 'stream' and stopping():
+                        return
                     if path == 'stream' and time.monotonic() - checked >= STREAM_RECHECK_SECONDS:
                         if not await run_in_threadpool(still_allowed, request, aid):
                             return
@@ -2182,7 +2192,8 @@ def main(argv=None):
         manager.bootstrap_admin(os.environ.get('POKESIM_ADMIN_USER', '').strip(), os.environ.get('POKESIM_ADMIN_PASSWORD', ''))
         manager.issue_cli_token()
         server = None
-        app = create_app(manager, shutdown=lambda: setattr(server, 'should_exit', True))
+        app = create_app(manager, shutdown=lambda: setattr(server, 'should_exit', True),
+                         stopping=lambda: server.should_exit)
         # Forwarded addresses are read only from proxies that AUTH_TRUSTED_PROXIES names
         # (see client_address), never from whoever connects.
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=actual_port, proxy_headers=False,

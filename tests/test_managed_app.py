@@ -558,6 +558,50 @@ def test_a_starting_adventure_asks_for_a_retry_without_a_traceback(client, monke
     assert len(starting) == 2 and not any(record.exc_info for record in caplog.records)
 
 
+@pytest.mark.parametrize('path', ['stream', 'preview', 'api/export-save'])
+def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypatch, path):
+    """uvicorn waits up to 60 s for open requests before any game saves, and a screen never ends by
+    itself, so a stop with a game page open took a minute. Screens end once the server is stopping;
+    a download already under way still arrives whole."""
+    import httpx
+    manager = Manager(tmp_path, 'http://testserver')
+    monkeypatch.setattr(manager, 'start', lambda: None)
+    stop = threading.Event()
+    with TestClient(create_app(manager, stopping=stop.is_set)) as client:
+        manager.registry.add_rom('fixture-rom', 'sha1', 'red')
+        aid = manager.registry.create('Red', 'fixture-rom', {}, identifier())['id']
+        manager.registry.transition(aid, 'running', 'test setup')
+        monkeypatch.setattr(manager.supervisor, 'child', lambda aid: SimpleNamespace(url='http://worker', token='t'))
+
+        async def frames():
+            # The worker sends a frame, the stop comes, and five more follow.
+            yield b'--frame\r\n1'
+            stop.set()
+            for _ in range(5):
+                yield b'--frame\r\n2'
+        client.app.state.children = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=frames())))
+        if path == 'stream' or path == 'api/export-save':
+            # A save export is a POST the library passes through to the worker, as the page sends it.
+            body = client.request('GET' if path == 'stream' else 'POST', f'/games/{aid}/{path}',
+                                  headers=login(client, manager)).content
+            assert body.count(b'--frame') == (1 if path == 'stream' else 6)
+            return
+        # A trade's preview comes from its files, so the stop comes from a timer, and only the trade's
+        # decision, made by the backstop, would end a preview that ignores the stop.
+        manager.registry.create_transaction(tid := identifier(), {'participants': [aid, 'other'],
+                                                                  'attempt_id': 'attempt'})
+        outputs = tmp_path / 'interactions' / tid / 'attempts' / 'attempt' / 'outputs'
+        outputs.mkdir(parents=True)
+        (outputs / 'left.jpg').write_bytes(b'jpeg')
+        threading.Timer(0.3, stop.set).start()
+        backstop = threading.Timer(10, manager.registry.update_transaction, (tid,), {'decision': 'ABORT'})
+        backstop.start()
+        body = client.get(f'/games/{aid}/stream').content
+        backstop.cancel()
+        assert body.count(b'--frame') >= 1 and manager.registry.transaction(tid)['decision'] is None
+
+
 def test_audio_proxy_preserves_pcm_metadata_and_adventure_boundary(client, monkeypatch):
     import httpx
     client, manager = client

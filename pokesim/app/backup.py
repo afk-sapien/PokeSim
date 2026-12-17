@@ -1,7 +1,7 @@
 """Quiesced portable backups with checksummed, bounded restore."""
 from __future__ import annotations
 
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 
 import hashlib
 import json
@@ -91,7 +91,9 @@ def create_backup(manager):
     with manager.maintenance:
         with manager.registry.lock:
             if manager.registry.transactions(unresolved=True):
-                raise Conflict('Resolve pending interactions before creating a backup')
+                # Every pending interaction is a Cable Club trade (automatic or manual) or a manual session.
+                raise Conflict('A Cable Club trade or session is still under way. Try the backup again when it '
+                               "finishes. Each adventure's trading page shows how it is going.")
             manager.suspended = True
         try:
             # With accounts a backup ends every control lease, and nobody plays by hand across
@@ -205,29 +207,43 @@ def restore_backup(archive, destination, copies=lambda name: 1):
     destination = Path(destination).resolve()
     if destination.exists() and any(destination.iterdir()):
         raise Conflict('Restore requires an empty destination directory')
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.pokesim-restore-', dir=destination.parent) as temporary:
-        staging = extract_archive(archive, Path(temporary) / 'verified', copies=copies)
-        manifest = json.loads((staging / 'backup.json').read_text(encoding='utf-8'))
-        if not isinstance(manifest, dict) or manifest.get('format') != 1 or not isinstance(manifest.get('files'), dict):
-            raise Conflict('Unsupported backup format')
-        with zipfile.ZipFile(archive) as bundle:
-            actual = {info.filename for info in bundle.infolist() if not info.is_dir()} - {'backup.json'}
-        if actual != set(manifest['files']) or 'app.sqlite' not in actual:
-            raise Conflict('Backup file list is incomplete')
-        for relative, expected in manifest['files'].items():
-            if copies(relative) and file_checksum(staging / relative) != expected:
-                raise Conflict(f'Backup verification failed for {relative}')
-        with closing(sqlite3.connect(staging / 'app.sqlite')) as db:
-            if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                raise Conflict('Backup database is damaged')
-        for database in sorted((staging / 'adventures').glob('*/pokesim.sqlite')):
-            # A newer PokeSim's adventure is refused here, before anything restores it.
-            if not schema.intact(database):
-                raise Conflict(f'The backup copy of adventure {database.parent.name} is damaged')
-        if destination.exists():
+    # It stages inside the folder, so a Docker volume's root, whose parent the app cannot write and which
+    # cannot be renamed over, restores too, and a stopped restore leaves nothing outside the folder.
+    made = not destination.exists()
+    destination.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix='.pokesim-restore-', dir=destination) as temporary:
+            staging = extract_archive(archive, Path(temporary) / 'verified', copies=copies)
+            manifest = json.loads((staging / 'backup.json').read_text(encoding='utf-8'))
+            if (not isinstance(manifest, dict) or manifest.get('format') != 1
+                    or not isinstance(manifest.get('files'), dict)):
+                raise Conflict('Unsupported backup format')
+            with zipfile.ZipFile(archive) as bundle:
+                actual = {info.filename for info in bundle.infolist() if not info.is_dir()} - {'backup.json'}
+            if actual != set(manifest['files']) or 'app.sqlite' not in actual:
+                raise Conflict('Backup file list is incomplete')
+            for relative, expected in manifest['files'].items():
+                if copies(relative) and file_checksum(staging / relative) != expected:
+                    raise Conflict(f'Backup verification failed for {relative}')
+            with closing(sqlite3.connect(staging / 'app.sqlite')) as db:
+                if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise Conflict('Backup database is damaged')
+            for database in sorted((staging / 'adventures').glob('*/pokesim.sqlite')):
+                # A newer PokeSim's adventure is refused here, before anything restores it.
+                if not schema.intact(database):
+                    raise Conflict(f'The backup copy of adventure {database.parent.name} is damaged')
+            # A folder that was already there keeps no permission a new one would not have. One the app may
+            # write but does not own, such as a bind mount root opened to all, keeps the mode its owner set.
+            if wider := destination.stat().st_mode & 0o7777 & ~staging.stat().st_mode:
+                with suppress(PermissionError):
+                    destination.chmod(destination.stat().st_mode & 0o7777 & ~wider)
+            for entry in staging.iterdir():
+                entry.rename(destination / entry.name)
+    except BaseException:
+        # A refused restore leaves no folder it made; one it began to fill stays for the user to empty.
+        if made and not any(destination.iterdir()):
             destination.rmdir()
-        staging.rename(destination)
+        raise
     return destination
 
 

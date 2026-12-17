@@ -197,17 +197,28 @@ def fake_host(tmp_path, shas, running=None):
     and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
     commit on. The fake ssh answers the checks' read with the
     base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
-    ``running``, by default the base commit, as the revision of the image the host runs, runs the alpine
-    tar here, runs the rm that removes a work folder here, waits in compose stop until the file HOLD names
-    exists, lists one stale pokesim image, and
+    ``running``, by default the base commit, as the revision of the image the host runs, runs what the
+    alpine and rsync images run here, runs the rm that removes a work folder here, runs the script AT_STOP
+    names at the first compose stop, waits in compose stop until the file HOLD names exists, lists one
+    stale pokesim image, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
-    for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. The new
+    for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. rsync
+    logs each call, runs RSYNC_BEFORE_<n> in the folder before the n-th call, then runs and exits with
+    RSYNC_EXIT_<n> for the n-th call when that is set. The new
     image moves app/app.sqlite to schema 2, which the old one refuses to start on, and leaves a rollback
     journal, a -wal and a -shm, as a stop in the middle of a write does."""
     import json
+    import shutil
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
     calls = tmp_path / 'calls'
+    real_rsync = shutil.which('rsync')
+    if not real_rsync:
+        pytest.skip('the host step copies with rsync, which this machine lacks')
+    (bin_dir / 'rsync').write_text(
+        '#!/bin/sh\necho "rsync $*" >> "$CALLS"\nn=$(grep -c "^rsync " "$CALLS")\n'
+        'eval "before=\\${RSYNC_BEFORE_$n:-}"\n[ -z "$before" ] || sh -c "$before"\n'
+        f'"{real_rsync}" "$@" || exit\n' 'eval "exit \\${RSYNC_EXIT_$n:-0}"\n', encoding='utf-8')
     (bin_dir / 'ssh').write_text(
         '#!/bin/sh\necho "ssh $*" >> "$CALLS"\nwhile [ "$1" = -o ]; do shift 2; done\nshift\n'
         f'case $# in\n  1) cat >/dev/null ;;\n  4) cat >/dev/null; printf "%s\\n%s\\n" {shas["base"]} 1 ;;\n'
@@ -218,7 +229,8 @@ def fake_host(tmp_path, shas, running=None):
         'case "$1 $2" in\n'
         '  "image inspect") if echo "$*" | grep -q revision; then echo "$RUNNING"; else echo sha256:built; fi\n'
         '    exit 0 ;;\n'
-        '  "compose stop") [ -z "${HOLD:-}" ] || while [ ! -e "$HOLD" ]; do sleep 0.1; done; exit 0 ;;\n'
+        '  "compose stop") [ -z "${AT_STOP:-}" ] || [ -e "$AT_STOP.done" ] || { sh "$AT_STOP"; touch "$AT_STOP.done"; }\n'
+        '    [ -z "${HOLD:-}" ] || while [ ! -e "$HOLD" ]; do sleep 0.1; done; exit 0 ;;\n'
         '  "images --format") echo pokesim:0.6.0-local-abcdef0; exit 0 ;;\n'
         '  "rmi "*) [ -z "${FAIL_RMI:-}" ]; exit ;;\n'
         '  "compose up") [ -z "${FAIL_UP:-}" ] || exit 1\n'
@@ -229,10 +241,11 @@ def fake_host(tmp_path, shas, running=None):
         'if [ "$1" = run ] && echo " $* " | grep -q " --entrypoint rm "; then\n'
         '  for last; do :; done\n  mount=$(echo " $* " | sed -n "s/.* -v \\([^ ]*\\):\\/p .*/\\1/p")\n'
         '  exec rm -rf "$mount/${last#/p/}"\nfi\n'
-        'if [ "$1" = run ] && echo " $* " | grep -q " alpine "; then\n'
-        '  [ -z "${FAIL_BACKUP:-}" ] || exit 1\n  while [ "$1" != alpine ]; do shift; done\n'
+        'if [ "$1" = run ] && echo " $* " | grep -qE " (alpine|pokesim-deploy-rsync:1) "; then\n'
+        '  [ -z "${FAIL_BACKUP:-}" ] || ! echo " $* " | grep -q " tar czf " || exit 1\n'
+        '  while [ "$1" != alpine ] && [ "$1" != pokesim-deploy-rsync:1 ]; do shift; done\n'
         '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
-    for tool in ('ssh', 'gh', 'docker'):
+    for tool in ('ssh', 'gh', 'docker', 'rsync'):
         (bin_dir / tool).chmod(0o755)
     host = tmp_path / 'host'
     (host / 'backups').mkdir(parents=True)
@@ -267,6 +280,29 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert not (host / 'deploy.lock').exists()
+
+
+def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
+    """The archive held the failed deploys' folders beside the app, 4 GB that nothing restores, and the
+    archive is most of the stop. It names what it takes, and everything else stays on disk, untouched."""
+    import tarfile
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    (host / 'app' / 'backups').mkdir()
+    (host / 'app' / 'backups' / 'user.zip').write_bytes(b'zip')
+    left = [host / 'app.failed-20261201T000000Z' / 'app.sqlite', host / 'releases' / 'r' / 'x',
+            host / 'hotfixes' / 'h.py', host / '.env.bak-1', host / 'compose.yaml.bak-1']
+    for path in left:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('kept\n', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    archive, = (host / 'backups').glob('pre-local-*.tar.gz')
+    with tarfile.open(archive) as tar:
+        names = {name.removeprefix('./') for name in tar.getnames()}
+    assert names == {'app', 'app/app.sqlite', 'compose.yaml', '.env'}
+    assert all(path.read_text(encoding='utf-8') == 'kept\n' for path in left)
+    assert (host / 'app' / 'backups' / 'user.zip').read_bytes() == b'zip'
 
 
 @pytest.mark.parametrize('case', ['a backup with no json lists last', 'the last image cannot be removed'])
@@ -380,14 +416,121 @@ def test_the_space_check_sizes_the_backup_from_the_newest_archive_of_any_kind(tm
     assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
 
 
-def test_a_failed_backup_starts_the_old_image_again(tmp_path, repo):
+@pytest.mark.parametrize('du, refusal', [('echo "8388608 app"', 'refused: 5 GB free, 8 GB needed'),
+                                         ('exit 1', 'refused: the size of app/ could not be read')],
+                         ids=['counted', 'unread'])
+def test_the_space_check_counts_the_copy_of_the_app_folder(tmp_path, repo, du, refusal):
+    """The copy sits beside the app until its archive passes, so it needs the app folder's size, and a size
+    that cannot be read refuses."""
+    import shutil
     repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas, FAIL_BACKUP=True)
+    env, host = fake_host(tmp_path, shas)
+    # 5 GB free on both machines, and an app folder of 8 GB.
+    (tmp_path / 'bin' / 'df').write_text('#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+                                         'echo "fake 10485760 5242880 5242880 50% /"\n', encoding='utf-8')
+    (tmp_path / 'bin' / 'du').write_text(f'#!/bin/sh\n[ "$*" = "-sk app" ] && {{ {du}; exit 0; }}\n'
+                                         f'exec "{shutil.which("du")}" "$@"\n', encoding='utf-8')
+    for tool in ('df', 'du'):
+        (tmp_path / 'bin' / tool).chmod(0o755)
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert refusal in result.stdout + result.stderr
+    assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+
+
+def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image_plays(tmp_path, repo):
+    """The archive and its test kept the app down about 11 of the deploy's minutes. The copy is made while
+    the games play and the archive after they play again, so the stop holds only what changed. Both run at
+    a low CPU weight and idle disk priority: nice inside a container ranks it only against its own
+    processes, not the app's. The copy goes once its archive passes."""
+    repo, shas = repo
+    result, host, calls = deploy_to_host(tmp_path, repo, shas)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    def first(text):
+        return next(i for i, line in enumerate(calls) if text in line)
+    copy = first(' pokesim-deploy-rsync:1 ionice -c 3 rsync ')
+    assert calls[copy].startswith('docker run --rm --cpu-shares 128 -v ')
+    stop, up, smoke = first('docker compose stop'), first('docker compose up'), first('docker exec ')
+    archive = first(' alpine ionice -c 3 sh -c tar czf ')
+    assert calls[archive].startswith('docker run --rm --cpu-shares 128 -v ')
+    assert not [line for line in calls if ' nice ' in f' {line} ' and 'docker run' in line]
+    assert copy < stop < up < smoke < archive
+    assert not list((host / 'backups').glob('*.copy'))
+    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
+
+
+def test_a_database_written_at_the_stop_reaches_the_archive_with_its_size_and_mtime_unchanged(tmp_path, repo):
+    """The stop's last write can keep a database's size and land in its mtime's tick, so the pass before
+    the stop leaves the databases out and the stopped pass copies each one whole."""
+    import tarfile
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    at_stop = tmp_path / 'at-stop'
+    at_stop.write_text('touch -r app/app.sqlite "$0.ref" && echo 3 > app/app.sqlite && touch -r "$0.ref" app/app.sqlite\n',
+                       encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, 'AT_STOP': str(at_stop)},
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    archive, = (host / 'backups').glob('pre-local-*.tar.gz')
+    with tarfile.open(archive) as tar:
+        assert tar.extractfile('./app/app.sqlite').read() == b'3\n'
+
+
+@pytest.mark.parametrize('code, deployed', [(24, True), (23, False)], ids=['a-file-went', 'error'])
+def test_a_copy_error_while_the_app_runs_refuses_and_a_file_that_went_does_not(tmp_path, repo, code, deployed):
+    """rsync exits 24 when a file goes while it is read, as the app's own files do. The stopped pass copies
+    what is there at the stop. A refusal removes the copy, which is worth nothing then, and a full disk is
+    its likeliest cause."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, 'RSYNC_EXIT_1': str(code)},
+                            capture_output=True, text=True)
+    assert (result.returncode == 0) is deployed, result.stdout + result.stderr
+    calls = (tmp_path / 'calls').read_text(encoding='utf-8')
+    assert ('docker compose stop -t 120' in calls) is deployed
+    assert not list((host / 'backups').glob('*.copy'))
+    if not deployed:
+        assert 'refused: the copy before the stop failed (rsync exit 23)' in result.stdout
+
+
+@pytest.mark.parametrize('failing, code', [(2, 24), (2, 23)], ids=['a-file-went', 'error'])
+def test_any_copy_error_at_the_stop_starts_the_old_image_on_its_own_folder(tmp_path, repo, failing, code):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo,
+                            env={**env, f'RSYNC_EXIT_{failing}': str(code)}, capture_output=True, text=True)
     assert result.returncode == 1
-    stop = calls.index('docker compose stop -t 120')
-    assert 'docker compose up -d --wait' in calls[stop:], 'the app was left stopped'
+    assert 'failed: the copy at the stop failed, pokesim:old runs again' in (host / 'deploy.log').read_text(
+        encoding='utf-8')
+    calls = (tmp_path / 'calls').read_text(encoding='utf-8')
+    assert calls.count('docker compose up') == 1 and 'docker exec ' not in calls
+    # The copy goes before the old image starts, so a full disk leaves the games room to save.
+    assert -1 < calls.find(' alpine rm -rf backups/pre-local-') < calls.find('docker compose up')
+    assert not list((host / 'backups').glob('*.copy'))
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
-    assert 'was not written, pokesim:old runs again' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert (host / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'
+
+
+def test_a_failed_archive_keeps_the_copy_and_the_next_deploy_refuses_until_it_goes(tmp_path, repo):
+    """Until its archive passes gzip -t, the copy is the only backup of the folder from before the deploy."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    command = ['sh', str(SCRIPT), shas['main']]
+    failed = subprocess.run(command, cwd=repo, env={**env, 'FAIL_BACKUP': '1'}, capture_output=True, text=True)
+    assert failed.returncode == 1
+    copy, = (host / 'backups').glob('pre-local-*.copy')
+    assert (copy / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'
+    assert (copy / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+    assert f'so backups/{copy.name} stays' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-' in (host / '.env').read_text(encoding='utf-8')
+    stops = (tmp_path / 'calls').read_text(encoding='utf-8').count('docker compose stop')
+    again = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+    assert again.returncode == 1
+    assert f'refused: backups/{copy.name} is left by a deploy that did not finish' in again.stdout
+    assert f'rm -rf /w/backups/{copy.name}' in again.stdout
+    assert (tmp_path / 'calls').read_text(encoding='utf-8').count('docker compose stop') == stops
+    assert copy.is_dir()
 
 
 def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
@@ -404,11 +547,14 @@ def test_a_failed_restart_says_the_app_is_down(tmp_path, repo):
 @pytest.mark.parametrize('old_wal', [False, True], ids=['clean-stop', 'backup-has-wal'])
 def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_opens(tmp_path, repo, fault, old_wal):
     """SQLite would play the new image's journal or -wal back into the restored database, so neither
-    stays, and a -wal the backup holds comes back with its database."""
+    stays, and a -wal the backup holds comes back with its database. app/backups holds users' own
+    backups, which the copy leaves out, so the restore never deletes them."""
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
     if old_wal:
         (host / 'app' / 'app.sqlite-wal').write_text('1\n', encoding='utf-8')
+    (host / 'app' / 'backups').mkdir()
+    (host / 'app' / 'backups' / 'user.zip').write_bytes(b'zip')
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, fault: '1'},
                             capture_output=True, text=True)
     assert result.returncode == 1
@@ -419,6 +565,7 @@ def test_a_failure_after_the_new_image_started_brings_back_data_the_old_image_op
     wal = host / 'app' / 'app.sqlite-wal'
     assert (wal.read_text(encoding='utf-8') if wal.exists() else None) == ('1\n' if old_wal else None)
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+    assert (host / 'app' / 'backups' / 'user.zip').read_bytes() == b'zip', "the restore deleted a user's backup"
 
 
 def test_a_second_deploy_is_refused_while_the_first_runs_however_long_it_takes(tmp_path, repo):

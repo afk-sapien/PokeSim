@@ -23,11 +23,14 @@
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
 # building it again. The host's compose.yaml must be the one the trial ran. A rollback builds its image
-# here and needs no trial. The script stops the app, takes a cold backup of the folder, tests it with
-# gzip -t, starts the new image with up --wait and runs the smoke check. If any step from the stop on
-# fails, it puts .env back and starts the old image again, and the log says when that start failed too.
-# When the new image has started by then, the folder comes back from the backup first, since the new
-# image may have moved the data to a schema the old one refuses.
+# here and needs no trial. The script copies the folder but its databases while the app runs, stops the
+# app, copies what changed and every database, starts the new image with up --wait and runs the smoke
+# check, then archives the copy, tests the archive with gzip -t and removes the copy. If any step from
+# the stop to the smoke check fails, it puts .env back and starts the old image again, and the log says
+# when that start failed too. When the new image has started by then, the folder comes back from the
+# copy first, since the new image may have moved the data to a schema the old one refuses. Before then,
+# a failure removes the copy. Otherwise a deploy that does not finish leaves it, and the next one
+# refuses until it is removed.
 # Beside each backup, a json file names the image that wrote its data, the one running before the
 # deploy, since only that image or a newer one can open it.
 # It keeps the 5 newest .tar.gz archives of any kind in backups, the json files beside them and every
@@ -229,11 +232,22 @@ if [ -n "$LACKS_WAL_SAFE" ]; then
   fi
 fi
 
+# A deploy that did not finish left its copy of the folder, which may be the only backup from before it.
+left=$(ls -d backups/*.copy 2>/dev/null | head -1)
+if [ -n "$left" ]; then
+  log "refused: $left is left by a deploy that did not finish. Read that deploy's line in deploy.log and docs/operations.md, then remove it: docker run --rm -v \"$DIR\":/w alpine rm -rf /w/$left"
+  exit 1
+fi
 # A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after
 # that. A rewind-undo copy holds one adventure, not the folder, so it says nothing about a backup's size.
+# The copy the backup is made from needs the app folder without app/backups, so a size it cannot read refuses.
 newest=$(ls -t backups/*.tar.gz 2>/dev/null | grep -v '^backups/rewind-undo-' | head -1)
 need_kb=$((MIN_FREE_GB * 1048576))
 [ -n "$newest" ] && need_kb=$((need_kb + $(du -k "$newest" | cut -f1) * 2))
+copy_kb=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c 'du -sk app; du -sk app/backups 2>/dev/null' \
+  | awk '$2 == "app" { a = $1 } $2 == "app/backups" { b = $1 } END { if (a != "") print a - b }')
+[ -n "$copy_kb" ] || { log "refused: the size of app/ could not be read"; exit 1; }
+need_kb=$((need_kb + copy_kb))
 free_kb=$(df -Pk . | awk 'NR == 2 { print $4 }')
 if [ "$free_kb" -lt "$need_kb" ]; then
   log "refused: $((free_kb / 1048576)) GB free, $((need_kb / 1048576)) GB needed"
@@ -241,41 +255,72 @@ if [ "$free_kb" -lt "$need_kb" ]; then
 fi
 
 BACKUP=backups/pre-local-$SHORT-$TS.tar.gz
+COPY=backups/pre-local-$SHORT-$TS.copy
+RSYNC=pokesim-deploy-rsync:1
 cp .env ".env.bak-$TS-pre-local-$SHORT"
+# rsync copies as root in a container, as the archive does. Alpine has no rsync, so a two-line image adds it.
+docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk add --no-cache rsync\n' \
+  | docker build -q -t "$RSYNC" - >/dev/null || { log "refused: the $RSYNC image could not be built"; exit 1; }
 
+drop_copy() { docker run --rm -v "$DIR":/w -w /w alpine rm -rf "$COPY"; }
 # From the stop on, a failed step puts .env back and starts the old image again, so a failed deploy
-# never leaves the app stopped without saying so. Once the new image has started, it may have moved the
-# data to a schema the old image refuses, so a failure from then on names the backup as the second
-# argument, and the folder comes back from it before the old image starts. A rollback journal or -wal
-# the new image left would be played back into the restored database, so those and the -shm go first and
-# the backup brings back its own.
+# never leaves the app stopped without saying so. Before the new image starts, the copy is worth nothing
+# and a full disk is the likeliest failure, so it goes first and the games have room to save. Once the
+# new image has started, it may have moved the data to a schema the old image refuses, so a failure from
+# then on names the copy as the second argument, and app/ comes back from it before the old image
+# starts: the files that differ, then every database whatever its size and mtime say. --delete takes
+# the rollback journals, -wal and -shm files the new image left, which SQLite would play back into the
+# restored databases, and the copy brings back its own. app/backups holds users' own backups, which the
+# copy leaves out, so the restore never deletes them.
 restore() {
   cp ".env.bak-$TS-pre-local-$SHORT" .env
+  [ -n "${2:-}" ] || drop_copy || kept=", and $COPY could not be removed"
   if [ -n "${2:-}" ] && ! { docker compose stop -t 120 \
-      && docker run --rm -v "$DIR":/w -w /w alpine find app \( -name '*.sqlite-journal' -o -name '*.sqlite-wal' \
-        -o -name '*.sqlite-shm' \) -delete \
-      && docker run --rm -v "$DIR":/w -w /w alpine tar xzf "$2"; }; then
+      && docker run --rm -v "$DIR":/w -w /w "$RSYNC" sh -c 'rsync -a --delete --modify-window=-1 --exclude=/backups \
+        "$1/app/" app/ && rsync -a --ignore-times --include="*/" --include="*.sqlite" --include="*.sqlite-*" \
+        --exclude="*" "$1/app/" app/' sh "$2"; }; then
     log "failed: $1, and the folder could not be put back from $2, so $OLD was not started"
     exit 1
   fi
   if docker compose up -d --wait; then
-    log "failed: $1, $OLD runs again"
+    log "failed: $1, $OLD runs again${kept:-}"
   else
-    log "failed: $1, and $OLD did not come back up, the app is down"
+    log "failed: $1, and $OLD did not come back up, the app is down${kept:-}"
   fi
   exit 1
 }
+# The copy takes only what restore puts back: app/ without app/backups, compose.yaml and .env. Failed
+# deploys' folders, backups and releases stay out of it. All but the databases is copied while the games
+# play, at a low CPU weight beside the app's default one and idle disk priority: nice inside a container
+# ranks it only against its own processes. rsync exits 24 when a file goes while it is read, which the
+# stopped pass settles.
+rc=0
+docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 rsync -a --modify-window=-1 \
+  --exclude=/app/backups --exclude="*.sqlite" --exclude="*.sqlite-*" app compose.yaml .env "$COPY/" || rc=$?
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then
+  drop_copy || kept=", and $COPY could not be removed"
+  log "refused: the copy before the stop failed (rsync exit $rc), so the app was not stopped${kept:-}"
+  exit 1
+fi
 docker compose stop -t 120 || restore "the app did not stop"
-docker run --rm -v "$DIR":/w -w /w alpine tar czf "$BACKUP" --exclude=./app/backups --exclude=./backups \
-  --exclude='./backup-20260921*' --exclude='./releases/preview-*' . || restore "backup $BACKUP was not written"
-gzip -t "$BACKUP" || restore "backup $BACKUP does not pass gzip -t"
+# With the app stopped, what changed goes by size and mtime to the nanosecond. The copy holds no
+# database yet, so every one is copied whole, since the stop's last write can keep its size and mtime.
+# Any error here keeps the old image on its own folder.
+docker run --rm -v "$DIR":/w -w /w "$RSYNC" rsync -a --delete --modify-window=-1 --exclude=/app/backups \
+  app compose.yaml .env "$COPY/" || restore "the copy at the stop failed"
 printf '{\n  "archive": "%s",\n  "writer_image": "%s",\n  "writer_revision": "%s",\n  "image": "%s",\n  "revision": "%s"\n}\n' \
   "${BACKUP#backups/}" "$OLD" "$WRITER" "$TAG" "$SHA" > "${BACKUP%.tar.gz}.json" \
   || restore "the json beside backup $BACKUP was not written"
 sed -i "s|^POKESIM_IMAGE=.*|POKESIM_IMAGE=$TAG|" .env || restore "$TAG could not be set in .env"
-docker compose up -d --wait || restore "the new image did not become healthy, backup $BACKUP" "$BACKUP"
+docker compose up -d --wait || restore "the new image did not become healthy, copy $COPY" "$COPY"
 docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
-  || restore "the smoke check failed, backup $BACKUP" "$BACKUP"
+  || restore "the smoke check failed, copy $COPY" "$COPY"
+# The new image plays, so the archive is made beside the games at the copy's priority. Until it passes
+# gzip -t the copy is the only backup from before the deploy, so it stays and the next deploy refuses.
+docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w alpine ionice -c 3 sh -c \
+  'tar czf "$1" -C "$2" ./app ./compose.yaml ./.env && gzip -t "$1"' sh "$BACKUP" "$COPY" \
+  || { log "deployed, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
+drop_copy || { log "deployed, backup $BACKUP, but $COPY could not be removed"; exit 1; }
 log "deployed, backup $BACKUP"
 
 # Keep the 5 newest archives of every kind, the json files beside them, every rewind-undo copy and the images
