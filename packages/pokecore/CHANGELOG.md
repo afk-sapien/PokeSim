@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0
+
+### Changed
+
+- `trace.Recorder` encodes each record once. It takes the chain hash from that text and hands its
+  sink the same text with `"hash"` added as the last key. A sink's `record(record, text=None)`
+  therefore takes an optional second argument, the record's encoded text, and the recorder always
+  passes it. A sink whose `record` takes only the record fails on 0.14.0. `Segment.record` writes
+  the given text, or encodes the record when it gets none. `FORMAT` stays 1, so segments written
+  before still read, verify and redecide.
+- `trace.encoded` keeps one module-level JSON encoder instead of building one on every call.
+
 ## 0.13.1
 
 ### Added
