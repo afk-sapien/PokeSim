@@ -1,5 +1,9 @@
-import threading
+from contextlib import closing
 from pathlib import Path
+import sqlite3
+import threading
+import time
+import zipfile
 
 import pytest
 
@@ -81,11 +85,12 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
     The backup holds the registry's lock until it has started the worker again, which takes the
     adventure's lock. A view that took the adventure's lock and then waited for the registry left the
     two waiting on each other, and every start, stop, backup and monitor pass waited behind them.
+    The view reads the registry without its lock, so it answers while the backup still copies.
     """
     import pokesim.app.backup as backup
-    from pokesim.app.supervisor import AdventureRunning
+    from pokesim.app.errors import Refused
     copying = threading.Event()
-    asking = threading.Event()
+    viewed = threading.Event()
     outcomes = {}
 
     class QuietChild(FakeChild):
@@ -105,25 +110,19 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
     def copytree(source, destination, *args, **kwargs):
         if source.name == 'adventures':
             copying.set()
-            # The copy goes on once the view has asked the registry for the adventure.
-            assert asking.wait(5)
+            # The copy goes on only once the view has answered, so a view that waited for the backup fails here.
+            assert viewed.wait(5)
         return original_copy(source, destination, *args, **kwargs)
 
-    read = manager.registry.adventure
-
-    def adventure(key):
-        if threading.current_thread().name == 'view-request':
-            asking.set()
-        return read(key)
-
     monkeypatch.setattr(backup.shutil, 'copytree', copytree)
-    monkeypatch.setattr(manager.registry, 'adventure', adventure)
 
     def run(name, call):
         try:
             outcomes[name] = call()
         except BaseException as error:
             outcomes[name] = error
+        if name == 'view':
+            viewed.set()
 
     saving = threading.Thread(target=run, args=('backup', lambda: create_backup(manager)), daemon=True)
     viewing = threading.Thread(target=run, args=('view', lambda: manager.supervisor.viewer(aid)),
@@ -138,12 +137,145 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
         viewing.join(5)
         assert not saving.is_alive() and not viewing.is_alive(), 'the backup and the view wait on each other'
         assert isinstance(outcomes['backup'], dict), outcomes['backup']
-        # The worker is back before the view reads the registry, so the page asks again once it runs.
-        assert isinstance(outcomes['view'], AdventureRunning), outcomes['view']
+        # The adventure was stopped when the view answered, and this one has no save to show.
+        assert isinstance(outcomes['view'], Refused) and 'no save' in str(outcomes['view']), outcomes['view']
         assert manager.registry.adventure(aid)['state'] == 'running'
     finally:
         # A wedged pair keeps the registry's lock for good, and closing the registry would wait for it.
         if not saving.is_alive() and not viewing.is_alive():
+            manager.close()
+
+
+@pytest.mark.parametrize('opened', ['before the walk', 'during the walk'])
+def test_a_stopped_view_open_during_the_copy_leaves_a_backup_that_restores(tmp_path, monkeypatch, opened):
+    """A page asks for the stopped view, again and again, of an adventure the backup stopped.
+
+    The view opens the adventure's database read-only, and in WAL that adds the -wal and -shm files
+    beside it while the copy walks the folder. The archive must still restore to a database that
+    passes its integrity check with the same rows. A request that lands while the backup starts the
+    worker again never leaves a view open beside it, and never keeps the worker from starting.
+    """
+    import pokesim.app.backup as backup
+    from pokesim.app.backup import restore_backup
+    from pokesim.app.supervisor import AdventureRunning
+    from pokesim.store import Store
+    go, view_open, finished = threading.Event(), threading.Event(), threading.Event()
+    views, workers, answers, outcomes = [], [], [], {}
+
+    class Child(FakeChild):
+        """A worker, or a view that holds the adventure's database open read-only as the real one does."""
+        def __init__(self, bootstrap):
+            super().__init__(bootstrap)
+            self.store = None
+            (views if bootstrap.get('frozen') else workers).append(self)
+
+        def start(self):
+            super().start()
+            if self.bootstrap.get('frozen'):
+                self.store = Store(tmp_path / 'adventures' / self.bootstrap['adventure_id'], read_only=True)
+                view_open.set()
+
+        def stop(self, timeout=None):
+            super().stop(timeout)
+            if self.store is not None:
+                self.store.close()
+                self.store = None
+
+        def request(self, method, path, body=None, **kwargs):
+            return {}
+
+    manager = Manager(tmp_path, child_factory=Child)
+    manager.registry.add_rom('rom', 'sha1', 'red')
+    aid = manager.registry.create('Red', 'rom', {'starter': 'random'}, identifier())['id']
+    folder = tmp_path / 'adventures' / aid
+    store = Store(folder)
+    for number in range(50):
+        store.set(f'row {number}', number)
+    store.close()
+    (folder / 'states').mkdir(exist_ok=True)
+    (folder / 'states' / 'auto-1.state').write_bytes(b'save')
+    database = folder / 'pokesim.sqlite'
+    assert not database.with_name('pokesim.sqlite-wal').exists()
+    with closing(sqlite3.connect(database)) as db:
+        tables = [name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        counts = {name: db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in tables}
+    manager.registry.request_lifecycle(aid, 'start', identifier())
+    monkeypatch.setattr(manager.assets, 'rom_path', lambda rid: tmp_path / 'fixture.gb')
+    monkeypatch.setattr(manager.assets, 'prepare', lambda report: tmp_path)
+    monkeypatch.setattr(manager.assets, 'install_portraits', lambda raw: 0)
+    (tmp_path / 'fixture.gb').write_bytes(b'fake')
+    original_copy = backup.shutil.copytree
+
+    def copytree(source, destination, *args, **kwargs):
+        # With its own copy function, copytree goes down the folders by path, not by folder entry.
+        if Path(source).name != 'adventures':
+            return original_copy(source, destination, *args, **kwargs)
+        if opened == 'before the walk':
+            go.set()
+            assert view_open.wait(5)
+            return original_copy(source, destination, *args, **kwargs)
+        first = []
+
+        def copy(source_file, target, **options):
+            # Every folder above this file is listed already, so the files the view adds come too late for it.
+            if not first:
+                first.append(source_file)
+                go.set()
+                assert view_open.wait(5)
+            return backup.shutil.copy2(source_file, target, **options)
+        return original_copy(source, destination, *args, copy_function=copy, **kwargs)
+
+    monkeypatch.setattr(backup.shutil, 'copytree', copytree)
+
+    def ask():
+        go.wait(5)
+        while not finished.is_set():
+            try:
+                manager.supervisor.viewer(aid)
+                answers.append('view')
+            except AdventureRunning:
+                answers.append('running')
+            except BaseException as error:
+                answers.append(error)
+            time.sleep(0.001)
+
+    def save():
+        try:
+            outcomes['backup'] = create_backup(manager)
+        except BaseException as error:
+            outcomes['backup'] = error
+
+    asking = threading.Thread(target=ask, daemon=True)
+    saving = threading.Thread(target=save, daemon=True)
+    try:
+        manager.supervisor.start(aid)
+        asking.start()
+        saving.start()
+        saving.join(10)
+        assert not saving.is_alive(), 'the backup waits on the page'
+        # A few more requests land on the worker the backup started again.
+        deadline = time.monotonic() + 5
+        while answers[-1:] != ['running'] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        finished.set()
+        asking.join(5)
+        assert isinstance(outcomes['backup'], dict), outcomes['backup']
+        assert views and set(answers) == {'view', 'running'}, answers
+        # The worker runs, and every view that opened was closed before it started.
+        assert len(workers) == 2 and manager.supervisor.children.get(aid) is workers[-1]
+        assert workers[-1].starts == 1 and manager.registry.adventure(aid)['state'] == 'running'
+        assert aid not in manager.supervisor.viewers and all(view.stops and view.store is None for view in views)
+        with zipfile.ZipFile(outcomes['backup']['path']) as archive:
+            names = set(archive.namelist())
+        sidecars = {f'adventures/{aid}/pokesim.sqlite-wal', f'adventures/{aid}/pokesim.sqlite-shm'}
+        assert sidecars <= names if opened == 'before the walk' else not sidecars & names
+        restored = restore_backup(outcomes['backup']['path'], tmp_path / 'restored')
+        with closing(sqlite3.connect(restored / 'adventures' / aid / 'pokesim.sqlite')) as db:
+            assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+            assert {name: db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] for name in tables} == counts
+    finally:
+        finished.set()
+        if not saving.is_alive():
             manager.close()
 
 

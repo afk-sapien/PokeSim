@@ -1,6 +1,7 @@
 """Durable application identity, library and operation records."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import uuid
+import weakref
 
 from ..checkpoints import CheckpointStore
 from ..state import schema
@@ -44,11 +46,32 @@ def validate_id(value):
     return value
 
 
+class _Reader:
+    """One thread's read-only connection to the Library database. Its thread's locals hold it, so it
+    closes when the thread ends, and the registry closes it in ``close``. ``lock`` keeps that close from
+    landing in the middle of a read."""
+
+    __slots__ = ('db', 'lock', '__weakref__')
+
+    def __init__(self, db):
+        self.db = db
+        self.lock = threading.RLock()
+
+    def __del__(self):
+        self.db.close()
+
+
 class Registry:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        # A thread that does not hold `lock` reads through its own read-only connection (`_reading`), so
+        # pages read while a backup holds the lock from start to end.
+        self._local = threading.local()
+        self._readers = weakref.WeakSet()
+        self._readers_guard = threading.Lock()
+        self._closed = False
         # Users being deleted, or deleted. Nothing new may belong to them.
         self.leaving = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
@@ -165,9 +188,40 @@ class Registry:
         for row in rows:
             self.write_manifest(self.adventure(row['id']))
 
+    @contextlib.contextmanager
+    def _reading(self):
+        """The connection a read goes through. A thread that holds `lock` reads through the write
+        connection, so it sees its own writes before they commit, and a read then a write under the lock
+        stay one step. Any other thread reads the last commit through its own read-only connection and
+        never waits for the lock."""
+        # RLock's own test of whether this thread holds it, the one threading.Condition uses.
+        if self.lock._is_owned():
+            yield self.db
+            return
+        reader = getattr(self._local, 'reader', None) or self._reader()
+        if reader is None:
+            # The closed write connection refuses the read, as every read did before.
+            yield self.db
+            return
+        with reader.lock:
+            yield reader.db
+
+    def _reader(self):
+        """Open this thread's read-only connection, or None once the registry is closed."""
+        with self._readers_guard:
+            if self._closed:
+                return None
+            # Not tied to its thread, only so that close() may close it from another.
+            db = sqlite3.connect(f'{(self.root / "app.sqlite").as_uri()}?mode=ro', uri=True,
+                                 timeout=schema.BUSY_SECONDS, check_same_thread=False)
+            db.row_factory = sqlite3.Row
+            reader = self._local.reader = _Reader(db)
+            self._readers.add(reader)
+            return reader
+
     def setting(self, key, default=None):
-        with self.lock:
-            row = self.db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+        with self._reading() as db:
+            row = db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
         return json.loads(row[0]) if row else default
 
     def set_setting(self, key, value):
@@ -189,23 +243,25 @@ class Registry:
 
     def adventure(self, adventure_id):
         validate_id(adventure_id)
-        with self.lock:
-            result = self.decode(self.db.execute('SELECT * FROM adventures WHERE id=?', (adventure_id,)).fetchone())
+        with self._reading() as db:
+            row = db.execute('SELECT * FROM adventures WHERE id=?', (adventure_id,)).fetchone()
+        result = self.decode(row)
         if result is None:
             raise NotFound('Adventure not found')
         return result
 
     def adventures(self):
-        with self.lock:
-            return [self.decode(row) for row in self.db.execute('SELECT * FROM adventures ORDER BY created_at, id')]
+        with self._reading() as db:
+            rows = db.execute('SELECT * FROM adventures ORDER BY created_at, id').fetchall()
+        return [self.decode(row) for row in rows]
 
     def roms(self):
-        with self.lock:
-            return [dict(row) for row in self.db.execute('SELECT * FROM roms ORDER BY version, id')]
+        with self._reading() as db:
+            return [dict(row) for row in db.execute('SELECT * FROM roms ORDER BY version, id')]
 
     def has_rom(self, rom_id):
-        with self.lock:
-            return self.db.execute('SELECT 1 FROM roms WHERE id=?', (rom_id,)).fetchone() is not None
+        with self._reading() as db:
+            return db.execute('SELECT 1 FROM roms WHERE id=?', (rom_id,)).fetchone() is not None
 
     def add_rom(self, rom_id, sha1, version):
         with self.lock, self.db:
@@ -375,27 +431,27 @@ class Registry:
         return item
 
     def transaction(self, tid):
-        with self.lock:
-            row = self.db.execute('SELECT * FROM interactions WHERE id=?', (tid,)).fetchone()
+        with self._reading() as db:
+            row = db.execute('SELECT * FROM interactions WHERE id=?', (tid,)).fetchone()
         if not row:
             raise NotFound('Interaction not found')
         return self._interaction(row)
 
     def transactions(self, unresolved=False, *, adventure_id=None):
-        with self.lock:
-            query = 'SELECT * FROM interactions'
-            conditions = []
-            parameters = []
-            if unresolved:
-                conditions.append("phase NOT IN ('completed','aborted')")
-            if adventure_id is not None:
-                validate_id(adventure_id)
-                conditions.append("EXISTS (SELECT 1 FROM json_each(interactions.plan, '$.participants') WHERE value = ?)")
-                parameters.append(adventure_id)
-            if conditions:
-                query += ' WHERE ' + ' AND '.join(conditions)
-            # One query, decoded outside the lock: the trading pages read this on every refresh.
-            rows = self.db.execute(query + ' ORDER BY created_at DESC LIMIT 1000', parameters).fetchall()
+        query = 'SELECT * FROM interactions'
+        conditions = []
+        parameters = []
+        if unresolved:
+            conditions.append("phase NOT IN ('completed','aborted')")
+        if adventure_id is not None:
+            validate_id(adventure_id)
+            conditions.append("EXISTS (SELECT 1 FROM json_each(interactions.plan, '$.participants') WHERE value = ?)")
+            parameters.append(adventure_id)
+        if conditions:
+            query += ' WHERE ' + ' AND '.join(conditions)
+        # One query, decoded after: the trading pages read this on every refresh.
+        with self._reading() as db:
+            rows = db.execute(query + ' ORDER BY created_at DESC LIMIT 1000', parameters).fetchall()
         return [self._interaction(row) for row in rows]
 
     def _visits(self, only=None):
@@ -458,8 +514,8 @@ class Registry:
 
     def trade_offer(self, oid):
         validate_id(oid)
-        with self.lock:
-            row = self.db.execute('SELECT * FROM trade_offers WHERE id=?', (oid,)).fetchone()
+        with self._reading() as db:
+            row = db.execute('SELECT * FROM trade_offers WHERE id=?', (oid,)).fetchone()
         if row is None:
             raise NotFound('Trade offer not found')
         return self._decode_offer(row)
@@ -477,8 +533,8 @@ class Registry:
             parameters += statuses
         if conditions:
             query += ' WHERE ' + ' AND '.join(conditions)
-        with self.lock:
-            rows = self.db.execute(query + ' ORDER BY created_at DESC, id LIMIT 1000', parameters).fetchall()
+        with self._reading() as db:
+            rows = db.execute(query + ' ORDER BY created_at DESC, id LIMIT 1000', parameters).fetchall()
         return [self._decode_offer(row) for row in rows]
 
     def create_trade_offer(self, offer):
@@ -530,9 +586,15 @@ class Registry:
             conditions.append('created_at >= ?')
             parameters.append(since)
         query = 'SELECT COUNT(*) FROM trade_offers' + (' WHERE ' + ' AND '.join(conditions) if conditions else '')
-        with self.lock:
-            return self.db.execute(query, parameters).fetchone()[0]
+        with self._reading() as db:
+            return db.execute(query, parameters).fetchone()[0]
 
     def close(self):
         with self.lock:
+            with self._readers_guard:
+                self._closed = True
+                readers = list(self._readers)
+            for reader in readers:
+                with reader.lock:
+                    reader.db.close()
             self.db.close()

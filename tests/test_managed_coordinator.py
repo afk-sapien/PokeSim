@@ -1250,7 +1250,8 @@ def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.peers[left].owned = [dex for dex in range(1, 152) if dex != 121]
     setup.peers[right].dex = 121
-    registry.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', ('c' * 32, right))
+    with registry.db:
+        registry.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', ('c' * 32, right))
     assert c.schedule_once() is None
     assert setup.peers[left].collection_payload['supply'] == []
     for aid in (left, right):

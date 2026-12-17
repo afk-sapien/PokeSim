@@ -1,7 +1,11 @@
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, suppress
 import json
+import os
 from pathlib import Path
 import sqlite3
+import threading
+import time
 import zipfile
 
 import pytest
@@ -166,11 +170,83 @@ def test_the_interaction_reads_on_every_pass_walk_an_index_not_the_whole_history
     store = registry(tmp_path)
     reads = []
     store.db.set_trace_callback(lambda sql: reads.append(sql) if 'FROM interactions' in sql else None)
-    store.transactions()
-    store.transactions(unresolved=True)
+    # Under the lock, so the reads go through the write connection the callback watches.
+    with store.lock:
+        store.transactions()
+        store.transactions(unresolved=True)
     store.db.set_trace_callback(None)
     assert len(reads) == 2
     for sql in reads:
         plan = ' | '.join(row[3] for row in store.db.execute('EXPLAIN QUERY PLAN ' + sql))
         assert 'USING INDEX' in plan and 'TEMP B-TREE' not in plan, (sql, plan)
     store.close()
+
+
+def test_a_read_on_another_thread_answers_while_a_thread_holds_the_lock(tmp_path):
+    # A backup holds the lock from start to end, and pages read the registry on every refresh.
+    store = registry(tmp_path)
+    store.set_setting('probe', 1)
+    with store.lock, store.db:
+        store.db.execute("UPDATE settings SET value='2' WHERE key='probe'")
+        # The thread inside the write reads through it and sees its own write before it commits.
+        assert store.setting('probe') == 2
+        with ThreadPoolExecutor(1) as pool:
+            # Any other thread reads the last commit at once.
+            assert pool.submit(store.setting, 'probe').result(timeout=5) == 1
+            assert pool.submit(store.has_rom, 'digest').result(timeout=5)
+    assert store.setting('probe') == 2
+    store.close()
+
+
+def _open_files(path):
+    """How many of this process's open files are the database or its WAL files, where Linux names them."""
+    count = 0
+    for fd in os.listdir('/proc/self/fd'):
+        with suppress(OSError):
+            count += os.readlink(f'/proc/self/fd/{fd}').startswith(str(path))
+    return count
+
+
+def test_read_connections_close_when_their_thread_ends_and_when_the_registry_closes(tmp_path):
+    store = registry(tmp_path)
+    path = tmp_path / 'app.sqlite'
+    readers = len(store._readers)
+    linux = Path('/proc/self/fd').is_dir()
+    files = []
+    for _ in range(2):
+        for _ in range(30):
+            thread = threading.Thread(target=store.adventures)
+            thread.start()
+            thread.join()
+        deadline = time.monotonic() + 5
+        while len(store._readers) > readers and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(store._readers) == readers
+        files.append(_open_files(path) if linux else 0)
+    # SQLite keeps a closed connection's file open while another connection holds a lock on it, and reuses
+    # it for the next. So the count stays where the first 30 threads left it.
+    assert files[1] == files[0]
+    # A thread still alive keeps its reader until the registry closes it, and an open handle would stop
+    # Windows from deleting or replacing the file.
+    ready, done = threading.Event(), threading.Event()
+
+    def hold():
+        store.setting('application_id')
+        ready.set()
+        done.wait(5)
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert ready.wait(5)
+    assert len(store._readers) == readers + 1
+    store.close()
+    try:
+        if linux:
+            assert _open_files(path) == 0
+        for name in ('app.sqlite', 'app.sqlite-wal', 'app.sqlite-shm'):
+            (tmp_path / name).unlink(missing_ok=True)
+        assert not path.exists()
+        with pytest.raises(sqlite3.ProgrammingError):
+            store.setting('application_id')
+    finally:
+        done.set()
+        holder.join()
