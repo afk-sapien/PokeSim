@@ -313,3 +313,93 @@ def test_journal_does_not_credit_a_name_first_seen_after_the_victory():
     assert not recover_named(value, {'id': 10, 'title': 'Champion! League victory #1',
                                      'body': 'Party: SPARK L50.'}, legacy)
     assert not entry['counts']
+
+
+ORIGIN = 'a' * 32
+TWIN = mon(456)
+# A name sibling and another family share the first partner's legacy key.
+PARTY = (mon(), replace(mon(), nick='OTHER'), TWIN, replace(mon(), species=59), mon(789))
+
+
+def stored(path, variant):
+    """A store after two wins, one with twins, changed to one equivalence case."""
+    from dataclasses import asdict
+    store = Store(path)
+    legacy = {'origin': ORIGIN, 'victories': ['league:1'], 'partners': {}}
+    if variant.startswith('legacy'):
+        legacy['partners'] = {identity(asdict(p)): {'counts': {ORIGIN: i + 1, 'b' * 32: 2}, 'ambiguous': i == 4}
+                              for i, p in enumerate(PARTY)}
+    store.set(league.LEGACY_KEY, legacy)
+    win(store, 1, *PARTY)
+    win(store, 2, PARTY[0], TWIN, TWIN)
+    value = store.get(league.KEY)
+    for i, entry in enumerate(value['partners'].values()):
+        entry['ambiguous'] |= variant == 'ambiguous' and i % 2 == 0
+        entry['incomplete'] = variant == 'incomplete' and i % 2 == 1
+    value['history_complete'] = variant == 'legacy, history complete'
+    store.set(league.KEY, value)
+    return store
+
+
+class Scan:
+    """The reference: one scan over every record per lookup, as totals did before the shared count."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __getitem__(self, prefix):
+        return sum(row['signature'].split(':')[0] == prefix for row in self.value['partners'].values())
+
+
+@pytest.mark.parametrize('variant', ['plain', 'ambiguous', 'incomplete', 'legacy', 'legacy, history complete'])
+def test_shared_legacy_key_count_matches_a_scan_per_row(tmp_path, monkeypatch, variant):
+    from dataclasses import asdict
+    page = payload(*PARTY)
+    page['storage']['pokemon'] = [asdict(m) for m in (TWIN, replace(PARTY[4], nick='NEW'), replace(mon(), species=0))]
+    results = []
+    for name in ('counted', 'scanned'):
+        with monkeypatch.context() as patch:
+            if name == 'scanned':
+                patch.setattr(league, 'prefixes', Scan)
+            store = stored(tmp_path / name, variant)
+            win(store, 3, *PARTY)
+            results.append((league.apply(page, store), store.get(league.KEY)))
+            store.close()
+    assert results[0] == results[1]
+
+
+def test_one_pass_over_records_matches_one_resolve_per_group(tmp_path):
+    """resolve used to scan the records once per group, so one call per group is the reference."""
+    from copy import deepcopy
+    from dataclasses import asdict
+    store = stored(tmp_path, 'legacy')
+    value = store.get(league.KEY)
+    store.close()
+    mons = [asdict(m) for m in (PARTY[0], PARTY[1], PARTY[3], TWIN, TWIN,
+                                replace(PARTY[4], nick='GAMMA'), replace(mon(), species=0))]
+    together, apart = deepcopy(value), deepcopy(value)
+    keys = league.resolve(together, mons)
+    groups = {}
+    for i, m in enumerate(mons):
+        groups.setdefault(league.signature(m), []).append(i)
+    expected = [None] * len(mons)
+    for sig, indices in groups.items():
+        if sig:
+            for i, key in zip(indices, league.resolve(apart, [mons[i] for i in indices])):
+                expected[i] = key
+    assert keys == expected and together == apart
+    assert together['partners'][keys[5]]['names'] == ['SPARK', 'GAMMA']
+
+
+def test_a_siblings_empty_record_keeps_wins_with_their_owner(tmp_path):
+    from dataclasses import asdict
+    store = Store(tmp_path)
+    alpha, beta = asdict(replace(mon(), nick='ALPHA')), asdict(replace(mon(), nick='BETA'))
+    sig = league.signature(alpha)
+    store.set(league.KEY, {'origin': ORIGIN, 'victories': [], 'partners': {
+        'a': {'signature': sig, 'names': ['ALPHA'], 'counts': {ORIGIN: 5}, 'ambiguous': False},
+        'b': {'signature': sig, 'names': ['BETA'], 'counts': {}, 'ambiguous': False}}})
+    assert sum(league.export(store, identity(beta), beta)['counts'].values()) == 0
+    page = league.apply({'party': [dict(alpha, nick='GAMMA')], 'storage': {'pokemon': [beta]}}, store)
+    assert [page['party'][0]['elite_four_wins'], page['storage']['pokemon'][0]['elite_four_wins']] == [5, 0]
+    store.close()

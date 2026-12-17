@@ -110,8 +110,11 @@ to permanently remove an individual backup after confirmation. Current adventure
 and copies already downloaded are unaffected. Backups are not automatically pruned.
 
 To recover one adventure, choose **Load** next to a saved backup, or **Load backup
-file** to upload a downloaded ZIP (up to 2 GB). Pick the adventure and name its
-restored copy. PokeSim verifies the archive checksums before loading it. The copy
+file** to upload a downloaded ZIP (up to 16 GiB, the largest backup PokeSim
+writes). A reverse proxy in front of PokeSim may set its own, lower upload limit.
+Pick the adventure and name its
+restored copy. PokeSim checks the library database, that adventure and the ROMs
+against their checksums before loading it; `pokesim restore` checks every file. The copy
 starts stopped with automatic startup and automatic trading disabled. Current
 adventures and global settings are preserved. This is useful for inspecting old
 progress without replacing your current library. Adventures with no saved data
@@ -129,7 +132,8 @@ pokesim restore "/path/to/backup.zip" --data-dir "/path/to/restored-library"
 pokesim-desktop --data-dir "/path/to/restored-library"
 ```
 
-The restore command checks the archive and refuses a nonempty destination. Keep the
+The restore command checks the archive and refuses a nonempty destination. It also
+refuses when the restored files would leave less than 1 GiB free on that disk. Keep the
 original library and backup until the restored adventures, journal, and progress have
 been verified. Use the matching application version for the first recovery boot.
 For Docker, the same `pokesim restore` command runs in a temporary container with the
