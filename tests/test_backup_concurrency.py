@@ -323,3 +323,24 @@ def test_a_shutdown_during_a_backup_waits_for_it_instead_of_wedging(tmp_path, mo
         # A wedged pair keeps the registry's lock for good, and closing the registry would wait for it.
         if not saving.is_alive() and not closing.is_alive():
             manager.close()
+
+
+@pytest.mark.parametrize('kind, phase', [('cable_trade', 'preparing'), ('cable_trade', 'recovering'),
+                                         ('cable_session', 'in_session')])
+def test_a_backup_during_an_exchange_says_what_is_under_way_and_when_to_try_again(tmp_path, kind, phase):
+    """Every pending interaction is a Cable Club exchange: a trade, automatic or manual, or a manual
+    session. A trade that cannot finish keeps recovering until someone looks, so the message points
+    at the trading page as well as saying to wait."""
+    from pokesim.app.errors import Conflict
+
+    manager = Manager(tmp_path, child_factory=FakeChild)
+    try:
+        row = manager.registry.create_transaction(identifier(), {'kind': kind, 'participants': ['one', 'two']})
+        manager.registry.update_transaction(row['id'], phase=phase)
+        with pytest.raises(Conflict) as refused:
+            create_backup(manager)
+        assert str(refused.value) == ('A Cable Club trade or session is still under way. Try the backup again '
+                                      "when it finishes. Each adventure's trading page shows how it is going.")
+        assert manager.suspended is False
+    finally:
+        manager.close()

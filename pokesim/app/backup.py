@@ -91,7 +91,9 @@ def create_backup(manager):
     with manager.maintenance:
         with manager.registry.lock:
             if manager.registry.transactions(unresolved=True):
-                raise Conflict('Resolve pending interactions before creating a backup')
+                # Every pending interaction is a Cable Club trade (automatic or manual) or a manual session.
+                raise Conflict('A Cable Club trade or session is still under way. Try the backup again when it '
+                               "finishes. Each adventure's trading page shows how it is going.")
             manager.suspended = True
         try:
             # With accounts a backup ends every control lease, and nobody plays by hand across
