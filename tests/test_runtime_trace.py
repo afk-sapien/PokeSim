@@ -231,7 +231,7 @@ def test_a_disk_error_ends_the_segment_and_the_game_plays_on(tracer, monkeypatch
     tracer.ensure(dict)
     sink = tracer.recorder.sink
 
-    def full(self, record):
+    def full(self, record, text=None):
         raise OSError('No space left on device')
     monkeypatch.setattr(core.Segment, 'record', full)
     tracer.input('command', {'command': 'speed'})

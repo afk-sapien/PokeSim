@@ -49,9 +49,13 @@ def digest(data):
     return hashlib.sha256(data.encode() if isinstance(data, str) else bytes(data)).hexdigest()
 
 
+# json.dumps with these options builds a new encoder on every call, so one is kept for all.
+_ENCODER = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 def encoded(value):
     """The canonical JSON text that hashes are taken over."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _ENCODER.encode(value)
 
 
 def chain_hash(previous, record):
@@ -159,8 +163,9 @@ class Segment:
         if self.keep_start:
             self.keep_state(state)
 
-    def record(self, record):
-        self._file.write(encoded(record) + "\n")
+    def record(self, record, text=None):
+        """Write ``record``. ``text`` is the record already encoded, if the caller has it."""
+        self._file.write((encoded(record) if text is None else text) + "\n")
         if record["kind"] == "check":
             self.flush()
 
@@ -505,10 +510,12 @@ class Recorder:
         if self.sink is None:
             return None
         record = {"index": self.index, "frame": self.frame, "kind": kind, **fields}
-        record["hash"] = chain_hash(self.head, record)
-        self.head = record["hash"]
+        # Encoded once: the chain hash is taken over this text, and the line is the same text with the
+        # hash added as its last key. Readers parse each line, so the hash's place in it does not matter.
+        text = encoded(record)
+        record["hash"] = self.head = digest(self.head + text)
         self.index += 1
-        self.sink.record(record)
+        self.sink.record(record, f'{text[:-1]},"hash":"{record["hash"]}"}}')
         return record
 
     # Caller records
@@ -896,7 +903,7 @@ class Comparator:
         if not self.expected:
             self._stop(Result(OK, "the log has no records", records=0))
 
-    def record(self, record):
+    def record(self, record, text=None):
         if self.outcome is not None:
             raise _Stop()
         if record["kind"] in _NOT_COMPARED:
