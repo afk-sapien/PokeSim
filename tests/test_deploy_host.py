@@ -197,8 +197,9 @@ def fake_host(tmp_path, shas, running=None):
     and returns the deploy's environment and the folder. Every commit here is WAL-safe, from the base
     commit on. The fake ssh answers the checks' read with the
     base commit on schema 1 and runs the host step in this shell. The fake docker logs each call, gives
-    ``running``, by default the base commit, as the revision of the image the host runs, runs what the
-    alpine and rsync images run here, runs the rm that removes a work folder here, runs the script AT_STOP
+    ``running``, by default the base commit, as the revision of the image the host runs, has no copy helper
+    until a build of it, runs what the copy helper runs here, runs the rm that removes a work folder here,
+    runs the script AT_STOP
     names at the first compose stop, waits in compose stop until the file HOLD names exists, lists one
     stale pokesim image, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
@@ -227,7 +228,10 @@ def fake_host(tmp_path, shas, running=None):
     (bin_dir / 'docker').write_text(
         '#!/bin/sh\necho "docker $*" >> "$CALLS"\n'
         'case "$1 $2" in\n'
-        '  "image inspect") if echo "$*" | grep -q revision; then echo "$RUNNING"; else echo sha256:built; fi\n'
+        '  "image inspect") echo "$*" | grep -q pokesim-deploy-rsync && [ ! -e "$CALLS.helper" ] && exit 1\n'
+        '    if echo "$*" | grep -q revision; then echo "$RUNNING"; else echo sha256:built; fi\n'
+        '    exit 0 ;;\n'
+        '  "build -q") if echo "$*" | grep -q pokesim-deploy-rsync; then cat >/dev/null; touch "$CALLS.helper"; fi\n'
         '    exit 0 ;;\n'
         '  "compose stop") [ -z "${AT_STOP:-}" ] || [ -e "$AT_STOP.done" ] || { sh "$AT_STOP"; touch "$AT_STOP.done"; }\n'
         '    [ -z "${HOLD:-}" ] || while [ ! -e "$HOLD" ]; do sleep 0.1; done; exit 0 ;;\n'
@@ -241,9 +245,9 @@ def fake_host(tmp_path, shas, running=None):
         'if [ "$1" = run ] && echo " $* " | grep -q " --entrypoint rm "; then\n'
         '  for last; do :; done\n  mount=$(echo " $* " | sed -n "s/.* -v \\([^ ]*\\):\\/p .*/\\1/p")\n'
         '  exec rm -rf "$mount/${last#/p/}"\nfi\n'
-        'if [ "$1" = run ] && echo " $* " | grep -qE " (alpine|pokesim-deploy-rsync:1) "; then\n'
+        'if [ "$1" = run ] && echo " $* " | grep -q " pokesim-deploy-rsync:1 "; then\n'
         '  [ -z "${FAIL_BACKUP:-}" ] || ! echo " $* " | grep -q " tar czf " || exit 1\n'
-        '  while [ "$1" != alpine ] && [ "$1" != pokesim-deploy-rsync:1 ]; do shift; done\n'
+        '  while [ "$1" != pokesim-deploy-rsync:1 ]; do shift; done\n'
         '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
     for tool in ('ssh', 'gh', 'docker', 'rsync'):
         (bin_dir / tool).chmod(0o755)
@@ -280,6 +284,22 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert not (host / 'deploy.lock').exists()
+
+
+def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_shipped_with_the_app_image(
+        tmp_path, repo):
+    """A host may have no internet. The deploy builds the copy helper here and ships it with the app image,
+    and the host step builds and pulls nothing and runs no image the deploy did not ship."""
+    repo, shas = repo
+    result, host, calls = deploy_to_host(tmp_path, repo, shas)
+    assert result.returncode == 0, result.stderr
+    host_step = next(i for i, call in enumerate(calls) if call.startswith('ssh ') and shas['main'] in call)
+    here, there = calls[:host_step], calls[host_step + 1:]
+    assert any(call.startswith('docker build ') and 'pokesim-deploy-rsync:1' in call for call in here)
+    shipped = {f'pokesim:0.7.0.dev0-local-{shas["main"][:7]}', 'pokesim-deploy-rsync:1'}
+    assert any(call.startswith('docker save ') and shipped <= set(call.split()) for call in here)
+    assert [call for call in there if call.split()[1] in ('build', 'pull')] == []
+    assert [call for call in there if call.split()[1] == 'run' and ' alpine ' in f' {call} '] == []
 
 
 def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
@@ -452,7 +472,7 @@ def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image
     copy = first(' pokesim-deploy-rsync:1 ionice -c 3 rsync ')
     assert calls[copy].startswith('docker run --rm --cpu-shares 128 -v ')
     stop, up, smoke = first('docker compose stop'), first('docker compose up'), first('docker exec ')
-    archive = first(' alpine ionice -c 3 sh -c tar czf ')
+    archive = first(' pokesim-deploy-rsync:1 ionice -c 3 sh -c tar czf ')
     assert calls[archive].startswith('docker run --rm --cpu-shares 128 -v ')
     assert not [line for line in calls if ' nice ' in f' {line} ' and 'docker run' in line]
     assert copy < stop < up < smoke < archive
@@ -506,7 +526,7 @@ def test_any_copy_error_at_the_stop_starts_the_old_image_on_its_own_folder(tmp_p
     calls = (tmp_path / 'calls').read_text(encoding='utf-8')
     assert calls.count('docker compose up') == 1 and 'docker exec ' not in calls
     # The copy goes before the old image starts, so a full disk leaves the games room to save.
-    assert -1 < calls.find(' alpine rm -rf backups/pre-local-') < calls.find('docker compose up')
+    assert -1 < calls.find(' pokesim-deploy-rsync:1 rm -rf backups/pre-local-') < calls.find('docker compose up')
     assert not list((host / 'backups').glob('*.copy'))
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
     assert (host / 'app' / 'app.sqlite').read_text(encoding='utf-8') == '1\n'

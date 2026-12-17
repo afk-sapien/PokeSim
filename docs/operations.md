@@ -325,12 +325,12 @@ deploy's line in `deploy.log`:
    start the old image, then remove the copy.
 2. "was not written or does not pass gzip -t": the new image runs. Archive the copy under the name
    the line gives, which the json beside it names:
-   `docker run --rm -v <app folder>:/w -w /w alpine sh -c 'tar czf backups/<name>.tar.gz -C backups/<name>.copy ./app ./compose.yaml ./.env && gzip -t backups/<name>.tar.gz'`,
+   `docker run --rm -v <app folder>:/w -w /w pokesim-deploy-rsync:1 sh -c 'tar czf backups/<name>.tar.gz -C backups/<name>.copy ./app ./compose.yaml ./.env && gzip -t backups/<name>.tar.gz'`,
    then remove the copy.
 3. No line: the deploy was cut off. Check which image `.env` names and whether the app plays before
    you remove anything, then follow 1 or 2.
 4. Anything else: the copy is not needed. Remove it with
-   `docker run --rm -v <app folder>:/w alpine rm -rf /w/backups/<copy>`.
+   `docker run --rm -v <app folder>:/w pokesim-deploy-rsync:1 rm -rf /w/backups/<copy>`.
 
 Each backup has a
 json file beside it that names the image that wrote its data, the one running before the

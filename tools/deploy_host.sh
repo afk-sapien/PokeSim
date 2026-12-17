@@ -182,12 +182,18 @@ if os.environ['CHECK_FILE']:
     assert os.environ['CHECK_TEXT'] in (package.parent / os.environ['CHECK_FILE']).read_text(encoding='utf-8'), 'change missing from image'
 print('image ok, pokesim', m.version('pokesim'), 'pokecore', m.version('pokecore'))"
 
+# rsync copies as root in a container, as the archive does. The host may have no internet, so that copy
+# helper, alpine with rsync, is built here and goes with the image, and every container of the host step
+# runs one of the two.
+RSYNC=pokesim-deploy-rsync:1
+docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk add --no-cache rsync\n' \
+  | docker build -q -t "$RSYNC" - >/dev/null || { echo "deploy: the $RSYNC image could not be built" >&2; exit 1; }
 # The host step holds the lock from the first check to the last prune.
-docker save "$TAG" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
+docker save "$TAG" "$RSYNC" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
 ssh -o BatchMode=yes "$HOST" sh -s -- "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" \
-  "$LACKS_WAL_SAFE" <<'REMOTE'
+  "$LACKS_WAL_SAFE" "$RSYNC" <<'REMOTE'
 set -eu
-DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-} LACKS_WAL_SAFE=${7:-}
+DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=${5:-} COMPOSE_SHA=${6:-} LACKS_WAL_SAFE=${7:-} RSYNC=$8
 SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -217,7 +223,7 @@ fi
 # Bytes 18 and 19 of the header are 2 in WAL mode. A store that is there but cannot be read refuses, because
 # its header says nothing about WAL.
 if [ -n "$LACKS_WAL_SAFE" ]; then
-  if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c '
+  if ! wal=$(docker run --rm -v "$DIR":/w:ro -w /w "$RSYNC" sh -c '
       for f in app/app.sqlite app/adventures/*/pokesim.sqlite; do
         [ -e "$f" ] || continue
         header=$(od -An -tu1 -N20 "$f") || exit 1
@@ -235,7 +241,7 @@ fi
 # A deploy that did not finish left its copy of the folder, which may be the only backup from before it.
 left=$(ls -d backups/*.copy 2>/dev/null | head -1)
 if [ -n "$left" ]; then
-  log "refused: $left is left by a deploy that did not finish. Read that deploy's line in deploy.log and docs/operations.md, then remove it: docker run --rm -v \"$DIR\":/w alpine rm -rf /w/$left"
+  log "refused: $left is left by a deploy that did not finish. Read that deploy's line in deploy.log and docs/operations.md, then remove it: docker run --rm -v \"$DIR\":/w $RSYNC rm -rf /w/$left"
   exit 1
 fi
 # A backup needs room for itself beside the newest archive of any kind, and the host keeps its floor after
@@ -244,7 +250,7 @@ fi
 newest=$(ls -t backups/*.tar.gz 2>/dev/null | grep -v '^backups/rewind-undo-' | head -1)
 need_kb=$((MIN_FREE_GB * 1048576))
 [ -n "$newest" ] && need_kb=$((need_kb + $(du -k "$newest" | cut -f1) * 2))
-copy_kb=$(docker run --rm -v "$DIR":/w:ro -w /w alpine sh -c 'du -sk app; du -sk app/backups 2>/dev/null' \
+copy_kb=$(docker run --rm -v "$DIR":/w:ro -w /w "$RSYNC" sh -c 'du -sk app; du -sk app/backups 2>/dev/null' \
   | awk '$2 == "app" { a = $1 } $2 == "app/backups" { b = $1 } END { if (a != "") print a - b }')
 [ -n "$copy_kb" ] || { log "refused: the size of app/ could not be read"; exit 1; }
 need_kb=$((need_kb + copy_kb))
@@ -256,13 +262,8 @@ fi
 
 BACKUP=backups/pre-local-$SHORT-$TS.tar.gz
 COPY=backups/pre-local-$SHORT-$TS.copy
-RSYNC=pokesim-deploy-rsync:1
 cp .env ".env.bak-$TS-pre-local-$SHORT"
-# rsync copies as root in a container, as the archive does. Alpine has no rsync, so a two-line image adds it.
-docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk add --no-cache rsync\n' \
-  | docker build -q -t "$RSYNC" - >/dev/null || { log "refused: the $RSYNC image could not be built"; exit 1; }
-
-drop_copy() { docker run --rm -v "$DIR":/w -w /w alpine rm -rf "$COPY"; }
+drop_copy() { docker run --rm -v "$DIR":/w -w /w "$RSYNC" rm -rf "$COPY"; }
 # From the stop on, a failed step puts .env back and starts the old image again, so a failed deploy
 # never leaves the app stopped without saying so. Before the new image starts, the copy is worth nothing
 # and a full disk is the likeliest failure, so it goes first and the games have room to save. Once the
@@ -317,7 +318,7 @@ docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
   || restore "the smoke check failed, copy $COPY" "$COPY"
 # The new image plays, so the archive is made beside the games at the copy's priority. Until it passes
 # gzip -t the copy is the only backup from before the deploy, so it stays and the next deploy refuses.
-docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w alpine ionice -c 3 sh -c \
+docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 sh -c \
   'tar czf "$1" -C "$2" ./app ./compose.yaml ./.env && gzip -t "$1"' sh "$BACKUP" "$COPY" \
   || { log "deployed, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
 drop_copy || { log "deployed, backup $BACKUP, but $COPY could not be removed"; exit 1; }
