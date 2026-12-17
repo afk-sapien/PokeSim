@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.13
+
+- Restore a backup into a Docker volume with `pokesim restore`. The restore staged its copy in the folder above the destination and renamed it into place, which fails at a volume's root, a folder the app can neither write above nor rename, so a restore into a volume stopped with Permission denied. It now stages inside the destination, moves each entry up and writes nothing outside that folder. A folder the app may write but not own, such as a bind mount opened to everyone, keeps the mode its owner set.
+- Save every game at once when the app stops with a game screen or trade preview open. The server waited up to 60 s for open pages before the games wrote their final saves, and those pages never end by themselves, so such a stop took about 64 s, and a stop grace shorter than that ended the games before they saved. Open screens now end as soon as the server stops. A save export, backup, upload or Load still finishes whole.
+- Say why a backup is refused. The refusal read "Resolve pending interactions before creating a backup", which named nothing a player can find. It now says a Cable Club trade or session is under way, to try again when it finishes, and that the adventure's trading page shows how it is going.
+- Clear what a backup, upload, Load or import cut off by a stop left behind, when the app starts. Such a stop could leave a staging folder the size of the library, or a partial upload, that nothing removed. A folder that cannot be removed never stops a start.
+- For hosts who deploy with `tools/deploy_host.sh`: the deploy copies the app folder while the games play, stops the app only to copy what changed and the databases, and archives the copy after the new image passes its smoke check, at a low CPU weight beside the games. The archive leaves out folders failed deploys left behind. A deploy used to keep the app down for its whole archive, about 11 minutes on our server.
+
 ## 0.7.12
 
 - Accept any backup PokeSim writes in Load backup file, up to 16 GiB. The upload refused any file over 2 GiB, after the whole 2 GiB had streamed in, so a downloaded backup of a large library could come back only through `pokesim restore`. An upload that would leave less than 1 GiB free on the disk is refused, and the partial file is removed. A reverse proxy in front of PokeSim may set its own, lower limit.

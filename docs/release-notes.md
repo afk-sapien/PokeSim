@@ -1,52 +1,46 @@
-# PokeSim 0.7.12 release
+# PokeSim 0.7.13 release
 
-This release fixes loading backups and is meant to cut the short pauses of Red, Blue and Yellow
-adventures with many League wins. Load backup file now accepts any backup PokeSim writes, and
-Load checks only the adventure it brings back, before it pauses the games. There is no database
-change.
+This release fixes restores and stops. `pokesim restore` now works into a Docker volume, a stop
+with a page open saves every game at once, a refused backup says why, and the app clears at
+start what a cut-off backup left behind. There is no database change.
 
 ## Fixes
 
-- Load backup file accepts any backup PokeSim writes, up to 16 GiB. It refused any file over
-  2 GiB, so a downloaded backup of a large library could not be uploaded again from the page.
-  An upload that would leave less than 1 GiB free on the disk is refused, and the partial file
-  is removed.
-- Loading one adventure from a backup checks only the Library database, that adventure and the
-  cartridges, and does so before it pauses the games. It used to unpack and check the whole
-  backup while every game and page waited, and a damaged file in any other adventure stopped
-  the Load. Opening a backup to pick an adventure now unpacks only the backup's summary and the
-  Library database.
-- A Red, Blue or Yellow party and PC read for automatic trading counts League wins in one pass
-  over the stored records. It used to scan every record once for each party and PC row, so it
-  grew with every League win, and the game waited for it. On a deep Red save the read went from
-  0.34 s to 0.035 s. This is meant to cut the short pauses these games took on each trading
-  pass. It is not yet shown to fix them, and is being measured on our own server.
-
-## Speed of a backup Load
-
-On a library the size of ours, opening a backup to pick an adventure took 87.1 s before and
-2.4 s after. Loading the largest adventure took 116 s before and 50 s after. The two Load runs
-were set up differently, so they are not a like-for-like pair. The first was timed inside the
-app on 0.7.11, and the second through the web page with 6 games running, on an adventure about
-6% larger.
+- `pokesim restore` works into a Docker volume. It staged its copy in the folder above the
+  destination, which the app cannot write at a volume's root, so the restore stopped with
+  Permission denied. It now stages inside the destination and writes nothing outside it. A
+  folder the app may write but not own, such as a bind mount opened to everyone, keeps the mode
+  its owner set.
+- Stopping the app with a game screen or trade preview open saves every game at once. The
+  server waited up to 60 s for open pages before the games wrote their final saves, and those
+  pages never end by themselves, so a stop grace shorter than that wait ended the games before
+  they saved.
+  Open screens now end as soon as the server stops. A save export, backup, upload or Load still
+  finishes whole.
+- A refused backup says why. It now says a Cable Club trade or session is under way, to try
+  again when it finishes, and that the adventure's trading page shows how it is going.
+- A backup, upload, Load or import cut off by a stop could leave a staging folder the size of
+  the library, or a partial upload, that nothing removed. The app now clears them when it starts,
+  and a folder that cannot be removed never stops a start.
 
 ## For hosts
 
-- A reverse proxy in front of PokeSim may set its own, lower upload limit.
-- Opening or loading a backup refuses before it unpacks anything when the files would leave
-  less than 1 GiB free, and names the space needed and the space free. A disk that fills during
-  a Load gives a plain refusal, not a server error.
-- `pokesim restore` still unpacks and checks every file. It now also refuses when the restored
-  files would leave less than 1 GiB free.
+- To restore with Docker, stop the app and run `pokesim restore` in a temporary container with
+  an empty volume or folder as `/data`. The [operations guide](operations.md#back-up-and-restore)
+  gives the command. The container runs as user 10001, so a bind-mounted folder must belong to
+  that user first. A new named volume needs nothing.
+- `tools/deploy_host.sh` stops the app only to copy what changed and the databases. It copies
+  the rest while the games play and archives the copy after the new image passes its smoke
+  check.
 
-See the [changelog](../CHANGELOG.md#0712) for every change.
+See the [changelog](../CHANGELOG.md#0713) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.12`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.13`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
 [installation guide](desktop.md). pokecore stays at 0.13.1 and PyBoy RS stays at 0.2.0.
 
 Adventures continue from their saves. Each adventure's database stays at schema version 6,
-and the Library database stays at version 2, so 0.7.11 can open everything 0.7.12 writes.
+and the Library database stays at version 2, so 0.7.12 can open everything 0.7.13 writes.
