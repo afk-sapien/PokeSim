@@ -440,17 +440,21 @@ def test_the_space_check_counts_the_copy_of_the_app_folder(tmp_path, repo, du, r
 
 def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image_plays(tmp_path, repo):
     """The archive and its test kept the app down about 11 of the deploy's minutes. The copy is made while
-    the games play and the archive after they play again, both at the lowest priority, so the stop holds
-    only what changed. The copy goes once its archive passes."""
+    the games play and the archive after they play again, so the stop holds only what changed. Both run at
+    a low CPU weight and idle disk priority: nice inside a container ranks it only against its own
+    processes, not the app's. The copy goes once its archive passes."""
     repo, shas = repo
     result, host, calls = deploy_to_host(tmp_path, repo, shas)
     assert result.returncode == 0, result.stdout + result.stderr
 
     def first(text):
         return next(i for i, line in enumerate(calls) if text in line)
-    copy, stop = first(' pokesim-deploy-rsync:1 nice -n 19 ionice -c 3 rsync '), first('docker compose stop')
-    up, smoke = first('docker compose up'), first('docker exec ')
-    archive = first(' alpine nice -n 19 ionice -c 3 sh -c tar czf ')
+    copy = first(' pokesim-deploy-rsync:1 ionice -c 3 rsync ')
+    assert calls[copy].startswith('docker run --rm --cpu-shares 128 -v ')
+    stop, up, smoke = first('docker compose stop'), first('docker compose up'), first('docker exec ')
+    archive = first(' alpine ionice -c 3 sh -c tar czf ')
+    assert calls[archive].startswith('docker run --rm --cpu-shares 128 -v ')
+    assert not [line for line in calls if ' nice ' in f' {line} ' and 'docker run' in line]
     assert copy < stop < up < smoke < archive
     assert not list((host / 'backups').glob('*.copy'))
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')

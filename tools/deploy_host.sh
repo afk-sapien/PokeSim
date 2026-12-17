@@ -291,10 +291,11 @@ restore() {
 }
 # The copy takes only what restore puts back: app/ without app/backups, compose.yaml and .env. Failed
 # deploys' folders, backups and releases stay out of it. All but the databases is copied while the games
-# play, at the lowest priority. rsync exits 24 when a file goes while it is read, which the stopped pass
-# settles.
+# play, at a low CPU weight beside the app's default one and idle disk priority: nice inside a container
+# ranks it only against its own processes. rsync exits 24 when a file goes while it is read, which the
+# stopped pass settles.
 rc=0
-docker run --rm -v "$DIR":/w -w /w "$RSYNC" nice -n 19 ionice -c 3 rsync -a --modify-window=-1 \
+docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 rsync -a --modify-window=-1 \
   --exclude=/app/backups --exclude="*.sqlite" --exclude="*.sqlite-*" app compose.yaml .env "$COPY/" || rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then
   drop_copy || kept=", and $COPY could not be removed"
@@ -314,9 +315,9 @@ sed -i "s|^POKESIM_IMAGE=.*|POKESIM_IMAGE=$TAG|" .env || restore "$TAG could not
 docker compose up -d --wait || restore "the new image did not become healthy, copy $COPY" "$COPY"
 docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
   || restore "the smoke check failed, copy $COPY" "$COPY"
-# The new image plays, so the archive is made beside the games at the lowest priority. Until it passes
+# The new image plays, so the archive is made beside the games at the copy's priority. Until it passes
 # gzip -t the copy is the only backup from before the deploy, so it stays and the next deploy refuses.
-docker run --rm -v "$DIR":/w -w /w alpine nice -n 19 ionice -c 3 sh -c \
+docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w alpine ionice -c 3 sh -c \
   'tar czf "$1" -C "$2" ./app ./compose.yaml ./.env && gzip -t "$1"' sh "$BACKUP" "$COPY" \
   || { log "deployed, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
 drop_copy || { log "deployed, backup $BACKUP, but $COPY could not be removed"; exit 1; }
