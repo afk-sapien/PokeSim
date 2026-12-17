@@ -283,8 +283,9 @@ reverse proxy, and it boots in setup mode with no auth.sqlite. So the session ch
 switch, which must show the same accounts mode and sign-in methods as before, carries accounts mode.
 
 `DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/deploy_host.sh <full commit sha>` ships the
-image a passing trial under a day old ran, without building it again, takes a cold backup and starts the
-new image. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
+image a passing trial under a day old ran, without building it again, takes a cold backup of `app/`
+(without `app/backups`), `compose.yaml` and `.env`, and starts the new image. Nothing else in the app
+folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
 trial ran. It refuses a commit without green `ci gate`
 and `install gate` checks, a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does

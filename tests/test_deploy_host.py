@@ -269,6 +269,29 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     assert not (host / 'deploy.lock').exists()
 
 
+def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
+    """The archive held the failed deploys' folders beside the app, 4 GB that nothing restores, and the
+    archive is most of the stop. It names what it takes, and everything else stays on disk, untouched."""
+    import tarfile
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    (host / 'app' / 'backups').mkdir()
+    (host / 'app' / 'backups' / 'user.zip').write_bytes(b'zip')
+    left = [host / 'app.failed-20261201T000000Z' / 'app.sqlite', host / 'releases' / 'r' / 'x',
+            host / 'hotfixes' / 'h.py', host / '.env.bak-1', host / 'compose.yaml.bak-1']
+    for path in left:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('kept\n', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    archive, = (host / 'backups').glob('pre-local-*.tar.gz')
+    with tarfile.open(archive) as tar:
+        names = {name.removeprefix('./') for name in tar.getnames()}
+    assert names == {'app', 'app/app.sqlite', 'compose.yaml', '.env'}
+    assert all(path.read_text(encoding='utf-8') == 'kept\n' for path in left)
+    assert (host / 'app' / 'backups' / 'user.zip').read_bytes() == b'zip'
+
+
 @pytest.mark.parametrize('case', ['a backup with no json lists last', 'the last image cannot be removed'])
 def test_a_good_deploy_exits_0_whatever_the_prune_finds(tmp_path, repo, case):
     repo, shas = repo

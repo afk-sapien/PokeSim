@@ -266,8 +266,9 @@ restore() {
   exit 1
 }
 docker compose stop -t 120 || restore "the app did not stop"
-docker run --rm -v "$DIR":/w -w /w alpine tar czf "$BACKUP" --exclude=./app/backups --exclude=./backups \
-  --exclude='./backup-20260921*' --exclude='./releases/preview-*' . || restore "backup $BACKUP was not written"
+# The archive takes only what restore puts back. Failed deploys' folders, backups and releases stay out of it.
+docker run --rm -v "$DIR":/w -w /w alpine tar czf "$BACKUP" --exclude=./app/backups ./app ./compose.yaml ./.env \
+  || restore "backup $BACKUP was not written"
 gzip -t "$BACKUP" || restore "backup $BACKUP does not pass gzip -t"
 printf '{\n  "archive": "%s",\n  "writer_image": "%s",\n  "writer_revision": "%s",\n  "image": "%s",\n  "revision": "%s"\n}\n' \
   "${BACKUP#backups/}" "$OLD" "$WRITER" "$TAG" "$SHA" > "${BACKUP%.tar.gz}.json" \
