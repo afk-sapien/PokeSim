@@ -141,6 +141,8 @@ def test_a_disk_that_fills_during_a_load_refuses_and_leaves_the_games_alone(save
         return copying
     monkeypatch.setattr(shutil, 'copyfileobj', full(shutil.copyfileobj))
     monkeypatch.setattr(shutil, 'copyfile', full(shutil.copyfile))
+    # On Windows, copy2 copies with _winapi.CopyFile2 and never calls copyfile, so the fault above would not fire.
+    monkeypatch.setattr(shutil, '_winapi', None, raising=False)
     before = {row['id']: row['state'] for row in manager.registry.adventures()}
     response = client.post(f"/api/v1/backups/{backup['id']}/load", headers=headers,
                            json={'adventure_id': original['id'], 'name': 'Copy', 'request_id': identifier()})
