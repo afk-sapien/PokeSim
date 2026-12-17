@@ -294,9 +294,11 @@ reverse proxy, and it boots in setup mode with no auth.sqlite. So the session ch
 switch, which must show the same accounts mode and sign-in methods as before, carries accounts mode.
 
 `DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/deploy_host.sh <full commit sha>` ships the
-image a passing trial under a day old ran, without building it again, takes a cold backup of `app/`
-(without `app/backups`), `compose.yaml` and `.env`, and starts the new image. Nothing else in the app
-folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
+image a passing trial under a day old ran, without building it again. It copies `app/` (without
+`app/backups` and the databases), `compose.yaml` and `.env` into `backups/` while the games play, stops
+the app, copies what changed and every database, and starts the new image. Once the smoke check passes, it archives
+the copy beside the games at the lowest priority, tests the archive with `gzip -t` and removes the
+copy. Nothing else in the app folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
 trial ran. It refuses a commit without green `ci gate`
 and `install gate` checks, a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
@@ -307,11 +309,30 @@ on purpose. A rollback builds its image and needs no trial. It always refuses a 
 the candidate lacks and refuses when one of them is over a day old, so merge `main` in
 first, or pass `--behind-main` to deploy it anyway. Merge a PR that syncs `main` into a
 feature branch with a merge commit, never a squash, since a squash drops the ancestry this
-check reads and every `main` commit then looks missing. If any step from the stop on fails, such
-as the backup, the new image's health or the smoke check, it restores `.env` and starts the old
-image again, and `deploy.log` says when that start failed too. When the new image had started, it
-first removes the database journals the new image left and puts the app folder back from the backup,
-since the new image may have moved the data to a schema the old image refuses. Each backup has a
+check reads and every `main` commit then looks missing. If any step from the stop to the smoke check
+fails, such as the copy at the stop, the new image's health or the smoke check, it restores `.env`
+and starts the old image again, and `deploy.log` says when that start failed too. When the new image
+had started, it first puts `app/` back from the copy, which also removes the database journals the
+new image left, since the new image may have moved the data to a schema the old image refuses. It
+never touches `app/backups`, which holds users' own backups.
+
+A failure before the new image starts removes the copy. Otherwise a deploy that does not finish leaves
+it, `backups/pre-local-<commit>-<time>.copy`, and the next deploy refuses until it is gone. Read that
+deploy's line in `deploy.log`:
+
+1. "the folder could not be put back": the app is down. Put `app/` back with
+   `docker run --rm -v <app folder>:/w -w /w pokesim-deploy-rsync:1 rsync -a --delete --ignore-times --exclude=/backups backups/<copy>/app/ app/`,
+   start the old image, then remove the copy.
+2. "was not written or does not pass gzip -t": the new image runs. Archive the copy under the name
+   the line gives, which the json beside it names:
+   `docker run --rm -v <app folder>:/w -w /w alpine sh -c 'tar czf backups/<name>.tar.gz -C backups/<name>.copy ./app ./compose.yaml ./.env && gzip -t backups/<name>.tar.gz'`,
+   then remove the copy.
+3. No line: the deploy was cut off. Check which image `.env` names and whether the app plays before
+   you remove anything, then follow 1 or 2.
+4. Anything else: the copy is not needed. Remove it with
+   `docker run --rm -v <app folder>:/w alpine rm -rf /w/backups/<copy>`.
+
+Each backup has a
 json file beside it that names the image that wrote its data, the one running before the
 deploy. Restore a backup with that image or a newer one. It keeps the 5 newest backups and
 the images that wrote them. One deploy at a time holds a lock on the app folder, so a second one
