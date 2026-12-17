@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 import hmac
 import ipaddress
 import json
@@ -115,6 +115,12 @@ class Manager:
         self.lock = (self.root / 'application.lock').open('a+b')
         try:
             lock_file(self.lock)
+            # Left by a backup, upload, Load or import cut off by a stop. The lock above keeps out any other copy
+            # of the app, and a folder that cannot be removed never stops a start.
+            for pattern in ('backups/*.pending', 'backups/.pokesim-backup-*', '.pokesim-verify-*', '.pokesim-import-*'):
+                for path in self.root.glob(pattern):
+                    with suppress(OSError):
+                        shutil.rmtree(path, ignore_errors=True) if path.is_dir() and not path.is_symlink() else path.unlink()
             self.registry = Registry(self.root)
             self.auth = AuthStore(self.root)
             self.auth_mode = self.resolve_auth(auth)

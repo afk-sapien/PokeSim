@@ -325,6 +325,27 @@ def test_a_shutdown_during_a_backup_waits_for_it_instead_of_wedging(tmp_path, mo
             manager.close()
 
 
+def test_the_startup_sweep_clears_cut_off_copies_and_never_blocks_a_start(tmp_path):
+    backups = tmp_path / 'backups'
+    stuck = backups / '.pokesim-backup-cut' / 'adventures'
+    for folder in (stuck, tmp_path / '.pokesim-verify-cut', tmp_path / '.pokesim-import-cut', tmp_path / 'linked'):
+        folder.mkdir(parents=True)
+        (folder / 'save').write_bytes(b'x')
+    for path in (backups / 'cut.pending', backups / 'kept.zip', backups / 'notes.txt', tmp_path / 'notes.txt'):
+        path.write_bytes(b'x')
+    # A link with a swept name goes, and the folder it points to keeps its files.
+    (tmp_path / '.pokesim-import-link').symlink_to(tmp_path / 'linked', target_is_directory=True)
+    # A folder the sweep cannot empty, as a file in a read-only folder is for anyone but root.
+    stuck.chmod(0o500)
+    try:
+        Manager(tmp_path, child_factory=FakeChild).close()
+    finally:
+        stuck.chmod(0o700)
+    assert {path.name for path in backups.iterdir()} - {'.pokesim-backup-cut'} == {'kept.zip', 'notes.txt'}
+    assert not list(tmp_path.glob('.pokesim-verify-*')) and not list(tmp_path.glob('.pokesim-import-*'))
+    assert (tmp_path / 'notes.txt').exists() and (tmp_path / 'linked' / 'save').exists()
+
+
 @pytest.mark.parametrize('kind, phase', [('cable_trade', 'preparing'), ('cable_trade', 'recovering'),
                                          ('cable_session', 'in_session')])
 def test_a_backup_during_an_exchange_says_what_is_under_way_and_when_to_try_again(tmp_path, kind, phase):
