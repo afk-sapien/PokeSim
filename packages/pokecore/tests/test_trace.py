@@ -1,13 +1,14 @@
 """Trace segments on the bundled demo ROM: the chain, verify, redecide and the recorder's attachment."""
 import enum
 import gzip
+import json
 import shutil
 
 import pytest
 
 from pokecore.emulator import Emulator, Memory, demo_rom
-from pokecore.trace import (DIVERGED, HARNESS, OK, Recorder, Segment, Trace, TraceError, chain_hash, digest, encoded,
-                            main, read_chain, redecide, verify)
+from pokecore.trace import (DIVERGED, FORMAT, HARNESS, OK, Recorder, Segment, Trace, TraceError, chain_hash, digest,
+                            encoded, main, read_chain, redecide, verify)
 
 pytest.importorskip('pyboy_rs')
 
@@ -270,6 +271,45 @@ def test_segments_chain_and_a_new_begin_names_the_last_head(tmp_path):
     assert verify(second, machine()).code == OK
     with pytest.raises(ValueError, match='reserved'):
         Recorder(machine()).begin(Segment(tmp_path / '3.jsonl.gz'), frame=1)
+
+
+def test_a_record_is_written_as_its_hashed_text_with_the_hash_last(tmp_path):
+    path = record(tmp_path)
+    lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+    trace = Trace.read(path)
+    assert trace.header['format'] == FORMAT == 1
+    previous = digest(lines[0])
+    for line, parsed in zip(lines[1:], trace.records, strict=True):
+        assert json.loads(line) == parsed
+        body = {key: value for key, value in parsed.items() if key != 'hash'}
+        assert line == f'{encoded(body)[:-1]},"hash":"{parsed["hash"]}"}}'
+        assert parsed['hash'] == digest(previous + encoded(body)) == chain_hash(previous, parsed)
+        previous = parsed['hash']
+    assert verify(path, machine()).code == OK
+    assert redecide(path, machine(), policy()).code == OK
+
+
+def test_a_segment_with_every_key_sorted_still_reads_verifies_and_redecides(tmp_path):
+    """Segments written before the recorder encoded each record once have the hash among the sorted keys."""
+    path = record(tmp_path)
+    lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+    old = [lines[0]] + [encoded(json.loads(line)) for line in lines[1:]]
+    assert old != lines
+    path.write_bytes(gzip.compress(('\n'.join(old) + '\n').encode()))
+    assert Trace.read(path).records == [json.loads(line) for line in lines[1:]]
+    assert verify(path, machine()).code == OK
+    assert redecide(path, machine(), policy()).code == OK
+
+
+def test_a_changed_or_dropped_line_still_breaks_the_chain(tmp_path):
+    path = record(tmp_path)
+    lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+    changed = list(lines)
+    changed[3] = changed[3].replace('"frame":', '"frame":1', 1)
+    for broken in (changed, lines[:3] + lines[4:]):
+        path.write_bytes(gzip.compress(('\n'.join(broken) + '\n').encode()))
+        with pytest.raises(TraceError, match='breaks the hash chain|out of order'):
+            Trace.read(path)
 
 
 def test_redecide_matches_the_same_policy_and_stops_at_a_changed_one(tmp_path):

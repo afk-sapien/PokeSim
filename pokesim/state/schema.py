@@ -11,6 +11,8 @@ changes that each start used to run. Version 2 adds the claims ledger (pokesim/s
 Version 3 moves the legendary returns' tickets into its rows (pokesim/return_claims.py), version 4
 the event returns' tickets, and version 5 the Mew returns' delivered counts. Version 6 dates each
 delivered claim (claims.delivered_at).
+
+Indexes take no version. Each writable open adds any index in INDEXES the file lacks.
 """
 from contextlib import closing
 import logging
@@ -110,6 +112,11 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS statistics_johto_marathons ON events(id) "
     "WHERE type='marathon' AND title='Johto Marathon finished!'",
     'CREATE INDEX IF NOT EXISTS progress_events_kind ON progress_events(kind, species)',
+    # The autosave's prune passes (Store.prune_attachments, prune_milestone_saves and prune_milestone_shots)
+    # read only entries that still have a file. Without these they read every entry of a long journal.
+    "CREATE INDEX IF NOT EXISTS events_attachments ON events(id) WHERE shot IS NOT NULL OR state IS NOT NULL",
+    'CREATE INDEX IF NOT EXISTS events_shots ON events(id) WHERE shot IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS events_states ON events(id) WHERE state IS NOT NULL',
 )
 
 
@@ -229,11 +236,12 @@ def _keep(db, path, current):
 
 def migrate(db, path=None):
     """Bring a writable connection's database to VERSION. ``path`` names its file, which is copied
-    first when the database already has a version older than this one. Returns the connection."""
+    first when the database already has a version older than this one. Returns the connection.
+
+    Every index in INDEXES is added if missing, whatever the version. An index needs no version of its
+    own: an older PokeSim reads the file with it, and a release can go back without a copy."""
     current = refuse_newer(db)
-    if current == VERSION:
-        return db
-    if current and path is not None:
+    if current and current < VERSION and path is not None:
         _keep(db, Path(path), current)
     for number in range(current + 1, VERSION + 1):
         db.execute('BEGIN IMMEDIATE')
@@ -246,6 +254,9 @@ def migrate(db, path=None):
         except BaseException:
             db.rollback()
             raise
+    # Each is a lookup once it exists. Building one on a long Red journal took 0.03 s.
+    for statement in INDEXES:
+        db.execute(statement)
     return db
 
 

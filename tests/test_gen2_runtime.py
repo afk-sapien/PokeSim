@@ -1715,8 +1715,10 @@ def test_trade_item_quests_use_versioned_cartridge_objects(real_data):
 def test_slowking_branch_breeds_another_slowpoke(real_data):
     from pokesim.gen2.breeding import journey
     from pokesim.gen2.policy import Goal
-    slowbro = SimpleNamespace(species=80, moves=(33,), egg=False, box=None, gender='Female', trainer_id=1, dvs=(0, 2, 4, 6, 8))
-    ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=None, gender='Genderless', trainer_id=1, dvs=(0, 1, 3, 5, 7))
+    slowbro = SimpleNamespace(species=80, moves=(33,), egg=False, box=None, gender='Female', trainer_id=1,
+                              dvs=(0, 2, 4, 6, 8), level=40)
+    ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=None, gender='Genderless', trainer_id=1,
+                            dvs=(0, 1, 3, 5, 7), level=30)
     snapshot = SimpleNamespace(party=(slowbro, slowbro, ditto), stored=(), daycare=(None, None),
                                owned={79, 80, 132}, money=10000, egg_ready=False)
     policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={},
@@ -1842,6 +1844,99 @@ def test_breeding_pair_search_is_reused_until_the_collection_changes(real_data, 
     assert [row[0] for row in searched] == [172] and len(calls) == 4
     snapshot.daycare = (replace(parent, experience=8001), None)
     assert breeding.pairings(policy, snapshot) is searched and len(calls) == 4
+
+
+def whole_mon(data, species, *, level=30, dvs=(10, 9, 8, 7, 6), moves=(33, 0, 0, 0), box=None, egg=False,
+              trainer_id=1, stat_exp=(0,) * 5):
+    from pokecore.gen2.ram import Mon
+    return Mon(species, 'NAME', level, 50, 60, 0, 0, moves, (35, 0, 0, 0), (35, 0, 0, 0), (60, 30, 30, 30, 30, 30),
+               30000, dvs, stat_exp, trainer_id, 70, egg=egg, box=box, data=data)
+
+
+def view_collection(data):
+    """A lead, a Ditto, a boxed Pikachu, a boxed Tyrogue and an Eevee in the Day Care."""
+    party = (whole_mon(data, 155, level=100, moves=(57, 15, 53, 0)), whole_mon(data, 132, dvs=(0, 1, 3, 5, 7)))
+    stored = (whole_mon(data, 25, dvs=(0, 2, 4, 6, 8), box=0),
+              whole_mon(data, 236, level=19, box=1, stat_exp=(100,) * 5))
+    return SimpleNamespace(party=party, stored=stored, daycare=(whole_mon(data, 133, dvs=(3,) * 5), None),
+                           owned={25, 132, 133, 155, 236})
+
+
+def search_again(data, snapshot, where, slot, demand=None, **changes):
+    """Whether changing ``changes`` on one Pokémon after a search makes pairings search again."""
+    from pokesim.gen2 import breeding
+    policy = SimpleNamespace(data=data, collection={}, demand=dict(demand or {}))
+    first = breeding.pairings(policy, snapshot)
+    group = list(getattr(snapshot, where))
+    group[slot] = replace(group[slot], **changes)
+    return breeding.pairings(policy, SimpleNamespace(**{**vars(snapshot), where: tuple(group)})) is not first
+
+
+@pytest.mark.parametrize('where, slot', [('party', 0), ('party', 1), ('stored', 0), ('stored', 1), ('daycare', 0)])
+@pytest.mark.parametrize('changes', [dict(hp=10), dict(pp=(30, 0, 0, 0)), dict(status=8), dict(experience=30001),
+                                     dict(friendship=71), dict(stats=(61, 31, 30, 30, 30, 30))])
+def test_the_pair_search_is_kept_when_a_field_it_does_not_read_changes(real_data, where, slot, changes):
+    assert not search_again(real_data, view_collection(real_data), where, slot, **changes)
+
+
+@pytest.mark.parametrize('changes', [dict(box=3), dict(moves=(45, 0, 0, 0)), dict(level=31)])
+def test_the_pair_search_is_kept_across_a_box_number_a_plain_move_or_a_level_under_100(real_data, changes):
+    assert not search_again(real_data, view_collection(real_data), 'stored', 0, **changes)
+
+
+@pytest.mark.parametrize('where, slot, changes', [
+    ('stored', 0, dict(species=26)), ('stored', 0, dict(egg=True)), ('stored', 0, dict(box=None)),
+    ('stored', 0, dict(moves=(33, 57, 0, 0))), ('stored', 0, dict(dvs=(1, 2, 4, 6, 8))),
+    ('stored', 0, dict(trainer_id=2)), ('stored', 0, dict(level=100)), ('party', 0, dict(level=99)),
+    ('party', 1, dict(dvs=(1, 1, 3, 5, 7))), ('stored', 1, dict(level=20)), ('stored', 1, dict(stat_exp=(101,) * 5)),
+    ('daycare', 0, dict(dvs=(4, 3, 3, 3, 3))), ('daycare', 0, dict(moves=(33, 57, 0, 0)))])
+def test_the_pair_search_runs_again_when_a_field_of_its_view_changes(real_data, where, slot, changes):
+    assert search_again(real_data, view_collection(real_data), where, slot, **changes)
+
+
+def test_under_demand_the_pair_search_counts_every_field(real_data):
+    """A hatch for demand asks the PC rating, which reads every field, so the whole party and PC count."""
+    collection = view_collection(real_data)
+    assert search_again(real_data, collection, 'stored', 0, demand={172: 1}, hp=10)
+    assert search_again(real_data, collection, 'party', 0, demand={172: 1}, experience=30001)
+    assert not search_again(real_data, collection, 'stored', 0, demand={172: 0}, hp=10)
+
+
+def test_the_pair_search_gives_the_same_answer_on_objects_that_hold_only_its_view(real_data):
+    """The guard for the view: a search that read any other field fails here on a missing attribute, and one that
+    read a box number, a plain move or a level other than 100 gives another answer."""
+    import random
+    from pokecore.gen2.breeding import TYROGUE
+    from pokesim.gen2 import breeding
+    from pokesim.planning.ledger import FIELD_MOVES
+    rng = random.Random(7)
+    kinds = [132, 132, 236, 236, 133, 25, 172, 29, 32, 43, 60, 175, 143, 131]
+    kinds += rng.sample([species for species in real_data.species if 1 <= species <= 251], 30)
+
+    def made(index, species):
+        return whole_mon(real_data, species, level=rng.choice([5, 20, 50, 99, 100]),
+                         dvs=tuple(rng.randrange(16) for _ in range(5)),
+                         moves=tuple(rng.sample([33, 45, 52, 57, 15, 70, 148, 0], 4)),
+                         box=None if index < 7 else rng.randrange(14), egg=rng.random() < 0.1,
+                         trainer_id=rng.choice([1, 2]), stat_exp=tuple(rng.randrange(5000) for _ in range(5)))
+    mons = [made(index, species) for index, species in enumerate(kinds)]
+    owned = set(rng.sample(range(1, 252), 150)) | set(kinds[:6])
+
+    def only_view(mon):
+        # Gender is the species' ratio against two DVs, so the view holds it as the search reads it.
+        fields = dict(species=mon.species, egg=mon.egg, box=None if mon.box is None else 0,
+                      moves=tuple(sorted(FIELD_MOVES.intersection(mon.moves))), dvs=mon.dvs,
+                      trainer_id=mon.trainer_id, level=99 if mon.level < 100 else 100, gender=mon.gender)
+        if mon.species == TYROGUE:
+            fields.update(level=mon.level, stat_exp=mon.stat_exp)
+        return SimpleNamespace(**fields)
+
+    def collection(convert):
+        return SimpleNamespace(party=tuple(map(convert, mons[:6])), stored=tuple(map(convert, mons[7:])),
+                               daycare=(convert(mons[6]), None), owned=owned, box_counts=(5,) * 14)
+    whole = breeding.pairings(SimpleNamespace(data=real_data, collection={}, demand={}), collection(lambda mon: mon))
+    assert len(whole) > 20
+    assert breeding.pairings(SimpleNamespace(data=real_data, collection={}, demand={}), collection(only_view)) == whole
 
 
 def breeding_mons():
@@ -2359,10 +2454,10 @@ def test_boxed_tower_partner_with_an_hm_can_breed_its_missing_baby(real_data):
     from pokesim.gen2.breeding import journey
     from pokesim.gen2.policy import Goal
     magmar = SimpleNamespace(species=126, moves=(70, 94, 53, 7), egg=False, box=0, gender='Male',
-        trainer_id=1, dvs=(0, 2, 4, 6, 8))
+        trainer_id=1, dvs=(0, 2, 4, 6, 8), level=30)
     ditto = SimpleNamespace(species=132, moves=(144,), egg=False, box=1, gender='Genderless',
-        trainer_id=1, dvs=(0, 1, 3, 5, 7))
-    lead = SimpleNamespace(species=157, egg=False, trainer_id=2, dvs=(1,) * 5)
+        trainer_id=1, dvs=(0, 1, 3, 5, 7), level=30)
+    lead = SimpleNamespace(species=157, moves=(33,), egg=False, box=None, trainer_id=2, dvs=(1,) * 5, level=40)
     snapshot = SimpleNamespace(party=(lead,), stored=(magmar, ditto), daycare=(None, None),
         owned={126, 132, 157}, money=10000, egg_ready=False)
     policy = SimpleNamespace(data=real_data, collection={}, monitor_tables={}, clock=0, demand={},

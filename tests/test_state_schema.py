@@ -137,6 +137,28 @@ def test_a_versioned_database_is_kept_whole_before_a_later_migration(tmp_path, m
     assert sorted(tmp_path.glob('pokesim.sqlite.pre-schema-*')) == kept
 
 
+def test_a_database_without_todays_indexes_gains_them_at_its_next_writable_open_at_the_same_version(tmp_path):
+    # A file 0.7.13 wrote is at today's version without the prune indexes. Adding them takes no version,
+    # so no copy is kept, and the release before can still open the file after.
+    path = tmp_path / 'pokesim.sqlite'
+    schema.connect(path).close()
+    names = [re.search(r'EXISTS (\w+)', statement).group(1) for statement in schema.INDEXES]
+    with closing(sqlite3.connect(path)) as db, db:
+        for name in names:
+            db.execute(f'DROP INDEX {name}')
+
+    def indexes():
+        with closing(sqlite3.connect(path)) as db:
+            return {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+
+    schema.connect(path, read_only=True).close()
+    assert not indexes() & set(names), 'a read-only open leaves the file as it is'
+    with closing(schema.connect(path)) as db:
+        assert schema.version(db) == schema.VERSION
+    assert set(names) <= indexes()
+    assert read_version(path) == schema.VERSION and not list(tmp_path.glob('pokesim.sqlite.pre-schema-*'))
+
+
 def test_a_legacy_peer_from_a_newer_pokesim_is_refused(tmp_path):
     path = newer(tmp_path / 'pokesim.sqlite')
     with pytest.raises(Conflict, match=schema.NEWER):

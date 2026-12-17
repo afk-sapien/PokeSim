@@ -21,8 +21,10 @@ FAILED tests/test_scenarios.py::test_the_player_gets_going_again[gold-b] - stuck
 UV = '''#!/bin/sh
 printf '%s\\n' "$*" >>"$FAKE_UV_CALLS"
 case "$*" in
+  *' sync '*) [ -z "${FAKE_SYNC_ERROR:-}" ] || { printf '%s\\n' "$FAKE_SYNC_ERROR" >&2; exit 2; } ;;
   *nightly_soak.py*)
     printf 'GEN2_DATA_DIR=%s\\n' "$GEN2_DATA_DIR" >>"$FAKE_UV_CALLS"
+    printf 'UV_OFFLINE=%s\\n' "${UV_OFFLINE:-}" >>"$FAKE_UV_CALLS"
     if [ -n "${FAKE_SOAK_READY:-}" ]; then
       trap 'printf "%s\\\\n" " | SOAK BROKE stopped from outside"; exit 1' TERM
       : >"$FAKE_SOAK_READY"
@@ -273,7 +275,75 @@ def test_the_soak_plays_from_the_clone_moved_to_main(tmp_path):
     assert verdict[0] == GREEN
     assert verdict[-1] == f'soak: {results / "day-soak.json"} at {sha}, log {results / "day-soak" / "soak.log"}'
     assert f'GEN2_DATA_DIR={night / ".release-local" / "gen2-data"}' in calls
+    # The one uv call on the network syncs the moved clone, and every later call runs offline.
+    assert calls[0] == f'--directory {night} sync -q --locked --extra dev'
+    assert 'UV_OFFLINE=1' in calls
     assert code == 0
+
+
+# What git and uv printed on the night the machine had no network.
+FETCH_OFFLINE = ("fatal: unable to access 'https://github.com/afk-sapien/PokeSim.git/': Failed to connect to "
+                 'github.com port 443 after 134 ms: Could not connect to server')
+SYNC_OFFLINE = '''error: Failed to generate package metadata for `pyboy-rs==0.2.0 @ direct+https://github.com/afk-sapien/pyboy-rs/releases/download/v0.2.0/pyboy_rs-0.2.0-cp311-abi3-macosx_10_12_x86_64.whl`
+  Caused by: Request failed after 3 retries
+  Caused by: tcp connect error
+  Caused by: Network is unreachable (os error 101)'''
+GIT = '''#!/bin/sh
+case "$*" in
+  *' fetch '*) if [ -n "${FAKE_FETCH_ERROR:-}" ]; then printf '%s\\n' "$FAKE_FETCH_ERROR" >&2; exit 128; fi ;;
+esac
+exec REAL_GIT "$@"
+'''
+
+
+def move(tmp_path, step, **extra):
+    """Runs the run or soak step, which moves an existing clone of tmp_path/src, with a git whose fetch
+    prints FAKE_FETCH_ERROR and fails when that is set. Returns main's short sha and what ``outcome``
+    does."""
+    sha = source(tmp_path)
+    night = tmp_path / 'night'
+    subprocess.run(['git', 'clone', '-q', str(tmp_path / 'src'), str(night)], check=True)
+    (tmp_path / 'bin').mkdir()
+    (tmp_path / 'bin' / 'git').write_text(GIT.replace('REAL_GIT', shutil.which('git')), encoding='utf-8')
+    (tmp_path / 'bin' / 'git').chmod(0o755)
+    extra = dict(POKESIM_NIGHTLY_REPO=str(tmp_path / 'src'), POKESIM_NIGHTLY_CLONE=str(night), **extra)
+    if step == 'soak':
+        return sha, *soak(tmp_path, SUITE, step='soak', **extra)
+    clone, env = scripts(tmp_path)
+    done = subprocess.run(['bash', str(clone / 'tools' / 'nightly_tests.sh'), 'run'], env=dict(env, **extra),
+                          check=False, timeout=60)
+    return sha, *outcome(tmp_path, 'day', done)
+
+
+@pytest.mark.parametrize('error, said', [
+    (FETCH_OFFLINE, 'no network, tests not run (could not move the clone to origin/main)'),
+    ("fatal: '/gone' does not appear to be a git repository",
+     'NEW FAILURES (the run broke: could not move the clone to origin/main)'),
+], ids=['no-network', 'other'])
+def test_a_fetch_without_network_runs_no_tests_and_says_so(tmp_path, error, said):
+    # The night the network was down read as a new failure. A fetch that fails for another reason still does.
+    sha, verdict, calls, code = move(tmp_path, 'run', FAKE_FETCH_ERROR=error)
+    assert verdict[0] == f'nightly day {sha}: {said}'
+    assert calls == []
+    assert code == 1
+
+
+STALE_LOCK = 'error: The lockfile at `uv.lock` needs to be updated, but `--locked` was provided.'
+SYNC = "could not sync the clone's environment"
+
+
+@pytest.mark.parametrize('step, error, said', [
+    ('run', SYNC_OFFLINE, f'nightly day {{sha}}: no network, tests not run ({SYNC})'),
+    ('run', STALE_LOCK, f'nightly day {{sha}}: NEW FAILURES (the run broke: {SYNC})'),
+    ('soak', SYNC_OFFLINE, f'{GREEN} | SOAK no network, not played ({SYNC})'),
+    ('soak', STALE_LOCK, f'{GREEN} | SOAK BROKE {SYNC}'),
+], ids=['run-no-network', 'run-other', 'soak-no-network', 'soak-other'])
+def test_a_sync_without_network_runs_no_tests_and_says_so(tmp_path, step, error, said):
+    # The sync is the night's one uv call on the network, and a lock that is out of date still breaks the night.
+    sha, verdict, calls, code = move(tmp_path, step, FAKE_SYNC_ERROR=error)
+    assert verdict[0] == said.format(sha=sha)
+    assert calls == [f'--directory {tmp_path / "night"} sync -q --locked --extra dev']
+    assert code == 1
 
 
 def test_the_soak_waits_for_a_suite_that_still_runs_and_then_breaks(tmp_path):

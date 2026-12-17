@@ -259,7 +259,10 @@ dots, so each failure shows its short traceback. Each test that fails on a night
 night it did not fail goes to `POKESIM_WATCH_ALERT_COMMAND` once, with its name and that
 first night. A test that keeps failing stays quiet after that. When the command is not set
 or fails, the test stays new for the next night and the night fails, so the failed-watch
-hook sends it to `POKESIM_WATCH_NTFY`. Install both as systemd user units with
+hook sends it to `POKESIM_WATCH_NTFY`. Each test step syncs its clone's environment once
+and runs its tests offline after. A step whose fetch or sync fails for lack of network runs
+no tests, and the log ends with `== no network, tests not run: <steps>`, which fails the
+night without naming a test failure. Install both as systemd user units with
 `sh tools/install_watch.sh`, after writing `~/.config/pokesim-watch.env` with
 `POKESIM_WATCH_HOST`, `POKESIM_WATCH_APP_DIR` (the app folder on that host),
 `POKESIM_WATCH_ALERT_COMMAND` and `POKESIM_WATCH_NTFY`, an ntfy topic URL that hears about a failed watch. The units run
@@ -325,12 +328,12 @@ deploy's line in `deploy.log`:
    start the old image, then remove the copy.
 2. "was not written or does not pass gzip -t": the new image runs. Archive the copy under the name
    the line gives, which the json beside it names:
-   `docker run --rm -v <app folder>:/w -w /w alpine sh -c 'tar czf backups/<name>.tar.gz -C backups/<name>.copy ./app ./compose.yaml ./.env && gzip -t backups/<name>.tar.gz'`,
+   `docker run --rm -v <app folder>:/w -w /w pokesim-deploy-rsync:1 sh -c 'tar czf backups/<name>.tar.gz -C backups/<name>.copy ./app ./compose.yaml ./.env && gzip -t backups/<name>.tar.gz'`,
    then remove the copy.
 3. No line: the deploy was cut off. Check which image `.env` names and whether the app plays before
    you remove anything, then follow 1 or 2.
 4. Anything else: the copy is not needed. Remove it with
-   `docker run --rm -v <app folder>:/w alpine rm -rf /w/backups/<copy>`.
+   `docker run --rm -v <app folder>:/w pokesim-deploy-rsync:1 rm -rf /w/backups/<copy>`.
 
 Each backup has a
 json file beside it that names the image that wrote its data, the one running before the

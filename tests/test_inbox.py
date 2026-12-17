@@ -155,8 +155,9 @@ def owned_offers(offers, tmp_path):  # noqa: F811
     manager = offers.manager
     manager.auth, manager.auth_mode = AuthStore(tmp_path), 'accounts'
     alice, bob = manager.auth.create_user('alice', PASSWORD), manager.auth.create_user('bob', PASSWORD)
-    for aid, user in ((offers.data['left_id'], alice), (offers.data['right_id'], bob)):
-        offers.registry.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', (user['id'], aid))
+    with offers.registry.db:
+        for aid, user in ((offers.data['left_id'], alice), (offers.data['right_id'], bob)):
+            offers.registry.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', (user['id'], aid))
     offers.alice, offers.bob = member(alice['id']), member(bob['id'])
     yield offers
     manager.auth.close()
@@ -202,7 +203,8 @@ def test_an_offer_nobody_answers_tells_the_sender_once(owned_offers):
 def test_trades_inside_one_library_stay_out_of_inboxes(owned_offers):
     setup, service = owned_offers, owned_offers.manager.offers
     alice = setup.alice
-    setup.registry.db.execute('UPDATE adventures SET owner_id=?', (alice.id,))
+    with setup.registry.db:
+        setup.registry.db.execute('UPDATE adventures SET owner_id=?', (alice.id,))
     accepted = service.accept(service.create(offer_request(setup), alice)['id'], alice)
     assert accepted['status'] == 'accepted'
     assert setup.coordinator.drain_manual()['phase'] == 'completed'

@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 from itertools import combinations
 
-from pokecore.gen2.breeding import branch_parents, descendants_wanted, egg_lines, free_slots, offspring
+from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, egg_lines, free_slots, offspring
 
 from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
@@ -102,11 +102,21 @@ def nursery(policy, snapshot, Goal):
     return Goal('collection_hatch', 'Walk with the eggs and the Day Care partners', 'GOLDENROD_CITY', x, y)
 
 
+def view(mon):
+    """What the pair search reads of ``mon`` (pairings): species, egg, boxed or not, the field moves it
+    knows, DVs and trainer ID (identity), and whether it is under level 100. A Tyrogue's branch also reads
+    its level and stat experience (branch_parents). HP, PP, status, experience, friendship and stats change
+    on every walk and battle, and none of them changes a pair."""
+    row = (mon.species, mon.egg, mon.box is not None, FIELD_MOVES.intersection(mon.moves), mon.dvs,
+           mon.trainer_id, mon.level < 100)
+    return row + (mon.level, mon.stat_exp) if mon.species == TYROGUE else row
+
+
 def in_care(snapshot):
-    """The Day Care parents as a kept answer's key. The cartridge adds experience to each parent on
-    every step the player walks, and no answer keyed on them reads it, so the key leaves it out and the
-    answer lasts across the walk."""
-    return tuple(replace(mon, experience=0) if mon else None for mon in getattr(snapshot, 'daycare', ()))
+    """The Day Care parents as a kept answer's key, each as its view. The cartridge adds experience to each
+    parent on every step the player walks, and no answer keyed on them reads it, so the answer lasts across
+    the walk."""
+    return tuple(view(mon) if mon else None for mon in getattr(snapshot, 'daycare', ()))
 
 
 def pairings(policy, snapshot):
@@ -115,13 +125,18 @@ def pairings(policy, snapshot):
     The search tries every pair of Pokémon in the party, the PC and the Day Care, so it is slow for a
     large collection. Its answer depends only on those Pokémon, the Pokédex and the demand list, which
     stay the same across the many policy steps of a menu, a walk or an animation, so the last answer is
-    kept until one of them changes.
+    kept until one of them changes. Each Pokémon counts by its view, so HP, experience and the rest of a
+    trainee's walk keep the answer. A hatch for demand asks the PC rating (release.keeps_hatch), which
+    reads every field, so under demand the whole party and PC count.
     """
     data, parents = policy.data, snapshot.daycare
     room = free_slots(snapshot) >= 3
     unhatched = egg_lines(data, snapshot)
-    key = (snapshot.party, snapshot.stored, in_care(snapshot), frozenset(snapshot.owned),
-           tuple(sorted(policy.demand.items())), room)
+    if any(policy.demand.values()):
+        held = (snapshot.party, snapshot.stored)
+    else:
+        held = (tuple(map(view, snapshot.party)), tuple(map(view, snapshot.stored)))
+    key = (*held, in_care(snapshot), frozenset(snapshot.owned), tuple(sorted(policy.demand.items())), room)
     cached = getattr(policy, '_breeding_pairings', None)
     if cached is not None and cached[0] == key:
         return cached[1]

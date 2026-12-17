@@ -206,8 +206,8 @@ class _Segment(object if core is None else core.Segment):
                 super().close()
             return None
 
-    def record(self, record):
-        self._guard(super().record, record)
+    def record(self, record, text=None):
+        self._guard(super().record, record, text)
 
     def keep_state(self, data):
         return self._guard(super().keep_state, data) or core.digest(data)

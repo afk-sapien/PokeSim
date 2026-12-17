@@ -5,7 +5,8 @@
 # once training runs out. The hosted app gets the health check alone.
 # Each test that fails tonight and did not fail the night before goes to POKESIM_WATCH_ALERT_COMMAND
 # once, so a new failure is not left to the log.
-# Writes one log per night and keeps the newest 14.
+# Writes one log per night and keeps the newest 14. A test step that could not reach the network
+# ran no tests, and the log ends with "== no network, tests not run: <steps>" and a failed unit.
 # Settings come from POKESIM_WATCH_* environment variables. HOST has no default.
 # The systemd units in deploy/systemd run it from the watch's own PokeSim clone, which it
 # moves to origin/main first. The whole script is one function, so bash has read all of it
@@ -46,13 +47,41 @@ log=$LOGS/$(date +%F).log
 exec >>"$log" 2>&1
 echo "== $(date -Is) overnight watch"
 failed=()
+# A git fetch or uv sync that fails for lack of network fails nothing: the night names the step under
+# "no network, tests not run". Each test step syncs its clone once on the network and runs offline after,
+# because uv run --locked asks GitHub again for every platform's pyboy-rs wheel once its cached copy
+# goes stale.
+offline=()
+no_network=''
+NO_NETWORK='Could not resolve host|Failed to connect to|Could not connect to server|Network is unreachable|Temporary failure in name resolution|dns error|tcp connect error|failed to lookup address'
+online() {
+  local out rc
+  out=$("$@" 2>&1)
+  rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || ! grep -qE "$NO_NETWORK" <<<"$out" || no_network=1
+  return "$rc"
+}
+# Fails step $1 with the reason $2, or names it as not run when the network was missing.
+missed() {
+  echo "-- $2"
+  if [ -n "$no_network" ]; then offline+=("$1"); else failed+=("$1"); fi
+  no_network=''
+}
 
 # The watch's clone moves to origin/main, and the tests run at the commit the dev instance runs.
 [ -d "$POKESIM/.git" ] || git clone -q "$POKESIM_REPO" "$POKESIM"
-if ! { git -C "$POKESIM" fetch -q origin && git -C "$POKESIM" reset -q --hard origin/main \
+# Without the network the clone stays where it was: the tests still run at the dev instance's commit
+# when the clone has it, and the step's sync below says whether they could.
+if ! { online git -C "$POKESIM" fetch -q origin && git -C "$POKESIM" reset -q --hard origin/main \
     && git -C "$POKESIM" clean -qfdx -e .venv; }; then
-  echo "-- could not update the PokeSim clone"
-  failed+=(pokesim)
+  if [ -n "$no_network" ]; then
+    echo "-- no network, so the PokeSim clone stays at $(git -C "$POKESIM" rev-parse --short HEAD)"
+    no_network=''
+  else
+    echo "-- could not update the PokeSim clone"
+    failed+=(pokesim)
+  fi
 fi
 # The dev instance runs `<python> <env>/bin/pokesim app --data-dir <folder> ...` from its code folder,
 # with POKESIM_REVISION and GEN2_DATA_DIR in its environment.
@@ -101,14 +130,19 @@ else
 
   # The watch keeps its own Core clone at origin/main, apart from any working checkout.
   [ -d "$CORE/.git" ] || git clone -q "$CORE_REPO" "$CORE"
-  if git -C "$CORE" fetch -q origin && git -C "$CORE" reset -q --hard origin/main && git -C "$CORE" clean -qfdx -e .venv; then
+  if ! { online git -C "$CORE" fetch -q origin && git -C "$CORE" reset -q --hard origin/main \
+      && git -C "$CORE" clean -qfdx -e .venv; }; then
+    missed core "could not update the Core clone"
+  elif ! online uv --directory "$CORE" sync -q --locked --extra dev --extra emulator; then
+    missed core "could not sync the Core clone's environment"
+  else
     echo "-- core real-ROM tests at $(git -C "$CORE" log -1 --format='%h %s')"
     # Without the states the shortcut test skips quietly, so the watch fails instead.
     if [ ! -f "$SHORTCUTS/shortcuts.json" ]; then
       echo "-- no shortcut states: $SHORTCUTS/shortcuts.json is missing"
       failed+=(core)
     else
-      out=$(cd "$CORE" && POKESIM_CORE_ROMS=$ROMS POKESIM_CORE_SHORTCUT_STATES=$SHORTCUTS \
+      out=$(cd "$CORE" && UV_OFFLINE=1 POKESIM_CORE_ROMS=$ROMS POKESIM_CORE_SHORTCUT_STATES=$SHORTCUTS \
         nice -n 10 uv run -q --locked --extra dev --extra emulator pytest -q -rs -p no:cacheprovider tests/test_real_roms.py 2>&1)
       rc=$?
       echo "$out"
@@ -119,9 +153,6 @@ else
         failed+=(core)
       fi
     fi
-  else
-    echo "-- could not update the Core clone"
-    failed+=(core)
   fi
 
   # PokeSim's whole suite with every private input, so a test CI skips for lack
@@ -136,8 +167,10 @@ else
     if [ ! -d "$DATA/scenarios" ]; then
       echo "-- no private scenarios: $DATA/scenarios is missing"
       failed+=(pokesim)
+    elif ! online uv --directory "$DEPLOYED" sync -q --locked --extra dev; then
+      missed pokesim "could not sync the private-save worktree's environment"
     else
-      out=$(cd "$DEPLOYED" \
+      out=$(cd "$DEPLOYED" && export UV_OFFLINE=1 \
         && nice -n 10 uv run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data \
         && DATA_DIR=$DATA GEN2_DATA_DIR=$DEPLOYED/.release-local/gen2-data GEN2_CARTRIDGE_DIR=$ROMS \
         ROM_PATH=$ROMS/red.gb BLUE_ROM_PATH=$ROMS/blue.gb YELLOW_ROM_PATH=$ROMS/yellow.gb \
@@ -198,10 +231,12 @@ elif ! (cd "$dev_code" && env DATA_DIR="$dev_data" ${dev_gen2:+GEN2_DATA_DIR="$d
 fi
 
 ls -1t "$LOGS"/*.log | tail -n +$((KEEP + 1)) | xargs -r rm --
+[ ${#offline[@]} -eq 0 ] || echo "== no network, tests not run: $(printf '%s\n' "${offline[@]}" | sort -u | paste -sd ' ')"
 if [ ${#failed[@]} -gt 0 ]; then
   echo "== FAILED: ${failed[*]}"
   exit 1
 fi
+[ ${#offline[@]} -eq 0 ] || exit 1
 echo "== passed"
 }
 main "$@"

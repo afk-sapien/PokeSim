@@ -117,7 +117,8 @@ def test_auto_off_stops_automatic_trades_only(setup):  # noqa: F811
     assert c.drain_manual()['phase'] == 'completed'
     assert setup.cable_calls == [entry['id']]
     trade_settings.update(setup.registry, left, enabled=True)
-    setup.registry.db.execute('UPDATE interactions SET updated_at=0')
+    with setup.registry.db:
+        setup.registry.db.execute('UPDATE interactions SET updated_at=0')
     assert c.schedule_once()['phase'] == 'completed'
 
 

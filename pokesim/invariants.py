@@ -70,8 +70,9 @@ STAND_DOWN, BACK_OUT, RELOAD_IN_PLACE, BATTLE_RELOAD = 'stand-down', 'back out',
 # gate at 30, 60 and 120 game minutes, the stuck replays that pass, and trade preparations from saved
 # states that end ready. Gen I's trade limit is past its travel deadline, which ends a preparation first.
 # quiet_unclimbed's limit is 0, so its first overdue rung trips.
-# pick_repeat's limit, twice the healthy worst of 7 on the Yellow and Silver deep fixtures. Gen II shows no
-# such run, so it counts pick_repeat with no limit (docs/design/finished-adventures.md section 2.f).
+# pick_repeat's limit is 14, twice the healthy worst of 7 (Yellow's rematch and Silver's training on the deep
+# fixtures). No Gen II adventure showed the stuck repeat, so Gen II counts pick_repeat with no limit
+# (docs/design/finished-adventures.md section 2.f).
 REPEAT_LIMIT = 14
 # egg_behind's limit is 0, Gen II's only: the training walk decides the Lucky Egg and the lead as one
 # (gen2/training.py walk_lead), so a healthy run never begins a walk battle with the egg behind another member.

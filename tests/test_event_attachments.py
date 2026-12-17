@@ -188,6 +188,69 @@ def test_zero_keeps_every_milestone_screenshot(store):
     assert all(shot_kept(store, eid) for eid in wins)
 
 
+PRUNE_INDEXES = ('events_attachments', 'events_shots', 'events_states')
+
+
+def journal(store):
+    """Routine entries with both files or a screenshot only, firsts, repeats, League wins, and an
+    evolution whose first entry has no save, each pass with more than it keeps."""
+    for number in range(6):
+        routine(store, f'Arrived at Route {number}')
+        store.add_event(Event('faint', 'Pidgey fainted', priority=1), snap(), b'png', None)
+    store.add_event(Event('evolve', 'Pidgey evolved into Pidgeotto', priority=4), snap(), b'png', None)
+    for number in range(1, 5):
+        milestone(store, 'champion', f'Champion! League victory #{number}')
+        milestone(store, 'trainer', 'Defeated Will', priority=4)
+        milestone(store, 'evolve', 'Pidgey evolved into Pidgeotto', priority=4)
+        store.add_event(Event('catch', f'Caught Sentret #{number}', priority=4), snap(), b'png', None)
+    milestone(store, 'badge', 'Earned the Zephyr Badge')
+
+
+def prune(store):
+    return [store.prune_attachments(3), store.prune_milestone_saves(2), store.prune_milestone_shots(2)]
+
+
+@pytest.mark.parametrize('name,index', [
+    ('prune_attachments', 'events_attachments'),
+    ('prune_milestone_shots', 'events_shots'),
+    ('prune_milestone_saves', 'events_states'),
+])
+def test_each_prune_pass_reads_only_the_entries_its_index_holds(store, name, index):
+    # The autosave runs every pass, and a long journal is mostly entries whose files are gone already.
+    journal(store)
+    reads = []
+    store.db.set_trace_callback(lambda sql: reads.append(sql) if sql.lstrip().startswith('SELECT') else None)
+    assert getattr(store, name)(1) > 0
+    store.db.set_trace_callback(None)
+    assert len(reads) == 2, reads
+    for sql in reads:
+        plan = [row[3] for row in store.db.execute('EXPLAIN QUERY PLAN ' + sql)]
+        scans = [step for step in plan if step.startswith(('SCAN', 'SEARCH')) and ' events' in step]
+        assert scans and all(f'USING INDEX {index}' in step for step in scans), (sql, plan)
+
+
+def test_the_prune_indexes_change_no_entry_a_pass_clears(tmp_path):
+    with_indexes, without = Store(tmp_path / 'with'), Store(tmp_path / 'without')
+    try:
+        for store in (with_indexes, without):
+            journal(store)
+        for index in PRUNE_INDEXES:
+            without.db.execute(f'DROP INDEX {index}')
+        assert not without.db.execute(f"SELECT name FROM sqlite_master WHERE name IN {PRUNE_INDEXES}").fetchall()
+        counts = [prune(store) for store in (with_indexes, without)]
+        assert counts[0] == counts[1] and all(counts[0]), counts
+        rows = [store.db.execute('SELECT id, shot, state FROM events ORDER BY id').fetchall()
+                for store in (with_indexes, without)]
+        assert [tuple(row) for row in rows[0]] == [tuple(row) for row in rows[1]]
+        left = [sorted(path.relative_to(store.dir).as_posix() for path in store.dir.rglob('*')
+                       if path.is_file() and not path.name.startswith('pokesim.sqlite'))
+                for store in (with_indexes, without)]
+        assert left[0] == left[1]
+    finally:
+        with_indexes.close()
+        without.close()
+
+
 def test_the_autosave_trims_repeat_milestone_screenshots(monkeypatch):
     calls = []
     monkeypatch.setattr(config, 'EVENT_MILESTONE_SHOT_KEEP', 7)
