@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 import zipfile
 
@@ -77,6 +79,60 @@ def test_load_checks_only_its_adventure_and_restore_still_checks_every_file(save
     with pytest.raises(Conflict, match=f"verification failed for adventures/{second['id']}/"):
         restore_backup(damaged, tmp_path / 'restored')
     assert not list(manager.root.glob('.pokesim-verify-*'))
+
+
+def fresh_folder_mode(tmp_path):
+    (probe := tmp_path / 'probe').mkdir()
+    return probe.stat().st_mode & 0o7777
+
+
+@pytest.mark.skipif(os.name == 'nt' or os.geteuid() == 0, reason='a read-only folder binds only a POSIX user')
+@pytest.mark.parametrize('folder', ['missing', 'empty', 'empty and open to all'])
+def test_restore_writes_nothing_beside_its_folder_and_keeps_no_wider_mode(saved_library, tmp_path, folder):
+    """A Docker volume's root has a parent the app cannot write and cannot itself be removed or renamed
+    over, so restore stages inside its folder and moves each entry up into it."""
+    backup = saved_library[4]
+    parent, destination = tmp_path / 'mount', tmp_path / 'mount' / 'data'
+    parent.mkdir()
+    mode = {'missing': 0o777, 'empty': 0o755, 'empty and open to all': 0o777}[folder]
+    if folder != 'missing':
+        destination.mkdir()
+        destination.chmod(mode)
+        parent.chmod(0o555)
+    try:
+        assert restore_backup(backup['path'], destination) == destination
+    finally:
+        parent.chmod(0o755)
+    assert list(parent.iterdir()) == [destination]
+    assert (destination / 'app.sqlite').is_file() and (destination / 'backup.json').is_file()
+    assert not list(destination.glob('.pokesim-restore-*'))
+    # Before, the folder was always a new one, so it never kept a mode wider than a new folder's.
+    assert destination.stat().st_mode & 0o7777 == fresh_folder_mode(tmp_path) & mode
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='SIGKILL')
+@pytest.mark.parametrize('stage', ['verify', 'move'])
+def test_a_restore_killed_midway_leaves_only_its_own_folder_to_empty(saved_library, tmp_path, stage):
+    """The operations guide says to empty the folder and run the restore again, so nothing may land beside it."""
+    backup = saved_library[4]
+    parent, destination = tmp_path / 'mount', tmp_path / 'mount' / 'data'
+    destination.mkdir(parents=True)
+    kill = 'lambda *args, **kwargs: os.kill(os.getpid(), signal.SIGKILL)'
+    patch = (f'backups.file_checksum = {kill}' if stage == 'verify' else
+             f'real = Path.rename\nPath.rename = lambda self, target: real(self, target) if not moved.append(1) '
+             f'and len(moved) < 2 else ({kill})()\nmoved = []')
+    code = (f'import os, signal, sys\nfrom pathlib import Path\nfrom pokesim.app import backup as backups\n{patch}\n'
+            'backups.restore_backup(sys.argv[1], sys.argv[2])\n')
+    result = subprocess.run([sys.executable, '-c', code, backup['path'], str(destination)],
+                            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert result.returncode == -9, result.stderr
+    assert list(parent.iterdir()) == [destination] and any(destination.iterdir())
+    with pytest.raises(Conflict, match='empty destination'):
+        restore_backup(backup['path'], destination)
+    for entry in destination.iterdir():
+        shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+    restore_backup(backup['path'], destination)
+    assert (destination / 'app.sqlite').is_file()
 
 
 def test_load_still_refuses_a_missing_or_unsafe_file_in_another_adventure(saved_library, tmp_path):

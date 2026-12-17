@@ -136,8 +136,19 @@ The restore command checks the archive and refuses a nonempty destination. It al
 refuses when the restored files would leave less than 1 GiB free on that disk. Keep the
 original library and backup until the restored adventures, journal, and progress have
 been verified. Use the matching application version for the first recovery boot.
-For Docker, the same `pokesim restore` command runs in a temporary container with the
-backup mounted read-only and a fresh writable destination. See the
+If a restore stops partway, empty the destination folder and run it again. It writes
+nothing outside that folder.
+
+For Docker, stop the app and run the same command in a temporary container, with the
+backup's folder mounted read-only and an empty volume or folder as `/data`:
+
+```sh
+docker run --rm -v VOLUME_OR_FOLDER:/data -v "/path/to/backups":/in:ro IMAGE \
+  python -m pokesim restore /in/backup.zip --data-dir /data
+```
+
+The container runs as user 10001, so a bind-mounted folder must belong to that user first
+(`sudo chown 10001:10001 /path/to/folder`). A new named volume needs nothing. See the
 [recovery guidance](self-hosting.md#migration-and-recovery).
 
 ## Continue in another emulator
