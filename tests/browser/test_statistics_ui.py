@@ -162,13 +162,17 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-hunt-where')).to_have_text('Safari Zone Center · Safari')
     expect(page.locator('#stats-hunt-count')).to_have_text(
         '1,201 wild encounters on this goal, 4 of them Scyther · 2h 14m of game time')
+    # The player is still in Viridian City, so the hunt's place stands alone and no second line names another map.
+    expect(page.locator('#stats-place')).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    # A stopped adventure runs no hunt, so the last one is not shown as running.
+    # A stopped adventure runs no hunt, so the last one is not shown as running, and the save's map comes back.
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
     page.reload()
     expect(page.locator('#stats-playback')).to_have_text('Stopped')
     expect(hunt).to_be_hidden()
+    expect(page.locator('#stats-place')).to_have_text(f'Saved in {emu.snapshot.map_name}.')
+    expect(page.locator('#stats-place')).to_be_visible()
 
 
 @pytest.mark.parametrize('width', [1280, 320])

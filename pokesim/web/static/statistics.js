@@ -53,6 +53,9 @@
     const hunt = latest?.hunt
     const panel = $('#stats-hunt')
     panel.hidden = !hunt || stoppedNow
+    // The hunt names where it hunts. The player can still be on the way there, so the place line
+    // would name a different map, and it steps aside while the hunt shows.
+    $('#stats-place').hidden = !panel.hidden
     if (panel.hidden) return
     const name = hunt.name || (hunt.species ? `#${hunt.species}` : null)
     $('#stats-hunt-title').textContent = hunt.kind === 'shiny' ? (name ? `Shiny search for ${name}` : 'Shiny search')
