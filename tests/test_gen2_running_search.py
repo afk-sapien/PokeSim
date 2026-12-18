@@ -4,9 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from pokesim import invariants
 from pokesim.gen2 import collection, postgame
 from pokesim.gen2.collection import Rungs
-from pokesim.gen2.standdown import hunt_count, monitor, search_expected
+from pokesim.gen2.standdown import hunt_count, hunt_key, monitor, search_expected
 from pokesim.planning import values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.pin import Pin
@@ -95,3 +96,17 @@ def test_a_pin_on_the_postgame_rung_runs_its_search_with_the_hunt_target_kept():
     collection.observe_search(owner, SimpleNamespace(map=5, in_battle=0))
     assert monitor(owner).spent(PIDGEY) == 1
     assert monitor(owner).spent(hunt_count(147, KEPT)) == 0
+
+
+def test_a_capped_hunt_target_stands_down_once_while_its_goal_runs():
+    # Each step the capped hunt goal still runs reads the search again. A second stand-down would write a
+    # new time, which invariants.stand_downs counts as one more, and a few steps tripped goal_flap.
+    owner = policy()
+    owner.collection['target'] = {**KEPT, 'capped': True}
+    seen, counted = {}, []
+    for step in range(3):
+        owner.clock = 1000 + 32 * step
+        collection.observe_search(owner, SimpleNamespace(map=50, in_battle=0))
+        counted += invariants.stand_downs(2, owner, seen)
+    assert counted == [hunt_key(147)]
+    assert monitor(owner).stood_down() == {hunt_key(147): 1000}

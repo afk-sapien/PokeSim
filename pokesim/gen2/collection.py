@@ -96,6 +96,14 @@ def wait_name(candidate):
     return candidate.goal if candidate is not None and candidate.value > 0 else None
 
 
+def named_on_ladder(policy):
+    """The clock wait the last collection decision named (wait_name), or None. The emulator watches a named wait
+    again after a game week (stalls.WAIT_FRAMES). A patrol that names none, as a finished adventure's, waits for a
+    trade or a return that no clock brings."""
+    return next((wait_name(offer) for offer in getattr(policy, 'ladder_offers', None) or ()
+                 if offer.key == 'clock_wait'), None)
+
+
 def waiting_label(snapshot, wait):
     """Say what the idle walk does and what it waits for, given the named clock wait or None."""
     doing = 'Walk the eggs to hatching' if any(mon.egg for mon in snapshot.party) else 'Walk the grass'
@@ -313,8 +321,10 @@ def observe_search(policy, snapshot):
         # The Pokédex hunt's target.
         key = hunt_key(row['species'])
         if row.get('capped'):
-            # A healthy hunt waits the base time, as one that made progress does.
-            standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
+            # A healthy hunt waits the base time, as one that made progress does. It stands down once: each
+            # step its goal still runs reads it again, and each new stand-down time counts toward goal_flap.
+            if not standing_down(policy, key):
+                standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
             return
         if 'expected' not in row:
             row['expected'] = target_expected(policy, snapshot, row)

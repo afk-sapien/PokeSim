@@ -87,10 +87,19 @@ def extract_archive(archive, destination, max_expanded=MAX_EXPANDED, copies=lamb
     return destination
 
 
+def waiting_to_finish(row):
+    """A committed trade whose recovery failed. It may wait for an owner for days, and the archive keeps
+    its row and its files, so a restored library finishes it as this one would."""
+    return row['decision'] == 'COMMIT' and row['phase'] == 'recovering'
+
+
 def create_backup(manager):
     with manager.maintenance:
         with manager.registry.lock:
-            if manager.registry.transactions(unresolved=True):
+            pending = manager.registry.transactions(unresolved=True)
+            # A recovery runs under the coordinator's execution, so holding it keeps one out of the copy.
+            held = manager.coordinator.execution if pending else None
+            if not all(map(waiting_to_finish, pending)) or (held and not held.acquire(blocking=False)):
                 # Every pending interaction is a Cable Club trade (automatic or manual) or a manual session.
                 raise Conflict('A Cable Club trade or session is still under way. Try the backup again when it '
                                "finishes. Each adventure's trading page shows how it is going.")
@@ -106,6 +115,8 @@ def create_backup(manager):
                 return _create_backup(manager)
         finally:
             manager.suspended = False
+            if held is not None:
+                held.release()
 
 
 def accounts(manager):
@@ -270,6 +281,12 @@ def _backup_adventures(root):
     return result
 
 
+def refusal(error):
+    """Why a copy failed, in words a person can read and with no path. copytree gathers each file's
+    error into one shutil.Error, which names every path and has no reason of its own."""
+    return getattr(error, 'strerror', None) or 'the disk refused a file'
+
+
 @contextmanager
 def _verified_backup(manager, archive, copies):
     try:
@@ -279,7 +296,7 @@ def _verified_backup(manager, archive, copies):
     except (zipfile.BadZipFile, sqlite3.DatabaseError, FileNotFoundError, UnicodeError) as error:
         raise Conflict('Choose a complete, valid PokeSim backup ZIP') from error
     except OSError as error:
-        raise Conflict(f'The backup could not be checked or loaded: {error.strerror or "the disk refused a file"}') from error
+        raise Conflict(f'The backup could not be checked or loaded: {refusal(error)}') from error
 
 
 def inspect_backup(manager, archive):

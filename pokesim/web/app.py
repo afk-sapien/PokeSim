@@ -543,7 +543,16 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             payload = pokedex_status(plan=not gen2)
         if gen2:
             from ..gen2.trading import status
-            return fast_json(slim_offers({**status(emu, payload, adventure_id), 'viewer_only': view_only()}))
+
+            def build():
+                return status(emu, payload, adventure_id)
+            # The offers read the cartridge's memory, the player's trainer ID among the release owners, and pyboy
+            # lends it to one thread at a time. While the game plays they are read on its thread.
+            try:
+                result = emu.call(build, timeout=10) if emu.thread.is_alive() else build()
+            except TimeoutError as error:
+                raise HTTPException(503, 'The game is busy. Try again in a moment.') from error
+            return fast_json(slim_offers({**result, 'viewer_only': view_only()}))
         if base_path:
             result = trading.unavailable(payload, adventure_id, 'Useful exchanges happen automatically with eligible adventures in this library.')
             result.update(connected=True, managed=True, trading={'managed': True, 'enabled': True})

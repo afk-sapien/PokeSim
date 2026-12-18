@@ -245,6 +245,8 @@ class Emulator(EmulatorBase):
         saves = self.store.autosaves()
         if saves:
             self._restore_first_valid(reversed(saves))
+        # The battle a restart lands back in keeps its start and reload count (runtime/same_battle.py).
+        same_battle.restore(self, self.store.get(same_battle.KEY))
         rewards.initialize(self.store, self.mem.championships)
         self.paused = bool(self.store.get("trade_hold"))
         if self.isolated_ram:
@@ -666,6 +668,7 @@ class Emulator(EmulatorBase):
                 self.store.set(STALL_KEY, stall.state_dict())
             if (watch := getattr(self, 'goal_watch', None)) is not None:
                 self.store.set(progress_events.WATCH_KEY, watch.state_dict())
+            self.store.set(same_battle.KEY, same_battle.kept(self))
         # The goals' stand-downs and spent frames sit beside the clock they count on, not in the save.
         if (tables := getattr(self.policy, 'monitor_tables', None)) is not None:
             tables.flush()

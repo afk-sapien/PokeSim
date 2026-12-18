@@ -10,7 +10,7 @@ import tempfile
 
 from ..runtime.simulation import AdventureLock
 from .registry import identifier
-from .backup import extract_archive
+from .backup import extract_archive, refusal
 from .deletion import deleted_if_cut_off
 from ..state import schema
 from .errors import Conflict
@@ -64,7 +64,7 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
                         shutil.copytree(stage, target, dirs_exist_ok=True)
                     except Exception as error:
                         manager.registry.transition(adventure['id'], 'failed', f'its import did not copy: {error}',
-                                                    error='Import failed: ' + str(error))
+                                                    error='Import failed: ' + refusal(error))
                         raise
                     return manager.registry.update(adventure['id'], provenance={
                         'imported_from': source.name, 'legacy_trade_barrier': values.get('trade_barrier'),
