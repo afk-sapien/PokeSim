@@ -101,6 +101,24 @@ def test_a_hunt_with_no_ball_and_no_room_restocks_at_an_ordinary_mart_and_sells_
     assert shop.step(sold, GOAL.key, None).request == ('buy', ITEMS['POKE_BALL'], 15)
 
 
+def test_a_restock_for_medicine_alone_walks_to_no_mart_that_has_no_restore_for_the_bag():
+    # A Blue run after the League stood in Pewter City with 14 Ultra Balls, no medicine and 19 entries
+    # the ledger sells none of, so no ordinary mart had room for a restore. The trip walked to Cinnabar
+    # Mart for one Ultra Ball, 14 to the 15 a restock buys, in 19,952 frames.
+    names = ('S_S_TICKET', 'HM01', 'LIFT_KEY', 'SILPH_SCOPE', 'POKE_FLUTE', 'CARD_KEY', 'HM03', 'HM04', 'SECRET_KEY',
+             'TOWN_MAP', 'OLD_ROD', 'SUPER_ROD', 'GOOD_ROD', 'COIN_CASE', 'MOON_STONE', 'HM05')
+    bag = tuple((ITEMS[name], 1) for name in names) + (
+        (ITEMS['MAX_REPEL'], 3), (ITEMS['REVIVE'], 2), (ITEMS['ULTRA_BALL'], 14))
+    s = viridian(bag, map=MAPS['PEWTER_CITY'], x=18, y=35)
+    assert len(s.items) == 19 and not supply_room(s, RESTORES)
+    shop = ShoppingController()
+    assert shop.plan(s, GOAL, None, **OPTIONS, reach=reach(s)).goal is GOAL and not shop.restocking
+    # Under the reserve of 10 the trip is for balls, and a mart that sells Ultra Balls serves it.
+    short = replace(s, items=bag[:-1] + ((ITEMS['ULTRA_BALL'], 9),))
+    plan = ShoppingController().plan(short, GOAL, None, **OPTIONS).goal
+    assert plan.key == 'restock' and counter(MAPS['CINNABAR_MART']) in plan.targets
+
+
 def test_the_plateau_side_is_the_road_the_plateau_and_the_route_23_strip_between_them():
     assert plateau_side(snap(map=MAPS['VICTORY_ROAD_1F'], x=9, y=16))
     assert plateau_side(snap(map=MAPS['INDIGO_PLATEAU'], x=9, y=7))

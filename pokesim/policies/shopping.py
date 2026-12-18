@@ -258,6 +258,10 @@ class ShoppingController(Errand):
             self.restocking = ultras < (5 if project.get('supplies_prepared') else LEGENDARY_TRIP_ULTRAS) or bag_full
         if not (self.restocking and not healing and not in_league and goal.key != 'party_box' and has_pokedex):
             return SupplyPlan(goal)
+        # A trip with the balls at the reserve and nothing to sell is for medicine, so a mart counts only
+        # with a restore the bag takes. A Blue run after the League stood in Pewter City with 14 Ultra
+        # Balls, no medicine and no room for a restore, and walked to Cinnabar Mart for one Ultra Ball.
+        medicine_only = medicine == 0 and balls >= ball_reserve and not bag_full and not legendary
         targets = []
         for map_id, world in WORLD.items():
             if snapshot.map == MAPS['INDIGO_PLATEAU_LOBBY'] and map_id != snapshot.map:
@@ -270,6 +274,8 @@ class ShoppingController(Errand):
             stock = DATA['marts'].get(world['name'], [])
             if map_id != snapshot.map and not legendary:
                 stock = [item for item in stock if item in BALLS or item in HEALING or item == ITEMS['REVIVE']]
+            if medicine_only:
+                stock = [item for item in stock if item in HEALING]
             if bag_full or self.item_for(snapshot, stock, requested_goal, project, map_id) is not None:
                 clerk = next((obj for obj in world['objects'] if obj[2] == 'SPRITE_CLERK'), None)
                 if clerk and clerk[0] == 0:
