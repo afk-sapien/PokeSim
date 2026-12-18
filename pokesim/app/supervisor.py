@@ -899,10 +899,12 @@ class Supervisor:
 
     def unhealthy(self, aid, child, why, error):
         """Fail and stop a worker that stays unhealthy for STALE_SECONDS, and say whether it did.
-        The worker's exit then schedules a restart."""
+        The worker's exit then schedules a restart. One missed check is logged as news, since the
+        next one most often finds the worker well again. A second in a row warns."""
+        first = aid not in self.unhealthy_since
         since = self.unhealthy_since.setdefault(aid, time.monotonic())
         child.healthy_since = None
-        log.warning('Adventure %s is unhealthy because %s', aid, why)
+        log.log(logging.INFO if first else logging.WARNING, 'Adventure %s is unhealthy because %s', aid, why)
         if time.monotonic() - since < STALE_SECONDS or self.closed.is_set():
             return False
         with self.admission, self._lock(aid):
