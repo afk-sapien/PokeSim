@@ -1,4 +1,5 @@
 """A worker that exits or goes unhealthy restarts after a wait that doubles, and ten healthy minutes reset it."""
+import logging
 import time
 from types import SimpleNamespace
 
@@ -144,6 +145,31 @@ def test_a_game_whose_frames_stop_moving_fails_and_then_restarts(supervisor, mon
     row = supervisor.registry.adventure(aid)
     assert row['error'] == 'Adventure game stopped moving for 0 seconds'
     assert aid not in supervisor.children and supervisor.restarts[aid][0] == 1
+
+
+def test_one_missed_health_check_is_news_and_a_second_in_a_row_warns(supervisor, monkeypatch, caplog):  # noqa: F811
+    # The hosted log held 43 of these warnings since 0.7.12, and not one became a failed worker.
+    aid = adventure(supervisor)
+    supervisor.start(aid)
+    child = supervisor.children[aid]
+    answering(child, frames=[100, 200])
+    answer, silent = child.request, iter([True, False, True, True, True])
+
+    def request(method, path, data=None, timeout=None):
+        if path == '/healthz' and next(silent):
+            raise OSError('timed out')
+        return answer(method, path, data, timeout)
+    child.request = request
+    levels = []
+    with caplog.at_level(logging.INFO, logger=supervisor_module.log.name):
+        for check in range(5):
+            if check == 4:
+                monkeypatch.setattr(supervisor_module, 'STALE_SECONDS', 0)
+            caplog.clear()
+            supervisor.check(aid, child)
+            levels.append([row.levelname for row in caplog.records if 'is unhealthy because' in row.getMessage()])
+    assert levels == [['INFO'], [], ['INFO'], ['WARNING'], ['WARNING']]
+    assert supervisor.registry.adventure(aid)['error'] == 'Adventure health remained stale for 0 seconds'
 
 
 @pytest.mark.parametrize('status', [{'paused': True}, {'manual_mode': True}, 'trading'])
