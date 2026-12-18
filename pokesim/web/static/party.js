@@ -1,6 +1,6 @@
 // The party's cards for Live and Stats, from the party in the live state.
 // Live draws the full bay: health, moves, DV lamps and the button that opens the details.
-// Stats draws who is travelling: portrait, name, level and experience, and an Egg's
+// Stats draws who is travelling: portrait, name, species, level and experience, and an Egg's
 // cycles. It leaves out moves, stats and identity values such as DVs, even from titles.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)}${String.fromCharCode(59)}`)
@@ -44,16 +44,17 @@
     return `<li class="mon${mon.hp ? '' : ' mon--fainted'}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><span class="slotno">${slotNo(index)}</span><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${dvLamps}<span class="lv"><em>LV</em>${mon.level}</span><button class="mon-open" data-partner="${index}" aria-haspopup="dialog" aria-label="View ${esc(name)} details"><span aria-hidden="true">▶</span></button></div><div class="mon-id">${dex}<span class="micro">${esc(mon.name)}</span>${types().badges(mon.type_names)}${types().shinyBadge(mon)}${statusTag}</div><div class="mon-lower"><div class="mon-meters"><div class="meter-row"><span class="micro">HP</span>${meter(hp, health, `${esc(name)} health: ${mon.hp} of ${mon.max_hp}`)}<span class="value">${fmt(mon.hp)}/${fmt(mon.max_hp)}</span></div><div class="meter-row"><span class="micro">XP</span>${meter(clamp(xp?.percent), 'signal', `${esc(name)} progress to next level`)}<span class="value">${xpText(xp)}</span></div></div><div class="mon-moves">${moveRows || '<p class="no-moves">No moves yet.</p>'}</div></div></div></li>`
   }
 
-  // Portrait, name, level and experience. An Egg shows its cycles and the steps they take
-  // in the party, 256 a cycle, in place of a level.
+  // Portrait, name, species, level and experience, the species on its own row as on Live. An Egg
+  // shows its cycles and the steps they take in the party, 256 a cycle, in place of a species and level.
   function briefCard(mon) {
     mon = types().asEgg(mon)
     const name = nameOf(mon)
+    const species = mon.egg ? '' : `<div class="mon-id"><span class="micro">${esc(mon.name)}</span></div>`
     const cycles = mon.egg_cycles
     const lower = mon.egg
       ? `<p class="mon-egg"><span>${Number.isFinite(cycles) ? `${fmt(cycles)} egg ${cycles === 1 ? 'cycle' : 'cycles'}` : 'Hatch time unknown'}</span>${Number.isFinite(cycles) ? `<span class="note">About ${fmt(cycles * 256)} steps</span>` : ''}</p>`
       : `<div class="mon-meters"><div class="meter-row"><span class="micro">XP</span>${meter(clamp(mon.experience?.percent), 'signal', `${esc(name)} progress to next level`)}<span class="value">${xpText(mon.experience)}</span></div></div>`
-    return `<li class="mon mon--brief"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${mon.egg ? '' : `<span class="lv"><em>LV</em>${mon.level}</span>`}</div>${lower}</div></li>`
+    return `<li class="mon mon--brief${mon.egg ? ' mon--egg' : ''}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${mon.egg ? '' : `<span class="lv"><em>LV</em>${mon.level}</span>`}</div>${species}${lower}</div></li>`
   }
 
   // The cards for ``party`` as HTML. Live (brief false) keeps a bay for each of the six slots,

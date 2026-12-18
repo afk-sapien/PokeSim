@@ -623,9 +623,10 @@
 .stats-hunt strong { color: var(--ink) }
 
 /* The party: one card per Pokémon travelling, as many abreast as fit, the same
-   height in a row. A card is the Live bay with only its head and experience. */
+   height in a row. A card is the Live bay with only its head, species and experience.
+   An Egg has no species row, so its cycles take the rest of the card. */
 .stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
-.stats-party .mon-body { grid-template-rows: auto 1fr }
+.stats-party .mon--egg .mon-body { grid-template-rows: auto 1fr }
 .mon-egg { display: grid }
 .mon-egg { gap: 2px }
 .mon-egg { align-content: center }

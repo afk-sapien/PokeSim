@@ -192,9 +192,13 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(cards).to_have_count(1)
     expect(cards.first.locator('.name')).to_have_text(name)
     expect(cards.first.locator('.lv')).to_have_text(f"LV{mon['level']}")
+    # The species sits under the nickname as on Live, alone: no types, status or Pokédex number.
+    assert name != mon['name']
+    expect(cards.first.locator('.mon-id')).to_have_text(mon['name'])
+    expect(cards.first.locator('.mon-id')).to_be_visible()
     # Experience is the only meter: no health, moves, DVs or details button, even in titles or labels.
     expect(cards.first.locator('[role="meter"]')).to_have_attribute('aria-label', f'{name} progress to next level')
-    expect(page.locator('#stats-party').locator('.move, .mon-moves, .dv, .mon-open, [data-partner], .mon-id')).to_have_count(0)
+    expect(page.locator('#stats-party').locator('.move, .mon-moves, .dv, .mon-open, [data-partner]')).to_have_count(0)
     html = page.locator('#stats-party').inner_html()
     assert not any(word in html for word in ('Tackle', 'DV', 'health')), html
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -205,7 +209,7 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#stats-party-count')).to_have_text('2 in the party')
     expect(cards.nth(1)).to_contain_text('7 egg cycles')
     expect(cards.nth(1)).to_contain_text('About 1,792 steps')
-    expect(cards.nth(1).locator('.lv, img')).to_have_count(0)
+    expect(cards.nth(1).locator('.lv, img, .mon-id')).to_have_count(0)
     # No partner yet: the one placeholder, not six empty bays.
     party.clear()
     page.reload()
