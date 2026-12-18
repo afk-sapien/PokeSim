@@ -1,6 +1,7 @@
 """Postgame gifts and legendary encounters driven by cartridge quest flags."""
 from dataclasses import replace
 
+from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, unclaim
@@ -104,13 +105,20 @@ def master_ball(policy, snapshot):
 
 
 def flash_gift(policy, snapshot):
-    """The talk with Elder Li for HM05, once the Zephyr Badge lets Flash light a cave, or None.
+    """The talk with Elder Li for HM05 on a dark trip, once the Zephyr Badge lets Flash light a cave, or None.
 
     The story takes Flash only while the road is still in Violet City (policy/story.py), so a game that passed
-    Violet before that step existed walked every dark cave dark. An HM needs no bag or party room."""
-    if open_gift(policy, snapshot, 'gift_hm05', 'EVENT_GOT_HM05_FLASH', 'SPROUT_TOWER_3F') and snapshot.badges & 1:
-        return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
-    return None
+    Violet before that step existed walked every dark cave dark. It is fetched only for a dark trip: standing in
+    an unlit dark cave, or with the goal under way ending in one. A walk to Li under way goes on outside the
+    cave. Anywhere else it waits, so training and other work are never cut into for it. An HM needs no bag or
+    party room."""
+    if not (open_gift(policy, snapshot, 'gift_hm05', 'EVENT_GOT_HM05_FLASH', 'SPROUT_TOWER_3F') and snapshot.badges & 1):
+        return None
+    data, goal = policy.data, getattr(policy, 'goal', None)
+    if not (dark(data, snapshot.map) and not snapshot.flash or goal is not None
+            and (goal.key == 'gift_hm05' or dark(data, data.map_ids.get(goal.map_name)))):
+        return None
+    return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
 
 
 def gifts(policy, snapshot, Goal):
