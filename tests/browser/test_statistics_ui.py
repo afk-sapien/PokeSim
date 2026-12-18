@@ -418,7 +418,8 @@ def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(
         shiny.record(store.db, 'acquired', 'gift', 25)
     page.goto(url + '/stats')
     rows = page.locator('#shiny-log-list li')
-    expect(rows).to_have_count(shiny.FIRST_PAGE)
+    # Five rows keep Return visits and the history chart close under the log on a phone.
+    expect(rows).to_have_count(5)
     expect(rows.first).to_contain_text('Acquired')
     expect(page.locator('#shiny-log-count')).to_have_text('13 entries, 2 species, newest first')
     summary = page.locator('#shiny-species li')
@@ -433,6 +434,29 @@ def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(
     expect(rows.last).to_have_attribute('data-dex', '25')
     expect(more).to_be_hidden()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+@pytest.mark.parametrize('width', [320, 360, 390])
+@pytest.mark.parametrize('tab', ['journal', 'stats'])
+def test_phone_tabs_show_the_current_tab_whole_and_cut_no_label_at_the_start(page, game, width, tab):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(f'{url}/{tab}')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Adventure stats' if tab == 'stats' else 'Notes from the road')
+    strip = page.locator('.rail nav[aria-label="Main navigation"]').evaluate('''nav => {
+      const box = nav.getBoundingClientRect(), left = box.left + nav.clientLeft
+      const label = tab => { const range = document.createRange(); range.selectNodeContents(tab); return range.getBoundingClientRect() }
+      return {left, right: left + nav.clientWidth, overflows: nav.scrollWidth > nav.clientWidth,
+              tabs: [...nav.children].map(tab => ({name: tab.textContent, current: tab.hasAttribute('aria-current'),
+                                                   box: tab.getBoundingClientRect().toJSON(), label: label(tab).toJSON()}))}
+    }''')
+    # Six tabs do not fit on a phone, so the strip scrolls to bring a late tab into view.
+    assert strip['overflows']
+    current = next(tab for tab in strip['tabs'] if tab['current'])
+    assert strip['left'] - 1 <= current['box']['left'] and current['box']['right'] <= strip['right'] + 1
+    # Each label at the start of the strip is whole or scrolled out of sight, never cut through.
+    cut = [tab['name'] for tab in strip['tabs'] if tab['label']['left'] < strip['left'] - 1 < tab['label']['right'] - 2]
+    assert cut == []
 
 
 @pytest.mark.parametrize('width', [1280, 320])
