@@ -808,3 +808,12 @@ def test_the_first_answer_leaves_the_trade_key_where_it_was(page, game, width):
     expect(page.locator('#trade-history')).to_contain_text('Second Red')
     page.wait_for_timeout(300)
     assert confirm.bounding_box()['y'] == before['y']
+
+
+def test_the_one_adventure_trading_page_names_every_automatic_protection(page, game):
+    # Shiny and perfect DV partners stay home on their own, like locked ones (trade/preferences.py).
+    page.goto(game[0] + '/trading')
+    note = page.locator('#trade-content .trade-help')
+    expect(note).to_contain_text('Shiny Pokémon, Pokémon with perfect DVs and any you lock on the PC page '
+                                 'stay out of automatic trades. Every other Pokémon can be traded.')
+    expect(note.get_by_role('link', name='PC page')).to_have_attribute('href', re.compile(r'/pc$'))
