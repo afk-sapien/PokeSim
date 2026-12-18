@@ -11,6 +11,7 @@ import tempfile
 from ..runtime.simulation import AdventureLock
 from .registry import identifier
 from .backup import extract_archive
+from .deletion import deleted_if_cut_off
 from ..state import schema
 from .errors import Conflict
 
@@ -56,16 +57,19 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
                 adventure = manager.registry.create(name or source.name, asset['id'], settings, aid_request,
                                                     owner=owner)
                 target = manager.root / 'adventures' / adventure['id']
-                try:
-                    shutil.copytree(stage, target, dirs_exist_ok=True)
-                except Exception as error:
-                    manager.registry.transition(adventure['id'], 'failed', f'its import did not copy: {error}',
-                                                error='Import failed: ' + str(error))
-                    raise
-                return manager.registry.update(adventure['id'], provenance={
-                    'imported_from': source.name, 'legacy_trade_barrier': values.get('trade_barrier'),
-                    'trading_blocked': trading_blocked,
-                    'reason': 'Legacy trading peers need coherent migration before new exchanges' if trading_blocked else None})
+                # A process killed during the copy leaves the row and part of the files. The next
+                # start deletes both, so a retried Load makes one copy, not a second.
+                with deleted_if_cut_off(manager, adventure['id']):
+                    try:
+                        shutil.copytree(stage, target, dirs_exist_ok=True)
+                    except Exception as error:
+                        manager.registry.transition(adventure['id'], 'failed', f'its import did not copy: {error}',
+                                                    error='Import failed: ' + str(error))
+                        raise
+                    return manager.registry.update(adventure['id'], provenance={
+                        'imported_from': source.name, 'legacy_trade_barrier': values.get('trade_barrier'),
+                        'trading_blocked': trading_blocked,
+                        'reason': 'Legacy trading peers need coherent migration before new exchanges' if trading_blocked else None})
         finally:
             manager.suspended = False
 
