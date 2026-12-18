@@ -382,7 +382,7 @@ def peer_store_slots(policy, snapshot, *, trainee=True):
 
     Gen II offers only boxed Pokémon, so a stone evolution made for a peer, or a trade-evolved or
     peer-requested arrival, can sit in the party for good and never reach the peer. The lead, the
-    trainee, the Exp. Share holder, plan partners and the only holder of a field move stay (see
+    trainee, the Exp. Share holder, plan partners and a member that keeps a field move stay (see
     hatch_spares). A trained, shiny or perfect partner stays too, since it would not be offered.
     With ``trainee`` False the trainee counts as it would once a hunt is picked over its training.
     """

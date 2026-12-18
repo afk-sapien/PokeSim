@@ -30,7 +30,7 @@ def mon(species, level, values, *, moves=(TACKLE,), box=None, position=None):
 
 def policy(key, **collection):
     data = SimpleNamespace(symbols={'wTradeFlags': [0, 0]}, game='gold', items={'EXP_SHARE': 57},
-                           species={n: {'name': n} for n in range(252)})
+                           species={n: {'name': n, 'machines': ()} for n in range(252)})
     return SimpleNamespace(data=data, demand={}, collection=collection, goal=SimpleNamespace(key=key, map_name='X'),
                            menu=None, decisions=0, monitor_tables={}, clock=0, allowed=lambda task, snapshot: True,
                            person=lambda snapshot, key, *rest: key, storage_goal=lambda snapshot: None)
@@ -66,7 +66,7 @@ def test_a_copy_withdrawn_for_a_trade_stays_until_the_trade(monkeypatch):
     # gives it.
     assert hatch_spares(run, party) == []
     assert carried(run, party, copy) and not carried(run, party, cutter)
-    assert candidate(party, TIM, kept(run)) is copy
+    assert candidate(run.data, party, TIM, kept(run)) is copy
     assert npc_trades.journey(run, party, SimpleNamespace(memory=b''), lambda key, *rest: key) == 'collection_npc_trade'
 
 

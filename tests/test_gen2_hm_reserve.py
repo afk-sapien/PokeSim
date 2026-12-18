@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.app.coordinator import Coordinator
-from pokesim.gen2 import champion_shop, menus, trading, training
+from pokesim.gen2 import champion_shop, field_keep, menus, trading
 from pokesim.gen2.preparation import cost, reserves
 from pokesim.planning.ledger import FIELD_MOVES, LEARN_KEPT
 
@@ -33,8 +33,8 @@ def test_the_protected_field_moves_are_the_seven_hms_in_every_version(version):
     moves = {CUT, FLY, SURF, STRENGTH, FLASH, WHIRLPOOL, WATERFALL}
     assert {data.moves[move]['constant'] for move in moves} == hms
     assert FIELD_MOVES == moves and LEARN_KEPT == moves | {29, 249}
-    # Machines, the Champion shop, level-up moves and training all read the ledger's one set.
-    assert champion_shop.FIELD_MOVES is menus.FIELD_MOVES is training.FIELD_MOVES is FIELD_MOVES
+    # Machines, the Champion shop, level-up moves and the party's keep rule all read the ledger's one set.
+    assert champion_shop.FIELD_MOVES is menus.FIELD_MOVES is field_keep.FIELD_MOVES is FIELD_MOVES
 
 
 def test_a_reserve_whose_field_moves_another_member_knows_can_be_deposited():

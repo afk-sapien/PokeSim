@@ -640,7 +640,7 @@ def test_a_stone_for_a_peer_sees_a_party_copy_the_peer_store_would_box(real_data
 
     def view(party, stored):
         return SimpleNamespace(items=[(stone, 1)], party=party, stored=stored, owned=frozenset({35, 36, 157}),
-                               roamers=roamers)
+                               roamers=roamers, event=lambda flag: False)
     # A peer asks for Clefable. A Silver run withdrew its Clefable to train, and the Clefable in the
     # party started a Moon Stone project for the Clefairy, which dropped the training. The peer store
     # then boxed the Clefable, and the boxed copy ended the stone project, so training withdrew it
@@ -1990,8 +1990,8 @@ def test_breeding_deposits_keep_the_only_field_move_partner(real_data):
     furret, sneasel = mon(162, 35, (33, 0, 0, 0)), mon(215, 25, (98, 0, 0, 0))
     project = {'target': 215, 'parents': [identity(sneasel), [2, [0] * 5]], 'species': [215, 132],
                'duplicate': True, 'existing': [identity(sneasel)]}
-    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), owned={215})
-    policy = SimpleNamespace(collection={})
+    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), owned={215}, event=lambda flag: False)
+    policy = SimpleNamespace(data=real_data, collection={})
     assert spare_slots(policy, snapshot, project) == [2]
     snapshot.party = (lead, wartortle, furret, sneasel, mon(215, 5, (0,) * 4, egg=True))
     assert spare_slots(policy, snapshot, project) == [3, 2]
@@ -2903,7 +2903,7 @@ def test_static_lead_is_the_sleeper_most_likely_to_land_sleep(real_data, monkeyp
     gloom = mon(44, 21, (71, 79, 77, 78), (59, 37, 37, 25, 44, 40), box=7)
     wigglytuff = mon(40, 54, (47, 50, 111, 3), (219, 95, 54, 62, 94, 67), box=10)
     snapshot = SimpleNamespace(party=[feraligatr], stored=[gloom, wigglytuff], map=real_data.map_ids['CIANWOOD_CITY'],
-                               x=1, y=1, active_box=0)
+                               x=1, y=1, active_box=0, event=lambda flag: False)
     policy.storage_goal = lambda snapshot: Goal('storage', 'PC', 'CIANWOOD_POKECENTER_1F', 3, 1, 'up')
     assert static_level(real_data, 249) == (40 if real_data.game == 'silver' else 70 if real_data.game == 'gold' else 60)
     goal = static_lead(policy, snapshot, 249, Goal)
@@ -3165,7 +3165,7 @@ def test_a_peer_requested_evolution_is_boxed_so_it_can_be_offered(real_data):
     # the cable; Machamp is trained and Gyarados is the active training partner.
     party = (mon(250, 0), mon(103, 1), mon(65, 2), mon(68, 3, stat_exp=30000), mon(160, 4), mon(130, 5))
     snapshot = SimpleNamespace(party=party, stored=(), box_counts=[20, 3] + [0] * 12, active_box=0,
-                               map=real_data.map_ids['VIOLET_POKECENTER_1F'], x=3, y=3)
+                               map=real_data.map_ids['VIOLET_POKECENTER_1F'], x=3, y=3, event=lambda flag: False)
     goal = Goal('storage', 'PC', 'VIOLET_POKECENTER_1F', 1, 1, 'up')
     policy = SimpleNamespace(data=real_data, demand={103: 2, 250: 1}, decisions=0, clock=0, monitor_tables={},
                              storage_goal=lambda s: goal,
