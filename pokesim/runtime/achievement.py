@@ -102,15 +102,6 @@ def refit(bests, values):
     return sorted(kept, reverse=True)
 
 
-def boxed_copies(stored):
-    """The experience of every boxed copy by mon_key, and its level by pokemon_key."""
-    experience, levels = {}, {}
-    for mon in stored:
-        experience.setdefault(mon_key(mon), []).append(mon.experience or 0)
-        levels.setdefault(pokemon_key(mon), []).append(mon.level or 0)
-    return experience, levels
-
-
 def durable(reasons):
     """The reasons that are durable progress."""
     return [reason for reason in reasons if reason not in ACTIVITY]
@@ -151,8 +142,9 @@ class Achievements:
         # held and frame.
         self.flags, self.last_held, self.last_frame = b'', None, None
         # Each key whose number of copies held changed, by table, with that number and the frame first read with it
-        # (``ranked``), and the boxed copies of the last boxes read (``held_copies``).
-        self.pending, self.boxes = {}, (None, {}, {})
+        # (``ranked``), the last boxes read with their copies by key and each boxed Pokémon's keys by id, and the last
+        # Day Care copy with its keys (``held_copies``).
+        self.pending, self.boxes, self.day_care = {}, (None, {}, {}, {}), (None, None, None)
         # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
         # tables of an old shape are kept at once, and the progress ledger keeps the levels and the most held under
         # its own key until they are (ledger.ProgressLedger._save).
@@ -222,11 +214,22 @@ class Achievements:
         keys, kept = [], []
         for table, reason, groups, rows in ((trained, 'trained', experience, keys), (levels, 'level', level, kept)):
             for key, copies in groups.items():
-                credit, moved, places = self.ranked(table, reason, key, copies, frame)
-                if credit:
-                    found.add(reason)
-                changed |= moved
-                rows.extend(places)
+                if len(copies) > 1 or f'{key}#1' in table:
+                    credit, moved, places = self.ranked(table, reason, key, copies, frame)
+                    if credit:
+                        found.add(reason)
+                    changed |= moved
+                    rows.extend(places)
+                    continue
+                # One copy held, a party copy, and one best at most, as nearly always: one compare.
+                (value, _), best = copies[0], table.get(key)
+                if best is not None and self.pending:
+                    self.pending.pop((reason, key), None)
+                if best is None or value > best:
+                    if best is not None:
+                        found.add(reason)
+                    table[key], changed = value, True
+                rows.append(key)
         if held is not None:
             if most_held is not None and held > most_held:
                 found.add('held')
@@ -248,22 +251,24 @@ class Achievements:
 
     def held_copies(self, snapshot, experience, level):
         """Add to ``experience`` and ``level`` each boxed and Day Care copy on a key a party copy carries. Only Red,
-        Blue and Yellow readings carry the boxes, so Gold, Silver and Crystal count the party alone."""
-        stored = getattr(snapshot, 'stored_details', None)
-        if stored is None:
+        Blue and Yellow readings carry boxes, read back as the same Pokémon until one changes (ram._read_storage)."""
+        if (stored := getattr(snapshot, 'stored_details', None)) is None:
             return
-        if stored is not self.boxes[0] and stored != self.boxes[0]:
-            self.boxes = (stored, *boxed_copies(stored))
-        _, by_mon, by_pokemon = self.boxes
-        for groups, boxed in ((experience, by_mon), (level, by_pokemon)):
-            for key, copies in groups.items():
-                copies.extend((value, BOX) for value in boxed.get(key, ()))
-        day_care = getattr(snapshot, 'daycare', None)
-        if day_care is not None:
-            for groups, key, value in ((experience, mon_key(day_care), day_care.experience or 0),
-                                       (level, pokemon_key(day_care), day_care.level or 0)):
-                if key in groups:
-                    groups[key].append((value, DAY_CARE))
+        if stored != self.boxes[0]:
+            keys = {id(mon): self.boxes[3].get(id(mon)) or (mon, mon_key(mon), pokemon_key(mon)) for mon in stored}
+            self.boxes = (stored, {}, {}, keys)
+            for mon, by_mon, by_pokemon in keys.values():
+                self.boxes[1].setdefault(by_mon, []).append((mon.experience or 0, BOX))
+                self.boxes[2].setdefault(by_pokemon, []).append((mon.level or 0, BOX))
+        for held, boxed in zip((experience, level), self.boxes[1:3]):
+            for key in held.keys() & boxed.keys():
+                held[key].extend(boxed[key])
+        if (day_care := getattr(snapshot, 'daycare', None)) is not None:
+            if day_care is not self.day_care[0]:
+                self.day_care = (day_care, mon_key(day_care), pokemon_key(day_care))
+            for held, key, value in zip((experience, level), self.day_care[1:], (day_care.experience or 0, day_care.level or 0)):
+                if key in held:
+                    held[key].append((value, DAY_CARE))
 
     def ranked(self, table, reason, key, copies, frame):
         """Score the ``copies`` held on ``key`` against its bests in ``table``, kept highest first as ``key``,
@@ -274,13 +279,11 @@ class Achievements:
         A change in the number held takes effect only once it has lasted ``GAP`` frames of scored readings, or a
         second reading without frames, as a Gen I PC move can show a copy twice or not at all for a moment. It earns
         nothing (``refit``): a departure frees its place and a copy that comes back starts at its value."""
-        bests = []
+        bests, credit = [], False
         while (name := row(key, len(bests))) in table:
             bests.append(table[name])
-        if len(copies) > 1:
-            copies.sort(key=lambda copy: (-copy[0], copy[1]))
+        copies.sort(key=lambda copy: (-copy[0], copy[1]))
         values = [value for value, _ in copies]
-        credit = False
         if len(values) == len(bests):
             self.pending.pop((reason, key), None)
             credit = any(value > best and place == PARTY for (value, place), best in zip(copies, bests))
@@ -289,19 +292,16 @@ class Achievements:
             new = values
         else:
             size, since = self.pending.get((reason, key), (None, None))
+            new = bests
             if size != len(values) or since is not None and (frame is None or frame < since):
                 self.pending[(reason, key)] = (len(values), frame)
-                return False, False, [row(key, place) for place in range(len(bests))]
-            if since is not None and frame - since < GAP:
-                return False, False, [row(key, place) for place in range(len(bests))]
-            del self.pending[(reason, key)]
-            new = refit(bests, values)
+            elif since is None or frame - since >= GAP:
+                del self.pending[(reason, key)]
+                new = refit(bests, values)
         if new != bests:
-            for place, value in enumerate(new):
-                table[row(key, place)] = value
+            table.update({row(key, place): value for place, value in enumerate(new)})
             place = len(new)
-            while (name := row(key, place)) in table:
-                del table[name]
+            while table.pop(row(key, place), None) is not None:
                 place += 1
         return credit, new != bests, [row(key, place) for place in range(len(new))]
 
