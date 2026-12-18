@@ -42,6 +42,14 @@ def rows(db):
     return {int(row['key']): row for row in ledger.rows(db, SOURCE)}
 
 
+@kept
+def kept_rows(store):
+    """``rows``, kept until the database changes. Both generations' observe blocks read it first thing in
+    their transaction on every step, and the claims change on few. No caller may change the dicts."""
+    with store.reading() as db:
+        return rows(db)
+
+
 def earn(db, dexes, frame):
     """Open a claim for each of ``dexes`` at a walking milestone. One still open or delivered stays."""
     for dex in dexes:
@@ -104,6 +112,13 @@ def adopt(db):
 def events(db):
     """Each event return's claim by activity key."""
     return {row['key']: row for row in ledger.rows(db, EVENT)}
+
+
+@kept
+def kept_events(store):
+    """``events``, kept until the database changes, as ``kept_rows`` is."""
+    with store.reading() as db:
+        return events(db)
 
 
 def mark(db, key, state, frame, dex=None, reasons=''):
