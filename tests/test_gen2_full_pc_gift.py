@@ -13,7 +13,7 @@ FULL = (20,) * 14
 
 def snapshot(boxes=FULL, party=6):
     return SimpleNamespace(party=[SimpleNamespace(egg=False)] * party, box_counts=boxes, active_box=0,
-                           event=lambda flag: flag in {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_HM05_FLASH'})
+                           event=lambda flag: flag == 'EVENT_GOT_MASTER_BALL_FROM_ELM')
 
 
 def policy():
