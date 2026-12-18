@@ -298,16 +298,17 @@ def test_each_errand_saves_its_own_state_under_the_save_version(real_data):
     from pokesim.gen2.policy import SAVE_VERSION, Policy
     policy = Policy(real_data, seed=3, starter='totodile')
     policy.heal.map = 263
-    policy.shop.purchase, policy.shop.location = (4, 20), (1030, 'Clerk', 4)
+    policy.shop.purchase, policy.shop.location, policy.shop.held = (4, 20), (1030, 'Clerk', 4), True
     state = json.loads(json.dumps(policy.state_dict()))
     assert state['version'] == SAVE_VERSION
-    assert state['errands'] == {'heal': {'map': 263}, 'shop': {'purchase': [4, 20], 'location': [1030, 'Clerk', 4]}}
+    assert state['errands'] == {'heal': {'map': 263},
+                                'shop': {'purchase': [4, 20], 'location': [1030, 'Clerk', 4], 'held': True}}
     assert not {'healing_map', 'shopping', 'shop_location'} & set(state)
     restored = Policy(real_data, starter='cyndaquil')
     restored.load_state_dict(state)
     assert (restored.starter, restored.rng.random()) == ('totodile', policy.rng.random())
     assert restored.heal.map == 263
-    assert (restored.shop.purchase, restored.shop.location) == ((4, 20), (1030, 'Clerk', 4))
+    assert (restored.shop.purchase, restored.shop.location, restored.shop.held) == ((4, 20), (1030, 'Clerk', 4), True)
 
 
 def test_a_version_1_save_loads_its_errands_from_the_flat_keys(real_data):
@@ -1000,6 +1001,9 @@ def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, 
     commit()
     # The funds cut the buy to two Great Balls, which leaves the hunt floor unmet.
     assert policy.shop.purchase == (great, 2)
+    # On the walk there the trip keeps its shop.
+    goal, _ = policy.shop.offer(policy, snapshot)
+    assert goal is not None and goal.map_name == 'OLIVINE_MART'
     snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
     assert ledger.hunt_balls(policy, snapshot) < ledger.HUNT_BALLS
     # The trip is over: no walk to another mart for cheaper balls, and no ball buy once the purse is under
