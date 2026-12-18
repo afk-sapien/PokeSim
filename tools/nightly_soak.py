@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GAME_HOUR = 216_000        # frames, at 60 a second
 SEED = 12345
 # Game hours per real hour of each game's deep fixture with all six playing at once, measured on the test
-# machine on 2026-11-29 (docs/design/nightly-soak.md, section 2).
-RATES = {'red': 115.1, 'blue': 111.5, 'yellow': 110.9, 'gold': 71.5, 'silver': 82.4, 'crystal': 95.7}
+# machine on 2026-12-17 (docs/design/nightly-soak.md, section 4).
+RATES = {'red': 107.8, 'blue': 102.5, 'yellow': 102.0, 'gold': 97.5, 'silver': 101.9, 'crystal': 97.2}
 FILL_MINUTES = 90          # what each child's budget fills at its game's rate
 WALL_SECONDS = 2 * 3600    # from the first take of the lock, paused time included
 FIRST_TAKE_SECONDS = 3600  # the longest the soak waits for the lock before it starts
