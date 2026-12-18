@@ -281,6 +281,12 @@ def _backup_adventures(root):
     return result
 
 
+def refusal(error):
+    """Why a copy failed, in words a person can read and with no path. copytree gathers each file's
+    error into one shutil.Error, which names every path and has no reason of its own."""
+    return getattr(error, 'strerror', None) or 'the disk refused a file'
+
+
 @contextmanager
 def _verified_backup(manager, archive, copies):
     try:
@@ -290,7 +296,7 @@ def _verified_backup(manager, archive, copies):
     except (zipfile.BadZipFile, sqlite3.DatabaseError, FileNotFoundError, UnicodeError) as error:
         raise Conflict('Choose a complete, valid PokeSim backup ZIP') from error
     except OSError as error:
-        raise Conflict(f'The backup could not be checked or loaded: {error.strerror or "the disk refused a file"}') from error
+        raise Conflict(f'The backup could not be checked or loaded: {refusal(error)}') from error
 
 
 def inspect_backup(manager, archive):
