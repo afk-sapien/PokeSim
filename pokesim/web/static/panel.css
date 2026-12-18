@@ -625,6 +625,11 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   --stage-w: 723px;
 }
 .live-grid > * { min-width: 0; }
+/* The plan follows the stage in the document, so a phone reads it straight
+   after the screen. Wider, the party takes the stage's row and the plan a
+   full-width row under both. It holds no control, so the tab order is the same. */
+.live-grid > .watch-companions { grid-column: 2; grid-row: 1; }
+.live-grid > .plan { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
 .watch-stage, .watch-companions, .party-section { display: flex; flex-direction: column; }
 .watch-stage > .game-card, .watch-companions > .party-section { flex: 1; }
 
@@ -887,6 +892,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .keymap > div { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .keymap dt { font: var(--f-legend) / 1 var(--font-panel); text-transform: uppercase; color: var(--ink); }
 .keymap dd { display: flex; gap: 4px; margin: 0; }
+.keymap-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .keymap kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; background: var(--panel); border: var(--hair) solid var(--rule); box-shadow: var(--key-inset); font: 12px / 1 var(--font-mono); color: var(--ink); }
 
 /* ---- the plan ----------------------------------------------------------
@@ -1250,7 +1256,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
     .screen-well { width: max(min(100%, 320px), round(down, 100%, 160px)); }
   }
   .party { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .plan { margin-top: var(--s6); }
+  .live-grid > .watch-companions { grid-column: 1; grid-row: 2; }
+  .live-grid > .plan { grid-row: 3; }
 }
 @media (max-width: 860px) {
   /* Narrow, the plan's headline takes the full row above state and next. */
@@ -1261,6 +1268,8 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 
 @media (max-width: 640px) {
   .party { grid-template-columns: minmax(0, 1fr); }
+  /* A phone shows the current objective right under the screen, before the party. */
+  .live-grid > .watch-companions, .live-grid > .plan { grid-row: auto; }
 }
 
 /* A phone on its side is wide but short. panel.js pins only the tab strip, as

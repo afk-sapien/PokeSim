@@ -415,7 +415,7 @@ async function refreshState() {
     if (state.randomizer && !$('#randomizer-code')?.dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
     set('#trainer-rival', 'textContent', game.rival_name ? `Trainer, rival ${game.rival_name}` : 'Trainer, a new story begins')
     set('#dex-count', 'innerHTML', `${fmt(game.owned)}<span class="unit">/${game.dex_total || 151}</span>`)
-    set('#dex-count', 'title', `${game.seen} Pokémon seen`)
+    set('#dex-seen', 'textContent', `${fmt(game.seen)} seen`)
     set('#league-wins', 'textContent', fmt(state.league_rewards?.wins ?? game.hall_of_fame_count ?? 0))
     set('#money', 'textContent', `₽${fmt(game.money)}`)
     set('#areas', 'textContent', fmt(state.areas_discovered))
@@ -660,7 +660,10 @@ for (const button of document.querySelectorAll('#take-control, #pause, #restart'
 if ($('#fullscreen')) $('#fullscreen').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
-    else await $('#screen').requestFullscreen()
+    else {
+      await $('#screen').requestFullscreen()
+      $('#screen').focus()
+    }
   } catch (_) { toast('Fullscreen is unavailable in this browser.', true) }
 }
 document.querySelectorAll('[data-filter]').forEach((button) => {
@@ -694,10 +697,13 @@ async function manualPress(button) {
     return false }
 }
 let lastKeyPress = 0
+// Keys play only while the screen or the gamepad has focus, or the screen fills the display,
+// so arrows and Shift still scroll the page and extend a selection everywhere else.
+const keysPlay = (target) => Boolean(target.closest?.('#screen, #manual-controls')) || document.fullscreenElement === $('#screen')
 window.addEventListener('keydown', (event) => {
   if (!canPress() || !$('#screen') || globalThis.PartyPopup?.isOpen()) return
   const map = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'a', x: 'b', Z: 'a', X: 'b', Enter: 'start', Shift: 'select'}
-  if (map[event.key] && !event.target.closest('input, select, textarea, [contenteditable]') && !(event.key === 'Enter' && event.target.closest('button, summary, a'))) {
+  if (map[event.key] && keysPlay(event.target) && !event.target.closest('input, select, textarea, [contenteditable]') && !(event.key === 'Enter' && event.target.closest('button, summary, a'))) {
     event.preventDefault()
     if (!event.repeat || Date.now() - lastKeyPress > 140) {
       lastKeyPress = Date.now()
