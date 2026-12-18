@@ -106,6 +106,37 @@ test('adventure cards show League wins independently of reward counts', async ()
   assert.doesNotMatch(markup, />2 League wins/)
 })
 
+test('adventure cards read their collection beside League wins and keep usage behind Technical', async () => {
+  const games = [
+    {id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running',
+      summary: {league_rewards: {wins: 3}, collection: {registered: 219, dex_total: 251, league_wins: 3}}},
+    // A stopped adventure's summary is its stop message, so its figures are the last ones read.
+    {id: 'b'.repeat(32), name: 'Red', version: 'red', state: 'stopped',
+      summary: {message: 'Stopped', collection: {registered: 1, dex_total: 151, league_wins: 1}}},
+  ]
+  const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
+  let markup = ''
+  view.element('#adventure-list').insertAdjacentHTML = (_, html) => { markup += html }
+  await settle()
+  assert.match(markup, /219\/251 registered · 3 League wins/)
+  assert.match(markup, /1\/151 registered · 1 League win</)
+  assert.match(markup, /<details class="card-technical"><summary>Technical<\/summary><dl class="card-resources"/)
+  // An opened Technical area stays open when a changed summary redraws its card. It opens after
+  // the drawing, so the open state alone never redraws a card.
+  view.listeners.toggle({target: {matches: () => true, open: true, closest: () => ({dataset: {adventureId: 'a'.repeat(32)}})}})
+  let redrawn = ''
+  const opened = []
+  const card = `[data-adventure-id="${'a'.repeat(32)}"]`
+  view.element('#adventure-list').querySelector = selector => selector === card
+    ? {set outerHTML(html) { redrawn = html }, querySelector: () => null}
+    : selector === `${card} .card-technical` ? {setAttribute: (name, value) => opened.push([name, value])} : null
+  games[0].summary = {...games[0].summary, activity: 'Training'}
+  view.poll()
+  await settle()
+  assert.match(redrawn, /<details class="card-technical"><summary>Technical/)
+  assert.deepEqual(opened, [['open', '']])
+})
+
 test('library cards omit the generic stall warning', async () => {
   const games = [{id: 'a'.repeat(32), name: 'Red', version: 'red', state: 'running', summary: {stalled: true}},
     {id: 'b'.repeat(32), name: 'Blue', version: 'blue', state: 'running', summary: {}},

@@ -19,14 +19,18 @@ def expect(locator):
 @pytest.mark.parametrize('width', [320, 390, 640, 800, 1000, 1100, 1280, 1600])
 def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypatch, width):
     usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
+    managers = []
     def factory(url):
         manager = Manager(tmp_path / 'library', url)
+        managers.append(manager)
         monkeypatch.setattr(manager, 'start', lambda: None)
         monkeypatch.setattr(manager.supervisor, 'resources', lambda aid: usage)
         manager.registry.add_rom('fixture', 'sha1', 'blue')
         row = manager.registry.create('Blue', 'fixture', {}, identifier())
         manager.registry.transition(row['id'], 'running', 'test setup', summary={
             'activity': 'Cerulean Cave', 'league_rewards': {'wins': 52},
+            'collection': {'registered': 140, 'dex_total': 151, 'level100_species': 6, 'shinies_held': 1,
+                           'league_wins': 52, 'as_of': 1790697600},
             'recent_activity': [{'time': 1790700000, 'message': 'Cerulean Cave'},
                                 {'time': 1790699940, 'message': 'Cerulean City'},
                                 {'time': 1790699880, 'message': 'Route 24'}]})
@@ -37,6 +41,14 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
+        expect(page.locator('.card-stat')).to_have_text('140/151 registered · 52 League wins')
+        # Usage waits behind Technical, closed at first, and stays open through each usage refresh.
+        technical = page.locator('.card-technical > summary')
+        expect(technical).to_have_text('Technical')
+        expect(page.locator('[data-usage="cpu"]')).to_be_hidden()
+        assert technical.bounding_box()['height'] >= 44
+        technical.click()
+        expect(page.locator('[data-usage="cpu"]')).to_be_visible()
         expect(page.locator('[data-usage="cpu"]')).to_have_text('83.4%')
         expect(page.locator('[data-usage="memory"]')).to_have_text('244 MiB')
         expect(page.locator('[data-usage="speed"]')).to_have_text('2.3×')
@@ -74,6 +86,7 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(page.locator('[data-usage="cpu"]')).to_have_text('47.1%', timeout=10000)
         expect(page.locator('[data-usage="speed"]')).to_have_text('18.7×')
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
+        expect(page.locator('.card-technical')).to_have_attribute('open', '')
         expect(page.get_by_role('menuitem', name='Stop Blue', exact=True)).to_be_focused()
         page.keyboard.press('ArrowDown')
         expect(page.get_by_role('menuitem', name='Download save for Blue', exact=True)).to_be_focused()
@@ -84,6 +97,14 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.keyboard.press('ArrowDown')
         expect(page.get_by_role('menuitem', name='Stop Blue', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
+        # A new reading redraws the card, and an opened Technical area stays open through that.
+        stored = managers[0].registry.adventures()[0]
+        managers[0].registry.update(stored['id'], summary={
+            **stored['summary'], 'collection': {**stored['summary']['collection'], 'registered': 141}})
+        expect(page.locator('.card-stat')).to_have_text('141/151 registered · 52 League wins', timeout=10000)
+        assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
+        expect(page.locator('.card-technical')).to_have_attribute('open', '')
+        expect(page.locator('[data-usage="cpu"]')).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('.card-screen').bounding_box()['width'] <= page.locator('.adventure-card').bounding_box()['width']
         folder = Path('/tmp/pokesim-library-ui')

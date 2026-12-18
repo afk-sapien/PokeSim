@@ -220,6 +220,14 @@
       }
     }
   }
+  // The CPU and memory readings wait behind Technical on each card. One opened stays open when
+  // a refresh redraws its card. Toggle does not bubble, so the listener catches it on the way down.
+  const technicalOpen = new Set()
+  document.addEventListener('toggle', event => {
+    if (!event.target.matches?.('.card-technical')) return
+    const id = event.target.closest('[data-adventure-id]')?.dataset.adventureId
+    if (id) event.target.open ? technicalOpen.add(id) : technicalOpen.delete(id)
+  }, true)
   // The More menu on each card: a button that opens a short list of actions. Arrow keys move
   // between them, Escape or a click elsewhere closes the list and focus goes back to the button.
   let openMenu = null
@@ -282,19 +290,25 @@
     } else if (event.key === 'Tab') closeMenu()
   })
   // The card controls a redraw can hand focus back to, each found again by its role on the card.
-  const CARD_CONTROLS = ['.key--primary', '.card-stats', '.card-settings', '.card-more-toggle']
+  const CARD_CONTROLS = ['.key--primary', '.card-stats', '.card-technical > summary', '.card-settings', '.card-more-toggle']
   function card(game) {
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
     const activity = summary.message || summary.activity || summary.game?.location || summary.map || (active ? 'Adventure in progress' : 'Your saves are waiting here')
-    const wins = summary.league_rewards?.wins
-    const league = Number.isInteger(wins) ? `<p class="card-stat micro">${wins.toLocaleString()} League ${wins === 1 ? 'win' : 'wins'}</p>` : ''
+    // The collection reading the Statistics table also shows. A stopped adventure keeps its last one.
+    const collection = summary.collection || {}
+    const wins = summary.league_rewards?.wins ?? collection.league_wins
+    const reading = [
+      Number.isInteger(collection.registered) && collection.dex_total > 0 ? `${collection.registered.toLocaleString()}/${collection.dex_total.toLocaleString()} registered` : '',
+      Number.isInteger(wins) ? `${wins.toLocaleString()} League ${wins === 1 ? 'win' : 'wins'}` : '',
+    ].filter(Boolean)
+    const league = reading.length ? `<p class="card-stat micro">${reading.join(' · ')}</p>` : ''
     // Stats opens straight from the card. A stopped adventure shows it read only from its newest save.
     const stats = game.archived ? '' : `<a class="card-stats" href="${gameUrl(game.id)}stats" aria-label="Stats for ${esc(game.name)}">Stats</a>`
     const recent = (summary.recent_activity || []).slice(0, 3)
     const log = recent.length ? `<section class="card-log" aria-label="Recent activity, ${esc(game.name)}"><h3 class="micro">Recent activity</h3><ol>${recent.map(row => `<li><time datetime="${esc(new Date(row.time * 1000).toISOString())}">${esc(new Date(row.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}))}</time><span>${esc(row.message)}</span></li>`).join('')}</ol></section>` : ''
-    const resources = '<dl class="card-resources" aria-label="Resource usage" aria-live="off"><div><dt title="100% CPU means one fully used processor core">CPU (1 core)</dt><dd data-usage="cpu">Measuring…</dd></div><div><dt title="Resident memory for this simulation, excluding the shared library process">Memory</dt><dd data-usage="memory">Measuring…</dd></div><div><dt title="Simulated seconds per real second, measured over the latest health-check interval">Actual speed</dt><dd data-usage="speed">Measuring…</dd></div></dl>'
+    const resources = `<details class="card-technical"><summary>Technical</summary><dl class="card-resources" aria-label="Resource usage" aria-live="off"><div><dt title="100% CPU means one fully used processor core">CPU (1 core)</dt><dd data-usage="cpu">Measuring…</dd></div><div><dt title="Resident memory for this simulation, excluding the shared library process">Memory</dt><dd data-usage="memory">Measuring…</dd></div><div><dt title="Simulated seconds per real second, measured over the latest health-check interval">Actual speed</dt><dd data-usage="speed">Measuring…</dd></div></dl></details>`
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''
     const failure = game.error ? `<p class="card-error">${esc(explainError(game))}</p>` : ''
     const lamp = game.archived ? '' : failure || game.state === 'error' ? 'crit' : transitional || (active && summary.stalled) || liveState(game) ? 'warn' : active ? 'ok' : ''
@@ -384,6 +398,8 @@
       if (previous) previous.outerHTML = markup
       else container.insertAdjacentHTML('beforeend', markup)
       if (picture) container.querySelector(`[data-adventure-id="${game.id}"] .card-screen img`)?.replaceWith(picture)
+      // Opened after drawing, so an open Technical area never counts as a change to the card.
+      if (technicalOpen.has(game.id)) container.querySelector(`[data-adventure-id="${game.id}"] .card-technical`)?.setAttribute('open', '')
       if (reopen) {
         openMenu = null
         const toggle = container.querySelector(`[aria-controls="${CSS.escape(reopen)}"]`)
