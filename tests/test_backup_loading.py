@@ -169,11 +169,12 @@ def killed(source, target):
     shutil.copy2(source, target)
     os.kill(os.getpid(), signal.SIGKILL)
 
-def copytree(source, target, **kwargs):
+def copytree(source, target, *args, **kwargs):
     # Only the copy into the adventure's own folder: the first file lands, then the process dies.
+    # Python 3.12 copies each subfolder by calling copytree again with positional arguments.
     if Path(target).parent == root / 'adventures':
         kwargs['copy_function'] = killed
-    return real(source, target, **kwargs)
+    return real(source, target, *args, **kwargs)
 
 shutil.copytree = copytree
 load_backup_adventure(Manager(root, 'http://testserver'), sys.argv[2], sys.argv[3], 'Recovered', sys.argv[4])
