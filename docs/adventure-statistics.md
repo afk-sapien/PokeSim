@@ -8,7 +8,12 @@ in visible sections with clear headings. Journal does not load these charts. Old
 
 ## Right now
 
-The page opens with the goal Live shows and where the adventure is. While a goal
+The page opens with the goal Live shows and where the adventure is. While a
+partner trains toward a level, the line under the goal reads "Level X of Y" from
+its current level. A battle step such as "Use TACKLE" stays on Live. The last
+achievement's age reads in hours up to two days, then in days, and past about 60
+days as its date, so a long-stopped adventure does not count hundreds of hours.
+While a goal
 hunts wild Pokémon, `/api/statistics` also sends `hunt`: the target species (or
 none for a shiny search that takes any species), its kind (catch, better or
 shiny), the map and encounter method, the wild encounters counted while the goal
@@ -23,7 +28,8 @@ The Party section shows who is travelling, from the same live state as Live and
 with the same cards, cut down to the portrait, name, level and experience to the
 next level. An Egg shows its egg cycles and about 256 steps for each. Moves,
 stats and DVs stay on Live and in the PC. Only the cards the party fills are
-drawn, with a count beside the heading.
+drawn, with a count beside the heading. A full party sits 3 by 2 on a wide
+screen, 2 by 3 on a narrow one and in one column on a phone.
 
 ## Overview and shared totals
 
@@ -71,6 +77,11 @@ to now.
 Catches include verified custom gifts, as in the overview. Gift imports use their
 original journal dates, not import dates. Gifts with missing dates are excluded
 from period totals and explicitly mark the history as incomplete.
+
+The recent moments under each period leave out League reward gifts, which come
+with every win, so a catch or an evolution is not pushed off by them. The Journal
+keeps every gift. Gold, Silver and Crystal title every custom gift alike, so their
+one mythical gift is left out of the moments too.
 
 Two highlights identify the strongest currently held Pokémon by Battle Power
 and the highest DV score. Links open the corresponding species in the PC, sorted
@@ -173,6 +184,20 @@ These records follow the adventure's policy checkpoint, so restoring an older
 checkpoint also restores its race records. The lifetime finishes chart above
 uses durable journal entries. See [Kanto Marathon](marathon.md) for the course
 and timing rules.
+
+## Adventures side by side
+
+Near the bottom of the overview, a table lists each adventure you may open, in
+the Library's order, with the species registered against that game's own
+Pokédex, its level 100 species, its shinies held and its League wins. The
+adventure you are viewing is marked Current. Nothing is ranked. A stopped
+adventure shows the figures its worker last sent, with the date they were saved.
+
+The table reads the same adventure list as the switcher and the small figures
+each worker sends with its summary, never another adventure's full statistics.
+It shows only the adventures your account can already see, leaves out archived
+ones, and hides when fewer than two remain. View links and a standalone install
+do not show it.
 
 ## Pokémon and item records
 

@@ -176,6 +176,54 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-place')).to_be_visible()
 
 
+@pytest.mark.parametrize('width', [1280, 390])
+def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    level = original()['game']['party'][0]['level']
+    plan = {'trainee': 0, 'trainee_goal': 30, 'reason': 'Use TACKLE'}
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {
+        'collection': {'version': 'red'}, 'objective': {'id': 'collect_train', 'title': 'Train to level 30'}, **plan}})
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    detail = page.locator('#stats-goal-detail')
+    expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
+    # The level comes from the party, so it moves with every level up, and the move in battle never shows.
+    expect(detail).to_have_text(f'Level {level} of 30')
+    plan.update(reason=f'Level {level - 1} of 30. Stay with this partner while training is productive')
+    page.reload()
+    expect(detail).to_have_text(f'Level {level} of 30')
+    # Outside training a bare move is left to Live, and a reason that explains the goal stays.
+    plan.update(trainee=None, trainee_goal=None, reason='Use THUNDERBOLT')
+    page.reload()
+    expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
+    expect(detail).to_have_text('')
+    plan.update(reason='Use Moon Stone')
+    page.reload()
+    expect(detail).to_have_text('Use Moon Stone')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+def test_a_long_stopped_adventure_dates_its_last_achievement_in_days_then_by_date(page, game, monkeypatch):
+    url, _, emu, _ = game
+    original = emu.status
+    age = [5 * 3600]
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True, 'progress': {
+        **(original().get('progress') or {}), 'last_achievement': {'title': 'Caught Scyther!', 'age_seconds': age[0]}}})
+    line = page.locator('#stats-achievement')
+    page.goto(url + '/stats')
+    expect(line).to_have_text('Last achievement: Caught Scyther!, 5h ago.')
+    age[0] = 518 * 3600
+    page.reload()
+    expect(line).to_have_text('Last achievement: Caught Scyther!, 21 days ago.')
+    # Past about two months the line names the day, never hundreds of hours or days.
+    age[0] = 90 * 86400
+    page.reload()
+    day = page.evaluate("new Date(Date.now() - 90 * 86400000).toLocaleDateString(undefined, "
+                        "{year: 'numeric', month: 'short', day: 'numeric'})")
+    expect(line).to_have_text(f'Last achievement: Caught Scyther!, on {day}.')
+
+
 @pytest.mark.parametrize('width', [1280, 320])
 def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch, width):
     url, _, emu, _ = game
@@ -225,6 +273,23 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#party .move .nm')).to_have_text('Tackle')
     expect(page.locator('#party .dv')).to_have_attribute('aria-label', 'DV rating 3 of 4')
     expect(page.locator('#party [role="meter"]')).to_have_count(2)
+
+
+@pytest.mark.parametrize('width, rows', [(1440, [3, 3]), (1280, [3, 3]), (700, [2, 2, 2]), (390, [1] * 6)])
+def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, rows):
+    url, _, emu, _ = game
+    original = emu.status
+    first = original()['game']['party'][0]
+    party = [{**first, 'nick': f'MON{index}'} for index in range(6)]
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'game': {**original()['game'], 'party': party}})
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(cards).to_have_count(6)
+    tops = [round(box['y']) for box in cards.evaluate_all('cards => cards.map(card => card.getBoundingClientRect())')]
+    # A full party never wraps 5 and 1: three abreast at desktop, two on a narrow window, one on a phone.
+    assert [tops.count(top) for top in sorted(set(tops))] == rows, tops
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 @pytest.mark.parametrize('width', [1280, 320])
@@ -684,3 +749,87 @@ def test_goal_panel_shows_the_current_goal_shares_and_stand_downs(page, game, wi
     expect(page.locator('[data-goal="hunt"]')).to_contain_text('5%')
     expect(page.locator('[data-stand-down="hunt:25"]')).to_contain_text('2 in a row')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+SAVED = 1796126400  # noon UTC on 1 Dec 2026, a day in every time zone
+ADVENTURES = [
+    {'id': 'example', 'name': 'Red', 'version': 'red', 'state': 'running', 'archived': False, 'summary': {
+        'collection': {'registered': 151, 'dex_total': 151, 'level100_species': 40, 'shinies_held': 3,
+                       'league_wins': 1204, 'as_of': SAVED}}},
+    {'id': 'gold-one', 'name': 'Gold', 'version': 'gold', 'state': 'stopped', 'archived': False, 'summary': {
+        'collection': {'registered': 219, 'dex_total': 251, 'level100_species': 2, 'shinies_held': 0,
+                       'league_wins': 7, 'as_of': SAVED}}},
+    {'id': 'blue-new', 'name': 'Blue', 'version': 'blue', 'state': 'stopped', 'archived': False, 'summary': {}},
+    {'id': 'old', 'name': 'Archived', 'version': 'yellow', 'state': 'stopped', 'archived': True, 'summary': {
+        'collection': {'registered': 9, 'dex_total': 151}}},
+]
+
+
+def managed_statistics(page, url, adventures, *, base='/games/example', viewer=False):
+    """The Statistics page as a Library or a view link serves it, with this adventure list behind it."""
+    from pokesim.web.pages import render_game_page
+    html = render_game_page('statistics.html', base_path=base, adventure_id='example', adventure_name='Red',
+                            viewer=viewer)
+    page.route(f'**{base}/**', lambda route: route.continue_(url=route.request.url.replace(base + '/', '/')))
+    page.route('**/managed-stats', lambda route: route.fulfill(body=html, content_type='text/html'))
+    asked = []
+    page.route('**/api/v1/adventures', lambda route: (asked.append(1), route.fulfill(json={'adventures': adventures})))
+    page.goto(url + '/managed-stats')
+    return asked
+
+
+@pytest.mark.parametrize('width', [1280, 390])
+def test_adventures_side_by_side_each_against_its_own_pokedex(page, game, width):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': width, 'height': 900})
+    managed_statistics(page, url, ADVENTURES)
+    section = page.locator('#adventure-compare')
+    expect(section).to_be_visible()
+    rows = section.locator('tbody tr')
+    # An archived adventure stays off, as in the switcher.
+    expect(rows).to_have_count(3)
+    current = rows.nth(0)
+    expect(current).to_have_class('compare-row compare-row--current')
+    expect(current.get_by_role('link', name='Red', exact=True)).to_have_attribute('aria-current', 'page')
+    expect(current).to_contain_text('Current')
+    expect(current).to_contain_text('Running')
+    expect(current).to_contain_text('151/151')
+    expect(current).to_contain_text('1,204')
+    stopped = rows.nth(1)
+    expect(stopped.get_by_role('link', name='Gold', exact=True)).to_have_attribute('href', '/games/gold-one/stats')
+    expect(stopped).to_contain_text('Pokémon Gold')
+    expect(stopped).to_contain_text('Last saved ')
+    expect(stopped).to_contain_text('2026')
+    expect(stopped).to_contain_text('219/251')
+    expect(stopped).to_contain_text('87%')
+    expect(stopped.locator('[data-label="Level 100 species"]')).to_have_text('2/251')
+    expect(stopped.locator('[data-label="Shinies held"]')).to_have_text('0')
+    expect(stopped.locator('[data-label="League wins"]')).to_have_text('7')
+    expect(stopped.get_by_role('progressbar')).to_have_attribute('aria-label', 'Gold: 219 of 251 registered')
+    expect(rows.nth(2)).to_contain_text('No figures read yet.')
+    expect(rows.nth(2)).to_contain_text('Stopped')
+    expect(section.locator('[aria-current]')).to_have_count(1)
+    # Nothing ranks them.
+    assert not re.search(r'\b(best|winner|rank|ranked|top|leader)\b', section.inner_text(), re.IGNORECASE)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+@pytest.mark.parametrize('case', ['alone', 'view link', 'standalone'])
+def test_adventures_side_by_side_hides_with_one_adventure_a_view_link_or_a_standalone_install(page, game, case):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    if case == 'standalone':
+        asked = []
+        page.route('**/api/v1/adventures', lambda route: (asked.append(1), route.fulfill(json={'adventures': ADVENTURES})))
+        page.goto(url + '/stats')
+    elif case == 'view link':
+        asked = managed_statistics(page, url, ADVENTURES, base='/view/example', viewer=True)
+    else:
+        # The current adventure and an archived one: one to show, so nothing to set beside it.
+        asked = managed_statistics(page, url, [ADVENTURES[0], ADVENTURES[3]])
+    expect(page.locator('main')).to_be_visible()
+    page.wait_for_load_state('networkidle')
+    expect(page.locator('#adventure-compare')).to_be_hidden()
+    expect(page.locator('#adventure-compare-rows tr')).to_have_count(0)
+    # A view link and a standalone install never ask for the list.
+    assert len(asked) == (1 if case == 'alone' else 0)

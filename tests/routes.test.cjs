@@ -147,3 +147,16 @@ test('live speed updates renew expired sessions without losing the selected spee
   assert.equal(attempts, 2)
   assert.deepEqual(JSON.parse(view.calls.at(-1).options.body), {speed: 16})
 })
+
+test('an age reads in hours up to two days, then days, then the date', () => {
+  const {ago} = routes().api
+  const hour = 3600
+  assert.equal(ago(30), 'just now')
+  assert.equal(ago(5 * 60), '5m ago')
+  assert.equal(ago(47 * hour), '47h ago')
+  assert.equal(ago(48 * hour), '2 days ago')
+  assert.equal(ago(518 * hour), '21 days ago')
+  assert.equal(ago(59 * 24 * hour), '59 days ago')
+  assert.match(ago(60 * 24 * hour), /^on \D*\d/)
+  assert.ok(!ago(400 * 24 * hour).includes('ago'))
+})

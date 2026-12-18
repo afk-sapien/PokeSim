@@ -242,11 +242,33 @@ def overview(state, records, steps):
     game = state.get('game') or {}
     # An Egg is not a Pokémon held yet.
     rows = [mon for mon in game.get('party', []) + (game.get('storage') or {}).get('pokemon', []) if not mon.get('egg')]
-    return {'play_clock': state.get('play_clock'),
-            'league_wins': (state.get('league_rewards') or {}).get('wins', game.get('hall_of_fame_count')),
+    return {'play_clock': state.get('play_clock'), 'league_wins': league_wins(state),
             'held': len(rows) if game else None, 'areas': state.get('areas_discovered'),
             'money': game.get('money'), 'steps': steps.get('steps') if steps.get('available') else None,
             'steps_since': steps.get('started_at'), 'perfect_held': records['milestones']['perfect_held']}
+
+
+def league_wins(state):
+    """League victories from the rewards ledger, or the cartridge's Hall of Fame count without one."""
+    return (state.get('league_rewards') or {}).get('wins', (state.get('game') or {}).get('hall_of_fame_count'))
+
+
+def comparison(state, gen2):
+    """The few figures the Statistics page sets beside the other adventures, each against its own Pokédex.
+
+    The supervisor keeps them in the adventure's stored summary, so the Library and the comparison read
+    them without opening another adventure. The worker's summary adds ``level100_species`` from the
+    newest progress row. None until the game has been read.
+    """
+    from .shiny import is_shiny
+    game = state.get('game') or {}
+    if not isinstance(game.get('owned'), int):
+        return None
+    shiny = (lambda mon: bool(mon.get('shiny'))) if gen2 else is_shiny
+    # An Egg is not a Pokémon held yet, and Red, Blue and Yellow read a shiny from the DVs.
+    held = game.get('party', []) + (game.get('storage') or {}).get('pokemon', [])
+    return {'registered': game['owned'], 'dex_total': game.get('dex_total') or (251 if gen2 else 151),
+            'shinies_held': sum(shiny(mon) for mon in held if not mon.get('egg')), 'league_wins': league_wins(state)}
 
 
 def highlights(game, scores=None, species=None):

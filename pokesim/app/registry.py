@@ -384,9 +384,13 @@ class Registry:
         return self._write(aid, values, to, reason)
 
     def _write(self, aid, values, to=None, reason=None):
+        """A summary that leaves out ``collection`` keeps the stored one. A setup line or a stop message
+        replaces the summary, and a stopped adventure still shows the last figures its worker read."""
         if not set(values) <= UPDATABLE:
             raise ValueError('Unsupported registry update')
-        self.adventure(aid)
+        kept = (self.adventure(aid).get('summary') or {}).get('collection')
+        if kept is not None and isinstance(values.get('summary'), dict) and 'collection' not in values['summary']:
+            values = {**values, 'summary': {**values['summary'], 'collection': kept}}
         encoded = {key: json.dumps(value) if key in {'settings', 'summary', 'provenance'} else value for key, value in values.items()}
         with self.lock, self.db:
             if to is not None:

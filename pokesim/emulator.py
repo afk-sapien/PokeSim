@@ -282,8 +282,12 @@ class Emulator(EmulatorBase):
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
-        # The party slot in training, which the Stats page marks.
-        strategy = {**strategy, 'trainee': trainee_slot(getattr(getattr(self.policy, 'collection', None), 'project', None), snap)}
+        # The party slot in training, which the Stats page marks, and the level it trains to, which the page
+        # counts toward.
+        project = getattr(getattr(self.policy, 'collection', None), 'project', None)
+        trainee = trainee_slot(project, snap)
+        strategy = {**strategy, 'trainee': trainee,
+                    'trainee_goal': None if trainee is None else project.get('target_level')}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.

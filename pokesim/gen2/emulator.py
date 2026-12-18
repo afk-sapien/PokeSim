@@ -1199,16 +1199,19 @@ class Emulator(EmulatorBase):
         from ..pcvalue import boxes_full
         from ..stall_truth import observe_help
         from .release import room
-        from .training import training_slot
+        from .training import training_goal, training_slot
         # The same help request and progress line as Red, Blue and Yellow (Supervisor.help_request).
         held, frames = self.paused or self.manual_mode, self.play_clock.frames
         shared = dict(held=held, waiting=self.waiting, loop=None if held else Emulator._looping(self))
 
         def full():
             return boxes_full(getattr(self.policy, 'boxes_full', False), room(self.snapshot) if self.snapshot else None)
-        # The party slot in training, which the Stats page marks, as Red, Blue and Yellow send it.
+        # The party slot in training, which the Stats page marks, and the level it trains to, as Red, Blue
+        # and Yellow send them.
         trainee = training_slot(self.policy, self.snapshot) if self.snapshot else None
-        return {**self._shared_status(), 'generation': 2, 'strategy': {**self.policy.details(), 'trainee': trainee},
+        goal = training_goal(self.policy, self.snapshot, trainee)
+        return {**self._shared_status(), 'generation': 2,
+                'strategy': {**self.policy.details(), 'trainee': trainee, 'trainee_goal': goal},
                 'game': state_view(self.snapshot, egg_view=True) if self.snapshot else None,
                 'clock': getattr(self, 'game_clock', None), 'areas_discovered': len(self.history['maps']),
                 'glitched': self.invalid_frame is not None and self.frame - self.invalid_frame > 300,

@@ -153,7 +153,7 @@ def without_stored_pokemon(status):
 
 # The plan fields the Live and Stats pages draw. The rest of the plan, the Red, Blue and Yellow collection
 # list above all, is for the Pokédex, the bots and tools, which read the default view.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee', 'trainee_goal')
 
 
 def live_view(status):
@@ -671,9 +671,25 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     @app.get("/api/summary")
     def summary():
-        """A small health and playback view for the supervisor, which polls every few seconds."""
-        status = status_summary(emu.status())
-        return {**status, 'viewer_only': view_only(), 'boot': boot} if isinstance(status, dict) else status
+        """A small health and playback view for the supervisor, which polls every few seconds.
+
+        ``collection`` holds the figures the Library and the adventure comparison show (statistics.comparison).
+        """
+        current = emu.status()
+        status = status_summary(current)
+        if not isinstance(status, dict):
+            return status
+        return {**status, 'collection': collection_figures(current), 'viewer_only': view_only(), 'boot': boot}
+
+    def collection_figures(current):
+        from ..state.tracking import PROGRESS_FIELDS, last_progress
+        from ..statistics import comparison
+        figures = comparison(current, gen2)
+        if figures:
+            with store.reading() as db:
+                row = last_progress(db)
+            figures['level100_species'] = row[PROGRESS_FIELDS.index('level100')] if row else None
+        return figures
 
     @app.get("/healthz")
     def health():

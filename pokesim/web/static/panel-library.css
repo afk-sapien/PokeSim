@@ -992,3 +992,25 @@ a.game-card-add { color: var(--link); text-decoration: underline; }
 
 /* A failed cancel says why above the line of waiting trades. */
 .exchange-note { font-size: 14px; color: var(--crit); }
+
+/* CPU, memory and speed wait behind Technical on each card. The summary is a full 44px
+   touch target with its own arrow, and the readings drop their top rule inside it. */
+.card-technical { border-block: var(--hair) solid var(--rule-faint) }
+.card-technical > summary { display: flex }
+.card-technical > summary { align-items: center }
+.card-technical > summary { gap: var(--s2) }
+.card-technical > summary { min-height: 44px }
+.card-technical > summary { font: var(--f-micro) / 1.4 var(--font-mono) }
+.card-technical > summary { letter-spacing: var(--track-micro) }
+.card-technical > summary { text-transform: uppercase }
+.card-technical > summary { color: var(--ink-2) }
+.card-technical > summary { cursor: pointer }
+.card-technical > summary { list-style: none }
+.card-technical > summary::-webkit-details-marker { display: none }
+.card-technical > summary::before { content: "\25B6" }
+.card-technical > summary::before { font: 8px / 1 var(--font-panel) }
+.card-technical > summary::before { color: var(--ink-3) }
+.card-technical[open] > summary::before { content: "\25BC" }
+.card-technical > summary:hover { color: var(--ink) }
+.card-technical .card-resources { border-block: 0 }
+.card-technical .card-resources { padding-block: 0 var(--s3) }
