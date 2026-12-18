@@ -103,12 +103,25 @@ def master_ball(policy, snapshot):
                      'ELMS_LAB', 'ProfElmScript')
 
 
+def flash_gift(policy, snapshot):
+    """The talk with Elder Li for HM05, once the Zephyr Badge lets Flash light a cave, or None.
+
+    The story takes Flash only while the road is still in Violet City (policy/story.py), so a game that passed
+    Violet before that step existed walked every dark cave dark. An HM needs no bag or party room."""
+    if open_gift(policy, snapshot, 'gift_hm05', 'EVENT_GOT_HM05_FLASH', 'SPROUT_TOWER_3F') and snapshot.badges & 1:
+        return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
+    return None
+
+
 def gifts(policy, snapshot, Goal):
     data = policy.data
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
         goal = master_ball(policy, snapshot)
         if goal:
             return goal
+    goal = flash_gift(policy, snapshot)
+    if goal:
+        return goal
     if no_room(snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
