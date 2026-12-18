@@ -351,9 +351,14 @@ def _walk(in_battle=0, experience=8000, items=()):
     return at
 
 
-def _audit(monkeypatch, out, steps, completed=None):
+def _goal(key):
+    return SimpleNamespace(key=key, title=key, reason='')
+
+
+def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
     """The run file ``out`` of the audit loop over ``steps``, each a goal key and the read that step leaves.
-    ``completed`` holds the policy's story milestones after each step."""
+    ``completed`` holds the policy's story milestones after each step, ``held`` the pick behind a held label
+    after each step or None, and ``seeds``, when given, collects the frame and the goal key of each reseed."""
     from pokesim.invariants import Invariants
     from pokesim.replay import rung
     reads = [_walk()] + [after for _, after in steps]
@@ -363,13 +368,41 @@ def _audit(monkeypatch, out, steps, completed=None):
     def step(snapshot):
         if completed:
             policy.completed = completed[run.frame // 100]
-        policy.goal = SimpleNamespace(key=steps[run.frame // 100][0], title=steps[run.frame // 100][0], reason='')
+        if held:
+            policy.held_pick = held[run.frame // 100] and _goal(held[run.frame // 100])
+        policy.goal = _goal(steps[run.frame // 100][0])
         run.frame += 100
     run.step = step
     monkeypatch.setattr(rung, '_open', lambda *args: (run, lambda: reads[run.frame // 100], 'yellow'))
+    if seeds is not None:
+        monkeypatch.setattr(rung, 'GoalSeeds', lambda save, seed: SimpleNamespace(
+            start=lambda run, key: seeds.append((run.frame, key))))
     rung.run_one(SimpleNamespace(randomizer='', rom='yellow.gb', state='badges_6.state', data_root=None, seed=7,
-                                 fair_wild_dvs=False, lead_in=0, reseed_goals=False, frames=100 * len(steps), out=out))
+                                 fair_wild_dvs=False, lead_in=0, reseed_goals=seeds is not None,
+                                 frames=100 * len(steps), out=out))
     return json.loads(out.read_text(encoding='utf-8'))
+
+
+def test_identical_play_scores_identical_with_or_without_a_held_label(monkeypatch, tmp_path):
+    # A Gen I development excursion can stay the label on the steps between decisions, where a tree without
+    # the hold shows the pick behind it. The play is the same, so the gate must score it the same: the frames,
+    # the row and the random numbers of a held step go under the pick, as the tree without the hold files them.
+    steps = [('lapras', _walk()), ('train_partner', _walk()), ('train_partner', _walk()),
+             ('train_partner', _walk()), ('lapras', _walk())]
+    without = [('lapras', _walk()), ('train_partner', _walk()), ('lapras', _walk()),
+               ('lapras', _walk()), ('lapras', _walk())]
+    held_seeds, seeds = [], []
+    held = _audit(monkeypatch, tmp_path / 'held.json', steps, held=[None, None, 'lapras', 'lapras', None],
+                  seeds=held_seeds)
+    plain = _audit(monkeypatch, tmp_path / 'plain.json', without, seeds=seeds)
+    assert held_seeds == seeds == [(100, 'lapras'), (200, 'train_partner'), (300, 'lapras')]
+    assert _spans(held) == _spans(plain)
+    assert held['wasted'] == plain['wasted']
+    assert held['frames_by_goal'] == plain['frames_by_goal']
+    # Without a held label the gate files each step under its goal, as before.
+    labels = []
+    _audit(monkeypatch, tmp_path / 'label.json', steps, seeds=labels)
+    assert labels == [(100, 'lapras'), (200, 'train_partner'), (500, 'lapras')]
 
 
 def test_a_battle_on_an_errands_way_does_not_cut_the_errand_short(monkeypatch, tmp_path):
