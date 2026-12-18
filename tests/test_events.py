@@ -1,4 +1,5 @@
 import dataclasses
+import json
 
 from pokesim.events import HIGH, LOW, MINIMAL, NORMAL, URGENT, Event, RunMemory, diff
 from pokesim.notify import Ntfy
@@ -273,6 +274,16 @@ def test_unrelated_party_replacement_is_not_an_evolution():
     prev=snap(party=(PartyMon(0x99,30,30,16,'BUDDY'),))
     cur=snap(party=(PartyMon(0x54,30,30,16,'BUDDY'),))
     assert 'evolve' not in types(diff(prev,cur,RunMemory()))
+
+
+def test_an_evolution_names_its_species_pair_by_pokedex_number():
+    # The title names the Pokémon, so the milestone caps read the pair (Store._clear_repeats).
+    prev = snap(party=(PartyMon(0x99, 30, 30, 16, 'SPROUT'),))
+    cur = snap(party=(PartyMon(0x09, 35, 35, 16, 'SPROUT'),), owned=frozenset({1, 2}), seen=frozenset({1, 2}))
+    [event] = diff(prev, cur, RunMemory(seen_maps={1}))
+    assert event.title == 'SPROUT evolved into Ivysaur!'
+    assert json.loads(event.detail) == {'kind': 'evolve', 'species': [1, 2]}
+
 
 def test_a_withdrawal_caught_mid_commit_is_not_reported_as_a_release():
     # The box slot clears a few frames before the party grows, so the in-between snapshot looks
