@@ -1,7 +1,8 @@
 """Gen II journal entries that Red, Blue and Yellow also write: sightings, faints, trainers and milestones."""
 from __future__ import annotations
 
-from ..events import HIGH, LOW, MINIMAL, MONEY_MILESTONES, NORMAL, PLAYTIME_MILESTONE_HOURS, URGENT, release_title
+from ..events import (HIGH, LOW, MINIMAL, MONEY_MILESTONES, NORMAL, PLAYTIME_MILESTONE_HOURS, URGENT, evolution_detail,
+                      release_title)
 from ..progress_events import mon_identity
 from ..runtime.ledger import pokemon_key
 
@@ -138,7 +139,8 @@ def party_events(before, snapshot, data, event):
             out.append(event('hatch', f'{mon.name} hatched from its Egg', priority=4, species=mon.species))
         elif old.species != mon.species and any(row['species'] == mon.species
                                                for row in data.species[old.species]['evolutions']):
-            out.append(event('evolve', f'{old.name} evolved into {mon.name}', priority=4))
+            out.append(event('evolve', f'{old.name} evolved into {mon.name}', priority=4,
+                             detail=evolution_detail(old.species, mon.species)))
         elif mon.level > old.level and not mon.egg:
             out.append(event('level', f'{mon.nick} grew to level {mon.level}',
                              priority=4 if mon.level in (50, 100) else 2, notable=mon.level % 10 == 0,

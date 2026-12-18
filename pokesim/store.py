@@ -25,6 +25,12 @@ TRADE_KEY_RETRY_SECONDS = 30
 # evolutions, hatches, key items, the Elite Four and similar. The first of each kind keeps its screenshot and
 # save forever, and repeats keep them only for the newest few (Store.prune_milestone_saves and prune_milestone_shots).
 MILESTONE_PRIORITY = 4
+# A milestone's kind, for those caps: its type and title. Every League victory is one kind, since its title
+# counts them. An evolution is one kind per species pair, from the pair its entry carries, since its title
+# names the Pokémon. An evolution written before entries carried a pair keeps the kind its title gave it.
+MILESTONE_KIND = ("type, CASE WHEN type='champion' THEN '' "
+                  "WHEN type='evolve' AND json_valid(detail) THEN COALESCE(json_extract(detail, '$.species'), title) "
+                  "ELSE title END")
 # The most entries one prune clears, so a long backlog clears over several autosaves (Store._clear_oldest).
 ATTACHMENT_ROUND = 500
 # The count of hunts each floor refused that the price ranked above the pick, by floor (note_floor_refusal).
@@ -122,9 +128,10 @@ class Store:
             try:
                 with self.transaction():
                     cur = self.db.execute(
-                        "INSERT INTO events(ts,type,title,body,notable,priority,map,playtime) VALUES (?,?,?,?,?,?,?,?)",
+                        "INSERT INTO events(ts,type,title,body,notable,priority,map,playtime,detail) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
                         (ts, ev.type, ev.title, ev.body, int(ev.notable), int(ev.priority), snapshot.map_name,
-                         "%d:%02d:%02d" % snapshot.playtime))
+                         "%d:%02d:%02d" % snapshot.playtime, getattr(ev, 'detail', None)))
                     eid = cur.lastrowid
                     won = False
                     if ev.type == 'champion' and getattr(snapshot, 'generation', 1) == 2:
@@ -583,8 +590,9 @@ class Store:
         """Keep the save of only the newest ``keep`` repeat milestones, and return how many lost theirs.
 
         The oldest save of each kind of milestone stays forever, so each badge, each new Pokédex entry,
-        the first win over each trainer and the first League victory can still be loaded. A kind is the
-        entry's type and title, and every League victory is one kind, since its title counts them.
+        the first win over each trainer, the first evolution of each species and the first League victory
+        can still be loaded. A kind is ``MILESTONE_KIND``: the entry's type and title, except that every
+        League victory is one kind and each evolution's kind is its species pair.
         The journal only loses the rewind on old repeats.
         """
         return self._clear_repeats("state", keep)
@@ -600,8 +608,7 @@ class Store:
     def _clear_repeats(self, column: str, keep: int) -> int:
         """Clear ``column`` on the oldest repeat milestones past the newest ``keep``, leaving each kind's first."""
         milestone = "notable=1 AND priority>=?"
-        firsts = (f"SELECT MIN(id) FROM events WHERE {column} IS NOT NULL AND {milestone} "
-                  "GROUP BY type, CASE WHEN type='champion' THEN '' ELSE title END")
+        firsts = f"SELECT MIN(id) FROM events WHERE {column} IS NOT NULL AND {milestone} GROUP BY {MILESTONE_KIND}"
         repeats = f"{column} IS NOT NULL AND {milestone} AND id NOT IN ({firsts})"
         return self._clear_oldest(repeats, (MILESTONE_PRIORITY, MILESTONE_PRIORITY), keep, (column,))
 
