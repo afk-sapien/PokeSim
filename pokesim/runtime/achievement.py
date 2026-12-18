@@ -16,6 +16,9 @@ a reading achieved, in this order:
   ``GAP`` frames back across invalid ones. Only Red, Blue and Yellow pass the count, while
   stalls.GEN1_HELD_RISE lives.
 
+Copies of one Pokémon share a key, and Red, Blue and Yellow's correlated wild DVs make them common. Each key
+keeps a best for every copy held, so each copy past its own place counts (``Achievements.ranked``).
+
 An invalid reading, or one from before the game starts, achieves nothing (``scored``), so every caller
 passes each reading.
 
@@ -33,6 +36,7 @@ next reading (``flush``), so no reason waits on a write (docs/design/achievement
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 import logging
 
 from .. import progress_events
@@ -54,6 +58,10 @@ KEEPS_LADDER = frozenset({'held', 'rise'})
 # A Gen I party fails validation while a PC transfer writes it. A rise compares two valid readings at most
 # this many frames apart, so a longer invalid stretch starts the count again, as the worker's previous snapshot.
 GAP = 120
+# Where a held copy sorts among copies of one Pokémon at one value: a boxed copy, then a party copy, then the Day
+# Care's. A boxed copy never changes, so a party copy that reaches it is the one that trained, and only a party copy
+# earns credit. A Day Care copy only walks, so one that reaches a party copy earns nothing.
+BOX, PARTY, DAY_CARE = 0, 1, 2
 
 
 def scored(snapshot):
@@ -70,11 +78,37 @@ def restarts_ladder(reasons):
 
 def mon_key(mon):
     """One key per Pokémon that a reload or a swap does not change: its trainer, DVs and species. A level or
-    experience would tell apart two catches of one species whose four DVs match, 1 in 65,536 for a pair of wild
-    catches, but not a copy evolved again after a reload to before its last level. That one counts once and the
-    rare second catch counts nothing (docs/design/achievement-credit.md section 9)."""
+    experience would tell apart two catches of one species whose four DVs match, but not a copy evolved again after
+    a reload to before its last level. Red, Blue and Yellow make such catches often, and the tables keep a best for
+    each copy held (``Achievements.ranked``). A second catch still counts nothing as a copy (``credit``,
+    docs/design/achievement-credit.md section 9)."""
     dvs = ','.join(str(dv) for dv in (getattr(mon, 'dvs', ()) or ()))
     return f"{getattr(mon, 'trainer_id', None)}/{dvs}/{getattr(mon, 'species', None)}"
+
+
+def row(key, place):
+    """The table row of ``key``'s best at ``place``, 0 the highest. The highest keeps the key alone."""
+    return f'{key}#{place}' if place else key
+
+
+def refit(bests, values):
+    """The bests kept when the number of copies held on a key changes. Each value, highest first, takes the lowest
+    best not taken that is at least its value, or starts one at its value. The bests no copy takes go, so the copy
+    that stays keeps its own best and a departed copy's best frees its place."""
+    free, kept = sorted(bests), []
+    for value in values:
+        place = bisect_left(free, value)
+        kept.append(free.pop(place) if place < len(free) else value)
+    return sorted(kept, reverse=True)
+
+
+def boxed_copies(stored):
+    """The experience of every boxed copy by mon_key, and its level by pokemon_key."""
+    experience, levels = {}, {}
+    for mon in stored:
+        experience.setdefault(mon_key(mon), []).append(mon.experience or 0)
+        levels.setdefault(pokemon_key(mon), []).append(mon.level or 0)
+    return experience, levels
 
 
 def durable(reasons):
@@ -116,6 +150,9 @@ class Achievements:
         # The story flags ever set, read from the store at the first reading, and the last scored reading's count
         # held and frame.
         self.flags, self.last_held, self.last_frame = b'', None, None
+        # Each key whose number of copies held changed, by table, with that number and the frame first read with it
+        # (``ranked``), and the boxed copies of the last boxes read (``held_copies``).
+        self.pending, self.boxes = {}, (None, {}, {})
         # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
         # tables of an old shape are kept at once, and the progress ledger keeps the levels and the most held under
         # its own key until they are (ledger.ProgressLedger._save).
@@ -124,8 +161,9 @@ class Achievements:
 
     def restored(self):
         """A load or a power cycle brought back the party and boxes of an older game, so the rise in Pokémon
-        held counts from the next reading, as main's previous snapshot did."""
+        held counts from the next reading, as main's previous snapshot did, and so does a change in copies held."""
         self.last_held = None
+        self.pending.clear()
 
     def credit(self, mons):
         """The Pokémon of ``mons`` never credited before, as stalls.collected names them, which it keeps.
@@ -164,16 +202,11 @@ class Achievements:
             bests = {name: max(score[name], bests.get(name, score[name])) for name in SCORE}
             changed = True
         trained, eggs, levels, most_held = dict(self.trained), dict(self.eggs), dict(self.levels), self.held
-        keys, kept = set(), set()
+        # The copies held on each key a party copy carries, as (value, place in a tie).
+        experience, level = {}, {}
         for mon in party:
             key = mon_key(mon)
-            keys.add(key)
-            experience = getattr(mon, 'experience', 0) or 0
-            most = trained.get(key)
-            if most is None or experience > most:
-                if most is not None:
-                    found.add('trained')
-                trained[key], changed = experience, True
+            experience.setdefault(key, []).append((getattr(mon, 'experience', 0) or 0, PARTY))
             egg = getattr(mon, 'egg', False)
             # A hatched egg stays on record below any cycle count, so its hatching counts only once.
             cycles = (getattr(mon, 'friendship', 0) or 0) if egg else -1
@@ -184,13 +217,16 @@ class Achievements:
                 eggs[key], changed = cycles, True
             if egg:
                 continue
-            key = pokemon_key(mon)
-            kept.add(key)
-            level, best = getattr(mon, 'level', 0) or 0, levels.get(key)
-            if best is None or level > best:
-                if best is not None:
-                    found.add('level')
-                levels[key], changed = level, True
+            level.setdefault(pokemon_key(mon), []).append((getattr(mon, 'level', 0) or 0, PARTY))
+        self.held_copies(snapshot, experience, level)
+        keys, kept = [], []
+        for table, reason, groups, rows in ((trained, 'trained', experience, keys), (levels, 'level', level, kept)):
+            for key, copies in groups.items():
+                credit, moved, places = self.ranked(table, reason, key, copies, frame)
+                if credit:
+                    found.add(reason)
+                changed |= moved
+                rows.extend(places)
         if held is not None:
             if most_held is not None and held > most_held:
                 found.add('held')
@@ -209,6 +245,65 @@ class Achievements:
         if self.flagged(getattr(snapshot, 'event_flags', None)):
             found.add('flags')
         return [] if first else [reason for reason in REASONS if reason in found]
+
+    def held_copies(self, snapshot, experience, level):
+        """Add to ``experience`` and ``level`` each boxed and Day Care copy on a key a party copy carries. Only Red,
+        Blue and Yellow readings carry the boxes, so Gold, Silver and Crystal count the party alone."""
+        stored = getattr(snapshot, 'stored_details', None)
+        if stored is None:
+            return
+        if stored is not self.boxes[0] and stored != self.boxes[0]:
+            self.boxes = (stored, *boxed_copies(stored))
+        _, by_mon, by_pokemon = self.boxes
+        for groups, boxed in ((experience, by_mon), (level, by_pokemon)):
+            for key, copies in groups.items():
+                copies.extend((value, BOX) for value in boxed.get(key, ()))
+        day_care = getattr(snapshot, 'daycare', None)
+        if day_care is not None:
+            for groups, key, value in ((experience, mon_key(day_care), day_care.experience or 0),
+                                       (level, pokemon_key(day_care), day_care.level or 0)):
+                if key in groups:
+                    groups[key].append((value, DAY_CARE))
+
+    def ranked(self, table, reason, key, copies, frame):
+        """Score the ``copies`` held on ``key`` against its bests in ``table``, kept highest first as ``key``,
+        ``key#1`` and so on. Returns whether a party copy passed the best at its place, whether the bests changed,
+        and their rows. Each copy's value is compared with the best at its place, so a copy below its twin counts
+        its own levels, and a boxed or Day Care copy holds its place but earns nothing.
+
+        A change in the number held takes effect only once it has lasted ``GAP`` frames of scored readings, or a
+        second reading without frames, as a Gen I PC move can show a copy twice or not at all for a moment. It earns
+        nothing (``refit``): a departure frees its place and a copy that comes back starts at its value."""
+        bests = []
+        while (name := row(key, len(bests))) in table:
+            bests.append(table[name])
+        if len(copies) > 1:
+            copies.sort(key=lambda copy: (-copy[0], copy[1]))
+        values = [value for value, _ in copies]
+        credit = False
+        if len(values) == len(bests):
+            self.pending.pop((reason, key), None)
+            credit = any(value > best and place == PARTY for (value, place), best in zip(copies, bests))
+            new = [max(value, best) for value, best in zip(values, bests)]
+        elif not bests:
+            new = values
+        else:
+            size, since = self.pending.get((reason, key), (None, None))
+            if size != len(values) or since is not None and (frame is None or frame < since):
+                self.pending[(reason, key)] = (len(values), frame)
+                return False, False, [row(key, place) for place in range(len(bests))]
+            if since is not None and frame - since < GAP:
+                return False, False, [row(key, place) for place in range(len(bests))]
+            del self.pending[(reason, key)]
+            new = refit(bests, values)
+        if new != bests:
+            for place, value in enumerate(new):
+                table[row(key, place)] = value
+            place = len(new)
+            while (name := row(key, place)) in table:
+                del table[name]
+                place += 1
+        return credit, new != bests, [row(key, place) for place in range(len(new))]
 
     def flagged(self, flags):
         """Whether ``flags`` sets a story flag the run never saw set. The first reading only takes the
