@@ -11,7 +11,8 @@ import pytest
 
 from pokesim.gen2.policy import Goal
 
-TAKEN = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_EEVEE'}
+FLASH = 'EVENT_GOT_HM05_FLASH'
+TAKEN = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_EEVEE', FLASH}
 
 
 def snapshot(egg_ready=False, flags=TAKEN, party=4, species=()):
@@ -64,8 +65,8 @@ def test_the_waiting_egg_needs_party_room_like_any_gift():
 
 @pytest.mark.parametrize(('game', 'flags', 'key', 'map_name', 'then'), [
     ('crystal', TAKEN, 'gift_odd_egg', 'DAY_CARE', 'gift_dratini'),
-    ('silver', {'EVENT_GOT_MASTER_BALL_FROM_ELM'}, 'gift_eevee', 'BILLS_FAMILYS_HOUSE', 'gift_tyrogue'),
-    ('gold', set(), 'gift_master_ball', 'ELMS_LAB', 'gift_eevee'),
+    ('silver', {'EVENT_GOT_MASTER_BALL_FROM_ELM', FLASH}, 'gift_eevee', 'BILLS_FAMILYS_HOUSE', 'gift_tyrogue'),
+    ('gold', {FLASH}, 'gift_master_ball', 'ELMS_LAB', 'gift_eevee'),
 ])
 def test_a_gift_whose_giver_never_answers_stands_down_and_the_next_gift_goes_on(game, flags, key, map_name, then):
     from pokesim.gen2.quests import GIFT_PRESSES, gift_key, gifts, pressed

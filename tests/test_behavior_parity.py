@@ -70,7 +70,7 @@ def gen2_gift(game, boxes):
                           monitor_tables={}, clock=0,
                           person=lambda snap, key, *rest: people.append(key) or Goal(key, key, 'X', 0, 0))
     view = SimpleNamespace(party=[SimpleNamespace(egg=False)] * 6, box_counts=boxes, active_box=0,
-                           event=lambda flag: flag == 'EVENT_GOT_MASTER_BALL_FROM_ELM')
+                           event=lambda flag: flag in {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_HM05_FLASH'})
     return gifts(run, view, Goal) is not None
 
 
