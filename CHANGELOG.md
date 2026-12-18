@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.15
+
+- A Gen I shiny caught with a ball no longer gets a "Shiny ... could not be caught" journal entry. The ball writes the caught species before the "caught" text, and that write ended the wild shiny read, while the catch was counted only after the text. A held entry is now dropped when the catch count moved after it was held. This covers both reasons the entry gave: "it knows a move that ends the battle" and "the battle ended with no catch, no knockout and no run". Since 0.7.8, 51 of 52 Gen I shiny catches wrote one. Gold, Silver and Crystal wrote none. Entries already written stay as they are.
+- A backup Load stopped partway, by a deploy, a restart or the memory limit, no longer leaves a broken copy in the Library. The new Library entry stays marked for deletion until its copy finishes, so the next start deletes a half copy, and trying the Load again makes one copy, not two. A Load that fails with an error keeps its entry, marked failed, as before.
+- With `EVENT_RETENTION_DAYS` set, badges, League wins, first Pokédex entries and other milestones stay in the journal with their screenshot and save. Only routine entries expire. Milestone files stay bounded by `EVENT_MILESTONE_SAVE_KEEP` and `EVENT_MILESTONE_SHOT_KEEP`. The setting is off unless set.
+- For hosts who deploy with `tools/deploy_host.sh`: the deploy waits on one release gate, the same one the merge, the tag and the publication use. It reads only the main push runs of the commit, stops at once on a test that ran and failed, and for a release version also waits for the published GitHub release. The Dec 17 deploy waited 3 h 4 min on a tag run that never got a runner.
+- For contributors: tag pushes no longer run CI or the Python install, which repeated the main push runs of the same commit. The run limits start their stall clock when collection ends, so a slow collection no longer ends a run before its first test.
+
 ## 0.7.14
 
 - Play with less CPU and the same decisions. Measured uncapped on four test games, the same 216,000 frames took 9.6% less CPU in Red, 13.5% in Silver, 13.8% in Crystal and 2.9% in Gold, and every decision was the same. The autosave prune finds the entries it may cut through three new indexes instead of reading every entry. The trace encodes each record once. The Gold, Silver and Crystal breeding search starts again only when something it reads of a Pokémon changes, not on a change to its HP, PP, experience or friendship.

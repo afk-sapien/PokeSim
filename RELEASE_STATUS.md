@@ -1,14 +1,14 @@
-# Release status: 0.7.14 prepared for publication
+# Release status: 0.7.15 prepared for publication
 
-PokeSim 0.7.14 plays with less CPU and the same decisions, keeps the Library pages answering
-while a backup runs, and deploys to a host with no internet. Each adventure's database gets
-three indexes when it opens, with no schema version change, so 0.7.13 can open what 0.7.14
-writes. pokecore moves to 0.14.0 and PyBoy RS stays at 0.2.0. See the
+PokeSim 0.7.15 stops a false "could not be caught" journal entry for Gen I shinies caught with a
+ball, clears the broken copy a stopped backup Load left in the Library, and keeps milestones when
+event retention is set. Deploys and releases wait on one gate. No schema version change, so
+0.7.14 can open what 0.7.15 writes. pokecore stays at 0.14.0 and PyBoy RS at 0.2.0. See the
 [release notes](docs/release-notes.md).
 The publication workflow must verify the exact tagged commit, build the packages and both
 container images, and verify the uploaded assets before making the release public. The
-publication receipt is recorded after that succeeds. PokeSim 0.7.13 was published on
-December 17, 2026 ([notes](docs/release-0.7.13.md)).
+publication receipt is recorded after that succeeds. PokeSim 0.7.14 was published on
+December 17, 2026 ([notes](docs/release-0.7.14.md)).
 
 0.5.0 moves every adventure to the Rust emulator (PyBoy RS 0.1.2 through Core 0.7.0) and adds
 Gold, Silver and Crystal. See the [0.5.0 release notes](docs/release-0.5.0.md). Core and PyBoy RS

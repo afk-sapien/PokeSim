@@ -1,56 +1,42 @@
-# PokeSim 0.7.14 release
+# PokeSim 0.7.15 release
 
-This release plays with less CPU and the same decisions. It also keeps the Library pages
-answering while a backup runs and lets a host deploy with no internet. There is no schema
-version change.
-
-## Faster play
-
-Measured uncapped on four test games, the same 216,000 frames took less CPU, and every decision
-was the same:
-
-| Game | Less CPU |
-|---|---|
-| Red | 9.6% |
-| Silver | 13.5% |
-| Crystal | 13.8% |
-| Gold | 2.9% |
-
-- The autosave prune finds the entries it may cut through three new indexes, instead of reading
-  every entry.
-- The trace encodes each record once.
-- In Gold, Silver and Crystal, the breeding search starts again only when something it reads of
-  a Pokémon changes. A change to HP, PP, experience or friendship no longer starts it.
+This release fixes three things PokeSim wrote or deleted wrongly: a false journal entry for Gen I
+shinies caught with a ball, a broken copy left by a stopped backup Load, and milestones lost to
+event retention. It also gives deploys and releases one gate. There is no schema version change.
 
 ## Fixes
 
-- The Library pages answer while a backup runs. The six Library pages that read the Library
-  database waited for the backup: up to 154.8 s of a 155.3 s backup in a test on a copy of a
-  postgame library. They now read without waiting. A game's own page can still say its game is
-  stopping or starting, for a few seconds around that game's own stop and start.
+- A Gen I shiny caught with a ball no longer gets a "Shiny ... could not be caught" journal
+  entry. Since 0.7.8, 51 of 52 Gen I shiny catches wrote one. Gold, Silver and Crystal wrote
+  none. Entries already written stay as they are.
+- A backup Load stopped partway, by a deploy, a restart or the memory limit, no longer leaves a
+  broken copy in the Library. The next start deletes the half copy, and trying the Load again
+  makes one copy, not two.
+- With `EVENT_RETENTION_DAYS` set, badges, League wins, first Pokédex entries and other
+  milestones stay in the journal with their screenshot and save. Only routine entries expire.
+  The setting is off unless set.
 
 ## For hosts
 
-- `tools/deploy_host.sh` needs no internet on the host. The deploying machine sends the copy
-  helper together with the app image, so the host builds nothing and pulls nothing. An empty
-  value the deploy hands the host now keeps its place.
+- `tools/deploy_host.sh` waits on one release gate, the same one the merge, the tag and the
+  publication use. It reads only the main push runs of the commit and stops at once on a test
+  that ran and failed. For a release version, it also waits for the published GitHub release.
 
 ## For contributors
 
-- pokecore moves to 0.14.0. A trace sink's `record` now also gets the record's encoded text, so
-  a sink of your own whose `record` takes only the record must take a second argument.
-- The nightly and the overnight watch run offline after one sync. A night without network says
-  "no network, tests not run" instead of failing on its fetch.
+- Tag pushes no longer run CI or the Python install. Those runs repeated the main push runs of
+  the same commit.
+- The run limits start their stall clock when collection ends, so a slow collection no longer
+  ends a run before its first test.
 
-See the [changelog](../CHANGELOG.md#0714) for every change.
+See the [changelog](../CHANGELOG.md#0715) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.14`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.15`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore moves to 0.14.0 and PyBoy RS stays at 0.2.0.
+[installation guide](desktop.md). pokecore stays at 0.14.0 and PyBoy RS stays at 0.2.0.
 
-Adventures continue from their saves. Each adventure's database gets three indexes when it
-opens and stays at schema version 6, and the Library database stays at version 2, so 0.7.13
-can open everything 0.7.14 writes.
+Adventures continue from their saves. Each adventure's database stays at schema version 6 and
+the Library database stays at version 2, so 0.7.14 can open everything 0.7.15 writes.
