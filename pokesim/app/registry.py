@@ -30,6 +30,12 @@ UPDATABLE = frozenset({'name', 'settings', 'desired_state', 'generation', 'archi
 LIBRARY_OWNER = '0' * 32
 # The setting that holds each adventure's trading switches, read through trade_settings.
 TRADE_SETTINGS = 'trade_auto'
+# Shown on the Library card of an adventure imported alone after it had traded (migration.import_directory).
+BLOCKED_REASON = ('Trading is off: this adventure had traded before it was imported on its own, so a new '
+                  'trade could copy or lose a Pokémon. It still plays. To trade again, import it together with '
+                  'the adventure it traded with (pokesim import-pair).')
+# What imports stored before that wording. decode reads it as BLOCKED_REASON.
+OLD_BLOCKED_REASON = 'Legacy trading peers need coherent migration before new exchanges'
 
 
 def identifier():
@@ -235,6 +241,8 @@ class Registry:
         item = dict(row)
         for key in ('settings', 'summary', 'provenance'):
             item[key] = json.loads(item[key])
+        if item['provenance'].get('reason') == OLD_BLOCKED_REASON:
+            item['provenance']['reason'] = BLOCKED_REASON
         from ..runtime.settings import without_retired
         item['settings'] = without_retired(item['settings'])
         item['archived'] = bool(item['archived'])
