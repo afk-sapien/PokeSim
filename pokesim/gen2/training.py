@@ -198,8 +198,10 @@ def training_goal(policy, snapshot, slot):
     """The level the Pokémon in party ``slot`` (training_slot) trains to, for the pages, or None: none trains,
     or it trains for an item or a friendship evolution, which no level names. An evolution by level comes at
     its level, or at the next level up for a trainee already past it, as projects counts it."""
+    if slot is None:
+        return None
     project = policy.collection.get('training')
-    if slot is None or not project or project.get('item'):
+    if not project or project.get('item'):
         return None
     if project.get('terminal'):
         return project.get('level_goal', 100)
