@@ -29,6 +29,9 @@ GEN1_HELD_RISE = True
 ALERT_GAME_MINUTES = 60
 # The store key a worker keeps its StallWatch under, beside the PlayClock it counts on (StallWatch.state_dict).
 KEY = 'stall-watch-v1'
+# The tries of a quiet stretch, one stall limit apart (StallWatch.try_due): the game saved and loaded back in
+# place, then the save kept from before the stall, then a hold that asks the owner for help.
+IN_PLACE, BEFORE_STALL, HOLD = 1, 2, 3
 
 
 class StallWatch:
@@ -59,10 +62,12 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
+        # The start frame of the quiet stretch and the last try it had (try_due), or None.
+        self.tried = None
 
     # What a worker restart keeps (state_dict): each is a PlayClock frame or count, a time.time() or a flag,
     # none of which a restart takes back. The PlayClock is kept in the same write.
-    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base')
+    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base', 'tried')
 
     def state_dict(self):
         return {name: getattr(self, name) for name in self.KEPT}
@@ -152,6 +157,18 @@ class StallWatch:
             return False
         self.captured = self.frame
         return True
+
+    def try_due(self, frame):
+        """The next try of a quiet stretch past its capture, or 0 when none is due. The capture's reload in
+        place is try 1 (IN_PLACE). One stall limit later comes BEFORE_STALL, and one more limit later HOLD.
+        Each is due once a stretch. Call it after ``capture_due``."""
+        if self.frame is None or self.captured != self.frame:
+            return 0
+        last = self.tried[1] if self.tried and self.tried[0] == self.frame else IN_PLACE
+        if last >= HOLD or self.counted(frame) < (last + 1) * self.game_frames:
+            return 0
+        self.tried = [self.frame, last + 1]
+        return last + 1
 
 
 def quiet_sources(store):

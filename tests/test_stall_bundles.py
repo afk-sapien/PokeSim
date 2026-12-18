@@ -12,6 +12,7 @@ from pokesim.runtime.emulator import EmulatorBase
 from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE, StallWatch
 
 MANIFEST = {'policy_state': {}, 'run_memory': {}, 'frame': 5}
+HELD = 'Stuck: reloads did not help'
 
 
 def test_a_kept_autosave_outlives_pruning_and_still_validates(tmp_path):
@@ -96,6 +97,9 @@ def game(tmp_path, **extra):
     playing._write_autosave = MethodType(EmulatorBase._write_autosave, playing)
     playing._autosave = MethodType(Emulator._autosave, playing)
     playing._reload_in_place = MethodType(EmulatorBase._reload_in_place, playing)
+    playing._load_before_stall = MethodType(EmulatorBase._load_before_stall, playing)
+    playing._hold_stall = MethodType(EmulatorBase._hold_stall, playing)
+    playing._behind_barrier = MethodType(EmulatorBase._behind_barrier, playing)
     playing._load_state_file = playing.loads.append
     return playing
 
@@ -116,15 +120,41 @@ def test_the_first_quiet_bundle_saves_the_game_and_loads_it_back_once_until_prog
     assert playing.store.state_path(BEFORE_STALL_CHECKPOINT) is None
     # The bundle and the alert are as they were.
     assert len(list(playing.store.stalls.iterdir())) == 1 and [event.type for event in seen] == ['stall']
-    # A reload is not progress, so the same quiet stretch goes on and never reloads again.
-    for minutes in (131, 300, 3000):
+    # A reload is not progress, so the same quiet stretch goes on. With no save from before the stall it never loads
+    # again, and the hold one more stall limit on asks for help once.
+    for minutes in (131, 300, 3000, 3001):
         playing.play_clock.frames = minutes * MINUTE
         Emulator._check_stall(playing, 600 + minutes * 60)
-    assert playing.loads == [loaded]
+    assert playing.loads == [loaded] and [event.title for event in seen].count(HELD) == 1
     playing.stall.progress(3000 * MINUTE, 10 ** 6)
     playing.play_clock.frames = 3130 * MINUTE
     Emulator._check_stall(playing, 2 * 10 ** 6)
     assert len(playing.loads) == 2 and playing.loads[1] != loaded
+
+
+def test_a_stretch_the_reload_in_place_left_quiet_loads_its_first_save_and_then_holds(tmp_path):
+    seen = []
+    playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: seen.append(event))
+    playing._manifest = lambda: {**MANIFEST, 'play_clock': {'frames': playing.play_clock.frames}}
+    playing.stall.progress(10 * MINUTE, 0)
+    playing.play_clock.frames = 15 * MINUTE
+    Emulator._autosave(playing)
+    kept = playing.store.state_path(BEFORE_STALL_CHECKPOINT)
+    for minutes in (130, 249, 250, 369):
+        playing.play_clock.frames = minutes * MINUTE
+        Emulator._check_stall(playing, 600 + minutes * 60)
+    # The reload in place at the stall limit, then one limit later the first save of the stretch.
+    in_place, before = playing.loads
+    assert before == kept and in_place != kept and HELD not in [event.title for event in seen]
+    playing.play_clock.frames = 370 * MINUTE
+    Emulator._check_stall(playing, 600 + 370 * 60)
+    assert len(playing.loads) == 2 and [event.title for event in seen].count(HELD) == 1
+    # The kept save is from before the next stretch, so loading it would take back the progress that began it.
+    playing.stall.progress(400 * MINUTE, 10 ** 5)
+    for minutes in (520, 640, 760):
+        playing.play_clock.frames = minutes * MINUTE
+        Emulator._check_stall(playing, 10 ** 5 + minutes * 60)
+    assert len(playing.loads) == 3 and playing.loads[2] != kept
 
 
 def test_a_quiet_stretch_reloads_without_a_bundle_and_never_while_a_trade_holds_the_game(tmp_path, monkeypatch):
