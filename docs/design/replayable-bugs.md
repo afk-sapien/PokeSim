@@ -91,8 +91,7 @@ Each row reaches a bot decision. Section 3.4 lists the clock reads that stay, be
 2. Liveness, the one wall check: `last_activity` (`emulator.py:121`, `:1326`, `gen2/emulator.py:245`, `:1302`). The app supervisor reads it to catch a hung process. That code belongs to the pokesim-app session.
 3. Timestamps for status and the journal: `progress_events.py:84`, `goal_time.py:50` and `:86`, `last_achievement` (`emulator.py:751`, `gen2/emulator.py:1316`), and the statistics, shiny and tracking rows.
 4. Flush throttles: `gen2/steps.py:27` and `legendary_returns.py:66`. The counts live in memory. Only the write to disk waits.
-5. Cable session deadlines in `gen2/manual_session.py:246-262`. They time out a partner process. The trade result they produce is a logged input.
-6. Folder and row ids: `runtime/reward_delivery.py:112`, `runtime/tm_purchase.py:67`, `gen2/rewards.py:85`, `gen2/celebi.py:43`, `checkpoints.py:225`.
+5. Folder and row ids: `runtime/reward_delivery.py:112`, `runtime/tm_purchase.py:67`, `gen2/rewards.py:85`, `gen2/celebi.py:43`, `checkpoints.py:225`.
 
 ## 4. Design
 

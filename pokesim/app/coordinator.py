@@ -83,6 +83,18 @@ WHOLE_GAME = '*'
 PAIR_COOLDOWN_SECONDS = 6 * 3600
 # How many of the best automatic candidates are checked against the receivers' PCs on one pass.
 KEEP_CHECKS = 3
+# Manual Cable Club sessions are gone since 0.5.0. A session row an earlier build stored still
+# recovers like any exchange, and its failure reads as one of these. The session code is in the
+# history of pokesim/app/cable_sessions.py and pokesim/gen2/manual_session.py.
+SESSION_REASONS = {
+    'The Cable Club was still finishing another exchange':
+        'The Cable Club was still finishing another exchange. Both adventures kept their saves, so try again.',
+    'Finished without a trade':
+        'The session finished without a trade. Both adventures went back to their Pokémon Center saves.',
+    'No buttons were pressed for five minutes':
+        'No buttons were pressed for five minutes, so the session ended. Both adventures went back to their Pokémon Center saves.',
+    'Cancelled by the owner': 'The session was cancelled. Both adventures went back to their Pokémon Center saves.',
+}
 
 
 class Waiting(Conflict):
@@ -296,8 +308,6 @@ class Coordinator:
         self.manual_seen = {}
         # Adventures whose last inventory said they cannot take part in a trade, and why.
         self.trade_blocked = {}
-        from .cable_sessions import CableSessions
-        self.sessions = CableSessions(self)
 
     def _species(self, species):
         if self.display_species is None:
@@ -474,8 +484,7 @@ class Coordinator:
     def _generic_failure_reason(row):
         error = row.get('error') or ''
         if row['plan'].get('kind') == 'cable_session':
-            from .cable_sessions import REASONS
-            for key, message in REASONS.items():
+            for key, message in SESSION_REASONS.items():
                 if key in error:
                     return message
         from ..interactions.cable_metadata import ABNORMAL
@@ -830,8 +839,6 @@ class Coordinator:
                            'protect': sorted(key for owner, key in hand_picked if owner == aid)}
                 if plan.get('manual'):
                     request['manual'] = True
-                if plan.get('session'):
-                    request['session'] = True
                 try:
                     receipt = self._request(aid, 'prepare', request)
                 except (RuntimeError, ValueError) as error:
@@ -964,15 +971,9 @@ class Coordinator:
                 or manifest.get('plan_sha256') != expected or set(manifest.get('participants', {})) != set(row['plan']['participants'])):
             raise Conflict('Cable output does not match this exact paired attempt')
 
-    def execute(self, tid, wait=None):
-        """Run one exchange. With ``wait``, queue behind the one finishing for up to that many seconds."""
-        if not (self.execution.acquire(timeout=wait) if wait else self.execution.acquire(blocking=False)):
-            if wait:
-                # Nothing was prepared yet, so the next recovery pass only has to tell both sides.
-                with self.guard:
-                    if self.registry.transaction(tid)['decision'] is None:
-                        from .cable_sessions import BUSY
-                        self.registry.update_transaction(tid, decision='ABORT', phase='recovering', error=BUSY)
+    def execute(self, tid):
+        """Run one exchange."""
+        if not self.execution.acquire(blocking=False):
             return self.registry.transaction(tid)
         try:
             row = self.registry.transaction(tid)
@@ -981,14 +982,11 @@ class Coordinator:
             if row['decision']:
                 return self._recover(row)
             try:
-                session = self.sessions.is_session(row)
                 prepared = self._prepare(row)
-                session_plan = (self.sessions.plan if session else self._session_plan)(row, prepared)
+                session_plan = self._session_plan(row, prepared)
                 self.registry.update_transaction(tid, phase='connecting')
-                manifest = (self.sessions.run if session else self._run_cable)(row, session_plan)
+                manifest = self._run_cable(row, session_plan)
                 self._verify_manifest(row, session_plan, manifest)
-                if session:
-                    self.sessions.verify(row, manifest)
                 manifest['display'] = self._trade_display(row, prepared, manifest)
                 with self.guard:
                     if self.closed.is_set() or self.registry.transaction(tid)['decision'] == 'ABORT':

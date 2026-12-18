@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 import pytest
 
-from pokesim.app import auth, cable_sessions, coordinator
+from pokesim.app import auth, coordinator
 from pokesim.app.errors import Conflict, NotFound, Refused
 from pokesim.app.manager import UNEXPECTED, Manager, create_app
 from pokesim.app.offers import LimitReached
@@ -74,7 +74,7 @@ def test_the_watchdog_counts_an_untyped_builtin_as_an_unexpected_error(client, m
 BUILTINS = {'ValueError', 'KeyError', 'RuntimeError'}
 
 
-@pytest.mark.parametrize('module', [auth, coordinator, cable_sessions], ids=lambda module: module.__name__)
+@pytest.mark.parametrize('module', [auth, coordinator], ids=lambda module: module.__name__)
 def test_sign_in_and_trade_modules_raise_only_typed_errors(module):
     """A bad sign-in, invite or cable request answers 404 or 409, never an unexpected 500."""
     path = Path(module.__file__)
