@@ -1,4 +1,5 @@
 """Resume permanent adventure deletion without reviving a partially removed game."""
+from contextlib import contextmanager
 import json
 import logging
 import shutil
@@ -87,6 +88,22 @@ def delete_adventure(manager, aid, confirmation, actor=None):
             manager.registry.db.execute('UPDATE adventures SET archived=1 WHERE id=?', (aid,))
             manager.registry.move(aid, 'deleting', 'it was deleted')
         return _finish(manager, aid)
+
+
+@contextmanager
+def deleted_if_cut_off(manager, aid):
+    """Keep the new adventure `aid` marked for deletion while the block runs.
+
+    A process killed inside the block, by a deploy, a container stop or the OOM killer, leaves the
+    deletion for the next start to finish (recover_deletions). Any other way out, an error included,
+    clears the mark."""
+    key = PREFIX + validate_id(aid)
+    manager.registry.set_setting(key, {'complete': False})
+    try:
+        yield
+    finally:
+        with manager.registry.lock, manager.registry.db:
+            manager.registry.db.execute('DELETE FROM settings WHERE key=?', (key,))
 
 
 def recover_deletions(manager):

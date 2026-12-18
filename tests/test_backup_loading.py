@@ -15,7 +15,7 @@ import zipfile
 from fastapi.testclient import TestClient
 import pytest
 
-from pokesim import desktop_setup
+from pokesim import config, desktop_setup
 from pokesim.app import backup as backups
 from pokesim.app.backup import create_backup, expanded_size, inspect_backup, load_backup_adventure, restore_backup
 from pokesim.app.errors import Conflict
@@ -154,6 +154,73 @@ def test_a_restore_killed_midway_leaves_only_its_own_folder_to_empty(saved_libra
         shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
     restore_backup(backup['path'], destination)
     assert (destination / 'app.sqlite').is_file()
+
+
+LOAD_KILLED_MID_COPY = '''
+import hashlib, os, shutil, signal, sys
+from pathlib import Path
+from pokesim import desktop_setup
+from pokesim.app.backup import load_backup_adventure
+from pokesim.app.manager import Manager
+desktop_setup.ROM_NAMES[hashlib.sha1(b'backup-test-cartridge').hexdigest()] = 'Pokémon Red'
+root, real = Path(sys.argv[1]).resolve(), shutil.copytree
+
+def killed(source, target):
+    shutil.copy2(source, target)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+def copytree(source, target, *args, **kwargs):
+    # Only the copy into the adventure's own folder: the first file lands, then the process dies.
+    # Python 3.12 copies each subfolder by calling copytree again with positional arguments.
+    if Path(target).parent == root / 'adventures':
+        kwargs['copy_function'] = killed
+    return real(source, target, *args, **kwargs)
+
+shutil.copytree = copytree
+load_backup_adventure(Manager(root, 'http://testserver'), sys.argv[2], sys.argv[3], 'Recovered', sys.argv[4])
+'''
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='SIGKILL')
+def test_a_load_killed_mid_copy_leaves_no_copy_and_its_retry_makes_one(tmp_path, monkeypatch):
+    """A Load of a large backup copies for minutes, so a deploy, a container stop or the OOM killer can cut it
+    off. The restarted app lists no half-copied adventure and keeps no folder of one, and the retry with
+    the same request makes one whole copy."""
+    root, raw = tmp_path / 'library', b'backup-test-cartridge'
+    monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Pokémon Red')
+    # A run with no cartridge at ROM_PATH has the reopened Manager point it at this library's fake Red
+    # one. Later tests in the worker must not read that, so both go back at the end.
+    monkeypatch.setattr(config, 'ROM_PATH', config.ROM_PATH)
+    monkeypatch.setenv('ROM_PATH', str(config.ROM_PATH))
+    manager = Manager(root, 'http://testserver')
+    try:
+        original = manager.registry.create('Original', manager.assets.install_rom(raw)['id'], {'speed': 4},
+                                           identifier())
+        with closing(Store(manager.root / 'adventures' / original['id'])) as store:
+            store.set('test_progress', 100)
+        backup = create_backup(manager)
+    finally:
+        manager.close()
+    request = identifier()
+    result = subprocess.run([sys.executable, '-c', LOAD_KILLED_MID_COPY, str(root), backup['path'], original['id'],
+                             request], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert result.returncode == -9, result.stderr
+    manager = Manager(root, 'http://testserver')
+    # The restart runs its own startup work. Only the background loops stay off.
+    for owner, name in ((manager.watchdog, 'install'), (manager.watchdog, 'run'),
+                        (manager.supervisor, 'run_monitor'), (manager.coordinator, 'start_scheduler')):
+        monkeypatch.setattr(owner, name, lambda: None)
+    try:
+        manager.start()
+        assert [row['id'] for row in manager.registry.adventures()] == [original['id']]
+        assert [path.name for path in (manager.root / 'adventures').iterdir()] == [original['id']]
+        copy = load_backup_adventure(manager, backup['path'], original['id'], 'Recovered', request)
+        assert load_backup_adventure(manager, backup['path'], original['id'], 'Recovered', request)['id'] == copy['id']
+        assert [row['id'] for row in manager.registry.adventures()] == [original['id'], copy['id']]
+        with closing(Store(manager.root / 'adventures' / copy['id'])) as store:
+            assert store.get('test_progress') == 100
+    finally:
+        manager.close()
 
 
 def test_load_still_refuses_a_missing_or_unsafe_file_in_another_adventure(saved_library, tmp_path):

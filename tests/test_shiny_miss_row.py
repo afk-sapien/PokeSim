@@ -137,6 +137,41 @@ def test_a_battle_that_wrote_a_catch_writes_no_miss_row():
     assert rows(emu) == []
 
 
+@pytest.mark.parametrize('ends', [True, False], ids=['ending-move', 'plain'])
+def test_gen1_a_shiny_caught_by_a_ball_writes_no_row(ends):
+    """The cartridge's order for a Gen I catch, read through the worker's own snapshot reader. The ball
+    sets wCapturedMonSpecies before the caught text, which ends the wild shiny read (pokecore
+    snapshot.wild_shiny), and the capture hook counts the catch only at ItemUseBall.done, after that
+    text. So a decision during the text sees a wild battle with no shiny in it and no catch yet."""
+    from pokecore.gen1 import W_CAPTURED_MON_SPECIES, W_ENEMY_DVS, W_IS_IN_BATTLE
+
+    from pokesim.ram import W_BAG_ITEMS, W_NUM_BAG_ITEMS, W_X, read_snapshot
+    from pokesim.strategy_data import ITEMS
+    emu = gen1_emulator(foe_moves=(gen1_ending_move() if ends else 33, 33, 0, 0))
+    memory, frames = emu.pb.memory, iter(range(5000, 6000, 60))
+    memory[W_NUM_BAG_ITEMS] = 1
+    memory[W_BAG_ITEMS:W_BAG_ITEMS + 3] = bytes((ITEMS['POKE_BALL'], 4, 0xFF))
+
+    def decide():
+        return emu._report_missed_shiny(read_snapshot(memory, next(frames)))
+
+    decide()
+    memory[W_IS_IN_BATTLE], memory[W_ENEMY_MON] = 1, 84
+    memory[W_ENEMY_DVS:W_ENEMY_DVS + 2] = b'\xea\xaa'
+    assert not decide()
+    # The ball caught it: the caught text, then the capture hook.
+    memory[W_CAPTURED_MON_SPECIES], memory[W_BAG_ITEMS + 1] = 84, 3
+    assert not read_snapshot(memory, 5500).enemy_shiny
+    decide()
+    emu.catch_tracker.caught += 1
+    memory[W_IS_IN_BATTLE] = memory[W_CAPTURED_MON_SPECIES] = 0
+    decide()
+    memory[W_X] += 1
+    decide()
+    decide()
+    assert rows(emu) == []
+
+
 @pytest.mark.parametrize('ends,reason', [(True, LEFT), (False, QUIET)])
 def test_a_shiny_that_leaves_on_its_own_writes_one_row_after_the_battle(ends, reason):
     met = shiny()

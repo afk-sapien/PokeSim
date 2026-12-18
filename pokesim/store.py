@@ -545,12 +545,18 @@ class Store:
         return folder
 
     def prune_events(self, days: int) -> int:
+        """Delete routine entries older than ``days`` with their files, and return how many went.
+
+        Milestones stay, since ``prune_milestone_saves`` and ``prune_milestone_shots`` already bound their files.
+        """
         if days <= 0:
             return 0
         cutoff = time.time() - days * 86400
+        old = "ts < ? AND NOT (notable=1 AND priority>=?)"
         with self.transaction():
-            rows = self.db.execute("SELECT id, shot, state FROM events WHERE ts < ?", (cutoff,)).fetchall()
-            self.db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+            rows = self.db.execute(f"SELECT id, shot, state FROM events WHERE {old}",
+                                   (cutoff, MILESTONE_PRIORITY)).fetchall()
+            self.db.execute(f"DELETE FROM events WHERE {old}", (cutoff, MILESTONE_PRIORITY))
         for row in rows:
             for path in self._attachment_files(row, ("shot", "state")):
                 path.unlink(missing_ok=True)

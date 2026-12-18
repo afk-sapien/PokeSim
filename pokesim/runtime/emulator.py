@@ -571,7 +571,11 @@ class EmulatorBase:
         player in place under the whited-out text, which waits for a button, and then heals and warps the
         party. So the row is dropped once the whole party shows fainted or a reload goes back past the
         battle, and written once the player stands somewhere else out of battle or a new battle begins after
-        a decision out of battle."""
+        a decision out of battle.
+
+        A catch counted after the row was held also drops it. A Gen I ball sets wCapturedMonSpecies, which
+        ends the wild shiny read, before the caught text, and the capture hook counts the catch only after
+        that text, so a decision during the text holds a row for a shiny that was caught."""
         held = getattr(self, '_shiny_left', None)
         if held is None:
             return
@@ -586,6 +590,8 @@ class EmulatorBase:
             held['out'] = True
             return
         self._shiny_left = None
+        if self._catches() != watch['catches']:
+            return
         if watch['leaves']:
             why, sentence = 'it knows a move that ends the battle', ('The battle ended with no catch, no knockout of '
                                                                     'the foe and no run by the player, and it knows a '
