@@ -14,11 +14,13 @@ Compose files including `compose.quickstart.yaml`, `.env.example`, and the insta
 commands in the docs. Then run `uv lock --check`, write the release notes and write the
 version's changelog section. CI and the
 release workflow both fail while any pin differs from the package version, so a missed
-file cannot ship. Commit and merge the reviewed changes to `main`. Push a new `v<version>` tag for that exact commit, then
-create a draft release and start the publishing workflow:
+file cannot ship. Commit and merge the reviewed changes to `main`. Wait for that commit's
+push runs on `main` to pass the release gate, then push a new `v<version>` tag for that exact
+commit, create a draft release and start the publishing workflow:
 
 ```sh
-git tag v0.7.14
+GH_TOKEN=$(gh auth token) python tools/release.py check-gates --repo afk-sapien/PokeSim --sha "$(git rev-parse origin/main)" --rerun
+git tag v0.7.14 origin/main
 git push origin v0.7.14
 gh release create v0.7.14 --verify-tag --draft --title "PokeSim 0.7.14" --notes-file docs/release-notes.md
 gh workflow run release.yml --ref main -f tag=v0.7.14
@@ -50,25 +52,31 @@ It refuses a version whose final image download is already attached, so inspect 
 failure during the final upload before retrying. Never move a published tag.
 
 The workflow does not repeat the verification matrix. The CI and Python install
-workflows run the full matrix on every push to `main`, every tag, every night and when
-started by hand. A pull request or a feature branch push runs Linux x86 and Python 3.12
-only. So a platform failure shows on the `main` commit that caused it, well before a tag,
-and a red full run on `main` is fixed before the next release. The `gate` job runs
-`tools/release.py check-gates` and requires push runs of both workflows for the exact
-release commit in which every job succeeded, every required job is present by its exact
-name, and none was skipped or cancelled. Required jobs are the whole CI workflow (lint, the
+workflows run the full matrix on every push to `main`, every night and when started by hand.
+A tag push runs neither, since the tag names a `main` commit whose push runs already passed.
+A pull request or a feature branch push runs Linux x86 and Python 3.12 only. So a platform
+failure shows on the `main` commit that caused it, well before a tag, and a red full run on
+`main` is fixed before the next release. The `gate` job runs `tools/release.py check-gates`,
+the same gate the merge, the tag step above and the deploy run, and requires push runs on
+`main` of both workflows for the exact release commit in which every job succeeded, every
+required job is present by its exact name, and none was skipped or cancelled. Required jobs are the whole CI workflow (lint, the
 dependency audit, tests on Python 3.11, 3.12 and 3.14, the four browser shards, and both
 container jobs) and the whole Python install workflow (the native test shards on Linux x86
 and ARM, macOS Intel and ARM and all four Windows shards, the fresh installs on the same
 platforms, and the acceleration job). The job list in `tools/release.py` is
 compared with the workflow files by `tests/test_release_gates.py`, so adding, renaming or
 removing a job in a workflow fails the tests until the gate agrees. The gate waits for runs
-that are still in progress, up to 35 minutes, and fails for a missing or failed run. The
-full run from the push to `main` counts for the release commit, and so does the tag's own
-run: the gate passes on the first push run of the exact commit in which every required job
-succeeded. The tag must still be pushed before the workflow starts, because the workflow
-checks out the tag. The script comes from the commit that
-dispatched the workflow, not from the release revision.
+that are still in progress, up to 35 minutes, and for a missing run. It stops at once on a
+job that ran and failed, printing its failed step, its URL and the first `FAILED` line of
+its log; on a commit that is not on `main`; and on a job that got no runner, a job cancelled
+or failed with no runner name and no steps, as GitHub does when a hosted pool is out of
+capacity. With `--rerun`, as the tag step and the merge pass it, the gate reruns such a job
+once, after leaving `Rerun failed main` 120 seconds to do it on `main`, and stops only when
+it is still there after that rerun. The publishing workflow only reads, so it never reruns.
+The gate passes on the newest push run on `main` of the exact commit in which every required
+job succeeded. The tag must still be pushed before the workflow starts, because the workflow
+checks out the tag. The script comes from the commit that dispatched the workflow, not from
+the release revision.
 
 The `build` job runs in parallel with the gate, once per architecture on a native runner
 (`ubuntu-latest` for amd64, `ubuntu-24.04-arm` for arm64). The amd64 leg also builds and

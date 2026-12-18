@@ -101,8 +101,9 @@ jobs:
           PY
   gate:
     # The verification matrix is not repeated here. The CI and Python install workflows already ran on the
-    # exact commit (their push runs on main or on the tag), so this job requires those runs to have
-    # succeeded and waits for any that are still running.
+    # exact commit (their push runs on main; a tag runs nothing), so this job requires those runs to have
+    # succeeded and waits for any that are still running. It only reads, so it reruns nothing; the tag
+    # step in docs/publishing.md runs the same gate with --rerun first.
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 40

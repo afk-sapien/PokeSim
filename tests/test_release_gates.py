@@ -45,12 +45,11 @@ def test_unfinished_runs_are_waited_for_not_passed():
     assert release.judge('ci.yml', [])[0] == 'wait'
 
 
-# A matrix axis that is the full list on a push to main, a tag, the nightly run or a manual run, and a short
+# A matrix axis that is the full list on a push to main, the nightly run or a manual run, and a short
 # list otherwise. An axis may add a middle list for a pull request out of draft.
 SWITCH = re.compile(r"^\$\{\{ fromJSON\(\((?P<when>.+?)\) && '(?P<full>[^']+)'"
                     r"(?: \|\| \((?P<ready_when>[^)]+)\) && '(?P<ready>[^']+)')? \|\| '(?P<fast>[^']+)'\) \}\}$")
-FULL_RUN = ("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
-            " || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')")
+FULL_RUN = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'"
 READY_PR = "github.event_name == 'pull_request' && !github.event.pull_request.draft"
 CLAUSE = re.compile(r"^github\.(?P<key>\w+) == '(?P<value>[^']*)'$|^startsWith\(github\.ref, '(?P<prefix>[^']*)'\)$")
 
@@ -161,18 +160,19 @@ def test_a_draft_leaving_draft_starts_the_intel_macos_job():
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
-def test_the_full_matrix_runs_on_main_tags_nightly_and_by_hand(workflow):
+def test_the_full_matrix_runs_on_main_nightly_and_by_hand_and_never_on_a_tag(workflow):
+    """A tag names a main commit whose push run already passed the gate, so a tag run only repeated it, at
+    about 328 runner minutes a week."""
     switches = matrix_switches(workflow)
     assert switches
     assert {match['when'] for match in switches} == {FULL_RUN}
     on = load_workflow(workflow).get('on', load_workflow(workflow).get(True))
-    assert 'main' in on['push']['branches'] and on['push']['tags'] == ['**']
+    assert 'main' in on['push']['branches'] and 'tags' not in on['push']
     assert on['schedule'] and 'workflow_dispatch' in on
 
 
 @pytest.mark.parametrize(('event_name', 'ref', 'full'), [
     ('push', 'refs/heads/main', True),
-    ('push', 'refs/tags/v0.7.7', True),
     ('schedule', 'refs/heads/main', True),
     ('workflow_dispatch', 'refs/heads/test/some-branch', True),
     ('pull_request', 'refs/pull/795/merge', False),
