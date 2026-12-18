@@ -72,6 +72,25 @@ def test_wrong_instruction_is_rejected(tracking):
         steps.attach(SimpleNamespace(memory=Memory()))
 
 
+def test_a_step_that_changes_nothing_reads_the_claims_again_only_after_a_write(tracking):
+    """observe runs on every step and reads the claims first thing in its transaction. Until something
+    writes, that read is the one kept from the step before, and a milestone's read after its own write
+    still sees the claim it opened."""
+    store, steps = tracking
+    s, memory = failed(150, owned=frozenset({150}), map=MAPS['PALLET_TOWN'])
+    walk(steps, 99)
+    observe(store, s, memory)
+    queries = []
+    store.db.set_trace_callback(queries.append)
+    for _ in range(3):
+        assert observe(store, s, memory) == ([], False)
+    assert sum('FROM claims' in q for q in queries) == 1
+    walk(steps, 1)
+    events, changed = observe(store, s, memory)
+    assert changed and len(events) == 1
+    assert claims(store) == ({150}, set())
+
+
 @pytest.mark.parametrize('dex', [144, 145, 146, 150])
 def test_milestone_reopens_only_encounter_bits_and_catch_consumes_once(tracking, dex):
     store, steps = tracking
