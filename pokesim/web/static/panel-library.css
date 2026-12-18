@@ -152,6 +152,8 @@
 }
 .card-activity { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 .card-stat { color: var(--ink-2); }
+/* The Stats link: a full 44px touch target that still reads as a link. */
+.card-stats { justify-self: start; display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font: var(--f-label) / 1.4 var(--font-mono); }
 .card-note { font-size: 13px; color: var(--ink-3); }
 .card-error {
   padding: var(--s2) var(--s3);

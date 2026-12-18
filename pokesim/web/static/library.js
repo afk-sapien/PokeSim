@@ -281,6 +281,8 @@
       target?.focus()
     } else if (event.key === 'Tab') closeMenu()
   })
+  // The card controls a redraw can hand focus back to, each found again by its role on the card.
+  const CARD_CONTROLS = ['.key--primary', '.card-stats', '.card-settings', '.card-more-toggle']
   function card(game) {
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
@@ -288,6 +290,8 @@
     const activity = summary.message || summary.activity || summary.game?.location || summary.map || (active ? 'Adventure in progress' : 'Your saves are waiting here')
     const wins = summary.league_rewards?.wins
     const league = Number.isInteger(wins) ? `<p class="card-stat micro">${wins.toLocaleString()} League ${wins === 1 ? 'win' : 'wins'}</p>` : ''
+    // Stats opens straight from the card. A stopped adventure shows it read only from its newest save.
+    const stats = game.archived ? '' : `<a class="card-stats" href="${gameUrl(game.id)}stats" aria-label="Stats for ${esc(game.name)}">Stats</a>`
     const recent = (summary.recent_activity || []).slice(0, 3)
     const log = recent.length ? `<section class="card-log" aria-label="Recent activity, ${esc(game.name)}"><h3 class="micro">Recent activity</h3><ol>${recent.map(row => `<li><time datetime="${esc(new Date(row.time * 1000).toISOString())}">${esc(new Date(row.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}))}</time><span>${esc(row.message)}</span></li>`).join('')}</ol></section>` : ''
     const resources = '<dl class="card-resources" aria-label="Resource usage" aria-live="off"><div><dt title="100% CPU means one fully used processor core">CPU (1 core)</dt><dd data-usage="cpu">Measuring…</dd></div><div><dt title="Resident memory for this simulation, excluding the shared library process">Memory</dt><dd data-usage="memory">Measuring…</dd></div><div><dt title="Simulated seconds per real second, measured over the latest health-check interval">Actual speed</dt><dd data-usage="speed">Measuring…</dd></div></dl>'
@@ -319,7 +323,7 @@
     ].join('')
     const menuId = `card-menu-${id}`
     const more = `<div class="card-more"><button type="button" class="key card-more-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="More actions for ${name}">More</button><div class="card-menu" id="${menuId}" role="menu" aria-label="More actions for ${name}" hidden>${items}</div></div>`
-    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}">${name}</h2><p class="card-activity">${esc(activity)}</p>${league}${resources}${log}${failure}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open">${main}${settings}${more}</div></div></article>`
+    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}">${name}</h2><p class="card-activity">${esc(activity)}</p>${league}${stats}${resources}${log}${failure}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open">${main}${settings}${more}</div></div></article>`
   }
   function stoppedLede(game) {
     if (game.archived) return 'Archived adventures keep all their saves. Restore it from the library to play again.'
@@ -372,6 +376,8 @@
       // A refresh redraws a card whose summary changed. Keep its More menu open through that.
       const reopen = openMenu && previous?.querySelector(`#${CSS.escape(openMenu)}`) ? openMenu : null
       const focused = reopen && previous.contains(document.activeElement) ? document.activeElement.dataset.action || 'toggle' : null
+      // Any other card control with focus gets it back on its redrawn copy.
+      const control = !reopen && previous?.contains?.(document.activeElement) ? CARD_CONTROLS.find(selector => document.activeElement.matches(selector)) : null
       // A redraw keeps the picture already on the card. A new one would show the frame the page
       // first loaded, since the browser reuses an image it already has for the same address.
       const picture = previous?.querySelector('.card-screen img')
@@ -386,6 +392,13 @@
           const target = focused === 'toggle' ? toggle : document.getElementById(reopen)?.querySelector(`[data-action="${focused}"]`)
           target?.focus()
         }
+      }
+      if (control) {
+        // A Start key that became Open adventure, or a key now disabled, hands focus to the main key.
+        const redrawn = container.querySelector(`[data-adventure-id="${game.id}"]`)
+        const target = redrawn?.querySelector(control)
+        const usable = target && !target.disabled ? target : redrawn?.querySelector('.key--primary')
+        usable?.focus({preventScroll: true})
       }
       cardSignatures.set(game.id, markup)
       updateResources(container.querySelector(`[data-adventure-id="${game.id}"]`), game)
