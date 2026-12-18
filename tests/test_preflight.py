@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -275,10 +276,12 @@ def merging(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, 'pull_request', lambda number: {
         'headRefOid': HEAD, 'title': 'Fix a thing', 'body': 'What it does.\n\nNo baseline moved.'})
     calls = []
+    gate_exit = []
     monkeypatch.setattr(preflight.subprocess, 'run', lambda command, **_: calls.append(command) or
-                        subprocess.CompletedProcess(command, 0))
+                        subprocess.CompletedProcess(command, gate_exit[0] if gate_exit and 'check-gates' in command else 0))
 
-    def merge(report, *flags):
+    def merge(report, *flags, gate=0):
+        gate_exit[:] = [gate]
         if report is not None:
             (data / 'preflight').mkdir(parents=True)
             (data / 'preflight' / f'{HEAD}.json').write_text(json.dumps(report), encoding='utf-8')
@@ -287,11 +290,22 @@ def merging(tmp_path, monkeypatch):
     return merge
 
 
+GATE = [sys.executable, str(preflight.ROOT / 'tools' / 'release.py'), 'check-gates', '--repo', 'afk-sapien/PokeSim',
+        '--event', 'pull_request', '--sha', HEAD, '--rerun']
+
+
 def test_the_merge_squashes_the_head_it_checked_with_the_pull_requests_title_and_body(merging):
+    # The CI gate of the pull request's own runs passes first, rerunning a job that got no runner once.
     # The body replaces the commit list gh would write, and with it the Co-authored-by line.
     assert merging(PASSED) == 0
-    assert merging.calls == [['gh', 'pr', 'merge', '885', '--squash', '--match-head-commit', HEAD,
-                              '--subject', 'Fix a thing (#885)', '--body', 'What it does.\n\nNo baseline moved.']]
+    assert merging.calls == [GATE, ['gh', 'pr', 'merge', '885', '--squash', '--match-head-commit', HEAD,
+                                    '--subject', 'Fix a thing (#885)', '--body', 'What it does.\n\nNo baseline moved.']]
+
+
+def test_the_merge_refuses_a_head_whose_ci_gate_failed(merging):
+    with pytest.raises(SystemExit, match=re.escape('the CI gate on bbbbbbb did not pass, so it is not merged')):
+        merging(PASSED, gate=1)
+    assert merging.calls == [GATE]
 
 
 @pytest.mark.parametrize('report, refusal', [

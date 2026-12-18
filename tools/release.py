@@ -809,6 +809,12 @@ def jobs_of(repo, run_id, token):
         page += 1
 
 
+def github_token():
+    """GH_TOKEN, or else the token of the account gh is logged in as."""
+    return os.environ.get('GH_TOKEN') or subprocess.run(['gh', 'auth', 'token'], check=True, capture_output=True,
+                                                        text=True).stdout.strip()
+
+
 def runner_fault(job):
     """True for a job GitHub found no runner for: it ended cancelled or failed with no runner name and no steps.
 
@@ -963,7 +969,7 @@ def check_release_gates(arguments):
     main, in push mode; and at the deadline. On main it first leaves Rerun failed main 120 s to rerun a failed
     first attempt.
     """
-    token = os.environ['GH_TOKEN']
+    token = github_token()
     deadline = time.monotonic() + arguments.timeout
     if arguments.tree:
         problems = local_problems(arguments.tree)

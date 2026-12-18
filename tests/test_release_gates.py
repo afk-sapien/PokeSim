@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import re
+import subprocess
 from urllib.error import HTTPError
 
 import pytest
@@ -523,6 +524,18 @@ def test_with_a_release_the_gate_also_waits_until_it_is_published(monkeypatch, c
         'release v0.7.14: wait: v0.7.14 is still a draft https://example.test/release',
         'release v0.7.14: ok: v0.7.14 is published https://example.test/release']
     assert out[-1] == f'All required checks passed for {SHA}'
+
+
+def test_without_gh_token_the_gate_uses_the_gh_login(monkeypatch):
+    # The merge and deploy tools call the gate from a shell that is logged in to gh but sets no GH_TOKEN.
+    asked = []
+    monkeypatch.delenv('GH_TOKEN', raising=False)
+    monkeypatch.setattr(release.subprocess, 'run', lambda command, **_: asked.append(command) or
+                        subprocess.CompletedProcess(command, 0, stdout='from-gh\n'))
+    assert release.github_token() == 'from-gh'
+    assert asked == [['gh', 'auth', 'token']]
+    monkeypatch.setenv('GH_TOKEN', 'from-env')
+    assert release.github_token() == 'from-env'
 
 
 def test_python_install_workflow_has_no_unused_reusable_entry():
