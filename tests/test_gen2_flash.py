@@ -87,28 +87,62 @@ def test_the_flash_step_reaches_elder_li(real_data):
 
 
 # The hosted champions passed Violet City before the story took Flash there, and the story never walks
-# back for it, so every dark cave stayed dark for them. The postgame gifts rung fetches it instead.
-def gift_policy():
+# back for it, so every dark cave stayed dark for them. The postgame gifts rung fetches it instead, but only
+# for a dark trip: standing in an unlit dark cave, or with the goal under way ending in one.
+DARK, LIT, TOWER = 1, 2, 3
+
+
+def gift_policy(goal=None):
     from pokesim.gen2.policy import Goal
     people = []
-    return SimpleNamespace(people=people, monitor_tables={}, clock=0, collection={}, data=SimpleNamespace(game='gold'),
+    data = SimpleNamespace(game='gold', maps={DARK: {'palette': 'PALETTE_DARK'}, LIT: {'palette': 'PALETTE_AUTO'},
+                                              TOWER: {'palette': 'PALETTE_AUTO'}},
+                           map_ids={'UNION_CAVE_1F': DARK, 'ROUTE_27': LIT, 'SPROUT_TOWER_3F': TOWER})
+    return SimpleNamespace(people=people, monitor_tables={}, clock=0, collection={}, data=data, goal=goal,
                            person=lambda snap, key, label, map_name, script:
                            people.append((key, map_name, script)) or Goal(key, label, map_name, 0, 0))
 
 
-def champion(*taken, badges=255):
+def champion(*taken, badges=255, map=DARK, flash=False):
     # The party and every box are full, which holds back every Pokémon gift but not an HM.
     flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', *taken}
     return SimpleNamespace(badges=badges, party=[SimpleNamespace(egg=False)] * 6, box_counts=(20,) * 14, active_box=0,
-                           stored=[], pockets={}, event=lambda flag: flag in flags)
+                           stored=[], pockets={}, event=lambda flag: flag in flags, map=map, flash=flash)
 
 
-def test_a_champion_without_hm05_walks_to_elder_li_for_it():
+def test_a_champion_in_a_dark_cave_without_hm05_walks_to_elder_li_for_it():
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import gifts
     run = gift_policy()
     assert gifts(run, champion(), Goal).key == 'gift_hm05'
     assert run.people == [('gift_hm05', 'SPROUT_TOWER_3F', 'SageLiScript')]
+
+
+def test_a_goal_that_ends_in_a_dark_cave_fetches_flash_first():
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import gifts
+    run = gift_policy(Goal('legend', 'Catch a legend', 'UNION_CAVE_1F', 0, 0))
+    assert gifts(run, champion(map=LIT), Goal).key == 'gift_hm05'
+
+
+def test_the_walk_to_elder_li_goes_on_outside_the_cave():
+    # Once out of the cave the walk to Sprout Tower is still the goal, so it is not dropped halfway.
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import gifts
+    run = gift_policy(Goal('gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 0, 0))
+    assert gifts(run, champion(map=LIT), Goal).key == 'gift_hm05'
+
+
+def test_away_from_a_dark_trip_the_flash_gift_waits():
+    # Training, gifts and the PC are never cut into for Flash: outside a dark trip the rung offers nothing for it.
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import gifts
+    run = gift_policy(Goal('collection_train', 'Train', 'ROUTE_27', 0, 0))
+    assert gifts(run, champion(map=LIT), Goal) is None
+    # A dark cave Flash already lights needs nothing.
+    assert gifts(run, champion(flash=True), Goal) is None
+    assert gifts(gift_policy(), champion(map=LIT), Goal) is None
+    assert run.people == []
 
 
 def test_the_flash_gift_needs_the_zephyr_badge_and_is_taken_once():
