@@ -89,18 +89,19 @@
     fraction($('#stats-registered'), game.owned, total)
     $('#stats-registered-note').textContent = `${number(Math.max(0, total - game.owned))} to go, ${number(game.seen)} seen`
     fraction($('#stats-badges'), (game.badges || []).length, game.badge_total || badgeTotal)
-    renderParty(game.party || [])
+    // A stopped adventure trains no one, so its card carries no Training tag.
+    renderParty(game.party || [], stopped ? null : state.strategy?.trainee)
   })
 
-  // Who is travelling, drawn by party.js from the live state: portrait, name, level and
-  // experience, and only the cards the party fills.
+  // Who is travelling, drawn by party.js from the live state: portrait, name, species, level and
+  // experience, and only the cards the party fills. The planner names the slot in training, if any.
   let partySignature = ''
-  function renderParty(party) {
-    const signature = JSON.stringify(party)
+  function renderParty(party, trainee) {
+    const signature = JSON.stringify([party, trainee])
     if (signature === partySignature) return
     partySignature = signature
     $('#stats-party-count').textContent = party.length ? `${party.length} in the party` : 'No party yet'
-    $('#stats-party').innerHTML = PartyCards.html(party, {brief: true})
+    $('#stats-party').innerHTML = PartyCards.html(party, {brief: true, trainee: Number.isInteger(trainee) ? trainee : null})
     globalThis.Panel?.fitSprites?.($('#stats-party'))
   }
 

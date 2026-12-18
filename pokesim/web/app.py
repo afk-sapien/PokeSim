@@ -151,9 +151,9 @@ def without_stored_pokemon(status):
     return {**status, 'game': {**game, 'storage': {key: value for key, value in storage.items() if key != 'pokemon'}}}
 
 
-# The plan fields the live page draws. The rest of the plan, the Red, Blue and Yellow collection
+# The plan fields the Live and Stats pages draw. The rest of the plan, the Red, Blue and Yellow collection
 # list above all, is for the Pokédex, the bots and tools, which read the default view.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee')
 
 
 def live_view(status):

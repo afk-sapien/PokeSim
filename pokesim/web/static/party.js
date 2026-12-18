@@ -46,25 +46,28 @@
 
   // Portrait, name, species, level and experience, the species on its own row as on Live. An Egg
   // shows its cycles and the steps they take in the party, 256 a cycle, in place of a species and level.
-  function briefCard(mon) {
+  // The partner in training (training) carries a Training tag after its species.
+  function briefCard(mon, training) {
     mon = types().asEgg(mon)
     const name = nameOf(mon)
-    const species = mon.egg ? '' : `<div class="mon-id"><span class="micro">${esc(mon.name)}</span></div>`
+    training = training && !mon.egg
+    const species = mon.egg ? '' : `<div class="mon-id"><span class="micro">${esc(mon.name)}</span>${training ? '<span class="tag tag--trainee">Training</span>' : ''}</div>`
     const cycles = mon.egg_cycles
     const lower = mon.egg
       ? `<p class="mon-egg"><span>${Number.isFinite(cycles) ? `${fmt(cycles)} egg ${cycles === 1 ? 'cycle' : 'cycles'}` : 'Hatch time unknown'}</span>${Number.isFinite(cycles) ? `<span class="note">About ${fmt(cycles * 256)} steps</span>` : ''}</p>`
       : `<div class="mon-meters"><div class="meter-row"><span class="micro">XP</span>${meter(clamp(mon.experience?.percent), 'signal', `${esc(name)} progress to next level`)}<span class="value">${xpText(mon.experience)}</span></div></div>`
-    return `<li class="mon mon--brief${mon.egg ? ' mon--egg' : ''}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${mon.egg ? '' : `<span class="lv"><em>LV</em>${mon.level}</span>`}</div>${species}${lower}</div></li>`
+    return `<li class="mon mon--brief${mon.egg ? ' mon--egg' : ''}${training ? ' mon--trainee' : ''}"><div class="mon-plate"><div class="plate plate--bay ${types().portraitClass(mon.type_names)}">${sprite(mon)}</div></div><div class="mon-body"><div class="mon-head"><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${mon.egg ? '' : `<span class="lv"><em>LV</em>${mon.level}</span>`}</div>${species}${lower}</div></li>`
   }
 
   // The cards for ``party`` as HTML. Live (brief false) keeps a bay for each of the six slots,
-  // and Stats (brief true) draws only the Pokémon travelling.
-  function html(party, {brief = false} = {}) {
+  // and Stats (brief true) draws only the Pokémon travelling. ``trainee`` is the party slot in
+  // training, or null when none is.
+  function html(party, {brief = false, trainee = null} = {}) {
     if (!party.length) return firstPartner
     // A Pokémon on the naming screen is counted before the cartridge writes its stats,
     // so show the slot as arriving rather than as a fainted level 0 nobody.
     const cards = party.map((mon, index) => mon.pending ? openBay(index, `Slot ${slotNo(index)}`, 'Joining the team…')
-      : brief ? briefCard(mon) : fullCard(mon, index)).join('')
+      : brief ? briefCard(mon, index === trainee) : fullCard(mon, index)).join('')
     if (brief) return cards
     return cards + Array.from({length: Math.max(0, 6 - party.length)}, (_, slot) =>
       openBay(party.length + slot, `Slot ${slotNo(party.length + slot)}`, 'Room for one more')).join('')

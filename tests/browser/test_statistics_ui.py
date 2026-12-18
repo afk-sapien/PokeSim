@@ -1,5 +1,6 @@
 """Journal subpages show durable stats at phone and desktop sizes."""
 from dataclasses import replace
+import re
 import time
 
 import pytest
@@ -224,6 +225,38 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#party .move .nm')).to_have_text('Tackle')
     expect(page.locator('#party .dv')).to_have_attribute('aria-label', 'DV rating 3 of 4')
     expect(page.locator('#party [role="meter"]')).to_have_count(2)
+
+
+@pytest.mark.parametrize('width', [1280, 320])
+def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    first = original()['game']['party'][0]
+    party = [first, {**first, 'nick': 'SECOND'}, {**first, 'egg': True, 'egg_cycles': 3}]
+    state = {'trainee': 1, 'stopped': False}
+
+    def status():
+        base = original()
+        return {**base, 'stopped': state['stopped'], 'game': {**base['game'], 'party': party},
+                'strategy': {**(base.get('strategy') or {}), 'trainee': state['trainee']}}
+    monkeypatch.setattr(emu, 'status', status)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(cards).to_have_count(3)
+    # Only the partner the planner names carries the tag and the signal edge, after its species.
+    expect(cards.nth(1)).to_have_class(re.compile(r'\bmon--trainee\b'))
+    expect(cards.nth(1).locator('.mon-id')).to_have_text(f"{first['name']}Training")
+    expect(page.locator('#stats-party .mon--trainee')).to_have_count(1)
+    expect(page.locator('#stats-party .tag--trainee')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # An Egg never trains, no slot is in training, and a stopped adventure trains no one.
+    for trainee, stopped in ((2, False), (None, False), (1, True)):
+        state.update(trainee=trainee, stopped=stopped)
+        page.reload()
+        expect(page.locator('#stats-playback')).to_have_text('Stopped' if stopped else 'Running')
+        expect(cards).to_have_count(3)
+        expect(page.locator('#stats-party .mon--trainee, #stats-party .tag--trainee')).to_have_count(0)
 
 
 def test_recent_progress_offers_a_window_since_the_last_visit(page, game):

@@ -186,6 +186,15 @@ def trainee_index(policy, snapshot):
     return None if mon is None else snapshot.party.index(mon)
 
 
+def training_slot(policy, snapshot):
+    """The party slot of the Pokémon training now, for the pages, or None: another goal runs (kinds.running), no
+    training project is set or the trainee waits in the PC."""
+    rules, _ = kinds.running(policy.collection)
+    if rules is None or rules.kind not in (kinds.TRAINING.kind, kinds.TERMINAL.kind, kinds.ACTIVITIES['train'].kind):
+        return None
+    return trainee_index(policy, snapshot)
+
+
 def trainee_slot(policy, snapshot):
     """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle.
 

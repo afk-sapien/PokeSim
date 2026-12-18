@@ -627,6 +627,10 @@
    An Egg has no species row, so its cycles take the rest of the card. */
 .stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
 .stats-party .mon--egg .mon-body { grid-template-rows: auto 1fr }
+/* The partner in training: a signal edge and a Training tag after its species. */
+.stats-party .mon--trainee { border-color: var(--signal) }
+.stats-party .tag--trainee { color: var(--signal) }
+.stats-party .tag--trainee { border-color: var(--signal) }
 .mon-egg { display: grid }
 .mon-egg { gap: 2px }
 .mon-egg { align-content: center }
