@@ -175,6 +175,35 @@ def test_large_counters_survive_restart(tmp_path):
     assert reopened.value['counters']['steps'] == 10_000_000_000
 
 
+def test_comparison_counts_each_generation_against_its_own_pokedex():
+    # Red, Blue and Yellow read a shiny from the DVs. Gold, Silver and Crystal flag it.
+    shiny_dvs, plain_dvs = [0, 10, 10, 10, 10], [15, 15, 15, 15, 15]
+    red = {'league_rewards': {'wins': 4}, 'game': {'owned': 140, 'hall_of_fame_count': 1, 'party': [{'dvs': shiny_dvs}],
+                                                   'storage': {'pokemon': [{'dvs': plain_dvs}, {'dvs': shiny_dvs}]}}}
+    assert statistics.comparison(red, gen2=False) == {'registered': 140, 'dex_total': 151, 'shinies_held': 2, 'league_wins': 4}
+    # An Egg is not held yet, and without a rewards ledger the Hall of Fame count stands in.
+    gold = {'game': {'owned': 219, 'dex_total': 251, 'hall_of_fame_count': 2,
+                     'party': [{'shiny': True}, {'shiny': True, 'egg': True}], 'storage': {'pokemon': [{'shiny': False}]}}}
+    assert statistics.comparison(gold, gen2=True) == {'registered': 219, 'dex_total': 251, 'shinies_held': 1, 'league_wins': 2}
+    # Before the game is read there is nothing to compare.
+    assert statistics.comparison({}, gen2=False) is None
+    assert statistics.comparison({'game': {'map_name': 'Pallet Town'}}, gen2=True) is None
+
+
+def test_the_supervisor_summary_carries_the_figures_with_level_100_species_from_the_newest_progress_row(tmp_path):
+    from pokesim.state import tracking
+    store = Store(tmp_path)
+    state = {'speed': 1, 'game': {'owned': 151, 'party': [], 'storage': {'pokemon': []}}}
+    client = TestClient(create_app(SimpleNamespace(status=lambda: state), store))
+    assert client.get('/api/summary').json()['collection']['level100_species'] is None
+    with store.transaction() as db:
+        tracking.add_progress_row(db, 2.0, (8, 151, 151, 1, 42, 0))
+    figures = client.get('/api/summary').json()['collection']
+    assert figures == {'registered': 151, 'dex_total': 151, 'shinies_held': 0, 'league_wins': None, 'level100_species': 42}
+    state['game'] = {'map_name': 'Pallet Town'}
+    assert client.get('/api/summary').json()['collection'] is None
+
+
 def test_malformed_and_stale_collection_does_not_become_zero(tmp_path):
     store = Store(tmp_path)
     tracker = statistics.StatisticsTracker(store)

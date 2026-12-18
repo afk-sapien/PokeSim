@@ -273,6 +273,22 @@ def test_both_generations_fill_the_same_user_visible_fields(tmp_path, gen2_data)
     assert gen2['statistics']['marathon']['total_checkpoints'] == 10
 
 
+def test_both_generations_send_the_figures_the_library_compares(tmp_path, gen2_data):
+    # The supervisor stores these from /api/summary for the Library cards and the Statistics comparison.
+    red, red_store = gen1_adventure(tmp_path)
+    gold, gold_store = gen2_adventure(tmp_path, gen2_data)
+    try:
+        gen1, gen2 = (TestClient(create_app(emu, store)).get('/api/summary').json()['collection']
+                      for emu, store in ((red, red_store), (gold, gold_store)))
+    finally:
+        red_store.close()
+        gold_store.close()
+    for figures in (gen1, gen2):
+        assert set(figures) == {'registered', 'dex_total', 'shinies_held', 'league_wins', 'level100_species'}
+        assert all(isinstance(value, int) for value in figures.values()), figures
+    assert (gen1['dex_total'], gen2['dex_total']) == (151, 251)
+
+
 def test_gen2_sales_contest_catches_and_session_trades_reach_the_pages(tmp_path, gen2_data):
     """A vending machine sale, a kept contest Pokémon and a two-trade cable session, each through its
     own hook, fill Purchased, Caught and both trade counts, and Caught agrees with Total caught."""
