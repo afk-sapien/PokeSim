@@ -225,7 +225,7 @@ class Shop(Errand):
             return policy.person(snapshot, 'buy_balls', 'Restock adventure supplies', data.maps[mid]['constant'], script), None
         choices = []
         for priority, (key, names, amount) in enumerate(requests):
-            reserve = ledger.held_money(data, snapshot, key)
+            reserve = ledger.buy_reserve(policy, snapshot, key)
             for mid, entry in data.maps.items():
                 if entry['region'] != policy.travel_region(snapshot) or not entry['shops']:
                     continue
