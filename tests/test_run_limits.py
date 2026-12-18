@@ -99,6 +99,16 @@ def test_a_long_setup_does_not_end_the_run(tmp_path, workers):
     assert re.search(r'\b2 passed in ', output), output[-3000:]
 
 
+@pytest.mark.parametrize('workers', ('0', '2'))
+def test_a_slow_collection_does_not_end_the_run(tmp_path, workers):
+    # The stall clock started when pytest did, so a runner slower to collect than the stall limit ended the run
+    # before its first test (PR 940's macOS Intel job). The clock now starts when collection ends.
+    slow = 'import time\n\ntime.sleep(10)\n\ndef test_quick():\n    pass\n'
+    code, output, _ = run(tmp_path, slow, '-n', workers, '--stall-minutes', '0.1')
+    assert code == pytest.ExitCode.OK, output[-3000:]
+    assert 'run limits' not in output, output[-3000:]
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows reports an access violation')
 def test_a_worker_that_segfaults_ends_the_run_with_its_text_and_its_last_tests(tmp_path):
     code, output, seconds = run(tmp_path, f'{BEFORE}def test_dies():\n    faulthandler._sigsegv()\n{AFTER}', '-n', '1')
