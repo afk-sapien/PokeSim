@@ -528,3 +528,56 @@ def test_a_backup_goes_ahead_while_a_committed_trade_waits_to_finish(tmp_path):
         assert manager.registry.transaction(tid)['phase'] == 'recovering'
     finally:
         manager.close()
+
+
+def test_a_restored_backup_finishes_the_committed_trade_it_kept(tmp_path):
+    from pokesim.app.backup import restore_backup
+    manager = Manager(tmp_path / 'library', child_factory=FakeChild)
+    try:
+        tid = committed_trade(manager)
+        before = manager.registry.transaction(tid)
+        made = create_backup(manager)
+    finally:
+        manager.close()
+    restored = restore_backup(made['path'], tmp_path / 'restored')
+    manager = Manager(restored, child_factory=FakeChild)
+    try:
+        row = manager.registry.transaction(tid)
+        assert {key: row[key] for key in ('plan', 'decision', 'phase', 'result', 'error')} == {
+            key: before[key] for key in ('plan', 'decision', 'phase', 'result', 'error')}
+        attempt = restored / 'interactions' / tid / 'attempts' / row['plan']['attempt_id']
+        assert (attempt / 'plan.json').read_text(encoding='utf-8') == '{"left": "kept"}'
+        # Both sides answer now, so recovery applies and releases the trade on each.
+        told = []
+
+        def answer(aid, operation, data=None, recovery=False):
+            told.append((operation, aid))
+            return {'apply': {'phase': 'applied', 'decision': 'COMMIT'}, 'release': {'phase': 'released'}}[operation]
+        manager.coordinator._request = answer
+        assert manager.coordinator.recover_one(tid)['phase'] == 'completed'
+        games = row['plan']['participants']
+        assert told == [('apply', aid) for aid in games] + [('release', aid) for aid in games]
+    finally:
+        manager.close()
+
+
+def test_a_committed_trade_that_waits_still_holds_trades_cancel_and_a_running_recovery(tmp_path):
+    from pokesim.app.coordinator import Waiting
+    from pokesim.app.errors import Conflict
+    manager = Manager(tmp_path, child_factory=FakeChild)
+    try:
+        tid = committed_trade(manager)
+        create_backup(manager)
+        left, right = manager.registry.transaction(tid)['plan']['participants']
+        selection = {'left_id': left, 'right_id': right, 'left_key': '0', 'right_key': '1'}
+        with pytest.raises(Waiting, match='Resolve the current Cable Club exchange'):
+            manager.coordinator._admit(identifier(), selection)
+        with pytest.raises(Conflict, match='committed and must finish recovery'):
+            manager.coordinator.cancel(tid)
+        # A recovery that is running now is under way, so the backup waits for it.
+        with manager.coordinator.execution:
+            with pytest.raises(Conflict, match='still under way'):
+                create_backup(manager)
+        assert manager.suspended is False and manager.registry.transaction(tid)['phase'] == 'recovering'
+    finally:
+        manager.close()
