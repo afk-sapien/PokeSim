@@ -15,7 +15,7 @@ import zipfile
 from fastapi.testclient import TestClient
 import pytest
 
-from pokesim import desktop_setup
+from pokesim import config, desktop_setup
 from pokesim.app import backup as backups
 from pokesim.app.backup import create_backup, expanded_size, inspect_backup, load_backup_adventure, restore_backup
 from pokesim.app.errors import Conflict
@@ -188,6 +188,10 @@ def test_a_load_killed_mid_copy_leaves_no_copy_and_its_retry_makes_one(tmp_path,
     the same request makes one whole copy."""
     root, raw = tmp_path / 'library', b'backup-test-cartridge'
     monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Pokémon Red')
+    # A run with no cartridge at ROM_PATH has the reopened Manager point it at this library's fake Red
+    # one. Later tests in the worker must not read that, so both go back at the end.
+    monkeypatch.setattr(config, 'ROM_PATH', config.ROM_PATH)
+    monkeypatch.setenv('ROM_PATH', str(config.ROM_PATH))
     manager = Manager(root, 'http://testserver')
     try:
         original = manager.registry.create('Original', manager.assets.install_rom(raw)['id'], {'speed': 4},
