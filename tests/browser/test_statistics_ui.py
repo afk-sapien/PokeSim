@@ -684,3 +684,87 @@ def test_goal_panel_shows_the_current_goal_shares_and_stand_downs(page, game, wi
     expect(page.locator('[data-goal="hunt"]')).to_contain_text('5%')
     expect(page.locator('[data-stand-down="hunt:25"]')).to_contain_text('2 in a row')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+SAVED = 1796126400  # noon UTC on 1 Dec 2026, a day in every time zone
+ADVENTURES = [
+    {'id': 'example', 'name': 'Red', 'version': 'red', 'state': 'running', 'archived': False, 'summary': {
+        'collection': {'registered': 151, 'dex_total': 151, 'level100_species': 40, 'shinies_held': 3,
+                       'league_wins': 1204, 'as_of': SAVED}}},
+    {'id': 'gold-one', 'name': 'Gold', 'version': 'gold', 'state': 'stopped', 'archived': False, 'summary': {
+        'collection': {'registered': 219, 'dex_total': 251, 'level100_species': 2, 'shinies_held': 0,
+                       'league_wins': 7, 'as_of': SAVED}}},
+    {'id': 'blue-new', 'name': 'Blue', 'version': 'blue', 'state': 'stopped', 'archived': False, 'summary': {}},
+    {'id': 'old', 'name': 'Archived', 'version': 'yellow', 'state': 'stopped', 'archived': True, 'summary': {
+        'collection': {'registered': 9, 'dex_total': 151}}},
+]
+
+
+def managed_statistics(page, url, adventures, *, base='/games/example', viewer=False):
+    """The Statistics page as a Library or a view link serves it, with this adventure list behind it."""
+    from pokesim.web.pages import render_game_page
+    html = render_game_page('statistics.html', base_path=base, adventure_id='example', adventure_name='Red',
+                            viewer=viewer)
+    page.route(f'**{base}/**', lambda route: route.continue_(url=route.request.url.replace(base + '/', '/')))
+    page.route('**/managed-stats', lambda route: route.fulfill(body=html, content_type='text/html'))
+    asked = []
+    page.route('**/api/v1/adventures', lambda route: (asked.append(1), route.fulfill(json={'adventures': adventures})))
+    page.goto(url + '/managed-stats')
+    return asked
+
+
+@pytest.mark.parametrize('width', [1280, 390])
+def test_adventures_side_by_side_each_against_its_own_pokedex(page, game, width):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': width, 'height': 900})
+    managed_statistics(page, url, ADVENTURES)
+    section = page.locator('#adventure-compare')
+    expect(section).to_be_visible()
+    rows = section.locator('tbody tr')
+    # An archived adventure stays off, as in the switcher.
+    expect(rows).to_have_count(3)
+    current = rows.nth(0)
+    expect(current).to_have_class('compare-row compare-row--current')
+    expect(current.get_by_role('link', name='Red', exact=True)).to_have_attribute('aria-current', 'page')
+    expect(current).to_contain_text('Current')
+    expect(current).to_contain_text('Running')
+    expect(current).to_contain_text('151/151')
+    expect(current).to_contain_text('1,204')
+    stopped = rows.nth(1)
+    expect(stopped.get_by_role('link', name='Gold', exact=True)).to_have_attribute('href', '/games/gold-one/stats')
+    expect(stopped).to_contain_text('Pokémon Gold')
+    expect(stopped).to_contain_text('Last saved ')
+    expect(stopped).to_contain_text('2026')
+    expect(stopped).to_contain_text('219/251')
+    expect(stopped).to_contain_text('87%')
+    expect(stopped.locator('[data-label="Level 100 species"]')).to_have_text('2/251')
+    expect(stopped.locator('[data-label="Shinies held"]')).to_have_text('0')
+    expect(stopped.locator('[data-label="League wins"]')).to_have_text('7')
+    expect(stopped.get_by_role('progressbar')).to_have_attribute('aria-label', 'Gold: 219 of 251 registered')
+    expect(rows.nth(2)).to_contain_text('No figures read yet.')
+    expect(rows.nth(2)).to_contain_text('Stopped')
+    expect(section.locator('[aria-current]')).to_have_count(1)
+    # Nothing ranks them.
+    assert not re.search(r'\b(best|winner|rank|ranked|top|leader)\b', section.inner_text(), re.IGNORECASE)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+@pytest.mark.parametrize('case', ['alone', 'view link', 'standalone'])
+def test_adventures_side_by_side_hides_with_one_adventure_a_view_link_or_a_standalone_install(page, game, case):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': 1280, 'height': 900})
+    if case == 'standalone':
+        asked = []
+        page.route('**/api/v1/adventures', lambda route: (asked.append(1), route.fulfill(json={'adventures': ADVENTURES})))
+        page.goto(url + '/stats')
+    elif case == 'view link':
+        asked = managed_statistics(page, url, ADVENTURES, base='/view/example', viewer=True)
+    else:
+        # The current adventure and an archived one: one to show, so nothing to set beside it.
+        asked = managed_statistics(page, url, [ADVENTURES[0], ADVENTURES[3]])
+    expect(page.locator('main')).to_be_visible()
+    page.wait_for_load_state('networkidle')
+    expect(page.locator('#adventure-compare')).to_be_hidden()
+    expect(page.locator('#adventure-compare-rows tr')).to_have_count(0)
+    # A view link and a standalone install never ask for the list.
+    assert len(asked) == (1 if case == 'alone' else 0)

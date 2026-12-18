@@ -771,3 +771,70 @@
 @media (max-width: 640px) {
   .stats-overview .readout:not(.readout--missing), .stats-recent .readout:not(.readout--missing), .stats-activity .readout:not(.readout--missing), #collection-details .readout:not(.readout--missing) { font-size: 16px }
 }
+
+/* Adventures side by side: one row each, every figure against that adventure's own Pokédex.
+   The current adventure has a signal edge and tag. On a phone each row stacks its name over
+   a two by two grid of figures, each labelled. */
+.compare-table { width: 100% }
+.compare-table { border-collapse: separate }
+.compare-table { border-spacing: 0 }
+.compare-table { background: var(--panel) }
+.compare-table { border: var(--hair) solid var(--rule) }
+.compare-table th, .compare-table td { padding: var(--s3) }
+.compare-table th, .compare-table td { text-align: left }
+.compare-table th, .compare-table td { vertical-align: top }
+.compare-table th, .compare-table td { border-bottom: var(--hair) solid var(--rule-faint) }
+.compare-table tbody tr:last-child > * { border-bottom: 0 }
+.compare-table thead { background: var(--panel-2) }
+.compare-table thead th { font: var(--f-label) / 1.5 var(--font-mono) }
+.compare-table thead th { color: var(--ink-2) }
+.compare-figure { font-variant-numeric: tabular-nums }
+.compare-name { font-weight: 400 }
+.compare-name { overflow-wrap: anywhere }
+.compare-name a { font-weight: 600 }
+.compare-current { margin-left: var(--s2) }
+.compare-current { color: var(--signal) }
+.compare-current { border-color: var(--signal) }
+.compare-version, .compare-state { display: block }
+.compare-version { margin-top: var(--s1) }
+.compare-count { font-weight: 600 }
+.compare-share { margin-left: var(--s2) }
+.compare-meter { display: block }
+.compare-meter { width: 100% }
+.compare-meter { max-width: 180px }
+.compare-meter { height: 6px }
+.compare-meter { margin-top: var(--s1) }
+.compare-meter { appearance: none }
+.compare-meter { border: 0 }
+.compare-meter { accent-color: var(--ok) }
+.compare-meter::-webkit-progress-bar { background: var(--cell-off) }
+.compare-meter::-webkit-progress-value { background: var(--ok) }
+.compare-meter::-moz-progress-bar { background: var(--ok) }
+.compare-row--current > * { background: var(--wash) }
+.compare-row--current > th { box-shadow: inset 3px 0 0 var(--signal) }
+/* The wash darkens the panel, so the quiet text on the current row steps up one ink. */
+.compare-row--current .micro, .compare-row--current .note, .compare-row--current .compare-figure::before { color: var(--ink-2) }
+@media (max-width: 640px) {
+  .compare-name a { display: inline-flex }
+  .compare-name a { align-items: center }
+  .compare-name a { min-height: 44px }
+  .compare-table, .compare-table tbody { display: block }
+  .compare-table thead { display: none }
+  .compare-table tr { display: grid }
+  .compare-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .compare-table tr { border-bottom: var(--hair) solid var(--rule-faint) }
+  .compare-table tbody tr:last-child { border-bottom: 0 }
+  .compare-table th, .compare-table td { border-bottom: 0 }
+  .compare-table th, .compare-table td { padding: var(--s2) var(--s3) }
+  .compare-name, .compare-empty { grid-column: 1 / -1 }
+  .compare-row--current { background: var(--wash) }
+  .compare-row--current { box-shadow: inset 3px 0 0 var(--signal) }
+  .compare-row--current > * { background: none }
+  .compare-row--current > th { box-shadow: none }
+  .compare-figure::before { content: attr(data-label) }
+  .compare-figure::before { display: block }
+  .compare-figure::before { font: var(--f-micro) / 1.4 var(--font-mono) }
+  .compare-figure::before { letter-spacing: var(--track-micro) }
+  .compare-figure::before { text-transform: uppercase }
+  .compare-figure::before { color: var(--ink-3) }
+}

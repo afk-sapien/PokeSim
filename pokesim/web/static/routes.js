@@ -86,7 +86,20 @@
       await new Promise(resolve => { write.oncomplete = write.onerror = write.onabort = resolve })
     } catch (_) {}
   }
-  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed}
+  // The adventures this person may open, the same list the switcher shows, for any page that names
+  // them. Null without the switcher: a view link, a standalone install or a page outside an adventure.
+  // Readers within a few seconds of each other share one answer.
+  let listed = null
+  function adventures() {
+    if (!base || !adventureId || !document.querySelector('#adventure-switcher')) return Promise.resolve(null)
+    if (!listed || Date.now() - listed.at > 5000) {
+      const answer = fetch('/api/v1/adventures', {cache: 'no-store'}).then(response => response.ok ? response.json() : null)
+      answer.catch(() => { if (listed?.answer === answer) listed = null })
+      listed = {at: Date.now(), answer}
+    }
+    return listed.answer
+  }
+  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed, adventures}
   if (!base || !adventureId) return
   document.addEventListener('DOMContentLoaded', async () => {
     const switcher = document.querySelector('#adventure-switcher')
@@ -97,10 +110,10 @@
       location.href = `/games/${encodeURIComponent(switcher.value)}${next}`
     }
     try {
-      const response = await fetch('/api/v1/adventures', {cache: 'no-store'})
-      if (!response.ok) return
-      const {adventures} = await response.json()
-      switcher.replaceChildren(...adventures.filter(game => !game.archived || game.id === adventureId).map(game => {
+      const listing = await adventures()
+      if (!listing) return
+      const {adventures: rows} = listing
+      switcher.replaceChildren(...rows.filter(game => !game.archived || game.id === adventureId).map(game => {
         const option = document.createElement('option')
         option.value = game.id
         option.textContent = `${game.name} (${game.version})`

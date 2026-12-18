@@ -142,6 +142,14 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </div>
 </details>
 </div>
+
+<section class="statistics-section" id="adventure-compare" aria-labelledby="adventure-compare-heading" hidden>
+<div class="column-head"><h2 class="legend legend--ink" id="adventure-compare-heading">Adventures side by side</h2><span class="micro">Each against its own Pokédex</span></div>
+<table class="compare-table">
+<thead><tr><th scope="col">Adventure</th><th scope="col">Registered</th><th scope="col">Level 100 species</th><th scope="col">Shinies held</th><th scope="col">League wins</th></tr></thead>
+<tbody id="adventure-compare-rows"></tbody>
+</table>
+</section>
 </main>
 
 <footer class="plate-foot">
@@ -157,5 +165,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <script src="${game_base}/static/app.js?v=pass2-1"></script>
 <script src="${game_base}/static/progress.js?v=badges-1"></script>
 <script src="${game_base}/static/statistics.js?v=goals-1"></script>
+<script src="${game_base}/static/adventure-compare.js"></script>
 </body>
 </html>
