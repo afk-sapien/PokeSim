@@ -92,6 +92,8 @@ function renderGrid() {
   const signature = JSON.stringify([rows, [...owned], [...seen], [...held], [...plan], hunting, catches, [...maxed], [...perfectSpecies], [...highQualitySpecies], [...shinySpecies], [...shinySeen]])
   if (signature === gridSignature) return
   gridSignature = signature
+  // Keep keyboard focus on the same Pokémon when a live update redraws the cards.
+  const focused = document.activeElement?.closest?.('#grid .dex-card')?.dataset.dex
   paintCards($('#grid'), rows.map((entry) => {
     const state = record(entry.dex)
     const copies = held.get(entry.dex)
@@ -107,7 +109,7 @@ function renderGrid() {
       <span class="dex-body"><strong class="dex-name">${esc(entry.name)}</strong><span class="card-types">${typeTags(entry.types)}</span>${milestoneBadges(entry.dex)}</span>
       <span class="card-counts">${counts}</span>
     </button>`
-  }), '<p class="dex-empty">Nobody matches that search. Try another name, type, or filter.</p>')
+  }), '<p class="dex-empty">Nobody matches that search. Try another name, type, or filter.</p>', focused)
   fitSprites($('#grid'))
 }
 
@@ -117,14 +119,23 @@ const FIRST_CARDS = 40
 const LATER_CARDS = 80
 const nextFrame = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0))
 let painting = 0
-function paintCards(grid, cards, empty) {
+function paintCards(grid, cards, empty, focusDex) {
   const run = ++painting
   grid.innerHTML = cards.slice(0, FIRST_CARDS).join('') || empty
   grid.removeAttribute?.('aria-busy')
+  // The card comes back in whichever batch holds it, unless focus has moved on by then.
+  const refocus = () => {
+    const card = focusDex && grid.querySelector?.(`[data-dex="${focusDex}"]`)
+    if (!card) return
+    focusDex = null
+    if (!document.activeElement || document.activeElement === document.body) card.focus({preventScroll: true})
+  }
+  refocus()
   const more = start => {
     if (run !== painting || start >= cards.length) return
     grid.insertAdjacentHTML('beforeend', cards.slice(start, start + LATER_CARDS).join(''))
     fitSprites(grid)
+    refocus()
     nextFrame(() => more(start + LATER_CARDS))
   }
   if (cards.length > FIRST_CARDS) nextFrame(() => more(FIRST_CARDS))
@@ -298,9 +309,12 @@ function copyClosed() {
 // Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
+// A live repaint may have replaced the card that opened the sheet, so find its new copy by number.
 function closeDetail() {
   openDex = null
-  detailTrigger?.focus()
+  const dex = detailTrigger?.closest?.('.dex-card')?.dataset.dex
+  const trigger = detailTrigger?.isConnected || !dex ? detailTrigger : $(`#grid [data-dex="${dex}"]`)
+  trigger?.focus()
   $('#detail').hidden = true
   $('#backdrop').hidden = true
   history.replaceState(null, '', location.pathname)

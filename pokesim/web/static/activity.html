@@ -38,8 +38,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <nav class="journal-pages" aria-label="Stats pages"><a href="${game_base}/stats">Overview</a><a href="${game_base}/stats/pokemon"${pokemon_current}>Pokémon</a><a href="${game_base}/stats/items"${items_current}>Items</a></nav>
 
-<p class="note" id="champion-shop" hidden></p>
-
 <section class="statistics-section" aria-label="Activity records">
 <div class="ledger-tools">
 <label>Search <input id="ledger-search" type="search" placeholder="Name or number" autocomplete="off"></label>
@@ -47,6 +45,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <label>Sort by <select id="ledger-sort"></select></label>
 <button class="key" id="ledger-order">Ascending</button>
 </div>
+<div class="champion-shop" id="champion-shop" hidden><p class="micro" id="shop-heading">Champion shop</p><ul class="shop-offers" id="shop-offers" aria-labelledby="shop-heading"></ul><p class="note" id="shop-note"></p></div>
 <p class="note" id="ledger-coverage"></p>
 <p class="micro" id="ledger-status" role="status">Loading records…</p>
 <div class="ledger-scroll" tabindex="0" role="region" aria-label="Statistics table, scroll for more columns">

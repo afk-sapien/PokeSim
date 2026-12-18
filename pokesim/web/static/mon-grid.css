@@ -163,6 +163,9 @@
 .pc-all-grid .pc-metrics { grid-column: 1 / -1; }
 
 .dex-empty { grid-column: 1 / -1; padding: var(--s6) 0; color: var(--ink-2); }
+/* A box with no match: the message, then the key that searches every Pokémon. */
+.pc-no-match { display: grid; justify-items: start; gap: var(--s3); }
+.pc-no-match p { margin: 0; }
 
 /* ---- badges ------------------------------------------------------------ */
 .dv-badge {

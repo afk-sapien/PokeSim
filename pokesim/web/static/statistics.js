@@ -45,12 +45,37 @@
     add(node, 'span', 'unit', `/${total}`)
   }
 
+  // Whether the live state says the adventure is stopped, which hides the hunt it last ran.
+  let stoppedNow = false
+  // The running hunt from /api/statistics: its target, where and how, and the wild encounters counted
+  // while its goal ran. A worker restart keeps the counts and restarts the game time from that moment.
+  function renderHunt() {
+    const hunt = latest?.hunt
+    const panel = $('#stats-hunt')
+    panel.hidden = !hunt || stoppedNow
+    // The hunt names where it hunts. The player can still be on the way there, so the place line
+    // would name a different map, and it steps aside while the hunt shows.
+    $('#stats-place').hidden = !panel.hidden
+    if (panel.hidden) return
+    const name = hunt.name || (hunt.species ? `#${hunt.species}` : null)
+    $('#stats-hunt-title').textContent = hunt.kind === 'shiny' ? (name ? `Shiny search for ${name}` : 'Shiny search')
+      : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
+    $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ')
+    const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
+    $('#stats-hunt-count').textContent = `${number(hunt.encounters)} wild ${hunt.encounters === 1 ? 'encounter' : 'encounters'} on this goal, ${met}${
+      hunt.seconds == null ? '' : ` · ${duration(hunt.seconds)} of game time`}`
+  }
+
   // app.js reads the live state for the rail on every page and hands each answer over, so the goal
   // here is the one the Live page shows and the page asks for nothing more.
   document.addEventListener('pokesim:state', event => {
     const {state, objective, reason, playback, planning} = event.detail
     const game = state.game
     const stopped = playback === 'Stopped'
+    if (stopped !== stoppedNow) {
+      stoppedNow = stopped
+      renderHunt()
+    }
     $('#stats-playback').textContent = playback
     // A stopped adventure reports its start-up goal, not the one it last worked on, so none is named.
     $('#stats-goal').textContent = stopped ? 'Not playing right now.'
@@ -64,10 +89,62 @@
     fraction($('#stats-registered'), game.owned, total)
     $('#stats-registered-note').textContent = `${number(Math.max(0, total - game.owned))} to go, ${number(game.seen)} seen`
     fraction($('#stats-badges'), (game.badges || []).length, game.badge_total || badgeTotal)
+    // A stopped adventure trains no one, so its card carries no Training tag.
+    renderParty(game.party || [], stopped ? null : state.strategy?.trainee)
   })
 
+  // Who is travelling, drawn by party.js from the live state: portrait, name, species, level and
+  // experience, and only the cards the party fills. The planner names the slot in training, if any.
+  let partySignature = ''
+  function renderParty(party, trainee) {
+    const signature = JSON.stringify([party, trainee])
+    if (signature === partySignature) return
+    partySignature = signature
+    $('#stats-party-count').textContent = party.length ? `${party.length} in the party` : 'No party yet'
+    $('#stats-party').innerHTML = PartyCards.html(party, {brief: true, trainee: Number.isInteger(trainee) ? trainee : null})
+    globalThis.Panel?.fitSprites?.($('#stats-party'))
+  }
+
+  // When this browser last showed this adventure's stats, in seconds. It stays in this browser: the page
+  // sends it only as the since query, which adds a window from it, and the server never keeps it. Each
+  // answered visit moves it on, so the next visit counts from this one.
+  const visitKey = `pokesim:stats-visit:${PokeSim.adventureId || PokeSim.base || 'local'}`
+  const lastVisit = (() => { try { return Number(localStorage.getItem(visitKey)) || null } catch (_) { return null } })()
+  let visitSaved = false
+  function saveVisit() {
+    if (visitSaved) return
+    visitSaved = true
+    try { localStorage.setItem(visitKey, String(Math.floor(Date.now() / 1000))) } catch (_) {}
+  }
+  if (lastVisit) $('#recent-period').append(new Option('Since last visit', 'last'))
+  const dateTime = seconds => new Date(seconds * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})
+  const PERIOD_NAMES = {day: 'in the last 24 hours', week: 'in the last 7 days', last: 'since your last visit'}
+
+  // Up to three journal entries from the period, newest first, each a link to its journal page and
+  // drawn with the Pokémon it is about, as the journal draws it.
+  function renderMoments(period, key) {
+    const list = $('#recent-moments')
+    list.replaceChildren()
+    for (const moment of period?.moments || []) {
+      const link = add(add(list, 'li', '', ''), 'a', 'stats-moment', '')
+      link.href = `${PokeSim.base}/events/${moment.id}`
+      const art = add(link, 'span', 'stats-moment-art', '')
+      if (moment.species_dex) {
+        const image = add(art, 'img', '', '')
+        Object.assign(image, {src: PokeSim.sprite(moment.species_dex), alt: '', width: 40, height: 40, loading: 'lazy'})
+      }
+      add(link, 'time', 'micro', dateTime(moment.ts)).dateTime = new Date(moment.ts * 1000).toISOString()
+      add(link, 'span', 'stats-moment-title', moment.title)
+    }
+    list.hidden = !list.children.length
+    const empty = $('#recent-moments-empty')
+    empty.hidden = !period || !list.hidden
+    empty.textContent = `No new recorded milestones ${PERIOD_NAMES[key]}.`
+  }
+
   function renderRecent() {
-    const period = latest?.recent?.[$('#recent-period').value]
+    const key = $('#recent-period').value
+    const period = latest?.recent?.[key]
     const target = $('#recent-list')
     target.replaceChildren()
     for (const [key, label] of [['catches', 'Catches and gifts'], ['league', 'League wins'], ['registered', 'Registered'], ['level100', 'Level 100 species']]) {
@@ -76,8 +153,9 @@
       const value = period?.[key]
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
+    renderMoments(period, key)
     $('#recent-note').textContent = !period ? 'Recent history is not available yet.'
-      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
+      : `${key === 'last' ? `Since your last visit, ${dateTime(period.since)}.` : 'Real-world time window.'} ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
         // The collection start is missing only when no collection record exists yet.
         period.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(period.progress_since)}.`}`
         : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
@@ -201,6 +279,7 @@
       add(card, 'p', 'note', 'No rated Pokémon available')
     }
     renderRecent()
+    renderHunt()
   }
   // The newest shinies come with every refresh and older ones load a page at a time. A refresh keeps
   // the pages already loaded until a new shiny arrives, then starts over from the newest.
@@ -448,9 +527,10 @@
     if (busy) return
     busy = true
     try {
-      const response = await PokeSim.fetch('/api/statistics', {cache: 'no-store'})
+      const response = await PokeSim.fetch(lastVisit ? `/api/statistics?since=${Math.floor(lastVisit)}` : '/api/statistics', {cache: 'no-store'})
       if (!response.ok) throw new Error('Stats unavailable')
       render(await response.json())
+      saveVisit()
     } catch (_) {
       $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }

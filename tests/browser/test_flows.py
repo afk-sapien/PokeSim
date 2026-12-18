@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from pokesim import config, desktop, desktop_setup
+from pokesim import cartridges, config, desktop, desktop_setup
 from pokesim.web.app import create_app
 from conftest import refused, serve
 
@@ -133,6 +133,11 @@ def test_desktop_upload_validation_retry_and_shutdown(page, game, tmp_path, monk
     with serve(factory) as url:
         page.goto(url + '/desktop')
         expect(page.locator('#setup')).to_be_visible()
+        # The first partners come grouped by the cartridges that offer them.
+        groups = page.locator('#starter optgroup').evaluate_all(
+            'groups => groups.map(group => [group.label, [...group.children].map(option => option.value)])')
+        assert groups == [['Red and Blue', list(cartridges.KANTO_STARTERS)], ['Yellow', list(cartridges.YELLOW_STARTERS)],
+                          ['Gold, Silver and Crystal', list(cartridges.JOHTO_STARTERS)]]
         page.locator('#rom').set_input_files({'name': 'bad.gb', 'mimeType': 'application/octet-stream', 'buffer': b'bad'})
         page.get_by_role('button', name='Start my adventure').click()
         expect(page.get_by_role('alert')).to_contain_text('This file is not a game PokeSim can play')

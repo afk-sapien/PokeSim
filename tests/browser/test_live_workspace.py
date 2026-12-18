@@ -48,12 +48,22 @@ def test_live_columns_and_partner_details(page, live_game, width):
     else:
         # Stacked, the party follows the stage.
         assert team_box['y'] >= game_box['y'] + game_box['height']
-    # The plan is its own full-width row under both.
-    assert plan_box['y'] >= max(game_box['y'] + game_box['height'], team_box['y'] + team_box['height'])
+    if width <= 640:
+        # A phone reads the current objective right under the screen, before the party.
+        assert game_box['y'] + game_box['height'] <= plan_box['y'] < plan_box['y'] + plan_box['height'] <= team_box['y']
+    else:
+        # Wider, the plan is its own full-width row under both.
+        assert plan_box['y'] >= max(game_box['y'] + game_box['height'], team_box['y'] + team_box['height'])
     assert abs(plan_box['x'] - min(game_box['x'], team_box['x'])) < 1
     assert abs(plan_box['x'] + plan_box['width'] - max(game_box['x'] + game_box['width'], team_box['x'] + team_box['width'])) < 1
     # The trainer, badge and totals summary sits above the game and party panels.
     assert trainer_box['y'] + trainer_box['height'] <= min(game_box['y'], team_box['y'])
+    # The seen count is in plain sight beside Registered, whole inside its stat.
+    seen = page.locator('#dex-seen')
+    expect(seen).to_have_text(re.compile(r'^\d+ seen$'))
+    seen_box = seen.bounding_box()
+    stat_box = page.locator('.stat', has=seen).bounding_box()
+    assert stat_box['x'] <= seen_box['x'] and seen_box['x'] + seen_box['width'] <= stat_box['x'] + stat_box['width'] + 0.5
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
     team_height = page.locator('#team').bounding_box()['height']
@@ -79,6 +89,46 @@ def test_viewer_only_live_page_keeps_the_game_visible(page, live_game, monkeypat
     expect(page.locator('#take-control')).to_be_hidden()
     expect(page.locator('#screen')).to_be_visible()
     expect(page.locator('#party-count')).to_have_text('6 / 6')
+
+
+def test_game_keys_play_only_while_the_screen_or_gamepad_has_focus(page, live_game):
+    url, emu = live_game
+    emu.press = lambda button: emu.commands.append(('press', button))
+    page.goto(url)
+    expect(page.locator('#party-count')).to_have_text('6 / 6')
+    presses = lambda: [value for name, value in emu.commands if name == 'press']
+    # Arrows and Shift on the page itself scroll and select, they do not play.
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('Shift')
+    page.keyboard.press('z')
+    # Nor from a text field, even one inside the gamepad.
+    page.locator('#manual-controls').evaluate('(element) => element.open = true')
+    page.locator('.pad-help').evaluate("(element) => element.insertAdjacentHTML('beforeend', '<input id=\"probe\" aria-label=\"Probe\">')")
+    page.locator('#probe').focus()
+    page.keyboard.press('ArrowUp')
+    page.keyboard.press('Shift')
+    page.wait_for_timeout(400)
+    assert presses() == []
+
+    def play(key, button):
+        # Each press lands in the test's emulator, which the page cannot see, so poll it from here.
+        count = len(presses())
+        page.keyboard.press(key)
+        for _ in range(100):
+            if len(presses()) > count:
+                break
+            page.wait_for_timeout(50)
+        assert presses()[count:] == [button]
+    # The focused screen takes the keys.
+    page.locator('#screen').focus()
+    play('ArrowUp', 'up')
+    play('z', 'a')
+    play('Shift', 'select')
+    # So does a focused gamepad button.
+    page.locator('.controller [data-b="left"]').focus()
+    play('ArrowLeft', 'left')
+    expect(page.locator('#screen')).to_have_attribute('tabindex', '0')
+    expect(page.locator('.keymap-note')).to_have_text('Keys play while the screen or this pad has focus. Click the screen first.')
 
 
 @pytest.mark.parametrize('width,height', [(1920, 1080), (900, 700), (390, 844)])

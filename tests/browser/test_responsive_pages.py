@@ -95,6 +95,30 @@ def test_no_page_scrolls_sideways_on_a_phone(page, game):
     expect(current).to_be_in_viewport()
 
 
+@pytest.mark.parametrize('path', ['/', '/stats'])
+@pytest.mark.parametrize('width', [320, 390])
+def test_phone_tab_strip_sits_in_the_page_gutter_and_starts_on_a_whole_tab(page, game, width, path):
+    page.set_viewport_size({'width': width, 'height': 844})
+    page.goto(game[0] + path)
+    expect(page.get_by_role('heading', level=1)).to_be_visible()
+    strip = page.locator('.rail nav[aria-label="Main navigation"]').evaluate('''nav => {
+      const box = nav.getBoundingClientRect(), tabs = [...nav.children].map(tab => tab.getBoundingClientRect())
+      const shown = tabs.filter(tab => tab.right > box.left + 1 && tab.left < box.right - 1)
+      const main = document.querySelector('main'), gutter = getComputedStyle(main)
+      return {left: box.left, right: box.right, pad: parseFloat(getComputedStyle(nav).paddingLeft),
+              content: [main.getBoundingClientRect().left + parseFloat(gutter.paddingLeft),
+                        main.getBoundingClientRect().right - parseFloat(gutter.paddingRight)],
+              first: shown[0].left, current: nav.querySelector('[aria-current]').getBoundingClientRect().toJSON()}
+    }''')
+    # The strip lines up with the page content under it, inside the 16px gutter on both sides.
+    assert strip['left'] == pytest.approx(16, abs=0.5)
+    assert [strip['left'], strip['right']] == pytest.approx(strip['content'], abs=0.5)
+    # It starts flush on a whole tab, with no padding before it, and the current tab is in view.
+    assert strip['pad'] == 0
+    assert strip['first'] == pytest.approx(strip['left'], abs=0.5)
+    assert strip['left'] - 1 <= strip['current']['left'] and strip['current']['right'] <= strip['right'] + 1
+
+
 def _live_keys(page):
     return page.evaluate('''() => {
       const deck = document.querySelector('.deck.controls')

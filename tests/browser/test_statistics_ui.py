@@ -1,5 +1,6 @@
 """Journal subpages show durable stats at phone and desktop sizes."""
 from dataclasses import replace
+import re
 import time
 
 import pytest
@@ -142,6 +143,180 @@ def test_right_now_shows_the_goal_the_live_page_shows(page, game, monkeypatch, w
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
+@pytest.mark.parametrize('width', [1280, 320])
+def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeypatch, width):
+    from pokesim.progress_events import GoalWatch, encounter
+    from pokesim.state.journal import add_encounters
+    url, store, emu, _ = game
+    clock = [1000]
+    monkeypatch.setattr(store, 'clock', lambda: clock[0], raising=False)
+    monkeypatch.setattr(store, 'goal_watch', GoalWatch(), raising=False)
+    store.goal_watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
+    with store.transaction() as db:
+        add_encounters(db, 'safari:123', 0, 1200, 3)
+    clock[0] += (2 * 3600 + 14 * 60) * 60
+    encounter(store, 123)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    hunt = page.locator('#stats-hunt')
+    expect(page.locator('#stats-hunt-title')).to_have_text('Hunting for Scyther')
+    expect(page.locator('#stats-hunt-where')).to_have_text('Safari Zone Center · Safari')
+    expect(page.locator('#stats-hunt-count')).to_have_text(
+        '1,201 wild encounters on this goal, 4 of them Scyther · 2h 14m of game time')
+    # The player is still in Viridian City, so the hunt's place stands alone and no second line names another map.
+    expect(page.locator('#stats-place')).to_be_hidden()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # A stopped adventure runs no hunt, so the last one is not shown as running, and the save's map comes back.
+    original = emu.status
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
+    page.reload()
+    expect(page.locator('#stats-playback')).to_have_text('Stopped')
+    expect(hunt).to_be_hidden()
+    expect(page.locator('#stats-place')).to_have_text(f'Saved in {emu.snapshot.map_name}.')
+    expect(page.locator('#stats-place')).to_be_visible()
+
+
+@pytest.mark.parametrize('width', [1280, 320])
+def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    party = [{**original()['game']['party'][0], 'dvs': [15, 14, 13, 12, 11],
+              'move_details': [{'name': 'Tackle', 'type': 'Normal', 'pp': 30, 'max_pp': 35}]}]
+    egg = {**party[0], 'egg': True, 'egg_cycles': 7}
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'game': {**original()['game'], 'party': party}})
+    mon = party[0]
+    name = mon['nick'] if mon['nick'].upper() != mon['name'].upper() else mon['name']
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(page.locator('#stats-party-count')).to_have_text('1 in the party')
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator('.name')).to_have_text(name)
+    expect(cards.first.locator('.lv')).to_have_text(f"LV{mon['level']}")
+    # The species sits under the nickname as on Live, alone: no types, status or Pokédex number.
+    assert name != mon['name']
+    expect(cards.first.locator('.mon-id')).to_have_text(mon['name'])
+    expect(cards.first.locator('.mon-id')).to_be_visible()
+    # Experience is the only meter: no health, moves, DVs or details button, even in titles or labels.
+    expect(cards.first.locator('[role="meter"]')).to_have_attribute('aria-label', f'{name} progress to next level')
+    expect(page.locator('#stats-party').locator('.move, .mon-moves, .dv, .mon-open, [data-partner]')).to_have_count(0)
+    html = page.locator('#stats-party').inner_html()
+    assert not any(word in html for word in ('Tackle', 'DV', 'health')), html
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # An Egg shows its cycles and the steps they take, 256 a cycle.
+    party.append(egg)
+    page.reload()
+    expect(cards).to_have_count(2)
+    expect(page.locator('#stats-party-count')).to_have_text('2 in the party')
+    expect(cards.nth(1)).to_contain_text('7 egg cycles')
+    expect(cards.nth(1)).to_contain_text('About 1,792 steps')
+    expect(cards.nth(1).locator('.lv, img, .mon-id')).to_have_count(0)
+    # No partner yet: the one placeholder, not six empty bays.
+    party.clear()
+    page.reload()
+    expect(page.locator('#stats-party-count')).to_have_text('No party yet')
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text('The first partner will appear here.')
+    # Live keeps the full bay: health, moves, DV lamps, the details button and a bay per slot.
+    party.append(mon)
+    page.goto(url + '/')
+    expect(page.locator('#party > li')).to_have_count(6)
+    expect(page.locator('#party .mon-open')).to_have_count(1)
+    expect(page.locator('#party .move .nm')).to_have_text('Tackle')
+    expect(page.locator('#party .dv')).to_have_attribute('aria-label', 'DV rating 3 of 4')
+    expect(page.locator('#party [role="meter"]')).to_have_count(2)
+
+
+@pytest.mark.parametrize('width', [1280, 320])
+def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    first = original()['game']['party'][0]
+    party = [first, {**first, 'nick': 'SECOND'}, {**first, 'egg': True, 'egg_cycles': 3}]
+    state = {'trainee': 1, 'stopped': False}
+
+    def status():
+        base = original()
+        return {**base, 'stopped': state['stopped'], 'game': {**base['game'], 'party': party},
+                'strategy': {**(base.get('strategy') or {}), 'trainee': state['trainee']}}
+    monkeypatch.setattr(emu, 'status', status)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(cards).to_have_count(3)
+    # Only the partner the planner names carries the tag and the signal edge, after its species.
+    expect(cards.nth(1)).to_have_class(re.compile(r'\bmon--trainee\b'))
+    expect(cards.nth(1).locator('.mon-id')).to_have_text(f"{first['name']}Training")
+    expect(page.locator('#stats-party .mon--trainee')).to_have_count(1)
+    expect(page.locator('#stats-party .tag--trainee')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # An Egg never trains, no slot is in training, and a stopped adventure trains no one.
+    for trainee, stopped in ((2, False), (None, False), (1, True)):
+        state.update(trainee=trainee, stopped=stopped)
+        page.reload()
+        expect(page.locator('#stats-playback')).to_have_text('Stopped' if stopped else 'Running')
+        expect(cards).to_have_count(3)
+        expect(page.locator('#stats-party .mon--trainee, #stats-party .tag--trainee')).to_have_count(0)
+
+
+def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
+    url, *_ = game
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    page.goto(url + '/stats')
+    # A first visit has no last visit to count from, so the choice is not offered and nothing is sent.
+    expect(page.locator('#recent-note')).not_to_be_empty()
+    expect(page.locator('#recent-period option')).to_have_count(2)
+    assert not any('since=' in seen for seen in asked)
+    first = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    assert first and int(first[1]) <= time.time()
+    # The next visit counts from the first. The moment goes only to this page's statistics request.
+    page.evaluate(f"localStorage.setItem('{first[0]}', '{int(first[1]) - 3600}')")
+    asked.clear()
+    page.reload()
+    page.locator('#recent-period').select_option('last')
+    expect(page.locator('#recent-period option:checked')).to_have_text('Since last visit')
+    expect(page.locator('#recent-note')).to_contain_text('Since your last visit,')
+    expect(page.locator('#recent-list .micro')).to_have_count(4)
+    sent = [seen for seen in asked if 'since=' in seen]
+    assert sent and all(f'/api/statistics?since={int(first[1]) - 3600}' in seen for seen in sent), sent
+    # A view the server answered moves the last visit on to now.
+    assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
+
+
+@pytest.mark.parametrize('width', [1280, 320])
+def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, width):
+    from pokesim.state import journal
+    url, store, *_ = game
+    now = time.time()
+    with store.transaction() as db:
+        # The test game's own first catch is newer, and a period names one moment of each kind.
+        db.execute('DELETE FROM events')
+        caught = journal.add(db, now - 900, 'catch', 'Caught Scyther!', '', 1, 4, '')
+        journal.add(db, now - 3 * 86400, 'badge', 'Beat Brock! Got the Boulder Badge', '', 1, 5, '')
+        journal.add(db, now - 600, 'champion', 'Champion! League victory #3', '', 1, 5, '')
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    moments = page.locator('#recent-moments a')
+    expect(moments).to_have_count(1)
+    expect(moments.first).to_contain_text('Caught Scyther!')
+    assert moments.first.get_attribute('href').endswith(f'/events/{caught}')
+    expect(moments.first.locator('img')).to_have_attribute('src', re.compile(r'/sprites/123\.png'))
+    expect(page.locator('#recent-moments-empty')).to_be_hidden()
+    page.locator('#recent-period').select_option('week')
+    expect(moments).to_have_count(2)
+    expect(moments.nth(1)).to_contain_text('Boulder Badge')
+    expect(moments.nth(1).locator('img')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # A period with nothing to name says so.
+    key = page.evaluate("Object.keys(localStorage).find((key) => key.startsWith('pokesim:stats-visit:'))")
+    page.evaluate(f"localStorage.setItem('{key}', '{int(now) - 60}')")
+    page.reload()
+    page.locator('#recent-period').select_option('last')
+    expect(page.locator('#recent-moments')).to_be_hidden()
+    expect(page.locator('#recent-moments-empty')).to_have_text('No new recorded milestones since your last visit.')
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
     url, _, emu, _ = game
@@ -240,7 +415,8 @@ def test_step_activity_and_mew_progress(page, game, width):
         {'key': 'trade_5', 'ready': True, 'remaining': 0},
         {'key': 'trade_6', 'ready': True, 'remaining': 0}]},
         'mew_returns': {'enabled': True, 'interval': 1000000, 'league_required': False, 'remaining': 265775}}
-    page.route('**/api/statistics', lambda route: route.fulfill(json=data))
+    # A reload is a second visit, which asks with ?since= for the window since the last one.
+    page.route('**/api/statistics*', lambda route: route.fulfill(json=data))
     page.goto(url + '/journal/stats')
     expect(page.locator('[data-return="dojo"]')).to_contain_text('Ready to revisit')
     expect(page.locator('[data-return="fossil"]')).to_contain_text('Pending')

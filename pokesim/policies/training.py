@@ -68,6 +68,19 @@ def route_progress(project, goal, endpoint, distance):
         routes[key] = min(distance, previous) if previous is not None else distance
 
 
+def trainee_slot(project, snapshot):
+    """The party slot of the Pokémon the training project raises, for the pages, or None: no training runs,
+    the trainee waits in the PC or two held copies match. It matches as Collection.trainee does, without that
+    answer's shared cache, since the web thread asks while the game thread plays."""
+    if not project or project.get('method') != 'train' or snapshot is None:
+        return None
+    from .collection import Collection
+    if not project.get('trainee_key'):
+        return Collection.trainee(snapshot, project)
+    matches = Collection._partner_matches(snapshot, project)
+    return matches[0].get('party_index') if len(matches) == 1 else None
+
+
 def details(project, remaining):
     if not project or project['method'] != 'train':
         return None

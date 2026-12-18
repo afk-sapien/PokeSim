@@ -577,6 +577,7 @@ a.pick-item { text-decoration: none }
 .builder-summary.is-reason { color: var(--warn); }
 .builder-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .builder-actions .key { min-height: 44px; }
+.builder-next { flex: 1 1 12em; align-self: center; margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.4; }
 
 /* The picker: a modal that fills a phone, keeps its toolbar and scrolls its grid. */
 .pick-dialog {

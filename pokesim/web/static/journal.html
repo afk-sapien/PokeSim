@@ -38,6 +38,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <section class="journal" id="journal" aria-labelledby="journal-heading">
 <div class="column-head journal-top"><h2 class="legend legend--ink" id="journal-heading">Adventure history</h2><div class="filters journal-filters" role="group" aria-label="Filter the journal"><button data-filter="highlights" class="active" aria-pressed="true">Highlights</button><button data-filter="team" aria-pressed="false">The team</button><button data-filter="all" aria-pressed="false">Everything</button></div></div>
+<p class="journal-stale" id="journal-stale" role="status" hidden><span>The journal could not refresh, so these entries may be behind.</span><button class="key" id="journal-retry" type="button">Try again</button></p>
 <div class="events log" id="events"><p class="journal-empty">Opening the journal…</p></div>
 <button id="load-more" class="key load-more" hidden>Earlier in the adventure ↓</button>
 </section>

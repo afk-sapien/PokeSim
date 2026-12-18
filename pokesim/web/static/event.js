@@ -27,9 +27,10 @@ async function describeLoss() {
     const then = rewind.dataset.playtime
     const lost = clockMinutes(now) - clockMinutes(then)
     if (!now || Number.isNaN(lost) || clockMinutes(now) === null || clockMinutes(then) === null) return
+    // Both clocks are the cartridge's own, not the app play time the Live page shows.
     rewindNow.textContent = lost > 0
-      ? `The game is now at ${now.split(':').slice(0, 2).join(':')}, so about ${span(lost)} of play would be lost.`
-      : `The game is now at ${now.split(':').slice(0, 2).join(':')}.`
+      ? `The cartridge clock now reads ${now.split(':').slice(0, 2).join(':')}, so about ${span(lost)} of play would be lost.`
+      : `The cartridge clock now reads ${now.split(':').slice(0, 2).join(':')}.`
     rewindNow.hidden = false
   } catch (_) {
     // The dialog still says what is lost without the current clock.

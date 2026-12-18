@@ -4,7 +4,7 @@ import pytest
 from test_flows import expect
 
 PAGES = {
-    '': {'#badge-count': '— / 8', '#dex-count': '—/151', '#areas': '—', '#league-wins': '—', '#money': '₽—',
+    '': {'#badge-count': '— / 8', '#dex-count': '—/151', '#dex-seen': '— seen', '#areas': '—', '#league-wins': '—', '#money': '₽—',
          '#playtime': '—:—'},
     '/pc': {'#pc-total': '—'},
     '/pokedex': {'#sum-seen': '—/151', '#sum-owned': '—/151', '#sum-shiny': '—/151'},

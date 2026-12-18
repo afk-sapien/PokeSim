@@ -276,11 +276,14 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
+        from .policies.training import trainee_slot
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
+        # The party slot in training, which the Stats page marks.
+        strategy = {**strategy, 'trainee': trainee_slot(getattr(getattr(self.policy, 'collection', None), 'project', None), snap)}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.
