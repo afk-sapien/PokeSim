@@ -167,11 +167,11 @@ def test_a_repeat_counts_a_catch_whose_receipt_was_lost_from_the_copies_held(cas
 
 
 def test_custom_names_distinguish_perfect_partners_in_one_family():
-    partners = tuple(replace(individual(5, 1, 10), dvs=(15,) * 5, nick=nick) for nick in ('ALPHA', 'BETA'))
+    partners = tuple(replace(individual(5, 1, 10), dvs=(15,) * 5, nick=nick, experience=experience)
+                     for nick, experience in (('ALPHA', 100), ('BETA', 200)))
     s = postgame(party=partners)
     train = [p for _, p in candidates(s) if p['method'] == 'train']
-    assert len(train) == 2
-    assert {Collection.trainee(s, p) for p in train} == {0, 1}
+    assert [(p['trainee_nick'], Collection.trainee(s, p)) for p in train] == [('BETA', 1)]
 
 
 def test_dv_hunts_accept_weak_incidental_duplicates_with_bounded_attempts():

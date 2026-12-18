@@ -144,20 +144,20 @@ def test_a_deploy_seeds_the_places_below_the_one_best_kept():
     assert store.saved[BEST_KEY]['levels'] == {LEVELS: 40, f'{LEVELS}#1': 40, f'{LEVELS}#2': 38}
 
 
-def offered(party_copies, stored):
+def offered(party_copies, stored, level=48):
     """The (box, nickname) of each Slowbro copy the plan offers to train. Each copy is trainer 1's Slowbro with DVs
-    of 5, so every copy has one key."""
+    of 5, so every copy has one key. Party copies are at level 48, boxed ones at ``level``."""
     p, s = collection_with_full_box(party_size=2)
     lead = mon(level=100, hp=100, max_hp=100, defense=100, trainer_id=1, dvs=(9,) * 5)
     members = [mon(species=SLOWBRO, level=48, nick=nick, experience=experience, trainer_id=1, dvs=(5,) * 5,
                    hp=100, max_hp=100) for nick, experience in party_copies]
-    details = tuple(StoredMon(box, position, SLOWBRO, 48, nick, (33, 0, 0, 0), experience, (5,) * 5, (0,) * 5, 1)
+    details = tuple(StoredMon(box, position, SLOWBRO, level, nick, (33, 0, 0, 0), experience, (5,) * 5, (0,) * 5, 1)
                     for box, position, nick, experience in stored)
     counts = [20] + [0] * 11
     for copy in details:
         counts[copy.box] += 1
     s = replace(s, party=(lead, *members), box_counts=tuple(counts), stored_details=details,
-                stored_pokemon=tuple((copy.box, SLOWBRO, 48, copy.nick) for copy in details))
+                stored_pokemon=tuple((copy.box, SLOWBRO, level, copy.nick) for copy in details))
     found = []
     goal = p.collection.goal
 
@@ -180,3 +180,10 @@ def test_only_the_leading_copy_of_one_pokemon_trains():
     assert offered([('SLOWA', 110000), ('SLOWB', 110000)], []) == {(None, 'SLOWA')}
     assert offered([], [(2, 0, 'SLOWA', 110000), (1, 0, 'SLOWB', 110000)]) == {(1, 'SLOWB')}
     assert offered([], [(1, 1, 'SLOWA', 110000), (1, 0, 'SLOWB', 110000)]) == {(1, 'SLOWB')}
+
+
+def test_a_twin_of_a_level_100_copy_does_not_train():
+    """The copy with the most experience leads its key even at level 100, where it trains no further, so its twins do
+    not train either: the level 100 credit is already earned."""
+    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 970299)], level=99) == {(1, 'SLOWB')}
+    assert offered([('SLOWA', 110000)], [(1, 0, 'SLOWB', 1000000)], level=100) == set()
