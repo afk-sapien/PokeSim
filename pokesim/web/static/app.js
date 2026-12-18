@@ -435,7 +435,13 @@ async function refreshState() {
   }
 }
 
-const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+// Gold, Silver and Crystal log every new owned entry as a catch titled "… joined the Pokédex",
+// whether a catch, a gift, a trade, a hatch or an evolution brought it, so only a confirmed
+// catch reads as Caught.
+const eventLabel = (event) => event.type === 'catch' && / joined the Pokédex$/.test(event.title) ? 'Pokédex entry' : EVENT_LABELS[event.type] || 'Journal'
+// The team filter: every entry about who travels, joins, grows or leaves.
+const TEAM_TYPES = 'catch,obtain,trade,hatch,evolve,level,day_care,release'
 // Each entry's lamp says what kind of moment it was, so the log can be skimmed by colour
 // as well as read: milestones in signal, the team in green, a blackout in red.
 const EVENT_LAMPS = {badge: 'signal', champion: 'signal', catch: 'ok', obtain: 'ok', trade: 'ok', evolve: 'ok', level: 'ok', day_care: 'ok', blackout: 'crit', trainer: 'warn'}
@@ -453,7 +459,7 @@ function renderEvents() {
     const picture = art || (event.shot
       ? `<img loading="lazy" src="${PokeSim.base}/shots/${encodeURIComponent(event.shot)}" alt="Game screen at ${esc(event.title)}" width="160" height="144">`
       : '<span class="no-frame">No screen kept</span>')
-    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="event-label">${EVENT_LABELS[event.type] || 'Journal'}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
+    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="event-label">${eventLabel(event)}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
   }).join('') || '<div class="journal-empty"><p class="micro">Nothing logged yet</p><h3>The best pages are still unwritten.</h3><p>New moments will find their way here as the adventure unfolds.</p></div>')
   set('#load-more', 'hidden', !moreAvailable || !eventRows.length)
 }
@@ -466,7 +472,7 @@ async function refreshEvents(append = false) {
   const params = new URLSearchParams({limit: String(EVENT_PAGE)})
   if (eventFilter === 'all') params.set('all', '1')
   if (eventFilter === 'team') {
-    params.set('types', 'catch,evolve,obtain,level,trade')
+    params.set('types', TEAM_TYPES)
     params.set('all', '1')
   }
   if (append && eventRows.length) params.set('before', String(eventRows.at(-1).id))
@@ -491,8 +497,11 @@ async function refreshEvents(append = false) {
       eventWindow = Math.max(EVENT_PAGE, eventRows.length)
     }
     renderEvents()
+    set('#journal-stale', 'hidden', true)
   } catch (_) {
     if (!eventRows.length) $('#events').innerHTML = '<p class="journal-empty">The journal is taking a moment. We’ll try again shortly.</p>'
+    // Entries already on screen stay, with a word that they may be behind and a way to ask again.
+    else if (generation === eventGeneration) set('#journal-stale', 'hidden', false)
   } finally {
     eventBusy = false
     if (generation !== eventGeneration) refreshEvents()
@@ -680,10 +689,12 @@ document.querySelectorAll('[data-filter]').forEach((button) => {
     })
     set('#events', 'innerHTML', '<p class="journal-empty">Turning the page…</p>')
     set('#load-more', 'hidden', true)
+    set('#journal-stale', 'hidden', true)
     refreshEvents()
   }
 })
 if ($('#load-more')) $('#load-more').onclick = () => refreshEvents(true)
+if ($('#journal-retry')) $('#journal-retry').onclick = () => refreshEvents()
 async function manualPress(button) {
   try {
     await post('press', button)

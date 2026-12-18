@@ -233,6 +233,22 @@
 .journal-empty { padding: var(--s6) var(--s5); color: var(--ink-2); }
 .journal-empty h3 { margin: var(--s2) 0; font: var(--f-legend) / 1.3 var(--font-panel); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); }
 
+/* A refresh that failed with entries on screen keeps them, says they may be behind, and offers another try. */
+.journal-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s3);
+  padding: var(--s2) var(--s4);
+  border-left: 3px solid var(--warn-lamp);
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
 .load-more { width: 100%; height: auto; min-height: 44px; margin-top: var(--s3); padding-block: var(--s2); line-height: 1.3; white-space: normal; }
 
 
