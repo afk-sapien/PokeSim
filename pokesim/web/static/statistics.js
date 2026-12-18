@@ -101,8 +101,23 @@
     globalThis.Panel?.fitSprites?.($('#stats-party'))
   }
 
+  // When this browser last showed this adventure's stats, in seconds. It stays in this browser: the page
+  // sends it only as the since query, which adds a window from it, and the server never keeps it. Each
+  // answered visit moves it on, so the next visit counts from this one.
+  const visitKey = `pokesim:stats-visit:${PokeSim.adventureId || PokeSim.base || 'local'}`
+  const lastVisit = (() => { try { return Number(localStorage.getItem(visitKey)) || null } catch (_) { return null } })()
+  let visitSaved = false
+  function saveVisit() {
+    if (visitSaved) return
+    visitSaved = true
+    try { localStorage.setItem(visitKey, String(Math.floor(Date.now() / 1000))) } catch (_) {}
+  }
+  if (lastVisit) $('#recent-period').append(new Option('Since last visit', 'last'))
+  const visited = seconds => new Date(seconds * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})
+
   function renderRecent() {
-    const period = latest?.recent?.[$('#recent-period').value]
+    const key = $('#recent-period').value
+    const period = latest?.recent?.[key]
     const target = $('#recent-list')
     target.replaceChildren()
     for (const [key, label] of [['catches', 'Catches and gifts'], ['league', 'League wins'], ['registered', 'Registered'], ['level100', 'Level 100 species']]) {
@@ -112,7 +127,7 @@
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
     $('#recent-note').textContent = !period ? 'Recent history is not available yet.'
-      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
+      : `${key === 'last' ? `Since your last visit, ${visited(period.since)}.` : 'Real-world time window.'} ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
         // The collection start is missing only when no collection record exists yet.
         period.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(period.progress_since)}.`}`
         : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
@@ -484,9 +499,10 @@
     if (busy) return
     busy = true
     try {
-      const response = await PokeSim.fetch('/api/statistics', {cache: 'no-store'})
+      const response = await PokeSim.fetch(lastVisit ? `/api/statistics?since=${Math.floor(lastVisit)}` : '/api/statistics', {cache: 'no-store'})
       if (!response.ok) throw new Error('Stats unavailable')
       render(await response.json())
+      saveVisit()
     } catch (_) {
       $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }

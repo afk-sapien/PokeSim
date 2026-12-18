@@ -218,6 +218,31 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#party [role="meter"]')).to_have_count(2)
 
 
+def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
+    url, *_ = game
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    page.goto(url + '/stats')
+    # A first visit has no last visit to count from, so the choice is not offered and nothing is sent.
+    expect(page.locator('#recent-note')).not_to_be_empty()
+    expect(page.locator('#recent-period option')).to_have_count(2)
+    assert not any('since=' in seen for seen in asked)
+    first = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    assert first and int(first[1]) <= time.time()
+    # The next visit counts from the first. The moment goes only to this page's statistics request.
+    page.evaluate(f"localStorage.setItem('{first[0]}', '{int(first[1]) - 3600}')")
+    asked.clear()
+    page.reload()
+    page.locator('#recent-period').select_option('last')
+    expect(page.locator('#recent-period option:checked')).to_have_text('Since last visit')
+    expect(page.locator('#recent-note')).to_contain_text('Since your last visit,')
+    expect(page.locator('#recent-list .micro')).to_have_count(4)
+    sent = [seen for seen in asked if 'since=' in seen]
+    assert sent and all(f'/api/statistics?since={int(first[1]) - 3600}' in seen for seen in sent), sent
+    # A view the server answered moves the last visit on to now.
+    assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
     url, _, emu, _ = game
@@ -316,7 +341,8 @@ def test_step_activity_and_mew_progress(page, game, width):
         {'key': 'trade_5', 'ready': True, 'remaining': 0},
         {'key': 'trade_6', 'ready': True, 'remaining': 0}]},
         'mew_returns': {'enabled': True, 'interval': 1000000, 'league_required': False, 'remaining': 265775}}
-    page.route('**/api/statistics', lambda route: route.fulfill(json=data))
+    # A reload is a second visit, which asks with ?since= for the window since the last one.
+    page.route('**/api/statistics*', lambda route: route.fulfill(json=data))
     page.goto(url + '/journal/stats')
     expect(page.locator('[data-return="dojo"]')).to_contain_text('Ready to revisit')
     expect(page.locator('[data-return="fossil"]')).to_contain_text('Pending')

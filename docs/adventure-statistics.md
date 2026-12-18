@@ -17,6 +17,14 @@ The counts come from the encounter counters, which a worker restart keeps. The
 game time counts from a worker restart. `hunt` is null when no hunt runs, and the
 page hides it while the adventure is stopped.
 
+## Party
+
+The Party section shows who is travelling, from the same live state as Live and
+with the same cards, cut down to the portrait, name, level and experience to the
+next level. An Egg shows its egg cycles and about 256 steps for each. Moves,
+stats and DVs stay on Live and in the PC. Only the cards the party fills are
+drawn, with a count beside the heading.
+
 ## Overview and shared totals
 
 The overview shows simulated playtime, League wins, Pokémon held, catches tracked,
@@ -52,6 +60,13 @@ catches, League wins, and net changes in registered and level-100 species. Queri
 use the original database records rather than the bounded chart response. A
 period starting before tracking began is labeled partial, with the available
 starting dates. Negative collection changes remain visible after a new run.
+
+A third choice, Since last visit, appears once the browser has shown this
+adventure's Stats before. The browser keeps the time of that visit for each
+adventure and sends it only as the `since` query parameter, in seconds. The
+answer's `recent.last` window then counts from that moment, like the other two.
+The server never stores it. Each view the server answers moves the kept time on
+to now.
 
 Catches include verified custom gifts, as in the overview. Gift imports use their
 original journal dates, not import dates. Gifts with missing dates are excluded
