@@ -96,6 +96,24 @@ def test_an_ended_excursion_leaves_the_walking_step_to_the_pick():
     assert walk(policy).key != 'train_partner'
 
 
+def test_a_held_excursion_names_the_goal_it_stands_over_for_the_gate():
+    # The ladder gate reseeds on the goal a tree without the hold shows (replay/rung.py run_one): the pick on
+    # a held step, and on a step that ends before the pick, the one the held step before stood over.
+    policy = training()
+    assert walk(policy) is TRAIN
+    pick = policy.held_pick
+    assert pick is not None and pick is policy.pick and pick.key != 'train_partner'
+    policy.settle_until = 2000
+    assert walk(policy) is TRAIN and policy.pick is None and policy.held_pick is pick
+    # Without a held label there is none.
+    policy.settle_until = 0
+    policy.detour.excursion = None
+    assert walk(policy).key != 'train_partner' and policy.held_pick is None
+    plain = StrategicPolicy(7)
+    walk(plain)
+    assert plain.held_pick is None
+
+
 def bag(count):
     names = ('POTION ANTIDOTE BURN_HEAL ICE_HEAL AWAKENING PARLYZ_HEAL FULL_HEAL REVIVE ESCAPE_ROPE REPEL '
              'FIRE_STONE THUNDER_STONE WATER_STONE LEAF_STONE RARE_CANDY CALCIUM NUGGET CARBOS HP_UP').split()
