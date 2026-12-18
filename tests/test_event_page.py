@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokesim import config
-from pokesim.events import Event
+from pokesim.events import HIGH, LOW, MINIMAL, NORMAL, URGENT, Event
 from pokesim.store import Store
 from pokesim.web.app import create_app
 from pokesim.web.event_page import render_event
@@ -51,8 +51,8 @@ def test_event_content_is_text_and_state_is_data():
     assert not any(tag in {'b', 'svg'} for tag, _ in page.tags)
 
 
-@pytest.mark.parametrize(('priority', 'word'), [(5, 'Urgent'), (4, 'High'), (3, 'Normal'), (2, 'Low'),
-                                                (1, 'Journal only'), (7, '7')])
+@pytest.mark.parametrize(('priority', 'word'), [(URGENT, 'Urgent'), (HIGH, 'High'), (NORMAL, 'Normal'), (LOW, 'Low'),
+                                                (MINIMAL, 'Journal only'), (7, '7')])
 def test_event_details_name_the_importance_and_the_cartridge_clock(priority, word):
     event = dict(title='Catch', body='', map='Route 1', playtime='1:02:03', type='catch',
                  priority=priority, ts=1000, shot=None, state='event-1.state')
