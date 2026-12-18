@@ -96,6 +96,14 @@ def wait_name(candidate):
     return candidate.goal if candidate is not None and candidate.value > 0 else None
 
 
+def named_on_ladder(policy):
+    """The clock wait the last collection decision named (wait_name), or None. The emulator watches a named wait
+    again after a game week (stalls.WAIT_FRAMES). A patrol that names none, as a finished adventure's, waits for a
+    trade or a return that no clock brings."""
+    return next((wait_name(offer) for offer in getattr(policy, 'ladder_offers', None) or ()
+                 if offer.key == 'clock_wait'), None)
+
+
 def waiting_label(snapshot, wait):
     """Say what the idle walk does and what it waits for, given the named clock wait or None."""
     doing = 'Walk the eggs to hatching' if any(mon.egg for mon in snapshot.party) else 'Walk the grass'

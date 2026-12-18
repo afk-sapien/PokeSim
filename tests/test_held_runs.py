@@ -77,8 +77,8 @@ def wait_eight_days(monkeypatch, named):
     monkeypatch.setattr(gen2.progress_ledger, 'of', lambda host: SimpleNamespace(hidden=lambda why: None))
     tries = []
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
-                             waiting=lambda snapshot: True, named_wait=lambda: named, recover=lambda level: None,
-                             details=lambda: {})
+                             waiting=lambda snapshot: True, recover=lambda level: None, details=lambda: {},
+                             ladder_offers=[SimpleNamespace(key='clock_wait', value=1.0 if named else 0.0, goal=named)])
     emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
                           loop_guard=None, snapshot=SimpleNamespace(valid=True, started=True, map_name='HERE'),
                           frame=0, last_reload_frame=-10 ** 9, policy=policy, failure_streak=0, invalid_frame=None,
@@ -104,3 +104,18 @@ def test_a_gen2_wait_that_lasts_past_a_game_week_meets_the_stall_line(monkeypatc
     emu, tries = wait_eight_days(monkeypatch, 'Lapras waits for Friday')
     assert tries, 'eight game days of waiting with no progress met no stall line'
     assert tries[0][0] > WEEK and not emu.waiting
+
+
+def test_a_finished_gen2_patrol_that_names_no_wait_never_alerts(monkeypatch):
+    # A finished adventure walks the patrol until a trade or a return brings new work, which no clock bounds.
+    emu, tries = wait_eight_days(monkeypatch, None)
+    assert not tries and emu.waiting
+    assert not emu.stall.alerting(emu.play_clock.frames) and emu.stall.waited is None
+
+
+def test_progress_restarts_the_week_of_a_named_wait():
+    stall = StallWatch()
+    assert stall.waits(0, 'Lapras waits for Friday') and stall.waits(WEEK * MINUTE, 'Lapras waits for Friday')
+    assert not stall.waits(WEEK * MINUTE + 1, 'Lapras waits for Friday')
+    stall.progress(WEEK * MINUTE + 1, 0.0)
+    assert stall.waited is None and stall.waits(2 * WEEK * MINUTE, 'Lapras waits for Friday')

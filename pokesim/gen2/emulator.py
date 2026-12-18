@@ -33,6 +33,7 @@ from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, run_end
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
 from .adapter import SCREEN_FRAMES, cartridge_game_data, new_history, write_options
+from .collection import named_on_ladder
 from . import journal
 from ..runtime import same_battle
 from .ledger import balls
@@ -1007,7 +1008,14 @@ class Emulator(EmulatorBase):
         snapshot = self.snapshot
         if snapshot is None or self.frame - self.last_reload_frame < 3600:
             return
-        if self.policy.idle(snapshot):
+        idle = self.policy.idle(snapshot)
+        waiting = idle or bool(self.policy.waiting(snapshot))
+        # The longest gate the cartridge clock has is a weekday, so a named clock wait past a game week is a wrong one,
+        # and the checks below watch it as any quiet stretch. A patrol that names no wait stays out of them.
+        named = waiting and named_on_ladder(self.policy)
+        if named and not self.stall.waits(self.play_clock.frames, named):
+            idle = waiting = False
+        if idle:
             # Standing still until the cartridge clock reaches another day is the plan, not a
             # stuck run. Reloading cannot hurry the clock and only rewinds the adventure.
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
@@ -1018,7 +1026,7 @@ class Emulator(EmulatorBase):
             return
         # Walking the grass while the clock is wrong is the plan too. It earns no progress, so only
         # the progress clocks restart; a patrol that stops moving still trips the stuck checks.
-        self.waiting = bool(self.policy.waiting(snapshot))
+        self.waiting = waiting
         if self.waiting:
             self.progress_frame = self.frame
             self.progress_exempt = self.play_clock.exempt
