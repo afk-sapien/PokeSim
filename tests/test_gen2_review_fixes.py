@@ -252,7 +252,7 @@ def test_a_quest_arrival_never_sets_a_task_the_game_refuses(key):
     run = menu_run(goal=SimpleNamespace(key=key), data=SimpleNamespace(items={'EXP_SHARE': 57}))
     run.collection['stone_show'] = [108, 'EVENT_GOT_EVERSTONE_FROM_BILLS_GRANDPA']
     snapshot = SimpleNamespace(party=[mon(74, (249, 0, 0, 0)), mon(16)], stored=[mon(108, box=0, position=3)],
-                               active_box=0, box_counts=(5,) * 14)
+                               active_box=0, box_counts=(5,) * 14, event=lambda flag: False)
     if key == 'collection_release_rock':
         task, waits = FieldMove(0, 'ROCK SMASH'), quests.RELEASE_ROCK_KEY
         run.blocked[task.key()] = run.clock + 100
@@ -469,7 +469,8 @@ def test_npc_trade_waits_while_the_party_and_every_box_are_full(monkeypatch):
              for _ in range(6)]
     boxed = SimpleNamespace(species=69, level=5, box=0, position=0, held_item=0, moves=[33], gender='Male', egg=False,
                             trainer_id=1, dvs=(5, 6, 7, 8, 9))
-    snapshot = SimpleNamespace(party=party, stored=[boxed], owned=set(), box_counts=(20,) * 14)
+    snapshot = SimpleNamespace(party=party, stored=[boxed], owned=set(), box_counts=(20,) * 14,
+                               event=lambda flag: False)
     goal = lambda key, *args: SimpleNamespace(key=key)
     mem = SimpleNamespace(memory=object())
     assert npc_trades.journey(policy, snapshot, mem, goal) is None

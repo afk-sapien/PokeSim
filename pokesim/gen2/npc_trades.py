@@ -12,8 +12,8 @@ from .release import NPC_TRADE_CLAIM as CLAIM, claim, unclaim
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
-from ..planning.ledger import FIELD_MOVES
 from ..trade.preferences import AUTO, KEEP, protected
+from .field_keep import fetched, field_keep
 
 
 def flags(memory, data):
@@ -36,19 +36,20 @@ def guarded(mon, keys):
     return bool(protected(KEEP if holds(keys, mon) else AUTO, mon.dvs))
 
 
-def candidate(snapshot, trade, keys=frozenset()):
+def candidate(data, snapshot, trade, keys=frozenset()):
     """The copy to hand over: an untouched party member or box copy that no plan depends on and the
-    managed trade rule lets go (guarded)."""
-    party = snapshot.party
-    counts = {move: sum(move in mon.moves for mon in party if not mon.egg) for move in FIELD_MOVES}
+    managed trade rule lets go (guarded). A party member that alone knows a field move stays, and one the
+    policy would fetch a water HM partner for once it left goes only when no other copy can (field_keep)."""
+    party, owned = snapshot.party, fetched(snapshot)
     choices = []
     for mon in party + snapshot.stored:
         if not qualifies(mon, trade) or mon.held_item or guarded(mon, keys):
             continue
-        if mon.box is None and any(counts[move] == 1 for move in mon.moves if move in FIELD_MOVES):
+        refetched, sole = field_keep(data, party, mon, owned) if mon.box is None else (False, 0)
+        if sole:
             continue
-        choices.append((mon.box is not None, mon.level, mon.box or 0, mon.position or 0, mon))
-    return min(choices, key=lambda row: row[:4])[-1] if choices else None
+        choices.append((refetched, mon.box is not None, mon.level, mon.box or 0, mon.position or 0, mon))
+    return min(choices, key=lambda row: row[:5])[-1] if choices else None
 
 
 def worth_trading(policy, snapshot, trade):
@@ -136,8 +137,9 @@ def journey(policy, snapshot, mem, Goal):
             continue
         # Read here, for a trade worth making, since a read of the trade settings parses every one.
         keys = kept(policy)
-        mon = facts(policy).answer(('trade candidate', trade.index), (snapshot.party, snapshot.stored, keys),
-                                   lambda: candidate(snapshot, trade, keys))
+        mon = facts(policy).answer(('trade candidate', trade.index),
+                                   (snapshot.party, snapshot.stored, keys, fetched(snapshot)),
+                                   lambda: candidate(data, snapshot, trade, keys))
         if mon is None:
             continue
         if mon.box is not None and len(snapshot.party) == 6 and free_slots(snapshot) < 1:
@@ -166,7 +168,7 @@ def arrive(policy, snapshot):
     trade = next((row for row in trades(policy.data.game) if row.index == index), None)
     if trade is None:
         return 'b'
-    mon = candidate(snapshot, trade, kept(policy))
+    mon = candidate(policy.data, snapshot, trade, kept(policy))
     if mon is None:
         return 'b'
     if key == 'collection_npc_trade':
@@ -178,11 +180,10 @@ def arrive(policy, snapshot):
         return 'b'
     if len(snapshot.party) == 6:
         from .breeding import carried
-        counts = {move: sum(move in row.moves for row in snapshot.party) for move in FIELD_MOVES}
+        party, owned = snapshot.party, fetched(snapshot)
         slot = min(range(1, 6), key=lambda i: (
-            carried(policy, snapshot, snapshot.party[i]), sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
-            snapshot.party[i].held_item == policy.data.items['EXP_SHARE'],
-            snapshot.party[i].level))
+            carried(policy, snapshot, party[i]), field_keep(policy.data, party, party[i], owned), party[i].egg,
+            party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level))
         if snapshot.box_counts[snapshot.active_box] >= 20:
             box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
             if box is None:

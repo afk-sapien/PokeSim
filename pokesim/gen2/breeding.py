@@ -10,6 +10,7 @@ from pokecore.gen2.breeding import TYROGUE, branch_parents, descendants_wanted, 
 
 from .menus import ChangeBox, DayCare, Storage, block_key
 from .release import BREED_CLAIM, claim, hatch_worth, keeps_hatch
+from .field_keep import fetched, field_keep
 from ..planning.ledger import FIELD_MOVES
 from .training import ask, held_back, holder_out, identity, level_lead_slot, stored_holder
 
@@ -60,21 +61,22 @@ def finished(project, snapshot):
                    for mon in snapshot.party))
 
 
-def sole_field_move(party, slot):
-    """Whether party ``slot`` is the only member that knows one of its field moves."""
-    others = {move for i, mon in enumerate(party) if i != slot and not mon.egg for move in mon.moves}
-    return bool(FIELD_MOVES.intersection(party[slot].moves) - others)
+def keeps_field_move(policy, snapshot, slot):
+    """Whether party ``slot`` stays for a field move (field_keep): it alone knows one, or the policy would
+    fetch a water HM partner straight back once it left."""
+    party = snapshot.party
+    return any(field_keep(policy.data, party, party[slot], fetched(snapshot)))
 
 
 def spare_slots(policy, snapshot, project):
     """Party slots the breeding errands may send to the PC, best choice first.
 
-    A parent still needed at the Day Care stays, and so does the only party member that knows a field
-    move. Storing that one would make the policy fetch it straight back for the next HM obstacle. A copy
-    another rung withdrew for its own work goes last (carried).
+    A parent still needed at the Day Care stays, and so does a member that keeps a field move. Storing
+    that one would make the policy fetch it straight back for the next HM obstacle. A copy another rung
+    withdrew for its own work goes last (carried).
     """
     party, complete = snapshot.party, finished(project, snapshot)
-    slots = [i for i, mon in enumerate(party) if i and not mon.egg and not sole_field_move(party, i)
+    slots = [i for i, mon in enumerate(party) if i and not mon.egg and not keeps_field_move(policy, snapshot, i)
              and (complete or not parent(mon, project))]
     return sorted(slots, key=lambda i: (carried(policy, snapshot, party[i]),
                                         bool(FIELD_MOVES.intersection(party[i].moves)), party[i].level))
@@ -294,7 +296,7 @@ def carried(policy, snapshot, mon):
 def hatch_spares(policy, snapshot, *, trainee=True):
     """Party slots a hatching trip may send to the PC to carry an egg, best choice first.
 
-    The lead, the eggs, the only holder of a field move, the breeding parents, the trainees, the Exp.
+    The lead, the eggs, a member that keeps a field move, the breeding parents, the trainees, the Exp.
     Share holder and the legendary sleeper stay, or the next errand would fetch them straight back. An
     activity team is left out, because its errands run ahead of this one and a finished activity can
     leave its last team on record. With ``trainee`` False the training project's trainee may go too, as
@@ -319,7 +321,7 @@ def hatch_spares(policy, snapshot, *, trainee=True):
     trainee_leads = (trainee_copy is not None and bool(party) and holds({trainee_copy}, party[0])
                      and level_lead_slot(party) is not None)
     slots = [i for i, mon in enumerate(party) if (i or trainee_leads) and not mon.egg
-             and not sole_field_move(party, i) and mon.held_item != share and not holds(partners, mon)]
+             and not keeps_field_move(policy, snapshot, i) and mon.held_item != share and not holds(partners, mon)]
     return sorted(slots, key=lambda i: (bool(FIELD_MOVES.intersection(party[i].moves)),
                                         bool(party[i].held_item), party[i].level))
 
@@ -382,7 +384,7 @@ def hatch_walk(policy, snapshot):
     """Whether a PC swap should wait while the party walks an egg to hatching.
 
     An egg brought out to hatch stays out, so with a full party and no spare beside it the swap could only
-    store the sole holder of a field move, which the next route fetches straight back. The swap waits only
+    store a member that keeps a field move, which the next route fetches straight back. The swap waits only
     for an egg HATCH_WAIT cycles from hatching, whose hatched partner soon becomes a spare. Otherwise it
     stores an egg (hatch_store), which keeps its cycles in the box and comes back out to hatch (hatching).
     """

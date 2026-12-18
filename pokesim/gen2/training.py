@@ -5,7 +5,6 @@ import json
 from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne, Take, Toss, block_key
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
-from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import TRAIN
 from ..stalls import ended
 from .facts import facts
@@ -882,16 +881,16 @@ def arrive(policy, snapshot):
                     return 'b'
                 return 'a'
             from .breeding import carried, hatch_store
-            counts = {move: sum(move in row.moves for row in snapshot.party) for move in FIELD_MOVES}
-            # An egg only hatches in the party, so only the sole holder of a field move stays ahead of it,
+            from .field_keep import fetched, field_keep
+            # An egg only hatches in the party, so only a member that keeps a field move stays ahead of it,
             # and an egg brought out to hatch goes back only when it is far from hatching and nothing else
             # can (hatch_walk). The trainee stays too, or fetching its Exp. Share would send it to the PC.
-            keep = (project['identity'], wanted)
+            keep, owned, party = (project['identity'], wanted), fetched(snapshot), snapshot.party
             slot = hatch_store(policy, snapshot)
             if slot is None:
-                slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, snapshot.party[i]), identity(snapshot.party[i]) in keep,
-                                                       sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
-                                                       snapshot.party[i].held_item == data.items['EXP_SHARE'], snapshot.party[i].level))
+                slot = min(range(1, 6), key=lambda i: (carried(policy, snapshot, party[i]), identity(party[i]) in keep,
+                                                       field_keep(data, party, party[i], owned), party[i].egg,
+                                                       party[i].held_item == data.items['EXP_SHARE'], party[i].level))
             policy.menu = Storage('DEPOSIT', slot, 6)
         elif snapshot.active_box != mon.box:
             policy.menu = ChangeBox(mon.box)

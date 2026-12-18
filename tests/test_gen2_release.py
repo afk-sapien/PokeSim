@@ -25,7 +25,7 @@ def strong(species, position=0, **extra):
 
 def snapshot(stored, party=(), *, active_box=0, boxes=None):
     return SimpleNamespace(party=tuple(party), stored=tuple(stored), active_box=active_box,
-                           box_counts=boxes if boxes is not None else (BOX_CAPACITY,) * 14)
+                           box_counts=boxes if boxes is not None else (BOX_CAPACITY,) * 14, event=lambda flag: False)
 
 
 def test_headroom_counts_free_slots_in_every_box():

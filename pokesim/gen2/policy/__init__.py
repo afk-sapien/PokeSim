@@ -7,6 +7,7 @@ import random
 
 from ...planning.ledger import FIELD_MOVES
 from ..flash import FLASH, task as flash_task
+from ..field_keep import FETCHED, fetched, field_keep
 from ...planning.losses import ace_slot
 from ...planning.shadow import Shadow
 from ...runtime import policy as protocol
@@ -494,7 +495,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                     return Action(None, 0, 24)
                 compatible = [mon for mon in snapshot.party if not mon.egg
                               and move in self.data.species[mon.species]['machines']]
-                if not compatible and move in {57, 250, 127} and not self.no_room(snapshot):
+                if not compatible and move in FETCHED and not self.no_room(snapshot):
                     # The trip fishes on the shore for this move, and the move it is for is written only when
                     # the trip runs.
                     partner = self.partner_goal(snapshot, move, shore=move)
@@ -625,12 +626,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 if box is not None:
                     self.menu = ChangeBox(box)
                 elif len(snapshot.party) == 6:
-                    protected = FIELD_MOVES
                     from ..breeding import carried
-                    slot = min(range(1, len(snapshot.party)), key=lambda i:
-                               (carried(self, snapshot, snapshot.party[i]),
-                                bool(protected.intersection(snapshot.party[i].moves)), snapshot.party[i].egg,
-                                snapshot.party[i].level))
+                    party, owned = snapshot.party, fetched(snapshot)
+                    slot = min(range(1, len(party)), key=lambda i:
+                               (carried(self, snapshot, party[i]), field_keep(self.data, party, party[i], owned),
+                                bool(FIELD_MOVES.intersection(party[i].moves)), party[i].egg, party[i].level))
                     self.menu = Storage('DEPOSIT', slot, len(snapshot.party))
                 else:
                     mon = next((mon for mon in snapshot.stored if not mon.egg and mon.box == snapshot.active_box

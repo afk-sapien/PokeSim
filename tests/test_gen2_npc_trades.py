@@ -54,27 +54,33 @@ SHINY, PERFECT = dvs(10, 10, 10, 10), dvs(15, 15, 15, 15)
 
 KYLE = TRADES['gold'][1]
 EMY = TRADES['gold'][3]
+# No water HM is owned in these states, so the candidate reads no species' machines.
+DATA = SimpleNamespace(species={})
+
+
+def no_hms(flag):
+    return False
 
 
 def test_candidate_prefers_a_spare_party_copy_and_never_a_needed_one():
     cutter = mon(69, level=5, moves=(15,))
     boxed = mon(69, level=3, box=0, position=0)
     holding = mon(69, level=4, held=7)
-    snapshot = SimpleNamespace(party=[mon(155), cutter, holding], stored=[boxed])
+    snapshot = SimpleNamespace(party=[mon(155), cutter, holding], stored=[boxed], event=no_hms)
     # The only Cut user and the item holder stay, so the boxed copy is the one to bring.
-    assert candidate(snapshot, KYLE) is boxed
+    assert candidate(DATA, snapshot, KYLE) is boxed
     spare = mon(69, level=8)
     snapshot.party.append(spare)
-    assert candidate(snapshot, KYLE) is spare
+    assert candidate(DATA, snapshot, KYLE) is spare
 
 
 @pytest.mark.parametrize('dvs', [SHINY, PERFECT], ids=['shiny', 'perfect'])
 def test_candidate_never_gives_a_shiny_or_perfect_dv_copy(dvs):
-    snapshot = SimpleNamespace(party=[mon(155), mon(69, level=5, dvs=dvs)], stored=[])
-    assert candidate(snapshot, KYLE) is None
+    snapshot = SimpleNamespace(party=[mon(155), mon(69, level=5, dvs=dvs)], stored=[], event=no_hms)
+    assert candidate(DATA, snapshot, KYLE) is None
     spare = mon(69, level=30, box=0, position=0)
     snapshot.stored.append(spare)
-    assert candidate(snapshot, KYLE) is spare
+    assert candidate(DATA, snapshot, KYLE) is spare
 
 
 def kyle_policy(**fields):
@@ -89,7 +95,7 @@ def test_journey_and_arrival_never_give_a_copy_the_owner_or_a_plan_keeps(monkeyp
     monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
     bellsprout = mon(69, dvs=dvs(5, 6, 7, 8))
     assert _keys(bellsprout)[0]
-    snapshot = SimpleNamespace(party=(mon(155), bellsprout), stored=(), owned=frozenset())
+    snapshot = SimpleNamespace(party=(mon(155), bellsprout), stored=(), owned=frozenset(), event=no_hms)
     mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
     assert npc_trades.journey(kyle_policy(), snapshot, mem, goal) == 'collection_npc_trade'
     if kept_by == 'owner':
@@ -118,11 +124,12 @@ def test_trade_requests_ask_for_another_copy_when_the_held_one_is_kept(monkeypat
 
 
 def test_female_only_trade_skips_males_and_eggs():
-    snapshot = SimpleNamespace(party=[mon(148, gender='Male'), mon(148, gender='Female', egg=True)], stored=[])
-    assert candidate(snapshot, EMY) is None
+    snapshot = SimpleNamespace(party=[mon(148, gender='Male'), mon(148, gender='Female', egg=True)], stored=[],
+                               event=no_hms)
+    assert candidate(DATA, snapshot, EMY) is None
     female = mon(148, gender='Female')
     snapshot.party.append(female)
-    assert candidate(snapshot, EMY) is female
+    assert candidate(DATA, snapshot, EMY) is female
 
 
 def test_worth_trading_keeps_copies_other_plans_need():
@@ -144,7 +151,7 @@ def test_journey_scans_the_party_and_boxes_again_only_when_they_change(monkeypat
     data = SimpleNamespace(symbols={'wTradeFlags': [0, 0]}, game='gold', species=species)
     policy = SimpleNamespace(data=data, demand={}, collection={}, person=lambda snapshot, key, *rest: key,
                              storage_goal=lambda snapshot: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up'))
-    snapshot = SimpleNamespace(party=(mon(155), mon(69)), stored=(), owned=frozenset())
+    snapshot = SimpleNamespace(party=(mon(155), mon(69)), stored=(), owned=frozenset(), event=no_hms)
     mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
     assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'
     # Mike and Kyle are each counted and searched once, then answered from the facts.
