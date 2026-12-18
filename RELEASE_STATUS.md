@@ -1,14 +1,15 @@
-# Release status: 0.7.14 prepared for publication
+# Release status: 0.7.15 prepared for publication
 
-PokeSim 0.7.14 plays with less CPU and the same decisions, keeps the Library pages answering
-while a backup runs, and deploys to a host with no internet. Each adventure's database gets
-three indexes when it opens, with no schema version change, so 0.7.13 can open what 0.7.14
-writes. pokecore moves to 0.14.0 and PyBoy RS stays at 0.2.0. See the
+PokeSim 0.7.15 stops a false "could not be caught" journal entry for Gen I shinies caught with a
+ball, clears the broken copy a stopped backup Load left in the Library, and keeps milestones when
+event retention is set. It wastes less play in all six games, cuts Red's CPU and reworks the
+Stats page. Deploys and releases wait on one gate. No schema version change, so 0.7.14 can open
+what 0.7.15 writes. pokecore moves to 0.14.1 and PyBoy RS stays at 0.2.0. See the
 [release notes](docs/release-notes.md).
 The publication workflow must verify the exact tagged commit, build the packages and both
 container images, and verify the uploaded assets before making the release public. The
-publication receipt is recorded after that succeeds. PokeSim 0.7.13 was published on
-December 17, 2026 ([notes](docs/release-0.7.13.md)).
+publication receipt is recorded after that succeeds. PokeSim 0.7.14 was published on
+December 17, 2026 ([notes](docs/release-0.7.14.md)).
 
 0.5.0 moves every adventure to the Rust emulator (PyBoy RS 0.1.2 through Core 0.7.0) and adds
 Gold, Silver and Crystal. See the [0.5.0 release notes](docs/release-0.5.0.md). Core and PyBoy RS
@@ -27,8 +28,9 @@ evidence gaps for that configuration, without claiming every starter, seed or pl
 - **Recovery never gives up.** An exchange that cannot be finished is retried forever, now slowly.
   A ceiling would mean abandoning an exchange already committed on one side, which is the one
   path that can actually lose a Pokémon. It needs a design and a test, not a constant. Until
-  then, a permanently stuck exchange still freezes stop, archive, edit and backup for that pair,
-  and the only exit is to resolve whatever the recovery is failing on.
+  then, a permanently stuck exchange still freezes stop, archive and edit for that pair, and the
+  only exit is to resolve whatever the recovery is failing on. A backup goes ahead while a
+  committed exchange waits to finish.
 - **The commit path still holds `self.guard` across the two stage calls**, up to 55 seconds each,
   so a cancel that arrives during staging waits for them. That ordering is deliberate: a cancel
   must not race a commit.

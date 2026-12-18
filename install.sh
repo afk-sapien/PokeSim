@@ -12,7 +12,7 @@ unsupported() {
 }
 
 main() {
-    version=0.7.14
+    version=0.7.15
     platform=$(uname -s)
     if [ "$platform" != Linux ] && [ "$platform" != Darwin ]
     then
