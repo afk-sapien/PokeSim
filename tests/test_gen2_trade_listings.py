@@ -193,3 +193,26 @@ def test_the_trading_page_reads_the_offers_on_the_game_thread(tmp_path, monkeypa
     finally:
         emu.commands.put(None)
         store.close()
+
+
+def test_a_stopped_game_reads_its_offers_on_the_request_and_a_busy_one_asks_for_a_retry(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pokesim.store import Store
+    from pokesim.web.app import create_app
+    from tests.test_visual_pass_fixes import gen2_emulator
+    monkeypatch.setattr(trading, 'listings', borrowing)
+    store = Store(tmp_path)
+    try:
+        # No game thread runs, so none holds the memory.
+        emu = playing(gen2_emulator())
+        emu.store = store
+        assert TestClient(create_app(emu, store)).get('/api/trading').json()['offers'] == []
+
+        def busy(function, timeout=30):
+            raise TimeoutError('The operation is still pending. Retry the same operation ID.')
+        emu.thread = SimpleNamespace(is_alive=lambda: True)
+        emu.call = busy
+        response = TestClient(create_app(emu, store)).get('/api/trading')
+        assert response.status_code == 503 and 'Try again' in response.json()['detail']
+    finally:
+        store.close()
