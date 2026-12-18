@@ -156,3 +156,30 @@ def test_gen2_adventure_that_has_not_run_since_tracking_began(page, game):
     expect(page.locator('#ledger-coverage')).to_contain_text('Action tracking begins when this adventure next runs')
     expect(page.locator('#ledger-head')).not_to_contain_text('Since')
     expect(page.locator('#ledger-rows tr').first.locator('td').first).to_have_text('Not tracked yet')
+
+
+@pytest.mark.parametrize('width', [320, 1280])
+def test_champion_shop_lists_one_offer_per_row_under_the_filters(page, game, width):
+    url, _, _, _ = game
+    ledger = gen2_ledger(1_790_000_000, None)
+    ledger['champion_shop'] = {
+        'started': True, 'available': True, 'interval': 1_000_000, 'counter': 'Goldenrod Dept. Store: one-time TMs on 5F',
+        'offers': [{'item': 1, 'name': 'Master Ball', 'quantity': 1, 'price': 0, 'remaining': 0, 'purchased': 0},
+                   {'item': 2, 'name': 'Rare Candy', 'quantity': 5, 'price': 24000, 'remaining': 412345, 'purchased': 1}]}
+    page.route('**/api/statistics/activity', lambda route: route.fulfill(json=ledger))
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats/items')
+    shop = page.locator('#champion-shop')
+    expect(shop).to_be_visible()
+    rows = shop.locator('.shop-offers li')
+    expect(rows).to_have_count(2)
+    expect(rows.nth(0)).to_have_text('1 × Master BallReady to purchase₽0')
+    expect(rows.nth(1)).to_have_text('5 × Rare Candy412,345 steps remaining₽24,000')
+    expect(shop.locator('.note')).to_contain_text('renews after another 1,000,000 steps')
+    tools = page.locator('.ledger-tools').bounding_box()
+    assert shop.bounding_box()['y'] >= tools['y'] + tools['height']
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # The Pokémon page has no shop.
+    page.goto(url + '/stats/pokemon')
+    expect(page.locator('#ledger-rows tr')).to_have_count(1)
+    expect(shop).to_be_hidden()

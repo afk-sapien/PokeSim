@@ -25,6 +25,24 @@
 .ledger-tools select { background-repeat: no-repeat }
 .ledger-tools input::placeholder { color: var(--ink-3) }
 #ledger-coverage, #ledger-help, #ledger-status { margin-block: var(--s3) }
+/* The Champion shop: one row per offer, its price at the end, and the rules under them. */
+.champion-shop { margin-block: var(--s4) }
+.champion-shop { padding: var(--s3) var(--s4) }
+.champion-shop { background: var(--panel) }
+.champion-shop { border: var(--hair) solid var(--rule) }
+.shop-offers { margin: var(--s2) 0 }
+.shop-offers { padding: 0 }
+.shop-offers { list-style: none }
+.shop-offers li { display: flex }
+.shop-offers li { flex-wrap: wrap }
+.shop-offers li { gap: 0 var(--s4) }
+.shop-offers li { padding-block: var(--s2) }
+.shop-offers li { border-bottom: var(--hair) solid var(--rule-faint) }
+.shop-offers li { font: 14px / 1.45 var(--font-text) }
+.shop-offers li { font-variant-numeric: tabular-nums }
+.shop-offers .shop-name { flex: 1 1 12em }
+.shop-offers .shop-name { color: var(--ink) }
+.champion-shop .note { margin: 0 }
 .ledger-scroll { overflow-x: auto }
 .ledger-scroll { border: var(--hair) solid var(--rule) }
 .ledger-table { width: 100% }
