@@ -193,6 +193,26 @@ def test_view_switch_sits_in_the_filter_bar_without_wrapping(page, game, width):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
+@pytest.mark.parametrize('width', [390, 1280])
+def test_an_empty_box_search_offers_every_pokemon_and_keeps_the_query(page, game, width):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/pc')
+    expect(page.locator('#pc-grid [data-mon]')).to_have_count(2)
+    if width <= 860:
+        page.locator('#mobile-box').select_option('2')
+    else:
+        page.locator('#box-picker [data-box="2"]').click()
+    page.locator('#pc-search').fill('FERN')
+    expect(page.locator('#pc-grid')).to_contain_text('No partners match these filters here.')
+    page.get_by_role('button', name='Search all Pokémon').click()
+    expect(page.locator('#pc-all-view')).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#pc-search')).to_have_value('FERN')
+    expect(page.locator('#pc-search')).to_be_focused()
+    expect(page.locator('#pc-grid [data-mon]')).to_have_count(1)
+    expect(page.locator('#pc-grid [data-mon]')).to_contain_text('FERN')
+
+
 @pytest.mark.parametrize('width,height', [(1280, 600), (1440, 900), (1920, 1080)])
 def test_box_list_scrolls_with_the_page(page, game, width, height):
     url, _, _, _ = game

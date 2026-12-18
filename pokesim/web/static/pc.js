@@ -123,7 +123,11 @@ function render() {
       const index = residents.findIndex(mon => mon.position === slot + 1)
       return index >= 0 ? card(residents[index], index) : `<div class="pc-empty-slot"><span class="pc-slot">${selectedBox === DAY_CARE ? 'Empty' : `Slot ${slot + 1}`}</span></div>`
     }).join('')
-    if ((query || rating !== 'all') && !residents.length) $('#pc-grid').innerHTML = '<p class="dex-empty">No partners match these filters here.</p>'
+    // A box with no match offers the same search over every Pokémon, keeping what was typed.
+    if ((query || rating !== 'all') && !residents.length) {
+      $('#pc-grid').innerHTML = '<div class="dex-empty pc-no-match"><p>No partners match these filters here.</p><button class="key" id="pc-search-all" type="button">Search all Pokémon</button></div>'
+      $('#pc-search-all').onclick = searchAll
+    }
   }
   if (focusedMon) $(`[data-mon="${focusedMon}"]`)?.focus()
   fitSprites($('#pc-grid'))
@@ -404,6 +408,11 @@ function switchView(view) {
     $('#pc-search').value = viewQueries[view]
   }
   render()
+}
+function searchAll() {
+  viewQueries.all = $('#pc-search').value
+  switchView('all')
+  $('#pc-search').focus()
 }
 $('#pc-boxes-view').onclick = () => switchView('box')
 $('#pc-all-view').onclick = () => switchView('all')
