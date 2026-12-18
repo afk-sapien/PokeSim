@@ -300,6 +300,9 @@ def test_a_disk_that_fills_during_a_load_refuses_and_leaves_the_games_alone(save
     added = {aid: state for aid, state in after.items() if aid not in before}
     # Only a copy into the library that fails keeps its row, marked failed, and the files it wrote.
     assert list(added.values()) == (['failed'] if stage == 'import into place' else [])
+    # Its card shows why in words, not the folders the copy named.
+    assert [manager.registry.adventure(aid)['error'] for aid in added] == (
+        ['Import failed: the disk refused a file'] if added else [])
     assert sorted(path.name for path in Path(adventures).iterdir()) == sorted([*before, *added])
     assert after[original['id']] == before[original['id']]
     with closing(Store(manager.root / 'adventures' / original['id'])) as store:
