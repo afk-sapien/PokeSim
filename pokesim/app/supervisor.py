@@ -361,6 +361,8 @@ class Supervisor:
                 existing = self.children.get(aid)
                 # A worker another start is still downloading data for has no process yet.
                 if existing is not None and (existing.process is None or existing.process.poll() is None):
+                    if getattr(existing, 'stopping', False):
+                        raise Conflict('Its last worker has not exited yet. Start it again in a moment.')
                     return self.registry.transition(aid, 'running' if existing.url else 'starting',
                                                     'its worker is already running', error=None)
                 generation = identifier()
@@ -544,14 +546,19 @@ class Supervisor:
             if child is None:
                 return self.registry.transition(aid, 'stopped', 'stopped with no worker running')
             self.registry.transition(aid, 'stopping', 'stopping its worker')
+            child.stopping = True
             try:
                 child.stop()
             except Exception as error:
                 self.registry.transition(aid, 'failed', f'its worker did not stop: {error}', error=str(error))
+                # A worker that outlived its kill may still hold its store, so it keeps its place and
+                # no start boots a second one beside it. The monitor forgets it once it exits.
+                if child.process is None or child.process.poll() is not None:
+                    with self.guard:
+                        self.children.pop(aid, None)
                 raise
-            finally:
-                with self.guard:
-                    self.children.pop(aid, None)
+            with self.guard:
+                self.children.pop(aid, None)
             return self.registry.transition(aid, 'stopped', 'its worker stopped', error=None)
 
     def push_speed(self, aid):
