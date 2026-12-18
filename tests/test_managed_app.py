@@ -28,7 +28,10 @@ def test_readiness_names_a_frozen_monitor_and_a_dead_loop(client):
     assert client.get('/health/ready').status_code == 200
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
-    monitor.heartbeat = monitor.clock() - 200
+    # A clock that stands still, so a slow request cannot make the age read 201 seconds.
+    now = monitor.clock()
+    monitor.clock = lambda: now
+    monitor.heartbeat = now - 200
     try:
         frozen = client.get('/health/ready')
         assert frozen.status_code == 503
@@ -74,8 +77,11 @@ def test_readiness_holds_while_the_monitor_waits_behind_a_long_backup(client):
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
     # The monitor's pass waits for the registry's lock. Copying and zipping a library of 5 GB held it
-    # for 146 seconds, and starting its workers again takes about 10 seconds each.
-    monitor.heartbeat = monitor.clock() - 200
+    # for 146 seconds, and starting its workers again takes about 10 seconds each. The monitor's clock stands still,
+    # so the time the requests take never shows in the age (201 seconds on a slow runner, run 50217549847).
+    now = monitor.clock()
+    monitor.clock = lambda: now
+    monitor.heartbeat = now - 200
     try:
         with manager.maintenance, manager.registry.lock:
             manager.suspended = True
