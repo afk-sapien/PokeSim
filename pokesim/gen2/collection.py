@@ -96,6 +96,14 @@ def wait_name(candidate):
     return candidate.goal if candidate is not None and candidate.value > 0 else None
 
 
+def named_on_ladder(policy):
+    """The clock wait the last collection decision named (wait_name), or None. The emulator watches a named wait
+    again after a game week (stalls.WAIT_FRAMES). A patrol that names none, as a finished adventure's, waits for a
+    trade or a return that no clock brings."""
+    return next((wait_name(offer) for offer in getattr(policy, 'ladder_offers', None) or ()
+                 if offer.key == 'clock_wait'), None)
+
+
 def waiting_label(snapshot, wait):
     """Say what the idle walk does and what it waits for, given the named clock wait or None."""
     doing = 'Walk the eggs to hatching' if any(mon.egg for mon in snapshot.party) else 'Walk the grass'
@@ -313,8 +321,10 @@ def observe_search(policy, snapshot):
         # The Pokédex hunt's target.
         key = hunt_key(row['species'])
         if row.get('capped'):
-            # A healthy hunt waits the base time, as one that made progress does.
-            standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
+            # A healthy hunt waits the base time, as one that made progress does. It stands down once: each
+            # step its goal still runs reads it again, and each new stand-down time counts toward goal_flap.
+            if not standing_down(policy, key):
+                standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
             return
         if 'expected' not in row:
             row['expected'] = target_expected(policy, snapshot, row)
@@ -933,6 +943,9 @@ FAR_MAPS = 50
 # Setup steps a trip may start before the trip itself starts (policy/state.py Goal.trip). At this many, the
 # trip's setups stand down, so another trip runs (count_setup). Twice the most a healthy trip takes: three
 # starts when it waits for balls and its sleeper waits in the PC (the ball buy, the withdraw, then the lead).
+# Measured over 41 Gen II replays (batch six raw pr4-setup-limit.txt): 10 trips started after setups, the
+# highest count was 2 and none stood down. A step costs 7,904 to 18,062 frames. Revisit only if a hosted log
+# shows a trip reaching count 4 or more.
 SETUP_LIMIT = 6
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
@@ -1050,13 +1063,29 @@ def write(policy, writes):
         _set(policy, slot, value)
 
 
+def stand_downs(writes):
+    """The writes of a draft's ``writes`` that set a key aside or let one go: every monitor entry of each
+    key whose stand-down the build changed, its count, failure and rows too."""
+    changed = writes.get(('monitor', STOOD_DOWN))
+    if not isinstance(changed, _Entries):
+        return {}
+    found = {}
+    for slot, value in writes.items():
+        if isinstance(slot, tuple) and isinstance(value, _Entries):
+            entries = _Entries({key: entry for key, entry in value.items() if key in changed})
+            if entries:
+                found[slot] = entries
+    return found
+
+
 class Rungs:
     """The rungs of one collection decision, each offered to the decide pipeline as its own source.
 
     Each rung's build runs in a draft, so it writes nothing, and offers its goal with its tier, worth and
     frames and a commit that lands its writes only when it is picked. A rung that offers nothing, as when
     it stands down, lands its writes at once, since they record what it saw. So does a passive goal, such
-    as the Day Care walk, which runs on any walk and only when no rung has active work. A rung whose best
+    as the Day Care walk, which runs on any walk and only when no rung has active work. A stand-down any
+    build writes lands at once too, whether its goal is picked, passed over or blocked. A rung whose best
     tier cannot beat the best offer so far is not asked.
     """
 
@@ -1122,7 +1151,7 @@ class Rungs:
         given the goal, gives its tier, value and frames of work if they differ from ``tier``, ``value``
         and ``work``. ``blocked``, given the goal,
         gives the Failure that keeps it from starting, or None. A blocked goal is not offered, its build
-        writes nothing, and a pin on it waits with the reason."""
+        writes only its stand-downs, and a pin on it waits with the reason."""
         if self.stopped:
             return
         best = self.best()
@@ -1147,6 +1176,9 @@ class Rungs:
                 return None, None, None
             return goal, None if price is None else price(goal), None if blocked is None else blocked(goal)
         (goal, priced, failure), writes = draft(self.policy, built)
+        # A build that stood one source down and offered the next lost the stand-down when its goal was
+        # not picked, and stood the source down again at the next decision.
+        write(self.policy, stand_downs(writes))
         waiting = getattr(self.policy, 'no_route_waiting', None)
         if goal is not None and failure is None and waiting is not None and waiting(goal):
             # The walk to this goal found no route lately (policy.no_route), so another rung runs first.
@@ -1439,7 +1471,10 @@ def journey(policy, snapshot, mem, Goal):
     offer('champion_shop', PROGRESS, new, ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     offer('hatching', PROGRESS, new, ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
     offer('peer_store', PROGRESS, new, ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
-    offer('training', PROGRESS, new, EVOLVE_FRAMES, lambda: training(policy, snapshot, mem, Goal))
+    # A training plan asks the hatching trip first (training.journey). The hatching rung asked it in this
+    # decision already, so the training rung does not ask again.
+    offer('training', PROGRESS, new, EVOLVE_FRAMES,
+          lambda: training(policy, snapshot, mem, Goal, hatch='hatching' not in rungs.asked))
     offer('legends', PROGRESS, new, LEGEND_FRAMES, lambda: legends(policy, snapshot, Goal))
     offer('hunt', PROGRESS, new, 0, lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
           price=lambda goal: hunt_price(policy, snapshot), blocked=lambda goal: hunt_blocked(policy, snapshot))

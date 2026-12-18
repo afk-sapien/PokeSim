@@ -17,6 +17,9 @@ import httpx
 # What a refusal may look like. A 404 also hides that the thing exists.
 REFUSED = {403, 404}
 DOCS = ('/docs', '/openapi.json')
+# Seconds a backup may take. Backups of a hosted library took 203 to 248 s, past the 30 s every
+# other request waits.
+BACKUP_WAIT = 900
 
 
 @dataclass
@@ -230,7 +233,7 @@ class Smoke:
         self.check('backups can be listed', listed.status_code == 200 and isinstance(listed.json().get('backups'), list),
                    f'got {listed.status_code}')
         if self.with_backup:
-            self.expect('a backup can be made', client.post('/api/v1/backups', json={}), 200)
+            self.expect('a backup can be made', client.post('/api/v1/backups', json={}, timeout=BACKUP_WAIT), 200)
 
     def logout(self, a):
         self.expect('member A logs out', a.client.post('/api/v1/auth/logout'), 200)

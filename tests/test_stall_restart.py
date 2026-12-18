@@ -252,3 +252,78 @@ def test_a_gold_silver_or_crystal_autosave_keeps_the_quiet_stretch_and_a_restart
     assert {KEY, progress_events.WATCH_KEY} <= {domain.key for domain in domains.restarted(1)}
     assert KEY in {domain.key for domain in domains.restarted(2)}
     assert progress_events.WATCH_KEY not in {domain.key for domain in domains.restarted(2)}
+
+
+BATTLE_START = 2_034_258_000
+
+
+def in_battle(**extra):
+    """A wild battle the run has been in since BATTLE_START, read on a screen no checkpoint is taken of."""
+    return SimpleNamespace(valid=False, started=True, in_battle=1, map=10, trainer_class=0, enemy_species=81,
+                           enemy_level=16, hall_of_fame_count=1, **extra)
+
+
+def two_reloads_landed(emu, battle, opponents):
+    """Two stall reloads that each landed back in ``battle`` (runtime/same_battle.py), then play on in it."""
+    from pokesim.runtime import same_battle
+    same = same_battle.of(emu)
+    for _ in range(2):
+        same.loading()
+        same.leave(battle, BATTLE_START, opponents, BATTLE_START + 60_000)
+        assert same.land(battle, BATTLE_START + 5_000) == (BATTLE_START, set(opponents))
+    emu.battle_frame, emu.battle_opponents = BATTLE_START, set(opponents)
+    emu.frame = BATTLE_START + 60_000
+
+
+def test_a_gold_silver_or_crystal_worker_restart_in_a_battle_keeps_its_start_and_its_reload_count(tmp_path, monkeypatch):
+    """#920 kept a battle's start and the reloads that landed back in it through a reload, but a worker
+    restart forgot both. The restart's first read then started the battle afresh at the save it loaded, so
+    the autosave hold let saves from part way through the battle push out the ones from before it, and two
+    more reloads had to land in it before the next went to a save from before it."""
+    from pokesim.gen2.emulator import Emulator as Gen2
+    from pokesim.runtime import same_battle
+    battle, opponents = in_battle(), {(81, 16)}
+    with closing(Store(tmp_path)) as store:
+        emu = Gen2.__new__(Gen2)
+        emu.store, emu.play_clock, emu.policy, emu.snapshot = store, PlayClock(), Mock(), battle
+        two_reloads_landed(emu, battle, opponents)
+        emu._autosave()
+    with closing(Store(tmp_path)) as store:
+        back = Gen2.__new__(Gen2)
+        back.store, back.play_clock, back.throws, back.battle_opponents = store, PlayClock(), None, None
+        monkeypatch.setattr(store, 'autosaves', lambda: [Path('auto-v1-0.state')])
+
+        def load(path):
+            # The newest autosave was taken 5,000 frames into the battle, and a load restarts the watch.
+            back.frame, back.snapshot, back.battle_frame = BATTLE_START + 5_000, battle, None
+            Gen2._reset_watch(back)
+        back._load_state_file = load
+        back._prepare_start()
+        Gen2._time_battle(back, battle)
+        assert back.battle_frame == BATTLE_START
+        assert same_battle.of(back).spent(battle)
+
+
+def test_a_red_blue_or_yellow_worker_restart_in_a_battle_keeps_its_start_and_its_reload_count(tmp_path, monkeypatch):
+    from pokesim import league_history
+    from pokesim.runtime import same_battle
+    monkeypatch.setattr(league_history, 'recover', lambda store, rom: None)
+    battle = in_battle()
+    with closing(Store(tmp_path)) as store:
+        emu = Emulator.__new__(Emulator)
+        emu.store, emu.play_clock, emu.policy, emu.snapshot = store, PlayClock(), Mock(), battle
+        two_reloads_landed(emu, battle, ())
+        emu._autosave()
+    with closing(Store(tmp_path)) as store:
+        back = Emulator.__new__(Emulator)
+        back.store, back.rom, back.isolated_ram, back.thread = store, None, False, Mock()
+        back.mem, back.throws, back.battle_frame = SimpleNamespace(championships=0), None, None
+        monkeypatch.setattr(store, 'autosaves', lambda: [Path('auto-v1-0.state')])
+
+        def load(path):
+            back.frame, back.snapshot = BATTLE_START + 5_000, battle
+        back._load_state_file = load
+        back.start()
+        Emulator._time_battle(back, battle)
+        assert back.battle_frame == BATTLE_START
+        assert same_battle.of(back).spent(battle)

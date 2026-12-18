@@ -705,6 +705,21 @@ def useful_capture(snapshot, species, level, required_move=None, keeps=None):
     return keeps is not None and bool(keeps())
 
 
+def useful_throws(snapshot, enemy, ball, attempts, required=False):
+    """The throws an incidental capture (useful_capture) has left after ``attempts``: the first 12 for a
+    field-move carrier and 5 for any other, and past them one more while the balls above the shop's
+    reserve (shopping.BALL_RESERVE) hold the throws one catch of ``enemy`` at its HP is expected to take
+    with ``ball``, an item. A Red run threw five Ultra Balls at a full-HP foe and then fought it with the
+    rest still in the bag. A throw past the first ones never takes the bag under the reserve, so it never
+    starts a restock trip."""
+    from .shopping import BALL_RESERVE
+    first = (12 if required else 5) - attempts
+    chance = throw_chance(SPECIES.get(enemy.species, {}).get('catch_rate', 255), ball, enemy)
+    spare = sum(qty for item, qty in snapshot.items if item in BALLS) - BALL_RESERVE
+    held = int(spare - 1 / chance) + 1 if chance and spare >= 1 / chance else 0
+    return max(first, held, 0)
+
+
 def legendary_wanted(snapshot):
     """Whether a legendary is still missing from the Pokédex, so a legendary goal still wants the Master Ball."""
     return any(dex not in snapshot.owned for dex in LEGENDARIES)
@@ -892,10 +907,13 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     # What the run wants and can catch now: a collection target, or an incidental capture the
     # collection counts as useful, exactly when a catch rule below fires. The stance catches it
     # whatever the goal, and runs from a shiny it cannot catch.
+    # A capture the PC would keep gets the best ball for a hard catch and the cheapest for an easy one.
+    ball = (balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]) if balls else None
+    throws = useful_throws(snapshot, enemy, ball[1], catch_attempts, required) if useful and balls else 0
     wanted = wild and snapshot.can_catch and (
         collection_target and catch_attempts < capture_limit and (balls or master is not None)
         # A field-move carrier stays wanted while the catcher is unsafe, so its hunt fights for it.
-        or useful and balls and (safe or required or in_band) and catch_attempts < (12 if required else 5))
+        or throws and (safe or required or in_band))
     encounter = Encounter(wild=wild, wanted=bool(wanted), shiny=bool(wild and shiny and exhausted), tries=flee_tries)
     books = battle_ledger()
     if stance(kind, encounter, books, goal=kind, resources=lambda: books.snapshot(snapshot.party)) is FLEE:
@@ -915,8 +933,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                                else 'Catch another partner for the collection or a useful trade' if repeat_target
                                else 'Catch the missing Pokédex entry without risking a knockout',
                                throws=capture_limit - catch_attempts)
-    if wild and snapshot.can_catch and useful and balls and (safe or in_band) and catch_attempts < (12 if required else 5):
-        ball = balls[-1] if known.get("catch_rate", 255) < 100 else balls[0]
+    if wild and snapshot.can_catch and throws and (safe or in_band):
         if in_band:
             # Inside the throw band a throw needs only a catcher that survives the foe's next hit plus its own
             # poison or burn. A Red catcher at 9% HP, or poisoned, fought kept copies there and knocked them
@@ -937,7 +954,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                                stuck, patient=not (required or legendary or shiny or one_time),
                                reason='Catch the field-move partner without knocking it out' if required
                                else 'Catch the capture as it stands, since every move would knock it out',
-                               throws=(12 if required else 5) - catch_attempts)
+                               throws=throws)
     if snapshot.in_battle and not stuck and not hurts(me, enemy):
         # Every turn this battler stays in deals the foe nothing, such as Sandslash's Normal moves into
         # Agatha's Gengar. The partner that hurts the foe most comes in, whatever its HP against the foe's

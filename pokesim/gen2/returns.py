@@ -142,7 +142,7 @@ def observe(store, snapshot, memory, walking=None):
     from ..progress_events import frame
     events, changed, now = [], False, frame(store)
     with store.transaction() as db:
-        found = return_claims.rows(db)
+        found = return_claims.kept_rows(store)
         if total >= value['next_at']:
             passed = 1 + (total - value['next_at']) // every
             value['cycle'] += passed
@@ -205,7 +205,7 @@ def observe_events(store, snapshot, memory, walking=None, keeps=None):
     from ..progress_events import frame
     now = frame(store)
     with store.transaction() as db:
-        found = return_claims.events(db)
+        found = return_claims.kept_events(store)
         for key, name, dex, room, flags in ACTIVITIES:
             here = snapshot.map == data.map_ids[room]
             clock, row = clocks.get(key), found.get(key)

@@ -50,14 +50,14 @@ def test_the_cheaper_rung_wins_in_a_tier_and_only_the_pick_writes():
     rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, build(owner, 'near', goal('near', 'NEAR'), near=1))
     rungs.offer('later', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES,
                 build(owner, 'later', goal('later', 'FAR'), {'stood_down': {'later': 3}}, later=1))
-    # Each rung builds in a draft, so nothing is written until the decision picks.
-    assert owner.collection == {'target': None} and owner.monitor_tables == {}
+    # Each rung builds in a draft, so nothing but a stand-down is written until the decision picks.
+    assert owner.collection == {'target': None} and owner.monitor_tables == {'stood_down': {'later': 3}}
     pick = rungs.decision().pick
     assert pick.source == 'near' and pick.goal.key == 'near' and pick.candidate.tier == Tier.PROGRESS
     pick.commit()
-    # Only the pick's writes land. A budget a loser spent or a stand-down it wrote never does.
+    # Only the pick's writes land, and every rung's stand-down. A budget a loser spent never does.
     assert owner.collection == {'target': None, 'near': 1}
-    assert owner.monitor_tables == {}
+    assert owner.monitor_tables == {'stood_down': {'later': 3}}
     near = next(candidate for candidate in rungs.candidates if candidate.goal == 'near')
     assert near.expected_frames == ERRAND_FRAMES + MAP_FRAMES
 
@@ -116,6 +116,37 @@ def test_a_rung_that_offers_nothing_keeps_its_stand_down():
     rungs = ladder(owner)
     rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 0, build(owner, 'hunt', None, {'stood_down': {'hunt:7': 3}}))
     assert picked(rungs) is None and owner.monitor_tables['stood_down'] == {'hunt:7': 3}
+
+
+def test_a_stand_down_lands_when_its_rung_is_passed_over_or_blocked():
+    from pokesim.gen2.collection import REFUSED_HUNTS
+    from pokesim.gen2.standdown import exhausted, stand_down, standing_down
+    from pokesim.planning.monitor import SPENT
+    needs = decide.Failure(decide.NEEDS, 'needs more balls')
+    for blocked in (None, lambda found: needs):
+        owner = policy()
+        owner.monitor_tables[SPENT] = {'hunt:7': 4, 'wait:9': 2}
+        rungs = ladder(owner)
+
+        def hunt():
+            # The rung stands a refused hunt down and offers the next target, as the Pokédex hunt does.
+            stand_down(owner, 'hunt:7')
+            owner.monitor_tables[REFUSED_HUNTS] = {'hunt:7': [10, 'pc']}
+            exhausted(owner, 'wait:9', 10)
+            owner.collection['target'] = {'species': 9}
+            return goal('hunt:9', 'FAR')
+
+        rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, hunt, blocked=blocked)
+        rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, build(owner, 'near', goal('near', 'NEAR')))
+        pick = rungs.decision().pick
+        assert pick.source == 'near'
+        pick.commit()
+        # The stand-down records what the build saw, so it lands with its row and drops its count. The
+        # decision the passed-over goal counted, and its other writes, land only when it is picked.
+        assert standing_down(owner, 'hunt:7')
+        assert owner.monitor_tables[REFUSED_HUNTS] == {'hunt:7': [10, 'pc']}
+        assert owner.monitor_tables[SPENT] == {'wait:9': 2}
+        assert owner.collection == {'target': None}
 
 
 def test_the_day_care_walk_is_passive_and_runs_only_without_other_work():

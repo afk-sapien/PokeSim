@@ -57,11 +57,9 @@
 .journal-top { margin-bottom: var(--s3); }
 
 
-/* ---- the road so far --------------------------------------------------
-   The journal's headline numbers as step lines on one shared clock, read
-   like strip-chart pens: a label and the current value, then the trace. */
-.progress { margin-bottom: var(--s6); }
-#road-span { white-space: nowrap; }
+/* ---- adventure history -------------------------------------------------
+   One chosen history as a step line, read like a strip-chart pen: a label
+   and the current value, then the trace. */
 .progress-panel {
   display: grid;
   background: var(--panel);
@@ -465,11 +463,14 @@
 .statistics-section > .note:empty { display: none }
 .progress-label { min-width: 0 }
 .progress-label .readout { overflow-wrap: anywhere }
-@media (max-width: 640px) {
-  #road .column-head { flex-wrap: wrap }
-  #road .column-head { gap: var(--s2) }
-  #road-heading { flex-basis: 100% }
-}
+/* The history picker sits under its heading, so a long series name has the full width. */
+.stats-history-pick { display: flex }
+.stats-history-pick { flex-wrap: wrap }
+.stats-history-pick { align-items: center }
+.stats-history-pick { gap: var(--s2) var(--s3) }
+.stats-history-pick { margin-bottom: var(--s2) }
+.stats-history-pick select { min-width: 0 }
+#history-chart:empty { display: none }
 
 .trend { min-width: 0 }
 .trend-scale { display: block }
@@ -495,17 +496,10 @@
   .marathon-records > div + div { border-top: var(--hair) solid var(--rule) }
 }
 
-@media (max-width: 640px) {
-  #marathon-records .column-head { flex-wrap: wrap }
-  #marathon-records .column-head { gap: var(--s2) }
-  #marathon-heading { flex-basis: 100% }
-}
-
 /* Repeat encounters use the same panel language as the adventure records. */
 /* A lifetime purse can run to eight digits, so it may break on a phone. */
 #money-list .readout { white-space: normal }
 #money-list .readout { overflow-wrap: anywhere }
-#tally-details .column-head { flex-wrap: wrap }
 /* Goal labels are sentences, so each row wraps on a phone. */
 .goal-list { list-style: none }
 .goal-list { padding: 0 }
@@ -517,7 +511,6 @@
 .goal-row + .goal-row { border-top: var(--hair) solid var(--rule) }
 .goal-row > span:first-child { flex: 1 1 12rem }
 .goal-row > span:first-child { overflow-wrap: anywhere }
-#tally-details .column-head { gap: var(--s2) }
 #event-returns .column-head { flex-wrap: wrap }
 #event-returns .column-head { gap: var(--s2) }
 .return-grid { display: grid }
@@ -580,13 +573,61 @@
 
 .collection-records .readout { white-space: normal }
 
-/* The overview stays short, while detail groups preserve the complete history. */
-.stats-overview { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-.stats-overview > div:last-child { grid-column: auto }
+/* Progress is two columns beside the recent changes. A half-width cell on a
+   320px phone is too narrow for a playtime like "9,297h 37m", so playtime,
+   the last cell, always takes the full row. */
+.stats-overview { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.stats-overview > div:last-child { grid-column: 1 / -1 }
 .stats-recent, .stats-activity, .stats-highlights { display: grid }
 .stats-recent, .stats-activity { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 .stats-recent, .stats-activity, .stats-highlights { gap: var(--s4) }
-.stats-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.stats-highlights { grid-template-columns: minmax(0, 1fr) }
+#collection-details .stats-highlights { margin-top: var(--s3) }
+
+/* Right now: the goal and where the adventure is, read from the live state.
+   Each line keeps its height while empty, so the first answer moves nothing. */
+.stats-now { gap: var(--s1) }
+.stats-now { padding: var(--s4) }
+.stats-now p { margin: 0 }
+.stats-now p { overflow-wrap: anywhere }
+.stats-now .note { font-size: 14px }
+.stats-now .note { line-height: 1.5 }
+.stats-now .note { min-height: 1.5em }
+.stats-goal { font: 600 20px / 1.3 var(--font-text) }
+.stats-goal { min-height: 1.3em }
+.stats-goal { color: var(--ink) }
+
+/* Progress and recent changes side by side once both fit. */
+.stats-pair .stats-recent { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+@media (min-width: 861px) {
+  .stats-pair { display: grid }
+  .stats-pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .stats-pair { gap: var(--s5) }
+  .stats-pair { align-items: start }
+  .stats-pair { margin-block: var(--s5) }
+  .stats-pair > .statistics-section { margin-block: 0 }
+}
+
+/* The details that stay closed until asked for, one row each. */
+.stats-more-list { margin-block: var(--s5) }
+.stats-more { margin-block: 0 }
+.stats-more > summary { display: flex }
+.stats-more > summary { flex-wrap: wrap }
+.stats-more > summary { align-items: center }
+.stats-more > summary { gap: var(--s2) var(--s3) }
+.stats-more > summary { min-height: 48px }
+.stats-more > summary { padding-inline: var(--s2) }
+.stats-more > summary { border-bottom: var(--hair) solid var(--rule) }
+.stats-more > summary { cursor: pointer }
+.stats-more > summary { list-style: none }
+.stats-more > summary::-webkit-details-marker { display: none }
+.stats-more > summary::before { content: "\25B6" }
+.stats-more > summary::before { font: 8px / 1 var(--font-panel) }
+.stats-more > summary::before { color: var(--ink-3) }
+.stats-more[open] > summary::before { content: "\25BC" }
+.stats-more > summary .micro { margin-left: auto }
+.stats-more[open] > summary { margin-bottom: var(--s3) }
+.stats-more[open] { padding-bottom: var(--s3) }
 .stats-highlights > *, .stats-recent > *, .stats-activity > * { min-width: 0 }
 .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { display: block }
 .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { white-space: normal }
@@ -625,13 +666,15 @@
 .stats-period select { background-size: 4px 4px }
 .stats-period select { background-position: right 18px center, right 14px center }
 .stats-period select { background-repeat: no-repeat }
+/* Three rows of three: what is held, what is rare, and the shinies. Two columns on a phone. */
 #collection-details .collection-records { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+#collection-details .collection-records > div:last-child { grid-column: auto }
 @media (max-width: 640px) {
   .stats-overview, .stats-recent, .stats-activity { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .stats-highlights { grid-template-columns: minmax(0, 1fr) }
   .milestone-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
   .milestone-row .note { grid-column: 1 / -1 }
-  #collection-details .collection-records { grid-template-columns: minmax(0, 1fr) }
+  #collection-details .collection-records { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #collection-details .collection-records > div:last-child { grid-column: 1 / -1 }
   .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { font-size: 22px }
 }
 
@@ -658,9 +701,4 @@
 .stats-overview .readout:not(.readout--missing), .stats-recent .readout:not(.readout--missing), .stats-activity .readout:not(.readout--missing) { white-space: nowrap }
 @media (max-width: 640px) {
   .stats-overview .readout:not(.readout--missing), .stats-recent .readout:not(.readout--missing), .stats-activity .readout:not(.readout--missing), #collection-details .readout:not(.readout--missing) { font-size: 16px }
-}
-/* A half-width cell on a 320px phone is too narrow for a playtime like
-   "9,297h 37m", so playtime and the last cell take the full row. */
-@media (max-width: 400px) {
-  .stats-overview > div:first-child, .stats-overview > div:last-child { grid-column: 1 / -1 }
 }

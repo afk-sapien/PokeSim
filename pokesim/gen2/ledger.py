@@ -694,6 +694,20 @@ def held_money(data, snapshot, goal=None):
     return sum(need.money for need in needs.values())
 
 
+def buy_reserve(policy, snapshot, key):
+    """Money the shop's ``key`` row (supplies) leaves in the purse: the reservations (held_money), and for balls
+    the breeding funds while the purse holds them, no breeding project runs and a Day Care pairing waits on that
+    money to start (breeding.journey). A Gen II run bought 20 Ultra Balls down to 1,799 money with a pairing
+    waiting, then left on a League run for the 3,000 it needed."""
+    from . import breeding, standdown
+    reserve = held_money(policy.data, snapshot, key)
+    if (key in ('balls', 'ultras') and snapshot.money >= BREEDING_FUNDS and not policy.collection.get('breeding')
+            and getattr(snapshot, 'daycare', None) is not None
+            and not standdown.standing_down(policy, breeding.BREED_KEY) and breeding.pairings(policy, snapshot)):
+        return max(reserve, BREEDING_FUNDS)
+    return reserve
+
+
 def money_books(data, snapshot, goal=None, sales=True):
     """Books for money alone, with the standing reservations held, and the bag's sales when ``sales``."""
     books = Ledger(lambda view, kinds: Resources({}, view.money, fund_units(data, view) if sales else ()))

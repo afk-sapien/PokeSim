@@ -488,6 +488,30 @@ def test_a_worker_that_survives_a_kill_fails_its_stop_with_a_runtime_error(tmp_p
     assert child.process.signals == ['terminate', 'kill']
 
 
+def test_a_worker_that_survives_its_stop_keeps_its_place_until_it_exits(supervisor):
+    """A worker that outlived its kill may still hold its store, so no start may boot a second one beside it."""
+    from pokesim.app.errors import Conflict
+    aid = adventure(supervisor)
+    supervisor.start(aid)
+    survivor = supervisor.children[aid]
+
+    def stuck(timeout=None):
+        raise Refused('Worker exceeded the shutdown deadline. Its previous safe save was retained.')
+    survivor.stop = stuck
+    with pytest.raises(Refused, match='shutdown deadline'):
+        supervisor.stop(aid)
+    assert supervisor.children.get(aid) is survivor
+    assert supervisor.registry.adventure(aid)['state'] == 'failed'
+    supervisor.registry.request_lifecycle(aid, 'start', identifier())
+    with pytest.raises(Conflict, match='has not exited'):
+        supervisor.start(aid)
+    assert supervisor.children[aid] is survivor and survivor.starts == 1
+    # Once it exits, a start boots a new worker.
+    survivor.process.poll = lambda: -9
+    supervisor.start(aid)
+    assert supervisor.children[aid] is not survivor and supervisor.children[aid].starts == 1
+
+
 def test_a_worker_keeps_one_client_and_closes_it_even_after_exiting_by_itself(tmp_path):
     from types import SimpleNamespace
     from pokesim.app.supervisor import Child

@@ -39,12 +39,22 @@
     new ResizeObserver(measure).observe(rail)
     addEventListener('resize', measure)
     measure()
-    // On a phone the tabs scroll sideways, so bring the current one into view.
+    // On a phone the tabs scroll sideways, so bring the current one into view. The strip starts on a
+    // whole tab, never part way through a label: it scrolls to the first tab from which the current
+    // one still fits, and gains room after the last tab when it cannot otherwise scroll that far.
     const current = nav.querySelector('[aria-current]')
     if (current && nav.scrollWidth > nav.clientWidth) {
-      const tab = current.getBoundingClientRect()
-      const strip = nav.getBoundingClientRect()
-      nav.scrollLeft += tab.left - strip.left - (strip.width - tab.width) / 2
+      const pad = getComputedStyle(nav), start = parseFloat(pad.paddingLeft)
+      const room = nav.clientWidth - start - parseFloat(pad.paddingRight)
+      const origin = nav.getBoundingClientRect().left + nav.clientLeft - nav.scrollLeft
+      const left = tab => tab.getBoundingClientRect().left - origin
+      const end = left(current) + current.getBoundingClientRect().width
+      const tabs = [...nav.children]
+      const first = tabs.slice(0, tabs.indexOf(current) + 1).find(tab => end - left(tab) <= room) || current
+      const target = left(first) - start
+      const short = target - (nav.scrollWidth - nav.clientWidth)
+      if (short > 0) nav.style.setProperty('--tab-room', `${Math.ceil(short)}px`)
+      nav.scrollLeft = target
     }
   }
 

@@ -170,6 +170,32 @@ def test_gen2_money_reservations_hold_the_cash_and_the_day_care_fees(monkeypatch
     assert ledger.held_money(policy.data, snapshot, 'balls') == 1300
 
 
+def test_gen2_ball_buys_leave_the_breeding_funds_while_a_pairing_waits_on_them(monkeypatch):
+    """A Gen II run bought 20 Ultra Balls from 25,799 money down to 1,799 with a Day Care pairing waiting, then
+    left on a League run for the 3,000 the pairing needs to start (breeding.journey)."""
+    from pokesim.gen2 import breeding, ledger, standdown
+    policy, snapshot = money_policy(money=25799)
+    policy.collection, snapshot.daycare = {}, (None, None)
+    monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: False)
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [])
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == ledger.buy_reserve(policy, snapshot, 'ultras') == 3000
+    # 18 Ultra Balls instead of 20, and the pairing starts on the 4,199 left.
+    assert (snapshot.money - ledger.buy_reserve(policy, snapshot, 'ultras')) // MONEY_PRICES['ULTRA_BALL'] == 18
+    # Only balls are held from it. The other rows keep the cash reserve alone.
+    assert ledger.buy_reserve(policy, snapshot, 'potions') == 400
+    # A running project, a pairing standing down, or a purse already under the funds holds nothing more.
+    policy.collection['breeding'] = {'target': 1}
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
+    policy.collection['breeding'] = None
+    monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: key == breeding.BREED_KEY)
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
+    monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: False)
+    snapshot.money = 2999
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == 0
+
+
 def test_gen2_ball_money_sells_valuables_then_renewable_machines_and_never_a_tower_machine():
     from pokesim.gen2 import ledger
     policy, snapshot = money_policy([('TM01', 1), ('TM02', 1), ('TM30', 1), ('NUGGET', 1)])

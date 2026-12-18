@@ -115,6 +115,8 @@ DOMAINS = (
     # hunt's rate, so a healthy hunt stays healthy and its budget's frames stay no quiet (PlayClock.exempt).
     Domain('stall-watch-v1', 'pokesim.stalls', RESETS_ON_RESTART),
     Domain('goal-watch-rate-v1', 'pokesim.progress_events', RESETS_ON_RESTART, GEN1),
+    # A worker restart keeps the battle the run is in, its start and the reloads that landed back in it.
+    Domain('same-battle-v1', 'pokesim.runtime.same_battle', RESETS_ON_RESTART),
 
     Domain(RESTART_PENDING, 'pokesim.store', SURVIVES),
     # A reload keeps the Marathon rows written, so the race it restores writes none of them again. They live as

@@ -157,6 +157,26 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     assert patrols == ['Walk the grass while Lapras waits for Friday']
 
 
+def test_a_decision_asks_the_hatching_trip_once(data, monkeypatch):
+    """The training rung asked the hatching trip again after the hatching rung had asked it in the same
+    decision, so every decision of a Gold profile checked the boxed eggs twice. A training plan asked on its
+    own still asks the trip first."""
+    from pokesim.gen2 import breeding, training
+    from pokesim.gen2.collection import journey
+    from pokesim.gen2.policy import Goal
+    real = training.journey
+    stub_activities(monkeypatch)
+    asked = []
+    monkeypatch.setattr(breeding, 'hatching', lambda *args: asked.append(args[0]) and None)
+    monkeypatch.setattr(training, 'journey', real)
+    policy = expedition(data)
+    journey(policy, snapshot([lead()]), clock(), Goal)
+    assert asked == [policy]
+    asked.clear()
+    real(policy, snapshot([lead()]), clock(), Goal)
+    assert asked == [policy]
+
+
 def test_an_open_clock_window_is_used_while_it_lasts(data, monkeypatch):
     from pokesim.gen2.collection import journey
     from pokesim.gen2.policy import Goal

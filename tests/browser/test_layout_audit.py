@@ -302,7 +302,7 @@ def test_audit_catches_known_overlap_overflow_and_clipped_text(page):
 GAME_PAGES = [
     ('live', '/', '#take-control'),
     ('journal', '/journal', '#events'),
-    ('stats overview', '/stats', '#statistics-charts .progress-row'),
+    ('stats overview', '/stats', '#history-chart .progress-row'),
     ('stats pokemon', '/stats/pokemon', '#ledger-rows tr'),
     ('stats items', '/stats/items', '#ledger-rows tr'),
     ('pokedex', '/pokedex', '.dex-card'),

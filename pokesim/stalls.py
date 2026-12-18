@@ -29,6 +29,12 @@ GEN1_HELD_RISE = True
 ALERT_GAME_MINUTES = 60
 # The store key a worker keeps its StallWatch under, beside the PlayClock it counts on (StallWatch.state_dict).
 KEY = 'stall-watch-v1'
+# The tries of a quiet stretch, one stall limit apart (StallWatch.try_due): the game saved and loaded back in
+# place, then the save kept from before the stall, then a hold that asks the owner for help.
+IN_PLACE, BEFORE_STALL, HOLD = 1, 2, 3
+# The longest a named Gold, Silver or Crystal clock wait stays out of the quiet stretch (StallWatch.waits): a game
+# week, since the longest gate the cartridge clock has is a weekday.
+WAIT_FRAMES = 7 * 24 * 60 * FRAMES_PER_GAME_MINUTE
 
 
 class StallWatch:
@@ -59,10 +65,14 @@ class StallWatch:
         self.held = None
         # The start frame of the quiet stretch that already has a capture.
         self.captured = None
+        # The start frame of the quiet stretch and the last try it had (try_due), or None.
+        self.tried = None
+        # The frame of the first check of a named clock wait since the last progress (waits), or None.
+        self.waited = None
 
     # What a worker restart keeps (state_dict): each is a PlayClock frame or count, a time.time() or a flag,
     # none of which a restart takes back. The PlayClock is kept in the same write.
-    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base')
+    KEPT = ('frame', 'since', 'alerted', 'fresh', 'captured', 'held', 'base', 'tried', 'waited')
 
     def state_dict(self):
         return {name: getattr(self, name) for name in self.KEPT}
@@ -87,7 +97,7 @@ class StallWatch:
 
     def progress(self, frame, now):
         self.frame, self.since, self.alerted, self.fresh, self.captured = frame, now, None, True, None
-        self.base = self.spent()
+        self.base, self.waited = self.spent(), None
 
     def counted(self, frame):
         """Frames of quiet at ``frame``: played since the last progress up to the settled frame, less those a
@@ -152,6 +162,28 @@ class StallWatch:
             return False
         self.captured = self.frame
         return True
+
+    def try_due(self, frame):
+        """The next try of a quiet stretch past its capture, or 0 when none is due. The capture's reload in
+        place is try 1 (IN_PLACE). One stall limit later comes BEFORE_STALL, and one more limit later HOLD.
+        Each is due once a stretch. Call it after ``capture_due``."""
+        if self.frame is None or self.captured != self.frame:
+            return 0
+        last = self.tried[1] if self.tried and self.tried[0] == self.frame else IN_PLACE
+        if last >= HOLD or self.counted(frame) < (last + 1) * self.game_frames:
+            return 0
+        self.tried = [self.frame, last + 1]
+        return last + 1
+
+    def waits(self, frame, named):
+        """Whether a Gold, Silver or Crystal wait at ``frame`` stays out of the quiet stretch, with ``named`` the clock
+        wait it names or None. A wait that names none, as a finished adventure's patrol, always does, since only a trade
+        or a return ends it. A named clock wait does for WAIT_FRAMES from its first check since the last progress."""
+        if not named:
+            return True
+        if self.waited is None:
+            self.waited = frame
+        return frame - self.waited <= WAIT_FRAMES
 
 
 def quiet_sources(store):

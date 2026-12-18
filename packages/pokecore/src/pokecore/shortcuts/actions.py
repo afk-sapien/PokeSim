@@ -343,7 +343,9 @@ class UseItem(GameShortcut):
         if kind.wild_only and self.battle_mode(obs) != 1:
             raise Abort('This item works only in wild battles. No input sent.', cleanup=False)
         party = self.party()
-        if kind.kind == 'ball' and self.current_box_count(obs) >= 20 and (self.gen == 1 or len(party) >= 6):
+        # Both generations refuse a ball only when the party and the box are both full (pokered's ItemUseBall,
+        # pokecrystal's PokeBallEffect). With room in the party the catch joins it.
+        if kind.kind == 'ball' and self.current_box_count(obs) >= 20 and len(party) >= 6:
             raise Abort('The current PC box is full, so the game refuses balls. No input sent.', cleanup=False)
         if self.target is not None:
             if self.target >= len(party):

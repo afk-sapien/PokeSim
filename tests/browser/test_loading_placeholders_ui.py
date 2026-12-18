@@ -8,7 +8,8 @@ PAGES = {
          '#playtime': '—:—'},
     '/pc': {'#pc-total': '—'},
     '/pokedex': {'#sum-seen': '—/151', '#sum-owned': '—/151', '#sum-shiny': '—/151'},
-    '/stats': {'#stats-playtime': '—', '#stats-held': '—', '#stats-catch-pace': '—'},
+    '/stats': {'#stats-playtime': '—', '#stats-held': '—', '#stats-catch-pace': '—', '#stats-registered': '—/151',
+               '#stats-badges': '—/8', '#stats-goal': '—'},
 }
 
 

@@ -13,6 +13,9 @@ it, kept autosaves and the save kept from before a stall alike. A save older tha
 reload goes back (``reach``) is never loaded, since it would throw away more play than any reload does. The run
 then stays in the battle, whose backstop (runtime/battle_still.py) keeps cycling its inputs, and asks the owner
 for help once, naming the battle.
+
+Each autosave keeps the battle the run is in, its start and its reload count in the store (``KEY``), so a
+worker restart that loads a save from inside that battle goes on with them as a reload does.
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ log = logging.getLogger(__name__)
 
 # Reloads that landed back in the same battle before the next one goes to a save from before it.
 SAME_BATTLE_RELOADS = 2
+# The store key the battle is kept under for a worker restart (kept, restore).
+KEY = 'same-battle-v1'
 
 
 def reach():
@@ -42,6 +47,35 @@ def of(emulator):
     same = getattr(emulator, 'same_battle', None)
     if same is None:
         same = emulator.same_battle = SameBattle()
+    return same
+
+
+def kept(emulator):
+    """The battle the run is in, its start, its opponents and the reloads that landed back in it, as plain
+    data for the store, or None outside a battle."""
+    snapshot, start = getattr(emulator, 'snapshot', None), getattr(emulator, 'battle_frame', None)
+    key = battle_key(snapshot) if snapshot is not None and start is not None else None
+    if key is None:
+        return None
+    same = of(emulator)
+    opponents = getattr(emulator, 'battle_opponents', None) or ()
+    return {'key': key, 'start': start, 'opponents': sorted(list(opponent) for opponent in opponents),
+            'landed': same.landed if same.key == key else 0}
+
+
+def restore(emulator, saved):
+    """After a worker restart, go on with the battle ``saved`` (kept) holds. The first read lands in it only
+    when the loaded save is in that battle and not from before its start (SameBattle.land), and a restart
+    is no reload, so it adds none to the count. Anything else kept starts afresh."""
+    same = of(emulator)
+    same.reset()
+    try:
+        key, start, landed = list(saved['key']), saved['start'], saved['landed']
+        opponents = {tuple(opponent) for opponent in saved['opponents']}
+    except (TypeError, KeyError):
+        return same
+    if isinstance(start, int) and isinstance(landed, int):
+        same.key, same.start, same.opponents, same.landed = key, start, opponents, landed
     return same
 
 

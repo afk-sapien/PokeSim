@@ -111,8 +111,8 @@
     if (!selected.length) add(add(fragment, 'tr'), 'td', 'No matching records.').colSpan = columns.length + 1
     $('#ledger-rows').replaceChildren(fragment)
     $('#ledger-status').textContent = `${selected.length} of ${rows.length} ${pokemon ? 'Pokémon' : 'items'}`
+    // The button names the order shown, and a screen reader hears the same word.
     $('#ledger-order').textContent = descending ? 'Descending' : 'Ascending'
-    $('#ledger-order').setAttribute('aria-label', descending ? 'Sort ascending' : 'Sort descending')
   }
   function change() {
     const next = new URLSearchParams()

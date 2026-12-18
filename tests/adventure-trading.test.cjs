@@ -71,6 +71,9 @@ test('failed attempts explain missing trades and remain distinct from completed 
   }))
   await settle()
   assert.match(view.element('#trade-lamp').title, /3 recent.*Cable Club/)
+  // The lamp is hidden from screen readers, so the problem is also written out as text.
+  assert.equal(view.element('#trade-attention').hidden, false)
+  assert.match(view.element('#trade-attention').textContent, /3 recent.*Cable Club/)
   // Attempts that did not complete sit in the one History list, next to completed trades.
   const html = view.element('#trade-history').innerHTML
   assert.match(html, /Blue &lt.Ripple&gt./)
@@ -101,6 +104,7 @@ test('a new attempt is shown as active even when earlier attempts failed', async
   }))
   await settle()
   assert.equal(view.element('#trade-lamp').title, 'Trading now')
+  assert.equal(view.element('#trade-attention').hidden, true)
   assert.match(view.element('#trade-active').innerHTML, /Getting ready for the Cable Club/)
   assert.equal(view.element('#current-exchange-section').hidden, false)
 })

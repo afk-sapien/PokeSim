@@ -19,14 +19,14 @@ import threading
 import time
 import zlib
 
-from .. import __version__, audio, config, invariants
+from .. import __version__, audio, config, invariants, stalls
 from ..build_info import build_info
 from ..events import HIGH, LOW, Event
 from ..planning import pin
 from . import capture, trace
 from .manifest import checkpoint_manifest
 from .policy import BUTTONS, Action
-from .reload import FRAMES_PER_SECOND, reload_target
+from .reload import FRAMES_PER_SECOND, reload_target, settled
 from .restart import restart
 
 log = logging.getLogger(__name__)
@@ -627,8 +627,10 @@ class EmulatorBase:
         now = time.time() if now is None else now
         stall, frames = getattr(self, 'stall', None), self.play_clock.frames
         quiet = stall.check(frames, now) if stall else None
-        # True once for each quiet stretch, since a reload is never progress.
+        # True once for each quiet stretch, since a reload is never progress. Each later try is due one stall
+        # limit after the last, while the stretch outlives the tries before it.
         due = stall and not retried and stall.capture_due(frames)
+        later = stall and not retried and not due and stall.try_due(frames)
         if due:
             # Kept as soon as game time says it is a stall. The alert waits for real time as well.
             capture.keep(self, 'quiet', f'no progress for {stall.game_minutes(frames)} game minutes', now)
@@ -645,6 +647,41 @@ class EmulatorBase:
                               priority=HIGH, tags='warning'), snapshot)
         if due:
             self._reload_in_place()
+        elif later == stalls.BEFORE_STALL:
+            self._load_before_stall()
+        elif later == stalls.HOLD:
+            self._hold_stall(stall.game_minutes(frames), snapshot)
+
+    def _load_before_stall(self):
+        """Load the save kept from before the stall (capture.before), when a reload in place left the run as quiet
+        as before. It is the first autosave of the stretch, which holds no progress, so the load takes none back,
+        however old the save. A save from before the stretch began, behind a trade or a reward, or taken inside a
+        menu is never loaded, nor anything while a trade holds the game, and the stretch goes on to its hold."""
+        path = None if self.store.get('trade_hold') else capture.before(self.store)
+        metadata = readable_metadata(self, path) if path is not None else None
+        played = (metadata.get('play_clock') or {}).get('frames') if isinstance(metadata, dict) else None
+        if (not isinstance(played, int) or played < self.stall.frame or self._behind_barrier(metadata)
+                or not settled(metadata)):
+            log.warning('the reload in place left the game stalled, and no save from before the stall can load')
+            return
+        try:
+            with trace.reason(self, 'reload'):
+                self._load_state_file(path)
+        except (ValueError, OSError, EOFError) as error:
+            log.warning('cannot load the save from before the stall: %s', error)
+            return
+        invariants.note_climb(self, invariants.BATTLE_RELOAD)
+        log.warning('the reload in place left the game stalled, so it loaded the save from before the stall')
+
+    def _hold_stall(self, minutes, snapshot):
+        """Stop trying for a quiet stretch that outlived its reload in place and the save from before the stall,
+        and ask the owner for help once. The run plays on, and the status shows it stalled until progress."""
+        invariants.note_climb(self, invariants.HOLD)
+        log.error('no progress for %.1f game hours after two reloads, asking for help', minutes / 60)
+        self._event(Event('stall', 'Stuck: reloads did not help',
+                          f'No progress for {minutes // 60} game hours on {snapshot.map_name}. A reload in place and '
+                          f'a load of the save from before the stall both left the run where it was. It keeps '
+                          f'playing and needs a hand.', priority=HIGH, tags='warning'), snapshot)
 
     def _reload_in_place(self):
         """Save the stalled game as it stands and load that save back. A load runs the repairs, and
