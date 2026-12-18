@@ -885,6 +885,13 @@ class Supervisor:
             current = self.registry.adventure(aid)
             stored = current.get('summary') or {}
             summary['recent_activity'] = recent_activity(stored, summary['activity'], child.watch[0])
+            # The collection figures carry the hour they were read, so a stopped adventure says when,
+            # and figures that do not change write the summary at most once an hour.
+            # Before the game is read the last figures stay, as the registry keeps them on any write.
+            if isinstance(status.get('collection'), dict):
+                summary['collection'] = {**status['collection'], 'as_of': int(child.watch[0] // 3600 * 3600)}
+            elif 'collection' in stored:
+                summary['collection'] = stored['collection']
             if current['generation'] == child.generation and summary != stored:
                 self.registry.update(aid, summary=summary)
             try:

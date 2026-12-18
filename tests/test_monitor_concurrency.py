@@ -147,6 +147,37 @@ def test_the_summary_is_written_only_when_what_the_library_shows_changes(supervi
     assert child.watch[1]['frame'] == 100 + 60 * 4
 
 
+def test_the_collection_figures_are_stored_by_the_hour_and_outlast_a_stop(supervisor, gate, monkeypatch):
+    aid, child = started(supervisor, gate)
+    answering(child)
+    figures = {'registered': 40, 'dex_total': 151, 'shinies_held': 1, 'league_wins': 2, 'level100_species': 3}
+    answer = child.request
+    child.request = lambda method, path, *args, **kwargs: {**answer(method, path, *args, **kwargs), 'collection': figures} \
+        if path == '/api/summary' else answer(method, path, *args, **kwargs)
+    clock = [7 * 3600 + 1200.0]
+    monkeypatch.setattr(supervisor_module.time, 'time', lambda: clock[0])
+    supervisor.check(aid, child)
+    stored = supervisor.registry.adventure(aid)['summary']['collection']
+    assert stored == {**figures, 'as_of': 7 * 3600}
+    writes = []
+    update = supervisor.registry.update
+    monkeypatch.setattr(supervisor.registry, 'update', lambda adventure_id, **values: writes.append(values) or update(adventure_id, **values))
+    # The same figures later in the hour write nothing, and the next hour moves the date once.
+    clock[0] += 1800
+    supervisor.check(aid, child)
+    assert not writes
+    clock[0] += 3600
+    supervisor.check(aid, child)
+    assert [values['summary']['collection']['as_of'] for values in writes] == [8 * 3600]
+    # A worker that has not read its game yet sends none, and the last figures stay.
+    child.request = answer
+    supervisor.check(aid, child)
+    assert supervisor.registry.adventure(aid)['summary']['collection']['registered'] == 40
+    # A stop message replaces the summary and keeps them, so a stopped adventure still shows them.
+    supervisor.registry.update(aid, summary={'message': 'Stopped'})
+    assert supervisor.registry.adventure(aid)['summary'] == {'message': 'Stopped', 'collection': {**figures, 'as_of': 8 * 3600}}
+
+
 def test_a_starts_download_leaves_the_admission_lock_free(supervisor, gate):
     aid = adventure(supervisor.registry)
     thread, outcome = in_thread(supervisor.start, aid)
