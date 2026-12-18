@@ -176,3 +176,34 @@ def test_step_readers_are_read_again_only_after_a_change(tmp_path):
     assert milestones.status(store)['perfect_groups'] == {'1:150': 1}
     assert milestones.status(store)['perfect_found'] == 1
     store.close()
+
+
+def test_kept_claim_rows_inside_a_transaction_see_its_own_writes_and_its_rollback(tmp_path):
+    """The returns' observe blocks read the claims first thing in a transaction on every step. Before
+    any write that read is kept. After a write, or after a rollback, it is read again."""
+    from pokesim import return_claims
+    from pokesim.state import claims
+    store = Store(tmp_path)
+    readers = (return_claims.kept_rows, return_claims.kept_events)
+    with store.transaction():
+        first = [read(store) for read in readers]
+    queries = []
+    store.db.set_trace_callback(queries.append)
+    for _ in range(3):
+        with store.transaction():
+            assert [read(store) for read in readers] == first
+    assert [q for q in queries if 'FROM claims' in q] == []
+    with store.transaction() as db:
+        return_claims.earn(db, [150], 1)
+        assert return_claims.kept_rows(store)[150]['state'] == claims.OPEN
+        return_claims.mark(db, 'snorlax', claims.DELIVERED, 1, 143)
+        assert return_claims.kept_events(store)['snorlax']['state'] == claims.DELIVERED
+    assert return_claims.kept_rows(store) == return_claims.rows(store.db)
+    with pytest.raises(RuntimeError), store.transaction() as db:
+        assert return_claims.kept_rows(store)[150]['state'] == claims.OPEN
+        return_claims.deliver(db, 150, 2)
+        assert return_claims.kept_rows(store)[150]['state'] == claims.DELIVERED
+        raise RuntimeError('rollback')
+    assert return_claims.kept_rows(store)[150]['state'] == claims.OPEN
+    assert return_claims.kept_events(store) == return_claims.events(store.db)
+    store.close()
