@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+import json
 from .game_data import load
 from .ground_items import ground_item
 from .strategy_data import DATA as STRATEGY_DATA, SPECIES, WORLD
@@ -55,6 +56,8 @@ class Event:
     on_write: Callable[[], None] | None = None
     # A Marathon row's mark (policies.marathon.place), which marathon.written turns into an on_write.
     race: list | None = None
+    # JSON text for the entry's detail column, such as an evolution's species pair (Store.MILESTONE_KIND), or None.
+    detail: str | None = None
 
     def __post_init__(self):
         if self.notable is None:
@@ -64,6 +67,12 @@ class Event:
 def release_title(name):
     """The journal title of a release in both generations. The loop guard and the live soak read it back."""
     return f"Said goodbye to a spare {name}"
+
+
+def evolution_detail(before, after):
+    """The detail of an evolution entry in both generations: the Pokédex numbers of the species before and after.
+    The screenshot and save caps count every evolution of one pair as one kind (Store.MILESTONE_KIND)."""
+    return json.dumps({'kind': 'evolve', 'species': [before, after]})
 
 
 @dataclass
@@ -149,7 +158,8 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
                 events.append(Event("evolve", f"{_mon_label(a)} evolved into {b.name}!",
                                     f"Level {b.level}, on {cur.map_name}.", priority=HIGH, tags="sparkles",
                                     still=lambda s, sp=b.species: any(p.species == sp for p in s.party),
-                                    progress='dex' if dex in new_owned else '', species=dex))
+                                    progress='dex' if dex in new_owned else '', species=dex,
+                                    detail=evolution_detail(SPECIES_DEX.get(a.species), dex)))
 
     # --- pokedex owned / catches ---
     for dex in sorted(new_owned):
