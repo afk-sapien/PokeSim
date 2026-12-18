@@ -1,28 +1,20 @@
 (() => {
-  const groups = [
-    {title: 'Stat Power and levels', series: [
-      {key: 'collection_power', label: 'Total collection Stat Power', zoom: true},
-      {key: 'strongest_six_power', label: 'Strongest six Stat Power', zoom: true},
-      {key: 'average_power', label: 'Average Stat Power', zoom: true},
-      {key: 'held', label: 'Pokémon held'},
-      {key: 'average_level', label: 'Average level', max: 100, zoom: true},
-    ]},
-    {title: 'Potential', series: [
-      {key: 'average_dv', label: 'Average DV score', max: 100, unit: '%', deltaUnit: ' pp', zoom: true},
-      {key: 'high_quality_held', label: 'Three-star or better held'},
-    ]},
-    {title: 'Life on the road', series: [
-      {key: 'captures', label: 'Pokémon caught'},
-      // Gold, Silver and Crystal count every step the cartridge takes. Red, Blue and Yellow sample them.
-      {key: 'steps', label: 'Sampled steps (legacy)', gen2Label: 'Steps walked'},
-      {key: 'battles', label: 'Battles entered'},
-      {key: 'marathons', label: 'Marathons completed', marathon: true},
-      {key: 'recorded_hours', label: 'Sampled game hours (legacy)'},
-    ]},
-    {title: 'Battle endurance', series: [
-      {key: 'damage_dealt', label: 'Observed damage dealt'},
-      {key: 'damage_taken', label: 'Observed damage taken'},
-    ]},
+  // The adventure records the history chart can show besides the Pokédex and League goals.
+  const records = [
+    {key: 'collection_power', label: 'Total collection Stat Power', zoom: true},
+    {key: 'strongest_six_power', label: 'Strongest six Stat Power', zoom: true},
+    {key: 'average_power', label: 'Average Stat Power', zoom: true},
+    {key: 'held', label: 'Pokémon held'},
+    {key: 'average_level', label: 'Average level', max: 100, zoom: true},
+    // The counter takes cartridge captures and committed custom gifts, so it is named for both.
+    {key: 'captures', label: 'Catches and gifts'},
+    // Gold, Silver and Crystal count every step the cartridge takes. Red, Blue and Yellow sample them.
+    {key: 'steps', label: 'Sampled steps (legacy)', gen2Label: 'Steps walked'},
+    {key: 'battles', label: 'Battles entered'},
+    {key: 'marathons', label: 'Marathons completed', marathon: true},
+    {key: 'recorded_hours', label: 'Sampled game hours (legacy)'},
+    {key: 'damage_dealt', label: 'Observed damage dealt'},
+    {key: 'damage_taken', label: 'Observed damage taken'},
   ]
   const number = value => Number(value).toLocaleString(undefined, {maximumFractionDigits: 1})
   const raceTime = frames => {
@@ -30,9 +22,17 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   }
   let latest = null
+  // Pokédex, badge and League goals, one row per journal entry, for the history chart and the level 100 count.
+  let progressRows = []
+  // The history the reader picked. Until they pick one, the chart follows the default.
+  let chosen = null
+  const $ = selector => document.querySelector(selector)
+  const dexTotal = Number($('#stats-registered').dataset.total) || 151
+  const badgeTotal = Number($('#stats-badges').dataset.total) || 8
   const display = value => Number.isFinite(value) ? number(value) : 'Not tracked'
   const date = value => value == null ? 'Date unknown' : new Date(value * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})
   const duration = value => value == null ? 'Time unknown' : `${Math.floor(value / 3600).toLocaleString()}h ${Math.floor(value % 3600 / 60)}m`
+  const ago = age => age < 60 ? 'just now' : age < 3600 ? `${Math.floor(age / 60)}m ago` : `${Math.floor(age / 3600)}h ago`
   function add(parent, tag, className, text) {
     const node = document.createElement(tag)
     node.className = className
@@ -40,22 +40,47 @@
     parent.append(node)
     return node
   }
+  function fraction(node, value, total) {
+    node.replaceChildren(number(value))
+    add(node, 'span', 'unit', `/${total}`)
+  }
+
+  // app.js reads the live state for the rail on every page and hands each answer over, so the goal
+  // here is the one the Live page shows and the page asks for nothing more.
+  document.addEventListener('pokesim:state', event => {
+    const {state, objective, reason, playback, planning} = event.detail
+    const game = state.game
+    const stopped = playback === 'Stopped'
+    $('#stats-playback').textContent = playback
+    $('#stats-goal').textContent = !objective ? (!game ? 'Waiting for the adventure to begin.' : stopped ? 'No goal while stopped.' : 'Choosing the next activity.')
+      : stopped ? `Last goal: ${objective.title}` : objective.title
+    $('#stats-goal-detail').textContent = stopped ? '' : planning ? 'Choosing what is next.' : reason
+    $('#stats-place').textContent = game?.map_name ? `${stopped ? 'Saved in' : 'In'} ${game.map_name}.` : ''
+    const achievement = state.progress?.last_achievement
+    $('#stats-achievement').textContent = achievement ? `Last achievement: ${achievement.title}, ${ago(achievement.age_seconds || 0)}.` : ''
+    if (!game) return
+    const total = game.dex_total || dexTotal
+    fraction($('#stats-registered'), game.owned, total)
+    $('#stats-registered-note').textContent = `${number(Math.max(0, total - game.owned))} to go, ${number(game.seen)} seen`
+    fraction($('#stats-badges'), (game.badges || []).length, game.badge_total || badgeTotal)
+  })
+
   function renderRecent() {
-    const period = latest?.recent?.[document.querySelector('#recent-period').value]
-    const target = document.querySelector('#recent-list')
+    const period = latest?.recent?.[$('#recent-period').value]
+    const target = $('#recent-list')
     target.replaceChildren()
-    for (const [key, label] of [['catches', 'Catches tracked'], ['league', 'League wins'], ['registered', 'Registered change'], ['level100', 'Level 100 change']]) {
+    for (const [key, label] of [['catches', 'Catches and gifts'], ['league', 'League wins'], ['registered', 'Registered'], ['level100', 'Level 100 species']]) {
       const row = add(target, 'div', '', '')
       add(row, 'span', 'micro', label)
       const value = period?.[key]
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
-    document.querySelector('#recent-note').textContent = !period ? 'Recent history is not available yet.'
-      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}, collection records from ${date(period.progress_since)}.` : 'Collection changes are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
+    $('#recent-note').textContent = !period ? 'Recent history is not available yet.'
+      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}, collection records from ${date(period.progress_since)}.` : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
   }
-  document.querySelector('#recent-period').onchange = renderRecent
+  $('#recent-period').onchange = renderRecent
   function renderTallies(tallies) {
-    const list = document.querySelector('#tally-list')
+    const list = $('#tally-list')
     list.replaceChildren()
     const rate = tallies?.trainer_win_rate
     for (const [key, label, text] of [
@@ -70,11 +95,11 @@
       const missing = !tallies || (key === 'trainer_win_rate' ? rate == null : !Number.isFinite(tallies[key]))
       add(row, 'strong', missing ? 'readout readout--missing' : 'readout', shown)
     }
-    document.querySelector('#tally-note').textContent = !tallies ? 'Tallies are not available yet.'
+    $('#tally-note').textContent = !tallies ? 'Tallies are not available yet.'
       : `Counted from journal entries and kept when old entries are pruned${tallies.complete_history ? '.' : `, from the entries kept since ${date(tallies.since)}.`} The win rate counts a blackout outside a wild battle as a trainer loss.`
   }
   function renderMoney(flow) {
-    const list = document.querySelector('#money-list')
+    const list = $('#money-list')
     list.replaceChildren()
     const counted = flow?.available
     const sources = flow?.sources || {}
@@ -89,16 +114,16 @@
       const shown = key === 'net' && counted && value < 0 ? `−₽${number(-value)}` : money(value)
       add(row, 'strong', shown === 'Not tracked' ? 'readout readout--missing' : 'readout', shown)
     }
-    document.querySelector('#money-note').textContent = !counted
+    $('#money-note').textContent = !counted
       ? 'Money is counted once this version runs the adventure.'
       : `${flow.complete_history ? 'Counted for the whole adventure.' : `Counted since ${date(flow.since)}.`} Prize money is any rise during a battle. A drop just after the whole party fainted is the blackout penalty. Other drops are shops and fees, such as the Safari Zone or Day Care.`
   }
   function renderGoals(record) {
     const counted = record?.available
     const current = record?.current
-    document.querySelector('#goal-current').textContent = !current ? 'No goal recorded yet.'
+    $('#goal-current').textContent = !current ? 'No goal recorded yet.'
       : `Now: ${current.label}, since ${date(current.since)}.`
-    const shares = document.querySelector('#goal-shares')
+    const shares = $('#goal-shares')
     shares.replaceChildren()
     const rows = [...(record?.shares || [])]
     if (record?.other_frames > 0) rows.push({key: 'other', label: 'Other goals', frames: record.other_frames, share: record.other_frames / record.frames})
@@ -110,7 +135,7 @@
       add(item, 'span', 'note', duration(row.frames / 60))
     }
     if (!rows.length) add(shares, 'li', 'note', 'Nothing counted yet.')
-    const stood = document.querySelector('#goal-stand-downs')
+    const stood = $('#goal-stand-downs')
     stood.replaceChildren()
     for (const row of record?.stand_downs || []) {
       const item = add(stood, 'li', 'goal-row', '')
@@ -119,21 +144,21 @@
       add(item, 'strong', '', row.in_a_row > 1 ? `${row.in_a_row} in a row` : 'Once')
       add(item, 'span', 'note', date(row.at))
     }
-    if (!record?.stand_downs?.length) add(stood, 'li', 'note', 'No stand-downs recorded.')
-    document.querySelector('#goal-note').textContent = !counted
+    if (!record?.stand_downs?.length) add(stood, 'li', 'note', 'Nothing paused for later.')
+    $('#goal-note').textContent = !counted
       ? 'Goals are counted once this version runs the adventure.'
-      : `Counted in game time since ${date(record.since)}. A goal stands down when it spends its budget without progress, and waits before it is tried again.`
+      : `Counted in game time since ${date(record.since)}. A goal is paused for later when it spends its budget without progress, and waits before it is tried again.`
   }
   function renderOverview(data) {
     latest = data
     const overview = data.overview || {}
     const clock = overview.play_clock
-    document.querySelector('#stats-playtime').textContent = clock ? duration(clock.seconds) + (clock.lower_bound ? '+' : '') : 'Not tracked'
-    document.querySelector('#stats-playtime').title = clock?.lower_bound ? 'At least this much playtime. The cartridge clock had reached its limit before app tracking began.' : 'Uses the same app clock as Live.'
-    document.querySelector('#stats-league').textContent = display(overview.league_wins)
-    document.querySelector('#stats-held').textContent = display(overview.held)
-    document.querySelector('#stats-perfect-held').textContent = display(overview.perfect_held)
-    const list = document.querySelector('#milestone-list')
+    $('#stats-playtime').textContent = clock ? duration(clock.seconds) + (clock.lower_bound ? '+' : '') : 'Not tracked'
+    $('#stats-playtime').title = clock?.lower_bound ? 'At least this much playtime. The cartridge clock had reached its limit before app tracking began.' : 'Uses the same app clock as Live.'
+    $('#stats-league').textContent = display(overview.league_wins)
+    $('#stats-held').textContent = display(overview.held)
+    $('#stats-perfect-held').textContent = display(overview.perfect_held)
+    const list = $('#milestone-list')
     list.replaceChildren()
     const milestones = data.milestone_records?.milestones || []
     for (const milestone of milestones) {
@@ -144,28 +169,32 @@
       add(row, 'span', 'note', milestone.achieved ? `${milestone.source === 'first_recorded' ? 'First recorded ' : ''}${date(milestone.at)}${milestone.clock_source === 'cartridge' ? ', cartridge time' : ''}` : '')
     }
     if (!milestones.length) add(list, 'p', 'note', 'Milestone tracking begins when this adventure runs.')
-    const activity = document.querySelector('#activity-list')
+    // The count shows while the list is closed.
+    $('#milestone-summary').textContent = milestones.length
+      ? `${milestones.filter(milestone => milestone.achieved).length} of ${milestones.length} reached` : ''
+    const activity = $('#activity-list')
     activity.replaceChildren()
     for (const [label, value] of [['Areas explored', overview.areas], ['Steps tracked', overview.steps], ['Current money', overview.money], ['Battles entered', data.current?.battles]]) {
       const row = add(activity, 'div', '', '')
       add(row, 'span', 'micro', label)
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
-    document.querySelector('#activity-note').textContent = `Steps use the return-visit counter${overview.steps_since ? ', tracked since ' + date(overview.steps_since) : ''}. Battles are sampled observations. Money is the current balance.`
+    $('#activity-note').textContent = `Steps use the return-visit counter${overview.steps_since ? ', tracked since ' + date(overview.steps_since) : ''}. Battles are sampled observations. Money is the current balance.`
     renderTallies(data.tallies)
     renderMoney(data.money_flow)
     renderGoals(data.goal_time)
-    const highlights = document.querySelector('#stats-highlights')
+    // The strongest Pokémon held. Identity values such as DVs are not shown on this page.
+    const highlights = $('#stats-highlights')
     highlights.replaceChildren()
-    for (const [key, title] of [['battle', 'Strongest Battle Power'], ['dvs', 'Highest DV score']]) {
-      const mon = data.highlights?.[key]
-      const card = add(highlights, 'div', 'progress-panel', '')
-      add(card, 'span', 'micro', title)
-      if (!mon) { add(card, 'p', 'note', 'No rated Pokémon available')
-        continue }
+    const mon = data.highlights?.battle
+    const card = add(highlights, 'div', 'progress-panel', '')
+    add(card, 'span', 'micro', 'Strongest Battle Power')
+    if (mon) {
       const link = add(card, 'a', 'highlight-name', mon.name)
       link.href = `${document.querySelector('meta[name="pokesim-base"]').content}/${mon.url}`
-      add(card, 'p', 'note', `Lv. ${mon.level}, ${number(mon.value)}${key === 'dvs' ? '/75 DVs' : ' Battle Power'}${mon.partial ? ', among known ratings' : ''}`)
+      add(card, 'p', 'note', `Lv. ${mon.level}, ${number(mon.value)} Battle Power${mon.partial ? ', among known ratings' : ''}`)
+    } else {
+      add(card, 'p', 'note', 'No rated Pokémon available')
     }
     renderRecent()
   }
@@ -173,7 +202,7 @@
   // the pages already loaded until a new shiny arrives, then starts over from the newest.
   const shinyLog = {rows: [], total: 0}
   function renderShinyRows() {
-    const list = document.querySelector('#shiny-log-list')
+    const list = $('#shiny-log-list')
     list.replaceChildren()
     // Newest first. Receipts kept before dates were recorded say so rather than guess.
     for (const entry of shinyLog.rows) {
@@ -182,16 +211,16 @@
       add(row, 'strong', '', entry.name)
       add(row, 'span', 'note', `${entry.kind === 'seen' ? 'Seen in the wild' : 'Acquired'}, ${date(entry.ts)}`)
     }
-    document.querySelector('#shiny-log-more').hidden = shinyLog.rows.length >= shinyLog.total
+    $('#shiny-log-more').hidden = shinyLog.rows.length >= shinyLog.total
   }
   function renderShinyLog(shiny) {
     const log = shiny?.log || []
     const species = shiny?.species || []
     shinyLog.total = species.reduce((sum, row) => sum + row.seen + row.acquired, 0)
     if (log[0]?.id !== shinyLog.rows[0]?.id) shinyLog.rows = log
-    document.querySelector('#shiny-log').hidden = !log.length
-    document.querySelector('#shiny-log-count').textContent = `${number(shinyLog.total)} ${shinyLog.total === 1 ? 'entry' : 'entries'}, ${number(species.length)} species, newest first`
-    const summary = document.querySelector('#shiny-species')
+    $('#shiny-log').hidden = !log.length
+    $('#shiny-log-count').textContent = `${number(shinyLog.total)} ${shinyLog.total === 1 ? 'entry' : 'entries'}, ${number(species.length)} species, newest first`
+    const summary = $('#shiny-species')
     summary.replaceChildren()
     for (const row of species) {
       const item = add(summary, 'li', 'shiny-species-row', '')
@@ -201,7 +230,7 @@
     }
     renderShinyRows()
   }
-  document.querySelector('#shiny-log-more').onclick = async event => {
+  $('#shiny-log-more').onclick = async event => {
     const button = event.currentTarget
     const last = shinyLog.rows.at(-1)
     if (!last || button.disabled) return
@@ -214,73 +243,146 @@
       if (shinyLog.rows.at(-1) === last) shinyLog.rows = [...shinyLog.rows, ...older]
       renderShinyRows()
     } catch (_) {
-      document.querySelector('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
-    } finally {
-      button.disabled = false
+      $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }
+    button.disabled = false
   }
+
+  // Words, not a number, so they read in body type like any other missing value.
+  function markMissing() {
+    document.querySelectorAll('#stats-progress .readout, #collection-details .readout').forEach(node => {
+      node.classList.toggle('readout--missing', ['Not tracked', 'Not recorded'].includes(node.textContent))
+    })
+  }
+
+  // One history chart. The Pokédex and League goals come first, then the adventure records.
+  function historyOptions() {
+    const groups = []
+    if (progressRows.length) groups.push(['Progress', 'progress', Progress.series(dexTotal)])
+    if (latest?.history?.length) {
+      groups.push(['Adventure records', 'stats', records
+        // A game with no marathon course sends null, so it gets no marathon history.
+        .filter(series => !series.marathon || latest.marathon !== null)
+        .map(series => latest.generation === 2 && series.gen2Label ? {...series, label: series.gen2Label} : series)])
+    }
+    return groups.flatMap(([title, source, list]) => list.map(series => ({title, value: `${source}:${series.key}`, source, series})))
+  }
+  function renderHistory() {
+    const options = historyOptions()
+    const select = $('#history-metric')
+    // The list is rebuilt only when it changes, so a refresh never closes it under the reader.
+    const signature = options.map(option => `${option.value}=${option.series.label}`).join('|')
+    if (select.dataset.signature !== signature) {
+      select.dataset.signature = signature
+      const groups = new Map()
+      for (const option of options) {
+        if (!groups.has(option.title)) {
+          const group = document.createElement('optgroup')
+          group.label = option.title
+          groups.set(option.title, group)
+        }
+        groups.get(option.title).append(new Option(option.series.label, option.value))
+      }
+      select.replaceChildren(...groups.values())
+    }
+    const values = options.map(option => option.value)
+    const value = values.includes(chosen) ? chosen : values.includes('progress:owned') ? 'progress:owned' : values[0]
+    const status = $('#statistics-status')
+    $('#history-picker').hidden = !value
+    if (!value) {
+      $('#history-chart').replaceChildren()
+      $('#history-span').textContent = ''
+      $('#statistics-window').textContent = ''
+      status.textContent = 'History appears once the adventure starts moving.'
+      return
+    }
+    select.value = value
+    const option = options.find(option => option.value === value)
+    const rows = option.source === 'progress' ? progressRows : latest.history
+    // The goals run on to now. The records end at their newest sample.
+    const until = option.source === 'progress' ? Math.max(Date.now() / 1000, rows.at(-1).ts) : rows.at(-1).ts
+    const [series] = Progress.describe(rows, until, [option.series])
+    $('#history-chart').innerHTML = option.source === 'progress' ? Progress.row(series)
+      // The value right now can be unknown even when its history is not, and it is never filled from the history.
+      : Progress.row({...series, fixed: false}, latest.current?.[option.series.key] ?? null)
+    $('#history-span').textContent = Progress.span(rows, until)
+    const when = ts => new Date(ts * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
+    $('#statistics-window').textContent = `${when(rows[0].ts)} → ${when(until)}`
+    status.textContent = option.source === 'progress' ? 'Recorded with each journal entry.'
+      : 'Stat Power includes the party and PC. Sampled counters are kept apart from the totals above.'
+  }
+  $('#history-metric').onchange = event => {
+    chosen = event.currentTarget.value
+    renderHistory()
+  }
+
+  function renderProgress() {
+    const level100 = progressRows.map(row => row.level100).filter(value => value != null).at(-1)
+    const node = $('#stats-level100')
+    if (level100 == null) node.textContent = 'Not recorded'
+    else fraction(node, level100, dexTotal)
+    markMissing()
+    renderHistory()
+  }
+
   function render(data) {
     renderOverview(data)
     const records = data.collection_records || {}
     const catches = records.catches
     const shiny = records.shiny
-    const caught = document.querySelector('#stats-caught')
+    const caught = $('#stats-caught')
     caught.textContent = catches?.available ? number(catches.total) : 'Not tracked'
-    document.querySelector('#stats-caught-label').textContent = catches?.complete_history ? 'Total caught' : 'Catches tracked'
-    document.querySelector('#stats-caught-note').textContent = !catches?.available ? 'Unavailable for this game'
-      : catches.complete_history ? 'Every catch this run' : 'Since tracking began'
+    $('#stats-caught-note').textContent = !catches?.available ? 'Unavailable for this game'
+      : catches.complete_history ? 'Every catch and gift this run' : 'Since tracking began'
     const perfect = records.perfect_found
-    document.querySelector('#stats-perfect').textContent = Number.isFinite(perfect)
+    $('#stats-perfect').textContent = Number.isFinite(perfect)
       ? number(perfect) + (perfect && records.perfect_count_is_minimum ? '+' : '') : 'Not tracked'
-    document.querySelector('#stats-perfect-note').textContent = records.perfect_count_is_minimum
+    $('#stats-perfect-note').textContent = records.perfect_count_is_minimum
       ? 'Verified minimum of individual finds' : 'Individual finds'
-    document.querySelector('#stats-shiny-seen').textContent = shiny?.available ? number(shiny.seen) : 'Not tracked'
+    $('#stats-shiny-seen').textContent = shiny?.available ? number(shiny.seen) : 'Not tracked'
     // Older adventures never counted shinies as they arrived, but the ones held now are always
     // known. Show one honest figure rather than "Not tracked" beside a shiny in the PC.
     const acquiredKnown = Number.isFinite(shiny?.acquired)
     const heldKnown = Number.isFinite(shiny?.held)
     const useHeld = !acquiredKnown && heldKnown
-    document.querySelector('#stats-shiny-label').textContent = useHeld ? 'Shinies held' : 'Shinies acquired'
-    document.querySelector('#stats-shiny-note').textContent = useHeld
+    $('#stats-shiny-label').textContent = useHeld ? 'Shinies held' : 'Shinies acquired'
+    $('#stats-shiny-note').textContent = useHeld
       ? 'In the party and PC now. Arrivals were not counted on this adventure' : 'Tracked catches and custom gifts'
-    document.querySelector('#stats-shiny-acquired').textContent = shiny ? display(useHeld ? shiny.held : shiny.acquired) : 'Not tracked'
-    document.querySelector('#stats-shiny-held').textContent = shiny ? display(shiny.held) : 'Not tracked'
-    document.querySelector('#stats-shiny-held-cell').hidden = useHeld
+    $('#stats-shiny-acquired').textContent = shiny ? display(useHeld ? shiny.held : shiny.acquired) : 'Not tracked'
+    $('#stats-shiny-held').textContent = shiny ? display(shiny.held) : 'Not tracked'
+    $('#stats-shiny-held-cell').hidden = useHeld
     // Only Red, Blue and Yellow send this, and only off keeps the cartridge's wild DV limits.
-    document.querySelector('#stats-wild-dv-note').hidden = records.fair_wild_dvs !== false
+    $('#stats-wild-dv-note').hidden = records.fair_wild_dvs !== false
     const rates = records.rates || {}
-    document.querySelector('#stats-catch-pace').textContent = Number.isFinite(rates.catches_per_hour) ? number(rates.catches_per_hour) : 'Not tracked'
-    document.querySelector('#stats-catch-pace-note').textContent = rates.partial
+    $('#stats-catch-pace').textContent = Number.isFinite(rates.catches_per_hour) ? number(rates.catches_per_hour) : 'Not tracked'
+    $('#stats-catch-pace-note').textContent = rates.partial
       ? 'Catches since tracking began, over all playtime' : 'Per hour of simulated playtime'
-    document.querySelector('#stats-per-catch').textContent = Number.isFinite(rates.encounters_per_catch) ? number(rates.encounters_per_catch) : 'Not tracked'
+    $('#stats-per-catch').textContent = Number.isFinite(rates.encounters_per_catch) ? number(rates.encounters_per_catch) : 'Not tracked'
     renderShinyLog(shiny)
-
-    document.querySelectorAll('.stats-overview .readout, #collection-details .readout').forEach(node => {
-      node.classList.toggle('readout--missing', node.textContent === 'Not tracked')
-    })
+    markMissing()
 
     // Red, Blue, Yellow, Gold, Silver and Crystal all race. A game with no course sends null and hides the panel.
-    document.querySelector('#marathon-records').hidden = data.marathon === null
+    $('#marathon-records').hidden = data.marathon === null
     const marathon = data.marathon || {}
-    document.querySelector('#marathon-best').textContent = marathon.best_frames == null
+    $('#marathon-best').textContent = marathon.best_frames == null
       ? 'No finish yet' : raceTime(marathon.best_frames)
     const race = marathon.current
-    document.querySelector('#marathon-current').textContent = race
+    $('#marathon-current').textContent = race
       ? (race.started ? raceTime(race.frames) : 'Heading to start') : 'Not racing'
-    document.querySelector('#marathon-checkpoints').textContent = race?.started
+    $('#marathon-checkpoints').textContent = race?.started
       ? `${race.checkpoints} of ${marathon.total_checkpoints} checkpoints` : ''
-    document.querySelector('#marathon-last').textContent = marathon.last
+    $('#marathon-last').textContent = marathon.last
       ? raceTime(marathon.last.frames) : 'No attempts yet'
-    document.querySelector('#marathon-result').textContent = marathon.last
+    $('#marathon-result').textContent = marathon.last
       ? (marathon.last.finished ? (marathon.last.personal_best ? 'Finished, personal best' : 'Finished') : 'Did not finish') : ''
 
     const returns = data.legendary_returns
     const legendaryAvailable = returns?.enabled && returns.available
     const activities = data.event_returns
     const mew = data.mew_returns
-    const activityPanel = document.querySelector('#event-returns')
+    const activityPanel = $('#event-returns')
     activityPanel.hidden = !activities?.enabled && !mew?.enabled && !legendaryAvailable
-    const activityList = document.querySelector('#event-return-list')
+    const activityList = $('#event-return-list')
     activityList.replaceChildren()
     const labels = {sudowoodo: 'Sudowoodo', snorlax: 'Snorlax', eevee: 'Eevee', dojo: 'Dojo rematch', fossil: 'Fossil expedition', trade_1: 'Mr. Mime exchange', trade_4: 'Farfetch’d exchange', trade_5: 'Lickitung exchange', trade_6: 'Jynx exchange'}
     const cards = (activities?.enabled ? activities.activities : []).map(row => {
@@ -310,64 +412,31 @@
           : 'steps until the next return. Previously acquired legendaries return at their original locations.',
         remaining: returns.remaining, interval: returns.interval})
     }
-    document.querySelector('#event-return-summary').textContent = `${cards.filter(card => card.state === 'ready').length} ready to revisit`
+    $('#event-return-summary').textContent = `${cards.filter(card => card.state === 'ready').length} ready to revisit`
     for (const card of cards) {
       const element = document.createElement('article')
       element.className = `return-card return-card--${card.state}`
       element.dataset.return = card.key
-      const add = (tag, className, text, parent = element) => {
-        const node = document.createElement(tag)
-        node.className = className
-        node.textContent = text
-        parent.append(node)
-        return node
-      }
-      const head = add('div', 'return-card-head', '')
-      add('h3', 'legend legend--ink', card.title, head)
-      add('span', 'return-state micro', card.badge, head)
-      add('strong', 'return-value readout', card.value)
-      add('p', 'return-detail note', card.detail)
+      const head = add(element, 'div', 'return-card-head', '')
+      add(head, 'h3', 'legend legend--ink', card.title)
+      add(head, 'span', 'return-state micro', card.badge)
+      add(element, 'strong', 'return-value readout', card.value)
+      add(element, 'p', 'return-detail note', card.detail)
       if (Number.isFinite(card.interval) && card.interval > 0) {
         const completed = Math.min(card.interval, Math.max(0, card.interval - card.remaining))
-        const meter = add('progress', 'return-meter', '')
+        const meter = add(element, 'progress', 'return-meter', '')
         meter.max = card.interval
         meter.value = completed
         meter.setAttribute('aria-label', `${card.title}: ${number(completed)} of ${number(card.interval)} steps`)
-        add('p', 'return-count micro', `${number(completed)} / ${number(card.interval)} steps`)
+        add(element, 'p', 'return-count micro', `${number(completed)} / ${number(card.interval)} steps`)
       }
       activityList.append(element)
     }
     if (!cards.length) {
-      document.querySelector('#event-return-summary').textContent = ''
-      const empty = document.createElement('p')
-      empty.className = 'return-empty note'
-      empty.textContent = 'Complete original events to unlock return visits.'
-      activityList.append(empty)
+      $('#event-return-summary').textContent = ''
+      add(activityList, 'p', 'return-empty note', 'Complete original events to unlock return visits.')
     }
-    const status = document.querySelector('#statistics-status')
-    const target = document.querySelector('#statistics-charts')
-    if (!data.history?.length) {
-      status.textContent = 'Trend charts will appear after the adventure starts moving.'
-      target.replaceChildren()
-      return
-    }
-    status.textContent = `Activity tracked since ${new Date(data.started_at * 1000).toLocaleDateString()}. Stat Power includes the party and PC. Historical sampled counters remain separate from the overview totals.`
-    const until = data.history.at(-1).ts
-    const date = ts => new Date(ts * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
-    document.querySelector('#statistics-window').textContent = `${date(data.history[0].ts)} → ${date(until)}`
-    target.innerHTML = groups.map((group, index) => {
-      // A game with no marathon course sends null, so it gets no marathon chart.
-      const series = group.series.filter(series => !series.marathon || data.marathon !== null)
-        .map(series => data.generation === 2 && series.gen2Label ? {...series, label: series.gen2Label} : series)
-      const rows = Progress.describe(data.history, until, series).map(series => {
-        const available = data.current[series.key] != null
-        const value = available ? number(data.current[series.key]) + (series.unit || '') : 'Not recorded'
-        const change = available ? number(data.current[series.key] - series.first) : ''
-        const summary = available ? `${series.label}: from ${number(series.first)} to ${number(series.last)}` : `${series.label}: not recorded`
-        return `<div class="progress-row"><div class="progress-label"><span class="micro">${series.label}</span><strong class="readout${available ? '' : ' readout--missing'}">${value}</strong>${available ? `<span class="note">${series.last > series.first ? '+' : ''}${change}${series.deltaUnit || series.unit || ''} since first record</span>` : ''}</div><div class="trend">${series.available ? `<span class="trend-scale micro">${number(series.min)} to ${number(series.max)}${series.unit || ''}</span>` : ''}<svg class="progress-chart" viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${summary}"><path d="${series.path}" vector-effect="non-scaling-stroke"></path></svg></div></div>`
-      }).join('')
-      return `<section class="statistics-section" aria-labelledby="trend-heading-${index}"><div class="column-head"><h2 class="legend legend--ink" id="trend-heading-${index}">${group.title}</h2></div><div class="progress-panel">${rows}</div></section>`
-    }).join('')
+    renderHistory()
   }
   let busy = false
   async function refresh() {
@@ -378,14 +447,31 @@
       if (!response.ok) throw new Error('Stats unavailable')
       render(await response.json())
     } catch (_) {
-      document.querySelector('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
-    } finally {
-      busy = false
+      $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }
+    busy = false
+  }
+  // The Pokédex and League goals, once a minute as before. The Journal page draws no chart and asks for none.
+  let progressBusy = false
+  async function refreshProgress() {
+    if (progressBusy) return
+    progressBusy = true
+    try {
+      const response = await PokeSim.fetch('/api/progress', {cache: 'no-store'})
+      if (response.ok) {
+        progressRows = await response.json()
+        renderProgress()
+      }
+    } catch (_) {
+      // The history tries again with the next refresh.
+    }
+    progressBusy = false
   }
   // Red, Blue and Yellow keep fair wild DVs off unless chosen, so their note shows from the start
   // and the first answer rarely moves the page.
-  document.querySelector('#stats-wild-dv-note').hidden = document.querySelector('meta[name="pokesim-dex-total"]')?.content !== '151'
+  $('#stats-wild-dv-note').hidden = dexTotal !== 151
   refresh()
+  refreshProgress()
   setInterval(() => { if (!document.hidden) refresh() }, 30000)
+  setInterval(() => { if (!document.hidden) refreshProgress() }, 60000)
 })()
