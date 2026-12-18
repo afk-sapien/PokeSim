@@ -142,6 +142,34 @@ def test_right_now_shows_the_goal_the_live_page_shows(page, game, monkeypatch, w
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
+@pytest.mark.parametrize('width', [1280, 390])
+def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    # A stopped adventure reports its start-up goal, which is not the goal it last worked on.
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True, 'strategy': {
+        'collection': {'version': 'red'}, 'goal': {'key': 'boot', 'title': 'Start the adventure'},
+        'reason': 'Wait for the game to become ready'}})
+    now = time.time()
+    page.route('**/api/progress', lambda route: route.fulfill(json=[]))
+    page.route('**/api/statistics', lambda route: route.fulfill(json={
+        'started_at': now, 'updated_at': now, 'marathon': {}, 'current': {'captures': 0},
+        'history': [{'ts': now, 'captures': 0}],
+        'recent': {'day': {'since': now - 86400, 'until': now, 'catches': 0, 'catches_since': now,
+                           'progress_since': None, 'partial': True, 'league': None, 'registered': None,
+                           'level100': None}}}))
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    expect(page.locator('#stats-playback')).to_have_text('Stopped')
+    expect(page.locator('#stats-goal')).to_have_text('Not playing right now.')
+    # One sample is not a history yet, so no flat line stands in for one.
+    expect(page.locator('#statistics-status')).to_have_text('History appears once the adventure starts moving.')
+    expect(page.locator('#history-picker')).to_be_hidden()
+    # No collection record exists yet, so the note says so instead of naming an unknown date.
+    expect(page.locator('#recent-note')).to_contain_text('No collection records yet.')
+    expect(page.locator('#recent-note')).not_to_contain_text('Date unknown')
+
+
 @pytest.mark.parametrize('width', [320, 1280])
 def test_legendary_return_progress_is_readable_and_lists_available_hunts(page, game, width):
     from pokesim import return_claims
