@@ -650,10 +650,11 @@
 .stats-hunt strong { font: 600 15px / 1.4 var(--font-text) }
 .stats-hunt strong { color: var(--ink) }
 
-/* The party: one card per Pokémon travelling, as many abreast as fit, the same
+/* The party: one card per Pokémon travelling, as many abreast as fit up to three, so a
+   full party sits 3 by 2 and never 5 and 1. Each card is at least 240px wide and the same
    height in a row. A card is the Live bay with only its head, species and experience.
    An Egg has no species row, so its cycles take the rest of the card. */
-.stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
+.stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(240px, (100% - 2 * var(--s2)) / 3)), 1fr)) }
 .stats-party .mon--egg .mon-body { grid-template-rows: auto 1fr }
 /* The partner in training: a signal edge and a Training tag after its species. */
 .stats-party .mon--trainee { border-color: var(--signal) }

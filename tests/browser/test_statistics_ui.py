@@ -247,6 +247,23 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#party [role="meter"]')).to_have_count(2)
 
 
+@pytest.mark.parametrize('width, rows', [(1440, [3, 3]), (1280, [3, 3]), (700, [2, 2, 2]), (390, [1] * 6)])
+def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, rows):
+    url, _, emu, _ = game
+    original = emu.status
+    first = original()['game']['party'][0]
+    party = [{**first, 'nick': f'MON{index}'} for index in range(6)]
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'game': {**original()['game'], 'party': party}})
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(cards).to_have_count(6)
+    tops = [round(box['y']) for box in cards.evaluate_all('cards => cards.map(card => card.getBoundingClientRect())')]
+    # A full party never wraps 5 and 1: three abreast at desktop, two on a narrow window, one on a phone.
+    assert [tops.count(top) for top in sorted(set(tops))] == rows, tops
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
 @pytest.mark.parametrize('width', [1280, 320])
 def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, width):
     url, _, emu, _ = game
