@@ -79,7 +79,12 @@
     // A stopped adventure reports its start-up goal, not the one it last worked on, so none is named.
     $('#stats-goal').textContent = stopped ? 'Not playing right now.'
       : !objective ? (!game ? 'Waiting for the adventure to begin.' : 'Choosing the next activity.') : objective.title
-    $('#stats-goal-detail').textContent = stopped ? '' : planning ? 'Choosing what is next.' : reason
+    // Training counts its partner's level toward its goal. Otherwise the line explains the goal, and a battle
+    // step such as "Use TACKLE" explains only the next turn, so it is left to the Live page.
+    const strategy = state.strategy || {}
+    const trainee = Number.isInteger(strategy.trainee) && strategy.trainee_goal ? game?.party?.[strategy.trainee] : null
+    $('#stats-goal-detail').textContent = stopped ? '' : planning ? 'Choosing what is next.'
+      : trainee?.level ? `Level ${trainee.level} of ${strategy.trainee_goal}` : /^Use ([A-Z0-9_]+|an available move)$/.test(reason) ? '' : reason
     $('#stats-place').textContent = game?.map_name ? `${stopped ? 'Saved in' : 'In'} ${game.map_name}.` : ''
     const achievement = state.progress?.last_achievement
     $('#stats-achievement').textContent = achievement ? `Last achievement: ${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}.` : ''

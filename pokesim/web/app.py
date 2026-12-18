@@ -153,7 +153,7 @@ def without_stored_pokemon(status):
 
 # The plan fields the Live and Stats pages draw. The rest of the plan, the Red, Blue and Yellow collection
 # list above all, is for the Pokédex, the bots and tools, which read the default view.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee', 'trainee_goal')
 
 
 def live_view(status):

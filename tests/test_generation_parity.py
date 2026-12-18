@@ -320,8 +320,9 @@ def test_gen2_sales_contest_catches_and_session_trades_reach_the_pages(tmp_path,
 
 
 def test_both_generations_name_the_party_slot_in_training(tmp_path, gen2_data):
-    """The Stats page marks the partner in training, so both generations send its party slot in the live
-    view, and None while no training runs or another goal runs ahead of it."""
+    """The Stats page marks the partner in training and counts its level toward the goal, so both
+    generations send its party slot and that level in the live view, and None while no training runs or
+    another goal runs ahead of it."""
     from dataclasses import asdict
     from pokesim.gen2 import kinds
     from pokesim.trade.preferences import identity
@@ -330,19 +331,23 @@ def test_both_generations_name_the_party_slot_in_training(tmp_path, gen2_data):
     adventures = ((red, red_store), (gold, gold_store))
     try:
         def slots():
-            return [TestClient(create_app(emu, store)).get('/api/state?view=live').json()['strategy']['trainee']
-                    for emu, store in adventures]
-        assert slots() == [None, None]
+            plans = [TestClient(create_app(emu, store)).get('/api/state?view=live').json()['strategy']
+                     for emu, store in adventures]
+            return [(plan['trainee'], plan['trainee_goal']) for plan in plans]
+        assert slots() == [(None, None), (None, None)]
         mon, partner = red.snapshot.party[0], gold.snapshot.party[0]
         red.policy.collection.project = {'method': 'train', 'trainee_key': identity(asdict(mon)),
-                                         'parent': mon.species, 'family': [mon.species]}
-        gold.policy.collection['training'] = kinds.project({'identity': [partner.trainer_id, list(partner.dvs)],
-                                                            'species': partner.species})
-        assert slots() == [0, 0]
+                                         'parent': mon.species, 'family': [mon.species], 'target_level': 30}
+        record = {'identity': [partner.trainer_id, list(partner.dvs)], 'species': partner.species}
+        gold.policy.collection['training'] = kinds.project({**record, 'terminal': True, 'level_goal': 40})
+        assert slots() == [(0, 30), (0, 40)]
+        # A Gen II evolution trains to its level, Bulbasaur to 16 for Ivysaur.
+        gold.policy.collection['training'] = kinds.project({**record, 'target': 2})
+        assert slots()[1] == (0, 16)
         # A catch project in Red and a hunt ahead of the training project in Gold train no one.
         red.policy.collection.project = {'method': 'catch', 'trainee_key': identity(asdict(mon)), 'family': [mon.species]}
         gold.policy.collection['target'] = {'species': 16}
-        assert slots() == [None, None]
+        assert slots() == [(None, None), (None, None)]
     finally:
         red_store.close()
         gold_store.close()

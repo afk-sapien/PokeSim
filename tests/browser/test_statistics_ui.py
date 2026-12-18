@@ -176,6 +176,34 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-place')).to_be_visible()
 
 
+@pytest.mark.parametrize('width', [1280, 390])
+def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    level = original()['game']['party'][0]['level']
+    plan = {'trainee': 0, 'trainee_goal': 30, 'reason': 'Use TACKLE'}
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {
+        'collection': {'version': 'red'}, 'objective': {'id': 'collect_train', 'title': 'Train to level 30'}, **plan}})
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    detail = page.locator('#stats-goal-detail')
+    expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
+    # The level comes from the party, so it moves with every level up, and the move in battle never shows.
+    expect(detail).to_have_text(f'Level {level} of 30')
+    plan.update(reason=f'Level {level - 1} of 30. Stay with this partner while training is productive')
+    page.reload()
+    expect(detail).to_have_text(f'Level {level} of 30')
+    # Outside training a bare move is left to Live, and a reason that explains the goal stays.
+    plan.update(trainee=None, trainee_goal=None, reason='Use THUNDERBOLT')
+    page.reload()
+    expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
+    expect(detail).to_have_text('')
+    plan.update(reason='Use Moon Stone')
+    page.reload()
+    expect(detail).to_have_text('Use Moon Stone')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
 def test_a_long_stopped_adventure_dates_its_last_achievement_in_days_then_by_date(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status

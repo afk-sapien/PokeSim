@@ -194,6 +194,21 @@ def training_slot(policy, snapshot):
     return trainee_index(policy, snapshot)
 
 
+def training_goal(policy, snapshot, slot):
+    """The level the Pokémon in party ``slot`` (training_slot) trains to, for the pages, or None: none trains,
+    or it trains for an item or a friendship evolution, which no level names. An evolution by level comes at
+    its level, or at the next level up for a trainee already past it, as projects counts it."""
+    project = policy.collection.get('training')
+    if slot is None or not project or project.get('item'):
+        return None
+    if project.get('terminal'):
+        return project.get('level_goal', 100)
+    level = snapshot.party[slot].level
+    evo = next((evo for evo in policy.data.species[snapshot.party[slot].species]['evolutions']
+                if evo['species'] == project.get('target')), None)
+    return max(level + 1, int(evo['requirements'][0])) if evo and evo['method'] in {'level', 'stat'} else None
+
+
 def trainee_slot(policy, snapshot):
     """The party slot of a partner levelling without an Exp. Share, which leads so it joins every battle.
 
