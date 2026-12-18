@@ -726,6 +726,13 @@ def partner_exchange_possible(s):
     return storage_exchange_possible(s) and (len(s.party) < 6 or reserve_to_deposit(s) is not None)
 
 
+def copy_order(mon, index):
+    """Where a copy of one Pokémon comes in the trainee pick: the most experience first, then the party before the
+    boxes, then its party slot (``index`` among the party rows), or its box and its slot in that box."""
+    box = mon.get('box')
+    return (-(mon.get('experience') or 0), box is not None, index if box is None else box, mon.get('position') or 0)
+
+
 def champion(s):
     return s.hall_of_fame_count > 0 or event_set(s.event_flags, 'EVENT_BEAT_CHAMPION_RIVAL') or s.map == MAPS['HALL_OF_FAME']
 
@@ -2204,20 +2211,27 @@ class Collection:
         # A copy whose attacks hold too few uses trains once a machine lets it (teach_plan). One no
         # machine can help must not keep a weaker copy from training, while one waiting for the purse does.
         ready = [True if can_train(mon) else self.teach_plan(s, mon) for mon in individuals]
-        reachable_best = {}
-        for mon, plan in zip(individuals, ready):
+        keys = [identity(mon) for mon in individuals]
+        reachable_best, leading = {}, {}
+        for i, (mon, plan, key) in enumerate(zip(individuals, ready, keys)):
             if (exchange or mon['box'] is None) and plan is not None:
                 reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
+                first = leading.get(key)
+                if key and (first is None or copy_order(mon, i) < copy_order(individuals[first], first)):
+                    leading[key] = i
         waiting = False
         # A Day Care errand not yet done whose seat is in a box now, so the party is a member short (pick).
         lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
-        for mon, plan in zip(individuals, ready):
+        for i, (mon, plan, key) in enumerate(zip(individuals, ready, keys)):
             sid, level, box = mon['species'], mon['level'], mon.get('box')
             family = training_family(sid)
-            key = identity(mon)
             if counts[sid] <= self.demand().get(dex(sid), 0):
                 continue
             if (potential_power(mon) or -1) < reachable_best.get(sid, -1):
+                continue
+            # Copies of one Pokémon (one trainer, DVs and family) tie on potential, and each took turns training.
+            # Only the first by copy_order trains, so the pick never moves between them.
+            if key and leading.get(key, i) != i:
                 continue
             if level >= 100 or preferences.get(key, {}).get('state') == 'offered':
                 continue
