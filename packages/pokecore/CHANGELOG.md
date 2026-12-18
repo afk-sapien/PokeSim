@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `use_item` throws a ball in Red, Blue and Yellow while the current PC box holds 20 and the party
+  has room. It refused the ball for any party size, but pokered's `ItemUseBall` refuses it only when
+  the party holds 6 and the box holds 20, as Gold, Silver and Crystal do. A catch with room in the
+  party joins the party.
+
 ## 0.14.0
 
 ### Changed
