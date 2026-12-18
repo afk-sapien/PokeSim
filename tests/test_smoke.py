@@ -78,6 +78,24 @@ def test_a_backup_is_made_only_when_asked(served, monkeypatch):
     assert run(served, with_backup=True).failures == [] and made == [1]
 
 
+def test_the_backup_check_waits_longer_than_a_hosted_backup_takes(served, monkeypatch):
+    # Backups of the hosted library took 203 to 248 s, and the client's 30 s wait gave up on them.
+    monkeypatch.setattr('pokesim.app.backup.create_backup', lambda manager: {'ok': True})
+    waits = {}
+
+    def connect():
+        client = TestClient(served.app)
+        client.timeout = 30
+        client.event_hooks['request'] = [lambda request: waits.setdefault(
+            (request.method, request.url.path), set()).add(request.extensions['timeout']['read'])]
+        return client
+    report = smoke.run('http://testserver', served.token, connect=connect, rom=b'cartridge', with_backup=True)
+    assert report.failures == [], report.failures
+    backup = waits.pop(('POST', '/api/v1/backups'))
+    assert len(backup) == 1 and min(backup) >= 3 * 248
+    assert set().union(*waits.values()) == {30}
+
+
 def test_an_open_library_has_no_login_wall(tmp_path, monkeypatch):
     for name in ('AUTH', 'API_DOCS', 'OIDC_ISSUER', 'AUTH_PROXY_HEADER'):
         monkeypatch.delenv(name, raising=False)
