@@ -1,6 +1,7 @@
 """tools/deploy_host.sh refuses a commit that would drop the deployed one or downgrade the live data."""
 import hashlib
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'tools' / 'deploy_host.sh'
-# The fake ssh and gh are shell scripts on PATH, which Windows does not run.
+# The fake ssh, docker and python3 are shell scripts on PATH, which Windows does not run.
 pytestmark = pytest.mark.linux_host
 
 
@@ -43,17 +44,27 @@ def repo(tmp_path):
     return repo, shas
 
 
-def deploy(tmp_path, repo, revision, schema, *args):
-    """Runs the script against a fake host that runs `revision` on data of `schema`, with no green gates."""
+def fake_gate(bin_dir, code):
+    """A python3 on PATH that logs each tools/release.py check-gates call to bin_dir/gate and exits with
+    ``code``, and runs the real python3 for anything else."""
+    real = shutil.which('python3')
+    (bin_dir / 'python3').write_text(
+        '#!/bin/sh\ncase "$1 $2" in\n'
+        f'  *release.py\\ check-gates) shift; echo "$*" >> "{bin_dir}/gate"; exit {code} ;;\nesac\n'
+        f'exec "{real}" "$@"\n', encoding='utf-8')
+    (bin_dir / 'python3').chmod(0o755)
+
+
+def deploy(tmp_path, repo, revision, schema, *args, version=None):
+    """Runs the script against a fake host that runs `revision` on data of `schema`, with a failing gate."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n',
                                  encoding='utf-8')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho missing\n', encoding='utf-8')
-    for tool in ('ssh', 'gh'):
-        (bin_dir / tool).chmod(0o755)
+    (bin_dir / 'ssh').chmod(0o755)
+    fake_gate(bin_dir, 1)
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
-           'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app'}
+           'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app', **({'VERSION': version} if version else {})}
     return subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -71,13 +82,22 @@ def test_a_commit_on_top_of_the_deployed_one_passes_both_guards(tmp_path, repo):
     repo, shas = repo
     result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
     assert result.returncode == 1
-    assert "no green 'ci gate' check" in result.stderr
+    assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
 
 
 def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
     repo, shas = repo
     result = deploy(tmp_path, repo, shas['main'], 1, '--rollback-to', shas['base'])
-    assert "no green 'ci gate' check" in result.stderr
+    assert 'did not pass the release gate' in result.stderr
+
+
+@pytest.mark.parametrize('version, release', [(None, []), ('0.7.14', ['--release', 'v0.7.14'])])
+def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_release(tmp_path, repo, version, release):
+    # The same gate as merge, tag and publish. A dev version has no GitHub release to wait for.
+    repo, shas = repo
+    deploy(tmp_path, repo, shas['base'], 1, shas['main'], version=version)
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main'], *release]
 
 
 def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
@@ -103,10 +123,10 @@ def soaked(tmp_path, repo, revision, sha, report, *args, trial=None):
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} 1\n', encoding='utf-8')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n', encoding='utf-8')
+    fake_gate(bin_dir, 0)
     (bin_dir / 'docker').write_text('#!/bin/sh\nif [ "$1 $2" = "image inspect" ]; then echo sha256:built; exit 0; fi\n'
                                     'echo "docker reached" >&2\nexit 1\n', encoding='utf-8')
-    for tool in ('ssh', 'gh', 'docker'):
+    for tool in ('ssh', 'docker'):
         (bin_dir / tool).chmod(0o755)
     reports = tmp_path / 'reports'
     import json
@@ -168,7 +188,7 @@ def test_a_fresh_main_commit_is_listed_but_does_not_block(tmp_path, repo):
     result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
     assert 'lacks 1 commits from main' in result.stderr
     assert f'{shas["main"][:7]} main' in result.stderr
-    assert "no green 'ci gate' check" in result.stderr
+    assert 'did not pass the release gate' in result.stderr
 
 
 def test_a_main_commit_over_a_day_old_blocks_unless_behind_main(tmp_path, repo):
@@ -182,7 +202,7 @@ def test_a_main_commit_over_a_day_old_blocks_unless_behind_main(tmp_path, repo):
     assert 'over a day old' in result.stderr
     result = deploy(tmp_path, repo, shas['base'], 1, '--behind-main', shas['feature'])
     assert 'over a day old' not in result.stderr
-    assert "no green 'ci gate' check" in result.stderr
+    assert 'did not pass the release gate' in result.stderr
 
 
 def test_an_unknown_deployed_commit_is_refused(tmp_path, repo):
@@ -226,7 +246,7 @@ def fake_host(tmp_path, shas, running=None):
         'command=$*\n[ "$command" = "gunzip | docker load" ] && { cat >/dev/null; exit 0; }\n'
         f'eval "set -- $command"\n[ $# = 4 ] && {{ cat >/dev/null; printf "%s\\n%s\\n" {shas["base"]} 1; exit 0; }}\n'
         'exec sh -c "$command"\n', encoding='utf-8')
-    (bin_dir / 'gh').write_text('#!/bin/sh\necho success\n', encoding='utf-8')
+    fake_gate(bin_dir, 0)
     (bin_dir / 'docker').write_text(
         '#!/bin/sh\necho "docker $*" >> "$CALLS"\n'
         'case "$1 $2" in\n'
@@ -251,7 +271,7 @@ def fake_host(tmp_path, shas, running=None):
         '  [ -z "${FAIL_BACKUP:-}" ] || ! echo " $* " | grep -q " tar czf " || exit 1\n'
         '  while [ "$1" != pokesim-deploy-rsync:1 ]; do shift; done\n'
         '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
-    for tool in ('ssh', 'gh', 'docker', 'rsync'):
+    for tool in ('ssh', 'docker', 'rsync'):
         (bin_dir / tool).chmod(0o755)
     host = tmp_path / 'host'
     (host / 'backups').mkdir(parents=True)
