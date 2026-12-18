@@ -599,14 +599,15 @@ def kept_projects(policy, snapshot, current_time):
                                      lambda: projects(policy, snapshot, current_time, demand)))
 
 
-def journey(policy, snapshot, mem, Goal, *, terminal=False):
+def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     data, state = policy.data, policy.collection
     # The give keeps its goal until the item lands (giving).
     if giving(policy, snapshot):
         return policy.goal
     from .breeding import hatching
-    # Training is the walking time that hatches eggs, so stored eggs join the party first.
-    goal = hatching(policy, snapshot, Goal)
+    # Training is the walking time that hatches eggs, so stored eggs join the party first. With ``hatch`` False
+    # the caller asked the hatching trip in this decision already.
+    goal = hatching(policy, snapshot, Goal) if hatch else None
     if goal:
         return goal
     project = state.get('training')
