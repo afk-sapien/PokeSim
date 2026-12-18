@@ -313,8 +313,10 @@ def observe_search(policy, snapshot):
         # The Pokédex hunt's target.
         key = hunt_key(row['species'])
         if row.get('capped'):
-            # A healthy hunt waits the base time, as one that made progress does.
-            standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
+            # A healthy hunt waits the base time, as one that made progress does. It stands down once: each
+            # step its goal still runs reads it again, and each new stand-down time counts toward goal_flap.
+            if not standing_down(policy, key):
+                standdown_monitor(policy).stand_down(key, policy.clock, progressed=True)
             return
         if 'expected' not in row:
             row['expected'] = target_expected(policy, snapshot, row)
