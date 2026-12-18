@@ -52,8 +52,9 @@
     const game = state.game
     const stopped = playback === 'Stopped'
     $('#stats-playback').textContent = playback
-    $('#stats-goal').textContent = !objective ? (!game ? 'Waiting for the adventure to begin.' : stopped ? 'No goal while stopped.' : 'Choosing the next activity.')
-      : stopped ? `Last goal: ${objective.title}` : objective.title
+    // A stopped adventure reports its start-up goal, not the one it last worked on, so none is named.
+    $('#stats-goal').textContent = stopped ? 'Not playing right now.'
+      : !objective ? (!game ? 'Waiting for the adventure to begin.' : 'Choosing the next activity.') : objective.title
     $('#stats-goal-detail').textContent = stopped ? '' : planning ? 'Choosing what is next.' : reason
     $('#stats-place').textContent = game?.map_name ? `${stopped ? 'Saved in' : 'In'} ${game.map_name}.` : ''
     const achievement = state.progress?.last_achievement
@@ -76,7 +77,10 @@
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
     $('#recent-note').textContent = !period ? 'Recent history is not available yet.'
-      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}, collection records from ${date(period.progress_since)}.` : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
+      : `Real-world time window. ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
+        // The collection start is missing only when no collection record exists yet.
+        period.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(period.progress_since)}.`}`
+        : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
   }
   $('#recent-period').onchange = renderRecent
   function renderTallies(tallies) {
@@ -259,7 +263,8 @@
   function historyOptions() {
     const groups = []
     if (progressRows.length) groups.push(['Progress', 'progress', Progress.series(dexTotal)])
-    if (latest?.history?.length) {
+    // One sample is not a history yet, so a new adventure draws no flat line.
+    if (latest?.history?.length > 1) {
       groups.push(['Adventure records', 'stats', records
         // A game with no marathon course sends null, so it gets no marathon history.
         .filter(series => !series.marathon || latest.marathon !== null)
