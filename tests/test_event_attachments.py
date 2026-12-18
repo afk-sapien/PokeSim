@@ -188,6 +188,20 @@ def test_zero_keeps_every_milestone_screenshot(store):
     assert all(shot_kept(store, eid) for eid in wins)
 
 
+def test_retention_deletes_old_routine_entries_and_keeps_old_milestones(store):
+    """EVENT_RETENTION_DAYS ends old routine entries. A milestone keeps its entry, screenshot and save,
+    which prune_milestone_saves and prune_milestone_shots already bound."""
+    badge = store.add_event(Event('badge', 'Earned the Zephyr Badge', priority=5), snap(), b'png', b'state', MANIFEST)
+    old = routine(store)
+    recent = routine(store)
+    store.db.executemany('UPDATE events SET ts = ? WHERE id = ?', [(time.time() - 3 * 86400, eid) for eid in (badge, old)])
+    store.db.commit()
+    assert store.prune_events(1) == 1
+    assert store.event(old) is None and not any(path.exists() for path in files(store, old))
+    assert kept(store, badge)
+    assert kept(store, recent)
+
+
 PRUNE_INDEXES = ('events_attachments', 'events_shots', 'events_states')
 
 
