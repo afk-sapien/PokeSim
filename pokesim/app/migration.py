@@ -15,6 +15,11 @@ from .deletion import deleted_if_cut_off
 from ..state import schema
 from .errors import Conflict
 
+# Shown on the Library card of an adventure imported alone after it had traded.
+BLOCKED_REASON = ('Trading is off: this adventure had traded before it was imported on its own, so a new '
+                  'trade could copy or lose a Pokémon. It still plays. To trade again, import it together with '
+                  'the adventure it traded with (pokesim import-pair).')
+
 
 def import_directory(manager, source, *, rom=None, name=None, stopped=False, owner=None):
     source = Path(source).resolve()
@@ -69,7 +74,7 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
                     return manager.registry.update(adventure['id'], provenance={
                         'imported_from': source.name, 'legacy_trade_barrier': values.get('trade_barrier'),
                         'trading_blocked': trading_blocked,
-                        'reason': 'Legacy trading peers need coherent migration before new exchanges' if trading_blocked else None})
+                        'reason': BLOCKED_REASON if trading_blocked else None})
         finally:
             manager.suspended = False
 

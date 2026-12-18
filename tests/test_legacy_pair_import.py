@@ -73,6 +73,17 @@ def test_pair_registration_preserves_history_and_unblocks_both(legacy):
     assert len(manager.registry.adventures()) == 2
 
 
+def test_a_traded_adventure_imported_alone_says_in_plain_words_why_trading_is_off(legacy):
+    from pokesim.app.migration import import_directory
+    manager, sources, roms, _ = legacy
+    row = import_directory(manager, sources['red'], rom=roms['red'], name='Red alone', stopped=True)
+    assert row['provenance']['trading_blocked'] is True
+    # The Library card shows the reason: what is wrong and what to do, without migration jargon.
+    reason = row['provenance']['reason']
+    assert reason.startswith('Trading is off') and 'still plays' in reason and 'pokesim import-pair' in reason
+    assert 'coherent' not in reason and 'peers' not in reason
+
+
 def test_stopped_confirmation_required(legacy):
     manager, sources, roms, coordinator = legacy
     with pytest.raises(ValueError, match='stopped'):
