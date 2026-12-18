@@ -943,6 +943,9 @@ FAR_MAPS = 50
 # Setup steps a trip may start before the trip itself starts (policy/state.py Goal.trip). At this many, the
 # trip's setups stand down, so another trip runs (count_setup). Twice the most a healthy trip takes: three
 # starts when it waits for balls and its sleeper waits in the PC (the ball buy, the withdraw, then the lead).
+# Measured over 41 Gen II replays (batch six raw pr4-setup-limit.txt): 10 trips started after setups, the
+# highest count was 2 and none stood down. A step costs 7,904 to 18,062 frames. Revisit only if a hosted log
+# shows a trip reaching count 4 or more.
 SETUP_LIMIT = 6
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
