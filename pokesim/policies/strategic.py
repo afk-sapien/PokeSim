@@ -530,7 +530,7 @@ class StrategicPolicy(Policy):
 
     def step(self, ctx):
         self.pick, self.decided, self.pipeline_pick, self.committing = None, False, None, None
-        self.detour.ran = None
+        held, self.detour.ran = self.detour.ran, None
         actions = self._step(ctx)
         if ctx.snapshot.in_battle:
             # The one owner of a battle that is not advancing (runtime/battle_still.py).
@@ -538,6 +538,12 @@ class StrategicPolicy(Policy):
         else:
             self.battle_still.left()
         ballot, self.committing = self.committing, None
+        if (self.detour.ran is None and not self.decided and self.detour.excursion
+                and (self.pick is None or self.goal is self.pick)):
+            # The detour the last decision walked stays the goal on the walking, text, menu and battle steps
+            # until the next decision ends it, as an errand under way does. A Yellow partner excursion changed
+            # goal 96 times, and the battles that trained the partner ran under the goal behind it.
+            self.detour.ran = held
         if self.detour.ran is not None:
             # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still
             # name another goal behind its pick.
