@@ -1,9 +1,9 @@
 """Ends a test run that stops making progress or runs too long, so a hang cannot sit for hours unseen.
 
-No test finishing for --stall-minutes (default 15), or the whole run passing --wall-minutes (default 60), ends
-the run. It prints each test still running with its worker and how long it has run, and the Python stacks of
-every thread in the main process and in each xdist worker, then interrupts the run as Ctrl-C would. 0 turns a
-limit off.
+No test finishing for --stall-minutes (default 15) after collection ends, or the whole run passing
+--wall-minutes (default 60), ends the run. It prints each test still running with its worker and how long it
+has run, and the Python stacks of every thread in the main process and in each xdist worker, then interrupts
+the run as Ctrl-C would. 0 turns a limit off.
 
 When an xdist worker crashes, it also prints the last tests that worker finished, since the crash text shows
 only the test it was running.
@@ -54,12 +54,22 @@ def pytest_configure(config):
 class Limits:
     def __init__(self, stall, wall, err):
         self.stall, self.wall, self.err = stall * 60, wall * 60, err
-        self.start = self.progress = monotonic()
+        self.start = monotonic()
+        # The stall clock starts when collection ends, so a slow collection cannot end the run before any test.
+        self.progress = None
         self.running = {}
         self.recent = {}
         self.workers = False
         self.lock = threading.Lock()
         threading.Thread(target=self.watch, name='run limits', daemon=True).start()
+
+    def pytest_collection_finish(self):
+        self.progress = monotonic()
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        # Under xdist the main process collects nothing, and each worker collects for itself.
+        self.progress = monotonic()
 
     def pytest_runtest_logstart(self, nodeid):
         with self.lock:
@@ -98,7 +108,7 @@ class Limits:
         while True:
             sleep(1)
             now = monotonic()
-            if self.stall and now - self.progress > self.stall:
+            if self.stall and self.progress is not None and now - self.progress > self.stall:
                 return self.stop(f'no test finished in {self.stall / 60:g} minutes')
             if self.wall and now - self.start > self.wall:
                 return self.stop(f'the run passed its {self.wall / 60:g} minute limit')

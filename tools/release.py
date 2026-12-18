@@ -7,6 +7,7 @@
     python tools/release.py version VERSION | --check
     python tools/release.py floating-tags VERSION [PUBLISHED ...]
     python tools/release.py check-gates --sha SHA [--repo OWNER/NAME] [--tree DIR] [--timeout S] [--interval S]
+                                        [--event push|pull_request] [--rerun] [--release TAG]
     python tools/release.py assemble DIR --version V --revision SHA [--without-desktop] [--image I --index-digest D]
     python tools/release.py check-image IMAGE [--tested IMAGE] [--platform P] [--index PLATFORMS | --unchanged]
 
@@ -15,6 +16,7 @@ says what it checks. Only the standard library loads, so the release workflow ru
 """
 import argparse
 from collections import Counter
+from datetime import datetime, timezone
 import hashlib
 import inspect
 import io
@@ -28,7 +30,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import zipfile
 
@@ -757,16 +759,44 @@ REQUIRED_STEPS = {
     'ci.yml': ['Exercise real browser flows', 'Reject fixable high and critical image vulnerabilities'],
     'python-install.yml': ['Test native service and Python launcher', 'Verify the user-facing installer and repeat installation'],
 }
+# On a pull request the ruleset requires only these jobs, and each fails when a job it waits on fails.
+REQUIRED_PR = {'ci.yml': ['ci gate'], 'python-install.yml': ['install gate']}
+# Rerun failed main reruns a failed first attempt of a main push run by itself, its first job showing within
+# 20 s at p90, so on main the gate leaves it this long after such a run ends before it stops or reruns anything.
+MAIN_RERUN_GRACE = 120
+LOG_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ')
+
+
+def request(path, token, method='GET'):
+    """Open one GitHub API path. The token is not passed on to a redirect, such as a job log's storage URL."""
+    opened = Request('https://api.github.com/' + path, method=method, data=b'' if method == 'POST' else None,
+                     headers={'Accept': 'application/vnd.github+json'})
+    if token:
+        opened.add_unredirected_header('Authorization', 'Bearer ' + token)
+    return urlopen(opened, timeout=60)
 
 
 def api(path, token):
     """GET one GitHub API path. An empty token reads as anyone can, which is enough for a public repository."""
-    headers = {'Accept': 'application/vnd.github+json'}
-    if token:
-        headers['Authorization'] = 'Bearer ' + token
-    request = Request('https://api.github.com/' + path, headers=headers)
-    with urlopen(request, timeout=30) as response:
+    with request(path, token) as response:
         return json.load(response)
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def failed_line(repo, job_id, token):
+    """The first FAILED line of a job's log, else its first error line, else None."""
+    error = None
+    with request(f'repos/{repo}/actions/jobs/{job_id}/logs', token) as response:
+        for raw in response:
+            text = LOG_STAMP.sub('', raw.decode('utf-8', 'replace').rstrip())
+            if text.startswith('FAILED '):
+                return text
+            if error is None and text.startswith('##[error]'):
+                error = text
+    return error
 
 
 def jobs_of(repo, run_id, token):
@@ -779,77 +809,204 @@ def jobs_of(repo, run_id, token):
         page += 1
 
 
-def judge(workflow, jobs):
-    """Return (state, reason) for one run's jobs: state is ok, wait or fail."""
+def github_token():
+    """GH_TOKEN, or else the token of the account gh is logged in as."""
+    return os.environ.get('GH_TOKEN') or subprocess.run(['gh', 'auth', 'token'], check=True, capture_output=True,
+                                                        text=True).stdout.strip()
+
+
+def runner_fault(job):
+    """True for a job GitHub found no runner for: it ended cancelled or failed with no runner name and no steps.
+
+    GitHub cancels such a job when a hosted pool, most often macOS, is out of capacity. rerun-failed-main.yml
+    uses the same test.
+    """
+    return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
+
+
+def judge(workflow, jobs, pull_request=False):
+    """Return (state, reason, failed jobs that ran) for one run's newest attempt.
+
+    state is ok, wait, fault (every failed job never got a runner) or fail. A pull request run needs only the
+    gate job the ruleset requires, and a job its matrix skips there is no failure.
+    """
     if not jobs:
-        return 'wait', 'no jobs reported yet'
+        return 'wait', 'no jobs reported yet', []
     if any(job['status'] != 'completed' for job in jobs):
-        return 'wait', 'jobs still running'
-    bad = [f"{job['name']}={job['conclusion']}" for job in jobs if job['conclusion'] != 'success']
-    if bad:
-        return 'fail', 'not successful: ' + ', '.join(bad)
+        return 'wait', 'jobs still running', []
+    bad = [job for job in jobs if job['conclusion'] != 'success'
+           and not (pull_request and job['conclusion'] == 'skipped')]
+    # A gate job fails when a job it waits on fails, so it is the cause only when nothing else failed.
+    causes = [job for job in bad if not job['name'].endswith(' gate')] or bad
+    if causes:
+        listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
+        if all(runner_fault(job) for job in causes):
+            return 'fault', 'no runner for: ' + listed, []
+        return 'fail', 'not successful: ' + listed, [job for job in causes if not runner_fault(job)]
     names = [job['name'] for job in jobs]
-    for required in REQUIRED[workflow]:
+    for required in (REQUIRED_PR if pull_request else REQUIRED)[workflow]:
         if required not in names:
-            return 'fail', f'required job missing: {required}'
-    for step in REQUIRED_STEPS[workflow]:
+            return 'fail', f'required job missing: {required}', []
+    for step in [] if pull_request else REQUIRED_STEPS[workflow]:
         ok = any(item['name'] == step and item['conclusion'] == 'success' for job in jobs for item in job.get('steps', []))
         if not ok:
-            return 'fail', f'required step did not succeed: {step}'
-    return 'ok', f'{len(jobs)} jobs succeeded'
+            return 'fail', f'required step did not succeed: {step}', []
+    return 'ok', f'{len(jobs)} jobs succeeded', []
 
 
-def workflow_state(repo, sha, workflow, token):
-    path = f'.github/workflows/{workflow}'
-    runs = api(f'repos/{repo}/actions/workflows/{workflow}/runs?head_sha={sha}&event=push&per_page=100', token)['workflow_runs']
-    runs = [run for run in runs if run['head_sha'] == sha and run['path'] == path
-            and run['head_repository']['full_name'] == repo]
-    if not runs:
-        return 'wait', f'no push run of {workflow} for {sha[:12]} yet', None
-    results = []
-    for run in sorted(runs, key=lambda item: item['id'], reverse=True):
-        state, reason = judge(workflow, jobs_of(repo, run['id'], token))
-        results.append((state, f"run {run['id']} ({run['head_branch']}): {reason}", run['html_url']))
-        if state == 'ok':
-            return 'ok', results[-1][1], run['html_url']
-    for state, reason, url in results:
+class Gate:
+    """One commit's CI and Python install gate, kept across polls so each run is rerun at most once a call.
+
+    Push mode counts only the commit's push runs on main. Pull request mode counts only its pull request runs.
+    Tag, nightly, manual, Dependabot and other workflows' runs never count.
+    """
+
+    def __init__(self, repo, sha, token, pull_request=False, rerun=False):
+        self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
+        self.event = 'pull_request' if pull_request else 'push'
+        self.reran = {}
+
+    def runs(self, workflow):
+        """The counted runs of one workflow for the commit, newest first."""
+        query = f'head_sha={self.sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
+        runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?{query}', self.token)['workflow_runs']
+        return sorted((run for run in runs if run['head_sha'] == self.sha and run['event'] == self.event
+                       and run['path'] == f'.github/workflows/{workflow}'
+                       and run['head_repository']['full_name'] == self.repo
+                       and (self.pull_request or run['head_branch'] == 'main')),
+                      key=lambda run: run['id'], reverse=True)
+
+    def off_main(self):
+        """Why the commit is not on main, or None when it is."""
+        try:
+            status = api(f'repos/{self.repo}/compare/main...{self.sha}?per_page=1', self.token)['status']
+        except HTTPError as error:
+            if error.code in (404, 422):
+                return f'GitHub has no commit {self.sha} ({error.code})'
+            raise
+        return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
+
+    def workflow(self, workflow):
+        """Return (state, reason, url): state is ok, wait or stop."""
+        runs = self.runs(workflow)
+        if not runs:
+            where = '' if self.pull_request else ' on main'
+            return 'wait', f'no {self.event} run of {workflow} for {self.sha[:12]}{where} yet', None
+        judged = []
+        for run in runs:
+            label = f"run {run['id']} attempt {run['run_attempt']}"
+            if run['status'] != 'completed':
+                judged.append((run, 'wait', f"{label} {run['status']}", []))
+                continue
+            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request)
+            if state == 'ok':
+                return 'ok', f'{label}: {reason}', run['html_url']
+            judged.append((run, state, f'{label}: {reason}', failed))
+        run, state, reason, failed = judged[0]
+        url = run['html_url']
         if state == 'wait':
-            return state, reason, url
-    return 'fail', '; '.join(reason for _, reason, _ in results), results[0][2]
+            return 'wait', reason, url
+        if run['run_attempt'] <= self.reran.get(run['id'], 0):
+            return 'wait', reason + '; its rerun has not started yet', url
+        if not self.pull_request and run['run_attempt'] == 1:
+            ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
+            left = MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds()
+            if left > 0:
+                return 'wait', f'{reason}; leaving Rerun failed main {left:.0f} s more', url
+        if state == 'fault':
+            if run['run_attempt'] > 1:
+                return 'stop', reason + ', still there after a rerun', url
+            if not self.rerun:
+                return 'stop', reason + '; pass --rerun to rerun it once', url
+            try:
+                with request(f"repos/{self.repo}/actions/runs/{run['id']}/rerun-failed-jobs", self.token, 'POST'):
+                    pass
+            except HTTPError as error:
+                return 'stop', f'{reason}; GitHub refused the rerun ({error.code})', url
+            self.reran[run['id']] = run['run_attempt']
+            return 'wait', reason + '; reran its failed jobs once', url
+        return 'stop', reason + ''.join(self.details(failed)), url
+
+    def details(self, failed):
+        """For each failed job that ran: its failed step and URL, then the first FAILED line of its log."""
+        lines = []
+        for job in failed[:5]:
+            steps = job.get('steps') or []
+            step = next((item['name'] for item in steps if item['conclusion'] == 'failure'), None) or next(
+                (item['name'] for item in steps if item['conclusion'] not in ('success', 'skipped')), 'no step')
+            lines.append(f"\n  {job['name']}: {job['conclusion']} at step '{step}' {job.get('html_url', '')}".rstrip())
+            if steps:
+                try:
+                    found = failed_line(self.repo, job['id'], self.token) or 'no FAILED line in its log'
+                except (URLError, OSError) as error:
+                    found = f"its log could not be read ({getattr(error, 'code', None) or error})"
+                lines.append('\n    ' + found)
+        return lines
+
+    def release(self, tag):
+        try:
+            release = api(f'repos/{self.repo}/releases/tags/{tag}', self.token)
+        except HTTPError as error:
+            if error.code == 404:
+                return 'wait', f'{tag} is not published yet', None
+            raise
+        if release.get('draft'):
+            return 'wait', f'{tag} is still a draft', release.get('html_url')
+        return 'ok', f'{tag} is published', release.get('html_url')
 
 
 def check_release_gates(arguments):
-    """Require that the CI and Python install workflows already passed for one exact commit.
+    """Require that the CI and Python install workflows passed for one exact commit.
 
-    The publish workflow uses this instead of repeating the whole verification matrix. A run counts only
-    when it is a push run of this repository's workflow file for the exact commit, every job in it
-    succeeded (a skipped or cancelled job is not a pass), and every required job is present.
-    Runs that are still in progress are awaited. A failed run or a missing run fails the gate.
+    Merge, tag, publish and deploy all call this, so none repeats the verification matrix. Push mode counts
+    only the commit's push runs on main of this repository's workflow files: every job must have succeeded
+    (a skipped or cancelled job is not a pass), and every required job and step be present. With
+    --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
+    requires must pass. Runs still going are awaited. With --release the release must also be published.
+
+    It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
+    fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
+    main, in push mode; and at the deadline. On main it first leaves Rerun failed main 120 s to rerun a failed
+    first attempt.
     """
-    token = os.environ['GH_TOKEN']
+    token = github_token()
     deadline = time.monotonic() + arguments.timeout
     if arguments.tree:
         problems = local_problems(arguments.tree)
         if problems:
             sys.exit('Release pins are not final, so this commit cannot be published:\n  ' + '\n  '.join(problems))
         print('Release pins are final', flush=True)
-    pending = set(REQUIRED)
+    gate = Gate(arguments.repo, arguments.sha, token, arguments.event == 'pull_request', arguments.rerun)
+    if not gate.pull_request:
+        try:
+            problem = gate.off_main()
+        except URLError as error:
+            print(f"Could not check that {arguments.sha} is on main: {getattr(error, 'code', None) or error}")
+        else:
+            if problem:
+                sys.exit(f'Gate failed: {problem}, so no main push run will come.')
+    pending = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
+    shown = {}
     while True:
-        for workflow in sorted(pending):
+        for item in list(pending):
             try:
-                state, reason, url = workflow_state(arguments.repo, arguments.sha, workflow, token)
-            except HTTPError as error:
-                state, reason, url = 'wait', f'GitHub API returned {error.code}', None
-            print(f'{workflow}: {state}: {reason} {url or ""}', flush=True)
-            if state == 'fail':
-                sys.exit(f'Gate failed for {workflow} at {arguments.sha}. Fix and rerun CI before publishing.')
+                state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
+            except URLError as error:
+                state, reason, url = 'wait', f"GitHub API returned {getattr(error, 'code', None) or error}", None
+            head, _, rest = reason.partition('\n')
+            line = f'{item}: {state}: {head} {url or ""}'.rstrip() + ('\n' + rest if rest else '')
+            if shown.get(item) != line:
+                print(line, flush=True)
+                shown[item] = line
+            if state == 'stop':
+                sys.exit(f'Gate failed for {item} at {arguments.sha}.')
             if state == 'ok':
-                pending.discard(workflow)
+                pending.remove(item)
         if not pending:
             print(f'All required checks passed for {arguments.sha}')
             return
         if time.monotonic() > deadline:
-            sys.exit('Timed out waiting for required checks: ' + ', '.join(sorted(pending)))
+            sys.exit('Timed out waiting for required checks: ' + ', '.join(pending))
         time.sleep(arguments.interval)
 
 
@@ -1126,6 +1283,11 @@ def main(argv=None):
     sub.add_argument('--timeout', type=int, default=1800, help='seconds to wait for runs that are still going')
     sub.add_argument('--tree', type=Path, help='checkout of the release revision whose pins must be final')
     sub.add_argument('--interval', type=int, default=20)
+    sub.add_argument('--event', choices=('push', 'pull_request'), default='push',
+                     help="push counts the commit's push runs on main, pull_request its pull request runs")
+    sub.add_argument('--rerun', action='store_true',
+                     help='rerun the failed jobs of a run once when none of them got a runner (needs actions: write)')
+    sub.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
 
     sub = command('assemble', assemble_release)
     sub.add_argument('directory', type=Path)

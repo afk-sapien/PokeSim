@@ -18,7 +18,8 @@
 # a rollback, because an older image may copy a store without its -wal and lose its newest rows.
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
-# The commit must have green `ci gate` and `install gate` checks on GitHub, and a passing smoke from
+# The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
+# python-install.yml passed, and a release version's GitHub release is published. It needs a passing smoke from
 # tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
@@ -134,15 +135,16 @@ if [ -z "$ROLLBACK" ]; then
   fi
 fi
 
-# Only a commit whose own gate checks passed is deployed.
-for gate in 'ci gate' 'install gate'; do
-  result=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=$(echo "$gate" | sed 's/ /%20/g')" \
-    --jq '[.check_runs[] | select(.status == "completed") | .conclusion] | if index("success") then "success" else (first // "missing") end')
-  if [ "$result" != success ]; then
-    echo "deploy: $SHORT has no green '$gate' check ($result), refusing" >&2
-    exit 1
-  fi
-done
+# Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
+# deployed. A release version also waits for its GitHub release to be published.
+case $VERSION in
+  *dev*) set -- ;;
+  *) set -- --release "v$VERSION" ;;
+esac
+if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" "$@"; then
+  echo "deploy: $SHORT did not pass the release gate, refusing" >&2
+  exit 1
+fi
 
 # Only a commit that booted, played, saved and reloaded a copy of every live adventure is deployed,
 # a rollback too. tools/live_soak.py smoke writes the report, here or in LIVE_SOAK_REPORTS. The check

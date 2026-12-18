@@ -13,8 +13,9 @@ preflight/<commit>.json. Gold, Silver and Crystal need GEN2_DATA_DIR, or the scr
 .release-local/gen2-data.
 
   uv run --locked --extra dev python tools/preflight.py merge <pull request> [--body TEXT]
-squash-merges the pull request's head only when that head's report passed with a passing slow set. The
-subject is the pull request's title and number, and the body is its description unless --body replaces it.
+squash-merges the pull request's head only when that head's report passed with a passing slow set and its
+CI runs pass `tools/release.py check-gates --event pull_request --rerun`. The subject is the pull request's
+title and number, and the body is its description unless --body replaces it.
 """
 import argparse
 import json
@@ -28,6 +29,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = 'afk-sapien/PokeSim'
 INDEX = ROOT / 'scenarios' / 'index.toml'
 CONTEXT = 'preflight'
 REPLAY = 'test_the_player_gets_going_again'
@@ -244,6 +246,12 @@ def merge(argv):
     problems = slow_problems(report.get('slow'))
     if problems:
         raise SystemExit(f'{sha[:7]} has no passing slow set: {problems[0]}')
+    # The same gate as tag, publish and deploy, on the pull request's own runs. A job that got no runner is
+    # rerun once; a job that ran and failed stops it at once with its failed line.
+    gate = [sys.executable, str(ROOT / 'tools' / 'release.py'), 'check-gates', '--repo', REPO,
+            '--event', 'pull_request', '--sha', sha, '--rerun']
+    if subprocess.run(gate, cwd=ROOT, check=False).returncode:
+        raise SystemExit(f'the CI gate on {sha[:7]} did not pass, so it is not merged')
     body = pull['body'] if args.body is None else args.body
     # An explicit body also keeps gh from writing the commit list with a Co-authored-by line.
     subprocess.run(['gh', 'pr', 'merge', str(args.number), '--squash', '--match-head-commit', sha,

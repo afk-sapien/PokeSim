@@ -302,8 +302,9 @@ image a passing trial under a day old ran, without building it again. It copies 
 the app, copies what changed and every database, and starts the new image. Once the smoke check passes, it archives
 the copy beside the games at a low CPU weight, tests the archive with `gzip -t` and removes the
 copy. Nothing else in the app folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
-trial ran. It refuses a commit without green `ci gate`
-and `install gate` checks, a commit without a passing `tools/live_soak.py smoke` (see
+trial ran. It refuses a commit that fails `tools/release.py check-gates`, the gate merge, tag and
+publish run: its push runs on `main` must pass, and a release version's GitHub release must be
+published. It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
 not contain the one the host runs, read from the running image's revision label, so a
 deploy never drops work. Use `--rollback-to <full commit sha>` to deploy an older commit
