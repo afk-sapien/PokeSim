@@ -133,6 +133,8 @@ class Event:
     score: int | None = None
     # Run inside the transaction that writes the entry, for state that must be kept with it or not at all.
     on_write: Callable[[], None] | None = None
+    # JSON text for the entry's detail column, such as an evolution's species pair (Store.MILESTONE_KIND), or None.
+    detail: str | None = None
 
 
 
