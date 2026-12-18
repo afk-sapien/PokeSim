@@ -125,3 +125,34 @@ def test_pokedex_detail_lists_how_the_sim_gets_a_species(page, game):
     expect(section).to_contain_text('Kyle’s trade')
     expect(section.locator('li').nth(1).locator('.tag--signal')).to_have_text('Planned')
     expect(page.locator('.plan-note')).to_contain_text('Planned for this run')
+
+
+def test_keyboard_focus_stays_on_the_same_pokemon_through_live_repaints(page, game):
+    url, _, _, _ = game
+    sightings = []
+
+    def with_sightings(route):
+        body = route.fetch().json()
+        body['shiny'] = {**(body.get('shiny') or {}), 'seen_species': list(sightings)}
+        route.fulfill(json=body)
+
+    page.clock.install()
+    page.route(re.compile(r'/api/pokedex/status(\?|$)'), with_sightings)
+    page.goto(url + '/pokedex')
+    expect(page.locator('.dex-card')).to_have_count(151)
+    # Past the first batch of cards, so the card comes back in a later frame.
+    card = page.locator('#grid .dex-card[data-dex="120"]')
+    card.focus()
+    sightings.append(7)
+    page.clock.fast_forward('00:13')
+    expect(page.locator('.dex-card[data-dex="7"] .shiny-seen-badge')).to_be_visible()
+    expect(card).to_be_focused()
+    # The detail sheet's close returns to the redrawn card, not the one it replaced.
+    page.keyboard.press('Enter')
+    expect(page.locator('#detail')).to_be_visible()
+    sightings.append(8)
+    page.clock.fast_forward('00:13')
+    expect(page.locator('.dex-card[data-dex="8"] .shiny-seen-badge')).to_have_count(1)
+    page.keyboard.press('Escape')
+    expect(page.locator('#detail')).to_be_hidden()
+    expect(card).to_be_focused()
