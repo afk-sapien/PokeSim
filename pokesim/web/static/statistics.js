@@ -32,7 +32,6 @@
   const display = value => Number.isFinite(value) ? number(value) : 'Not tracked'
   const date = value => value == null ? 'Date unknown' : new Date(value * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})
   const duration = value => value == null ? 'Time unknown' : `${Math.floor(value / 3600).toLocaleString()}h ${Math.floor(value % 3600 / 60)}m`
-  const ago = age => age < 60 ? 'just now' : age < 3600 ? `${Math.floor(age / 60)}m ago` : `${Math.floor(age / 3600)}h ago`
   function add(parent, tag, className, text) {
     const node = document.createElement(tag)
     node.className = className
@@ -83,7 +82,7 @@
     $('#stats-goal-detail').textContent = stopped ? '' : planning ? 'Choosing what is next.' : reason
     $('#stats-place').textContent = game?.map_name ? `${stopped ? 'Saved in' : 'In'} ${game.map_name}.` : ''
     const achievement = state.progress?.last_achievement
-    $('#stats-achievement').textContent = achievement ? `Last achievement: ${achievement.title}, ${ago(achievement.age_seconds || 0)}.` : ''
+    $('#stats-achievement').textContent = achievement ? `Last achievement: ${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}.` : ''
     if (!game) return
     const total = game.dex_total || dexTotal
     fraction($('#stats-registered'), game.owned, total)

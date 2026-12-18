@@ -99,7 +99,17 @@
     }
     return listed.answer
   }
-  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed, adventures}
+  // How long ago something happened, from its age in seconds: hours up to two days, then days, and past
+  // about two months the date, so a long-stopped adventure never reads as hundreds of hours.
+  function ago(seconds) {
+    if (seconds < 60) return 'just now'
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
+    if (seconds < 48 * 3600) return `${Math.floor(seconds / 3600)}h ago`
+    if (seconds < 60 * 86400) return `${Math.floor(seconds / 86400)} days ago`
+    const day = new Date(Date.now() - seconds * 1000)
+    return `on ${day.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})}`
+  }
+  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed, adventures, ago}
   if (!base || !adventureId) return
   document.addEventListener('DOMContentLoaded', async () => {
     const switcher = document.querySelector('#adventure-switcher')

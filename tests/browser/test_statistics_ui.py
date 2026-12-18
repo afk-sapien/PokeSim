@@ -176,6 +176,26 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-place')).to_be_visible()
 
 
+def test_a_long_stopped_adventure_dates_its_last_achievement_in_days_then_by_date(page, game, monkeypatch):
+    url, _, emu, _ = game
+    original = emu.status
+    age = [5 * 3600]
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True, 'progress': {
+        **(original().get('progress') or {}), 'last_achievement': {'title': 'Caught Scyther!', 'age_seconds': age[0]}}})
+    line = page.locator('#stats-achievement')
+    page.goto(url + '/stats')
+    expect(line).to_have_text('Last achievement: Caught Scyther!, 5h ago.')
+    age[0] = 518 * 3600
+    page.reload()
+    expect(line).to_have_text('Last achievement: Caught Scyther!, 21 days ago.')
+    # Past about two months the line names the day, never hundreds of hours or days.
+    age[0] = 90 * 86400
+    page.reload()
+    day = page.evaluate("new Date(Date.now() - 90 * 86400000).toLocaleDateString(undefined, "
+                        "{year: 'numeric', month: 'short', day: 'numeric'})")
+    expect(line).to_have_text(f'Last achievement: Caught Scyther!, on {day}.')
+
+
 @pytest.mark.parametrize('width', [1280, 320])
 def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch, width):
     url, _, emu, _ = game
