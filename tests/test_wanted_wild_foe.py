@@ -173,6 +173,35 @@ SHINY = mon(species=sid(131), level=30, hp=100, max_hp=100, types=(21, 25), move
 LEGENDS = frozenset({1, 144, 145, 146, 150})
 
 
+def thrown(balls, attempts, enemy=PIDGEY, owned=OWNED):
+    """The decision for a kept copy after ``attempts`` throws, with ``balls`` Ultra Balls left."""
+    s = state(in_battle=1, owned=owned, party=(STRONG_TACKLE,), items=((ITEMS['ULTRA_BALL'], balls),))
+    return choose_battle(s, s.party[0], enemy, 0, catch_attempts=attempts, keeps=lambda: True)
+
+
+def test_a_kept_copy_throws_past_five_while_the_balls_above_the_reserve_hold_a_catch():
+    # A Red run threw five Ultra Balls at a full-HP foe, then fought it with the rest in the bag, and hosted
+    # Red runs gave ten foes up the same way with 5 to 24 left. Past the first five a ball goes while the
+    # balls above the shop's reserve of 10 hold the throws one catch is expected to take at the foe's HP.
+    assert throw_chance(SPECIES[PIDGEY.species]['catch_rate'], ITEMS['ULTRA_BALL'], PIDGEY) > 1 / 3
+    assert (thrown(24, 5).kind, thrown(24, 5).catch) == ('item', True)
+    assert thrown(13, 9).catch
+    # At the reserve the first five are all, as before, so a throw past them never starts a restock.
+    assert not thrown(12, 5).catch and not thrown(10, 5).catch
+    assert thrown(10, 4).catch
+
+
+def test_the_throws_past_five_follow_the_catch_chance_at_the_foe_hp():
+    # One Ultra Ball catches this copy about 1 time in 10 at full HP and 3 in 10 at a third of it, so 4 balls
+    # over the reserve hold a catch only of the worn copy.
+    owned, rate = OWNED | {131}, SPECIES[SHINY.species]['catch_rate']
+    worn = replace(SHINY, hp=35)
+    assert 1 / throw_chance(rate, ITEMS['ULTRA_BALL'], SHINY) > 4 > 1 / throw_chance(rate, ITEMS['ULTRA_BALL'], worn)
+    assert not thrown(14, 5, SHINY, owned).catch
+    assert thrown(14, 5, worn, owned).catch
+    assert thrown(20, 5, SHINY, owned).catch
+
+
 def once(party, enemy=SHINY, balls=14, ball='ULTRA_BALL', shiny=True, attempts=0, **changes):
     """The decision for a wild shiny, or a legendary, with ``party[0]`` out, ``balls`` of ``ball`` and
     ``attempts`` throws made this battle."""
