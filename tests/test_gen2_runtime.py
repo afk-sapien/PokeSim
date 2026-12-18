@@ -969,6 +969,50 @@ def test_restock_prefers_ultra_balls_while_a_legendary_is_uncaught(real_data, ow
     assert policy.shop.purchase == (real_data.items[expected[1]], 20)
 
 
+def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, monkeypatch):
+    # Gold badges_4 seed 8 (#957): with a Day Care pairing waiting on 3,000 money, the Olivine Mart buy
+    # stopped at two Great Balls, under the hunt floor. The shop then walked to Ecruteak Mart for the Poké
+    # Balls the money past the funds still bought, a cure bought there took the purse under 3,000, and a
+    # third ball buy spent the funds anyway.
+    from pokesim.gen2 import breeding, ledger, standdown
+    from pokesim.gen2.policy import Policy, Goal
+    policy = Policy(real_data)
+    ids, items = real_data.map_ids, real_data.items
+    olivine, ecruteak = ids['OLIVINE_MART'], ids['ECRUTEAK_MART']
+    poke, great = items['POKE_BALL'], items['GREAT_BALL']
+    assert all(poke not in shop['items'] for shop in real_data.maps[olivine]['shops'])
+    assert any(poke in shop['items'] for shop in real_data.maps[ecruteak]['shops'])
+    policy.travel_region = lambda snapshot: real_data.maps[olivine]['region']
+    # Ecruteak Mart is a walk the trip is still worth (NEARBY_MAPS).
+    policy.nav.walk = lambda snapshot, target: ([(None, target, None, None)] * (1 if target == olivine else 4)
+                                                if target in {olivine, ecruteak} else None)
+    policy.nav.regions.route = lambda snapshot, target, *args, **kwargs: (
+        [(None, (target, 0), None, 'warp')] * (1 if target == olivine else 4))
+    policy.nav.regions.between = lambda snapshot, cut, surf: False
+    policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 1, 1)
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
+    monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: False)
+    snapshot = SimpleNamespace(map=ids['OLIVINE_CITY'], items=(), party=(), owned=set(), daycare=(None, None),
+        pockets={'balls': ((poke, 1),), 'items': ()}, money=4620, can_catch=True, badges=15,
+        hall_of_fame_count=0, event=lambda name: True)
+    goal, commit = policy.shop.offer(policy, snapshot)
+    assert goal.map_name == 'OLIVINE_MART'
+    commit()
+    # The funds cut the buy to two Great Balls, which leaves the hunt floor unmet.
+    assert policy.shop.purchase == (great, 2)
+    snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
+    assert ledger.hunt_balls(policy, snapshot) < ledger.HUNT_BALLS
+    # The trip is over: no walk to another mart for cheaper balls, and no ball buy once the purse is under
+    # the funds while the pairing still waits.
+    assert policy.shop.offer(policy, snapshot) == (None, None)
+    snapshot.money = 2820
+    assert policy.shop.offer(policy, snapshot) == (None, None)
+    # Once the pairing has started, the floor is bought back.
+    policy.collection['breeding'] = {'target': 1}
+    goal, _ = policy.shop.offer(policy, snapshot)
+    assert goal is not None and goal.map_name == 'OLIVINE_MART'
+
+
 def test_ultra_ball_top_up_waits_for_the_legendary_floor_outside_legendary_work(real_data):
     from pokesim.gen2.ledger import BALL_STOCK, supplies
     from pokesim.gen2.policy import Policy, Goal
