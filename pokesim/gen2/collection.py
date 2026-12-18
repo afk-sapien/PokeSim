@@ -1050,13 +1050,29 @@ def write(policy, writes):
         _set(policy, slot, value)
 
 
+def stand_downs(writes):
+    """The writes of a draft's ``writes`` that set a key aside or let one go: every monitor entry of each
+    key whose stand-down the build changed, its count, failure and rows too."""
+    changed = writes.get(('monitor', STOOD_DOWN))
+    if not isinstance(changed, _Entries):
+        return {}
+    found = {}
+    for slot, value in writes.items():
+        if isinstance(slot, tuple) and isinstance(value, _Entries):
+            entries = _Entries({key: entry for key, entry in value.items() if key in changed})
+            if entries:
+                found[slot] = entries
+    return found
+
+
 class Rungs:
     """The rungs of one collection decision, each offered to the decide pipeline as its own source.
 
     Each rung's build runs in a draft, so it writes nothing, and offers its goal with its tier, worth and
     frames and a commit that lands its writes only when it is picked. A rung that offers nothing, as when
     it stands down, lands its writes at once, since they record what it saw. So does a passive goal, such
-    as the Day Care walk, which runs on any walk and only when no rung has active work. A rung whose best
+    as the Day Care walk, which runs on any walk and only when no rung has active work. A stand-down any
+    build writes lands at once too, whether its goal is picked, passed over or blocked. A rung whose best
     tier cannot beat the best offer so far is not asked.
     """
 
@@ -1122,7 +1138,7 @@ class Rungs:
         given the goal, gives its tier, value and frames of work if they differ from ``tier``, ``value``
         and ``work``. ``blocked``, given the goal,
         gives the Failure that keeps it from starting, or None. A blocked goal is not offered, its build
-        writes nothing, and a pin on it waits with the reason."""
+        writes only its stand-downs, and a pin on it waits with the reason."""
         if self.stopped:
             return
         best = self.best()
@@ -1147,6 +1163,9 @@ class Rungs:
                 return None, None, None
             return goal, None if price is None else price(goal), None if blocked is None else blocked(goal)
         (goal, priced, failure), writes = draft(self.policy, built)
+        # A build that stood one source down and offered the next lost the stand-down when its goal was
+        # not picked, and stood the source down again at the next decision.
+        write(self.policy, stand_downs(writes))
         waiting = getattr(self.policy, 'no_route_waiting', None)
         if goal is not None and failure is None and waiting is not None and waiting(goal):
             # The walk to this goal found no route lately (policy.no_route), so another rung runs first.
