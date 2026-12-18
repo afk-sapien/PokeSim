@@ -470,9 +470,15 @@ def run_one(args, watch=None):
                 span = [line, 0, False, trace.open(line, key, before, snapshot, cards), snapshot]
             monitor.start(line)
         found = _goal_events(key, snapshot, current, (cards, cards_now), getattr(run.policy, 'demand', None), span[4])
-        if seeds is not None and seeded != key:
-            seeds.start(run, key)
-        seeded = key
+        # A held label reseeds on the goal it stands over, which a tree without the hold shows. A Gen I
+        # development excursion stays the label on the steps between decisions (StrategicPolicy.step) and changes
+        # no play, but reseeding on the label gave those steps other random numbers than the merge base's, and
+        # the paired gate read that noise as waste. The frames stay under the label.
+        held_pick = getattr(run.policy, 'held_pick', None)
+        seed_key = held_pick.key if held_pick is not None else key
+        if seeds is not None and seeded != seed_key:
+            seeds.start(run, seed_key)
+        seeded = seed_key
         spent = run.frame - before
         monitor.observe(line, spent, found)
         span[1] += spent
