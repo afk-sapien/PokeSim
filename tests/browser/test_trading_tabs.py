@@ -324,7 +324,12 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(page.locator('#slot-get .slot-empty')).to_be_disabled()
     expect(confirm).to_be_disabled()
     expect(page.locator('#pick-summary')).to_be_hidden()
-    expect(confirm).to_have_attribute('title', 'Choose a game to trade with.')
+    # The next step is visible text beside the disabled key, and describes it.
+    expect(page.locator('#pick-next')).to_have_text('Choose a game to trade with.')
+    expect(confirm).to_have_accessible_description('Choose a game to trade with.')
+    if width == 1280:
+        key, step = confirm.bounding_box(), page.locator('#pick-next').bounding_box()
+        assert abs((key['y'] + key['height'] / 2) - (step['y'] + step['height'] / 2)) <= 12
     # Before a Pokémon is chosen, only the game's own limits grey a game out.
     expect(option(page, BLUE)).to_have_attribute('disabled', '')
     expect(option(page, BLUE)).to_contain_text(REASON)
@@ -360,13 +365,13 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(picker).to_be_hidden()
     choose(page, 'mine', 'box-1')
     expect(page.locator('#slot-send .pc-mon')).to_contain_text('BUD')
-    expect(confirm).to_have_attribute('title', 'Choose a game to trade with.')
+    expect(page.locator('#pick-next')).to_have_text('Choose a game to trade with.')
     # With a Pokémon chosen, every game is checked against it.
     expect(option(page, BLUE)).to_contain_text(REASON)
     expect(option(page, RED)).not_to_have_attribute('disabled', '')
     page.locator('#pick-game').select_option(RED)
     expect(page.locator('#slot-get-game')).to_have_text('In Second Red')
-    expect(confirm).to_have_attribute('title', 'Choose a Pokémon to get.')
+    expect(page.locator('#pick-next')).to_have_text('Choose a Pokémon to get.')
     picker = open_picker(page, 'theirs')
     mew = page.locator('#pick-theirs [data-key="2"]')
     expect(mew).to_have_attribute('aria-disabled', 'true')
@@ -381,7 +386,7 @@ def test_trade_builder_picks_both_slots_in_a_modal_and_starts_an_owned_trade(pag
     expect(confirm).to_be_enabled()
     expect(confirm).to_have_text('Trade')
     expect(page.locator('#pick-summary')).to_be_hidden()
-    expect(confirm).to_have_attribute('title', '')
+    expect(page.locator('#pick-next')).to_be_hidden()
     shoot(page, f'trade-confirm-{width}')
     # A chosen card opens the shared detail panel.
     page.locator('#slot-send .pc-mon').click()
@@ -442,7 +447,7 @@ def test_their_pokemon_can_be_chosen_first_and_clear_empties_both_slots(page, ga
     library.open()
     page.locator('#pick-game').select_option(RED)
     choose(page, 'theirs', '1')
-    expect(page.locator('#pick-confirm')).to_have_attribute('title', 'Choose a Pokémon to send.')
+    expect(page.locator('#pick-next')).to_have_text('Choose a Pokémon to send.')
     expect(page.locator('#pick-confirm')).to_be_disabled()
     choose(page, 'mine', 'box-1')
     expect(page.locator('#pick-confirm')).to_be_enabled()
