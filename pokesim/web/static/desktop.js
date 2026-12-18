@@ -24,8 +24,9 @@ element('setup').addEventListener('submit', async event => {
   event.preventDefault()
   const file = element('rom').files[0]
   if (!file || busy) return
-  if (file.size > 1024 * 1024) {
-    showError(new Error('Choose the .gb game file, no larger than 1 MB.'))
+  // The launcher takes up to 4 MB, enough for a 2 MB Gold, Silver or Crystal cartridge, and says the same words.
+  if (file.size > 4 * 1024 * 1024) {
+    showError(new Error('Choose a .gb or .gbc game file, or a ZIP holding one, no larger than 4 MB.'))
     return
   }
   busy = true

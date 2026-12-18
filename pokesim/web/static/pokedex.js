@@ -5,7 +5,8 @@ const typeTags = (types) => PokemonTypes.badges(types)
 let maxStat = 190
 const STAT_CELLS = 19
 const BANK_CELLS = 20
-const RECORD_LABELS = {caught: 'In Pokédex', seen: 'Seen', unseen: 'Unseen'}
+// "Registered" is the Pokédex state on every page. "Catches and gifts" is the counter of real arrivals.
+const RECORD_LABELS = {caught: 'Registered', seen: 'Seen', unseen: 'Unseen'}
 const RECORD_LAMPS = {caught: 'ok', seen: 'signal', unseen: ''}
 const cells = (on, total) => Array.from({length: total}, (_, i) => i < on ? '<i class="on"></i>' : '<i></i>').join('')
 const outOf = (n) => `${n}<span class="unit">/${dexTotal}</span>`
@@ -39,9 +40,9 @@ const catchesAvailable = () => Boolean(catches) && catches.available !== false
 const caughtCount = dex => catchesAvailable() ? count(catches.counts?.[dex]) : null
 function trackingNote() {
   if (catches?.available === false) return 'Catch tracking is unavailable for this game.'
-  if (catches?.complete_history) return 'Catches tracked from the start of this adventure.'
+  if (catches?.complete_history) return 'Catches and gifts tracked from the start of this adventure.'
   if (Number.isFinite(catches?.started_at) && catches.started_at > 0) {
-    return `Catches tracked since ${new Date(catches.started_at * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})}`
+    return `Catches and gifts tracked since ${new Date(catches.started_at * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})}`
   }
   return 'Catch tracking has not started yet.'
 }
@@ -96,7 +97,7 @@ function renderGrid() {
     const copies = held.get(entry.dex)
     const note = RECORD_LABELS[state]
     const caught = caughtCount(entry.dex)
-    const counts = `${caught === null ? 'Catch count unavailable' : `Caught ${caught}`}, Have ${copies?.length || 0}`
+    const counts = `${caught === null ? 'Catches and gifts unavailable' : `Catches and gifts ${caught}`}, Held ${copies?.length || 0}`
     return `<button class="dex-card ${state}${perfectSpecies.has(entry.dex) ? ' perfect-entry' : ''}" data-dex="${entry.dex}" aria-label="${esc(entry.name)}, number ${num(entry.dex)}, ${RECORD_LABELS[state]}${shinySpecies.has(entry.dex) ? ', shiny species found' : shinySeen.has(entry.dex) ? ', shiny seen' : ''}${maxed.has(entry.dex) ? ', level 100 reached' : ''}${perfectSpecies.has(entry.dex) ? ', perfect DV species found' : highQualitySpecies.has(entry.dex) ? ', 3-star or better DV species found' : ''}, ${counts}" aria-describedby="catch-tracking-note">
       <span class="dex-top"><span class="dex-num">${num(entry.dex)}</span>${entry.dex === hunting
         // The hunt flag takes the note's place, so the head stays one line.
@@ -180,7 +181,7 @@ function renderDetail(dex, refresh = false) {
         <span class="record-pill ${state}"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i>${RECORD_LABELS[state]}</span>${milestoneBadges(entry.dex)}</div>
     </div>
     <section class="detail-section" aria-label="Collection counts">
-      <dl class="collection-counts"><div><dt>Caught</dt><dd${catchesAvailable() ? '' : ' class="count-unavailable"'}>${caughtCount(dex) ?? 'Unavailable'}</dd></div><div><dt>Have</dt><dd>${copies.length}</dd></div></dl>
+      <dl class="collection-counts"><div><dt>Catches and gifts</dt><dd${catchesAvailable() ? '' : ' class="count-unavailable"'}>${caughtCount(dex) ?? 'Unavailable'}</dd></div><div><dt>Held</dt><dd>${copies.length}</dd></div></dl>
       <p class="detail-meta">Party ${partyCount}, PC ${pcCount}${dayCareCount ? `, Day Care ${dayCareCount}` : ''}</p>
       <p class="detail-meta">${esc(trackingNote())}</p>
       <div class="link-row"><a class="key" href="${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc">View in PC</a></div>

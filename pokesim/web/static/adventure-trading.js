@@ -100,10 +100,16 @@
       const running = data.adventure.state === 'running' && !data.adventure.archived
       const off = data.auto_enabled === false
       setLamp(data.active.length ? 'signal' : !running || off ? 'warn' : data.attention ? 'warn' : 'ok')
-      // The lamp carries the state. A problem shows as the lamp's tooltip, not as text.
+      // The lamp carries the state at a glance. Screen readers skip the lamp, so a problem is also written out below the switch.
       const lamp = $('#trade-lamp')
       if (lamp) lamp.title = data.active.length ? 'Trading now' : !running ? 'Waiting for this adventure'
         : off ? 'Off' : data.attention?.message || 'On'
+      const attention = $('#trade-attention')
+      if (attention) {
+        const message = !data.active.length && running && !off ? data.attention?.message || '' : ''
+        attention.textContent = message
+        attention.hidden = !message
+      }
       const queued = data.queued || []
       $('#current-exchange-section').hidden = !data.active.length && !queued.length
       $('#trade-active').innerHTML = data.active.length || queued.length

@@ -452,7 +452,7 @@
 }
 
 /* Two cards side by side on a 320px phone leave about 75px for the note, so
-   "In Pokédex" drops its tracking to stay on the card. Names step down so a
+   "Registered" drops its tracking to stay on the card. Names step down so a
    ten-letter one such as Charmeleon stays whole on one line. */
 @media (max-width: 400px) {
   .dex-name { font-size: 13px; letter-spacing: 0; }

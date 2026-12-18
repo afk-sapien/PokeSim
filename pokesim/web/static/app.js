@@ -378,7 +378,8 @@ async function refreshState() {
     $('#connection').classList.remove('is-offline')
     // The live page says what is playing once, under the screen. The rail speaks there only when the connection drops.
     $('#connection').classList.toggle('is-quiet', Boolean($('#control-mode')))
-    set('#status', 'textContent', stopped ? 'Stopped' : manualMode ? 'In control' : paused ? 'Paused' : 'Running')
+    const playback = stopped ? 'Stopped' : manualMode ? 'In control' : paused ? 'Paused' : 'Running'
+    set('#status', 'textContent', playback)
     put($('#connection'), 'title', stopped ? 'Adventure stopped. Start it from the library.' : manualMode ? 'You’re in control' : paused ? 'Game paused' : 'Adventure in progress')
     renderPause()
     const speedSelect = $('#simulation-speed')
@@ -401,21 +402,28 @@ async function refreshState() {
     set('#strategy-panel', 'hidden', !objective)
     renderIntent(strategy || {})
     const steady = steadyObjective(objective)
+    // The reason the Live page shows under the goal, or nothing when it only repeats the goal.
+    let shownReason = ''
     if (steady) {
       set('#objective', 'textContent', steady.title)
       // The reason often repeats the objective word for word, which read as a
       // second copy of the heading. Show it only when it adds something.
       if (!planning) {
-        const reason = String(strategy.reason || '').trim()
+        const reason = String(strategy?.reason || '').trim()
         const plain = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
         const repeats = !reason || plain(reason) === plain(steady.title) || plain(reason).startsWith(plain(steady.title)) && plain(reason).length < plain(steady.title).length + 12
-        set('#decision', 'textContent', repeats ? '' : reason)
+        shownReason = repeats ? '' : reason
+        set('#decision', 'textContent', shownReason)
         set('#decision', 'hidden', repeats)
       }
       // Actions are internal names like "shortcut: choose_move", so they read as words, and a comma keeps them apart from the tile count.
-      const action = (strategy.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
+      const action = (strategy?.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
       set('#action-tag', 'textContent', action)
-      set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy.visited_tiles)} tiles explored`)
+      set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy?.visited_tiles)} tiles explored`)
+    }
+    // Other pages, like Stats, show the same goal from this answer instead of asking again.
+    if (typeof CustomEvent === 'function') {
+      document.dispatchEvent?.(new CustomEvent('pokesim:state', {detail: {state, objective: steady, reason: shownReason, playback, planning}}))
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
@@ -444,7 +452,8 @@ async function refreshState() {
     }
     set('#trainer-name', 'textContent', game.player_name || 'A new trainer')
     set('#randomizer-code', 'hidden', !state.randomizer)
-    if (state.randomizer && !$('#randomizer-code').dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
+    // Only the Live page has the share code. Other pages skip it rather than stop here.
+    if (state.randomizer && !$('#randomizer-code')?.dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
     set('#trainer-rival', 'textContent', game.rival_name ? `Trainer, rival ${game.rival_name}` : 'Trainer, a new story begins')
     set('#dex-count', 'innerHTML', `${fmt(game.owned)}<span class="unit">/${game.dex_total || 151}</span>`)
     set('#dex-count', 'title', `${game.seen} Pokémon seen`)

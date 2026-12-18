@@ -41,8 +41,8 @@ def test_an_adventure_without_receipts_has_an_empty_shiny_log(tmp_path):
 
 @pytest.mark.parametrize('generation', [1, 2])
 def test_the_shiny_log_pages_back_through_every_receipt_and_counts_each_species(tmp_path, generation):
-    """26 receipts page back 10 at a time with none missed or repeated, newest first, and the
-    summary counts each species with nothing pruned."""
+    """26 receipts page back from the newest five, then 10 at a time, with none missed or repeated,
+    newest first, and the summary counts each species with nothing pruned."""
     with closing(Store(tmp_path)) as store:
         with store.lock, store.db:
             for index in range(25):
@@ -52,7 +52,7 @@ def test_the_shiny_log_pages_back_through_every_receipt_and_counts_each_species(
             while pages[-1]:
                 pages.append(shiny.log(store.db, generation, {129: 'MAGIKARP'}, 10, pages[-1][-1]['id']))
             species = shiny.species(store.db, generation, {129: 'MAGIKARP'})
-    assert [len(page) for page in pages] == [10, 10, 6, 0]
+    assert [len(page) for page in pages] == [5, 10, 10, 1, 0]
     ids = [entry['id'] for page in pages for entry in page]
     assert ids == list(range(26, 0, -1))
     assert pages[0][0]['kind'] == 'acquired' and pages[0][1]['name'] == 'MAGIKARP'

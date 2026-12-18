@@ -1285,11 +1285,13 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
      instead of being cut down to a few capitals and an ellipsis. */
   .adventure-switch select { width: 100%; height: 44px; font: 600 15px / 1.2 var(--font-text); letter-spacing: 0; text-transform: none; background: var(--well); border-color: var(--rule); box-shadow: var(--well-inset); }
   /* The tabs are a strip that scrolls sideways, inset by the page gutter, so
-     each keeps its own width and none of them touch the screen edge. */
+     each keeps its own width and none of them touch the screen edge. panel.js
+     sets --tab-room when the strip needs space after its last tab to start on
+     a whole tab with the current one in view. */
   .rail nav:not(.breadcrumb) {
     margin-inline: calc(-1 * var(--s4));
     width: calc(100% + 2 * var(--s4));
-    padding-inline: var(--s4);
+    padding-inline: var(--s4) calc(var(--s4) + var(--tab-room, 0px));
     gap: var(--s1);
     scroll-padding-inline: var(--s4);
     overscroll-behavior-x: contain;

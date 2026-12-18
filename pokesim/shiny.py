@@ -15,9 +15,9 @@ KEY = 'shiny-statistics-v1'
 GEN2_KEY = 'gen2-shiny-statistics-v1'
 # generation: (kv key, receipt table, Pokédex size)
 LEDGERS = {1: (KEY, tracking.SHINY_RECEIPTS[1], 151), 2: (GEN2_KEY, tracking.SHINY_RECEIPTS[2], 251)}
-# The statistics page refreshes every 30 seconds with the newest few log entries. Older ones load
-# a page at a time when asked for.
-FIRST_PAGE = 10
+# The statistics page refreshes every 30 seconds with the newest five log entries, few enough that
+# the sections under the log stay close on a phone. Older ones load a page at a time when asked for.
+FIRST_PAGE = 5
 OLDER_PAGE = 50
 # LoadEnemyMonData.storeDVs writes both DV bytes before loading the enemy level.
 # Scan only the verified English Red/Blue bank, then verify the complete instruction sequence.

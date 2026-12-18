@@ -32,6 +32,13 @@ def test_activity_pages_search_sort_and_navigation(page, game, width):
     page.get_by_role('navigation', name='Stats pages').get_by_role('link', name='Pokémon', exact=True).click()
     expect(page.locator('#ledger-rows tr')).to_have_count(151)
     expect(page.locator('#ledger-coverage')).to_contain_text('Earlier activity is not estimated')
+    # A screen reader speaks the same order the button shows, never the opposite one.
+    order = page.locator('#ledger-order')
+    expect(order).to_have_accessible_name('Ascending')
+    order.click()
+    expect(order).to_have_accessible_name('Descending')
+    order.click()
+    expect(order).to_have_accessible_name('Ascending')
     page.locator('#ledger-sort').select_option('wild')
     expect(page.locator('#ledger-rows tr').first).to_have_attribute('data-id', '25')
     page.locator('#ledger-sort').select_option('traded_in')

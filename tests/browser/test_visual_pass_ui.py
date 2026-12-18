@@ -79,5 +79,9 @@ def test_stats_page_shows_the_marathon_before_any_race(page, game):
     expect(page.locator('#stats-shiny-label')).to_have_text('Shinies held')
     expect(page.locator('#stats-shiny-acquired')).to_have_text('2')
     expect(page.locator('#stats-shiny-held-cell')).to_be_hidden()
-    expect(page.locator('#marathon-records')).to_be_visible()
+    # The marathon waits in a closed disclosure that opens on request.
+    marathon = page.locator('#marathon-records')
+    expect(marathon).not_to_have_attribute('hidden', '')
+    marathon.locator('summary').click()
+    expect(page.locator('#marathon-last')).to_be_visible()
     expect(page.locator('#marathon-last')).to_have_text('No attempts yet')
