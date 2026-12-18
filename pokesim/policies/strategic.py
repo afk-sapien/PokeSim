@@ -249,6 +249,8 @@ class StrategicPolicy(Policy):
         self.failures = {}
         self.readiness = {}
         self.next_goal = None
+        # The goal a held development excursion label stands over on this step, else None (StrategicPolicy.step).
+        self.held_pick = None
         self.shop_offers = set()
         self.map_view = None
         self.escape_attempted = False
@@ -531,6 +533,7 @@ class StrategicPolicy(Policy):
     def step(self, ctx):
         self.pick, self.decided, self.pipeline_pick, self.committing = None, False, None, None
         held, self.detour.ran = self.detour.ran, None
+        held_pick, self.held_pick = self.held_pick, None
         actions = self._step(ctx)
         if ctx.snapshot.in_battle:
             # The one owner of a battle that is not advancing (runtime/battle_still.py).
@@ -544,6 +547,11 @@ class StrategicPolicy(Policy):
             # until the next decision ends it, as an errand under way does. A Yellow partner excursion changed
             # goal 96 times, and the battles that trained the partner ran under the goal behind it.
             self.detour.ran = held
+            if held is not None:
+                # The goal the label stands over, which a tree without the hold shows on this step: the pick,
+                # or on a step that ends before the pick, the one the held step before stood over. The ladder
+                # gate reseeds on it, so the hold alone moves no random numbers (replay/rung.py run_one).
+                self.held_pick = self.goal if self.pick is not None else (held_pick or self.goal)
         if self.detour.ran is not None:
             # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still
             # name another goal behind its pick.
