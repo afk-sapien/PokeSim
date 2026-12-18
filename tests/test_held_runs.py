@@ -62,3 +62,45 @@ def test_a_reload_in_place_that_lands_back_in_the_stall_gets_another_try(monkeyp
     # One stall limit after the reload in place comes the save from before the stall, and one more limit on a hold
     # that asks for help. Nothing after it.
     assert tries == [(120, 'in place'), (240, 'before the stall'), (360, 'hold')]
+
+
+WEEK = 7 * 24 * 60
+
+
+def wait_eight_days(monkeypatch, named):
+    """A Gold, Silver or Crystal run that walks the patrol on its goal's map for eight game days with no progress,
+    with ``named`` the clock wait its last decision named or None. A worker restart comes on day four. Each try and
+    unstick is (game minute, what)."""
+    from pokesim.gen2 import emulator as gen2
+    from pokesim.runtime import emulator as runtime
+    monkeypatch.setattr(runtime.capture, 'keep', lambda *args, **kwargs: None)
+    monkeypatch.setattr(gen2.progress_ledger, 'of', lambda host: SimpleNamespace(hidden=lambda why: None))
+    tries = []
+    policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
+                             waiting=lambda snapshot: True, named_wait=lambda: named, recover=lambda level: None,
+                             details=lambda: {})
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+                          loop_guard=None, snapshot=SimpleNamespace(valid=True, started=True, map_name='HERE'),
+                          frame=0, last_reload_frame=-10 ** 9, policy=policy, failure_streak=0, invalid_frame=None,
+                          battle_frame=None, stuck_frame=0, screen_frame=0, progress_frame=0, progress_exempt=0,
+                          play_clock=SimpleNamespace(frames=0, exempt=0), stall=StallWatch(), waiting=False,
+                          supervisor=SimpleNamespace(retried=False), _event=lambda *args: None, STALL_NOTE='')
+    emu._unstick = lambda since, why: tries.append((emu.frame // MINUTE, why))
+    emu._reload_in_place = lambda: tries.append((emu.frame // MINUTE, 'in place'))
+    emu._load_before_stall = lambda: tries.append((emu.frame // MINUTE, 'before the stall'))
+    emu._hold_stall = lambda minutes, snapshot: tries.append((emu.frame // MINUTE, 'hold'))
+    emu._check_stall = lambda: runtime.EmulatorBase._check_stall(emu, now=emu.frame / 60)
+    for minute in range(0, WEEK + 24 * 60, 10):
+        if minute == 4 * 24 * 60:
+            emu.stall = StallWatch().restore(emu.stall.state_dict())
+        emu.frame = emu.play_clock.frames = emu.stuck_frame = emu.screen_frame = minute * MINUTE
+        gen2.Emulator._check_guards(emu)
+    return emu, tries
+
+
+def test_a_gen2_wait_that_lasts_past_a_game_week_meets_the_stall_line(monkeypatch):
+    # A patrol that walks the grass on its goal's map counts as waiting (policy.waiting), which restarts the
+    # progress clocks at every check. The longest clock gate is a weekday, so a named wait past a week is a wrong one.
+    emu, tries = wait_eight_days(monkeypatch, 'Lapras waits for Friday')
+    assert tries, 'eight game days of waiting with no progress met no stall line'
+    assert tries[0][0] > WEEK and not emu.waiting
