@@ -1458,7 +1458,10 @@ def journey(policy, snapshot, mem, Goal):
     offer('champion_shop', PROGRESS, new, ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     offer('hatching', PROGRESS, new, ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
     offer('peer_store', PROGRESS, new, ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
-    offer('training', PROGRESS, new, EVOLVE_FRAMES, lambda: training(policy, snapshot, mem, Goal))
+    # A training plan asks the hatching trip first (training.journey). The hatching rung asked it in this
+    # decision already, so the training rung does not ask again.
+    offer('training', PROGRESS, new, EVOLVE_FRAMES,
+          lambda: training(policy, snapshot, mem, Goal, hatch='hatching' not in rungs.asked))
     offer('legends', PROGRESS, new, LEGEND_FRAMES, lambda: legends(policy, snapshot, Goal))
     offer('hunt', PROGRESS, new, 0, lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
           price=lambda goal: hunt_price(policy, snapshot), blocked=lambda goal: hunt_blocked(policy, snapshot))
