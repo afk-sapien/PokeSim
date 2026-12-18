@@ -7,6 +7,7 @@
 <meta name="pokesim-sprites" content="${sprite_version}">
 <meta name="pokesim-dex-total" content="${dex_total}">
 <script src="${game_base}/static/routes.js"></script>
+<script src="${game_base}/static/types.js?v=glow-1"></script>
 <script src="${game_base}/static/panel.js?v=panel-4"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#DDDAD0" media="(prefers-color-scheme: light)">
@@ -18,6 +19,7 @@
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
 <link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
 <link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=goals-1">
+<link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="stats">
@@ -46,6 +48,11 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="stats-hunt" id="stats-hunt" hidden><strong id="stats-hunt-title"></strong><span class="note" id="stats-hunt-where"></span><span class="note" id="stats-hunt-count"></span></div>
 <p class="note stats-where"><span id="stats-place"></span> <span id="stats-achievement"></span></p>
 </div>
+</section>
+
+<section class="statistics-section" id="stats-party-section" aria-labelledby="stats-party-heading">
+<div class="column-head"><h2 class="legend legend--ink" id="stats-party-heading">Party</h2><span class="micro" id="stats-party-count">—</span></div>
+<ul class="party stats-party" id="stats-party"><li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">01</span></div></div><div class="mon-body"><p class="micro">Every team starts somewhere</p><p>The first partner will appear here.</p></div></li></ul>
 </section>
 
 <div class="stats-pair">
@@ -144,6 +151,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="${game_base}/static/party.js?v=1"></script>
 <script src="${game_base}/static/app.js?v=pass2-1"></script>
 <script src="${game_base}/static/progress.js?v=badges-1"></script>
 <script src="${game_base}/static/statistics.js?v=goals-1"></script>

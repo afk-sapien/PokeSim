@@ -606,6 +606,17 @@
 .stats-hunt strong { font: 600 15px / 1.4 var(--font-text) }
 .stats-hunt strong { color: var(--ink) }
 
+/* The party: one card per Pokémon travelling, as many abreast as fit, the same
+   height in a row. A card is the Live bay with only its head and experience. */
+.stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
+.stats-party .mon-body { grid-template-rows: auto 1fr }
+.mon-egg { display: grid }
+.mon-egg { gap: 2px }
+.mon-egg { align-content: center }
+.mon-egg { margin: 0 }
+.mon-egg { padding: var(--s2) var(--s3) }
+.mon-egg span:first-child { font: var(--f-legend) / 1.2 var(--font-panel) }
+
 /* Progress and recent changes side by side once both fit. */
 .stats-pair .stats-recent { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 @media (min-width: 861px) {

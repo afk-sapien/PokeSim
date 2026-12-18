@@ -171,6 +171,53 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(hunt).to_be_hidden()
 
 
+@pytest.mark.parametrize('width', [1280, 320])
+def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    party = [{**original()['game']['party'][0], 'dvs': [15, 14, 13, 12, 11],
+              'move_details': [{'name': 'Tackle', 'type': 'Normal', 'pp': 30, 'max_pp': 35}]}]
+    egg = {**party[0], 'egg': True, 'egg_cycles': 7}
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'game': {**original()['game'], 'party': party}})
+    mon = party[0]
+    name = mon['nick'] if mon['nick'].upper() != mon['name'].upper() else mon['name']
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    cards = page.locator('#stats-party > li')
+    expect(page.locator('#stats-party-count')).to_have_text('1 in the party')
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator('.name')).to_have_text(name)
+    expect(cards.first.locator('.lv')).to_have_text(f"LV{mon['level']}")
+    # Experience is the only meter: no health, moves, DVs or details button, even in titles or labels.
+    expect(cards.first.locator('[role="meter"]')).to_have_attribute('aria-label', f'{name} progress to next level')
+    expect(page.locator('#stats-party').locator('.move, .mon-moves, .dv, .mon-open, [data-partner], .mon-id')).to_have_count(0)
+    html = page.locator('#stats-party').inner_html()
+    assert not any(word in html for word in ('Tackle', 'DV', 'health')), html
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # An Egg shows its cycles and the steps they take, 256 a cycle.
+    party.append(egg)
+    page.reload()
+    expect(cards).to_have_count(2)
+    expect(page.locator('#stats-party-count')).to_have_text('2 in the party')
+    expect(cards.nth(1)).to_contain_text('7 egg cycles')
+    expect(cards.nth(1)).to_contain_text('About 1,792 steps')
+    expect(cards.nth(1).locator('.lv, img')).to_have_count(0)
+    # No partner yet: the one placeholder, not six empty bays.
+    party.clear()
+    page.reload()
+    expect(page.locator('#stats-party-count')).to_have_text('No party yet')
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text('The first partner will appear here.')
+    # Live keeps the full bay: health, moves, DV lamps, the details button and a bay per slot.
+    party.append(mon)
+    page.goto(url + '/')
+    expect(page.locator('#party > li')).to_have_count(6)
+    expect(page.locator('#party .mon-open')).to_have_count(1)
+    expect(page.locator('#party .move .nm')).to_have_text('Tackle')
+    expect(page.locator('#party .dv')).to_have_attribute('aria-label', 'DV rating 3 of 4')
+    expect(page.locator('#party [role="meter"]')).to_have_count(2)
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
     url, _, emu, _ = game
