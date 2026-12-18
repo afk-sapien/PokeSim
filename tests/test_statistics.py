@@ -377,6 +377,28 @@ def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_pat
         assert 'USING INDEX events_highlights' in plan, plan
 
 
+def test_recent_moments_leave_out_league_gifts_but_keep_an_older_gift(tmp_path):
+    from pokesim.gen2.rewards import gift_title as gen2_gift
+    from pokesim.runtime.reward_delivery import gift_title as gen1_gift
+    store = Store(tmp_path)
+    now = 1_000_000
+    with store.db as db:
+        journal.add(db, now - 5000, 'obtain', 'Received Mew from the custom PokeSim event', '', 1, 4, '')
+        for age, title in [(900, gen1_gift('SPARKY', 25, 7)), (600, gen2_gift('Chikorita')), (300, gen1_gift('', 1, 8))]:
+            journal.add(db, now - age, 'obtain', title, 'An optional custom gift joined the PC.', 1, 4, '')
+    statements = []
+    store.db.set_trace_callback(statements.append)
+    periods = statistics.recent(store, now=now, since=now - 1000)
+    store.db.set_trace_callback(None)
+    # The Journal keeps every gift. The moments name the older gift and no League gift.
+    assert len(list(journal.every_entry(store.db))) == 4
+    assert [row['title'] for row in periods['day']['moments']] == ['Received Mew from the custom PokeSim event']
+    assert periods['last']['moments'] == []
+    (lookup,) = [sql for sql in statements if 'League reward' in sql]
+    plan = ' '.join(row[3] for row in store.db.execute(f'EXPLAIN QUERY PLAN {lookup}'))
+    assert 'USING INDEX events_highlights' in plan, plan
+
+
 def test_stats_route_draws_each_moment_with_its_species(tmp_path):
     import time
     store = Store(tmp_path)

@@ -35,13 +35,19 @@ def champions(db):
 # no other query does, so the milestone prune keeps its own indexes.
 HIGHLIGHT_TYPES = ('badge', 'catch', 'obtain', 'hatch', 'evolve', 'trade', 'level')
 HIGHLIGHTS = f"priority >= 4 AND type IN ({', '.join(repr(kind) for kind in HIGHLIGHT_TYPES)})"
+# League gifts are gifts too, but they arrive by the hundred, so the moments leave them out and the Journal
+# keeps them. Red, Blue and Yellow title them with the reward number (reward_delivery.gift_title). Gold, Silver
+# and Crystal title every custom gift alike (gen2.rewards.gift_title), so their one mythical gift goes too.
+LEAGUE_GIFTS = "(title LIKE '% for League reward #%' OR title LIKE 'Received % from a custom PokeSim gift')"
 
 
 def newest_highlights(db, since):
     """(id, ts, type, title, priority) of the newest entry of each HIGHLIGHT_TYPES type dated ``since`` or
-    later. Each type is one lookup in the events_highlights index, however long the journal."""
+    later, League gifts aside. Each type is one lookup in the events_highlights index, however long the
+    journal, and an older gift of another kind still counts when League gifts came after it."""
     rows = (db.execute(f'SELECT id, ts, type, title, priority FROM events WHERE type = ? AND {HIGHLIGHTS} '
-                       'AND ts >= ? ORDER BY ts DESC LIMIT 1', (kind, since)).fetchone() for kind in HIGHLIGHT_TYPES)
+                       f'AND ts >= ? {"AND NOT " + LEAGUE_GIFTS if kind == "obtain" else ""} '
+                       'ORDER BY ts DESC LIMIT 1', (kind, since)).fetchone() for kind in HIGHLIGHT_TYPES)
     return [row for row in rows if row]
 
 
