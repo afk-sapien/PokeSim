@@ -7,11 +7,15 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import config
-from pokesim.events import Event
+from pokesim.events import Event, RunMemory, diff
+from pokesim.gen2 import journal as gen2_journal
+from pokesim.gen2.emulator import Event as Gen2Event
+from pokesim.ram import PartyMon
 from pokesim.runtime import emulator
 from pokesim.store import ATTACHMENT_ROUND, Store
 from pokesim.web.event_page import render_event
 from test_events import snap
+from test_gen2_journal import FAMILIES, PIKACHU, RAICHU, member, snap as gen2_snap
 
 MANIFEST = {'policy_state': {}, 'run_memory': {}, 'generation': 2}
 
@@ -173,6 +177,42 @@ def test_thousands_of_rematches_keep_each_first_and_the_newest_thousand(store):
     assert all(shot_kept(store, eid) for eid in rematches[2001:])
     assert len(list(store.shots.iterdir())) == 3 + 1 + 1000
     assert store.event(rematches[1])['title'] == 'Defeated Will'
+
+
+def gen1_evolution(nick):
+    """Red, Blue and Yellow's entry for a Bulbasaur named ``nick`` evolving into Ivysaur."""
+    before = snap(party=(PartyMon(0x99, 30, 30, 16, nick),))
+    after = snap(party=(PartyMon(0x09, 35, 35, 16, nick),), owned=frozenset({1, 2}), seen=frozenset({1, 2}))
+    [event] = diff(before, after, RunMemory(seen_maps={1}))
+    return event
+
+
+def gen2_evolution(nick):
+    """Gold, Silver and Crystal's entry for a Pikachu named ``nick`` evolving into Raichu."""
+    before, after = (SimpleNamespace(**{**vars(member(species, 30)), 'nick': nick}) for species in (PIKACHU, RAICHU))
+    [event] = gen2_journal.party_events(gen2_snap(party=(before,)), gen2_snap(party=(after,)), FAMILIES, Gen2Event)
+    return event
+
+
+@pytest.mark.parametrize('evolution', [gen1_evolution, gen2_evolution])
+def test_evolutions_of_one_species_pair_under_different_nicknames_are_one_kind(store, evolution):
+    ids = [store.add_event(evolution(nick), snap(), b'png', None) for nick in ('SPROUT', 'LEAF', 'BUDDY')]
+    assert store.prune_milestone_shots(1) == 1
+    assert [shot_kept(store, eid) for eid in ids] == [True, False, True], 'the first stays, then the newest repeat'
+    assert store.event(ids[1])['title'] == evolution('LEAF').title, 'the journal keeps its text'
+    assert store.prune_milestone_shots(1) == 0
+
+
+def test_an_evolution_written_before_species_pairs_keeps_the_kind_its_title_gave_it(store):
+    # Older entries name the Pokémon in the title and carry no pair, so each stays the first of its own
+    # kind and the first autosave after an upgrade clears none of their screenshots.
+    old = [store.add_event(Event('evolve', f'{nick} evolved into Ivysaur!', priority=4), snap(), b'png', None)
+           for nick in ('SPROUT', 'LEAF', 'BUDDY')]
+    assert store.prune_milestone_shots(1) == 0
+    new = [store.add_event(gen1_evolution(nick), snap(), b'png', None) for nick in ('SEED', 'MOSS', 'FERN')]
+    assert store.prune_milestone_shots(1) == 1
+    assert all(shot_kept(store, eid) for eid in old)
+    assert [shot_kept(store, eid) for eid in new] == [True, False, True]
 
 
 def test_a_milestone_with_no_screenshot_shows_none_on_its_page(store):

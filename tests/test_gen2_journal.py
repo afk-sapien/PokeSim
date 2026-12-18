@@ -1,4 +1,5 @@
 """Gen II journal entries that match the ones Red, Blue and Yellow write."""
+import json
 from types import SimpleNamespace
 
 from pokesim.app.notifications import CATEGORIES
@@ -221,4 +222,11 @@ def test_party_events_skip_two_pokemon_that_share_the_whole_key():
     # Same trainer, DVs and family: which one grew is a guess.
     raichu = member(RAICHU, 40)
     assert party_lines([raichu, member(PIKACHU, 40)], [raichu, member(PIKACHU, 41)]) == []
+
+
+def test_an_evolution_names_its_species_pair():
+    # As in Red, Blue and Yellow, the milestone caps read the pair (Store._clear_repeats).
+    [event] = journal.party_events(snap(party=(member(PIKACHU, 30),)), snap(party=(member(RAICHU, 30),)),
+                                   FAMILIES, Event)
+    assert json.loads(event.detail) == {'kind': 'evolve', 'species': [PIKACHU, RAICHU]}
 
