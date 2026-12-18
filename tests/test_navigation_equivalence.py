@@ -283,6 +283,35 @@ def test_story_updates_and_restore_invalidate_cached_terrain(terrain):
     assert_graph_parity(nav, terrain['WORLD'], 0)
 
 
+def test_a_story_change_drops_only_the_maps_that_read_its_squares(terrain):
+    """A cleared object, tile override, story block or closed passage on one map keeps the cached
+    neighbours of every map whose squares never read that map, so a picked-up item or a walk through
+    the League does not work out the whole graph again."""
+    nav = navigation.Navigator()
+    worlds = terrain['WORLD']
+    # A step seen from the field's east edge onto the coast reads the coast's tile and passages.
+    nav.edges[(FIELD, 6, 3)] = {'right': (COAST, 0, 3)}
+    changes = [
+        # The field's connection and its observed step read the coast. Nothing else reaches it.
+        (lambda: nav.tile_overrides.update({(COAST, 0, 3): 0x14}), COAST, {ROOM, LIFT}),
+        (lambda: nav.closed_passages.add((COAST, 0, 3)), COAST, {ROOM, LIFT}),
+        # The coast has no way into the field or the room.
+        (lambda: nav.cleared_objects.add((FIELD, 1, 1)), FIELD, {COAST}),
+        (lambda: nav.story_blocks.add((ROOM, 1, 1)), ROOM, {LIFT, COAST}),
+        (lambda: nav.tile_overrides.clear(), COAST, {ROOM, LIFT}),
+    ]
+    assert_graph_parity(nav, worlds, 0)
+    for change, changed, kept in changes:
+        before = dict(nav._neighbor_cache)
+        change()
+        nav._search_neighbors(0)
+        assert changed not in nav._neighbor_cache
+        assert all(nav._neighbor_cache.get(m) is before[m] for m in kept)
+        assert_graph_parity(nav, worlds, 0)
+        assert_route_parity(nav, 0)
+        assert_distance_parity(nav, 0)
+
+
 def test_observation_failures_and_new_edges_invalidate_routes(terrain):
     nav = navigation.Navigator()
     source = (ROOM, 0, 0)
