@@ -50,12 +50,22 @@ def test_a_run_where_no_test_finishes_ends_and_shows_what_each_worker_was_runnin
     assert seconds < 100
 
 
-def test_a_run_past_its_time_limit_ends_in_one_process_too(tmp_path):
-    code, output, seconds = run(tmp_path, WAITS, '-n', '0', '--stall-minutes', '0', '--wall-minutes', '0.1')
+def test_a_run_that_stalls_ends_in_one_process_too(tmp_path):
+    # The stall clock starts when collection ends, so a slow start cannot fire it before ::test_waits runs.
+    code, output, seconds = run(tmp_path, WAITS, '-n', '0', '--stall-minutes', '0.1', '--wall-minutes', '0')
     assert code == pytest.ExitCode.INTERRUPTED, output[-3000:]
-    assert 'run limits: the run passed its 0.1 minute limit, so the run ends here' in output
+    assert 'run limits: no test finished in 0.1 minutes, so the run ends here' in output, output[-3000:]
     assert re.search(r'\[main\] ::test_waits for 0\.\d minutes', output), output[-3000:]
     assert re.search(r'test_probe\.py", line 7 in test_waits', output), output[-3000:]
+    assert seconds < 100
+
+
+def test_a_run_past_its_time_limit_ends(tmp_path):
+    # The wall clock starts at configure, so it also ends a run hung in collection. On a slow runner it can fire
+    # during collection too (the macOS Intel job of run 50289115481), so only what holds in any phase is checked.
+    code, output, seconds = run(tmp_path, WAITS, '-n', '0', '--stall-minutes', '0', '--wall-minutes', '0.1')
+    assert code == pytest.ExitCode.INTERRUPTED, output[-3000:]
+    assert 'run limits: the run passed its 0.1 minute limit, so the run ends here' in output, output[-3000:]
     assert seconds < 100
 
 
