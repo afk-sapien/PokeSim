@@ -365,6 +365,8 @@ class Emulator(EmulatorBase):
                 raise ValueError(f'No compatible Gen II autosave could be restored ({len(errors)} tried). '
                                  f'The newest was refused: {str(errors[0]).rstrip(".")[:200]}') from errors[-1]
             self._sync_clock()
+        # The load restarted the watch, so the battle a restart lands back in comes from the store.
+        same_battle.restore(self, self.store.get(same_battle.KEY))
         from .. import rewards
         rewards.initialize(self.store, self.snapshot.hall_of_fame_count if self.snapshot else 0)
         self._clear_stale_hold()
@@ -445,6 +447,7 @@ class Emulator(EmulatorBase):
             self.store.set('play_clock', self.play_clock.state_dict())
             if (stall := getattr(self, 'stall', None)) is not None:
                 self.store.set(STALL_KEY, stall.state_dict())
+            self.store.set(same_battle.KEY, same_battle.kept(self))
         # The goals' stand-downs and budgets sit beside the clock they count on, not in the save.
         self.policy.monitor_tables.flush()
         if self.snapshot is not None and not self.snapshot.valid:
