@@ -9,16 +9,11 @@ import shutil
 import tempfile
 
 from ..runtime.simulation import AdventureLock
-from .registry import identifier
+from .registry import BLOCKED_REASON, identifier
 from .backup import extract_archive, refusal
 from .deletion import deleted_if_cut_off
 from ..state import schema
 from .errors import Conflict
-
-# Shown on the Library card of an adventure imported alone after it had traded.
-BLOCKED_REASON = ('Trading is off: this adventure had traded before it was imported on its own, so a new '
-                  'trade could copy or lose a Pokémon. It still plays. To trade again, import it together with '
-                  'the adventure it traded with (pokesim import-pair).')
 
 
 def import_directory(manager, source, *, rom=None, name=None, stopped=False, owner=None):

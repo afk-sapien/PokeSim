@@ -84,6 +84,18 @@ def test_a_traded_adventure_imported_alone_says_in_plain_words_why_trading_is_of
     assert 'coherent' not in reason and 'peers' not in reason
 
 
+def test_an_adventure_imported_before_the_plain_wording_reads_it_too(legacy):
+    from pokesim.app.migration import import_directory
+    from pokesim.app.registry import BLOCKED_REASON, OLD_BLOCKED_REASON
+    manager, sources, roms, _ = legacy
+    row = import_directory(manager, sources['red'], rom=roms['red'], name='Red alone', stopped=True)
+    manager.registry.update(row['id'], provenance={**row['provenance'], 'reason': OLD_BLOCKED_REASON})
+    assert manager.registry.adventure(row['id'])['provenance']['reason'] == BLOCKED_REASON
+    # Any other stored reason reads as stored.
+    manager.registry.update(row['id'], provenance={**row['provenance'], 'reason': 'Restored backup copies do not automatically trade'})
+    assert manager.registry.adventure(row['id'])['provenance']['reason'] == 'Restored backup copies do not automatically trade'
+
+
 def test_stopped_confirmation_required(legacy):
     manager, sources, roms, coordinator = legacy
     with pytest.raises(ValueError, match='stopped'):
