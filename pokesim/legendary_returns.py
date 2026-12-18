@@ -112,7 +112,7 @@ def observe(store, snapshot, memory):
         updated = True
     events, changed, now = [], False, frame(store)
     with store.transaction() as db:
-        found = return_claims.rows(db)
+        found = return_claims.kept_rows(store)
         if total >= value['next_at']:
             passed = 1 + (total - value['next_at']) // every
             value['cycle'] += passed

@@ -148,7 +148,7 @@ def observe(store, snapshot, memory, keeps=None):
     events, changed, now = [], False, frame(store)
     safe = not snapshot.in_battle and not snapshot.textbox and not snapshot.start_menu
     with store.transaction() as db:
-        found, writes = return_claims.events(db), db.total_changes
+        found, writes = return_claims.kept_events(store), db.total_changes
         for default in activities(fossil, dojo):
             clock, row = clocks.get(default.key), found.get(default.key)
             state = row['state'] if row else None
