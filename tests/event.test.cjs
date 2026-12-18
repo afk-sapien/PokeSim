@@ -45,7 +45,7 @@ test('rewind asks first and says how much play would be lost', async () => {
   assert.equal(view.dialog.open, true)
   assert.equal(view.posts.length, 0)
   assert.equal(view.now.hidden, false)
-  assert.match(view.now.textContent, /12:30/)
+  assert.match(view.now.textContent, /^The cartridge clock now reads 12:30, /)
   assert.match(view.now.textContent, /2 hours 30 minutes/)
 })
 

@@ -1,8 +1,12 @@
 """Render escaped journal details with adventure-scoped navigation."""
 from html import escape
 
+from ..events import HIGH, LOW, MINIMAL, NORMAL, URGENT
 from .feed import iso_timestamp
 from .pages import render_game_page
+
+# The priority scale in events.py, as words. Minimal entries stay off the feed and notifications.
+IMPORTANCE = {URGENT: 'Urgent', HIGH: 'High', NORMAL: 'Normal', LOW: 'Low', MINIMAL: 'Journal only'}
 
 
 def render_event(event: dict, *, can_rewind: bool, base_path='', adventure_id='', adventure_name='',
@@ -22,7 +26,7 @@ def render_event(event: dict, *, can_rewind: bool, base_path='', adventure_id=''
             '<dialog id="rewind-dialog" class="confirm-sheet" aria-labelledby="rewind-dialog-title" '
             'aria-describedby="rewind-dialog-loss"><form method="dialog">'
             '<h2 id="rewind-dialog-title">Rewind to this moment?</h2>'
-            f'<p id="rewind-dialog-loss">The live game goes back to play time <strong>{playtime}</strong>. '
+            f'<p id="rewind-dialog-loss">The live game goes back to cartridge play time <strong>{playtime}</strong>. '
             'Everything it did after that is lost.</p>'
             '<p id="rewind-dialog-now" hidden></p>'
             '<p>The journal keeps every entry.</p>'
@@ -33,5 +37,6 @@ def render_event(event: dict, *, can_rewind: bool, base_path='', adventure_id=''
                             adventure_name=adventure_name, title=escape(event['title']),
                             timestamp=iso_timestamp(event['ts']), location=escape(event['map']),
                             playtime=escape(str(event['playtime'])), event_type=escape(event['type']),
-                            priority=escape(str(event['priority'])), body=escape(event['body']),
+                            importance=escape(IMPORTANCE.get(event['priority'], str(event['priority']))),
+                            body=escape(event['body']),
                             screenshot=shot, rewind=rewind, rewind_dialog=rewind_dialog)
