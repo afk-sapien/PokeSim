@@ -45,12 +45,34 @@
     add(node, 'span', 'unit', `/${total}`)
   }
 
+  // Whether the live state says the adventure is stopped, which hides the hunt it last ran.
+  let stoppedNow = false
+  // The running hunt from /api/statistics: its target, where and how, and the wild encounters counted
+  // while its goal ran. A worker restart keeps the counts and restarts the game time from that moment.
+  function renderHunt() {
+    const hunt = latest?.hunt
+    const panel = $('#stats-hunt')
+    panel.hidden = !hunt || stoppedNow
+    if (panel.hidden) return
+    const name = hunt.name || (hunt.species ? `#${hunt.species}` : null)
+    $('#stats-hunt-title').textContent = hunt.kind === 'shiny' ? (name ? `Shiny search for ${name}` : 'Shiny search')
+      : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
+    $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ')
+    const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
+    $('#stats-hunt-count').textContent = `${number(hunt.encounters)} wild ${hunt.encounters === 1 ? 'encounter' : 'encounters'} on this goal, ${met}${
+      hunt.seconds == null ? '' : ` · ${duration(hunt.seconds)} of game time`}`
+  }
+
   // app.js reads the live state for the rail on every page and hands each answer over, so the goal
   // here is the one the Live page shows and the page asks for nothing more.
   document.addEventListener('pokesim:state', event => {
     const {state, objective, reason, playback, planning} = event.detail
     const game = state.game
     const stopped = playback === 'Stopped'
+    if (stopped !== stoppedNow) {
+      stoppedNow = stopped
+      renderHunt()
+    }
     $('#stats-playback').textContent = playback
     // A stopped adventure reports its start-up goal, not the one it last worked on, so none is named.
     $('#stats-goal').textContent = stopped ? 'Not playing right now.'
@@ -201,6 +223,7 @@
       add(card, 'p', 'note', 'No rated Pokémon available')
     }
     renderRecent()
+    renderHunt()
   }
   // The newest shinies come with every refresh and older ones load a page at a time. A refresh keeps
   // the pages already loaded until a new shiny arrives, then starts over from the newest.

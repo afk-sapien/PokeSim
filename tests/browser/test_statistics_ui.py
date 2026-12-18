@@ -142,6 +142,35 @@ def test_right_now_shows_the_goal_the_live_page_shows(page, game, monkeypatch, w
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
+@pytest.mark.parametrize('width', [1280, 320])
+def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeypatch, width):
+    from pokesim.progress_events import GoalWatch, encounter
+    from pokesim.state.journal import add_encounters
+    url, store, emu, _ = game
+    clock = [1000]
+    monkeypatch.setattr(store, 'clock', lambda: clock[0], raising=False)
+    monkeypatch.setattr(store, 'goal_watch', GoalWatch(), raising=False)
+    store.goal_watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
+    with store.transaction() as db:
+        add_encounters(db, 'safari:123', 0, 1200, 3)
+    clock[0] += (2 * 3600 + 14 * 60) * 60
+    encounter(store, 123)
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    hunt = page.locator('#stats-hunt')
+    expect(page.locator('#stats-hunt-title')).to_have_text('Hunting for Scyther')
+    expect(page.locator('#stats-hunt-where')).to_have_text('Safari Zone Center · Safari')
+    expect(page.locator('#stats-hunt-count')).to_have_text(
+        '1,201 wild encounters on this goal, 4 of them Scyther · 2h 14m of game time')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # A stopped adventure runs no hunt, so the last one is not shown as running.
+    original = emu.status
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
+    page.reload()
+    expect(page.locator('#stats-playback')).to_have_text('Stopped')
+    expect(hunt).to_be_hidden()
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
     url, _, emu, _ = game

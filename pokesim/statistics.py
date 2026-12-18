@@ -154,17 +154,22 @@ class StatisticsTracker:
         self.last_flush = now
 
 
-def recent(store, *, now=None):
-    """Use bounded database queries, never the downsampled chart response."""
+def recent(store, *, now=None, since=None):
+    """Use bounded database queries, never the downsampled chart response.
+
+    ``since`` adds a ``last`` window from that time, the reader's last visit as their browser keeps it. It
+    is never stored here.
+    """
     from .catches import status as catches_status
     now = time.time() if now is None else now
     catches = catches_status(store)
     periods = {}
+    windows = [('day', DAY), ('week', 7 * DAY)] + ([('last', max(0, now - since))] if since is not None else [])
     with store.reading() as db:
         receipts = tracking.has_capture_receipts(db)
         unknown_gifts = bool(receipts and tracking.undated_gifts(db))
         latest = tracking.latest_progress(db)
-        for key, seconds in [('day', DAY), ('week', 7 * DAY)]:
+        for key, seconds in windows:
             cutoff = now - seconds
             first = tracking.progress_from(db, cutoff)
             # If nothing changed during the window, its last earlier record is a valid baseline.
@@ -183,6 +188,38 @@ def recent(store, *, now=None):
             result['partial'] = (unknown_gifts or not prior or catches.get('started_at') is None or capture_since > cutoff)
             periods[key] = result
     return periods
+
+
+def running_hunt(store, species_name, place_name):
+    """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
+
+    The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
+    the two always agree. The encounters come from ``encounter_counts``, which a worker restart keeps, plus
+    the ones the next decision writes. They count every wild battle while the goal ran, and ``target`` the
+    ones on the hunt's map that met its target, or any species there for a shiny search. ``seconds`` is game
+    time from the hunt's start, or from a later worker restart, which the watch counts from.
+    """
+    from .progress_events import frame
+    from .state.journal import goal_encounters
+    watch = getattr(store, 'goal_watch', None)
+    key, target, start, method = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method'))
+    if not key or not target:
+        return None
+    species, place, kind = (*target, None, None)[:3]
+    with store.reading() as db:
+        encounters, met = goal_encounters(db, key)
+    for goal, _, aim, found in list(watch.pending):
+        if goal == key:
+            encounters += 1
+            met += bool(aim) and aim[0] in (None, found)
+    now = frame(store)
+    kind = str(kind or '')
+    return {'species': species, 'name': species_name(species) if species else None,
+            'kind': 'shiny' if kind.endswith('shiny') else 'better' if kind.endswith('quality') else 'catch',
+            'place': place_name(place) if place is not None else None,
+            'method': method.replace('_', ' ') if isinstance(method, str) else None,
+            'encounters': encounters, 'target': met,
+            'seconds': (now - start) // 60 if now is not None and start is not None and now >= start else None}
 
 
 def overview(state, records, steps):

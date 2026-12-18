@@ -366,9 +366,20 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         with store.reading() as db:
             return log(db, 2 if gen2 else 1, shiny_names(), OLDER_PAGE, before)
 
+    def hunt_species(dex):
+        return shiny_names().get(dex)
+
+    def hunt_places(mid):
+        """The map's display name for the running hunt, or None for a map without one."""
+        if gen2:
+            return emu.data.maps.get(mid, {}).get('name')
+        from ..ram import MAP_NAMES
+        return MAP_NAMES.get(mid)
+
     @app.get('/api/statistics')
-    def statistics():
-        from ..statistics import status, recent, overview, highlights
+    def statistics(since: float | None = Query(None, ge=0)):
+        """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
+        from ..statistics import status, recent, overview, highlights, running_hunt
         from ..adventure_records import status as record_status
         from ..adventure_counters import status as tallies
         from ..money_flow import status as money_flow
@@ -397,7 +408,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             catches = store.get(CAPTURES) or {'available': False}
             return {**status(store), 'generation': 2,
                     'overview': summary,
-                    'milestone_records': record_status(store, 2), 'recent': recent(store),
+                    'milestone_records': record_status(store, 2), 'recent': recent(store, since=since),
+                    'hunt': running_hunt(store, hunt_species, hunt_places),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                                     lambda mon: None if mon.get('egg') else mon.get('dv_total')),
@@ -422,7 +434,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         summary, catches = overview(current, records, returns), catch_status(store)
         shinies = shiny_records(records['shiny'])
         return {**status(store), 'overview': summary,
-                'milestone_records': record_status(store), 'recent': recent(store),
+                'milestone_records': record_status(store), 'recent': recent(store, since=since),
+                'hunt': running_hunt(store, hunt_species, hunt_places),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
                 'event_returns': step_events.status(store), 'mew_returns': mew_returns.status(store),
                 'collection_records': {'catches': catches,

@@ -596,6 +596,15 @@
 .stats-goal { font: 600 20px / 1.3 var(--font-text) }
 .stats-goal { min-height: 1.3em }
 .stats-goal { color: var(--ink) }
+/* The running hunt, ruled off from the goal, one line each for its target, place and count. */
+.stats-hunt { display: grid }
+.stats-hunt { gap: 2px }
+.stats-hunt { padding-block: var(--s2) }
+.stats-hunt { border-block: var(--hair) solid var(--rule-faint) }
+.stats-hunt[hidden] { display: none }
+.stats-hunt > * { overflow-wrap: anywhere }
+.stats-hunt strong { font: 600 15px / 1.4 var(--font-text) }
+.stats-hunt strong { color: var(--ink) }
 
 /* Progress and recent changes side by side once both fit. */
 .stats-pair .stats-recent { grid-template-columns: repeat(2, minmax(0, 1fr)) }

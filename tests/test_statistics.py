@@ -144,6 +144,7 @@ def test_stats_routes_are_scoped_and_entries_do_not_load_charts(tmp_path):
     assert result.pop('overview')['play_clock'] is None
     assert len(result.pop('milestone_records')['milestones']) == 7
     assert result.pop('recent')['day']['catches'] is None
+    assert result.pop('hunt') is None
     assert result.pop('highlights') == {'battle': None, 'dvs': None}
     records = result.pop('collection_records')
     assert records['perfect_found'] == 0
@@ -245,3 +246,64 @@ def test_failed_history_transaction_does_not_consume_capture_delta(tmp_path):
     tracker.flush(now=201)
     tracker.flush(now=202)
     assert statistics.status(store)['current']['captures'] == 1
+
+
+def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path):
+    from pokesim.progress_events import HOUR, GoalWatch, encounter
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    names, places = {123: 'Scyther'}.get, {220: 'Safari Zone Center'}.get
+    assert statistics.running_hunt(store, names, places) is None
+    clock = [HOUR + 600]
+    store.clock = lambda: clock[0]
+    store.goal_watch = watch = GoalWatch()
+    watch.observe(store, 'train:1', '', None, 220)
+    assert statistics.running_hunt(store, names, places) is None
+    watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
+    with store.transaction() as db:
+        # Rows a worker restart kept, and another goal's that must not count.
+        add_encounters(db, 'safari:123', 0, 40, 2)
+        add_encounters(db, 'grass:50', 1, 9, 9)
+    clock[0] += 3600 * 60
+    encounter(store, 123)
+    encounter(store, 50)
+    hunt = statistics.running_hunt(store, names, places)
+    assert hunt == {'species': 123, 'name': 'Scyther', 'kind': 'catch', 'place': 'Safari Zone Center',
+                    'method': 'safari', 'encounters': 42, 'target': 3, 'seconds': 3600}
+    # The next decision writes the pending two, so the count stays the same.
+    watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
+    assert statistics.running_hunt(store, names, places)['encounters'] == 42
+    # A shiny search takes any species on its map, and a Gen II kind names it.
+    watch.observe(store, 'postgame.shiny', '', (None, 220, 'postgame.shiny'), 220, 'good_rod')
+    encounter(store, 50)
+    shiny = statistics.running_hunt(store, names, places)
+    assert (shiny['kind'], shiny['name'], shiny['method'], shiny['target'], shiny['seconds']) == ('shiny', None, 'good rod', 1, 0)
+
+
+def test_stats_route_sends_the_hunt_and_a_window_since_the_last_visit(tmp_path):
+    from pokesim.progress_events import GoalWatch
+    store = Store(tmp_path)
+    client = TestClient(create_app(SimpleNamespace(status=lambda: {}), store))
+    assert client.get('/api/statistics?since=-1').status_code == 422
+    result = client.get('/api/statistics').json()
+    assert result['hunt'] is None and 'last' not in result['recent']
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    watch.observe(store, 'grass:123', '', (123, 220, 'grass'), 220, 'grass')
+    result = client.get('/api/statistics', params={'since': 1000}).json()
+    assert result['recent']['last']['since'] == 1000
+    assert result['hunt']['name'] == 'Scyther' and result['hunt']['place'] == 'Safari Zone Center'
+    assert (result['hunt']['encounters'], result['hunt']['seconds']) == (0, 0)
+
+
+def test_recent_window_since_the_last_visit_counts_from_that_moment(tmp_path):
+    store = Store(tmp_path)
+    with store.db:
+        store.db.executemany('INSERT INTO progress(ts,badges,owned,league,level100) VALUES (?,0,?,?,?)',
+                             [(100000, 20, 2, 3), (110000, 22, 4, 5), (120000, 25, 5, 5)])
+    periods = statistics.recent(store, now=130000, since=115000)
+    assert periods['last']['since'] == 115000 and periods['last']['until'] == 130000
+    assert periods['last']['registered'] == 3 and periods['last']['league'] == 1
+    assert periods['day']['registered'] == 5
+    # A visit stamped after now, from a clock set ahead, is an empty window.
+    assert statistics.recent(store, now=130000, since=140000)['last']['registered'] == 0

@@ -108,6 +108,14 @@ def add_encounters(db, goal, hour, encounters, target):
                (goal, hour, encounters, target))
 
 
+def goal_encounters(db, goal):
+    """The wild encounters counted under ``goal`` over every game hour, and how many of them met its target.
+    The primary key starts with the goal, so this reads only that goal's rows."""
+    row = db.execute('SELECT COALESCE(SUM(encounters), 0), COALESCE(SUM(target), 0) FROM encounter_counts '
+                     'WHERE goal = ?', (goal,)).fetchone()
+    return row[0], row[1]
+
+
 # --- stall truth ---
 def add_stall_truth(db, frame, ts, kind, source, detail_json):
     db.execute('INSERT INTO stall_truth(frame, ts, kind, source, detail_json) VALUES (?, ?, ?, ?, ?)',
