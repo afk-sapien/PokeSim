@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -184,6 +185,17 @@ def test_upload_errors_are_actionable_and_start_only_after_valid_install(launche
     assert client.post('/desktop/rom?starter=charmander', headers=headers, content=raw).status_code == 200
     assert desktop_setup.read_settings(adventure.root)['starter'] == 'charmander'
     adventure.start.assert_called_once()
+
+
+def test_the_page_and_the_launcher_refuse_the_same_rom_size(launcher):
+    # A Gold, Silver or Crystal cartridge is 2 MB. The page stopped any file over 1 MB that the launcher takes.
+    client, _, _ = launcher
+    script = (Path(desktop.__file__).parent / 'web' / 'static' / 'desktop.js').read_text(encoding='utf-8')
+    limit = re.search(r'file\.size > (\d+) \* 1024 \* 1024', script)
+    assert limit and int(limit[1]) * 1024 * 1024 == desktop.MAX_ROM
+    response = client.post('/desktop/rom', headers={'X-PokeSim-Token': 'secret'}, content=b'x' * (desktop.MAX_ROM + 1))
+    assert response.status_code == 413
+    assert '4 MB' in response.json()['detail'] and response.json()['detail'] in script
 
 
 def test_shutdown_waits_for_save_before_exiting(launcher):

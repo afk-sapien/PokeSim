@@ -24,19 +24,34 @@ def test_journal_entries_and_stats(page, game, width, theme):
     assert page.locator('#road').count() == 0
     page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Stats').click()
     expect(page.get_by_role('heading', name='Adventure stats')).to_be_visible()
-    expect(page.locator('#statistics-charts')).to_contain_text('10,000,000,000')
-    expect(page.locator('#statistics-charts')).to_contain_text('Total collection Stat Power')
-    expect(page.locator('#statistics-charts')).to_contain_text('Average DV score')
-    expect(page.locator('#statistics-charts')).to_contain_text('Not recorded')
-    expect(page.locator('#road')).to_be_visible()
+    # What the adventure is doing now comes first, from the live answer every page already reads.
+    expect(page.locator('#stats-now')).to_be_visible()
+    expect(page.locator('#stats-playback')).to_have_text('Running')
+    expect(page.locator('#stats-place')).to_contain_text(emu.snapshot.map_name)
+    expect(page.locator('#stats-registered')).to_have_text('1/151')
+    expect(page.locator('#stats-badges')).to_have_text('0/8')
     assert page.locator('#events').count() == 0
     # Red, Blue and Yellow explain why wild shinies and perfect finds stay at zero with fair wild DVs off.
     expect(page.locator('#stats-wild-dv-note')).to_contain_text('cannot be shiny or perfect')
-    assert page.locator('.progress-chart').count() == 19
-    assert page.locator('.progress-chart:visible').count() == 19
-    expect(page.locator('#road .progress-badges')).to_contain_text('Badges')
-    assert page.locator('#statistics-charts .progress-label').evaluate_all(
+    # One history chart, chosen from a list, in place of nineteen.
+    metric = page.locator('#history-metric')
+    chart = page.locator('#history-chart')
+    expect(metric).to_have_value('progress:owned')
+    expect(chart).to_contain_text('Pokédex registered')
+    assert page.locator('.progress-chart').count() == 1
+    metric.select_option('stats:steps')
+    expect(chart).to_contain_text('10,000,000,000')
+    metric.select_option('stats:collection_power')
+    expect(chart).to_contain_text('Total collection Stat Power')
+    assert page.locator('.progress-chart').count() == 1
+    assert page.locator('#history-chart .progress-label').evaluate_all(
         'labels => labels.every(label => label.scrollWidth <= label.clientWidth)')
+    # Identity values are not shown: no DV score and no Potential charts.
+    expect(page.locator('main')).not_to_contain_text('DV score')
+    assert metric.locator('option[value="stats:average_dv"], option[value="stats:high_quality_held"]').count() == 0
+    # The long lists wait in closed disclosures.
+    assert page.locator('main details').count() == 6
+    assert page.locator('main details[open]').count() == 0
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     page.screenshot(path=f'/tmp/pokesim-journal-stats-{width}.png', full_page=True)
     page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Journal').click()
@@ -53,9 +68,9 @@ def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, s
         'history': [{'ts': now - 3600, 'captures': 1, 'marathons': 0}, {'ts': now, 'captures': 3, 'marathons': 0}],
     }))
     page.goto(url + '/stats')
-    expect(page.locator('#statistics-charts')).to_contain_text('Pokémon caught')
-    rows = page.locator('#statistics-charts .progress-row').filter(has_text='Marathons completed')
-    expect(rows).to_have_count(1 if shown else 0)
+    # The capture counter includes custom gifts, so it is named for both.
+    expect(page.locator('#history-metric option[value="stats:captures"]')).to_have_text('Catches and gifts')
+    expect(page.locator('#history-metric option[value="stats:marathons"]')).to_have_count(1 if shown else 0)
 
 
 @pytest.mark.parametrize('generation, label', [(None, 'Sampled steps (legacy)'), (2, 'Steps walked')])
@@ -67,9 +82,11 @@ def test_steps_chart_names_what_each_generation_counts(page, game, generation, l
         'current': {'steps': 40}, 'history': [{'ts': now - 3600, 'steps': 10}, {'ts': now, 'steps': 40}],
     }))
     page.goto(url + '/stats')
-    rows = page.locator('#statistics-charts .progress-row').filter(has_text=label)
-    expect(rows).to_have_count(1)
-    expect(rows.locator('.readout')).to_have_text('40')
+    expect(page.locator('#history-metric option[value="stats:steps"]')).to_have_text(label)
+    page.locator('#history-metric').select_option('stats:steps')
+    row = page.locator('#history-chart .progress-row')
+    expect(row).to_contain_text(label)
+    expect(row.locator('.readout')).to_have_text('40')
 
 
 def test_unavailable_current_value_is_not_replaced_by_historical_value(page, game):
@@ -77,17 +94,52 @@ def test_unavailable_current_value_is_not_replaced_by_historical_value(page, gam
     now = time.time()
     page.route('**/api/statistics', lambda route: route.fulfill(json={
         'started_at': now - 3600, 'updated_at': now,
-        'current': {'collection_power': None, 'average_dv': 69},
-        'history': [{'ts': now - 3600, 'collection_power': 12345, 'average_dv': 68},
-                    {'ts': now, 'collection_power': None, 'average_dv': 69}],
+        'current': {'collection_power': None, 'average_level': 31},
+        'history': [{'ts': now - 3600, 'collection_power': 12345, 'average_level': 30},
+                    {'ts': now, 'collection_power': None, 'average_level': 31}],
     }))
     page.goto(url + '/journal/stats')
-    power = page.locator('#statistics-charts .progress-row').filter(has_text='Total collection Stat Power')
-    expect(power.locator('.readout')).to_have_text('Not recorded')
-    dv = page.locator('#statistics-charts .progress-row').filter(has_text='Average DV score')
-    expect(dv).to_contain_text('+1 pp since first record')
-    expect(dv.locator('.trend-scale')).to_have_text('67 to 70%')
+    metric = page.locator('#history-metric')
+    row = page.locator('#history-chart .progress-row')
+    metric.select_option('stats:collection_power')
+    expect(row.locator('.readout')).to_have_text('Not recorded')
+    metric.select_option('stats:average_level')
+    expect(row).to_contain_text('+1 since first record')
+    expect(row.locator('.trend-scale')).to_have_text('29 to 32')
     expect(page.locator('#statistics-window')).not_to_be_empty()
+
+
+def test_a_goal_with_no_recorded_value_reads_as_not_recorded(page, game):
+    url, _, _, _ = game
+    page.route('**/api/progress', lambda route: route.fulfill(json=[
+        {'ts': time.time() - 60, 'badges': 0, 'owned': 1, 'level100': None, 'perfect': None, 'league': 0}]))
+    page.goto(url + '/stats')
+    expect(page.locator('#stats-level100')).to_have_text('Not recorded')
+    page.locator('#history-metric').select_option('progress:level100')
+    row = page.locator('#history-chart .progress-row')
+    expect(row.locator('.readout')).to_have_text('Not recorded')
+    expect(row.locator('svg')).to_have_attribute('aria-label', 'Level 100 species: not recorded')
+
+
+@pytest.mark.parametrize('width', [1280, 390])
+def test_right_now_shows_the_goal_the_live_page_shows(page, game, monkeypatch, width):
+    url, _, emu, _ = game
+    original = emu.status
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {
+        'collection': {'version': 'red'}, 'goal': {'key': 'train', 'title': 'Train to level 30'},
+        'reason': 'Train to level 30 before the Cerulean Gym'}})
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    expect(page.locator('#stats-goal')).to_have_text('Train to level 30')
+    expect(page.locator('#stats-goal-detail')).to_have_text('Train to level 30 before the Cerulean Gym')
+    expect(page.locator('#stats-playback')).to_have_text('Running')
+    # The goal and playback sit above the records, and the Pokédex and badges sit beside recent progress on a wide screen.
+    now = page.locator('#stats-now').bounding_box()
+    progress = page.locator('#stats-progress').bounding_box()
+    recent = page.locator('section[aria-labelledby="recent-heading"]').bounding_box()
+    assert now['y'] < progress['y']
+    assert (progress['y'] == recent['y']) if width > 860 else (progress['y'] < recent['y'])
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 @pytest.mark.parametrize('width', [320, 1280])
@@ -262,12 +314,18 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch, 
     expect(page.locator('#stats-league')).to_have_text('123')
     expect(page.locator('[data-milestone="first_badge"]')).to_contain_text('2h 3m')
     expect(page.locator('[data-milestone="champion"]')).to_contain_text('Not reached')
-    expect(page.locator('#stats-highlights a')).to_have_count(2)
+    # The strongest Pokémon stays. The DV score card is gone because identity values are not shown.
+    expect(page.locator('#stats-highlights a')).to_have_count(1)
     assert page.locator('#stats-highlights a').first.get_attribute('href').startswith('/pc?scope=all')
+    expect(page.locator('#stats-highlights')).not_to_contain_text('DV')
     page.locator('#recent-period').select_option('week')
     expect(page.locator('#recent-note')).to_contain_text('Partial history')
-    assert page.locator('details').count() == 0
+    expect(page.locator('#recent-list')).to_contain_text('Catches and gifts')
     expect(page.locator('#collection-details .readout').first).to_be_visible()
+    # Milestones show how many are reached while closed, and the travel list opens on request.
+    expect(page.locator('#milestone-summary')).to_have_text('1 of 7 reached')
+    expect(page.locator('#activity-list')).to_be_hidden()
+    page.locator('#activity-details summary').click()
     expect(page.locator('#activity-list')).to_be_visible()
     expect(page.locator('#activity-list')).to_contain_text('123,456')
     expect(page.locator('[data-tally="trainer_win_rate"]')).to_contain_text('No battles yet')

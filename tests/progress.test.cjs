@@ -45,21 +45,29 @@ test('badges lead the long goals, which start where their history does', () => {
   assert.equal(league.path, 'M0.0,61.0H300.0V3.0H600')
 })
 
-test('the section stays hidden until there is history, then describes each line', () => {
-  const {Progress, element} = load(true)
-  Progress.render([])
-  assert.equal(element('#road').hidden, true)
-  Progress.render([{ts: 0, owned: 1, badges: 0, league: 0}, {ts: 86400 * 3, owned: 40, badges: 3, league: 0, level100: 2, perfect: 1}], 86400 * 3)
-  assert.equal(element('#road').hidden, false)
-  assert.match(element('#road-span').textContent, /, 3 days$/)
-  const html = element('#road-charts').innerHTML
-  assert.match(html, /aria-label="Pokédex registered: from 1 to 40"/)
-  assert.match(html, /aria-label="League wins: 0 throughout"/)
-  assert.match(html, />40<span class="unit">\/151<\/span>/)
-  assert.match(html, /aria-label="Perfect finds: 1 throughout"/)
-  assert.match(html, />1<\/strong>/)
-  assert.match(html, /aria-label="Badges: from 0 to 3"/)
-  assert.match(html, />3<span class="unit">\/8<\/span>/)
+test('a history row names its newest value and describes its line', () => {
+  const {Progress} = load()
+  const rows = [{ts: 0, owned: 1, badges: 0, league: 0}, {ts: 86400 * 3, owned: 40, badges: 3, league: 0, level100: 2, perfect: 1}]
+  assert.match(Progress.span(rows, 86400 * 3), /, 3 days$/)
+  const [badges, owned, , perfect, league] = Progress.describe(rows, 86400 * 3)
+  assert.match(Progress.row(owned), /aria-label="Pokédex registered: from 1 to 40"/)
+  assert.match(Progress.row(owned), />40<span class="unit">\/151<\/span>/)
+  assert.match(Progress.row(league), /aria-label="League wins: 0 throughout"/)
+  assert.match(Progress.row(perfect), /aria-label="Perfect finds: 1 throughout"/)
+  assert.match(Progress.row(perfect), />1<\/strong>/)
+  assert.match(Progress.row(badges), /aria-label="Badges: from 0 to 3"/)
+  assert.match(Progress.row(badges), />3<span class="unit">\/8<\/span>/)
+})
+
+test('a goal with no recorded value reads as not recorded, never as zero', () => {
+  const {Progress} = load()
+  const [, , level100] = Progress.describe([{ts: 0, badges: 1, owned: 3, level100: null}], 10)
+  assert.equal(level100.available, false)
+  assert.equal(level100.last, null)
+  const html = Progress.row(level100)
+  assert.match(html, />Not recorded</)
+  assert.match(html, /aria-label="Level 100 species: not recorded"/)
+  assert.doesNotMatch(html, />0</)
 })
 
 test('missing observations leave gaps instead of extending a stale value', () => {
