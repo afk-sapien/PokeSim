@@ -450,6 +450,10 @@ def run_one(args, watch=None):
             for milestone in story_milestones(run.policy):
                 if milestone not in held:
                     first.setdefault(milestone, run.frame - start)
+        # Identical play scores identical. A label the policy holds over the steps between its decisions changes
+        # no play, so the gate files those steps, their goal events and their random numbers under the goal the
+        # label stands over (held_pick), as a tree without the hold shows them. The app shows the label.
+        goal = getattr(run.policy, 'held_pick', None) or goal
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
         titles.setdefault(line, title)
