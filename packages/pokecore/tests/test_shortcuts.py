@@ -356,13 +356,29 @@ def test_item_prechecks_send_nothing():
     game = Game('battle_menu', battle=2, bag=[(0x04, 3), (0x14, 1), (0x3F, 1)])
     assert 'wild battles' in use_item(game.port(), 0x04)['outcome']
     assert 'cannot be used in battle' in use_item(game.port(), 0x3F)['outcome']
-    game = Game('battle_menu', battle=1, bag=[(0x04, 3)])
+    game = Game('battle_menu', battle=1, bag=[(0x04, 3)], party=[mon(f'M{slot}') for slot in range(6)])
     game.memory[0xDA80] = 20
     assert 'box is full' in use_item(game.port(), 0x04)['outcome']
     game = Game(bag=[(0x2E, 1), (0x3F, 1)])
     assert 'cannot be used here' in use_item(game.port(), 0x2E)['outcome']
     assert 'cannot be used here' in use_item(game.port(), 0x3F)['outcome']
     assert game.inputs == []
+
+
+def test_full_box_takes_a_ball_while_the_party_has_room():
+    # pokered's ItemUseBall refuses a ball only when the party holds 6 and the box holds 20. A catch with
+    # room in the party joins the party, so a full box alone does not stop the throw.
+    game = Game('battle_menu', battle=1, bag=[(0x04, 3)])
+    game.memory[0xDA80] = 20
+    game.choices[('battle_menu', 'ITEM')] = 'bag'
+
+    def throw():
+        game.add(0x04, -1)
+        game.say('Darn! The POKéMON broke free!', then='battle_menu')
+    game.a['bag'] = throw
+    result = use_item(game.port(), 0x04)
+    assert done(result) and 'box is full' not in result['outcome']
+    assert dict(game.bag)[0x04] == 2
 
 
 # Battle -----------------------------------------------------------------------
