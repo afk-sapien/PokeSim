@@ -185,7 +185,10 @@ These savings do not change the configured simulation speed or policy cadence.
 
 ## Library resource readings
 
-Each adventure card shows its worker's CPU usage, resident memory, and actual speed. CPU is
+Each adventure card shows its collection reading, the species registered against
+that game's own Pokédex and its League wins. A stopped adventure keeps the last
+reading its worker sent. The card's Technical area opens to show its worker's CPU
+usage, resident memory, and actual speed, and stays open across refreshes. CPU is
 measured over the interval between samples. 100% means one fully used logical
 core, and a process using several cores can exceed 100%. Memory excludes the
 shared library process and is shown in MiB. These are current readings, not
