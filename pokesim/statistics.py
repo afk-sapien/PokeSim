@@ -11,6 +11,18 @@ DAY = 86400
 COUNTERS = ('steps', 'battles', 'damage_dealt', 'damage_taken', 'active_frames')
 GAUGES = ('held', 'collection_power', 'strongest_six_power', 'average_power',
           'average_dv', 'average_level', 'high_quality_held')
+# Recent progress names at most this many journal.HIGHLIGHT_TYPES entries. The window's League wins are
+# counted above the list instead.
+MOMENTS = 3
+
+
+def moments(rows, cutoff):
+    """Up to MOMENTS of ``rows`` dated ``cutoff`` or later, the highest priority first and then the newest,
+    shown newest first. ``rows`` holds one entry of each type, so no two are of a kind."""
+    chosen = sorted((row for row in rows if row['ts'] >= cutoff),
+                    key=lambda row: (row['priority'], row['ts']), reverse=True)[:MOMENTS]
+    return [{'id': row['id'], 'ts': row['ts'], 'type': row['type'], 'title': row['title']}
+            for row in sorted(chosen, key=lambda row: row['ts'], reverse=True)]
 
 
 def marathons(db, course='Kanto Marathon'):
@@ -158,9 +170,10 @@ def recent(store, *, now=None, since=None):
     """Use bounded database queries, never the downsampled chart response.
 
     ``since`` adds a ``last`` window from that time, the reader's last visit as their browser keeps it. It
-    is never stored here.
+    is never stored here. Each window's ``moments`` are journal entries for its list (see moments).
     """
     from .catches import status as catches_status
+    from .state import journal
     now = time.time() if now is None else now
     catches = catches_status(store)
     periods = {}
@@ -169,6 +182,8 @@ def recent(store, *, now=None, since=None):
         receipts = tracking.has_capture_receipts(db)
         unknown_gifts = bool(receipts and tracking.undated_gifts(db))
         latest = tracking.latest_progress(db)
+        # The newest of each type in the longest window is also the newest in a shorter one, or that one has none.
+        newest = journal.newest_highlights(db, now - max(seconds for _, seconds in windows))
         for key, seconds in windows:
             cutoff = now - seconds
             first = tracking.progress_from(db, cutoff)
@@ -186,6 +201,7 @@ def recent(store, *, now=None, since=None):
                 result[metric] = latest[index] - baseline[index] if (
                     latest and baseline and latest[index] is not None and baseline[index] is not None) else None
             result['partial'] = (unknown_gifts or not prior or catches.get('started_at') is None or capture_since > cutoff)
+            result['moments'] = moments(newest, cutoff)
             periods[key] = result
     return periods
 

@@ -376,6 +376,13 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         from ..ram import MAP_NAMES
         return MAP_NAMES.get(mid)
 
+    def recent_moments(periods):
+        """The recent windows, each moment with the species the journal draws for it."""
+        for period in periods.values():
+            for row in period['moments']:
+                species_art(row, journal_species)
+        return periods
+
     @app.get('/api/statistics')
     def statistics(since: float | None = Query(None, ge=0)):
         """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
@@ -408,7 +415,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             catches = store.get(CAPTURES) or {'available': False}
             return {**status(store), 'generation': 2,
                     'overview': summary,
-                    'milestone_records': record_status(store, 2), 'recent': recent(store, since=since),
+                    'milestone_records': record_status(store, 2), 'recent': recent_moments(recent(store, since=since)),
                     'hunt': running_hunt(store, hunt_species, hunt_places),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
@@ -434,7 +441,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         summary, catches = overview(current, records, returns), catch_status(store)
         shinies = shiny_records(records['shiny'])
         return {**status(store), 'overview': summary,
-                'milestone_records': record_status(store), 'recent': recent(store, since=since),
+                'milestone_records': record_status(store), 'recent': recent_moments(recent(store, since=since)),
                 'hunt': running_hunt(store, hunt_species, hunt_places),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
                 'event_returns': step_events.status(store), 'mew_returns': mew_returns.status(store),

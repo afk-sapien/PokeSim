@@ -68,7 +68,9 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </section>
 <section class="statistics-section" aria-labelledby="recent-heading">
 <div class="column-head"><h2 class="legend legend--ink" id="recent-heading">Recent progress</h2><label class="stats-period"><span class="vh">Recent progress period</span><select id="recent-period"><option value="day">Last 24 hours</option><option value="week">Last 7 days</option></select></label></div>
-<div class="progress-panel stats-recent" id="recent-list"></div><p class="note" id="recent-note"></p>
+<div class="progress-panel stats-recent" id="recent-list"></div>
+<ol class="stats-moments" id="recent-moments" aria-label="Moments from this period" hidden></ol><p class="note" id="recent-moments-empty" hidden></p>
+<p class="note" id="recent-note"></p>
 </section>
 </div>
 

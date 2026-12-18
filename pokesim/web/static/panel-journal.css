@@ -598,6 +598,34 @@
 .stats-recent, .stats-activity { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 .stats-recent, .stats-activity, .stats-highlights { gap: var(--s4) }
 .stats-highlights { grid-template-columns: minmax(0, 1fr) }
+/* Recent progress moments: up to three journal entries, each a link drawn with the Pokémon it is about. */
+.stats-moments {
+  margin: var(--s3) 0 0;
+  padding: 0;
+  list-style: none;
+  background: var(--panel);
+  border: var(--hair) solid var(--rule);
+}
+.stats-moments li + li { border-top: var(--hair) solid var(--rule-faint) }
+.stats-moment {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-areas: 'art time' 'art title';
+  column-gap: var(--s3);
+  align-items: center;
+  padding: var(--s2) var(--s3);
+  color: inherit;
+  text-decoration: none;
+}
+.stats-moment:hover .stats-moment-title { text-decoration: underline }
+.stats-moment-art { grid-area: art }
+.stats-moment-art, .stats-moment-art img { width: 40px }
+.stats-moment-art, .stats-moment-art img { height: 40px }
+.stats-moment-art img { object-fit: contain }
+.stats-moment-art img { image-rendering: pixelated }
+.stats-moment time { grid-area: time }
+.stats-moment-title { grid-area: title }
+.stats-moment-title { overflow-wrap: anywhere }
 #collection-details .stats-highlights { margin-top: var(--s3) }
 
 /* Right now: the goal and where the adventure is, read from the live state.

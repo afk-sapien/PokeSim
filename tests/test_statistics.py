@@ -11,6 +11,7 @@ from pokesim.events import Event
 from pokesim.pokemon import stored_strength
 from pokesim.ram import PartyMon, StoredMon
 from pokesim.screen import W_ENEMY_HP, W_ENEMY_MAX_HP
+from pokesim.state import journal
 from pokesim.store import Store
 from pokesim.web.app import create_app
 from test_events import snap
@@ -307,3 +308,51 @@ def test_recent_window_since_the_last_visit_counts_from_that_moment(tmp_path):
     assert periods['day']['registered'] == 5
     # A visit stamped after now, from a clock set ahead, is an empty window.
     assert statistics.recent(store, now=130000, since=140000)['last']['registered'] == 0
+
+
+def journal_entries(store, now):
+    with store.db as db:
+        for age, kind, title, priority in [
+                (3600, 'evolve', 'Pidgey evolved into Pidgeotto!', 4),
+                (1800, 'evolve', 'Pidgeotto evolved into Pidgeot!', 4),
+                (2 * 86400, 'badge', 'Beat Brock! Got the Boulder Badge', 5),
+                (600, 'champion', 'Champion! League victory #3', 5),
+                (300, 'level', 'Pidgeot grew to level 41', 2),
+                (900, 'catch', 'Caught Scyther!', 4),
+                (1200, 'trade', 'Traded Abra for Mr. Mime', 4),
+                (10 * 86400, 'hatch', 'Togepi hatched from its Egg', 4)]:
+            journal.add(db, now - age, kind, title, '', 1, priority, '')
+
+
+def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_path):
+    store = Store(tmp_path)
+    journal_entries(store, 1_000_000)
+    statements = []
+    store.db.set_trace_callback(statements.append)
+    periods = statistics.recent(store, now=1_000_000, since=1_000_000 - 1000)
+    store.db.set_trace_callback(None)
+
+    def titles(key):
+        return [row['title'] for row in periods[key]['moments']]
+    # A League result is counted above the list, and a level the journal logs low is not a moment.
+    assert titles('day') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Pidgeotto evolved into Pidgeot!']
+    # A badge outranks a newer entry. The list shows its three newest first.
+    assert titles('week') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Beat Brock! Got the Boulder Badge']
+    assert titles('last') == ['Caught Scyther!']
+    assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title'}
+    # Each kind is one lookup in its index, however long the journal grows.
+    lookups = [sql for sql in statements if 'priority >= 4' in sql]
+    assert len(lookups) == len(journal.HIGHLIGHT_TYPES)
+    for sql in lookups:
+        plan = ' '.join(row[3] for row in store.db.execute(f'EXPLAIN QUERY PLAN {sql}'))
+        assert 'USING INDEX events_highlights' in plan, plan
+
+
+def test_stats_route_draws_each_moment_with_its_species(tmp_path):
+    import time
+    store = Store(tmp_path)
+    journal_entries(store, time.time())
+    moments = TestClient(create_app(SimpleNamespace(status=lambda: {}), store)).get(
+        '/api/statistics').json()['recent']['day']['moments']
+    assert [(row['title'], row.get('species_dex')) for row in moments] == [
+        ('Caught Scyther!', 123), ('Traded Abra for Mr. Mime', None), ('Pidgeotto evolved into Pidgeot!', 18)]

@@ -29,6 +29,22 @@ def champions(db):
     return db.execute("SELECT id,title,state,body FROM events WHERE type='champion' ORDER BY id").fetchall()
 
 
+# The entries the Stats page's recent moments can name: badges, new Pokédex entries, gifts, hatches,
+# evolutions, trades and levels 50 and 100, the levels logged at priority 4. The schema's events_highlights
+# index holds only these. Its WHERE is this text, which a query must repeat for SQLite to use the index, and
+# no other query does, so the milestone prune keeps its own indexes.
+HIGHLIGHT_TYPES = ('badge', 'catch', 'obtain', 'hatch', 'evolve', 'trade', 'level')
+HIGHLIGHTS = f"priority >= 4 AND type IN ({', '.join(repr(kind) for kind in HIGHLIGHT_TYPES)})"
+
+
+def newest_highlights(db, since):
+    """(id, ts, type, title, priority) of the newest entry of each HIGHLIGHT_TYPES type dated ``since`` or
+    later. Each type is one lookup in the events_highlights index, however long the journal."""
+    rows = (db.execute(f'SELECT id, ts, type, title, priority FROM events WHERE type = ? AND {HIGHLIGHTS} '
+                       'AND ts >= ? ORDER BY ts DESC LIMIT 1', (kind, since)).fetchone() for kind in HIGHLIGHT_TYPES)
+    return [row for row in rows if row]
+
+
 # --- the loop guard's scan ---
 def marked(db, kinds):
     """(newest id whose type is in ``kinds`` other than a release, newest id of any of them).

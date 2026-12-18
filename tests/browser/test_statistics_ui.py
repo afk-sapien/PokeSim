@@ -284,6 +284,39 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
 
 
+@pytest.mark.parametrize('width', [1280, 320])
+def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, width):
+    from pokesim.state import journal
+    url, store, *_ = game
+    now = time.time()
+    with store.transaction() as db:
+        # The test game's own first catch is newer, and a period names one moment of each kind.
+        db.execute('DELETE FROM events')
+        caught = journal.add(db, now - 900, 'catch', 'Caught Scyther!', '', 1, 4, '')
+        journal.add(db, now - 3 * 86400, 'badge', 'Beat Brock! Got the Boulder Badge', '', 1, 5, '')
+        journal.add(db, now - 600, 'champion', 'Champion! League victory #3', '', 1, 5, '')
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/stats')
+    moments = page.locator('#recent-moments a')
+    expect(moments).to_have_count(1)
+    expect(moments.first).to_contain_text('Caught Scyther!')
+    assert moments.first.get_attribute('href').endswith(f'/events/{caught}')
+    expect(moments.first.locator('img')).to_have_attribute('src', re.compile(r'/sprites/123\.png'))
+    expect(page.locator('#recent-moments-empty')).to_be_hidden()
+    page.locator('#recent-period').select_option('week')
+    expect(moments).to_have_count(2)
+    expect(moments.nth(1)).to_contain_text('Boulder Badge')
+    expect(moments.nth(1).locator('img')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    # A period with nothing to name says so.
+    key = page.evaluate("Object.keys(localStorage).find((key) => key.startsWith('pokesim:stats-visit:'))")
+    page.evaluate(f"localStorage.setItem('{key}', '{int(now) - 60}')")
+    page.reload()
+    page.locator('#recent-period').select_option('last')
+    expect(page.locator('#recent-moments')).to_be_hidden()
+    expect(page.locator('#recent-moments-empty')).to_have_text('No new recorded milestones since your last visit.')
+
+
 @pytest.mark.parametrize('width', [1280, 390])
 def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
     url, _, emu, _ = game

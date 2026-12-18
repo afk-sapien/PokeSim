@@ -117,7 +117,30 @@
     try { localStorage.setItem(visitKey, String(Math.floor(Date.now() / 1000))) } catch (_) {}
   }
   if (lastVisit) $('#recent-period').append(new Option('Since last visit', 'last'))
-  const visited = seconds => new Date(seconds * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})
+  const dateTime = seconds => new Date(seconds * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})
+  const PERIOD_NAMES = {day: 'in the last 24 hours', week: 'in the last 7 days', last: 'since your last visit'}
+
+  // Up to three journal entries from the period, newest first, each a link to its journal page and
+  // drawn with the Pokémon it is about, as the journal draws it.
+  function renderMoments(period, key) {
+    const list = $('#recent-moments')
+    list.replaceChildren()
+    for (const moment of period?.moments || []) {
+      const link = add(add(list, 'li', '', ''), 'a', 'stats-moment', '')
+      link.href = `${PokeSim.base}/events/${moment.id}`
+      const art = add(link, 'span', 'stats-moment-art', '')
+      if (moment.species_dex) {
+        const image = add(art, 'img', '', '')
+        Object.assign(image, {src: PokeSim.sprite(moment.species_dex), alt: '', width: 40, height: 40, loading: 'lazy'})
+      }
+      add(link, 'time', 'micro', dateTime(moment.ts)).dateTime = new Date(moment.ts * 1000).toISOString()
+      add(link, 'span', 'stats-moment-title', moment.title)
+    }
+    list.hidden = !list.children.length
+    const empty = $('#recent-moments-empty')
+    empty.hidden = !period || !list.hidden
+    empty.textContent = `No new recorded milestones ${PERIOD_NAMES[key]}.`
+  }
 
   function renderRecent() {
     const key = $('#recent-period').value
@@ -130,8 +153,9 @@
       const value = period?.[key]
       add(row, 'strong', Number.isFinite(value) ? 'readout' : 'readout readout--missing', display(value))
     }
+    renderMoments(period, key)
     $('#recent-note').textContent = !period ? 'Recent history is not available yet.'
-      : `${key === 'last' ? `Since your last visit, ${visited(period.since)}.` : 'Real-world time window.'} ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
+      : `${key === 'last' ? `Since your last visit, ${dateTime(period.since)}.` : 'Real-world time window.'} ${period.partial ? `Partial history. Catch records from ${date(period.catches_since)}. ${
         // The collection start is missing only when no collection record exists yet.
         period.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(period.progress_since)}.`}`
         : 'Registered and level 100 are net changes over this period.'}${period.undated_gifts ? ' Older gifts without dates are excluded.' : ''}`
