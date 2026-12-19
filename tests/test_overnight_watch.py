@@ -58,7 +58,10 @@ def watch(tmp_path, **extra):
     (tmp_path / 'data' / 'scenarios').mkdir(parents=True)
     (tmp_path / 'shortcuts').mkdir()
     (tmp_path / 'shortcuts' / 'shortcuts.json').write_text('{}', encoding='utf-8')
-    env = dict(os.environ, PATH=f'{bin_}{os.pathsep}{os.environ["PATH"]}', FAKE_UV_CALLS=str(tmp_path / 'uv.txt'),
+    # The nightly runs this suite with UV_OFFLINE=1 after its own sync. The watch's own timer never sets it,
+    # so the watch here starts without it too.
+    inherited = {key: value for key, value in os.environ.items() if key != 'UV_OFFLINE'}
+    env = dict(inherited, PATH=f'{bin_}{os.pathsep}{os.environ["PATH"]}', FAKE_UV_CALLS=str(tmp_path / 'uv.txt'),
                POKESIM_WATCH_HOST='host', POKESIM_WATCH_CORE=str(tmp_path / 'core'),
                POKESIM_WATCH_POKESIM=str(tmp_path / 'pokesim'), POKESIM_WATCH_DEPLOYED=str(tmp_path / 'deployed'),
                POKESIM_WATCH_DATA=str(tmp_path / 'data'), POKESIM_WATCH_ROMS=str(tmp_path / 'roms'),
