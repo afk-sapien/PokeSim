@@ -128,7 +128,9 @@ def test_the_gate_takes_the_locks_in_order_and_holds_what_it_has_while_a_slot_is
         fcntl.flock(busy, fcntl.LOCK_EX)
         assert not gate.take()
         assert [Path(handle.name).name for handle in gate.held] == ['heavy', 'slot1', 'slot2']
-        assert nightly_soak.lockers(tmp_path / 'heavy') == ({os.getpid()}, set())
+        # /proc/locks comes a page per read, so a read can skip a line while other tests take and drop
+        # locks. The lock stays held, so a later read sees it.
+        wait_for(lambda: nightly_soak.lockers(tmp_path / 'heavy') == ({os.getpid()}, set()))
     assert gate.take()
     assert len(gate.held) == 6
     gate.release()
