@@ -730,11 +730,19 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     # A carried egg with no spare beside it hatches first, so the swap never stores a field move holder.
     from .breeding import hatch_walk
     walk = hatch_walk(policy, snapshot)
+
+    def pc_step(label):
+        # A PC step that brings the trainee or its item out is a setup of the walk, so the collection prices it as
+        # the walk with the PC on the way (policy/state.py Goal.trip). Priced at the PC alone, it outranked a
+        # roaming beast's lead step while the walk lost to it, and the two swapped the sixth slot 14 times in
+        # 18 game minutes (Gold, Dec 19). An item evolution walks nowhere.
+        trip = None if project['item'] else walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name}', **spot)
+        return replace(policy.storage_goal(snapshot), key='collection_train_pc', label=label, trip=trip)
+
     if mon.box is not None:
         if walk:
             return walk_goal(policy, snapshot, Goal, lambda: f'Walk to hatch the egg before {mon.name} joins', **spot)
-        goal = policy.storage_goal(snapshot)
-        return replace(goal, key='collection_train_pc', label=f'Prepare {mon.name} for training')
+        return pc_step(f'Prepare {mon.name} for training')
     if project['item']:
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
     # The walk below runs on ``place``, so the item is the one its lead calls for there.
@@ -778,8 +786,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
             if holder and walk:
                 return walk_goal(policy, snapshot, Goal, lambda: f'Walk to hatch the egg before fetching {name}', **spot)
             if holder:
-                goal = policy.storage_goal(snapshot)
-                return replace(goal, key='collection_train_pc', label=f'Retrieve {name} from storage')
+                return pc_step(f'Retrieve {name} from storage')
             return None
         # Giving the egg to a trainee that holds the share hands the share back to the bag in the same step.
         return Goal('collection_equip', f'Give {name} to {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
