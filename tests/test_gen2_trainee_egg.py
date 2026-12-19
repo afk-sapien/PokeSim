@@ -1254,3 +1254,26 @@ def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
     snapshot.items = ()
     snapshot.pockets['items'] = []
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
+
+
+def test_a_boxed_trainee_comes_out_as_a_setup_of_its_walk_and_costs_what_the_walk_does(data):
+    """Gold, a 0.7.16 replay of a deep save: a roaming beast's team builder put its lead in the sixth slot over a
+    Lv 39 trainee, and the training's PC step put the trainee back, 14 party moves in 18 game minutes until the
+    roam's setups stood down. The step was priced at the PC with no walk on to the training map, half what the
+    walk cost, so it outranked the roam's lead step while the walk itself lost to the roam. Bringing the trainee
+    out is a setup of the walk (policy/state.py Goal.trip), so the step costs what the walk does."""
+    from pokesim.gen2.collection import Rungs
+    party = [mon(1 + i, 100, position=i) for i in range(4)] + [egg(5, position=4), mon(6, 100, position=5)]
+    trainee = mon(7, 39, box=2, position=3)
+    policy, snapshot = setup(data, [trainee], 0)
+    snapshot.party, snapshot.stored = tuple(party), (trainee,)
+    step = plan(policy, snapshot)
+    assert step.key == 'collection_train_pc'
+    rungs = Rungs(policy, snapshot)
+    priced = rungs.travel(step)
+    # The trainee comes out in the lead's slot, and the walk from the PC costs the same.
+    trainee.box = None
+    snapshot.party, snapshot.stored = (*party[:5], trainee), (party[5],)
+    walk = plan(policy, snapshot)
+    assert walk.key == 'collection_train' and priced == rungs.travel(walk) > 0
+    assert (step.trip.key, step.trip.map_name) == (walk.key, walk.map_name)
