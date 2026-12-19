@@ -98,7 +98,7 @@ def wait_for(check, seconds=10):
 def test_each_budget_fills_ninety_minutes_at_its_games_measured_rate():
     for game, rate in nightly_soak.RATES.items():
         assert 89 < nightly_soak.budget_hours(game) / rate * 60 <= 90
-    assert nightly_soak.budget_hours(None) == nightly_soak.budget_hours('crystal') == int(SLOWEST * 1.5)
+    assert nightly_soak.budget_hours(None) == nightly_soak.budget_hours('gold') == int(SLOWEST * 1.5)
 
 
 @pytest.mark.linux_host
