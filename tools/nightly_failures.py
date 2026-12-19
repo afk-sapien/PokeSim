@@ -13,11 +13,15 @@ import sys
 import time
 
 SUMMARY = re.compile(r'^(?:FAILED|ERROR) (.+?)(?: - .*)?$')
+# Only the lines after this header are the summary. A failure's captured log above it has lines such as
+# "ERROR    pokesim.app.registry:registry.py:429 ...", which are not tests.
+HEADER = re.compile(r'^=+ short test summary info =+$')
 
 
 def failures(lines, revision, now):
     night = time.strftime('%Y-%m-%d', time.localtime(now))
-    tests = dict.fromkeys(match[1] for match in map(SUMMARY.match, lines) if match)
+    start = next((index + 1 for index, line in enumerate(lines) if HEADER.match(line)), len(lines))
+    tests = dict.fromkeys(match[1] for match in map(SUMMARY.match, lines[start:]) if match)
     return [{'key': f'test:{test}', 'kind': 'nightly_test_failed', 'since': now,
              'message': f'{test} fails in the nightly suite at {revision}, first on the night of {night}.'}
             for test in tests]
