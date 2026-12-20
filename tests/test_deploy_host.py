@@ -30,6 +30,14 @@ def commit(repo, schema, message, date=None):
     return git(repo, 'rev-parse', 'HEAD')
 
 
+def release_commit(repo, version):
+    """A main commit on top of the main one whose pyproject.toml holds ``version``."""
+    git(repo, 'checkout', '-q', 'main')
+    (repo / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
+    git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', f'release {version}')
+    return git(repo, 'rev-parse', 'HEAD')
+
+
 @pytest.fixture
 def repo(tmp_path):
     """A base commit with a main commit and a feature commit on top of it, each its own branch."""
@@ -95,19 +103,21 @@ def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
 def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_release(tmp_path, repo, version, release):
     # The same gate as merge, tag and publish. A dev version has no GitHub release to wait for.
     repo, shas = repo
-    deploy(tmp_path, repo, shas['base'], 1, shas['main'], version=version)
+    sha = release_commit(repo, version) if version else shas['main']
+    deploy(tmp_path, repo, shas['base'], 1, sha)
     gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
-    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main'], *release]
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, *release]
 
 
 def test_before_release_drops_only_the_published_release_check_and_says_so(tmp_path, repo):
     # The owner looks at a release version on the host before its GitHub release is out. The push runs on
     # main still gate it: the fake gate fails here, and the deploy stops there.
     repo, shas = repo
-    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'], version='0.7.14')
+    sha = release_commit(repo, '0.7.14')
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', sha)
     gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
-    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main']]
-    assert (f'deploy: UNRELEASED: {shas["main"][:7]} deploys 0.7.14 before its GitHub release v0.7.14 '
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+    assert (f'deploy: UNRELEASED: {sha[:7]} deploys 0.7.14 before its GitHub release v0.7.14 '
             '(--before-release); every other gate still holds') in result.stderr
     assert result.returncode == 1
     assert 'did not pass the release gate' in result.stderr
@@ -118,6 +128,25 @@ def test_before_release_is_refused_for_a_dev_version(tmp_path, repo):
     result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'])
     assert result.returncode == 2
     assert 'deploy: --before-release is for a release version, and 0.7.0.dev0 has no release to wait for' in result.stderr
+    assert not (tmp_path / 'bin' / 'gate').exists()
+
+
+def test_a_release_commit_waits_for_its_release_whatever_version_the_environment_names(tmp_path, repo):
+    # The commit's own pyproject.toml says it is a release, so a dev VERSION in the environment must not drop
+    # the published-release check or the UNRELEASED mark that only --before-release may drop it with.
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    deploy(tmp_path, repo, shas['base'], 1, sha, version='0.7.14.dev0')
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, '--release', 'v0.7.14']
+
+
+def test_before_release_is_refused_for_a_dev_commit_whatever_version_the_environment_names(tmp_path, repo):
+    # The main commit's pyproject.toml holds 0.7.0.dev0, so it has no release to deploy before.
+    repo, shas = repo
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'], version='0.7.14')
+    assert result.returncode == 2, result.stderr
+    assert 'deploy: --before-release is for a release version' in result.stderr
     assert not (tmp_path / 'bin' / 'gate').exists()
 
 
@@ -331,8 +360,8 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
 
 def test_a_deploy_before_release_ships_the_trial_image_of_the_exact_commit_and_marks_its_record(tmp_path, repo):
     repo, shas = repo
+    shas = {**shas, 'main': release_commit(repo, '0.7.14')}
     env, host = fake_host(tmp_path, shas)
-    env['VERSION'] = '0.7.14'
     result = subprocess.run(['sh', str(SCRIPT), '--before-release', shas['main']], cwd=repo, env=env,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
