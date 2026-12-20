@@ -84,7 +84,7 @@ def test_a_dv_hunt_unlikely_to_meet_a_passing_copy_in_its_budget_is_left_out(mon
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
 
     def hunts_drawn(bar):
-        monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None: (True, bar))
+        monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None, partner=False: (True, bar))
         skipped = {}
         options, projects = draw((common,), 0, skipped)[:2]
         kept = [option for option in options if projects[option.key].get('species') == common.species]
@@ -129,7 +129,7 @@ def test_a_dv_hunt_whose_species_has_no_dv_tail_is_priced_for_one_met_copy():
 
 def test_the_draw_prices_each_hunt_on_its_species_release_bar(monkeypatch):
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
-    monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None: (True, 0.001))
+    monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None, partner=False: (True, 0.001))
     skipped = {}
     options, projects = draw((common,), 0, skipped)[:2]
     # A bar that low leaves every hunt under the floor, so the draw's prices are read where it left them out.
@@ -146,7 +146,7 @@ def test_the_draw_prices_a_hunt_for_an_unheld_species_on_its_release_bar(monkeyp
     # No Pidgey is held, so no tail sets a chance: the release bar alone does, as the battle's rule keeps
     # only a met copy at least as rare as the copy its PC visit would release.
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
-    monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None: (True, 0.001))
+    monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None, partner=False: (True, 0.001))
     projects = draw((common,), 0, {})[1]
     unheld = [project for project in projects.values()
               if project.get('dv_hunt') and project['species'] == sid(16) and project.get('map') == MAPS['ROUTE_1']]
@@ -159,7 +159,7 @@ def test_a_trainee_waits_only_for_a_hunt_the_draw_offers(monkeypatch):
     trainee = mon(species=sid(113), level=50, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
 
     def trains(bar):
-        monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None: (True, bar))
+        monkeypatch.setattr(collection, 'hunt_rating', lambda s, species, rated=None, partner=False: (True, bar))
         projects = draw((trainee,), 0)[1]
         return any(project['method'] == 'train' and project['parent'] == trainee.species
                    for project in projects.values())

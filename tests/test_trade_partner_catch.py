@@ -1,6 +1,6 @@
 """A ready in-game trade with no copy it may give asks for a catch of the species it wants. The draw offers
-that catch as needed, not as a better-copy hunt that waits for a League lap, and the battle keeps the copy
-it meets, so the trade is taken. A Red save with every fighter at level 100 and a full purse once drew
+that catch as a partner hunt, never a comeback that waits for a League lap, and the battle keeps the first
+copy it meets, so the trade is taken. A Red save with every fighter at level 100 and a full purse once drew
 nothing for 13 minutes beside three ready trades, since a lap was not offered and each catch it needed was a
 spent DV hunt, which runs only in a lap's turn.
 """
@@ -11,6 +11,7 @@ from unittest.mock import Mock
 from pokesim.investment import SEARCH_BUDGET
 from pokesim.policies.collection import BELOW_LAP, Collection, picker_group
 from pokesim.policies.navigation import Navigator
+from pokesim.ram import StoredMon
 from pokesim.strategy_data import ITEMS, MAPS, WORLD
 from test_collection import sid, state
 from test_strategy import mon
@@ -65,7 +66,8 @@ def test_a_ready_trade_with_no_copy_to_give_draws_a_needed_catch_of_the_asked_sp
     _, options, projects, skipped = draw(SPENT, SEARCH_BUDGET)
     catches = partner_catches(options, projects)
     assert catches, 'the draw left the ready trade with no way to a partner'
-    assert all(project['needed_capture'] and not project.get('dv_hunt') and not project.get('comeback')
+    # A hunt for the trade's give, never a comeback, and the first copy met will do.
+    assert all(project['partner'] and not project.get('comeback') and project['hunt_chance'] == 1
                for project in catches)
     assert all(picker_group(project, '', SPENT.owned)[1].endswith('(partner needed)') for project in catches)
     # No catch of the asked species is left out for want of a lap.
@@ -81,6 +83,31 @@ def test_the_battle_keeps_the_plainest_copy_a_partner_catch_meets():
     assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) == sid(ASKED)
     # Outside a partner catch the same copy is no better than the one held, so it is left.
     c.project = dict(c.project, partner=False, needed_capture=False, dv_hunt=True)
+    assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) is None
+
+
+def boxed(position, dvs):
+    return StoredMon(1, position, sid(16), 30, '', (33,), 8000, dvs, (0,) * 5, trainer_id=1)
+
+
+# Every box full. The only copies that may go are spares rarer than any plain copy a battle meets, so a
+# better-copy catch's PC visit would release a rarer copy than it brings.
+SPARES = (boxed(0, (15, 15, 15, 15, 15)), boxed(1, (15, 15, 15, 14, 15)), boxed(2, (15, 15, 14, 15, 15)))
+FULL = replace(SPENT, box_counts=(20,) * 12, stored_details=SPARES,
+               stored_pokemon=tuple((p.box, p.species, p.level, p.nick) for p in SPARES))
+
+
+def test_with_every_box_full_the_partner_catch_opens_and_its_battle_keeps_the_plainest_copy():
+    # The give is handed over at once, so the release its visit adds pays for what the trade brings.
+    # The Red stall save's PC was full, and a test of the worst wild copy refused every partner catch.
+    _, options, projects, skipped = draw(FULL, SEARCH_BUDGET)
+    catches = [project for project in partner_catches(options, projects) if project.get('partner')]
+    assert catches and all(project['hunt_chance'] == 1 for project in catches)
+    c = collection(FULL, SEARCH_BUDGET)
+    c.project = catches[0]
+    battle = replace(FULL, in_battle=1, battle_type=0)
+    assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) == sid(ASKED)
+    c.project = dict(c.project, partner=False)
     assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) is None
 
 

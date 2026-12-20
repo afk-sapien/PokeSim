@@ -137,11 +137,11 @@ def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
     tiles and a catch, holds the targets the hunt may meet, per_target frames each. The hunt is worth
     values.hunt_catch and takes passing_frames. A species with no tail has no copy held, so any copy the
     PC keeps passes and lowers a tail of 1: chance 1, or the release bar when the catch's PC visit would
-    release a copy (hunt_chance). A hunt the PC would keep no copy from never gets here (offers leaves it
-    out with KEEPS_NONE).
+    release a copy (hunt_chance). A partner hunt (offers) has no best to beat either, since its copy is the
+    trade's give. A hunt the PC would keep no copy from never gets here (offers leaves it out with KEEPS_NONE).
     """
     sid = project['species']
-    if tails.get(sid) is None:
+    if tails.get(sid) is None or project.get('partner'):
         odds, chance = 1.0, (bars or {}).get(sid, 1.0)
     else:
         odds, chance = tails[sid] / 100, hunt_chance(tails, sid, bars)
@@ -226,13 +226,14 @@ def _with_new(s, species, dvs, rated=None, partner=False):
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 
 
-def hunt_rating(s, species, rated=None):
+def hunt_rating(s, species, rated=None, partner=False):
     """For a DV hunt's ``species``, rated once with a perfect wild copy: whether the PC would keep that copy
     (improves), so that a met copy can pass at all, and the release bar a kept copy must not be above
-    (pcvalue.release_bar), or None for no bar. ``rated`` is as in improves."""
+    (pcvalue.release_bar), or None for no bar. ``rated`` is as in improves and ``partner`` as in
+    catch_worth."""
     from .. import pcvalue
     from .team import storage_headroom
-    rows = _with_new(s, species, PERFECT_WILD, rated)
+    rows = _with_new(s, species, PERFECT_WILD, rated, partner)
     keep = improves(s, species, PERFECT_WILD, lambda extra: rows)
     if not keep or not hasattr(s, 'box_counts'):
         return keep, None
@@ -617,6 +618,8 @@ def picker_group(project, title, owned):
         if project.get('upgrade_evolution'):
             return ('evolve_better', sid), f'Better {who} (evolve {name(project["parent"])})'
         return ('evolve', sid), f'Evolve {name(project["parent"])} into {who}'
+    if project.get('partner'):
+        return ('needed', sid), f'Catch another {who} (partner needed)'
     if project.get('dv_hunt'):
         return ('better', sid), f'Better {who} (DV hunt)'
     if dex(sid) not in owned:
@@ -1023,8 +1026,8 @@ class Collection:
         passes with hunt_chance from ``tails`` and ``bars``, and the hunt stays only while F, its chance of a
         passing copy inside ``bound`` frames less the walk and a catch, is above PASS_FLOOR (hunt_terms, or
         ``terms`` when the caller has them). A species with no tail has no chance to price, so its DV hunt
-        stays and its comeback does not."""
-        if tails.get(project['species']) is None:
+        stays and its comeback does not. A partner hunt is priced by its release bar alone (hunt_terms)."""
+        if tails.get(project['species']) is None and not project.get('partner'):
             return UNRATED if project.get('comeback') else None
         terms = terms or hunt_terms(project, travel, tails, bars, self.wild, bound)
         return UNLIKELY if terms[3] <= PASS_FLOOR else None
@@ -1160,17 +1163,16 @@ class Collection:
         left standing (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
         self.peer_demand = dict(requests)
 
-    def keeps_worst_copy(self, s, species, rated=None, partner=False):
+    def keeps_worst_copy(self, s, species, rated=None):
         """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt
         may meet (pcvalue.WORST_WILD), with the PC rated as the next release rates it. A hunt for a copy a
         linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
         once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
         test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
         and one free box slot, where the battle keeps only an upgrade. Gen II's release.keeps_worst_copy is
-        the same test. ``rated`` is as in improves and ``partner`` as in catch_worth."""
+        the same test. ``rated`` is as in improves."""
         from ..pcvalue import WORST_WILD
-        return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra)),
-                           partner=partner).keep
+        return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra))).keep
 
     def repeat_target(self, species, map_id=None, snapshot=None, dvs=None, rated=None, watch=None):
         """The species a wild battle should catch as a repeat, or None.
@@ -1198,7 +1200,7 @@ class Collection:
             # ends a hunt or closes a return.
             wild = snapshot.in_battle == 1
             if (wild and project.get('needed_capture') and project.get('repeat') and target == project.get('species')
-                    and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species, partner=partner)):
+                    and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species)):
                 # A hunt for a linked adventure's copy whose battle runs from its target ends once out of the
                 # battle (observe), with its frames booked, rather than at its budget.
                 project['unkept'] = True
@@ -1442,9 +1444,10 @@ class Collection:
             log.info(budget_line(project, f'ended ({reason})', spent))
 
     def record_quality_search(self):
-        """Count an ending DV hunt against its species' searches."""
+        """Count an ending DV hunt against its species' searches. A partner hunt is not a search for a
+        better copy, so it counts none."""
         project = self.project or {}
-        if project.get('species') and project.get('dv_hunt'):
+        if project.get('species') and project.get('dv_hunt') and not project.get('partner'):
             key = str(project['species'])
             self.quality_searches[key] = min(SEARCH_BUDGET, self.quality_searches.get(key, 0) + 1)
 
@@ -2037,8 +2040,8 @@ class Collection:
                 leaves[key] = leaves_wild(s.party, s.items, sid, source['level'], source['map'])
             return leaves[key]
 
-        # Each DV hunt species' hunt_rating, and each requested or partner species' keeps_worst_copy, by species.
-        hunted, kept, partnered = {}, {}, {}
+        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
+        hunted, kept = {}, {}
 
         rated = cache(partial(self.pc_rated, s))
 
@@ -2123,30 +2126,29 @@ class Collection:
                     # then ran from each copy no rarer than the held ones.
                     if dex(sid) in s.owned and self.demand().get(dex(sid)) and sid not in kept:
                         kept[sid] = self.keeps_worst_copy(s, sid, catch_rated)
-                    # The species a ready trade asks for while no held copy may go is needed too, so the
-                    # trade never waits on a DV hunt's turn. Its battles keep the copy they meet as the
-                    # trade's give (catch_worth), and it opens only while they would.
-                    if dex(sid) in s.owned and sid in partners and sid not in partnered:
-                        partnered[sid] = self.keeps_worst_copy(s, sid, catch_rated, partner=True)
-                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False) or partnered.get(sid, False)
-                    if partnered.get(sid):
-                        project['partner'] = True
+                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False)
                 if mode in REPEATABLE and dex(sid) in s.owned:
                     # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
                     # copy must pass that one's tail and the next draw prices it so (candidate).
                     project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1,
                                    dv_hunt=not project['needed_capture'])
+                    if project['dv_hunt'] and sid in partners:
+                        # The species a ready trade asks for while no held copy may go (partners_wanted). Its
+                        # battles keep a copy as the trade's give (catch_worth), with no held best to beat,
+                        # and it is never a comeback, so the trade never waits for a League lap.
+                        project['partner'] = True
                     if project['dv_hunt']:
                         # A hunt no met copy can pass has no chance to price, so it is left out. Read at
                         # each draw, it comes back once the held best leaves or loses its rank. With no
                         # copy held there is no best to beat, so the PC keeps none at all, as when every
                         # box is full, and the hunt says so.
                         if sid not in hunted:
-                            hunted[sid] = hunt_rating(s, sid, catch_rated)
+                            hunted[sid] = hunt_rating(s, sid, catch_rated, sid in partners)
                         if not hunted[sid][0]:
                             skip(project, KEEPS_NONE if best_tails.get(sid) is None else NO_BETTER)
                             continue
-                    if project['dv_hunt'] and self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET:
+                    if (project['dv_hunt'] and not project.get('partner')
+                            and self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET):
                         # A species gets SEARCH_BUDGET searches for a better copy in all, wherever it is
                         # found, as in Gen II (gen2/postgame.py). Each place keeps its own budget and
                         # stand-down, so without this a hunt whose hooked copies never beat the held ones
@@ -2217,8 +2219,8 @@ class Collection:
         bars = {sid: bar for sid, (_, bar) in hunted.items() if bar is not None}
         # A copy waits for a better one only while a hunt for one is offered (training_investment), so a hunt
         # the floor leaves out counts as none. A comeback comes only past the search budget, where nothing
-        # waits for it.
-        huntable = {p['species'] for p in candidates if p.get('dv_hunt') and not p.get('comeback')
+        # waits for it, and a partner hunt's copy is the trade's give.
+        huntable = {p['species'] for p in candidates if p.get('dv_hunt') and not p.get('comeback') and not p.get('partner')
                     and self.hunt_refusal(p, travel.get(p['key']), best_tails, bars,
                                           hunt_bound(p, travel.get(p['key']), self.wild)) is None}
         counts = Counter(sid for sid, level, box in held)

@@ -582,7 +582,7 @@ def reserve_allows(rows, room, *, missing=False):
     ``room`` allows every catch."""
     if room is None or room > UPGRADE_RESERVE or upgrade(rows):
         return True
-    return missing and any(row is not rows[-1] for row in releases(rows, 1))
+    return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
 
 # The help request both gens raise when a missing entry is left uncaught for want of a slot.
@@ -652,22 +652,25 @@ def added_release(rows, needed, active_box=None):
 
 def pushes_out(rows, needed, active_box=None):
     """Whether the visit ``releases`` would make with the new copy last in ``rows`` takes that copy,
-    or adds a release (added_release) it may not go for (may_go_for)."""
+    or adds a release (added_release) it may not go for (may_go_for). A ready trade's give, a copy with
+    a plan role (collection.catch_worth), is handed over at once, so the release it adds pays for the
+    Pokémon the trade brings and its own rarity is not compared."""
     if needed <= 0:
         return False
     new = rows[-1]
     if any(row is new for row in releases(rows, needed, active_box)):
         return True
     added = added_release(rows, needed, active_box)
-    return added is not None and not may_go_for(added, new.rarity)
+    return added is not None and not may_go_for(added, None if new.entry.role else new.rarity)
 
 
 def release_bar(rows, needed, active_box=None):
     """The rarity a new copy, last in ``rows``, must not be above for the visit it brings to release no
     rarer copy (pushes_out): the rarity of the release the catch adds (added_release), or None when the
-    visit adds none, or adds the new copy, a request or a copy with no DVs to rate."""
+    visit adds none, or adds the new copy, a request or a copy with no DVs to rate, or the new copy is a
+    trade's give."""
     added = added_release(rows, needed, active_box)
-    if added is None or added is rows[-1] or may_go_for(added, math.inf):
+    if added is None or added is rows[-1] or rows[-1].entry.role or may_go_for(added, math.inf):
         return None
     return added.rarity
 

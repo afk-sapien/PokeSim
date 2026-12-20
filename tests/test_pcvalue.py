@@ -538,6 +538,20 @@ def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
     assert judge(better, alone, headroom=BOX_RESERVE).replaces == (alone[0],)
 
 
+def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
+    # A ready trade's give is handed over at once, so the release its visit adds pays for the Pokémon the
+    # trade brings: the plainest copy met is kept, and no release bar holds the hunt for it back.
+    rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    held = [*pidgeys, mon(19, (0, 2), dvs=common)]
+    plain = mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0))
+    assert not pcvalue.verdict(rate([*held, plain]), needed=2).keep
+    rows = rate([*held, mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0), role=True)])
+    found = pcvalue.verdict(rows, needed=2)
+    assert found.keep and found.reason == 'Plan role'
+    assert pcvalue.release_bar(rows, 2) is None
+
+
 def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
     rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
     pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
