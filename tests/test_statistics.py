@@ -146,7 +146,8 @@ def test_stats_routes_are_scoped_and_entries_do_not_load_charts(tmp_path):
     assert len(result.pop('milestone_records')['milestones']) == 7
     assert result.pop('recent')['day']['catches'] is None
     assert result.pop('hunt') is None
-    assert result.pop('highlights') == {'battle': None, 'dvs': None}
+    assert result.pop('highlights') == {'level100': None, 'strongest': [], 'battle': None,
+                                        'perfect': [], 'perfect_count': 0, 'dvs': None}
     records = result.pop('collection_records')
     assert records['perfect_found'] == 0
     assert records['fair_wild_dvs'] is False
@@ -337,6 +338,36 @@ def test_recent_window_since_the_last_visit_counts_from_that_moment(tmp_path):
     assert periods['day']['registered'] == 5
     # A visit stamped after now, from a clock set ahead, is an empty window.
     assert statistics.recent(store, now=130000, since=140000)['last']['registered'] == 0
+    assert 'previous' not in periods['last']
+
+
+def test_recent_windows_compare_with_the_one_before_only_where_the_record_covers_it(tmp_path):
+    from pokesim import shiny
+    from pokesim.state import kv, tracking
+    day = statistics.DAY
+    now = 100 * day
+    store = Store(tmp_path)
+    with store.db as db:
+        db.executemany('INSERT INTO progress(ts,badges,owned,league,level100) VALUES (?,0,?,?,?)',
+                       [(now - 20 * day, 100, 10, 40), (now - 10 * day, 110, 30, 44),
+                        (now - 3 * day, 120, 50, 47), (now - 1000, 121, 60, 48)])
+        kv.put(db, shiny.KEY, {**shiny.empty(), 'available': True, 'started_at': now - 20 * day})
+        for name, kind, age in [('a', 'acquired', 2), ('b', 'seen', 5), ('c', 'acquired', 9)]:
+            tracking.add_shiny(db, 1, kind, name, 129, now - age * day)
+    periods = statistics.recent(store, now=now)
+    week = periods['week']
+    assert (week['registered'], week['league'], week['level100'], week['shinies']) == (11, 30, 4, 1)
+    previous = week['previous']
+    assert (previous['since'], previous['until']) == (now - 14 * day, now - 7 * day)
+    assert (previous['registered'], previous['league'], previous['level100'], previous['shinies']) == (10, 20, 4, 1)
+    # The day before had no new progress row, so its changes are none rather than unknown.
+    assert (periods['day']['previous']['registered'], periods['day']['previous']['league']) == (0, 0)
+    # No record reaches back 60 days, so the month has nothing to set beside it.
+    month = periods['month']
+    assert month['shinies'] == 2 and month['registered'] == 21
+    assert all(month['previous'][key] is None for key in ('registered', 'league', 'level100', 'shinies', 'catches'))
+    # Catches are not tracked here, so no window counts them.
+    assert week['catches'] is None and previous['catches'] is None
 
 
 def journal_entries(store, now):
@@ -363,10 +394,12 @@ def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_pat
 
     def titles(key):
         return [row['title'] for row in periods[key]['moments']]
-    # A League result is counted above the list, and a level the journal logs low is not a moment.
+    # A League result is counted in the totals, and a level the journal logs low is not a moment.
     assert titles('day') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Pidgeotto evolved into Pidgeot!']
-    # A badge outranks a newer entry. The list shows its three newest first.
-    assert titles('week') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Beat Brock! Got the Boulder Badge']
+    assert titles('week') == ['Caught Scyther!', 'Traded Abra for Mr. Mime', 'Pidgeotto evolved into Pidgeot!',
+                              'Beat Brock! Got the Boulder Badge']
+    # One entry of each kind, newest first, up to MOMENTS of them.
+    assert titles('month') == titles('week') + ['Togepi hatched from its Egg']
     assert titles('last') == ['Caught Scyther!']
     assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title'}
     # Each kind is one lookup in its index, however long the journal grows.

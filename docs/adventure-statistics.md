@@ -1,14 +1,23 @@
 # Adventure statistics
 
 Journal contains the event log. Stats has its own main navigation tab with
-Overview, Pokémon, and Items pages. The overview opens with milestone times,
-recent progress, and two collection highlights. Collection details,
-activity totals, existing trend charts, return visits, and Marathon records sit
-in visible sections with clear headings. Journal does not load these charts. Older `/journal/stats` links redirect to `/stats`.
+Overview, Pokémon, and Items pages, whose tabs sit in the page header under the
+main navigation. The overview covers one adventure and reads top to bottom: Right
+now, The long run, Lately, Rare finds, then More detail, one list of closed rows
+that each show a headline and open to a dense table. Collection details,
+activity totals, trend charts, return visits, money and time by goal, and
+Marathon records live there. Journal does not load these charts. Older
+`/journal/stats` links redirect to `/stats`.
 
 ## Right now
 
-The page opens with the goal Live shows and where the adventure is. While a
+A dark block opens the page with one health line, the goal Live shows, where the
+adventure is and its last achievement, with the party beside it. The health line
+reads the live state only, in the Live page's words: Healthy, Waiting,
+Recovering, Stuck? with the game minutes since the last progress, Paused, In your
+control, or Stopped. No stall history is kept, so the line never claims a quiet
+stretch. A stopped adventure shows "Not playing right now.", where it was saved
+and its last achievement. While a
 partner trains toward a level, the line under the goal reads "Level X of Y" from
 its current level. A battle step such as "Use TACKLE" stays on Live. The last
 achievement's age reads in hours up to two days, then in days, and past about 60
@@ -28,17 +37,44 @@ The Party section shows who is travelling, from the same live state as Live and
 with the same cards, cut down to the portrait, name, level and experience to the
 next level. An Egg shows its egg cycles and about 256 steps for each. Moves,
 stats and DVs stay on Live and in the PC. Only the cards the party fills are
-drawn, with a count beside the heading. A full party sits 3 by 2 on a wide
-screen, 2 by 3 on a narrow one and in one column on a phone.
+drawn, with a count beside the heading. Each card puts the species beside the
+nickname, or under it when both do not fit. A full party sits two across beside
+the goal on a wide screen, two across under it on a laptop and in one column on
+a tablet or phone.
+
+## The long run
+
+The goals that end come in the order an adventure meets them: gym badges,
+Pokédex registered, then species raised to level 100. The first one still moving
+gets the big number, its meter and its change over the last 7 days. Finished ones
+shrink to a ticked strip with the simulated playtime they were first reached at.
+When every one is finished, League wins take the big number. League wins and
+simulated playtime sit beside it. Playtime and League wins use the same sources
+as Live. The playtime plus sign means the app inherited a cartridge clock that
+had already reached its limit. No pace or finish estimate is shown, since the
+records give no rate the page could stand behind.
+
+## Lately
+
+Lately sets the period's notable moments beside its totals, with one switch for
+the period. The details of both are under [Recent progress and
+highlights](#recent-progress-and-highlights). Each total stands against the
+period before it, as a change or "same", only when the record covers the whole
+period before.
+
+## Rare finds
+
+Shinies, perfect stats and the strongest Pokémon sit side by side with one shape:
+two or three figures, up to three rows, then a footer. Held means in the party or
+a PC box now. Perfect rows list the perfect Pokémon held, and Strongest lists the
+top three by Battle Power with the count at level 100.
 
 ## Overview and shared totals
 
-The overview shows simulated playtime, League wins, Pokémon held, catches tracked,
-perfect finds, and shiny acquisitions. Playtime and League wins use the same
-sources as Live. The playtime plus sign means the app inherited a cartridge clock
-that had already reached its limit. Pokémon held includes the party and every PC
-box. Activity details show areas explored, current money, battles entered, and
-steps from the same completed-step tracker used for return visits.
+The More detail rows show Pokémon held, catches tracked, perfect finds, and shiny
+acquisitions. Pokémon held includes the party and every PC box. Activity details
+show areas explored, current money, battles entered, and steps from the same
+completed-step tracker used for return visits.
 
 ## Milestone times
 
@@ -61,8 +97,11 @@ invented acquisition time.
 
 ## Recent progress and highlights
 
-The 24-hour and 7-day choices use real-world time windows. They show tracked
-catches, League wins, and net changes in registered and level-100 species. Queries
+The 24-hour, 7-day and 30-day choices use real-world time windows. They show
+tracked catches, League wins, shinies acquired, and net changes in registered and
+level-100 species. Each window but Since last visit also sends `previous`, the
+same totals for the window before it, when the records cover all of that window.
+Up to five moments are named for the period. Queries
 use the original database records rather than the bounded chart response. A
 period starting before tracking began is labeled partial, with the available
 starting dates. Negative collection changes remain visible after a new run.
@@ -83,10 +122,10 @@ with every win, so a catch or an evolution is not pushed off by them. The Journa
 keeps every gift. Gold, Silver and Crystal title every custom gift alike, so their
 one mythical gift is left out of the moments too.
 
-Two highlights identify the strongest currently held Pokémon by Battle Power
-and the highest DV score. Links open the corresponding species in the PC, sorted
-by the relevant rating. Ties follow current party and PC order. Unknown ratings
-are excluded and an incomplete comparison is labeled.
+Rare finds lists the three strongest currently held Pokémon by Battle Power, with
+the count held at level 100, and the perfect Pokémon held. Its links open the PC
+sorted by the relevant rating. Ties follow current party and PC order. Unknown
+ratings are excluded.
 
 ## Collection activity
 
@@ -184,20 +223,6 @@ These records follow the adventure's policy checkpoint, so restoring an older
 checkpoint also restores its race records. The lifetime finishes chart above
 uses durable journal entries. See [Kanto Marathon](marathon.md) for the course
 and timing rules.
-
-## Adventures side by side
-
-Near the bottom of the overview, a table lists each adventure you may open, in
-the Library's order, with the species registered against that game's own
-Pokédex, its level 100 species, its shinies held and its League wins. The
-adventure you are viewing is marked Current. Nothing is ranked. A stopped
-adventure shows the figures its worker last sent, with the date they were saved.
-
-The table reads the same adventure list as the switcher and the small figures
-each worker sends with its summary, never another adventure's full statistics.
-It shows only the adventures your account can already see, leaves out archived
-ones, and hides when fewer than two remain. View links and a standalone install
-do not show it.
 
 ## Pokémon and item records
 

@@ -1,0 +1,286 @@
+/* Stats overview: one adventure, read top to bottom.
+
+   Right now, the long run, lately, rare finds, then more detail closed until it is wanted.
+   Every class here starts with ov- so nothing leaks into the shared panel styles, and every
+   size comes from tokens.css: space on the 4px grid, the display face at 16, 24, 32 or 40 only. */
+
+.ov {
+  /* The goal bezel's lit readouts. The bezel is near black in both themes, so one value serves. */
+  --bezel-lit: #DCE3BF;
+  --bezel-lamp: #5FBF6E;
+  --bezel-cell: #2A2F20;
+  padding-bottom: var(--s7);
+}
+
+/* ---- type ---- */
+.ov-px { font-family: var(--font-panel); font-weight: 400; text-transform: uppercase; letter-spacing: .04em; line-height: 1; }
+.ov-px16 { font-size: 16px; }
+.ov-px24 { font-size: 24px; }
+.ov-px32 { font-size: 32px; }
+.ov-px40 { font-size: 40px; }
+.ov-label { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.ov-dim { color: var(--ink-3); }
+.ov-num { font-variant-numeric: tabular-nums; }
+/* One class of weight, so any later class rule (.ov-foot, .ov-empty) sets its own spacing. */
+.ov :where(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
+.ov ul, .ov ol { list-style: none; }
+.ov a { color: var(--link); }
+
+/* ---- page head: title, one line about the adventure, the stats pages as keys ---- */
+.ov-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); padding: var(--s6) 0 var(--s5); }
+.ov-head p { margin-top: var(--s3); color: var(--ink-2); font-size: var(--f-body); line-height: 1.5; }
+.ov-keys { display: flex; }
+.ov-key { height: 32px; padding: 0 var(--s4); display: flex; align-items: center; color: var(--ink-2); text-decoration: none;
+  background: var(--panel-2); border: 1px solid var(--rule); box-shadow: var(--key-inset); font: 13px/1 var(--font-text);
+  cursor: pointer; white-space: nowrap; }
+.ov-key + .ov-key { border-left: 0; }
+.ov-key:hover { color: var(--ink); }
+.ov-key[aria-current], .ov-key[aria-pressed="true"] { background: var(--ink); color: var(--panel); box-shadow: none; }
+.ov-keys--page .ov-key { height: 40px; padding: 0 var(--s5); }
+/* The status rides on the subline, so its going away moves nothing below it. */
+.ov-status:empty { display: none; }
+.ov-status { margin-left: var(--s3); font-size: 13px; color: var(--ink-3); }
+
+/* ---- sections ---- */
+.ov-sec { margin-bottom: var(--s7); }
+.ov-sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 32px; margin-bottom: var(--s3); }
+.ov-sec-head > .ov-label { text-align: right; }
+.ov-panel { background: var(--panel); border: 1px solid var(--rule); box-shadow: var(--key-inset); }
+.ov-note { margin-top: var(--s3); font-size: 13px; line-height: 20px; color: var(--ink-3); max-width: 80ch; }
+.ov-note:empty { display: none; }
+
+/* A meter counts in 8px cells, never a smooth bar. --v is the share lit. */
+.ov-meter { position: relative; height: 12px; background: var(--cell-off); --bg: var(--panel); }
+.ov-meter > i { display: block; height: 100%; width: var(--v, 0%); width: round(down, var(--v, 0%), 8px); background: var(--signal-lamp); }
+.ov-meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 6px, var(--bg) 6px 8px); }
+.ov-meter--thin { height: 8px; }
+.ov-meter--ok > i { background: var(--ok-lamp); }
+
+/* Portraits are the cartridge's 56px art, at full size in the party and at half size in a row. */
+.ov-spr { display: block; flex: none; width: 56px; height: 56px; background: var(--plate); border: 1px solid var(--rule); overflow: hidden; }
+.ov-spr img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.ov-spr--s { width: 28px; height: 28px; border: 0; }
+.ov-spr--egg::after { content: "Egg"; display: grid; place-items: center; height: 100%; font: 11px/1 var(--font-mono); color: var(--plate-ink); }
+.ov-tag { display: inline-block; font: 11px/16px var(--font-mono); padding: 0 6px; border: 1px solid var(--signal); color: var(--signal); vertical-align: 2px; white-space: nowrap; }
+.ov-tag--ok { border-color: var(--ok); color: var(--ok); }
+
+/* ---- 1. right now ---- */
+.ov-now { display: grid; grid-template-columns: 5fr 7fr; }
+.ov-now > * { min-width: 0; }
+.ov-goal { background: var(--bezel); color: var(--bezel-ink); padding: var(--s5); display: flex; flex-direction: column; --bg: var(--bezel); }
+.ov-health { display: flex; align-items: center; gap: var(--s2); font-size: 13px; line-height: 20px; }
+.ov-health b { color: var(--bezel-lit); font-weight: 600; }
+.ov-lamp { width: 8px; height: 8px; display: inline-block; flex: none; background: var(--bezel-ink); box-shadow: 0 0 0 1px var(--rule); }
+.ov-health[data-health="ok"] .ov-lamp { background: var(--bezel-lamp); box-shadow: 0 0 6px var(--bezel-lamp); }
+.ov-health[data-health="warn"] .ov-lamp { background: #DDB350; box-shadow: 0 0 6px #DDB350; }
+.ov-health[data-health="off"] .ov-lamp { background: transparent; box-shadow: inset 0 0 0 1px var(--bezel-ink); }
+.ov-goal h3 { color: var(--bezel-lit); line-height: 40px; margin: var(--s5) 0 var(--s4); overflow-wrap: anywhere; }
+.ov-goal .ov-meter { background: var(--bezel-cell); }
+.ov-meter-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s4); color: var(--bezel-lit); }
+.ov-meter-row[hidden] { display: none; }
+.ov-goal-note { font-size: 13px; line-height: 20px; color: var(--bezel-ink); }
+.ov-goal-note:empty { display: none; }
+.ov-meter-row + .ov-goal-note { margin-top: var(--s3); }
+.ov-goal dl { margin-top: auto; padding-top: var(--s5); display: grid; grid-template-columns: auto 1fr; gap: var(--s1) var(--s4); font-size: 13px; line-height: 20px; }
+.ov-goal dl > div { display: contents; }
+.ov-goal dl > div[hidden] { display: none; }
+.ov-goal dd { color: var(--bezel-lit); min-width: 0; overflow-wrap: anywhere; }
+.ov-party-wrap { display: flex; flex-direction: column; }
+.ov-party-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); padding: 0 var(--s5); height: 48px; border-bottom: 1px solid var(--rule-faint); }
+/* Three rows of two always, so a party arriving or shrinking leaves the block its size. */
+.ov-party { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, minmax(80px, 1fr)); grid-auto-rows: 1fr; }
+.ov-mon { display: grid; grid-template-columns: 56px 1fr; gap: var(--s1) var(--s4); align-items: center; align-content: center;
+  padding: var(--s3) var(--s5); border-bottom: 1px solid var(--rule-faint); min-height: 80px; min-width: 0; }
+.ov-mon:nth-child(odd) { border-right: 1px solid var(--rule-faint); }
+.ov-mon:nth-last-child(-n+2):nth-child(odd), .ov-mon:last-child { border-bottom: 0; }
+.ov-mon .ov-spr { grid-row: span 2; }
+.ov-mon-top { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
+.ov-mon-top .ov-px { white-space: nowrap; flex: none; }
+/* The nickname stays whole. When the species does not fit beside it, the species drops under it
+   instead, and each shortens only when its own line is too narrow for it alone. */
+.ov-mon-id { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s2); }
+.ov-mon-top .ov-mon-id > * { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-mon.is-training { background: var(--wash); box-shadow: inset 3px 0 0 var(--signal); }
+.ov-mon.is-training .ov-mon-top .ov-label { color: var(--signal); }
+.ov-mon.is-fainted .ov-mon-top .ov-label { color: var(--crit); }
+.ov-xp { display: grid; grid-template-columns: 1fr 88px; gap: var(--s3); align-items: center; }
+.ov-xp .ov-label { text-align: right; white-space: nowrap; }
+.ov-mon.is-training .ov-meter { --bg: color-mix(in srgb, var(--panel), var(--signal) 10%); }
+.ov-party-empty { grid-column: 1 / -1; padding: var(--s5); color: var(--ink-2); }
+
+/* ---- 2. the long run ---- */
+.ov-long { display: grid; grid-template-columns: 6fr 3fr 3fr; }
+.ov-long > div { padding: var(--s5); border-right: 1px solid var(--rule-faint); min-width: 0; }
+.ov-long > div:nth-child(3) { border-right: 0; }
+.ov-fig { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2) var(--s3); margin: var(--s3) 0 var(--s4); }
+.ov-long .ov-meter { margin-bottom: var(--s3); }
+.ov-long p { color: var(--ink-2); font-size: 13px; line-height: 20px; }
+.ov-done { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); align-items: center;
+  padding: var(--s3) var(--s5) !important; border-right: 0 !important; border-top: 1px solid var(--rule-faint);
+  background: var(--panel-2); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+/* Empty until the first answer, but already one line tall. */
+.ov-done:empty::before { content: "\00a0"; }
+.ov-done b { color: var(--ink); font-weight: 600; }
+.ov-done > span { display: flex; align-items: center; gap: var(--s2); }
+.ov-tick { width: 12px; height: 12px; background: var(--ok-lamp); flex: none; position: relative; }
+.ov-tick::after { content: ""; position: absolute; left: 3px; top: 1px; width: 4px; height: 7px; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(40deg); }
+.ov-open { width: 12px; height: 12px; flex: none; box-shadow: inset 0 0 0 2px var(--rule); }
+
+/* ---- 3. lately ---- */
+.ov-recent { display: grid; grid-template-columns: 7fr 5fr; }
+.ov-recent > * { min-width: 0; }
+.ov-feed { border-right: 1px solid var(--rule-faint); }
+.ov-row { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s5); border-bottom: 1px solid var(--rule-faint); text-decoration: none; color: inherit; }
+.ov-row:last-child { border-bottom: 0; }
+a.ov-row:hover { background: var(--panel-2); }
+.ov-row time { flex: none; width: 132px; white-space: nowrap; font: 12px/20px var(--font-mono); color: var(--ink-3); }
+.ov-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ov-val { margin-left: auto; text-align: right; white-space: nowrap; }
+.ov-delta { flex: none; width: 112px; text-align: right; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.ov-delta.is-up { color: var(--ok); }
+.ov-missing { font: 13px/20px var(--font-text); color: var(--ink-3); text-transform: none; letter-spacing: 0; }
+.ov-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 40px; padding: 0 var(--s5);
+  background: var(--panel-2); border-bottom: 1px solid var(--rule-faint); font-size: 13px; color: var(--ink-2); }
+.ov-sub-head > :last-child { text-align: right; }
+.ov-empty { padding: var(--s4) var(--s5); color: var(--ink-3); font-size: 13px; line-height: 20px; }
+.ov-empty[hidden] { display: none; }
+
+/* ---- 4. rare finds ---- */
+.ov-rare { display: grid; grid-template-columns: repeat(3, 1fr); }
+.ov-rare > section { border-right: 1px solid var(--rule-faint); display: flex; flex-direction: column; min-width: 0; }
+.ov-rare > section:last-child { border-right: 0; }
+.ov-rare h3 { padding: var(--s5) var(--s5) 0; }
+.ov-figs { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s6); padding: var(--s4) var(--s5) var(--s5); border-bottom: 1px solid var(--rule-faint); }
+.ov-figs > div { display: flex; flex-direction: column; gap: var(--s2); }
+.ov-figs .is-lead { color: var(--signal); }
+.ov-figs .is-lead .ov-label { color: var(--signal); }
+.ov-rare ul { border-bottom: 1px solid var(--rule-faint); }
+.ov-rare .ov-row { padding-left: var(--s5); }
+.ov-rare .ov-row .ov-label { margin-left: auto; text-align: right; white-space: nowrap; }
+.ov-rare .ov-row > span:not(.ov-label) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-foot { margin-top: auto; padding: var(--s3) var(--s5); font-size: 13px; line-height: 20px; color: var(--ink-3); }
+
+/* ---- 5. more detail ---- */
+.ov-more > details { border-bottom: 1px solid var(--rule-faint); }
+.ov-more > details:last-child { border-bottom: 0; }
+.ov-more > details[hidden] { display: none; }
+.ov-more summary { display: flex; align-items: center; gap: var(--s3); min-height: 48px; padding: var(--s2) var(--s5); cursor: pointer; list-style: none; }
+.ov-more summary::-webkit-details-marker { display: none; }
+.ov-more summary::before { content: ""; flex: none; width: 8px; height: 8px; border: solid var(--signal); border-width: 0 2px 2px 0; transform: rotate(-45deg); margin-right: var(--s1); }
+.ov-more details[open] > summary::before { transform: rotate(45deg) translate(-2px, -2px); }
+.ov-more details[open] > summary { background: var(--panel-2); border-bottom: 1px solid var(--rule-faint); }
+.ov-more summary:hover { background: var(--panel-2); }
+.ov-more summary h3 { flex: none; }
+.ov-more summary .ov-label { margin-left: auto; text-align: right; }
+.ov-body { padding: var(--s4) var(--s5) var(--s5); }
+.ov-body > p, .ov-body .ov-body-note { font-size: 13px; line-height: 20px; color: var(--ink-3); margin-top: var(--s3); max-width: 80ch; }
+.ov-body > p:empty { display: none; }
+.ov-body h4 { margin: 0 0 var(--s2); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ov-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ov-table th { text-align: left; font-weight: 400; font-size: 13px; color: var(--ink-3); padding: 0 var(--s4) var(--s2) 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.ov-table td { padding: var(--s2) var(--s4) var(--s2) 0; border-bottom: 1px solid var(--rule-faint); height: 36px; vertical-align: middle; }
+.ov-table tr:last-child td { border-bottom: 0; }
+.ov-table th:last-child, .ov-table td:last-child { padding-right: 0; }
+.ov-r { text-align: right !important; }
+.ov-table td .ov-meter { min-width: 160px; }
+.ov-kv { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s7); }
+.ov-kv > div { display: flex; justify-content: space-between; gap: var(--s4); align-items: center; min-height: 36px; border-bottom: 1px solid var(--rule-faint); font-size: 14px; }
+.ov-kv dt { color: var(--ink-2); }
+.ov-kv dd { font-variant-numeric: tabular-nums; text-align: right; }
+.ov-kv dd.ov-missing { font-size: 13px; }
+.ov-kv > div:nth-last-child(-n+2):nth-child(odd), .ov-kv > div:last-child { border-bottom: 0; }
+.ov-kv--one { grid-template-columns: 1fr; }
+.ov-kv--one > div:nth-last-child(2):nth-child(odd) { border-bottom: 1px solid var(--rule-faint); }
+.ov-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s7); }
+.ov-split > * { min-width: 0; }
+.ov-chart { display: grid; grid-template-columns: 200px 1fr; gap: var(--s5); align-items: end; }
+.ov-chart svg { width: 100%; height: 120px; display: block; background: var(--panel-2); border: 1px solid var(--rule-faint); }
+.ov-chart .ov-fig { margin: var(--s2) 0; }
+.ov-chart-line { fill: none; stroke: var(--signal); stroke-width: 2; }
+.ov-chart-area { fill: var(--wash); stroke: none; }
+.ov-chart-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s4); gap: var(--s4); flex-wrap: wrap; }
+.ov-chart-bar select { height: 32px; padding: 0 var(--s3); font: 13px/1 var(--font-text); color: var(--ink); background: var(--panel-2);
+  border: 1px solid var(--rule); box-shadow: var(--key-inset); max-width: 100%; }
+.ov-chart-bar label { display: flex; align-items: center; gap: var(--s2); }
+.ov-more-button { margin-top: var(--s3); }
+
+/* ---- narrow laptop and tablet ---- */
+/* Below the width where a ten-letter nickname and its level fit in a party row beside the goal, the
+   party goes under it, still two across. */
+@media (max-width: 1279px) {
+  .ov-now { grid-template-columns: 1fr; }
+}
+/* The totals keep their value and comparison columns by going under the moments. */
+@media (max-width: 1100px) {
+  .ov-recent { grid-template-columns: 1fr; }
+  .ov-feed { border-right: 0; border-bottom: 1px solid var(--rule); }
+  /* Three narrow rare-find columns put the nickname under the species rather than cut it. */
+  .ov-rare .ov-row > span:not(.ov-label) { white-space: normal; }
+}
+
+/* ---- tablet and phone ---- */
+/* Below the tablet width the rare finds and the party names no longer fit side by side, so every
+   section stacks. */
+@media (max-width: 860px) {
+  .ov-head { flex-direction: column; align-items: stretch; gap: var(--s4); padding: var(--s5) 0 var(--s4); }
+  .ov-head h1 { font-size: 24px; }
+  .ov-keys--page .ov-key { flex: 1; justify-content: center; padding: 0; }
+  .ov-sec { margin-bottom: var(--s6); }
+  .ov-sec-head { flex-wrap: wrap; }
+  .ov-sec-head > .ov-label { display: none; }
+  .ov-sec-head > .ov-keys { width: 100%; }
+  .ov-sec-head > .ov-keys .ov-key { flex: 1; justify-content: center; padding: 0 var(--s1); height: 40px; }
+  .ov-sub-head a { display: inline-flex; align-items: center; min-height: 40px; }
+  .ov-now, .ov-recent, .ov-rare, .ov-split { grid-template-columns: 1fr; }
+  .ov-goal { padding: var(--s4); }
+  .ov-goal h3 { margin: var(--s4) 0 var(--s3); font-size: 24px; line-height: 32px; }
+  .ov-goal dl { padding-top: var(--s4); }
+  .ov-party { grid-template-columns: 1fr; grid-template-rows: none; }
+  .ov-party-head { padding: 0 var(--s4); height: 40px; }
+  .ov-mon { padding: var(--s3) var(--s4); min-height: 72px; }
+  .ov-mon:nth-child(odd) { border-right: 0; }
+  .ov-mon:nth-last-child(-n+2):nth-child(odd) { border-bottom: 1px solid var(--rule-faint); }
+  .ov-mon:last-child { border-bottom: 0; }
+  /* The two side figures share a row while both fit and take a row each once one is too wide for
+     half, so a long playtime never runs past its cell. Their rules are top and left borders; the
+     panel clips the left one in the first column. */
+  .ov-long { display: flex; flex-wrap: wrap; overflow: hidden; }
+  .ov-long > div { padding: var(--s4); border-right: 0; }
+  .ov-long > div:first-child, .ov-long > .ov-done { flex: 1 1 100%; }
+  .ov-long > div:nth-child(2), .ov-long > div:nth-child(3) { flex: 1 1 0; min-width: max-content; margin-left: -1px;
+    border-top: 1px solid var(--rule-faint); border-left: 1px solid var(--rule-faint); }
+  /* Only the figure decides whether a side cell fits; its label and line wrap to the width it gets. */
+  .ov-long > div:nth-child(2) > :is(.ov-label, p), .ov-long > div:nth-child(3) > :is(.ov-label, p) { display: block; contain: inline-size; }
+  .ov-done { padding: var(--s3) var(--s4) !important; gap: var(--s1) var(--s5); }
+  .ov-feed { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .ov-row, .ov-sub-head, .ov-empty { padding-left: var(--s4); padding-right: var(--s4); }
+  /* Small enough that a 390 px phone keeps each half of the totals head on one line. */
+  .ov-sub-head { font-size: 12px; gap: var(--s2); }
+  .ov-row time { width: 64px; }
+  .ov-row time span { display: none; }
+  .ov-delta { width: auto; }
+  .ov-rare > section { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .ov-rare > section:last-child { border-bottom: 0; }
+  .ov-rare h3 { padding: var(--s4) var(--s4) 0; }
+  .ov-figs { padding: var(--s3) var(--s4) var(--s4); }
+  .ov-rare .ov-row { padding-left: var(--s4); }
+  .ov-foot { padding: var(--s3) var(--s4); }
+  .ov-more summary { padding: var(--s2) var(--s4); flex-wrap: wrap; row-gap: 0; }
+  .ov-more summary h3 { flex: 1 1 0; min-width: 0; }
+  .ov-more summary .ov-label { width: 100%; text-align: left; padding-left: 24px; margin: 0; }
+  .ov-body { padding: var(--s3) var(--s4) var(--s4); }
+  .ov-kv { grid-template-columns: 1fr; }
+  .ov-kv > div:nth-last-child(-n+2):nth-child(odd) { border-bottom: 1px solid var(--rule-faint); }
+  .ov-kv > div:last-child { border-bottom: 0; }
+  .ov-split { gap: var(--s5); }
+  .ov-chart { grid-template-columns: 1fr; gap: var(--s3); }
+  .ov-visits thead { display: none; }
+  .ov-visits tr { display: grid; grid-template-columns: 1fr auto; gap: var(--s1) var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--rule-faint); }
+  .ov-visits tr:last-child { border-bottom: 0; padding-bottom: 0; }
+  .ov-visits tr:first-child { padding-top: 0; }
+  .ov-visits td { border: 0; padding: 0; height: auto; }
+  .ov-visits td:nth-child(2) { text-align: right; }
+  .ov-visits td:nth-child(3) { grid-column: 1; grid-row: 2; align-self: center; }
+  .ov-visits td:nth-child(4) { grid-column: 2; grid-row: 2; font-size: 13px; color: var(--ink-3); }
+  .ov-table td .ov-meter { min-width: 0; }
+}

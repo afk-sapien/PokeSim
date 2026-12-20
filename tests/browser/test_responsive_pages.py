@@ -61,7 +61,7 @@ def test_game_pages_fit_intermediate_windows(page, game, width):
     tracker.flush(now=time.time())
     page.set_viewport_size({'width': width, 'height': 900})
     for path, ready in [('/pokedex', '.dex-card'), ('/journal', '#events'),
-                        ('/journal/stats', '#history-chart .progress-row'),
+                        ('/journal/stats', '#recent-list li'),
                         ('/trading', '#trade-connection-note')]:
         page.goto(url + path)
         expect(page.locator(ready).first).to_be_visible()
