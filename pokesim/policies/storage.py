@@ -54,14 +54,15 @@ class StorageController:
         linked adventures, ``rewards`` the League reward marks and ``requested`` the owner's release
         requests. An open DV hunt keeps its best copy (team.hunt_focus).
         """
-        stock, roles, gifts, demand = StorageController.plan_inputs(project, collection)
+        stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_target(snapshot, stock, avoid, partners, gifts, preferences, demand, rewards, requested, roles, favor,
                               team, hunt_focus(project))
 
     @staticmethod
-    def plan_inputs(project, collection=None):
+    def plan_inputs(project, collection=None, snapshot=None):
         """The stock species, role keys, gift species and copy demand the running plan gives a release.
-        Stock maps each species to 'plan' or, for a trade's give, 'trade'."""
+        Stock maps each species to 'plan' or, for a trade's give, 'trade'. The copy each wanted in-game
+        trade would hand over holds a role too (collection.trade_gives)."""
         project = project or {}
         stock = set(project.get('family', [project['parent']])) if project.get('method') in ('evolve', 'train') and project.get('parent') else set()
         if project.get('league_rotation') and not project.get('rotation_ready'):
@@ -70,6 +71,8 @@ class StorageController:
         if project.get('method') == 'trade':
             stock.setdefault(project['give'], 'trade')
         roles = {project['trainee_key']} if isinstance(project.get('trainee_key'), str) else set()
+        if snapshot is not None and hasattr(collection, 'trade_gives'):
+            roles |= collection.trade_gives(snapshot)
         return (stock, roles, collection.gift_species() if hasattr(collection, 'gift_species') else frozenset(),
                 collection.demand() if collection else {})
 
@@ -77,7 +80,7 @@ class StorageController:
     def rated(snapshot, project, preferences, collection=None, partners=frozenset(), rewards=frozenset(),
               requested=None, favor=None, extra=(), team=frozenset()):
         """Every Pokémon scored as release_target scores it, for the PC tab. ``extra`` adds rows."""
-        stock, roles, gifts, demand = StorageController.plan_inputs(project, collection)
+        stock, roles, gifts, demand = StorageController.plan_inputs(project, collection, snapshot)
         return release_rated(snapshot, preferences, roles, stock, partners, gifts, rewards, requested, demand, favor,
                              extra, team, hunt_focus(project))
 
