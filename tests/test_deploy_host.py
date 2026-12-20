@@ -100,6 +100,27 @@ def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_relea
     assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main'], *release]
 
 
+def test_before_release_drops_only_the_published_release_check_and_says_so(tmp_path, repo):
+    # The owner looks at a release version on the host before its GitHub release is out. The push runs on
+    # main still gate it: the fake gate fails here, and the deploy stops there.
+    repo, shas = repo
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'], version='0.7.14')
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main']]
+    assert (f'deploy: UNRELEASED: {shas["main"][:7]} deploys 0.7.14 before its GitHub release v0.7.14 '
+            '(--before-release); every other gate still holds') in result.stderr
+    assert result.returncode == 1
+    assert 'did not pass the release gate' in result.stderr
+
+
+def test_before_release_is_refused_for_a_dev_version(tmp_path, repo):
+    repo, shas = repo
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'])
+    assert result.returncode == 2
+    assert 'deploy: --before-release is for a release version, and 0.7.0.dev0 has no release to wait for' in result.stderr
+    assert not (tmp_path / 'bin' / 'gate').exists()
+
+
 def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
     repo, shas = repo
     for args in ([shas['main']], ['--rollback-to', shas['main']]):
@@ -306,6 +327,26 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert not (host / 'deploy.lock').exists()
+
+
+def test_a_deploy_before_release_ships_the_trial_image_of_the_exact_commit_and_marks_its_record(tmp_path, repo):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['VERSION'] = '0.7.14'
+    result = subprocess.run(['sh', str(SCRIPT), '--before-release', shas['main']], cwd=repo, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    tag = f'pokesim:0.7.14-local-{shas["main"][:7]}'
+    assert f'POKESIM_IMAGE={tag}' in (host / '.env').read_text(encoding='utf-8')
+    calls = (tmp_path / 'calls').read_text(encoding='utf-8')
+    # The image the trial ran ships as it is, so its revision label stays the exact commit.
+    assert f'-e REVISION={shas["main"]} {tag} ' in calls
+    assert '--build-arg' not in calls
+    note = 'deployed UNRELEASED, before the v0.7.14 GitHub release (--before-release), backup backups/pre-local-'
+    record = (host / 'deploy.log').read_text(encoding='utf-8').splitlines()[-1]
+    assert record.split()[1:3] == [shas['main'], tag]
+    assert note in record
+    assert f'deploy: {note}' in result.stdout
 
 
 def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_shipped_with_the_app_image(

@@ -307,7 +307,9 @@ the copy beside the games at a low CPU weight, tests the archive with `gzip -t` 
 copy. Nothing else in the app folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
 trial ran. It refuses a commit that fails `tools/release.py check-gates`, the gate merge, tag and
 publish run: its push runs on `main` must pass, and a release version's GitHub release must be
-published. It refuses a commit without a passing `tools/live_soak.py smoke` (see
+published. `--before-release` drops only that last check, so the owner can look at a release version on
+the host before it is public. Every other check still holds, it is refused for a dev version, and it
+prints `UNRELEASED` and writes it in its `deploy.log` line. It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
 not contain the one the host runs, read from the running image's revision label, so a
 deploy never drops work. Use `--rollback-to <full commit sha>` to deploy an older commit

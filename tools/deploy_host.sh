@@ -4,6 +4,7 @@
 # Usage: DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh <full commit sha>
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --rollback-to <full commit sha>
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --behind-main <full commit sha>
+#        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --before-release <full commit sha>
 #   DEPLOY_DIR    app folder on the host with compose.yaml and .env, required
 #   VERSION       image version, by default the version in pyproject.toml at that commit
 #   MIN_FREE_GB   free space the host and this machine must keep, by default 10
@@ -19,7 +20,9 @@
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
-# python-install.yml passed, and a release version's GitHub release is published. It needs a passing smoke from
+# python-install.yml passed, and a release version's GitHub release is published. --before-release drops only
+# that last check, so the owner can look at a release version on the host before it is public. It is refused
+# for a dev version, and it says UNRELEASED on its output and in its deploy.log line. It needs a passing smoke from
 # tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
@@ -50,14 +53,16 @@
 set -eu
 ROLLBACK=
 BEHIND_MAIN=
+BEFORE_RELEASE=
 while :; do
   case ${1:-} in
     --rollback-to) ROLLBACK=1; shift ;;
     --behind-main) BEHIND_MAIN=1; shift ;;
+    --before-release) BEFORE_RELEASE=1; shift ;;
     *) break ;;
   esac
 done
-SHA=${1:?usage: DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh [--rollback-to] [--behind-main] <full commit sha>}
+SHA=${1:?usage: DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh [--rollback-to] [--behind-main] [--before-release] <full commit sha>}
 HOST=${DEPLOY_HOST:?set DEPLOY_HOST to the SSH alias of the Docker host}
 DIR=${DEPLOY_DIR:?set DEPLOY_DIR to the app folder on the host}
 MIN_FREE_GB=${MIN_FREE_GB:-10}
@@ -77,6 +82,15 @@ git -C "$ROOT" fetch -q origin
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
 VERSION=${VERSION:-$(git -C "$ROOT" show "$SHA:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)}
 TAG=pokesim:$VERSION-local-$SHORT
+# What deploy.log says after "deployed": empty, or that this build has no GitHub release yet.
+RELEASE_NOTE=
+if [ -n "$BEFORE_RELEASE" ]; then
+  case $VERSION in
+    *dev*) echo "deploy: --before-release is for a release version, and $VERSION has no release to wait for" >&2
+           exit 2 ;;
+  esac
+  RELEASE_NOTE=" UNRELEASED, before the v$VERSION GitHub release (--before-release)"
+fi
 SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA = \([0-9]*\)$/\1/p' | head -1)
 [ -n "$SCHEMA" ] || { echo "deploy: no SCHEMA in pokesim/app/registry.py at $SHORT" >&2; exit 1; }
 
@@ -136,11 +150,16 @@ if [ -z "$ROLLBACK" ]; then
 fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
-# deployed. A release version also waits for its GitHub release to be published.
+# deployed. A release version also waits for its GitHub release to be published, unless --before-release.
 case $VERSION in
   *dev*) set -- ;;
   *) set -- --release "v$VERSION" ;;
 esac
+if [ -n "$BEFORE_RELEASE" ]; then
+  set --
+  echo "deploy: UNRELEASED: $SHORT deploys $VERSION before its GitHub release v$VERSION (--before-release);" \
+    "every other gate still holds" >&2
+fi
 if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" "$@"; then
   echo "deploy: $SHORT did not pass the release gate, refusing" >&2
   exit 1
@@ -195,10 +214,10 @@ docker image inspect "$RSYNC" >/dev/null 2>&1 || printf 'FROM alpine\nRUN apk ad
   | docker build -q -t "$RSYNC" - >/dev/null || { echo "deploy: the $RSYNC image could not be built" >&2; exit 1; }
 # The host step holds the lock from the first check to the last prune.
 docker save "$TAG" "$RSYNC" | nice -n 10 gzip -1 | ssh -o BatchMode=yes "$HOST" 'gunzip | docker load' >/dev/null
-ARGS=$(quote "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" "$LACKS_WAL_SAFE" "$RSYNC")
+ARGS=$(quote "$DIR" "$SHA" "$TAG" "$MIN_FREE_GB" "$DEPLOYED" "$COMPOSE_SHA" "$LACKS_WAL_SAFE" "$RSYNC" "$RELEASE_NOTE")
 ssh -o BatchMode=yes "$HOST" "sh -s -- $ARGS" <<'REMOTE'
 set -eu
-DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=$5 COMPOSE_SHA=$6 LACKS_WAL_SAFE=$7 RSYNC=$8
+DIR=$1 SHA=$2 TAG=$3 MIN_FREE_GB=$4 DEPLOYED=$5 COMPOSE_SHA=$6 LACKS_WAL_SAFE=$7 RSYNC=$8 RELEASE_NOTE=$9
 SHORT=$(echo "$SHA" | cut -c1-7)
 cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
@@ -325,9 +344,9 @@ docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
 # gzip -t the copy is the only backup from before the deploy, so it stays and the next deploy refuses.
 docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 sh -c \
   'tar czf "$1" -C "$2" ./app ./compose.yaml ./.env && gzip -t "$1"' sh "$BACKUP" "$COPY" \
-  || { log "deployed, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
-drop_copy || { log "deployed, backup $BACKUP, but $COPY could not be removed"; exit 1; }
-log "deployed, backup $BACKUP"
+  || { log "deployed$RELEASE_NOTE, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
+drop_copy || { log "deployed$RELEASE_NOTE, backup $BACKUP, but $COPY could not be removed"; exit 1; }
+log "deployed$RELEASE_NOTE, backup $BACKUP"
 
 # Keep the 5 newest archives of every kind, the json files beside them, every rewind-undo copy and the images
 # that wrote the pre-* backups.
