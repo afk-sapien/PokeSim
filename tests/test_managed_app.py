@@ -593,19 +593,27 @@ def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypat
                                   headers=login(client, manager)).content
             assert body.count(b'--frame') == (1 if path == 'stream' else 6)
             return
-        # A trade's preview comes from its files, so the stop comes from a timer, and only the trade's
+        # A trade's preview comes from its files, so the test sends the stop itself, and only the trade's
         # decision, made by the backstop, would end a preview that ignores the stop.
         manager.registry.create_transaction(tid := identifier(), {'participants': [aid, 'other'],
                                                                   'attempt_id': 'attempt'})
         outputs = tmp_path / 'interactions' / tid / 'attempts' / 'attempt' / 'outputs'
         outputs.mkdir(parents=True)
         (outputs / 'left.jpg').write_bytes(b'jpeg')
-        threading.Timer(0.3, stop.set).start()
+        # The preview reads the trade before each frame, so the stop comes with the first frame. A stop
+        # 0.3 s after the request began came before any frame on a busy machine.
+        read = manager.registry.transaction
+
+        def stop_with_the_first_frame(key):
+            stop.set()
+            return read(key)
+
+        monkeypatch.setattr(manager.registry, 'transaction', stop_with_the_first_frame)
         backstop = threading.Timer(10, manager.registry.update_transaction, (tid,), {'decision': 'ABORT'})
         backstop.start()
         body = client.get(f'/games/{aid}/stream').content
         backstop.cancel()
-        assert body.count(b'--frame') >= 1 and manager.registry.transaction(tid)['decision'] is None
+        assert body.count(b'--frame') == 1 and read(tid)['decision'] is None
 
 
 def test_audio_proxy_preserves_pcm_metadata_and_adventure_boundary(client, monkeypatch):

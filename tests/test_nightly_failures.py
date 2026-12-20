@@ -24,7 +24,11 @@ def night(*tests):
     lines = ['......F.................................................................. [  1%]',
              '_____________________________ test_scene[silver] _____________________________',
              'tests/test_scenarios.py:88: in test_scene',
-             'E   AssertionError: the player never got going again']
+             'E   AssertionError: the player never got going again',
+             '------------------------------ Captured log call -------------------------------',
+             'ERROR    pokesim.app.registry:registry.py:429 Adventure 0f went from stopped to running, a move '
+             'the lifecycle does not allow: test setup',
+             '=========================== short test summary info ============================']
     lines += [f'FAILED {test} - AssertionError: the player never got going again' for test in tests]
     return lines + [f'{len(tests)} failed, 7414 passed, 112 skipped in 733.08s (0:12:13)']
 
@@ -49,6 +53,15 @@ def test_each_failed_or_errored_test_is_one_problem_named_with_its_night():
         'test:tests/test_b.py::test_y', 'test:tests/test_c.py']
     assert problems[1]['message'] == 'tests/test_a.py::test_x fails in the nightly suite at c120ef6, first on the night of 2026-12-02.'
     assert nightly_failures.failures(PASSING, 'c120ef6', now) == []
+
+
+def test_a_captured_log_error_line_is_not_a_failed_test():
+    # A failure's captured log sits above the summary, and its error lines also begin with ERROR.
+    lines = night('tests/test_managed_app.py::test_stop[preview]')
+    log_line = next(line for line in lines if line.startswith('ERROR    pokesim.app'))
+    problems = nightly_failures.failures(lines, 'c120ef6', 1.0)
+    assert [row['key'] for row in problems] == ['test:tests/test_managed_app.py::test_stop[preview]']
+    assert nightly_failures.failures([*PASSING[:2], log_line, PASSING[2]], 'c120ef6', 1.0) == []
 
 
 def test_a_new_failure_is_handed_over_once_and_a_known_one_stays_quiet(tmp_path, monkeypatch):

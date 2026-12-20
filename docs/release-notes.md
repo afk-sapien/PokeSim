@@ -1,90 +1,73 @@
-# PokeSim 0.7.15 release
+# PokeSim 0.7.16 release
 
-This release fixes what PokeSim wrote or deleted wrongly, wastes less play in Red, Blue and
-Yellow and in Gold, Silver and Crystal, gives Red's CPU back, and reworks the Stats page.
-There is no schema version change.
-
-## Data fixes
-
-- A Gen I shiny caught with a ball no longer gets a "Shiny ... could not be caught" journal
-  entry. Since 0.7.8, 51 of 52 Gen I shiny catches wrote one. Gold, Silver and Crystal wrote
-  none. Entries already written stay as they are.
-- A backup Load stopped partway, by a deploy, a restart or the memory limit, no longer leaves a
-  broken copy in the Library. The next start deletes the half copy, and trying the Load again
-  makes one copy, not two.
-- With `EVENT_RETENTION_DAYS` set, badges, League wins, first Pokédex entries and other
-  milestones stay in the journal with their screenshot and save. Only routine entries expire.
-  The setting is off unless set.
-- Each evolution of one species into the next is one kind of milestone, so repeat evolution
-  screenshots fall under `EVENT_MILESTONE_SHOT_KEEP`. In Red, Blue and Yellow the nickname used
-  to make each evolution a new kind that was never cut. Entries already written keep their
-  kind, so the first start after the upgrade removes no files.
+This release lights the dark caves of Gold, Silver and Crystal after the Champion, stops PC
+churn around water HM users, ends a ball goal that breeding money cut short, and lets you see
+your adventures side by side on Statistics. There is no schema version change.
 
 ## Play
 
-- In Red, Blue and Yellow, two copies of one Pokémon with the same trainer ID, DVs and family
-  each count on their own. Only copies in the party earn level credit, and when copies tie only
-  the first trains, so the pick no longer flips between them.
-- Red uses less CPU with the same decisions. A story change, such as a door or a cleared
-  block, now drops only the cached routes into the changed map. On 3 test saves, Red saved 91
-  to 417 CPU seconds per hosted hour from this change alone, which shows as more frames an hour.
-- In Red, Blue and Yellow, a catch the PC would keep goes past five balls while the bag holds
-  enough above the shop's reserve, and a ball goes in when the PC box is full but the party has
-  room, as the game allows.
-- In Red, Blue and Yellow, a shopping trip for medicine alone walks only to a mart that sells
-  a restore the bag has room for.
-- In Gold, Silver and Crystal, a ball buy leaves the 3,000 a waiting Day Care pairing needs.
-- A game that stays stuck after a reload in place loads the save from the start of its quiet
-  stretch, then holds and raises one "Stuck: reloads did not help" event. In Gold, Silver and
-  Crystal, a wait for a time or a day that lasts past one game week now counts as stuck.
-- A worker restart in a battle no longer starts the battle afresh.
+- In Gold, Silver and Crystal after the Champion, a trip into a dark cave first fetches HM05
+  from Elder Li at Sprout Tower and teaches Flash, never to the lead fighter and never over a
+  field move. With no Pokémon that can learn it, the cave stays dark as before.
+- In Gold, Silver and Crystal, every PC deposit keeps the only party member that knows a water
+  HM the player owns. Training could deposit it, the HM goal withdrew it, and the next deposit
+  sent it back.
+- In Gold, Silver and Crystal, bringing a Pokémon in training out of the PC is priced as the
+  training walk it starts, so it no longer swaps a party slot back and forth with a roaming
+  Pokémon hunt.
+- In Gold, Silver and Crystal, a ball buy cut short to keep money for a waiting Day Care
+  pairing ends the ball goal, and no other ball trip is offered until the pairing no longer
+  waits. The breeding money is still kept.
+- In Red, Blue and Yellow, a development excursion stays the goal shown between decisions. The
+  shown goal no longer flips to the pick behind it and back. Play does not change.
+
+## Statistics and Library
+
+- Statistics shows your adventures side by side near the bottom of the overview: species
+  registered, level 100 species, shinies held and League wins, each against its own Pokédex.
+  Nothing is ranked. A stopped adventure shows its last saved figures with their date. The
+  table hides with fewer than two adventures.
+- Each Library card shows its collection reading beside League wins. CPU, memory and speed move
+  into a Technical area that opens on demand.
+- Right now shows the running hunt with its target, place and method. A Party section shows
+  the party cards, with the Pokémon in training marked.
+- Recent progress offers "Since last visit" and names up to three moments from the period, each
+  linked to its journal entry. The visit time stays in your browser.
+- A full party sits 3 by 2 on a wide screen, an old achievement's age reads in days or as a
+  date, and the goal line reads "Level X of Y" while a Pokémon trains.
 
 ## App fixes
 
-- The Trading page of a Gold, Silver or Crystal adventure no longer fails while the game plays.
-  In a test, 42 of 60 page loads failed. A game busy for more than 10 s now says so.
-- Starting an adventure whose last worker has not exited yet asks you to try again in a
-  moment, instead of starting a second worker on the same files.
-- A Cable Club trade that is committed but cannot finish yet no longer blocks every backup.
-- A failed import shows its reason on the Library card, not internal file paths.
+- An adventure imported on its own after it had traded says in plain words why trading is
+  off and what to do. Adventures imported earlier show the same wording.
+- On phones the Live plan sits under the game screen, and arrow keys play the game only while
+  the screen or gamepad has focus.
+- The Journal's team filter shows hatches, Day Care growth and releases, and a failed refresh
+  keeps the entries on screen. Pokédex focus survives a repaint, and each Library card links to
+  its Stats page.
 
-## Stats page
+## For API users
 
-- The page opens with what the adventure is doing right now, then its progress beside recent
-  progress, its collection and shiny totals, and one history chart with a picker. The other
-  sections start closed.
-- The individual DV highlight and the Potential charts are removed. In Pokédex reads
-  Registered, and Caught reads Catches and gifts.
-- Fixed: a page stuck on "Reconnecting…", unknown values drawn as 0 in a history chart, a
-  desktop game picker that stopped at 1 MB, a Trading warning shown only in a tooltip, and a
-  sort button whose screen reader label said the opposite of its text.
-
-## For hosts
-
-- `tools/deploy_host.sh` waits on one release gate, the same one the merge, the tag and the
-  publication use. It reads only the main push runs of the commit and stops at once on a test
-  that ran and failed. For a release version, it also waits for the published GitHub release.
-- The first missed health check of a game logs at INFO. A second in a row still warns.
-- `pokesim smoke --with-backup` waits up to 900 s for its backup.
+- `/api/statistics` gains `hunt`, a `since` query and `recent.<window>.moments`. The live state
+  gains `strategy.trainee` and the live plan `trainee_goal`. Each `/api/v1/adventures` entry
+  gains `summary.collection`.
 
 ## For contributors
 
-- pokecore moves to 0.14.1, which lets a Gen I ball go in at a full box while the party has
-  room.
-- Tag pushes no longer run CI or the Python install. Those runs repeated the main push runs of
-  the same commit.
-- The run limits start their stall clock when collection ends, so a slow collection no longer
-  ends a run before its first test.
-- The unused manual Cable Club session code and its `--cable-session` worker flag are removed.
+- The stage ladder gate scores a held excursion's frames under the pick it stands over, so the
+  same play scores the same. Three CI tests no longer depend on runner speed.
+- The gate baseline is rewritten once for the batch.
 
-See the [changelog](../CHANGELOG.md#0715) for every change.
+See the [changelog](../CHANGELOG.md#0716) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.15`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.16`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore moves to 0.14.1 and PyBoy RS stays at 0.2.0.
+[installation guide](desktop.md). pokecore stays at 0.14.1 and PyBoy RS at 0.2.0.
 
 Adventures continue from their saves. Each adventure's database stays at schema version 6 and
-the Library database stays at version 2, so 0.7.14 can open everything 0.7.15 writes.
+the Library database stays at version 2, so 0.7.15 can open everything 0.7.16 writes. The first
+open adds one index for the recent moments. An adventure that has not run since the upgrade
+shows "No figures read yet." in the side-by-side table until its next summary.
