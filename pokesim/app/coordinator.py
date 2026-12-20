@@ -236,6 +236,42 @@ def failure_backoff(history, now=None):
     return out
 
 
+SESSION_FAILURES = ('Cable Club session failed', 'Cable Club session exceeded its deadline')
+
+
+def pair_backoff(history, now=None):
+    """Pairs of adventures automatic trading keeps apart for now, as {frozenset((left, right)): until}.
+
+    Counts the link cable sessions between the two that failed since they last completed a trade,
+    whatever each failure was. Live on Windows (#960), every session between two adventures failed
+    the same way while each try picked different Pokémon, so the per-Pokémon backoff above never
+    started and the pair kept walking to the Cable Club and back. A trade the owner chooses still runs.
+    """
+    now = time.time() if now is None else now
+    runs, closed = {}, set()
+    for row in sorted(history, key=lambda item: item['updated_at'], reverse=True):
+        plan = row['plan']
+        pair = frozenset((plan.get('left_id'), plan.get('right_id')))
+        if pair in closed or None in pair:
+            continue
+        if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+            closed.add(pair)
+            continue
+        error = row.get('error') or ''
+        if row['phase'] != 'aborted' or not any(text in error for text in SESSION_FAILURES):
+            continue
+        run = runs.setdefault(pair, {'count': 0, 'latest': row['updated_at']})
+        run['count'] += 1
+    out = {}
+    for pair, run in runs.items():
+        if run['count'] >= FAILURE_BACKOFF_AFTER:
+            until = run['latest'] + min(FAILURE_BACKOFF_SECONDS * 2 ** (run['count'] - FAILURE_BACKOFF_AFTER),
+                                        FAILURE_BACKOFF_MAX)
+            if until > now:
+                out[pair] = until
+    return out
+
+
 def stalled(game):
     """Whether the Library shows the adventure as stalled.
 
@@ -487,7 +523,10 @@ class Coordinator:
             for key, message in SESSION_REASONS.items():
                 if key in error:
                     return message
-        from ..interactions.cable_metadata import ABNORMAL
+        from ..interactions.cable_metadata import ABNORMAL, FILE_FAILURE
+        if FILE_FAILURE in error:
+            return ('The link cable session could not read or write its working files, so it stopped. '
+                    'Both adventures kept their Pokémon.')
         if ABNORMAL in error:
             return ('Gold, Silver or Crystal rejected the Pokémon from Red, Blue or Yellow as abnormal, '
                     'because its saved types do not match its species. Both adventures kept their Pokémon.')
@@ -1295,9 +1334,10 @@ class Coordinator:
         # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
         # score every offer once per pair rather than once per combination.
         receivers = {aid: Receiver(inv) for aid, inv in inventories}
+        apart = pair_backoff(history)
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
-                if not paired(left_id, right_id):
+                if not paired(left_id, right_id) or frozenset((left_id, right_id)) in apart:
                     continue
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]

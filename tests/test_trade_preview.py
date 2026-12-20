@@ -1,6 +1,5 @@
 """The live trade preview never ends the trade it shows (issue #960)."""
 import errno
-import os
 import sys
 
 import pytest
@@ -34,7 +33,7 @@ def test_a_replacement_windows_refuses_drops_only_that_frame(tmp_path, monkeypat
     assert preview.publish(tmp_path, 'right', b'second') is False
     assert (tmp_path / 'right.jpg').read_bytes() == b'first'
     assert not (tmp_path / '.right.jpg.pending').exists()
-    monkeypatch.setattr(preview.os, 'replace', os.replace)
+    monkeypatch.undo()
     assert preview.publish(tmp_path, 'right', b'third')
     assert (tmp_path / 'right.jpg').read_bytes() == b'third'
 

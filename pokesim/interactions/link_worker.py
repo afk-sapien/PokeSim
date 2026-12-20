@@ -17,7 +17,7 @@ from pokecore.identity import same
 
 from .cable import CableError, CableSide, checked, sha256
 from .cable_driver import CableDriver
-from .cable_metadata import ADAPTER_ID
+from .cable_metadata import ADAPTER_ID, FILE_FAILURE
 from .preview import publish as publish_preview
 from .verification import boxed_inventory, individual_key, party, verify_exchange, verify_restarts
 
@@ -215,7 +215,10 @@ def main(argv=None):
         raw = sys.stdin.read() if args.plan == '-' else Path(args.plan).read_text(encoding='utf-8')
         plan = CableSessionPlan.from_dict(json.loads(raw))
         run_session(plan, args.out, lambda value: print(json.dumps(value), flush=True), cancelled)
-    except (CableError, ValueError, OSError, TypeError) as error:
+    except OSError as error:
+        # The trade history names this failure (coordinator._generic_failure_reason).
+        parser.exit(1, f'{FILE_FAILURE}: {error}\n')
+    except (CableError, ValueError, TypeError) as error:
         parser.exit(1, f'Cable session failed: {error}\n')
     finally:
         finished.set()
