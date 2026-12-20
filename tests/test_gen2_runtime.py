@@ -1017,6 +1017,42 @@ def test_a_ball_buy_the_breeding_funds_cut_short_ends_the_ball_trips(real_data, 
     assert goal is not None and goal.map_name == 'OLIVINE_MART'
 
 
+def test_a_ball_buy_the_breeding_funds_cut_short_in_the_story_does_not_end_ball_buys_until_red(real_data, monkeypatch):
+    """Astra 1, 0.7.16 review. #958's ``Shop.held`` ends the ball trips until the pairing stops waiting. Before Red
+    no breeding project starts (kanto.journey runs the collection only once Red is beaten), so a pairing found
+    in the story waits all story. Money past the funds must buy balls again, or a story catch such as a
+    field move partner has no ball to throw."""
+    from pokesim.gen2 import breeding, ledger, standdown
+    from pokesim.gen2.policy import Policy, Goal
+    policy = Policy(real_data)
+    ids, items = real_data.map_ids, real_data.items
+    olivine, ecruteak = ids['OLIVINE_MART'], ids['ECRUTEAK_MART']
+    poke, great = items['POKE_BALL'], items['GREAT_BALL']
+    policy.travel_region = lambda snapshot: real_data.maps[olivine]['region']
+    policy.nav.walk = lambda snapshot, target: ([(None, target, None, None)] * (1 if target == olivine else 4)
+                                                if target in {olivine, ecruteak} else None)
+    policy.nav.regions.route = lambda snapshot, target, *args, **kwargs: (
+        [(None, (target, 0), None, 'warp')] * (1 if target == olivine else 4))
+    policy.nav.regions.between = lambda snapshot, cut, surf: False
+    policy.person = lambda snapshot, key, label, name, script: Goal(key, label, name, 1, 1)
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
+    monkeypatch.setattr(standdown, 'standing_down', lambda policy, key: False)
+    snapshot = SimpleNamespace(map=ids['OLIVINE_CITY'], items=(), party=(), owned=set(), daycare=(None, None),
+        pockets={'balls': ((poke, 1),), 'items': ()}, money=4620, can_catch=True, badges=15,
+        hall_of_fame_count=0, event=lambda name: True)
+    _, commit = policy.shop.offer(policy, snapshot)
+    commit()
+    assert policy.shop.purchase == (great, 2) and policy.shop.held
+    snapshot.money, snapshot.pockets = 3420, {'balls': ((poke, 1), (great, 2)), 'items': ()}
+    assert policy.shop.offer(policy, snapshot) == (None, None)
+    # The story earns 20,000 and throws every ball. The pairing still waits, since breeding runs after Red.
+    snapshot.money, snapshot.pockets = 23420, {'balls': (), 'items': ()}
+    assert 'red' not in policy.completed and ledger.pairing_waits(policy, snapshot)
+    assert ledger.buy_reserve(policy, snapshot, 'balls') == ledger.BREEDING_FUNDS
+    goal, _ = policy.shop.offer(policy, snapshot)
+    assert goal is not None and goal.key == 'buy_balls'
+
+
 def test_ultra_ball_top_up_waits_for_the_legendary_floor_outside_legendary_work(real_data):
     from pokesim.gen2.ledger import BALL_STOCK, supplies
     from pokesim.gen2.policy import Policy, Goal

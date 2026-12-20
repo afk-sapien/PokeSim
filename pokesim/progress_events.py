@@ -22,7 +22,7 @@ pass calls (drain, GoalWatch and the story flags) then log one warning instead o
 import logging
 import time
 
-from .state.journal import add_encounters, add_progress, best_level
+from .state.journal import add_encounters, add_progress, best_level, goal_encounters
 from .state.schema import busy
 
 log = logging.getLogger(__name__)
@@ -40,7 +40,8 @@ HOUR = 216000
 # empties it (state/domains.py).
 FLAGS_KEY = 'goal-watch-flags-v1'
 # The running goal and the frame of its map's last wild battle (GoalWatch.state_dict), which a Red, Blue or Yellow
-# worker restart keeps so a healthy hunt goes on being judged on its own pace. A new game empties it.
+# worker restart keeps so a healthy hunt goes on being judged on its own pace, and its hunt counts from its own
+# start (GoalWatch.base). A new game empties it.
 WATCH_KEY = 'goal-watch-rate-v1'
 # The line a hunt logs when it ends (GoalWatch.ended): its kind, its target species or any, its encounter
 # method, the frames from its start, its wild battles on its map and the frames from the first to the last,
@@ -269,7 +270,9 @@ class GoalWatch:
     as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild
     battles on its map and the frames from the first of them to the last, so the log gives each method's
     pace. ``start`` is its starting frame and ``battles`` the count, first and last frame of those battles.
-    A worker restart counts them from the restart.
+    A worker restart counts them from the restart. ``base`` holds the wild battles and target meetings its key
+    had counted when it began (counted), which the Stats page leaves out: Gold, Silver and Crystal file every
+    search of a kind under one key. A Red, Blue or Yellow worker restart keeps it for the same hunt.
     """
     # The newest copies ``expected`` holds. One is noted at each catch decision, and most are never thrown at.
     EXPECTED = 32
@@ -280,7 +283,7 @@ class GoalWatch:
         self.key, self.tier, self.hunt, self.place = None, '', None, None
         self.pending, self.expected = [], {}
         self.last = None
-        self.method, self.start, self.battles = None, None, [0, None, None]
+        self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
         # Whether a copy noted in ``expected`` arrived since the last take_kept.
@@ -291,13 +294,14 @@ class GoalWatch:
     def state_dict(self):
         # A worker that stops again before its first decision hands on the battle it resumed, not an empty goal.
         if self.key is None and self.resumed is not None:
-            return {name: self.resumed.get(name) for name in ('key', 'last')}
-        return {'key': self.key, 'last': self.last}
+            return {name: self.resumed.get(name) for name in ('key', 'last', 'hunt', 'base')}
+        return {'key': self.key, 'last': self.last, **({'hunt': self.hunt, 'base': self.base} if self.base else {})}
 
     def restore(self, saved):
         """Resume the last battle of the goal a worker restart left (state_dict) if the first goal after it is
         that goal, so a healthy hunt stays healthy through the restart (healthy). Another goal counts from its
-        own start. A save from before the gap test holds no battle, so its goal counts from the restart."""
+        own start. A save from before the gap test holds no battle, so its goal counts from the restart. The same
+        hunt also keeps its ``base``, so its counts go on from its own start."""
         self.resumed = saved if isinstance(saved, dict) and saved.get('key') else None
         return self
 
@@ -364,12 +368,35 @@ class GoalWatch:
         self.key, self.tier, self.hunt = key, tier, hunt
         self.began(store, hunt, method)
         resumed, self.resumed = self.resumed, None
-        last = resumed.get('last') if resumed is not None and resumed['key'] == key else None
+        same = resumed is not None and resumed['key'] == key
+        last = resumed.get('last') if same else None
         self.last = frame(store) if last is None else last
+        if same and hunt and resumed.get('base') and tuple(resumed.get('hunt') or ()) == tuple(hunt):
+            self.base = resumed['base']
 
     def began(self, store, hunt, method):
-        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet."""
-        self.method, self.start, self.battles = method, frame(store) if hunt else None, [0, None, None]
+        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet, and none of what its
+        key counted before it (base)."""
+        self.method, self.start, self.battles, self.base = method, frame(store) if hunt else None, [0, None, None], None
+        if hunt:
+            try:
+                self.base = self.counted(store, self.key)
+            except Exception:
+                # A count for the Stats page must never cost the run its decision.
+                log.exception('Cannot read what %s counted before its hunt began', self.key)
+
+    def counted(self, store, key):
+        """The wild battles counted under the goal ``key``, written to ``encounter_counts`` or pending, and how
+        many met their hunt's target, as [battles, met], or None where the store keeps no counts."""
+        if not hasattr(store, 'reading'):
+            return None
+        with store.reading() as db:
+            encounters, met = goal_encounters(db, key)
+        for goal, _, aim, found in list(self.pending):
+            if goal == key:
+                encounters += 1
+                met += bool(aim) and aim[0] in (None, found)
+        return [encounters, met]
 
     def ended(self, store):
         """Log END_LINE for the hunt that ran until now, if one did."""
@@ -408,7 +435,8 @@ class GoalWatch:
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
         self.last, self.resumed = None, None
-        self.method, self.start, self.battles = None, None, [0, None, None]
+        # The new game empties encounter_counts (state/domains.py), so nothing counted before is left out.
+        self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
 
 
 def union(seen, flags):

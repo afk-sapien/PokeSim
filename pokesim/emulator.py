@@ -276,7 +276,7 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
-        from .policies.training import trainee_slot
+        from .policies.training import trainee_level, trainee_slot
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
@@ -287,7 +287,7 @@ class Emulator(EmulatorBase):
         project = getattr(getattr(self.policy, 'collection', None), 'project', None)
         trainee = trainee_slot(project, snap)
         strategy = {**strategy, 'trainee': trainee,
-                    'trainee_goal': None if trainee is None else project.get('target_level')}
+                    'trainee_goal': None if trainee is None else trainee_level(project)}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.

@@ -289,3 +289,37 @@ def test_a_shop_trip_weighs_its_walk_puzzles_and_what_it_breaks_off(real_data):
     assert errands.exit_cost(owner, warehouse) == errands.SEQUENCE_FRAMES
     owner.goal = SimpleNamespace(map_name='GOLDENROD_CITY')
     assert errands.exit_cost(owner, warehouse) == 0
+
+
+def test_a_pin_on_a_parked_training_pc_step_starts_once_the_step_can_run():
+    """Astra 7, 0.7.16 review. #961 gave training's PC step its walk as its trip (training.journey pc_step), so
+    the step is offered under the walk's key, training:collection_train. Parked, as when its setups stood down
+    (count_setup), it was listed and matched under its own key, training:collection_train_pc, so a pin set from
+    the list was dropped as not available once the stand-down ended. The pin it waited for must start."""
+    from pokesim.gen2.standdown import setup_key, stand_down
+    walk = goal('collection_train', 'FAR')
+    step = SimpleNamespace(**vars(goal('collection_train_pc')), trip=walk)
+    owner = policy(ladder_survey=True)
+    stand_down(owner, setup_key('training:collection_train'))
+    rungs = ladder(owner)
+    rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
+    # The manager pins the parked step under the key the catalogue lists it by.
+    (listed, _, failure), = rungs.skipped
+    assert failure == decide.STOOD_DOWN
+    owner.ladder_survey, owner.pin = False, Pin(listed, 'Prepare the trainee for training')
+
+    def decision():
+        rungs = ladder(owner)
+        rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('near', 'NEAR'))
+        rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
+        pick = rungs.decision().pick
+        rungs.settle(pick)
+        return pick
+
+    assert decision().source == 'near'
+    assert owner.pin is not None and owner.pin.parked == decide.STOOD_DOWN
+    # The stand-down ends, so the step can run, and the pin it waited for starts.
+    owner.clock += 10 ** 9
+    pick = decision()
+    assert owner.pin is not None, owner.pin_events
+    assert pick.source == 'training' and owner.pin.started

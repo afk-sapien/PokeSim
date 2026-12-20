@@ -114,3 +114,83 @@ def test_training_never_deposits_the_member_the_policy_would_fetch_straight_back
     # Every owned water HM is still covered by the party that stays, so the HM loop fetches no partner back.
     assert all(covered(data, left, move) for move in WATER), f'deposited species {snapshot.party[task.slot].species}'
     assert snapshot.party[task.slot].species == MEGANIUM
+
+
+SEAKING, PIDGEOT, AMPHAROS, LAPRAS, LUGIA, SING = 119, 18, 181, 131, 249, 47
+
+
+def test_the_static_lead_team_brings_its_sleeper_without_the_hm_loop_undoing_the_deposit(data, monkeypatch):
+    """A full party whose only Whirlpool user is a low level member, and a boxed sleeper for the static legendary
+    that knows Whirlpool too. The team step deposits first, since the party is full, and the sleeper is
+    withdrawn only at a later decision. Between them the HM loop must not fetch the deposited member back."""
+    # The tower module keeps the teams.key it finds when first imported, so it is imported before the patch.
+    from pokesim.gen2 import flight, teams, tower  # noqa: F401
+    from pokesim.gen2.menus import ChangeBox, Storage
+    from pokesim.gen2.pipeline import offer, story_candidate
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import static_lead
+    from pokesim.runtime.policy import PolicyContext
+    from tests.test_gen2_battle_start import Cartridge, policy_on_route
+    monkeypatch.setattr(teams, 'key', lambda mon: mon.name)
+    policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
+
+    def mon(species, level, moves, trainer_id):
+        row = member(species, level, moves, trainer_id)
+        row.stats = (3 * level,) * 6
+        return row
+    whirlpool_user = mon(TENTACOOL, 16, (40, WHIRLPOOL, 132, 51), 4)
+    party = [mon(MEGANIUM, 100, (75, 89, 76, STRENGTH), 1), mon(SEAKING, 50, (64, WATERFALL, SURF, 30), 2),
+             mon(FARFETCHD, 30, (64, 31, CUT, FLY), 3), whirlpool_user, mon(PIDGEOT, 45, (16, 98, 17, 28), 5),
+             mon(AMPHAROS, 50, (84, 85, 86, 9), 6)]
+    sleeper = mon(LAPRAS, 45, (SING, WHIRLPOOL, SURF, 58), 7)
+    sleeper.box, sleeper.position = 1, 0
+    assert not any(WHIRLPOOL in data.species[row.species]['machines'] for row in party if row is not whirlpool_user)
+    pc = 'ECRUTEAK_POKECENTER_1F'
+    snapshot.party, snapshot.stored, snapshot.box_counts, snapshot.active_box = party, [sleeper], [0, 1] + [0] * 12, 0
+    snapshot.map, snapshot.x, snapshot.y = data.map_ids[pc], 1, 1
+    for name, value in dict(event=owns(SURF, WHIRLPOOL, WATERFALL), items=(), pockets={'items': [], 'balls': []},
+                            daycare=(None, None), egg_ready=False, owned=set(range(1, 252)), money=50000, flash=False,
+                            hall_of_fame_count=3, badges=65535, can_catch=True, roamers=(), bug_contest=False,
+                            objects=()).items():
+        setattr(snapshot, name, value)
+    policy.storage_goal = lambda snapshot: Goal('storage', 'PC', pc, 1, 1)
+    policy.heal.offer = lambda policy, snapshot: (None, None)
+    policy.shop.offer = lambda policy, snapshot: (None, None)
+    policy.nav.toward = lambda *args, **kwargs: []
+    monkeypatch.setattr(flight, 'shortcut', lambda *args: None)
+
+    def journey(snapshot, mem):
+        # The legendary trip's team step, offered as the collection rung offers it.
+        goal = static_lead(policy, snapshot, LUGIA, Goal)
+        assert goal is not None and goal.key == 'collection_activity_team', moves
+        return policy.ballot.extend([offer('rung', goal, story_candidate(goal, 'legend'), source='legend')])
+    policy.journey = journey
+    moves = []
+    for _ in range(8):
+        if sleeper in snapshot.party:
+            break
+        policy.menu, policy.interaction = None, 'storage'
+        policy.step(PolicyContext(snapshot, policy.clock, Cartridge(data, wMapWidth=20)))
+        task = policy.menu
+        if isinstance(task, ChangeBox):
+            snapshot.active_box = task.box
+            moves.append(('box', task.box))
+            continue
+        assert isinstance(task, Storage), (policy.goal.key, moves)
+        box = [row for row in snapshot.stored if row.box == snapshot.active_box]
+        if task.operation == 'DEPOSIT':
+            row = snapshot.party.pop(task.slot)
+            row.box, row.position = snapshot.active_box, len(box)
+            snapshot.stored.append(row)
+        else:
+            row = next(row for row in box if row.position == task.slot)
+            snapshot.stored.remove(row)
+            for other in box:
+                if other.position > row.position:
+                    other.position -= 1
+            row.box = row.position = None
+            snapshot.party.append(row)
+        snapshot.stored.sort(key=lambda row: (row.box, row.position))
+        snapshot.box_counts[snapshot.active_box] = sum(row.box == snapshot.active_box for row in snapshot.stored)
+        moves.append((policy.goal.key, task.operation, row.species))
+    assert sleeper in snapshot.party, moves

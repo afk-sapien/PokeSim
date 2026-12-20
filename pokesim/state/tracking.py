@@ -46,6 +46,18 @@ def captures_between(db, since, until):
                       (since, until)).fetchone()[0]
 
 
+def captures_in(db, spans):
+    """captures_between for each (since, until) of ``spans``, in order, from one pass over the receipts."""
+    if not spans:
+        return []
+    dated = f'CASE WHEN {GIFT} THEN e.ts ELSE c.recorded_at END'
+    counts = ', '.join(f'SUM(CASE WHEN {dated} BETWEEN ? AND ? THEN 1 ELSE 0 END)' for _ in spans)
+    row = db.execute(f'SELECT {counts} FROM capture_receipts c LEFT JOIN events e ON {GIFT} AND e.id = {GIFT_ENTRY}',
+                     [bound for span in spans for bound in span]).fetchone()
+    # SUM over no receipts at all is NULL.
+    return [count or 0 for count in row]
+
+
 def obtained(db):
     """(id, title) of every ``obtain`` journal entry."""
     return db.execute("SELECT id, title FROM events WHERE type='obtain'").fetchall()

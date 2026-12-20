@@ -311,6 +311,97 @@ def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path)
     assert (shiny['kind'], shiny['name'], shiny['method'], shiny['target'], shiny['seconds']) == ('shiny', None, 'good rod', 1, 0)
 
 
+def test_running_hunt_leaves_an_earlier_gen2_search_out_of_the_next_ones_counts(tmp_path):
+    """Gold, Silver and Crystal file every better-DV search under one goal key, 'quality' (gen2/kinds.py
+    Quality takes Activity.goal_key), and every shiny search under 'shiny'. A search for one species that
+    starts after a search for another must not show the earlier one's encounters, or its target meetings
+    as meetings of the new species, while its game time starts from zero."""
+    from pokesim.gen2 import standdown
+    from pokesim.progress_events import HOUR, GoalWatch, encounter
+    store = Store(tmp_path)
+    names, places = {16: 'first species', 19: 'second species'}.get, {'ROUTE_29': 'first map', 'ROUTE_30': 'second map'}.get
+    clock = [HOUR + 600]
+    store.clock = lambda: clock[0]
+    store.goal_watch = watch = GoalWatch()
+
+    def decide(collection, place):
+        # As invariants.reported hands each Gold, Silver and Crystal decision to the goal watch.
+        policy = SimpleNamespace(collection={'target': None, 'training': None, **collection})
+        watch.observe(store, *standdown.goal_key(policy), hunt=standdown.hunt(policy), place=place,
+                      method=standdown.hunt_method(policy))
+
+    def search(species, place):
+        row = {'map': place, 'species': species, 'method': 'grass', 'time': 'any', 'chance': 30, 'started': 40}
+        activity = {'kind': 'quality', 'species': species, 'row': row, 'started': 40, 'seen': [], 'caught': 0}
+        decide({'postgame': {'activity': activity, 'searches': {}, 'shiny_maps': [], 'finished': 0}}, place)
+
+    search(16, 'ROUTE_29')
+    for species in (16, 16, 16, 21, 21):
+        encounter(store, species)
+    first = statistics.running_hunt(store, names, places)
+    assert (first['species'], first['kind'], first['encounters'], first['target']) == (16, 'better', 5, 3)
+    # Training runs between the two searches, and the second search starts a game hour later.
+    clock[0] += HOUR
+    decide({'training': {'identity': [1, [15, 15, 15, 15, 15]], 'target': 17, 'item': None, 'species': 16,
+                         'terminal': False}}, 'ROUTE_29')
+    clock[0] += HOUR
+    search(19, 'ROUTE_30')
+    second = statistics.running_hunt(store, names, places)
+    assert (second['species'], second['kind'], second['seconds']) == (19, 'better', 0)
+    # No wild battle has been met on the second search yet.
+    assert (second['encounters'], second['target']) == (0, 0)
+
+
+def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
+    """A Red, Blue or Yellow worker restart saves the goal watch (state_dict) and restores it. The hunt it
+    left counts on from its own start, not from every search its key ran before it, and another hunt under
+    that key leaves the earlier counts out as a new one does."""
+    from pokesim.progress_events import GoalWatch, encounter
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    first, second = (16, 'ROUTE_29', 'postgame.quality'), (19, 'ROUTE_30', 'postgame.quality')
+    watch.observe(store, 'quality', hunt=first, place='ROUTE_29', method='grass')
+    for species in (16, 16, 21):
+        encounter(store, species)
+    watch.observe(store, 'train:1', place='ROUTE_29')
+    watch.observe(store, 'quality', hunt=second, place='ROUTE_30', method='grass')
+    for species in (19, 21):
+        encounter(store, species)
+    # The next decision writes them, as one does before the autosave that keeps the watch.
+    watch.observe(store, 'quality', hunt=second, place='ROUTE_30', method='grass')
+    before = statistics.running_hunt(store, lambda _: None, lambda _: None)
+    assert (before['species'], before['encounters'], before['target']) == (19, 2, 1)
+    saved = json.loads(json.dumps(watch.state_dict()))
+    store.goal_watch = same = GoalWatch().restore(saved)
+    same.observe(store, 'quality', hunt=second, place='ROUTE_30', method='grass')
+    after = statistics.running_hunt(store, lambda _: None, lambda _: None)
+    assert (after['species'], after['encounters'], after['target']) == (19, 2, 1)
+    store.goal_watch = other = GoalWatch().restore(saved)
+    other.observe(store, 'quality', hunt=first, place='ROUTE_29', method='grass')
+    again = statistics.running_hunt(store, lambda _: None, lambda _: None)
+    assert (again['species'], again['encounters'], again['target']) == (16, 0, 0)
+
+
+def test_running_hunt_shows_a_gen1_dv_hunt_as_a_search_for_a_better_copy(tmp_path):
+    """Red, Blue and Yellow run a better-DV hunt as a wild project with dv_hunt set, which Gold, Silver and
+    Crystal run as postgame.quality. Right now names both a search for a better copy (kind 'better')."""
+    from pokesim.policies.collection import Collection, dex, hunt_method
+    from pokesim.progress_events import GoalWatch
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    project = {'species': 26, 'method': 'safari', 'map': 220, 'key': '26:safari:220:', 'repeat': True,
+               'catch_goal': 1, 'dv_hunt': True}
+    collection = SimpleNamespace(project=project)
+    # As invariants.decided hands each Red, Blue and Yellow decision to the goal watch.
+    watch.observe(store, Collection.project_key.fget(collection), '', hunt=Collection.hunt(collection), place=220,
+                  method=hunt_method(project))
+    hunt = statistics.running_hunt(store, {dex(26): 'hunted species'}.get, {220: 'its map'}.get)
+    assert (hunt['species'], hunt['method']) == (dex(26), 'safari')
+    assert hunt['kind'] == 'better'
+
+
 def test_stats_route_sends_the_hunt_and_a_window_since_the_last_visit(tmp_path):
     from pokesim.progress_events import GoalWatch
     store = Store(tmp_path)

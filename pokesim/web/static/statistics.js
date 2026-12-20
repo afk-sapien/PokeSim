@@ -59,6 +59,8 @@
   let latest = null
   // Pokédex, badge and League goals, one row per journal entry, for the history chart and the level 100 count.
   let progressRows = []
+  // Whether /api/progress has answered, so a level 100 count still missing was never recorded.
+  let progressAnswered = false
   // The history the reader picked. Until they pick one, the chart follows the default.
   let chosen = null
   // The newest live state app.js handed over: the game, the goal and whether it plays.
@@ -149,6 +151,9 @@
 
   const nameOf = mon => mon.nick && mon.nick.toUpperCase() !== String(mon.name).toUpperCase() ? mon.nick : mon.name
   function monRow(mon, index, training) {
+    // A partner on the naming screen is counted before the cartridge writes its stats, so the row
+    // shows it arriving, as Live does, rather than as an Egg at level 0.
+    if (mon.pending) return `<li class="ov-mon ov-mon--joining" data-slot="${index + 1}"><span class="ov-label">Joining the team…</span></li>`
     // An Egg keeps its species to itself until it hatches.
     const egg = Boolean(mon.egg)
     const name = egg ? 'Egg' : nameOf(mon)
@@ -240,8 +245,11 @@
       // The goal still to come has no record yet: the live game or the level 100 count is on its way.
       const waiting = list.find(goal => goal.value == null)
       leadNode.dataset.goal = waiting.key
+      // Progress rows from before the long goals were kept hold no level 100 count, so once they
+      // have answered the count is not on its way and the lead says it was not recorded.
+      if (waiting.key === 'level100' && progressAnswered) cell(leadNode, waiting.label, '<span class="ov-px ov-px40 ov-missing">Not recorded</span>')
       // An empty label, meter and line hold the places the figure's own will take.
-      cell(leadNode, waiting.label, '<span class="ov-px ov-px40 ov-num">—</span><span class="ov-label">&nbsp;</span>',
+      else cell(leadNode, waiting.label, '<span class="ov-px ov-px40 ov-num">—</span><span class="ov-label">&nbsp;</span>',
         '<div class="ov-meter" aria-hidden="true"><i></i></div><p>&nbsp;</p>')
       cell($('#stats-long-a'), 'League wins', big(wins, 24, 'stats-league'), winsNote)
     }
@@ -352,8 +360,9 @@
     else {
       if (last) notes.push(`Since your last visit, ${dateTime(window.since)}.`)
       if (window.partial) {
+        // A cartridge whose catches are not counted keeps no catch record, so no catch start is named.
         // The collection start is missing only when no collection record exists yet.
-        notes.push(`Partial history. Catch records from ${date(window.catches_since)}. ${
+        notes.push(`Partial history. ${known(window.catches) ? `Catch records from ${date(window.catches_since)}. ` : ''}${
           window.progress_since == null ? 'No collection records yet.' : `Collection records from ${date(window.progress_since)}.`}`)
       }
       notes.push('Pokédex and level 100 are net changes.')
@@ -677,13 +686,20 @@
     renderHistory()
   }
   let busy = false
+  // The window since the last visit, from the newest answer that was asked for it.
+  let lastWindow = null
   async function refresh() {
     if (busy) return
     busy = true
     try {
-      const response = await PokeSim.fetch(lastVisit ? `/api/statistics?since=${Math.floor(lastVisit)}` : '/api/statistics', {cache: 'no-store'})
+      // The last visit goes with the first request, then only while its period is the one shown.
+      const since = lastVisit && (!visitSaved || period === 'last')
+      const response = await PokeSim.fetch(since ? `/api/statistics?since=${Math.floor(lastVisit)}` : '/api/statistics', {cache: 'no-store'})
       if (!response.ok) throw new Error('Stats unavailable')
-      render(await response.json())
+      const data = await response.json()
+      if (data.recent?.last) lastWindow = data.recent.last
+      else if (data.recent && lastWindow) data.recent.last = lastWindow
+      render(data)
       saveVisit()
     } catch (_) {
       $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
@@ -699,6 +715,7 @@
       const response = await PokeSim.fetch('/api/progress', {cache: 'no-store'})
       if (response.ok) {
         progressRows = await response.json()
+        progressAnswered = true
         renderLong()
         renderHistory()
       }

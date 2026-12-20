@@ -123,6 +123,36 @@ def test_trade_requests_ask_for_another_copy_when_the_held_one_is_kept(monkeypat
     assert not npc_trades.requests(policy, spare, b'')
 
 
+@pytest.mark.xfail(strict=True, reason='Astra 5: a guarded-only copy blocks the NPC trade request hunt and catch; next batch')
+def test_a_request_for_another_copy_opens_the_hunt_and_the_catch_when_the_only_copy_is_kept(real_data, monkeypatch):
+    # The trade refuses the only held copy (a shiny here), so it asks for another catch. That ask lands in
+    # the collection's prerequisites, and the Pokédex hunt and the wild battle must both act on it.
+    from battle_fakes import fight
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Policy
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
+    kyle = TRADES[real_data.game][1]
+    policy = Policy(real_data)
+    policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
+    policy.needed_move = lambda snapshot: 0
+    policy.capture_move = lambda *args: None
+    policy.remedy = lambda *args, **kwargs: False
+    shiny = SimpleNamespace(**vars(mon(kyle.request, level=12, box=1, position=0, dvs=SHINY)), experience=1728,
+                            stat_exp=(0,) * 5, name='SHINY')
+    snapshot = SimpleNamespace(party=(), stored=(shiny,), owned=frozenset(range(1, 252)) - {kyle.give}, text='FIGHT',
+                               tiles=(), map=real_data.map_ids['ROUTE_36'], in_battle=1, enemy_species=kyle.request,
+                               enemy_level=10, enemy_hp=1, enemy_max_hp=30, can_catch=True, badges=65535, money=10000,
+                               pockets={'balls': [(real_data.items['POKE_BALL'], 20)]}, bug_contest=False,
+                               box_counts=(0, 1) + (0,) * 12, active_box=0, items=())
+    asked = npc_trades.requests(policy, snapshot, b'')
+    assert asked == {kyle.request}
+    policy.collection['prerequisites'] = sorted(asked)
+    mem = SimpleNamespace(byte=lambda name: 0, read=lambda name, size: b'\xff' * size)
+    hunted = collection.own_wanted(policy, snapshot, kyle.request)
+    thrown = fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
+    assert (hunted, thrown) == (True, True)
+
+
 def test_female_only_trade_skips_males_and_eggs():
     snapshot = SimpleNamespace(party=[mon(148, gender='Male'), mon(148, gender='Female', egg=True)], stored=[],
                                event=no_hms)

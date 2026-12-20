@@ -6,7 +6,8 @@
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --behind-main <full commit sha>
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --before-release <full commit sha>
 #   DEPLOY_DIR    app folder on the host with compose.yaml and .env, required
-#   VERSION       image version, by default the version in pyproject.toml at that commit
+#   VERSION       image tag version, by default the version in pyproject.toml at that commit; the release
+#                 checks always read that commit's own version
 #   MIN_FREE_GB   free space the host and this machine must keep, by default 10
 #   CHECK_CORE    pokecore version the image must hold, optional
 #   CHECK_FILE and CHECK_TEXT   a file in the pokesim package that must contain the text, optional
@@ -80,16 +81,18 @@ esac
 SHORT=$(echo "$SHA" | cut -c1-7)
 git -C "$ROOT" fetch -q origin
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
-VERSION=${VERSION:-$(git -C "$ROOT" show "$SHA:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)}
+# The commit's own version decides the release gates. VERSION, when set, only names the image.
+RELEASE=$(git -C "$ROOT" show "$SHA:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+VERSION=${VERSION:-$RELEASE}
 TAG=pokesim:$VERSION-local-$SHORT
 # What deploy.log says after "deployed": empty, or that this build has no GitHub release yet.
 RELEASE_NOTE=
 if [ -n "$BEFORE_RELEASE" ]; then
-  case $VERSION in
-    *dev*) echo "deploy: --before-release is for a release version, and $VERSION has no release to wait for" >&2
+  case $RELEASE in
+    *dev*) echo "deploy: --before-release is for a release version, and $RELEASE has no release to wait for" >&2
            exit 2 ;;
   esac
-  RELEASE_NOTE=" UNRELEASED, before the v$VERSION GitHub release (--before-release)"
+  RELEASE_NOTE=" UNRELEASED, before the v$RELEASE GitHub release (--before-release)"
 fi
 SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA = \([0-9]*\)$/\1/p' | head -1)
 [ -n "$SCHEMA" ] || { echo "deploy: no SCHEMA in pokesim/app/registry.py at $SHORT" >&2; exit 1; }
@@ -151,13 +154,13 @@ fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
 # deployed. A release version also waits for its GitHub release to be published, unless --before-release.
-case $VERSION in
+case $RELEASE in
   *dev*) set -- ;;
-  *) set -- --release "v$VERSION" ;;
+  *) set -- --release "v$RELEASE" ;;
 esac
 if [ -n "$BEFORE_RELEASE" ]; then
   set --
-  echo "deploy: UNRELEASED: $SHORT deploys $VERSION before its GitHub release v$VERSION (--before-release);" \
+  echo "deploy: UNRELEASED: $SHORT deploys $RELEASE before its GitHub release v$RELEASE (--before-release);" \
     "every other gate still holds" >&2
 fi
 if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" "$@"; then
