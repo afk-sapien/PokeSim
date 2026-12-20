@@ -353,6 +353,57 @@ def test_both_generations_name_the_party_slot_in_training(tmp_path, gen2_data):
         gold_store.close()
 
 
+def live_trainee(emu, store):
+    plan = TestClient(create_app(emu, store)).get('/api/state?view=live').json()['strategy']
+    return plan['trainee'], plan['trainee_goal']
+
+
+def test_both_generations_count_a_level_evolution_trainee_toward_its_level(tmp_path, gen2_data):
+    """Red, Blue and Yellow train a Pokémon toward an evolution by level as an evolve project
+    (policies/kinds.py Evolve, its collect_train goal), and Gold, Silver and Crystal as a training project.
+    Both send the trainee's party slot and the evolution's level, so the Stats page counts it in both."""
+    from dataclasses import asdict
+    from pokesim.gen2 import kinds
+    from pokesim.policies.collection import EVOS
+    from pokesim.trade.preferences import identity
+    red, red_store = gen1_adventure(tmp_path)
+    gold, gold_store = gen2_adventure(tmp_path, gen2_data)
+    try:
+        mon, partner = red.snapshot.party[0], gold.snapshot.party[0]
+        evo = next(evo for evo in EVOS[mon.species] if evo['method'] == 'level')
+        # The project Collection.offers builds for a held Pokémon whose evolution goes by level.
+        red.policy.collection.project = {'species': evo['species'], 'parent': mon.species, 'method': 'evolve',
+                                         'evolution': evo, 'box': None, 'trainee_key': identity(asdict(mon)),
+                                         'family': [mon.species, evo['species']], 'trainee_nick': mon.nick,
+                                         'scoped_partner': True}
+        gold.policy.collection['training'] = kinds.project(
+            {'identity': [partner.trainer_id, list(partner.dvs)], 'species': partner.species, 'target': 2})
+        assert live_trainee(gold, gold_store) == (0, evo['requirement'])
+        assert live_trainee(red, red_store) == (0, evo['requirement'])
+    finally:
+        red_store.close()
+        gold_store.close()
+
+
+@pytest.mark.parametrize('rung', ['legends', 'returned', 'contest'])
+def test_gen2_names_no_trainee_while_another_rung_runs_ahead_of_training(tmp_path, gen2_data, rung):
+    """A Gold, Silver or Crystal training project stays set while the ladder picks another rung ahead of
+    it (gen2/collection.py journey writes the pick to phase and ladder_rung), so that rung's goal runs and
+    nobody trains. The live state then names no trainee, as it does for a hunt ahead of training."""
+    from pokesim.gen2 import kinds
+    gold, store = gen2_adventure(tmp_path, gen2_data)
+    try:
+        partner = gold.snapshot.party[0]
+        gold.policy.collection['training'] = kinds.project(
+            {'identity': [partner.trainer_id, list(partner.dvs)], 'species': partner.species, 'target': 2})
+        gold.policy.collection['phase'] = gold.policy.ladder_rung = gold.policy.ladder_record = 'training'
+        assert live_trainee(gold, store) == (0, 16)
+        gold.policy.collection['phase'] = gold.policy.ladder_rung = gold.policy.ladder_record = rung
+        assert live_trainee(gold, store) == (None, None)
+    finally:
+        store.close()
+
+
 def sixty_days_of_hours(store):
     import json
     with store.lock, store.db:

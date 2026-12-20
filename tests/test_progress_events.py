@@ -535,7 +535,7 @@ def test_the_hunt_helpers_name_the_target_map_and_kind():
     collection.project = {'method': 'grass', 'species': sid(16)}
     assert collection.hunt() == (16, None, 'grass')
     collection.project = {'method': 'grass', 'species': sid(16), 'map': 12, 'dv_hunt': True}
-    assert collection.hunt() == (16, 12, 'grass')
+    assert collection.hunt() == (16, 12, 'grass.quality')
 
 
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)

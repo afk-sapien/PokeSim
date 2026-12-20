@@ -186,10 +186,15 @@ def trainee_index(policy, snapshot):
 
 
 def training_slot(policy, snapshot):
-    """The party slot of the Pokémon training now, for the pages, or None: another goal runs (kinds.running), no
-    training project is set or the trainee waits in the PC."""
+    """The party slot of the Pokémon training now, for the pages, or None: another goal runs (kinds.running), the
+    ladder picked a rung other than training while the project stays set, no training project is set or the
+    trainee waits in the PC. The Tower's walk to train its partner runs under the Tower's rung."""
     rules, _ = kinds.running(policy.collection)
     if rules is None or rules.kind not in (kinds.TRAINING.kind, kinds.TERMINAL.kind, kinds.ACTIVITIES['train'].kind):
+        return None
+    tower = policy.collection.get('tower') or {}
+    if (rules is not kinds.ACTIVITIES['train'] and getattr(policy, 'ladder_rung', None) not in (None, 'training')
+            and (tower.get('trained') or 'previous_training' not in tower)):
         return None
     return trainee_index(policy, snapshot)
 

@@ -243,24 +243,21 @@ def running_hunt(store, species_name, place_name):
     """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
 
     The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
-    the two always agree. The encounters come from ``encounter_counts``, which a worker restart keeps, plus
-    the ones the next decision writes. They count every wild battle while the goal ran, and ``target`` the
-    ones on the hunt's map that met its target, or any species there for a shiny search. ``seconds`` is game
-    time from the hunt's start, or from a later worker restart, which the watch counts from.
+    the two always agree. The encounters come from ``encounter_counts`` plus the ones the next decision writes,
+    less what the goal's key counted before the hunt began (GoalWatch.base), which a Red, Blue or Yellow worker
+    restart keeps. They count every wild battle while the hunt ran, and ``target`` the ones on the hunt's map
+    that met its target, or any species there for a shiny search. ``seconds`` is game time from the hunt's
+    start, or from a later worker restart, which the watch counts from.
     """
     from .progress_events import frame
-    from .state.journal import goal_encounters
     watch = getattr(store, 'goal_watch', None)
-    key, target, start, method = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method'))
+    key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
     if not key or not target:
         return None
     species, place, kind = (*target, None, None)[:3]
-    with store.reading() as db:
-        encounters, met = goal_encounters(db, key)
-    for goal, _, aim, found in list(watch.pending):
-        if goal == key:
-            encounters += 1
-            met += bool(aim) and aim[0] in (None, found)
+    encounters, met = watch.counted(store, key)
+    if base:
+        encounters, met = encounters - base[0], met - base[1]
     now = frame(store)
     kind = str(kind or '')
     return {'species': species, 'name': species_name(species) if species else None,
