@@ -11,9 +11,9 @@ DAY = 86400
 COUNTERS = ('steps', 'battles', 'damage_dealt', 'damage_taken', 'active_frames')
 GAUGES = ('held', 'collection_power', 'strongest_six_power', 'average_power',
           'average_dv', 'average_level', 'high_quality_held')
-# Recent progress names at most this many journal.HIGHLIGHT_TYPES entries. The window's League wins are
-# counted above the list instead.
-MOMENTS = 3
+# Recent progress names at most this many journal.HIGHLIGHT_TYPES entries, one beside each period total.
+# The window's League wins are counted in the totals instead.
+MOMENTS = 5
 
 
 def moments(rows, cutoff):
@@ -166,18 +166,33 @@ class StatisticsTracker:
         self.last_flush = now
 
 
-def recent(store, *, now=None, since=None):
+def change(end, start, index):
+    """How far progress column ``index`` moved from row ``start`` to row ``end``, or None if either is unknown."""
+    return end[index] - start[index] if (
+        end and start and end[index] is not None and start[index] is not None) else None
+
+
+def recent(store, *, now=None, since=None, generation=1):
     """Use bounded database queries, never the downsampled chart response.
 
     ``since`` adds a ``last`` window from that time, the reader's last visit as their browser keeps it. It
     is never stored here. Each window's ``moments`` are journal entries for its list (see moments).
+
+    The day, week and month windows also carry ``previous``: the same figures over the window of the same
+    length just before. A figure there is None unless its record covers that whole earlier window, so a
+    comparison never sets a full window beside part of one.
     """
     from .catches import status as catches_status
+    from .shiny import status as shiny_status
     from .state import journal
     now = time.time() if now is None else now
     catches = catches_status(store)
+    shinies = shiny_status(store, generation)
+    # Shiny receipts are dated from the ledger's start. Without a ledger nothing is counted.
+    shiny_start = shinies['started_at'] if shinies['available'] else None
     periods = {}
-    windows = [('day', DAY), ('week', 7 * DAY)] + ([('last', max(0, now - since))] if since is not None else [])
+    windows = [('day', DAY), ('week', 7 * DAY), ('month', 30 * DAY)] + (
+        [('last', max(0, now - since))] if since is not None else [])
     with store.reading() as db:
         receipts = tracking.has_capture_receipts(db)
         unknown_gifts = bool(receipts and tracking.undated_gifts(db))
@@ -191,17 +206,28 @@ def recent(store, *, now=None, since=None):
             prior = tracking.progress_until(db, cutoff)
             baseline = prior or first
             capture_since = max(cutoff, catches.get('started_at') or now)
-            captured = None
-            if receipts and catches['available']:
-                # Gift backfills carry an import timestamp. Use the original event date instead.
-                captured = tracking.captures_between(db, capture_since, now)
+            counted = receipts and catches['available']
+            # Gift backfills carry an import timestamp. captures_between uses the original event date instead.
+            captured = tracking.captures_between(db, capture_since, now) if counted else None
             result = {'since': cutoff, 'until': now, 'catches': captured, 'catches_since': capture_since,
-                      'progress_since': max(cutoff, baseline[0]) if baseline else None, 'undated_gifts': unknown_gifts}
+                      'progress_since': max(cutoff, baseline[0]) if baseline else None, 'undated_gifts': unknown_gifts,
+                      'shinies': tracking.shinies_between(db, generation, cutoff, now) if shiny_start else None}
             for index, metric in enumerate(('league', 'registered', 'level100'), 1):
-                result[metric] = latest[index] - baseline[index] if (
-                    latest and baseline and latest[index] is not None and baseline[index] is not None) else None
+                result[metric] = change(latest, baseline, index)
             result['partial'] = (unknown_gifts or not prior or catches.get('started_at') is None or capture_since > cutoff)
             result['moments'] = moments(newest, cutoff)
+            if key != 'last':
+                start = cutoff - seconds
+                earlier = tracking.progress_until(db, start)
+                result['previous'] = {
+                    'since': start, 'until': cutoff,
+                    # Each is None unless its record reaches back past the earlier window's start.
+                    'catches': tracking.captures_between(db, start, cutoff) if (
+                        counted and not unknown_gifts and (catches.get('started_at') or now) <= start) else None,
+                    'shinies': tracking.shinies_between(db, generation, start, cutoff) if (
+                        shiny_start and shiny_start <= start) else None,
+                    **{metric: change(prior, earlier, index)
+                       for index, metric in enumerate(('league', 'registered', 'level100'), 1)}}
             periods[key] = result
     return periods
 
@@ -271,10 +297,19 @@ def comparison(state, gen2):
             'shinies_held': sum(shiny(mon) for mon in held if not mon.get('egg')), 'league_wins': league_wins(state)}
 
 
+# The Stats page lists this many of the strongest and of the perfect Pokémon held.
+SHOWN = 3
+# Five DVs of 15, derived HP included, on both generations' scale.
+PERFECT = 75
+
+
 def highlights(game, scores=None, species=None):
     """Strongest Battle Power and best DVs, scored with the adventure generation's own data.
 
-    Gen I defaults read the shared tables; Gen II passes its own scorers and species.
+    Gen I defaults read the shared tables; Gen II passes its own scorers and species. ``strongest`` lists
+    the SHOWN highest Battle Powers, ``perfect`` the SHOWN highest-level Pokémon held with perfect DVs and
+    ``perfect_count`` all of them, and ``level100`` counts the Pokémon held at level 100. A stored one
+    names its PC box, and one in the party has no box. Eggs are not Pokémon held yet.
     """
     from urllib.parse import urlencode
     if scores is None:
@@ -283,17 +318,27 @@ def highlights(game, scores=None, species=None):
         scores = (battle_power, lambda mon: dv_rating(mon)['dv_total'])
     if species is None:
         from .strategy_data import SPECIES as species
-    rows = (game or {}).get('party', []) + ((game or {}).get('storage') or {}).get('pokemon', [])
-    result = {}
+    rows = [mon for mon in (game or {}).get('party', []) + ((game or {}).get('storage') or {}).get('pokemon', [])
+            if not mon.get('egg')]
+
+    def entry(mon, value=None):
+        dex = species[mon['species']]['dex']
+        return {'name': mon.get('nick') or mon.get('name') or f'#{dex}', 'species': mon.get('name'), 'dex': dex,
+                'level': mon.get('level'), 'value': value, 'box': mon.get('box')}
+    result = {'level100': sum(mon.get('level') == 100 for mon in rows) if game else None}
     for (key, sort), score in zip([('battle', 'battle_power'), ('dvs', 'dvs')], scores):
         known = [(score(mon), mon) for mon in rows if mon.get('species') in species]
-        eligible = [(value, mon) for value, mon in known if value is not None]
+        eligible = sorted(((value, mon) for value, mon in known if value is not None), key=lambda row: row[0], reverse=True)
+        if key == 'battle':
+            result['strongest'] = [entry(mon, value) for value, mon in eligible[:SHOWN]]
+        else:
+            perfect = sorted((mon for value, mon in eligible if value == PERFECT), key=lambda mon: mon.get('level') or 0, reverse=True)
+            result['perfect'] = [entry(mon) for mon in perfect[:SHOWN]]
+            result['perfect_count'] = len(perfect)
         if not eligible:
             result[key] = None
             continue
-        value, mon = max(eligible, key=lambda row: row[0])
-        dex = species[mon['species']]['dex']
-        result[key] = {'name': mon.get('nick') or mon.get('name') or f'#{dex}', 'dex': dex,
-                       'level': mon.get('level'), 'value': value, 'partial': len(eligible) < len(rows),
-                       'url': 'pc?' + urlencode({'scope': 'all', 'q': f'#{dex}', 'sort': sort, 'order': 'desc'})}
+        value, mon = eligible[0]
+        result[key] = {**entry(mon, value), 'partial': len(eligible) < len(rows),
+                       'url': 'pc?' + urlencode({'scope': 'all', 'q': f'#{entry(mon)["dex"]}', 'sort': sort, 'order': 'desc'})}
     return result

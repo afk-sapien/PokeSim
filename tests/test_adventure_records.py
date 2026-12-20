@@ -114,11 +114,17 @@ def test_highlights_rate_known_moves_and_link_to_matching_pc_species():
     from dataclasses import asdict
     first = asdict(replace(individual(), nick='A', moves=(33,)))
     second = asdict(replace(individual(), nick='B', level=100, moves=(57,)))
-    result = statistics.highlights({'party': [first, second]})
+    stored = asdict(replace(individual(), nick='C', level=30, moves=(33,)))
+    result = statistics.highlights({'party': [first, second], 'storage': {'pokemon': [{**stored, 'box': 4}]}})
     assert result['battle']['name'] == 'B'
     assert result['dvs']['value'] == 75
     assert 'q=%23' in result['battle']['url']
-    assert statistics.highlights(None) == {'battle': None, 'dvs': None}
+    # The strongest come highest first, the perfect ones highest level first, each with its PC box.
+    assert [mon['name'] for mon in result['strongest']] == ['B', 'C', 'A']
+    assert [(mon['name'], mon['box']) for mon in result['perfect']] == [('B', None), ('C', 4), ('A', None)]
+    assert (result['perfect_count'], result['level100']) == (3, 1)
+    assert statistics.highlights(None) == {'level100': None, 'strongest': [], 'battle': None,
+                                           'perfect': [], 'perfect_count': 0, 'dvs': None}
 
 
 def test_recent_gifts_use_event_dates_and_flag_missing_history(tmp_path):

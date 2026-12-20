@@ -1,8 +1,8 @@
 # PokeSim 0.7.16 release
 
 This release lights the dark caves of Gold, Silver and Crystal after the Champion, stops PC
-churn around water HM users, ends a ball goal that breeding money cut short, and lets you see
-your adventures side by side on Statistics. There is no schema version change.
+churn around water HM users, ends a ball goal that breeding money cut short, and rebuilds the
+Stats overview to read top to bottom. There is no schema version change.
 
 ## Play
 
@@ -23,18 +23,18 @@ your adventures side by side on Statistics. There is no schema version change.
 
 ## Statistics and Library
 
-- Statistics shows your adventures side by side near the bottom of the overview: species
-  registered, level 100 species, shinies held and League wins, each against its own Pokédex.
-  Nothing is ranked. A stopped adventure shows its last saved figures with their date. The
-  table hides with fewer than two adventures.
+- The Stats overview reads top to bottom. Right now sets the current goal, with a health line,
+  beside the party of six, and shows a running hunt with its target, place and method. The long
+  run gives the goal still moving the big number, with finished goals in a ticked strip. Rare
+  finds sets shinies, perfect stats and the strongest Pokémon side by side, and the rest sits in
+  one closed list whose rows each show a headline.
+- Lately sets moments beside totals for 24 hours, 7 days, 30 days or since your last visit, each
+  total against the period before when the record covers it. The visit time stays in your
+  browser.
 - Each Library card shows its collection reading beside League wins. CPU, memory and speed move
   into a Technical area that opens on demand.
-- Right now shows the running hunt with its target, place and method. A Party section shows
-  the party cards, with the Pokémon in training marked.
-- Recent progress offers "Since last visit" and names up to three moments from the period, each
-  linked to its journal entry. The visit time stays in your browser.
-- A full party sits 3 by 2 on a wide screen, an old achievement's age reads in days or as a
-  date, and the goal line reads "Level X of Y" while a Pokémon trains.
+- An old achievement's age reads in days or as a date, and the goal line reads "Level X of Y"
+  while a Pokémon trains.
 
 ## App fixes
 
@@ -48,7 +48,8 @@ your adventures side by side on Statistics. There is no schema version change.
 
 ## For API users
 
-- `/api/statistics` gains `hunt`, a `since` query and `recent.<window>.moments`. The live state
+- `/api/statistics` gains `hunt`, a `since` query, `recent.month`, and `recent.<window>.moments`
+  and `.previous`. The live state
   gains `strategy.trainee` and the live plan `trainee_goal`. Each `/api/v1/adventures` entry
   gains `summary.collection`.
 
@@ -69,5 +70,4 @@ Keep the existing data mount and project name. Python users can follow the
 
 Adventures continue from their saves. Each adventure's database stays at schema version 6 and
 the Library database stays at version 2, so 0.7.15 can open everything 0.7.16 writes. The first
-open adds one index for the recent moments. An adventure that has not run since the upgrade
-shows "No figures read yet." in the side-by-side table until its next summary.
+open adds one index for the recent moments.

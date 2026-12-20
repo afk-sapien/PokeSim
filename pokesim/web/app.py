@@ -415,7 +415,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             catches = store.get(CAPTURES) or {'available': False}
             return {**status(store), 'generation': 2,
                     'overview': summary,
-                    'milestone_records': record_status(store, 2), 'recent': recent_moments(recent(store, since=since)),
+                    'milestone_records': record_status(store, 2),
+                    'recent': recent_moments(recent(store, since=since, generation=2)),
                     'hunt': running_hunt(store, hunt_species, hunt_places),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),

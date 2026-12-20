@@ -68,6 +68,12 @@ def shiny_receipts(db, generation, limit, before=None):
                       'ORDER BY rowid DESC LIMIT ?', (*args, limit)).fetchall()
 
 
+def shinies_between(db, generation, since, until):
+    """Shinies acquired with a receipt dated from ``since`` to ``until``. Undated receipts count in no window."""
+    return db.execute(f"SELECT COUNT(*) FROM {SHINY_RECEIPTS[generation]} WHERE kind = 'acquired' AND ts BETWEEN ? AND ?",
+                      (since, until)).fetchone()[0]
+
+
 def shiny_species(db, generation):
     """(dex, seen, acquired) for each species with a shiny receipt, the most receipts first."""
     return db.execute(f"SELECT dex, SUM(kind = 'seen'), SUM(kind = 'acquired') FROM {SHINY_RECEIPTS[generation]} "

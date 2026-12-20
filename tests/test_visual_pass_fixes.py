@@ -55,11 +55,11 @@ def test_pages_print_the_cartridge_dex_size_region_and_marathon(tmp_path):
     assert 'Johto and Kanto, 251 entries' in gold.get('/pokedex').text
     stats = gold.get('/stats').text
     assert '<meta name="pokesim-dex-total" content="251">' in stats
-    # Both generations show the marathon panel, named for their own course.
-    assert 'aria-labelledby="marathon-heading">' in stats and '>Johto Marathon</h2>' in stats
+    # Both generations show the marathon row, named for their own course.
+    assert '<details id="marathon-records">' in stats and '>Johto Marathon</h3>' in stats
     assert '/151</span>' in red.get('/').text and 'Somewhere in Kanto' in red.get('/').text
     red_stats = red.get('/stats').text
-    assert 'aria-labelledby="marathon-heading">' in red_stats and '>Kanto Marathon</h2>' in red_stats
+    assert '<details id="marathon-records">' in red_stats and '>Kanto Marathon</h3>' in red_stats
 
 
 def test_version_label_names_the_short_commit(monkeypatch):
