@@ -2,7 +2,7 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from pokesim.battle_power import battle_power, battler, moveset_score
+from pokesim.battle_power import REFERENCE_TYPES, battle_power, battler, moveset_score, type_outcomes, type_powers
 from pokesim.pokemon import stored_strength
 from pokesim.policies.battle import replacement_slot
 from pokesim.policies.collection import Collection, EVOS
@@ -208,3 +208,31 @@ def test_a_small_hm_gain_does_not_cut_into_the_story():
     assert choice.wins(policy.teach_candidate(choice, (gain, target, item, move, before)))
     # A gain worth a few percent of its power loses to the story step.
     assert not choice.wins(policy.teach_candidate(choice, (before * 0.05, target, item, move, before)))
+
+
+# Species, levels and moves held on a deep Red adventure, with seeded DVs and stat experience, and the Battle
+# Power each had before the per-type outcomes were split out of it.
+RED_SAMPLE = (
+    (130, 30, (12, 10, 0, 15, 11), (2307, 30241, 36109, 64929, 53084), (141, 48, 44, 109), 178),
+    (166, 21, (12, 2, 7, 14, 6), (48655, 27247, 37050, 29819, 35595), (33, 39, 158, 0), 185),
+    (165, 21, (6, 4, 2, 7, 6), (25556, 49843, 2460, 9735, 18304), (33, 39, 98, 158), 97),
+    (20, 100, (1, 13, 10, 3, 11), (9449, 32631, 7463, 2757, 6839), (44, 53, 52, 156), 1904),
+    (187, 100, (9, 15, 11, 6, 2), (6892, 36785, 24614, 54893, 44393), (80, 51, 78, 79), 1679),
+    (49, 100, (1, 2, 4, 10, 0), (58250, 12647, 53014, 48035, 37505), (88, 157, 156, 89), 2699),
+    (72, 40, (15, 12, 6, 6, 9), (5616, 65440, 28724, 42875, 11758), (34, 142, 8, 3), 587),
+    (45, 70, (5, 0, 4, 7, 5), (45387, 46971, 46394, 15533, 29772), (51, 137, 89, 70), 975),
+    (75, 100, (12, 12, 8, 12, 2), (60501, 538, 61958, 17203, 55297), (156, 65, 87, 85), 3685),
+    (150, 21, (11, 11, 13, 9, 1), (49680, 62306, 55812, 18126, 16361), (16, 28, 98, 18), 105),
+    (93, 40, (5, 10, 2, 4, 8), (5302, 39092, 31506, 45048, 4386), (145, 108, 43, 55), 266),
+    (66, 100, (4, 6, 5, 4, 15), (589, 6955, 11661, 1907, 52991), (59, 156, 86, 57), 2694),
+)
+
+
+@pytest.mark.parametrize('species,level,dvs,training,moves,power', RED_SAMPLE)
+def test_battle_power_keeps_its_values_and_averages_the_type_outcomes(species, level, dvs, training, moves, power):
+    mon = {'species': species, 'level': level, 'dvs': list(dvs), 'stat_exp': list(training), 'moves': list(moves)}
+    assert battle_power(mon) == power
+    outcomes, typed = type_outcomes(mon), type_powers(mon)
+    assert len(outcomes) == len(typed) == len(REFERENCE_TYPES)
+    assert min(typed) <= power <= max(typed)
+    assert type_outcomes({**mon, 'moves': None}) is None and type_powers({**mon, 'moves': [999]}) is None

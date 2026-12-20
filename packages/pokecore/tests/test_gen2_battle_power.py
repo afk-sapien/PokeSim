@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 
 from pokecore.gen2 import (ancestors, battle_power, branch_parents, hidden_power, level_credit, live_status,
-                               offspring, retrieval_cost)
+                               offspring, reference_types, retrieval_cost, type_outcomes, type_powers)
 
 TYPES = {'NORMAL': 0, 'FIGHTING': 1, 'FLYING': 2, 'POISON': 3, 'GROUND': 4, 'ROCK': 5, 'BUG': 7,
          'GHOST': 8, 'STEEL': 9, 'FIRE': 20, 'WATER': 21, 'GRASS': 22, 'ELECTRIC': 23,
@@ -87,6 +87,23 @@ def test_gen2_power_uses_split_specials_coverage_and_recovery():
     assert battle_power(solar, boosted) > battle_power(solar, DATA)
     tackle = meganium(moves=[33])
     assert battle_power(tackle, boosted) == battle_power(tackle, DATA)
+
+
+def test_type_outcomes_are_what_battle_power_averages():
+    mon = meganium(moves=[33, 231, 76, 75])
+    kinds = reference_types(DATA)
+    assert kinds == (0, 4, 9, 22)
+    outcomes, typed = type_outcomes(mon, DATA), type_powers(mon, DATA)
+    assert len(outcomes) == len(typed) == len(kinds)
+    assert all(0 < outcome <= 100 for outcome in outcomes)
+    # Grass hits Ground twice as hard, and every move here is resisted by Steel.
+    assert typed[kinds.index(4)] == max(typed) and typed[kinds.index(9)] == min(typed)
+    assert min(typed) <= battle_power(mon, DATA) <= max(typed)
+    # With one reference type there is nothing to average.
+    single = Data(**{**vars(DATA), 'species': {154: DATA.species[154]}})
+    assert type_powers(mon, single) == (battle_power(mon, single),)
+    assert type_outcomes({**mon, 'moves': None}, DATA) is None
+    assert type_powers({**mon, 'egg': True}, DATA) is None
 
 
 def test_hidden_power_follows_the_dvs():

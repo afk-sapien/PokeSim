@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.2
+
+### Added
+
+- `gen2.type_outcomes(mon, data)` gives the percent of a reference opponent's HP the Pokémon takes per
+  turn against each type in `gen2.reference_types(data)`, and `gen2.type_powers(mon, data)` gives the
+  Battle Power it would have if every opponent were that type. Both are None when `battle_power` is.
+  `battle_power` rates the average of the same outcomes and returns the same numbers as 0.14.1.
+
 ## 0.14.1
 
 ### Fixed

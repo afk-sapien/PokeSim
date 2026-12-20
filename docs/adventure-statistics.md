@@ -147,11 +147,42 @@ power. Strongest-six power sums the six highest individual power scores,
 regardless of their current box or party slot. Average power distinguishes
 individual improvement from simply collecting more Pokémon.
 
-Historical power charts explicitly show Stat Power, the stat-based score also
-available in PC and described in [Pokémon stats](pokemon-stats.md). Their history
-is not reinterpreted as moves-aware Battle Power.
+Two Battle Power gauges follow how strong the collection is in battle: best 30
+sums the 30 highest Battle Power ratings held, and strongest six sums the top six.
+Battle Power is the moves-aware rating in [Pokémon stats](pokemon-stats.md), and a
+Pokémon with no rating is left out of both. The chart list offers strongest six by
+Battle Power in place of the stat-only strongest six, which stays in the API.
+Both gauges start on the first sample after this release. Earlier
+samples are not filled in, and the chart says on which day the line starts.
+
+The power charts named Stat Power show the stat-based score also available in PC.
+Their history is not reinterpreted as Battle Power.
 It uses permanent species, level, DVs, and stat experience rather than temporary
 battle boosts or current HP. Missing individual data stays unknown.
+
+### Against each type
+
+Each history sample also keeps one Battle Power per opponent type, the most any
+one Pokémon held has against that type. Against each type lists them from the
+Pokémon held now: who answers each type best, with that Battle Power, and the most
+of a target's HP that Pokémon takes in a turn, where 99.6% is a one-hit knockout.
+Its tooltip counts how many Pokémon held reach that cap. The three types with the
+lowest power are named as the weakest, in the row heading and under Strongest. On
+equal power the lower best hit is weaker. When types still tie across third place,
+none of the tied types is named, so fewer than three may be.
+Only known moves count. Red, Blue and Yellow rate 15 types. Gold, Silver and
+Crystal add Dark and Steel.
+
+### History chart
+
+One chart shows one record at a time. It opens on best 30 Battle Power once that
+line's samples span 7 days, else on total collection Stat Power, then on the
+Pokédex. Until a reader picks a series, the chart moves to Battle Power by itself
+when the line reaches 7 days. A series picked from the list is kept in the browser
+for the next visit. The chart
+shows the last 30 days by default, with 7 days and the whole record beside it, and
+names the change over that period: "+N (+X%) in 30 days". When the record or the
+series begins inside the period, the change counts from that day instead.
 
 Average DV score is the mean of the held Pokémon's DV percentages, including the
 derived HP DV. Three-star or better counts held Pokémon with at least 60 of 75

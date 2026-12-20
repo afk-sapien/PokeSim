@@ -25,6 +25,18 @@ def moveset_score(mon, moves=None):
 
 @lru_cache(maxsize=16384)
 def _moveset_score(species, level, types, attack, physical_defense, speed, special, max_hp, moves):
+    outcomes = _outcomes(species, level, types, attack, physical_defense, speed, special, max_hp, moves)
+    return sum(outcomes) / len(outcomes) * _utility(moves)
+
+
+def _utility(moves):
+    effects = {MOVES.get(mid, {}).get('effect') for mid in moves}
+    return 1 + min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
+
+
+@lru_cache(maxsize=16384)
+def _outcomes(species, level, types, attack, physical_defense, speed, special, max_hp, moves):
+    """The percent of a reference opponent's HP per turn, one for each of REFERENCE_TYPES in that order."""
     from .policies.battle import damage
     mon = PartyMon(species, max_hp, max_hp, level, '', types=types, moves=moves,
                    attack=attack, defense=physical_defense, speed=speed, special=special)
@@ -52,9 +64,7 @@ def _moveset_score(species, level, types, attack, physical_defense, speed, speci
                 value *= 0.1
             scores.append(value)
         outcomes.append(max(scores, default=0) / hp * 100)
-    effects = {MOVES.get(mid, {}).get('effect') for mid in moves}
-    utility = min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
-    return sum(outcomes) / len(outcomes) * (1 + utility)
+    return tuple(outcomes)
 
 
 def battler(mon):
@@ -68,19 +78,61 @@ def battler(mon):
 
 
 def battle_power(mon):
+    key = _key(mon)
+    return None if key is None else _power(*key)
+
+
+def type_outcomes(mon):
+    """The percent of a reference opponent's HP ``mon`` takes per turn, one for each of REFERENCE_TYPES in that
+    order, or None when battle_power is None. Battle Power rates their average."""
+    key = _key(mon)
+    return None if key is None else _outcomes(*_stats(_mon(*key)))
+
+
+def type_powers(mon):
+    """The Battle Power ``mon`` would have if every opponent were each of REFERENCE_TYPES in turn, or None when
+    battle_power is None."""
+    key = _key(mon)
+    return None if key is None else _type_powers(*key)
+
+
+def _key(mon):
     moves = mon.get('moves')
     if (not isinstance(moves, (list, tuple)) or not 1 <= len(moves) <= 4
             or any(type(mid) is not int or mid != 0 and mid not in MOVES for mid in moves)
             or stored_strength(mon)['power'] is None):
         return None
-    return _power(mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']), tuple(moves))
+    return mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']), tuple(moves)
+
+
+def _mon(species, level, dvs, training, moves):
+    return battler({'species': species, 'level': level, 'dvs': dvs, 'stat_exp': training, 'moves': moves})
+
+
+def _stats(mon):
+    """moveset_score's cache key for ``mon`` and its own moves."""
+    return (mon.species, mon.level, tuple(mon.types), mon.attack, mon.defense, mon.speed, mon.special, mon.max_hp,
+            tuple(dict.fromkeys(mon.moves)))
 
 
 @lru_cache(maxsize=8192)
 def _power(species, level, dvs, training, moves):
-    mon = battler({'species': species, 'level': level, 'dvs': dvs, 'stat_exp': training, 'moves': moves})
+    mon = _mon(species, level, dvs, training, moves)
+    return _rating(moveset_score(mon), mon)
+
+
+@lru_cache(maxsize=8192)
+def _type_powers(species, level, dvs, training, moves):
+    mon = _mon(species, level, dvs, training, moves)
+    key = _stats(mon)
+    utility = _utility(key[-1])
+    return tuple(_rating(outcome * utility, mon) for outcome in _outcomes(*key))
+
+
+def _rating(score, mon):
+    """Battle Power for a moveset score: with bulk and speed."""
     durability = 2 * mon.defense * mon.special / (mon.defense + mon.special)
-    return int(moveset_score(mon) * sqrt(mon.max_hp * durability) * (1 + mon.speed / 500) / 10)
+    return int(score * sqrt(mon.max_hp * durability) * (1 + mon.speed / 500) / 10)
 
 
 def best_replacement(mon, new_move, protected=()):

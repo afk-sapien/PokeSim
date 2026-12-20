@@ -8,10 +8,22 @@ INTERVAL = 30
 
 
 def collection(snapshot):
-    """The collection gauges, from the party and every box. An Egg is not a Pokémon held yet."""
+    """The collection gauges, from the party and every box. An Egg is not a Pokémon held yet.
+
+    Battle Power is rated from the cartridge data the snapshot was read with."""
+    from pokecore.gen2.battle_power import battle_power, reference_types, type_powers
+    from ..statistics import battle_gauges
     rows = [mon for mon in snapshot.party + snapshot.stored if not mon.egg]
     powers = sorted((sum(mon.stats) for mon in rows), reverse=True)
-    return {'held': len(rows), 'collection_power': sum(powers), 'strongest_six_power': sum(powers[:6]),
+    data, rated = getattr(snapshot, 'data', None), []
+    for mon in rows if getattr(data, 'species', None) else ():
+        rating = {'species': mon.species, 'level': mon.level, 'dvs': mon.dvs, 'stat_exp': mon.stat_exp,
+                  'moves': mon.moves, 'friendship': mon.friendship}
+        if (power := battle_power(rating, data)) is not None:
+            rated.append((power, type_powers(rating, data)))
+    names = [data.type_names.get(kind, str(kind)) for kind in reference_types(data)] if rated else []
+    return {**battle_gauges(rated, names),
+            'held': len(rows), 'collection_power': sum(powers), 'strongest_six_power': sum(powers[:6]),
             'average_power': round(sum(powers) / len(rows), 1) if rows else None,
             'average_dv': round(sum(sum(mon.dvs) * 100 / 75 for mon in rows) / len(rows), 1) if rows else None,
             'average_level': round(sum(mon.level for mon in rows) / len(rows), 1) if rows else None,
