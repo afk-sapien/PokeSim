@@ -291,7 +291,9 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None, bound=
     one passes or the bound ends and is worth the drop in the species' best DV tail that a passing copy
     brings, times the chance F that one turns up (hunt_terms). A species with no tail has no best to beat,
     so any met copy passes and it is worth 0.25, a passing catch at odds 1. A hunt for another copy of a
-    registered species sits in HUNT_TIER, below training for a credit.
+    registered species sits in HUNT_TIER, below training for a credit. A partner hunt, the catch a ready
+    trade asks for, shares that tier with training whose credit is held and League laps, and offers holds it
+    while one of them is drawn.
     A legendary or event return waiting delivered is priced by values.delivered_return, for both
     generations. A due marathon sits in Tier.RACE, after new entries and before training. It is only offered once due.
     """
@@ -658,6 +660,12 @@ TRAINS_FIRST = decide.Failure(decide.NOT_NOW, 'a Pokémon in the party trains fi
 COOLING = decide.Failure(decide.NOT_NOW, 'its last run gained nothing, so other filler goes first for a while')
 LAP_ONLY = decide.Failure(decide.NOT_NOW, 'it comes back only where a League lap would be the pick')
 BELOW_LAP = decide.Failure(decide.NOT_NOW, 'it would not beat a League lap in its place')
+# A partner hunt shares HUNT_TIER with training whose credit is held, League laps and Day Care errands, and
+# waits for them (offers), so the catch a ready trade asks for cannot starve them. A deep Red rung hunted a
+# partner where it had trained, since the hunt's value beat theirs, and its waste rose 3.7 points.
+PARTNER_WAITS = decide.Failure(decide.NOT_NOW, 'a partner catch waits while training, a League lap or a Day '
+                                               'Care errand is offered')
+WAITED_FOR = frozenset({'rematch', 'train', 'day_care'})
 UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
 UNRATED = decide.Failure(decide.NOT_NOW, 'the copies held cannot be rated, so a better copy has no price')
 
@@ -2351,6 +2359,12 @@ class Collection:
         unblocked = {option.key for option in options}
         options = comeback_turn(options, projects, None if repeats is None else repeats.dry, self.clock,
                                 self.dry_comeback, None if self.pin is None else self.pin.key)
+        # A partner hunt waits while the draw keeps training, a League lap or a Day Care errand in its tier,
+        # where its value would beat them (PARTNER_WAITS).
+        waits = set()
+        if any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER for option in options):
+            waits = {option.key for option in options if projects[option.key].get('partner')}
+            options = [option for option in options if option.key not in waits]
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
         # reads the draw without them.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
@@ -2361,6 +2375,7 @@ class Collection:
             for option in priced:
                 if option.key not in kept:
                     why = (refused[option.key] if option.key in refused else TRAINS_FIRST if option.key not in unblocked
+                           else PARTNER_WAITS if option.key in waits
                            else LAP_ONLY if projects[option.key].get('comeback') else COOLING)
                     skipped.setdefault(option.key, (projects[option.key], why, option))
         return options, projects, travel, labels

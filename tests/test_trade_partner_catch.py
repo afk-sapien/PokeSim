@@ -9,7 +9,8 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 from pokesim.investment import SEARCH_BUDGET
-from pokesim.policies.collection import BELOW_LAP, Collection, picker_group
+from pokesim.planning.arbiter import Tier
+from pokesim.policies.collection import BELOW_LAP, PARTNER_WAITS, Collection, picker_group
 from pokesim.policies.navigation import Navigator
 from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
@@ -33,19 +34,21 @@ def postgame(party):
                  party=party, box_counts=(0,) * 12)
 
 
-def collection(snapshot, searches):
+def collection(snapshot, searches, credits=()):
     c = Collection()
     c.completed_champion = True
     c.returned_events = dict(READY)
     c.quality_searches = {str(member.species): searches for member in snapshot.party}
     c.observe(snapshot)
+    if credits:
+        c.milestones = {'level_100': set(credits)}
     return c
 
 
-def draw(snapshot, searches):
-    """The offers draw of ``snapshot`` with a ready trade, every held species searched ``searches`` times,
-    as options, projects and the projects left out."""
-    c = collection(snapshot, searches)
+def draw(snapshot, searches, credits=()):
+    """The offers draw of ``snapshot`` with a ready trade, every held species searched ``searches`` times
+    and the level 100 credits ``credits`` held, as options, projects and the projects left out."""
+    c = collection(snapshot, searches, credits)
     nav = Navigator()
     nav.visits = {(m, 0, 0): 1 for m in WORLD}
     nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
@@ -74,6 +77,17 @@ def test_a_ready_trade_with_no_copy_to_give_draws_a_needed_catch_of_the_asked_sp
     # No catch of the asked species is left out for want of a lap.
     assert not [key for key, (project, why, _) in skipped.items()
                 if project.get('species') == sid(ASKED) and why == BELOW_LAP]
+
+
+def test_a_partner_catch_waits_while_the_draw_offers_training():
+    # Training whose level 100 credit is held is filler, the partner hunt's tier, and the hunt's value beat
+    # it there: a deep Red rung hunted a partner where it had trained, and its waste rose 3.7 points.
+    snapshot = postgame(SPENT.party[:5] + (fighter(130, level=60, dvs=(14, 2, 4, 6, 8)),))
+    _, options, projects, skipped = draw(snapshot, SEARCH_BUDGET, credits=range(1, 152))
+    assert any(projects[option.key]['method'] == 'train' and option.tier == Tier.FILLER for option in options)
+    assert not [project for project in partner_catches(options, projects) if project.get('partner')]
+    waiting = [why for key, (project, why, _) in skipped.items() if project.get('partner')]
+    assert waiting and set(waiting) == {PARTNER_WAITS}
 
 
 def test_the_battle_keeps_the_plainest_copy_a_partner_catch_meets():
