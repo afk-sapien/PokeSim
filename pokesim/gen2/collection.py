@@ -1188,10 +1188,13 @@ class Rungs:
             # The trip's setups started SETUP_LIMIT times with no trip (count_setup), so another trip runs.
             failure = decide.STOOD_DOWN
         if failure is not None:
-            if self.pinned(f'{name}:{goal.key}'):
+            # A parked setup step is listed and matched under its trip's key, the key it is offered under once
+            # it can run, so a pin set on it then starts.
+            key = f'{name}:{(trip or goal).key}'
+            if self.pinned(key):
                 self.pin_parked = failure
             if self.survey:
-                self.skipped.append((f'{name}:{goal.key}', goal.label, failure))
+                self.skipped.append((key, goal.label, failure))
             return
         if goal is None:
             # A rung that offers nothing but asks for League prize money, as the Game Corner prize

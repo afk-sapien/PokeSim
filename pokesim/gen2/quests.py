@@ -514,11 +514,12 @@ def prepare_lead(policy, snapshot, wanted, Goal, trip=lambda: None):
     if mon.box is not None:
         # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only a
         # member that keeps a field move (field_keep) outranks one, and none outranks an egg brought out
-        # to hatch.
+        # to hatch. The keep reads the party alone: the deposit runs before the withdrawal, and a field move
+        # only the sleeper brings would be missing between them, so the HM loop would fetch its user back.
         from .breeding import carried
         team, owned = list(snapshot.party), fetched(snapshot)
         if len(team) >= 6:
-            team.remove(min(team[1:], key=lambda row: (carried(policy, snapshot, row), field_keep(data, team + [mon], row, owned),
+            team.remove(min(team[1:], key=lambda row: (carried(policy, snapshot, row), field_keep(data, team, row, owned),
                                                        row.egg, row.held_item == data.items['EXP_SHARE'], row.level)))
         # The setups own the lead as the search does (Goal.lead), and the training above names its own owner.
         return own(assemble(policy, snapshot, [key(row) for row in team] + [key(mon)], Goal,
@@ -684,12 +685,14 @@ def static_lead(policy, snapshot, species, Goal, trip=None):
     if joining:
         # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only a
         # member that keeps a field move (field_keep) outranks one, and none outranks an egg brought out
-        # to hatch. The ranking is read again after each removal, from the team that would leave.
+        # to hatch. The ranking is read again after each removal, from the team that would leave. It reads
+        # the party alone: the deposits run before the withdrawals, and a field move only a joining member
+        # brings would be missing between them, so the HM loop would fetch its user back.
         from .breeding import carried
         team, owned = list(snapshot.party), fetched(snapshot)
         while len(team) + len(joining) > 6:
             team.remove(min((row for row in team[1:] if row is not mon), key=lambda row: (
-                carried(policy, snapshot, row), field_keep(data, team + joining, row, owned), row.egg,
+                carried(policy, snapshot, row), field_keep(data, team, row, owned), row.egg,
                 row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team + joining], Goal,
                         f'Bring {mon.name} to put {data.species[species]["name"]} to sleep', trip)
