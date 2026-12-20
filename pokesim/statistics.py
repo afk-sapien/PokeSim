@@ -10,7 +10,10 @@ INTERVAL = 30
 DAY = 86400
 COUNTERS = ('steps', 'battles', 'damage_dealt', 'damage_taken', 'active_frames')
 GAUGES = ('held', 'collection_power', 'strongest_six_power', 'average_power',
-          'average_dv', 'average_level', 'high_quality_held')
+          'average_dv', 'average_level', 'high_quality_held',
+          'strongest_six_battle_power', 'best_thirty_battle_power', 'type_power')
+# The Battle Power line sums the strongest this many held, which keeps moving once the strongest six are done.
+BEST = 30
 # Recent progress names at most this many journal.HIGHLIGHT_TYPES entries, one beside each period total.
 # The window's League wins are counted in the totals instead.
 MOMENTS = 5
@@ -31,14 +34,32 @@ def marathons(db, course='Kanto Marathon'):
     return tracking.marathons(db, title)
 
 
+def battle_gauges(rated, names):
+    """The Battle Power gauges of either generation. ``rated`` holds (Battle Power, typed powers) of each
+    Pokémon held that can be rated, and ``names`` names the reference types in typed-power order.
+
+    A typed power is the Battle Power a Pokémon would have if every opponent were that one type, so
+    ``type_power`` keeps, for each type, that of the strongest answer to it held. All are None while
+    nothing held can be rated.
+    """
+    powers = sorted((power for power, _ in rated), reverse=True)
+    return {'strongest_six_battle_power': sum(powers[:6]) if powers else None,
+            'best_thirty_battle_power': sum(powers[:BEST]) if powers else None,
+            'type_power': {name: max(typed[index] for _, typed in rated)
+                           for index, name in enumerate(names)} if rated else None}
+
+
 def collection(snapshot):
-    from .pokemon import dv_rating, stored_strength
+    from .battle_power import REFERENCE_TYPES, battle_power, type_powers
+    from .pokemon import TYPES, dv_rating, stored_strength
     daycare = getattr(snapshot, 'daycare', None)
     rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries() + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
     complete = all(power is not None for power in powers)
+    rated = [(power, type_powers(mon)) for mon in rows if (power := battle_power(mon)) is not None]
     return {
+        **battle_gauges(rated, [TYPES[kind] for kind in REFERENCE_TYPES]),
         'held': len(rows),
         'collection_power': sum(powers) if complete else None,
         'strongest_six_power': sum(sorted(powers, reverse=True)[:6]) if complete else None,
@@ -322,13 +343,10 @@ def highlights(game, scores=None, species=None):
         scores = (battle_power, lambda mon: dv_rating(mon)['dv_total'])
     if species is None:
         from .strategy_data import SPECIES as species
-    rows = [mon for mon in (game or {}).get('party', []) + ((game or {}).get('storage') or {}).get('pokemon', [])
-            if not mon.get('egg')]
+    rows = held(game)
 
     def entry(mon, value=None):
-        dex = species[mon['species']]['dex']
-        return {'name': mon.get('nick') or mon.get('name') or f'#{dex}', 'species': mon.get('name'), 'dex': dex,
-                'level': mon.get('level'), 'value': value, 'box': mon.get('box')}
+        return held_entry(mon, species, value)
     result = {'level100': sum(mon.get('level') == 100 for mon in rows) if game else None}
     for (key, sort), score in zip([('battle', 'battle_power'), ('dvs', 'dvs')], scores):
         known = [(score(mon), mon) for mon in rows if mon.get('species') in species]
@@ -346,3 +364,47 @@ def highlights(game, scores=None, species=None):
         result[key] = {**entry(mon, value), 'partial': len(eligible) < len(rows),
                        'url': 'pc?' + urlencode({'scope': 'all', 'q': f'#{entry(mon)["dex"]}', 'sort': sort, 'order': 'desc'})}
     return result
+
+
+def held(game):
+    """The Pokémon in the party and the boxes of a status ``game``. Eggs are not Pokémon held yet."""
+    return [mon for mon in (game or {}).get('party', []) + ((game or {}).get('storage') or {}).get('pokemon', [])
+            if not mon.get('egg')]
+
+
+def held_entry(mon, species, value=None):
+    """How the Stats page names a Pokémon held. A stored one names its PC box, and one in the party has no box."""
+    dex = species[mon['species']]['dex']
+    return {'name': mon.get('nick') or mon.get('name') or f'#{dex}', 'species': mon.get('name'), 'dex': dex,
+            'level': mon.get('level'), 'value': value, 'box': mon.get('box')}
+
+
+# A move that knocks a reference opponent out in one hit at full accuracy, 255 in 256, scores 99.6 percent.
+CAP = 99.6
+# The type table names this many of the types with the weakest answers.
+WEAKEST = 3
+
+
+def type_view(game, outcomes, powers, names, species):
+    """The Stats page's live type table, or None while nothing held can be rated.
+
+    ``outcomes(mon)`` gives a Pokémon's percent of HP per turn and ``powers(mon)`` its typed power against
+    each reference type, in the order ``names()`` names them, asked only once something is rated. Both are
+    None when it cannot be rated. Against
+    each type the table keeps the best typed power held and who holds it, the best percent of HP per turn
+    and how many held reach CAP. ``weakest`` names the WEAKEST types whose best typed power is lowest, the
+    weakest first.
+    """
+    rows = [mon for mon in held(game) if mon.get('species') in species]
+    rated = [(mon, (value, powers(mon))) for mon in rows if (value := outcomes(mon)) is not None]
+    if not rated:
+        return None
+    types = []
+    for index, name in enumerate(names()):
+        mon, (_, typed) = max(rated, key=lambda row: row[1][1][index])
+        percents = [values[index] for _, (values, _) in rated]
+        types.append({'type': name, 'power': typed[index], 'holder': held_entry(mon, species, typed[index]),
+                      'best_percent': round(max(percents), 1),
+                      'at_cap': sum(round(percent, 1) >= CAP for percent in percents)})
+    weakest = sorted(types, key=lambda row: row['power'])[:WEAKEST]
+    return {'types': types, 'weakest': [row['type'] for row in weakest], 'partial': len(rated) < len(rows)}

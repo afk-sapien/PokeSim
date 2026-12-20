@@ -4,9 +4,11 @@
 // covers the whole period before.
 (() => {
   // The adventure records the history chart can show besides the Pokédex and League goals.
+  // The stored stat-only strongest six stays in the data. Battle Power ranks and sums them on the page.
   const records = [
+    {key: 'best_thirty_battle_power', label: 'Best 30 Battle Power', zoom: true, battle: true},
+    {key: 'strongest_six_battle_power', label: 'Strongest six Battle Power', zoom: true, battle: true},
     {key: 'collection_power', label: 'Total collection Stat Power', zoom: true},
-    {key: 'strongest_six_power', label: 'Strongest six Stat Power', zoom: true},
     {key: 'average_power', label: 'Average Stat Power', zoom: true},
     {key: 'held', label: 'Pokémon held'},
     {key: 'average_level', label: 'Average level', max: 100, zoom: true},
@@ -61,8 +63,9 @@
   let progressRows = []
   // Whether /api/progress has answered, so a level 100 count still missing was never recorded.
   let progressAnswered = false
-  // The history the reader picked. Until they pick one, the chart follows the default.
-  let chosen = null
+  // The history the reader picked, kept in this browser. Until they pick one, the chart follows the default.
+  const chosenKey = 'pokesim:stats-history-series'
+  let chosen = (() => { try { return localStorage.getItem(chosenKey) } catch (_) { return null } })()
   // The newest live state app.js handed over: the game, the goal and whether it plays.
   let live = null
   let stoppedNow = false
@@ -418,10 +421,14 @@
     rows($('#rare-strong-list'), highlights.strongest || [], mon =>
       `<li class="ov-row">${sprite(mon.dex)}<span>${esc(monName(mon))}</span><span class="ov-label ov-num">${known(mon.value) ? number(mon.value) : ''}</span></li>`,
     'No rated Pokémon yet.')
-    $('#rare-strong-foot').innerHTML = `Battle Power is level, stats and moves combined.${top?.partial ? ' Among known ratings.' : ''} ${
-      top ? `<a href="${esc(pcLink({sort: 'battle_power', order: 'desc'}))}">Ranked list</a>` : ''}`
+    const weakest = data.types?.weakest || []
+    $('#rare-strong-foot').innerHTML = `Battle Power is level, stats and moves combined.${top?.partial ? ' Among known ratings.' : ''}${
+      weakest.length ? ` Weakest against ${esc(listed(weakest))}.` : ''} ${
+      top ? `<a href="${esc(pcLink({sort: 'battle_power', order: 'desc'}))}">Ranked list</a>` : ''}${
+      weakest.length ? ` <a href="#type-details" data-open="type-details">Each type</a>` : ''}`
     renderShinyLog(shiny)
   }
+  const listed = names => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
   document.addEventListener('click', event => {
     const link = event.target.closest('[data-open]')
     if (!link) return
@@ -509,6 +516,26 @@
     const ready = cards.filter(card => card.state === 'ready').length
     $('#event-return-summary').textContent = cards.length ? `${number(ready)} of ${number(cards.length)} ready to revisit` : ''
     $('#event-return-note').textContent = notes.join(' ')
+  }
+
+  // The best answer held against each opponent type, from the Pokémon held now. It keeps no history:
+  // it changes only with a catch, a release or new moves.
+  function renderTypes(data) {
+    const view = data.types
+    $('#type-details').hidden = !view
+    if (!view) return
+    const weakest = new Set(view.weakest)
+    $('#type-summary').textContent = `Weakest against ${listed(view.weakest)}`
+    $('#type-list').innerHTML = view.types.map(row => {
+      const mon = row.holder
+      const reach = row.at_cap ? `${plural(row.at_cap, 'Pokémon held reaches', 'Pokémon held reach')} 99.6%, a one-hit knockout.`
+        : 'No Pokémon held knocks it out in one hit.'
+      return `<tr data-type="${esc(row.type)}"><td>${esc(row.type)}${weakest.has(row.type) ? ' <span class="ov-tag">Weakest</span>' : ''}</td><td><span class="ov-who">${
+        sprite(mon.dex)}<span>${esc(monName(mon))}<span class="ov-label">Lv ${esc(mon.level)}, ${esc(place(mon))}</span></span></span></td><td class="ov-r ov-num">${
+        number(row.power)}</td><td class="ov-r ov-num" title="${esc(reach)}">${number(row.best_percent)}%</td></tr>`
+    }).join('')
+    $('#type-note').textContent = `Power is Battle Power as if every opponent were that type. Best hit is the most of its HP one Pokémon held takes in a turn, and 99.6% is a one-hit knockout. Rated from the moves each one knows.${
+      view.partial ? ' Some Pokémon held cannot be rated yet.' : ''}`
   }
 
   function renderMilestones(data) {
@@ -614,6 +641,39 @@
     }
     return groups.flatMap(([title, source, list]) => list.map(series => ({title, value: `${source}:${series.key}`, source, series})))
   }
+  // The chart opens on the last 30 days, so a gauge still climbing is not flattened by the record's first
+  // months. 7 days and the whole record are a click away.
+  const RANGES = {30: 30 * 86400, 7: 7 * 86400, all: null}
+  let range = '30'
+  const rangeKeys = [...document.querySelectorAll('#history-period [data-range]')]
+  for (const key of rangeKeys) {
+    key.onclick = () => {
+      range = key.dataset.range
+      for (const other of rangeKeys) other.setAttribute('aria-pressed', String(other === key))
+      renderHistory()
+    }
+  }
+  // The rows inside the chosen period. The value held as it opens is carried to its first moment, so the
+  // step line starts where the record stood then rather than at the first change inside it.
+  function windowed(rows, until) {
+    const length = RANGES[range]
+    if (!length || until - length <= rows[0].ts) return rows
+    const start = until - length
+    return [{...rows.filter(row => row.ts <= start).at(-1), ts: start}, ...rows.filter(row => row.ts > start)]
+  }
+  // The newest Battle Power line once it has two samples, then the stat total, then the Pokédex.
+  const points = key => (latest?.history || []).filter(row => known(row[key])).length
+  const defaultSeries = values => ['stats:best_thirty_battle_power', 'stats:collection_power', 'progress:owned']
+    .find(value => values.includes(value) && (value.startsWith('progress:') || points(value.slice(6)) > 1)) ?? values[0]
+  // The change over the period shown, with its share of where it began: "+1,234 (+5.2%) in 30 days". A
+  // record or gauge that begins inside the period names the day it begins instead.
+  function changeLine(first, current, since, until) {
+    if (first == null || current == null) return ''
+    const change = current - first
+    const share = first ? ` (${change > 0 ? '+' : ''}${number(change / first * 100)}%)` : ''
+    const span = RANGES[range] && since <= until - RANGES[range] ? `in ${range} days` : `since ${shortDate(since)}`
+    return change ? `${change > 0 ? '+' : ''}${number(change)}${share} ${span}` : `no change ${span}`
+  }
   function renderHistory() {
     const options = historyOptions()
     const select = $('#history-metric')
@@ -633,8 +693,9 @@
       select.replaceChildren(...groups.values())
     }
     const values = options.map(option => option.value)
-    const value = values.includes(chosen) ? chosen : values.includes('progress:owned') ? 'progress:owned' : values[0]
+    const value = values.includes(chosen) ? chosen : defaultSeries(values)
     $('#history-picker').hidden = !value
+    $('#history-period').hidden = !value
     if (!value) {
       $('#history-chart').replaceChildren()
       $('#history-span').textContent = 'Starts once the adventure moves'
@@ -644,29 +705,36 @@
     }
     select.value = value
     const option = options.find(option => option.value === value)
-    const rows = option.source === 'progress' ? progressRows : latest.history
+    const all = option.source === 'progress' ? progressRows : latest.history
     // The goals run on to now. The records end at their newest sample.
-    const until = option.source === 'progress' ? Math.max(Date.now() / 1000, rows.at(-1).ts) : rows.at(-1).ts
+    const until = option.source === 'progress' ? Math.max(Date.now() / 1000, all.at(-1).ts) : all.at(-1).ts
+    const rows = windowed(all, until)
     const [series] = Progress.describe(rows, until, [option.series])
     // The value right now can be unknown even when its history is not, and it is never filled from the history.
     const current = option.source === 'progress' ? series.last : latest.current?.[option.series.key] ?? null
     const fixed = option.source === 'progress' && series.fixed
     const shown = current == null ? '<span class="ov-missing">Not recorded</span>'
       : `${number(current)}${fixed ? `<span class="ov-label">/${number(series.max)}</span>` : ''}`
-    const change = current != null && series.first != null ? current - series.first : null
+    // A gauge newer than the record starts on its own first sample, and nothing before it is filled in.
+    const began = all.find(row => known(row[option.series.key]))?.ts
+    const change = changeLine(series.first, current, Math.max(began ?? rows[0].ts, rows[0].ts), until)
     $('#history-chart').innerHTML = `<div><span class="ov-label">${esc(series.label)}</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num">${shown}</span></div><p class="ov-label">${
-      change == null ? '' : `${change > 0 ? '+' : ''}${number(change)} since the first record`}</p></div>${series.available
+      esc(change)}</p></div>${series.available
       ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(series.first === series.last
         ? `${series.label}: ${number(series.last)} throughout` : `${series.label}: from ${number(series.first)} to ${number(series.last)}`)}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
       : '<p class="ov-label">Not recorded</p>'}`
-    $('#history-span').textContent = `${option.series.label}, ${Progress.span(rows, until).replace(/^Since/, 'since')}`
+    // The closed list names the change, so a gauge still climbing does not read as flat from outside.
+    $('#history-span').textContent = `${option.series.label}, ${change || Progress.span(rows, until).replace(/^Since/, 'since')}`
     const at = ts => new Date(ts * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
     $('#statistics-window').textContent = `${at(rows[0].ts)} to ${at(until)}, scale ${number(series.min)} to ${number(series.max)}`
-    $('#history-note').textContent = option.source === 'progress' ? 'Recorded with each journal entry.'
-      : 'Stat Power includes the party and PC. Sampled counters are kept apart from the totals above.'
+    const starts = began != null && began > all[0].ts ? ` This line starts on ${date(began)}. Nothing before it is filled in.` : ''
+    $('#history-note').textContent = (option.source === 'progress' ? 'Recorded with each journal entry.'
+      : option.series.battle ? `Battle Power sums the ${option.series.key.startsWith('best') ? '30' : '6'} strongest held in the party and PC, rated by level, stats and moves.`
+        : 'Stat Power includes the party and PC. Sampled counters are kept apart from the totals above.') + starts
   }
   $('#history-metric').onchange = event => {
     chosen = event.currentTarget.value
+    try { localStorage.setItem(chosenKey, chosen) } catch (_) {}
     renderHistory()
   }
 
@@ -678,6 +746,7 @@
     renderHunt()
     renderRare(data)
     renderReturns(data)
+    renderTypes(data)
     renderMilestones(data)
     renderCatching(data)
     renderTallies(data)

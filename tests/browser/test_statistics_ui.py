@@ -50,13 +50,17 @@ def test_journal_entries_and_stats(page, game, width, theme):
     assert page.locator('#events').count() == 0
     # Red, Blue and Yellow explain why wild shinies and perfect finds stay at zero with fair wild DVs off.
     expect(page.locator('#stats-wild-dv-note')).to_contain_text('only fishing, gifts and trades can be shiny or perfect')
-    # One history chart, chosen from a list, in place of nineteen.
+    # One history chart, chosen from a list, in place of nineteen. It opens on Battle Power once that
+    # has two samples, over the last 30 days.
     open_details(page, 'history')
     metric = page.locator('#history-metric')
     chart = page.locator('#history-chart')
-    expect(metric).to_have_value('progress:owned')
-    expect(chart).to_contain_text('Pokédex registered')
+    expect(metric).to_have_value('stats:best_thirty_battle_power')
+    expect(chart).to_contain_text('Best 30 Battle Power')
     expect(chart.locator('svg')).to_have_count(1)
+    expect(page.locator('#history-period [aria-pressed="true"]')).to_have_text('30 days')
+    # The stat-only strongest six stays in the data but leaves the list to Battle Power.
+    assert metric.locator('option[value="stats:strongest_six_power"]').count() == 0
     metric.select_option('stats:steps')
     expect(chart).to_contain_text('10,000,000,000')
     metric.select_option('stats:collection_power')
@@ -65,8 +69,12 @@ def test_journal_entries_and_stats(page, game, width, theme):
     # Identity values are not shown: no DV score and no Potential charts.
     expect(page.locator('main')).not_to_contain_text('DV score')
     assert metric.locator('option[value="stats:average_dv"], option[value="stats:high_quality_held"]').count() == 0
+    # The type table names the weakest types in words and who answers each type best.
+    expect(page.locator('#type-details')).to_be_visible()
+    expect(page.locator('#type-summary')).to_contain_text('Weakest against')
+    expect(page.locator('#rare-strong-foot')).to_contain_text('Weakest against')
     # The long lists wait in one closed list, and only the one opened here is open.
-    assert page.locator('main details').count() == 8
+    assert page.locator('main details').count() == 9
     page.locator('#history > summary').click()
     assert page.locator('main details[open]').count() == 0
     assert fits(page)
@@ -124,8 +132,67 @@ def test_unavailable_current_value_is_not_replaced_by_historical_value(page, gam
     metric.select_option('stats:collection_power')
     expect(chart.locator('.ov-fig')).to_have_text('Not recorded')
     metric.select_option('stats:average_level')
-    expect(chart).to_contain_text('+1 since the first record')
+    # The record is younger than the 30 days shown, so the change names the day it begins.
+    expect(chart).to_contain_text('+1 (+3.3%) since ')
     expect(page.locator('#statistics-window')).to_contain_text('scale 29 to 32')
+
+
+def test_history_chart_shows_the_change_over_30_days_7_days_or_the_whole_record(page, game):
+    url, _, _, _ = game
+    now = time.time()
+    day = 86400
+    # Battle Power is recorded only from 10 days ago, and the stat total from the first day.
+    samples = [(90, 1000, None), (40, 2000, None), (20, 3000, None), (10, 3500, 500), (3, 3600, 550), (0, 4000, 600)]
+    # The second visit asks for the window since the first, so the route takes any query.
+    page.route('**/api/statistics*', lambda route: route.fulfill(json={
+        'started_at': now - 90 * day, 'updated_at': now,
+        'current': {'collection_power': 4000, 'best_thirty_battle_power': 600},
+        'history': [{'ts': now - ago * day, 'collection_power': power, 'best_thirty_battle_power': battle}
+                    for ago, power, battle in samples],
+    }))
+    page.goto(url + '/journal/stats')
+    open_details(page, 'history')
+    metric = page.locator('#history-metric')
+    chart = page.locator('#history-chart')
+    note = page.locator('#history-note')
+    # Battle Power opens first, and its change starts on its own first day, not the record's.
+    expect(metric).to_have_value('stats:best_thirty_battle_power')
+    expect(chart).to_contain_text('+100 (+20%) since ')
+    expect(note).to_contain_text('Battle Power sums the 30 strongest held')
+    expect(note).to_contain_text('This line starts on')
+    expect(page.locator('#history-span')).to_contain_text('Best 30 Battle Power, +100 (+20%) since ')
+    # The stat total over 30 days starts from the value it held as the period opened.
+    metric.select_option('stats:collection_power')
+    expect(chart).to_contain_text('+2,000 (+100%) in 30 days')
+    expect(note).not_to_contain_text('This line starts on')
+    period = page.locator('#history-period')
+    period.get_by_role('button', name='7 days').click()
+    expect(period.locator('[aria-pressed="true"]')).to_have_text('7 days')
+    expect(chart).to_contain_text('+500 (+14.3%) in 7 days')
+    period.get_by_role('button', name='All', exact=True).click()
+    expect(chart).to_contain_text('+3,000 (+300%) since ')
+    # The series picked is kept for the next visit.
+    page.reload()
+    open_details(page, 'history')
+    expect(metric).to_have_value('stats:collection_power')
+
+
+def test_history_chart_waits_for_two_battle_power_samples_before_opening_on_it(page, game):
+    url, _, _, _ = game
+    now = time.time()
+    page.route('**/api/statistics', lambda route: route.fulfill(json={
+        'started_at': now - 3600, 'updated_at': now,
+        'current': {'collection_power': 4000, 'best_thirty_battle_power': 600},
+        'history': [{'ts': now - 3600, 'collection_power': 3000, 'best_thirty_battle_power': None},
+                    {'ts': now, 'collection_power': 4000, 'best_thirty_battle_power': 600}],
+    }))
+    page.goto(url + '/journal/stats')
+    open_details(page, 'history')
+    expect(page.locator('#history-metric')).to_have_value('stats:collection_power')
+    # Picked by hand, the one sample reads as no change since the day the line starts.
+    page.locator('#history-metric').select_option('stats:best_thirty_battle_power')
+    expect(page.locator('#history-span')).to_contain_text(', no change since ')
+    expect(page.locator('#history-note')).to_contain_text('This line starts on ')
 
 
 def test_a_goal_with_no_recorded_value_reads_as_not_recorded(page, game):
@@ -785,11 +852,14 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch, 
     expect(page.locator('#stats-league')).to_have_text('123')
     expect(page.locator('[data-milestone="first_badge"]')).to_contain_text('2h 3m')
     expect(page.locator('[data-milestone="champion"]')).to_contain_text('Not reached')
-    # The strongest Pokémon stays. The DV score card is gone because identity values are not shown.
+    # The strongest Pokémon stays, with the weakest types under it. The DV score card is gone because
+    # identity values are not shown.
     links = page.locator('#stats-highlights a')
-    expect(links).to_have_count(1)
-    expect(links).to_have_text('Ranked list')
+    expect(links).to_have_text(['Ranked list', 'Each type'])
     assert links.first.get_attribute('href').startswith('/pc?scope=all')
+    links.nth(1).click()
+    expect(page.locator('#type-details')).to_have_attribute('open', '')
+    expect(page.locator('#type-list tr')).not_to_have_count(0)
     expect(page.locator('#stats-highlights')).not_to_contain_text('DV')
     expect(page.locator('#recent-note')).to_contain_text('Partial history')
     expect(page.locator('#recent-list')).to_contain_text('Catches and gifts')

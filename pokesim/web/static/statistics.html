@@ -135,10 +135,14 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <details id="history">
 <summary><h3 class="ov-px ov-px16">History</h3><span class="ov-label" id="history-span"></span></summary>
 <div class="ov-body">
-<div class="ov-chart-bar"><label id="history-picker" hidden><span class="ov-label">Show</span><select id="history-metric"></select></label><span class="ov-label ov-dim" id="statistics-window"></span></div>
+<div class="ov-chart-bar"><label id="history-picker" hidden><span class="ov-label">Show</span><select id="history-metric"></select></label><div class="stats-keys" role="group" aria-label="Chart period" id="history-period"><button type="button" class="stats-key" data-range="30" aria-pressed="true">30 days</button><button type="button" class="stats-key" data-range="7" aria-pressed="false">7 days</button><button type="button" class="stats-key" data-range="all" aria-pressed="false">All</button></div><span class="ov-label ov-dim" id="statistics-window"></span></div>
 <div class="ov-chart" id="history-chart"></div>
 <p id="history-note"></p>
 </div>
+</details>
+<details id="type-details" hidden>
+<summary><h3 class="ov-px ov-px16">Against each type</h3><span class="ov-label" id="type-summary"></span></summary>
+<div class="ov-body"><table class="ov-table ov-types"><thead><tr><th scope="col">Opponent type</th><th scope="col">Best answer held</th><th scope="col" class="ov-r">Power</th><th scope="col" class="ov-r">Best hit</th></tr></thead><tbody id="type-list"></tbody></table><p id="type-note"></p></div>
 </details>
 <details id="shiny-log" hidden>
 <summary><h3 class="ov-px ov-px16">Shiny log</h3><span class="ov-label" id="shiny-log-count"></span></summary>

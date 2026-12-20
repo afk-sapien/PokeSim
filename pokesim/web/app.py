@@ -388,7 +388,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
     @app.get('/api/statistics')
     def statistics(since: float | None = Query(None, ge=0)):
         """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
-        from ..statistics import status, recent, overview, highlights, running_hunt
+        from ..statistics import status, recent, overview, highlights, running_hunt, type_view
         from ..adventure_records import status as record_status
         from ..adventure_counters import status as tallies
         from ..money_flow import status as money_flow
@@ -397,7 +397,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         if gen2:
             from ..gen2.steps import STEPS, status as mew_status
             from ..gen2 import returns as gen2_returns
-            from pokecore.gen2.battle_power import battle_power as gen2_power
+            from pokecore.gen2.battle_power import battle_power as gen2_power, reference_types, type_outcomes, type_powers
             from ..gen2.tracking import CAPTURES, apply as gen2_goals
             from ..shiny import status as gen2_shiny
             current = emu.status() or {}
@@ -424,6 +424,11 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                                     lambda mon: None if mon.get('egg') else mon.get('dv_total')),
                                              emu.data.species),
+                    'types': type_view(game, lambda mon: type_outcomes(mon, emu.data),
+                                       lambda mon: type_powers(mon, emu.data),
+                                       lambda: [emu.data.type_names.get(kind, str(kind))
+                                                for kind in reference_types(emu.data)],
+                                       emu.data.species),
                     'collection_records': {'catches': catches,
                                            'rates': catch_rates(store, catches, summary.get('play_clock')),
                                            'perfect_found': goals['perfect_found'],
@@ -433,6 +438,9 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                     'marathon': ((current.get('strategy') or {}).get('collection') or {}).get('marathon', {}),
                     'money_flow': money_flow(store), 'goal_time': goal_time(store)}
         from ..legendary_returns import status as returns_status
+        from ..battle_power import REFERENCE_TYPES, type_outcomes, type_powers
+        from ..pokemon import TYPES
+        from ..strategy_data import SPECIES
         current = emu.status()
         collection = (current.get('strategy') or {}).get('collection') or {}
         from ..milestones import apply as milestones
@@ -447,6 +455,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                 'milestone_records': record_status(store), 'recent': recent_moments(recent(store, since=since)),
                 'hunt': running_hunt(store, hunt_species, hunt_places),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
+                'types': type_view(current.get('game'), type_outcomes, type_powers,
+                                   lambda: [TYPES[kind] for kind in REFERENCE_TYPES], SPECIES),
                 'event_returns': step_events.status(store), 'mew_returns': mew_returns.status(store),
                 'collection_records': {'catches': catches,
                                        'rates': catch_rates(store, catches, summary.get('play_clock')),

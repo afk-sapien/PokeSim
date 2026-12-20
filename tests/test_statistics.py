@@ -38,6 +38,45 @@ def test_power_and_dvs_include_every_box_and_team_without_duplicates():
     assert statistics.collection(snap())['collection_power'] is None
 
 
+def test_battle_power_gauges_sum_the_strongest_and_keep_each_types_best_answer():
+    from pokesim.battle_power import REFERENCE_TYPES, battle_power, type_powers
+    from pokesim.pokemon import TYPES
+    leaf, plain = replace(individual(), moves=(75, 33, 0, 0)), replace(individual(), nick='BUD', moves=(33, 0, 0, 0))
+    gauges = statistics.collection(snap(party=(leaf, plain)))
+    assert gauges['strongest_six_battle_power'] == gauges['best_thirty_battle_power'] == (
+        battle_power(vars(leaf)) + battle_power(vars(plain)))
+    assert gauges['type_power'] == {TYPES[kind]: max(type_powers(vars(leaf))[index], type_powers(vars(plain))[index])
+                                    for index, kind in enumerate(REFERENCE_TYPES)}
+    # One that knows no moves cannot be rated.
+    assert statistics.collection(snap(party=(individual(),)))['type_power'] is None
+
+    gauges = statistics.battle_gauges([(power, (power, 1)) for power in range(1, 36)], ['Fire', 'Water'])
+    assert gauges['strongest_six_battle_power'] == sum(range(30, 36))
+    assert gauges['best_thirty_battle_power'] == sum(range(6, 36))
+    assert gauges['type_power'] == {'Fire': 35, 'Water': 1}
+    assert set(statistics.battle_gauges([], ['Fire']).values()) == {None}
+
+
+def test_type_view_names_each_types_best_answer_and_the_weakest_types():
+    species = {1: {'dex': 1}, 2: {'dex': 2}}
+    game = {'party': [{'species': 1, 'nick': 'A', 'level': 50}],
+            'storage': {'pokemon': [{'species': 2, 'nick': 'B', 'level': 40, 'box': 3},
+                                    {'species': 2, 'nick': 'C', 'level': 5, 'box': 3}, {'species': 1, 'egg': True}]}}
+    ratings = {'A': ((99.609375, 50.0, 70.0), (900, 400, 600)), 'B': ((99.6, 99.61, 10.0), (800, 700, 100))}
+    view = statistics.type_view(game, lambda mon: (ratings.get(mon['nick']) or (None,))[0],
+                                lambda mon: ratings[mon['nick']][1], lambda: ['Fire', 'Water', 'Grass'], species)
+    assert [row['power'] for row in view['types']] == [900, 700, 600]
+    assert [row['holder']['name'] for row in view['types']] == ['A', 'B', 'A']
+    assert view['types'][1]['holder']['box'] == 3 and view['types'][2]['holder']['box'] is None
+    assert [row['best_percent'] for row in view['types']] == [99.6, 99.6, 70.0]
+    assert [row['at_cap'] for row in view['types']] == [2, 1, 0]
+    assert view['weakest'] == ['Grass', 'Water', 'Fire']
+    # C cannot be rated, and an Egg is not held yet.
+    assert view['partial']
+    # The type names are not asked for while nothing can be rated.
+    assert statistics.type_view({}, lambda mon: None, lambda mon: None, lambda: 1 / 0, species) is None
+
+
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
     store = Store(tmp_path)
     tracker = statistics.StatisticsTracker(store)
@@ -161,6 +200,7 @@ def test_stats_routes_are_scoped_and_entries_do_not_load_charts(tmp_path):
     assert not money['available'] and money['net'] is None
     goals = result.pop('goal_time')
     assert not goals['available'] and goals['shares'] == [] and goals['stand_downs'] == []
+    assert result.pop('types') is None
     assert result == {
         'started_at': None, 'updated_at': None, 'current': {}, 'history': [], 'marathon': {}}
 
