@@ -199,6 +199,8 @@ def recent(store, *, now=None, since=None, generation=1):
         latest = tracking.latest_progress(db)
         # The newest of each type in the longest window is also the newest in a shorter one, or that one has none.
         newest = journal.newest_highlights(db, now - max(seconds for _, seconds in windows))
+        # (row, (from, to)) of each catch count, all counted in one pass once every window is known.
+        catch_spans = []
         for key, seconds in windows:
             cutoff = now - seconds
             first = tracking.progress_from(db, cutoff)
@@ -207,11 +209,11 @@ def recent(store, *, now=None, since=None, generation=1):
             baseline = prior or first
             capture_since = max(cutoff, catches.get('started_at') or now)
             counted = receipts and catches['available']
-            # Gift backfills carry an import timestamp. captures_between uses the original event date instead.
-            captured = tracking.captures_between(db, capture_since, now) if counted else None
-            result = {'since': cutoff, 'until': now, 'catches': captured, 'catches_since': capture_since,
+            result = {'since': cutoff, 'until': now, 'catches': None, 'catches_since': capture_since,
                       'progress_since': max(cutoff, baseline[0]) if baseline else None, 'undated_gifts': unknown_gifts,
                       'shinies': tracking.shinies_between(db, generation, cutoff, now) if shiny_start else None}
+            if counted:
+                catch_spans.append((result, (capture_since, now)))
             for index, metric in enumerate(('league', 'registered', 'level100'), 1):
                 result[metric] = change(latest, baseline, index)
             result['partial'] = (unknown_gifts or not prior or catches.get('started_at') is None or capture_since > cutoff)
@@ -222,13 +224,18 @@ def recent(store, *, now=None, since=None, generation=1):
                 result['previous'] = {
                     'since': start, 'until': cutoff,
                     # Each is None unless its record reaches back past the earlier window's start.
-                    'catches': tracking.captures_between(db, start, cutoff) if (
-                        counted and not unknown_gifts and (catches.get('started_at') or now) <= start) else None,
+                    'catches': None,
                     'shinies': tracking.shinies_between(db, generation, start, cutoff) if (
                         shiny_start and shiny_start <= start) else None,
                     **{metric: change(prior, earlier, index)
                        for index, metric in enumerate(('league', 'registered', 'level100'), 1)}}
+                if counted and not unknown_gifts and (catches.get('started_at') or now) <= start:
+                    catch_spans.append((result['previous'], (start, cutoff)))
             periods[key] = result
+        # Gift backfills carry an import timestamp. The counts use the original event date instead.
+        counts = tracking.captures_in(db, [span for _, span in catch_spans])
+        for (row, _), count in zip(catch_spans, counts):
+            row['catches'] = count
     return periods
 
 

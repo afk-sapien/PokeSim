@@ -81,6 +81,7 @@
 .ov-mon:nth-child(odd) { border-right: 1px solid var(--rule-faint); }
 .ov-mon:nth-last-child(-n+2):nth-child(odd), .ov-mon:last-child { border-bottom: 0; }
 .ov-mon .ov-spr { grid-row: span 2; }
+.ov-mon--joining { grid-template-columns: 1fr; }
 .ov-mon-top { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; }
 .ov-mon-top .ov-px { white-space: nowrap; flex: none; }
 /* The nickname stays whole. When the species does not fit beside it, the species drops under it

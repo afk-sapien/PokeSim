@@ -7,6 +7,8 @@ import time
 import pytest
 from test_flows import expect
 
+from pokesim.catches import CatchTracker
+from pokesim.ram import PartyMon
 from pokesim.statistics import StatisticsTracker
 
 
@@ -322,6 +324,20 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     expect(page.locator('#party [role="meter"]')).to_have_count(2)
 
 
+def test_stats_party_shows_a_partner_on_the_naming_screen_as_joining(page, game, monkeypatch):
+    url, _, emu, _ = game
+    # Red, Blue and Yellow count a new partner before the cartridge writes its stats: species 0, level 0.
+    monkeypatch.setattr(emu, 'snapshot', replace(emu.snapshot, party=emu.snapshot.party + (PartyMon(0, 0, 0, 0, ''),)))
+    page.goto(url + '/stats')
+    rows = page.locator('#stats-party > li')
+    expect(rows).to_have_count(2)
+    joining = rows.nth(1)
+    expect(joining).to_contain_text('Joining the team')
+    # Live shows the slot as arriving. It is no Egg and no level 0 Pokémon.
+    expect(joining.locator('.ov-spr--egg')).to_have_count(0)
+    expect(joining).not_to_contain_text('Lv 0')
+
+
 @pytest.mark.parametrize('width, rows', [(1440, [2, 2, 2]), (1280, [2, 2, 2]), (700, [1] * 6), (390, [1] * 6)])
 def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, rows):
     url, _, emu, _ = game
@@ -408,6 +424,23 @@ def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, 
     assert fits(page)
 
 
+def test_the_long_run_settles_when_progress_holds_no_level_100_count(page, game, monkeypatch):
+    url, _, emu, _ = game
+    original = emu.status
+    badges = ['Boulder', 'Cascade', 'Thunder', 'Rainbow', 'Soul', 'Marsh', 'Volcano', 'Earth']
+    monkeypatch.setattr(emu, 'status', lambda: {**original(), 'league_rewards': {'wins': 12},
+                                               'game': {**original()['game'], 'badges': badges, 'owned': 151}})
+    # Rows rebuilt from an old journal, or from before the long goals were kept, have no level 100 count.
+    page.route('**/api/progress', lambda route: route.fulfill(json=[
+        {'ts': time.time() - 60, 'badges': 8, 'owned': 151, 'level100': None, 'perfect': None, 'league': 12}]))
+    with page.expect_response('**/api/progress'):
+        page.goto(url + '/stats')
+    expect(page.locator('#stats-league')).to_have_text('12')
+    expect(page.locator('#stats-done [data-strip="owned"]')).to_contain_text('Pokédex 151/151')
+    # The progress answer came, so the lead no longer holds the dash it shows while one is on its way.
+    expect(page.locator('#stats-long-lead')).not_to_contain_text('—')
+
+
 def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     url, *_ = game
     asked = []
@@ -435,6 +468,25 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     assert sent and all(f'/api/statistics?since={int(first[1]) - 3600}' in seen for seen in sent), sent
     # A view the server answered moves the last visit on to now.
     assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
+
+
+def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, game):
+    url, *_ = game
+    page.clock.install()
+    page.goto(url + '/stats')
+    expect(page.locator('#recent-note')).not_to_be_empty()
+    visit = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    since = int(visit[1]) - 3600
+    page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
+    statistics = lambda request: '/api/statistics' in request.url
+    with page.expect_request(statistics) as first:
+        page.reload()
+    assert f'since={since}' in first.value.url
+    expect(page.locator('#recent-period [aria-pressed="true"]')).to_have_text('7 days')
+    # The 30 second refresh, with the 7 days view still chosen, has no use for the last visit's window.
+    with page.expect_request(statistics) as refresh:
+        page.clock.fast_forward('00:31')
+    assert 'since=' not in refresh.value.url, refresh.value.url
 
 
 @pytest.mark.parametrize('width', [1280, 320])
@@ -504,6 +556,16 @@ def test_lately_sets_each_total_against_the_period_before(page, game):
     page.get_by_role('button', name='30 days').click()
     expect(value('catches')).to_have_text('Not recorded')
     expect(page.locator('#recent-note')).to_have_text('Recent history is not available yet.')
+
+
+def test_lately_names_no_catch_record_start_when_catches_are_not_recorded(page, game):
+    url, store, _, _ = game
+    # An unverified Red, Blue or Yellow cartridge still plays, but its catches are not recorded.
+    CatchTracker(store, 'unverified')
+    page.goto(url + '/stats')
+    expect(page.locator('#recent-list [data-total="catches"] .ov-val')).to_have_text('Not recorded')
+    expect(page.locator('#recent-note')).to_contain_text('Partial history.')
+    expect(page.locator('#recent-note')).not_to_contain_text('Catch records from')
 
 
 @pytest.mark.parametrize('width', [1280, 390])

@@ -69,6 +69,30 @@ def test_a_capture_receipt_counts_once(store):
         assert not tracking.undated_gifts(db)
 
 
+def test_one_pass_counts_each_span_as_captures_between_does(store):
+    from pokesim.state import journal
+    spans = [(0, 200), (0, 100), (50, 100), (10, 50), (100, 160), (160, 200), (50, 50), (300, 400)]
+    with store.transaction() as db:
+        # No receipt yet counts none in any span.
+        assert tracking.captures_in(db, spans[:2]) == [0, 0]
+        for index, recorded in enumerate((5.0, 20.0, 50.0, 50.0, 99.0, 150.0)):
+            assert tracking.add_capture(db, f'catch-{index}', 16, recorded)
+        # A gift recovered from an older journal was written later, so it counts at its entry's date.
+        early = journal.add(db, 10.0, 'obtain', 'Received a gift', '', 1, 4, '')
+        assert tracking.add_capture(db, f'gift-event:{early}', 151, 160.0)
+        late = journal.add(db, 120.0, 'obtain', 'Received a gift', '', 1, 4, '')
+        assert tracking.add_capture(db, f'gift-event:{late}', 151, 30.0)
+        # A gift whose entry is gone has no date, so it counts in no span.
+        assert tracking.add_capture(db, f'gift-event:{late + 100}', 151, 40.0)
+    with store.reading() as db:
+        assert tracking.undated_gifts(db)
+        counts = tracking.captures_in(db, spans)
+        assert counts == [tracking.captures_between(db, since, until) for since, until in spans]
+        assert tracking.captures_in(db, []) == []
+    # Both ends of a span count, and neither gift counts at the time its receipt was written.
+    assert counts == [8, 6, 3, 4, 2, 0, 2, 0]
+
+
 @pytest.mark.parametrize('generation', (1, 2))
 def test_shiny_receipts_come_newest_first_in_the_order_they_arrived(store, generation):
     with store.transaction() as db:
