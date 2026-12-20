@@ -180,12 +180,13 @@ def improves(s, species, dvs, rated=None, watch=None):
     return catch_worth(s, species, dvs, rated, watch).keep
 
 
-def catch_worth(s, species, dvs, rated=None, watch=None):
-    """improves' pcvalue.worth, whose reason says why a refused copy is left."""
+def catch_worth(s, species, dvs, rated=None, watch=None, partner=False):
+    """improves' pcvalue.worth, whose reason says why a refused copy is left. ``partner`` rates the copy
+    as a ready trade's give, caught because no held copy may go (Collection.partners_wanted)."""
     from .. import pcvalue
     from .team import storage_headroom
     boxes = hasattr(s, 'box_counts')
-    found = pcvalue.worth(_with_new(s, species, dvs, rated), missing=dex(species) not in s.owned,
+    found = pcvalue.worth(_with_new(s, species, dvs, rated, partner), missing=dex(species) not in s.owned,
                           headroom=storage_headroom(s) if boxes else None,
                           active_box=getattr(s, 'active_box', None), room=catch_room(s) if boxes else None,
                           story=not champion(s))
@@ -209,8 +210,10 @@ def reserve_allows(s, species, dvs, rated=None):
     return pcvalue.reserve_allows(_with_new(s, species, dvs, rated), catch_room(s), missing=True)
 
 
-def _with_new(s, species, dvs, rated=None):
-    """The PC rated as the next release rates it, with a wild ``species`` holding ``dvs`` last."""
+def _with_new(s, species, dvs, rated=None, partner=False):
+    """The PC rated as the next release rates it, with a wild ``species`` holding ``dvs`` last. A
+    ``partner`` copy holds the plan role a trade's give holds, so the plainest one met is kept: the held
+    copies are each too strong, rare or trained to give, so a new one is only ever a spare by rarity."""
     from .. import pcvalue
     from .team import release_rated
     number = dex(species)
@@ -218,6 +221,8 @@ def _with_new(s, species, dvs, rated=None):
     # (gift_species), so a wild copy is a legendary or a catch.
     candidate = pcvalue.incoming(number, SPECIES.get(species, {}).get('name', '?'), 5, dvs=dvs,
                                  record={'species': species, 'dvs': dvs})
+    if partner:
+        candidate = replace(candidate, role=True)
     return rated(extra=(candidate,)) if rated else release_rated(s, extra=(candidate,))
 
 
@@ -1155,16 +1160,17 @@ class Collection:
         left standing (runtime/participant.py, COORDINATOR_SILENCE_SECONDS)."""
         self.peer_demand = dict(requests)
 
-    def keeps_worst_copy(self, s, species, rated=None):
+    def keeps_worst_copy(self, s, species, rated=None, partner=False):
         """Whether the battle's catch rule (catch_worth, on pcvalue.worth) keeps the worst wild ``species`` a hunt
         may meet (pcvalue.WORST_WILD), with the PC rated as the next release rates it. A hunt for a copy a
         linked adventure lacks opens only while it does, so its battles keep every copy they meet, and it ends
         once a refused target shows it no longer does (repeat_target). The offer and the battle ask the same
         test, so they cannot part. A room test the offer asked before let a hunt open with six in the party
         and one free box slot, where the battle keeps only an upgrade. Gen II's release.keeps_worst_copy is
-        the same test. ``rated`` is as in improves."""
+        the same test. ``rated`` is as in improves and ``partner`` as in catch_worth."""
         from ..pcvalue import WORST_WILD
-        return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra))).keep
+        return catch_worth(s, species, WORST_WILD, rated or (lambda extra: self.pc_rated(s, extra=extra)),
+                           partner=partner).keep
 
     def repeat_target(self, species, map_id=None, snapshot=None, dvs=None, rated=None, watch=None):
         """The species a wild battle should catch as a repeat, or None.
@@ -1182,14 +1188,17 @@ class Collection:
         else:
             target = project.get('species') if project.get('repeat') else None
         self.refusal = self.refusal_roll = None
-        found = target == species and snapshot is not None and dvs is not None and catch_worth(snapshot, species, dvs, rated, watch)
+        # A partner catch's target is rated as the ready trade's give (catch_worth).
+        partner = bool(project.get('partner')) and target == project.get('species')
+        found = (target == species and snapshot is not None and dvs is not None
+                 and catch_worth(snapshot, species, dvs, rated, watch, partner))
         if found and not found.keep:
             self.refusal, self.refusal_roll = found.reason, found.rarity
             # A trainer's copy is neither a hunt's target nor a return, so only a wild battle's refusal
             # ends a hunt or closes a return.
             wild = snapshot.in_battle == 1
             if (wild and project.get('needed_capture') and project.get('repeat') and target == project.get('species')
-                    and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species)):
+                    and dex(species) in snapshot.owned and not self.keeps_worst_copy(snapshot, species, partner=partner)):
                 # A hunt for a linked adventure's copy whose battle runs from its target ends once out of the
                 # battle (observe), with its frames booked, rather than at its budget.
                 project['unkept'] = True
@@ -2028,8 +2037,8 @@ class Collection:
                 leaves[key] = leaves_wild(s.party, s.items, sid, source['level'], source['map'])
             return leaves[key]
 
-        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
-        hunted, kept = {}, {}
+        # Each DV hunt species' hunt_rating, and each requested or partner species' keeps_worst_copy, by species.
+        hunted, kept, partnered = {}, {}, {}
 
         rated = cache(partial(self.pc_rated, s))
 
@@ -2062,6 +2071,8 @@ class Collection:
             return Goal('collect_passage', 'Return to Kanto for more hunting grounds',
                         'Open the Victory Road passage before selecting another expedition',
                         ((MAPS['ROUTE_23'], 8, 138),))
+        partners = self.partners_wanted(s, sources, lambda sid, source: bool(feasible(
+            source_requires(source, dex(sid) in s.owned), world, books, key='collection')))
         for sid,rows in sources.items():
             if dex(sid) in s.owned:
                 rows = [source for source in rows if source['method'] in REPEATABLE
@@ -2112,7 +2123,14 @@ class Collection:
                     # then ran from each copy no rarer than the held ones.
                     if dex(sid) in s.owned and self.demand().get(dex(sid)) and sid not in kept:
                         kept[sid] = self.keeps_worst_copy(s, sid, catch_rated)
-                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False)
+                    # The species a ready trade asks for while no held copy may go is needed too, so the
+                    # trade never waits on a DV hunt's turn. Its battles keep the copy they meet as the
+                    # trade's give (catch_worth), and it opens only while they would.
+                    if dex(sid) in s.owned and sid in partners and sid not in partnered:
+                        partnered[sid] = self.keeps_worst_copy(s, sid, catch_rated, partner=True)
+                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False) or partnered.get(sid, False)
+                    if partnered.get(sid):
+                        project['partner'] = True
                 if mode in REPEATABLE and dex(sid) in s.owned:
                     # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
                     # copy must pass that one's tail and the next draw prices it so (candidate).
@@ -2555,6 +2573,16 @@ class Collection:
                                   and not any(move in other.moves for j, other in enumerate(s.party) if j != i)
                                   for move in mon.moves)]
         return min(candidates, key=lambda i: s.party[i].level * 10 + potential(s.party[i].species)) if candidates else None
+
+    def partners_wanted(self, s, sources, reachable):
+        """The species each wanted in-game trade asks for while no held copy may go (trade_candidate): a
+        trade for a missing entry or one walked back, ``reachable`` as offers judges it. A held copy may be
+        too strong, rare or trained to give, so this asks the trade's own test, not whether a copy is
+        held. A Red save with every fighter at level 100 once drew nothing beside three ready trades,
+        since each partner catch was a spent DV hunt waiting for a League lap that was never offered."""
+        return {source['give'] for sid, rows in sources.items() for source in rows
+                if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
+                and self.available(s, source) and reachable(sid, source) and self.trade_candidate(s, source) is None}
 
     def trade_candidate(self, s, project):
         """Choose a safe NPC exchange partner, including a reserve still in the PC."""

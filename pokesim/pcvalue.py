@@ -611,7 +611,11 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     _, best = held_copies(rows)
     if row.status == 'spare':
         return Worth(False, SPARE, row.rarity, best)
-    if row.reason in BETTER:
+    if row.entry.role:
+        # A ready trade's give, caught because no held copy may go (collection.catch_worth). Its role
+        # ranks it first, but the trade takes any copy, so it need not be rarer than the held ones.
+        found = Worth(True, 'Plan role', row.rarity, best)
+    elif row.reason in BETTER:
         # A held copy without DV data, as in a compact snapshot, is not counted.
         if best is None:
             found = Worth(row.rarity is not None, 'Rarer' if row.rarity is not None else 'DVs not known', row.rarity)
