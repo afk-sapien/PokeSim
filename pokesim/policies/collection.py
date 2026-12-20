@@ -844,6 +844,9 @@ def seat_reference(project):
 
 
 class Collection:
+    # trade_gives' inputs and answer.
+    _gives = (None, frozenset())
+
     def __init__(self):
         self.version = 'red'
         # The project under way, a GoalRun (planning/goals.py), or None.
@@ -2585,6 +2588,25 @@ class Collection:
         return {source['give'] for sid, rows in sources.items() for source in rows
                 if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
                 and self.available(s, source) and reachable(sid, source) and self.trade_candidate(s, source) is None}
+
+    def trade_gives(self, s):
+        """The trade keys of the held copies the wanted in-game trades would hand over (trade_candidate). Each
+        holds a plan role in the PC until its trade is taken (storage.plan_inputs), so a room-making release
+        never lets go of a partner caught for its trade (partners_wanted). A Red replay caught a partner, let
+        it go at the next release and drew the same catch again. Kept until the party, the boxes, the
+        Pokédex, the returned trades or the trade settings change, as a release asks on every step."""
+        from ..trade.preferences import identity
+        key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
+               getattr(s, 'boxed_pokemon', None), tuple(s.box_counts or ()), getattr(s, 'active_box', None),
+               frozenset(s.owned), tuple(sorted(getattr(self, 'returned_events', {}))),
+               tuple(sorted((k, (v or {}).get('state')) for k, v in self.trade_preferences().items())))
+        if self._gives[0] != key:
+            gives = {identity(mon) for sid, rows in self.sources().items() for source in rows
+                     if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
+                     and self.available(s, source)
+                     for mon in [self.trade_candidate(s, source)] if mon and mon.get('trainer_id') is not None}
+            self._gives = (key, frozenset(gives))
+        return self._gives[1]
 
     def trade_candidate(self, s, project):
         """Choose a safe NPC exchange partner, including a reserve still in the PC."""

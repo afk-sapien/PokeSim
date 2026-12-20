@@ -11,6 +11,7 @@ from unittest.mock import Mock
 from pokesim.investment import SEARCH_BUDGET
 from pokesim.policies.collection import BELOW_LAP, Collection, picker_group
 from pokesim.policies.navigation import Navigator
+from pokesim.policies.storage import StorageController
 from pokesim.ram import StoredMon
 from pokesim.strategy_data import ITEMS, MAPS, WORLD
 from test_collection import sid, state
@@ -109,6 +110,22 @@ def test_with_every_box_full_the_partner_catch_opens_and_its_battle_keeps_the_pl
     assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) == sid(ASKED)
     c.project = dict(c.project, partner=False)
     assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) is None
+
+
+def test_a_full_pc_keeps_the_copy_a_ready_trade_will_give_until_the_trade_is_taken():
+    # A Red replay caught its partner, the next room-making release let that plain copy go, and the draw
+    # asked for the same catch again: catch, release, catch.
+    partner = StoredMon(1, 0, sid(ASKED), 5, '', (33,), 135, (2, 3, 4, 5, 6), (0,) * 5, trainer_id=1)
+    snapshot = replace(FULL, stored_details=(partner,), stored_pokemon=((1, sid(ASKED), 5, ''),))
+    c = collection(snapshot, SEARCH_BUDGET)
+    trade = next(row for rows in c.sources().values() for row in rows
+                 if row['method'] == 'trade' and row['give'] == sid(ASKED))
+    assert c.trade_candidate(snapshot, trade)['position'] == 0
+    for project in ({}, dict(trade, species=sid(GIVEN))):
+        # The plain copy is the PC's only spare by rank, yet it is the trade's give, so nothing may go.
+        assert StorageController.release_target(snapshot, project, {}, c) is None
+        row = next(row for row in StorageController.rated(snapshot, project, {}, c) if row.entry.slot == (1, 0))
+        assert row.status == 'floor' and 'Plan role' in dict(row.parts)
 
 
 def test_once_a_copy_may_go_the_draw_takes_the_trade_and_no_longer_asks_for_a_catch():

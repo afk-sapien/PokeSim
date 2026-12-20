@@ -383,8 +383,9 @@ def _rate(entries, inputs, needed):
                 if len(rated) > 1 and group[0] in inputs.focus:
                     # The best candidate of an open hunt stays until the hunt ends.
                     row.reason = HUNT_BEST
-            elif row.entry in roles and not row.entry.trade:
-                # A plan's trainee, partner or stock within ROLE_COPIES. Only an owner's request takes it.
+            elif row.entry.role or (row.entry in roles and not row.entry.trade):
+                # A plan's trainee, partner or stock within ROLE_COPIES. Only an owner's request takes it. A
+                # trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
             elif row is rarest and (rated[0].rarity is None or row.rarity < rated[0].rarity):
                 row.status, row.reason = 'floor', 'Rarest copy'
