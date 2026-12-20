@@ -27,7 +27,7 @@ MEASURE = """() => {
 
 def measure(page, url):
     page.goto(url)
-    page.wait_for_function('document.fonts.status === "loaded"')
+    page.wait_for_function('() => document.fonts.status === "loaded"')
     return page.evaluate(MEASURE)
 
 
