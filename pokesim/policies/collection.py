@@ -2357,14 +2357,18 @@ class Collection:
         repeats = self.repeats
         options = party_first(offered, projects, () if repeats is None else self.stale_trainees(s, repeats))
         unblocked = {option.key for option in options}
-        options = comeback_turn(options, projects, None if repeats is None else repeats.dry, self.clock,
-                                self.dry_comeback, None if self.pin is None else self.pin.key)
+        dry = None if repeats is None else repeats.dry
         # A partner hunt waits while the draw keeps training, a League lap or a Day Care errand in its tier,
-        # where its value would beat them (PARTNER_WAITS).
+        # where its value would beat them (PARTNER_WAITS), unless the cooldown sets them aside (cooled). It
+        # waits before the comebacks are judged, so a waiting catch cannot take a League lap's turn from them.
+        rest = [option for option in options if not projects[option.key].get('comeback')]
         waits = set()
-        if any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER for option in options):
+        if any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER
+               for option in (rest if dry is None else cooled(rest, dry, self.clock))):
             waits = {option.key for option in options if projects[option.key].get('partner')}
             options = [option for option in options if option.key not in waits]
+        options = comeback_turn(options, projects, dry, self.clock, self.dry_comeback,
+                                None if self.pin is None else self.pin.key)
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
         # reads the draw without them.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
@@ -2599,16 +2603,20 @@ class Collection:
         trade for a missing entry or one walked back, ``reachable`` as offers judges it. A held copy may be
         too strong, rare or trained to give, so this asks the trade's own test, not whether a copy is
         held. A Red save with every fighter at level 100 once drew nothing beside three ready trades,
-        since each partner catch was a spent DV hunt waiting for a League lap that was never offered."""
+        since each partner catch was a spent DV hunt waiting for a League lap that was never offered. A
+        boxed copy that waits only for a free slot or a deposit still may go (room=False), since a caught copy
+        would wait the same way."""
         return {source['give'] for sid, rows in sources.items() for source in rows
                 if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
-                and self.available(s, source) and reachable(sid, source) and self.trade_candidate(s, source) is None}
+                and self.available(s, source) and reachable(sid, source)
+                and self.trade_candidate(s, source, room=False) is None}
 
     def trade_gives(self, s):
         """The trade keys of the held copies the wanted in-game trades would hand over (trade_candidate). Each
         holds a plan role in the PC until its trade is taken (storage.plan_inputs), so a room-making release
         never lets go of a partner caught for its trade (partners_wanted). A Red replay caught a partner, let
-        it go at the next release and drew the same catch again. Kept until the party, the boxes, the
+        it go at the next release and drew the same catch again. A copy counts with or without room to bring
+        it out (room=False), since a release on a full PC makes that room. Kept until the party, the boxes, the
         Pokédex, the returned trades or the trade settings change, as a release asks on every step."""
         from ..trade.preferences import identity
         key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
@@ -2619,12 +2627,14 @@ class Collection:
             gives = {identity(mon) for sid, rows in self.sources().items() for source in rows
                      if source['method'] == 'trade' and (dex(sid) not in s.owned or self.returned_event(sid, source))
                      and self.available(s, source)
-                     for mon in [self.trade_candidate(s, source)] if mon and mon.get('trainer_id') is not None}
+                     for mon in [self.trade_candidate(s, source, room=False)] if mon and mon.get('trainer_id') is not None}
             self._gives = (key, frozenset(gives))
         return self._gives[1]
 
-    def trade_candidate(self, s, project):
-        """Choose a safe NPC exchange partner, including a reserve still in the PC."""
+    def trade_candidate(self, s, project, room=True):
+        """Choose a safe NPC exchange partner, including a reserve still in the PC. With ``room`` False a
+        boxed copy counts even when no free slot or deposit would bring it out now, so this asks only whether
+        a copy may go."""
         from ..trade.preferences import identity
         preferences = self.trade_preferences()
         party = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party)]
@@ -2649,8 +2659,8 @@ class Collection:
                    and not any(move in p.moves for i, p in enumerate(s.party) if i != index)
                    for move in mon.get('moves', ())):
                 continue
-            if index is None and (not storage_exchange_possible(s)
-                                  or len(s.party) >= 6 and self.trade_deposit_target(s, project) is None):
+            if room and index is None and (not storage_exchange_possible(s)
+                                           or len(s.party) >= 6 and self.trade_deposit_target(s, project) is None):
                 continue
             candidates.append(mon)
         return min(candidates, key=quality) if candidates else None
