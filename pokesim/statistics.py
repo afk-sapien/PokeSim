@@ -392,7 +392,7 @@ def type_view(game, outcomes, powers, names, species):
     each reference type, in the order ``names()`` names them, asked only once something is rated. Both are
     None when it cannot be rated. Against
     each type the table keeps the best typed power held and who holds it, the best percent of HP per turn
-    and how many held reach CAP. ``weakest`` names the WEAKEST types whose best typed power is lowest, the
+    and how many held reach CAP. ``weakest`` names the weakest types as weakest_types picks them, the
     weakest first.
     """
     rows = [mon for mon in held(game) if mon.get('species') in species]
@@ -406,5 +406,15 @@ def type_view(game, outcomes, powers, names, species):
         types.append({'type': name, 'power': typed[index], 'holder': held_entry(mon, species, typed[index]),
                       'best_percent': round(max(percents), 1),
                       'at_cap': sum(round(percent, 1) >= CAP for percent in percents)})
-    weakest = sorted(types, key=lambda row: row['power'])[:WEAKEST]
-    return {'types': types, 'weakest': [row['type'] for row in weakest], 'partial': len(rated) < len(rows)}
+    return {'types': types, 'weakest': weakest_types(types), 'partial': len(rated) < len(rows)}
+
+
+def weakest_types(types):
+    """The WEAKEST types with the lowest best typed power, the lower best percent first on a tie. A tie across
+    the cut names none of the tied types, so the list never picks one of them arbitrarily."""
+    rank = sorted(types, key=lambda row: (row['power'], row['best_percent']))
+    named = rank[:WEAKEST]
+    if len(rank) > WEAKEST:
+        cut = (rank[WEAKEST]['power'], rank[WEAKEST]['best_percent'])
+        named = [row for row in named if (row['power'], row['best_percent']) != cut]
+    return [row['type'] for row in named]

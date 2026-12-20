@@ -167,15 +167,19 @@ one Pokémon held has against that type. Against each type lists them from the
 Pokémon held now: who answers each type best, with that Battle Power, and the most
 of a target's HP that Pokémon takes in a turn, where 99.6% is a one-hit knockout.
 Its tooltip counts how many Pokémon held reach that cap. The three types with the
-lowest power are named as the weakest, in the row heading and under Strongest.
+lowest power are named as the weakest, in the row heading and under Strongest. On
+equal power the lower best hit is weaker. When types still tie across third place,
+none of the tied types is named, so fewer than three may be.
 Only known moves count. Red, Blue and Yellow rate 15 types. Gold, Silver and
 Crystal add Dark and Steel.
 
 ### History chart
 
 One chart shows one record at a time. It opens on best 30 Battle Power once that
-has two samples, then on total collection Stat Power, then on the Pokédex. A
-series picked from the list is kept in the browser for the next visit. The chart
+line's samples span 7 days, else on total collection Stat Power, then on the
+Pokédex. Until a reader picks a series, the chart moves to Battle Power by itself
+when the line reaches 7 days. A series picked from the list is kept in the browser
+for the next visit. The chart
 shows the last 30 days by default, with 7 days and the whole record beside it, and
 names the change over that period: "+N (+X%) in 30 days". When the record or the
 series begins inside the period, the change counts from that day instead.

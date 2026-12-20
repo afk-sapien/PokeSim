@@ -661,10 +661,15 @@
     const start = until - length
     return [{...rows.filter(row => row.ts <= start).at(-1), ts: start}, ...rows.filter(row => row.ts > start)]
   }
-  // The newest Battle Power line once it has two samples, then the stat total, then the Pokédex.
-  const points = key => (latest?.history || []).filter(row => known(row[key])).length
+  // The newest Battle Power line once its samples span 7 days, then the stat total once it has two, then the
+  // Pokédex. A reader who never picked one moves to Battle Power by itself on the refresh that reaches 7 days.
+  const SETTLED = {best_thirty_battle_power: 7 * 86400}
+  function settled(key) {
+    const rows = (latest?.history || []).filter(row => known(row[key]))
+    return rows.length > 1 && rows.at(-1).ts - rows[0].ts >= (SETTLED[key] ?? 0)
+  }
   const defaultSeries = values => ['stats:best_thirty_battle_power', 'stats:collection_power', 'progress:owned']
-    .find(value => values.includes(value) && (value.startsWith('progress:') || points(value.slice(6)) > 1)) ?? values[0]
+    .find(value => values.includes(value) && (value.startsWith('progress:') || settled(value.slice(6)))) ?? values[0]
   // The change over the period shown, with its share of where it began: "+1,234 (+5.2%) in 30 days". A
   // record or gauge that begins inside the period names the day it begins instead.
   function changeLine(first, current, since, until) {

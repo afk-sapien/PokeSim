@@ -50,16 +50,17 @@ def test_journal_entries_and_stats(page, game, width, theme):
     assert page.locator('#events').count() == 0
     # Red, Blue and Yellow explain why wild shinies and perfect finds stay at zero with fair wild DVs off.
     expect(page.locator('#stats-wild-dv-note')).to_contain_text('only fishing, gifts and trades can be shiny or perfect')
-    # One history chart, chosen from a list, in place of nineteen. It opens on Battle Power once that
-    # has two samples, over the last 30 days.
+    # One history chart, chosen from a list, in place of nineteen. An hour of Battle Power is too little to
+    # open on, so it opens on the stat total, over the last 30 days.
     open_details(page, 'history')
     metric = page.locator('#history-metric')
     chart = page.locator('#history-chart')
-    expect(metric).to_have_value('stats:best_thirty_battle_power')
-    expect(chart).to_contain_text('Best 30 Battle Power')
+    expect(metric).to_have_value('stats:collection_power')
+    expect(chart).to_contain_text('Total collection Stat Power')
     expect(chart.locator('svg')).to_have_count(1)
     expect(page.locator('#history-period [aria-pressed="true"]')).to_have_text('30 days')
     # The stat-only strongest six stays in the data but leaves the list to Battle Power.
+    assert metric.locator('option[value="stats:best_thirty_battle_power"]').count() == 1
     assert metric.locator('option[value="stats:strongest_six_power"]').count() == 0
     metric.select_option('stats:steps')
     expect(chart).to_contain_text('10,000,000,000')
@@ -177,22 +178,39 @@ def test_history_chart_shows_the_change_over_30_days_7_days_or_the_whole_record(
     expect(metric).to_have_value('stats:collection_power')
 
 
-def test_history_chart_waits_for_two_battle_power_samples_before_opening_on_it(page, game):
+def test_history_chart_opens_on_battle_power_once_it_has_7_days_of_samples(page, game):
     url, _, _, _ = game
     now = time.time()
-    page.route('**/api/statistics', lambda route: route.fulfill(json={
-        'started_at': now - 3600, 'updated_at': now,
-        'current': {'collection_power': 4000, 'best_thirty_battle_power': 600},
-        'history': [{'ts': now - 3600, 'collection_power': 3000, 'best_thirty_battle_power': None},
-                    {'ts': now, 'collection_power': 4000, 'best_thirty_battle_power': 600}],
-    }))
+    day = 86400
+    answer = {}
+
+    def battle_power_since(days):
+        answer.update({'started_at': now - 30 * day, 'updated_at': now,
+                       'current': {'collection_power': 4000, 'best_thirty_battle_power': 600},
+                       'history': [{'ts': now - 30 * day, 'collection_power': 3000, 'best_thirty_battle_power': None},
+                                   {'ts': now - days * day, 'collection_power': 3500, 'best_thirty_battle_power': 600},
+                                   {'ts': now, 'collection_power': 4000, 'best_thirty_battle_power': 600}]})
+
+    page.route('**/api/statistics*', lambda route: route.fulfill(json=answer))
+    battle_power_since(6)
     page.goto(url + '/journal/stats')
     open_details(page, 'history')
-    expect(page.locator('#history-metric')).to_have_value('stats:collection_power')
-    # Picked by hand, the one sample reads as no change since the day the line starts.
-    page.locator('#history-metric').select_option('stats:best_thirty_battle_power')
+    metric = page.locator('#history-metric')
+    # Six days of Battle Power samples are too few, so the chart stays on the stat total.
+    expect(metric).to_have_value('stats:collection_power')
+    # Once the line spans 7 days it opens on Battle Power by itself.
+    battle_power_since(8)
+    page.reload()
+    open_details(page, 'history')
+    expect(metric).to_have_value('stats:best_thirty_battle_power')
+    # A flat line reads as no change since the day it starts.
     expect(page.locator('#history-span')).to_contain_text(', no change since ')
     expect(page.locator('#history-note')).to_contain_text('This line starts on ')
+    # A series the reader picked stays picked.
+    metric.select_option('stats:collection_power')
+    page.reload()
+    open_details(page, 'history')
+    expect(metric).to_have_value('stats:collection_power')
 
 
 def test_a_goal_with_no_recorded_value_reads_as_not_recorded(page, game):

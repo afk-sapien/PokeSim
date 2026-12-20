@@ -77,6 +77,22 @@ def test_type_view_names_each_types_best_answer_and_the_weakest_types():
     assert statistics.type_view({}, lambda mon: None, lambda mon: None, lambda: 1 / 0, species) is None
 
 
+def test_weakest_types_break_ties_by_best_hit_and_stop_at_a_tie_across_the_cut():
+    def rows(*values):
+        return [{'type': name, 'power': power, 'best_percent': best} for name, power, best in values]
+
+    # A deep Red collection: five types share the second lowest power, so the lower best hit decides.
+    deep = rows(('Normal', 5720, 92.8), ('Fighting', 6832, 99.6), ('Bug', 5720, 99.6), ('Ghost', 5720, 83.4),
+                ('Electric', 5720, 99.6), ('Psychic', 4683, 79.0), ('Ice', 5720, 99.6))
+    assert statistics.weakest_types(deep) == ['Psychic', 'Ghost', 'Normal']
+    # When the third place is a tie with the fourth, none of the tied types is named.
+    tied = rows(('Normal', 5720, 99.6), ('Bug', 5720, 99.6), ('Ghost', 5720, 83.4), ('Psychic', 4683, 79.0))
+    assert statistics.weakest_types(tied) == ['Psychic', 'Ghost']
+    assert statistics.weakest_types(rows(('Fire', 900, 99.6), ('Water', 900, 99.6), ('Grass', 900, 99.6),
+                                         ('Ice', 900, 99.6))) == []
+    assert statistics.weakest_types(rows(('Fire', 900, 99.6), ('Water', 900, 99.6))) == ['Fire', 'Water']
+
+
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
     store = Store(tmp_path)
     tracker = statistics.StatisticsTracker(store)
