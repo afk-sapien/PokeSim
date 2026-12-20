@@ -35,6 +35,8 @@ Stats overview to read top to bottom. There is no schema version change.
   into a Technical area that opens on demand.
 - An old achievement's age reads in days or as a date, and the goal line reads "Level X of Y"
   while a Pokémon trains.
+- Overview, Pokémon and Items share one page head, so the page keys stay put when you switch
+  pages. A quiet Lately period takes one line instead of half the panel.
 
 ## App fixes
 

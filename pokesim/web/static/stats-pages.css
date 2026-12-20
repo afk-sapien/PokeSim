@@ -1,0 +1,49 @@
+/* The Stats pages: the head that Overview, Pokémon and Items share, and the keys it uses.
+
+   All three pages load this sheet and print the same head: the title, one line about the adventure,
+   and the pages as keys. The keys sit on the title row, whose height is fixed, so a longer line under
+   the title, or a status after it, never moves them. Switching pages moves neither title nor keys. */
+
+.stats-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title keys" "sub sub";
+  align-items: center; gap: var(--s3) var(--s5); padding: var(--s6) 0 var(--s5); }
+.stats-head h1 { grid-area: title; min-width: 0; margin: 0; font: 32px / 40px var(--font-panel); letter-spacing: .04em;
+  text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats-head p { grid-area: sub; margin: 0; color: var(--ink-2); font-size: var(--f-body); line-height: 1.5; }
+.stats-head .stats-keys { grid-area: keys; }
+.stats-head .stats-key { height: 40px; padding: 0 var(--s5); }
+/* Each page's content starts the same distance under the head. */
+.stats-head + section { margin-top: 0; }
+/* The overview's status rides on the line under the title, so its going away moves nothing below it. */
+.stats-status:empty { display: none; }
+.stats-status { margin-left: var(--s3); font-size: 13px; color: var(--ink-3); }
+
+/* ---- keys: the pages, a period, a sort order ---- */
+.stats-keys { display: flex; }
+.stats-key { height: 32px; margin: 0; padding: 0 var(--s4); display: flex; align-items: center; justify-content: center;
+  color: var(--ink-2); text-decoration: none; background: var(--panel-2); border: 1px solid var(--rule); border-radius: 0;
+  box-shadow: var(--key-inset); font: 13px / 1 var(--font-text); letter-spacing: 0; text-transform: none; cursor: pointer;
+  white-space: nowrap; }
+.stats-key + .stats-key { border-left: 0; }
+.stats-key:hover { color: var(--ink); text-decoration: none; }
+.stats-key[aria-current], .stats-key[aria-pressed="true"] { background: var(--ink); color: var(--panel); box-shadow: none; }
+/* Inside the key, so the key beside it never covers the ring. */
+.stats-key:focus-visible { outline-offset: -4px; }
+
+@media (forced-colors: active) {
+  .stats-key[aria-current], .stats-key[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
+}
+
+/* ---- tablet and phone ---- */
+/* The keys go under the title, full width, and the line about the adventure under them, so however
+   many lines it wraps to, the keys stay put. */
+@media (max-width: 860px) {
+  .stats-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "keys" "sub"; gap: var(--s4);
+    padding: var(--s5) 0 var(--s4); }
+  .stats-head h1 { font-size: 24px; line-height: 32px; }
+  .stats-head .stats-key { flex: 1; padding: 0; }
+}
+/* The longest title, "Adventure stats", fits a 320 px window beside a scrollbar on one line, so it
+   never wraps on one page and not another. */
+@media (max-width: 400px) {
+  .stats-head h1 { letter-spacing: 0; }
+}
