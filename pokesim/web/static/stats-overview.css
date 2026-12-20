@@ -24,22 +24,9 @@
 /* One class of weight, so any later class rule (.ov-foot, .ov-empty) sets its own spacing. */
 .ov :where(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
 .ov ul, .ov ol { list-style: none; }
-.ov a { color: var(--link); }
-
-/* ---- page head: title, one line about the adventure, the stats pages as keys ---- */
-.ov-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); padding: var(--s6) 0 var(--s5); }
-.ov-head p { margin-top: var(--s3); color: var(--ink-2); font-size: var(--f-body); line-height: 1.5; }
-.ov-keys { display: flex; }
-.ov-key { height: 32px; padding: 0 var(--s4); display: flex; align-items: center; color: var(--ink-2); text-decoration: none;
-  background: var(--panel-2); border: 1px solid var(--rule); box-shadow: var(--key-inset); font: 13px/1 var(--font-text);
-  cursor: pointer; white-space: nowrap; }
-.ov-key + .ov-key { border-left: 0; }
-.ov-key:hover { color: var(--ink); }
-.ov-key[aria-current], .ov-key[aria-pressed="true"] { background: var(--ink); color: var(--panel); box-shadow: none; }
-.ov-keys--page .ov-key { height: 40px; padding: 0 var(--s5); }
-/* The status rides on the subline, so its going away moves nothing below it. */
-.ov-status:empty { display: none; }
-.ov-status { margin-left: var(--s3); font-size: 13px; color: var(--ink-3); }
+/* A key is a link too, and keeps the key's own colour, as it does on the other Stats pages. The head and
+   the keys are in stats-pages.css. */
+.ov a:not(.stats-key) { color: var(--link); }
 
 /* ---- sections ---- */
 .ov-sec { margin-bottom: var(--s7); }
@@ -144,6 +131,14 @@ a.ov-row:hover { background: var(--panel-2); }
 .ov-sub-head > :last-child { text-align: right; }
 .ov-empty { padding: var(--s4) var(--s5); color: var(--ink-3); font-size: 13px; line-height: 20px; }
 .ov-empty[hidden] { display: none; }
+/* A period with no moments says so in one strip above the totals, rather than leave half the panel empty
+   beside them. The message takes the place of the feed's heading and the journal link stays at its end. */
+.ov-recent.is-quiet { grid-template-columns: 1fr; }
+.ov-recent.is-quiet .ov-feed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0 var(--s3); padding: 0 var(--s5); border-right: 0; border-bottom: 1px solid var(--rule); }
+.ov-recent.is-quiet .ov-feed > .ov-sub-head { order: 2; padding: 0; background: none; border-bottom: 0; }
+.ov-recent.is-quiet .ov-feed > .ov-sub-head > span { display: none; }
+.ov-recent.is-quiet .ov-empty { padding: var(--s2) 0; color: var(--ink-2); }
 
 /* ---- 4. rare finds ---- */
 .ov-rare { display: grid; grid-template-columns: repeat(3, 1fr); }
@@ -222,14 +217,11 @@ a.ov-row:hover { background: var(--panel-2); }
 /* Below the tablet width the rare finds and the party names no longer fit side by side, so every
    section stacks. */
 @media (max-width: 860px) {
-  .ov-head { flex-direction: column; align-items: stretch; gap: var(--s4); padding: var(--s5) 0 var(--s4); }
-  .ov-head h1 { font-size: 24px; }
-  .ov-keys--page .ov-key { flex: 1; justify-content: center; padding: 0; }
   .ov-sec { margin-bottom: var(--s6); }
   .ov-sec-head { flex-wrap: wrap; }
   .ov-sec-head > .ov-label { display: none; }
-  .ov-sec-head > .ov-keys { width: 100%; }
-  .ov-sec-head > .ov-keys .ov-key { flex: 1; justify-content: center; padding: 0 var(--s1); height: 40px; }
+  .ov-sec-head > .stats-keys { width: 100%; }
+  .ov-sec-head > .stats-keys .stats-key { flex: 1; padding: 0 var(--s1); height: 40px; }
   .ov-sub-head a { display: inline-flex; align-items: center; min-height: 40px; }
   .ov-now, .ov-recent, .ov-rare, .ov-split { grid-template-columns: 1fr; }
   .ov-goal { padding: var(--s4); }
@@ -254,6 +246,7 @@ a.ov-row:hover { background: var(--panel-2); }
   .ov-done { padding: var(--s3) var(--s4) !important; gap: var(--s1) var(--s5); }
   .ov-feed { border-right: 0; border-bottom: 1px solid var(--rule); }
   .ov-row, .ov-sub-head, .ov-empty { padding-left: var(--s4); padding-right: var(--s4); }
+  .ov-recent.is-quiet .ov-feed { padding: 0 var(--s4); }
   /* Small enough that a 390 px phone keeps each half of the totals head on one line. */
   .ov-sub-head { font-size: 12px; gap: var(--s2); }
   .ov-row time { width: 64px; }

@@ -1,8 +1,9 @@
 # Adventure statistics
 
 Journal contains the event log. Stats has its own main navigation tab with
-Overview, Pokémon, and Items pages, whose tabs sit in the page header under the
-main navigation. The overview covers one adventure and reads top to bottom: Right
+Overview, Pokémon, and Items pages. The three share one page head: the title, the
+page keys beside it (under it on a phone, in the same place on every page), and a
+line naming the adventure. The overview covers one adventure and reads top to bottom: Right
 now, The long run, Lately, Rare finds, then More detail, one list of closed rows
 that each show a headline and open to a dense table. Collection details,
 activity totals, trend charts, return visits, money and time by goal, and
@@ -60,7 +61,7 @@ Lately sets the period's notable moments beside its totals, with one switch for
 the period. The details of both are under [Recent progress and
 highlights](#recent-progress-and-highlights). Each total stands against the
 period before it, as a change or "same", only when the record covers the whole
-period before.
+period before. A period with no moments says so in one line above the totals.
 
 ## Rare finds
 

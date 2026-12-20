@@ -344,6 +344,8 @@
     const empty = $('#recent-moments-empty')
     empty.hidden = !window || moments.length > 0
     empty.textContent = last ? 'No new recorded milestones since your last visit.' : `No new recorded milestones in the last ${LENGTHS[period]}.`
+    // A period with nothing to name shrinks to one strip above the totals.
+    $('.ov-recent').classList.toggle('is-quiet', !empty.hidden)
     const notes = []
     if (!latest) notes.push('Pokédex and level 100 are net changes.')
     else if (!window) notes.push('Recent history is not available yet.')

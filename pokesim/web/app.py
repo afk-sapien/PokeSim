@@ -321,12 +321,14 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     @app.get('/stats/pokemon', response_class=HTMLResponse)
     def pokemon_statistics_page():
-        return page('activity.html', ledger_kind='pokemon', ledger_title='Pokémon statistics',
+        return page('activity.html', ledger_kind='pokemon', ledger_title='Pokémon stats',
+                    ledger_lede='Every species: met, defeated, caught, traded and held.',
                     pokemon_current=' aria-current="page"', items_current='')
 
     @app.get('/stats/items', response_class=HTMLResponse)
     def item_statistics_page():
-        return page('activity.html', ledger_kind='items', ledger_title='Item statistics',
+        return page('activity.html', ledger_kind='items', ledger_title='Item stats',
+                    ledger_lede='Every item: bought, used and in the bag now.',
                     pokemon_current='', items_current=' aria-current="page"')
 
     @app.get('/item-artwork')

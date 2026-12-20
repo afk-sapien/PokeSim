@@ -18,7 +18,8 @@
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
 <link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
-<link rel="stylesheet" href="${game_base}/static/stats-overview.css?v=overview-1">
+<link rel="stylesheet" href="${game_base}/static/stats-pages.css?v=head-1">
+<link rel="stylesheet" href="${game_base}/static/stats-overview.css?v=head-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="stats">
@@ -33,9 +34,10 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </header>
 
 <main id="main" class="shell ov" data-dex-total="${dex_total}" data-badge-total="${badge_total}">
-<header class="ov-head">
-<div><h1 class="ov-px ov-px32">Adventure stats</h1><p><span id="ov-subline">${adventure_name}</span><span class="ov-status" id="statistics-status" role="status">Opening adventure stats…</span></p></div>
-<nav class="ov-keys ov-keys--page" aria-label="Stats pages"><a class="ov-key" href="${game_base}/stats" aria-current="page">Overview</a><a class="ov-key" href="${game_base}/stats/pokemon">Pokémon</a><a class="ov-key" href="${game_base}/stats/items">Items</a></nav>
+<header class="stats-head">
+<h1>Adventure stats</h1>
+<nav class="stats-keys" aria-label="Stats pages"><a class="stats-key" href="${game_base}/stats" aria-current="page">Overview</a><a class="stats-key" href="${game_base}/stats/pokemon">Pokémon</a><a class="stats-key" href="${game_base}/stats/items">Items</a></nav>
+<p><span id="ov-subline">${adventure_name}</span><span class="stats-status" id="statistics-status" role="status">Opening adventure stats…</span></p>
 </header>
 
 <section class="ov-sec" id="stats-now" aria-labelledby="stats-now-heading">
@@ -73,7 +75,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <section class="ov-sec" id="stats-recent" aria-labelledby="recent-heading">
 <div class="ov-sec-head"><h2 class="ov-px ov-px16" id="recent-heading">Lately</h2>
-<div class="ov-keys" role="group" aria-label="Period" id="recent-period"><button type="button" class="ov-key" data-period="day" aria-pressed="false">24 hours</button><button type="button" class="ov-key" data-period="week" aria-pressed="true">7 days</button><button type="button" class="ov-key" data-period="month" aria-pressed="false">30 days</button><button type="button" class="ov-key" data-period="last" aria-pressed="false" hidden>Since last visit</button></div>
+<div class="stats-keys" role="group" aria-label="Period" id="recent-period"><button type="button" class="stats-key" data-period="day" aria-pressed="false">24 hours</button><button type="button" class="stats-key" data-period="week" aria-pressed="true">7 days</button><button type="button" class="stats-key" data-period="month" aria-pressed="false">30 days</button><button type="button" class="stats-key" data-period="last" aria-pressed="false" hidden>Since last visit</button></div>
 </div>
 <div class="ov-panel ov-recent">
 <div class="ov-feed">
@@ -143,7 +145,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="ov-body ov-split">
 <div><h4>By species</h4><table class="ov-table"><thead><tr><th scope="col">Species</th><th scope="col" class="ov-r">Seen</th><th scope="col" class="ov-r">Acquired</th></tr></thead><tbody id="shiny-species"></tbody></table></div>
 <div><h4>Newest first</h4><table class="ov-table"><thead><tr><th scope="col">Species</th><th scope="col">Outcome</th><th scope="col" class="ov-r">Date</th></tr></thead><tbody id="shiny-log-list"></tbody></table>
-<button type="button" id="shiny-log-more" class="ov-key ov-more-button" hidden>Older shinies</button></div>
+<button type="button" id="shiny-log-more" class="stats-key ov-more-button" hidden>Older shinies</button></div>
 </div>
 </details>
 <details id="milestone-details">
@@ -191,6 +193,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <script src="${game_base}/static/app.js?v=pass2-1"></script>
 <script src="${game_base}/static/progress.js?v=badges-1"></script>
-<script src="${game_base}/static/statistics.js?v=overview-1"></script>
+<script src="${game_base}/static/statistics.js?v=head-1"></script>
 </body>
 </html>
