@@ -18,6 +18,7 @@ from pokecore.identity import same
 from .cable import CableError, CableSide, checked, sha256
 from .cable_driver import CableDriver
 from .cable_metadata import ADAPTER_ID
+from .preview import publish as publish_preview
 from .verification import boxed_inventory, individual_key, party, verify_exchange, verify_restarts
 
 
@@ -124,9 +125,7 @@ def run_session(plan: CableSessionPlan, output_dir, progress=None, cancelled=Non
                 prefix = 'left' if index == 0 else 'right'
                 image = io.BytesIO()
                 side.pb.screen.image.convert('RGB').save(image, format='JPEG', quality=80)
-                pending = out / f'.{prefix}.jpg.pending'
-                pending.write_bytes(image.getvalue())
-                os.replace(pending, out / f'{prefix}.jpg')
+                publish_preview(out, prefix, image.getvalue())
                 snap = driver.snapshot(side)
                 states[side.spec.adventure_id] = {
                     'side': prefix, 'frame': side.frame,

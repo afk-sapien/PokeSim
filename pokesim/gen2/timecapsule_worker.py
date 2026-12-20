@@ -11,6 +11,7 @@ from ..interactions import verification as gen1
 from ..interactions.cable import CableSide, checked, sha256
 from ..interactions.cable_driver import CableDriver
 from ..interactions.link_worker import _write
+from ..interactions.preview import publish as publish_preview
 from . import cable_verification as gen2
 from pokecore.gen2.clock import stop_with_clock
 from .data import GameData
@@ -78,9 +79,7 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
                 prefix = 'left' if i == 0 else 'right'
                 output = io.BytesIO()
                 side.pb.screen.image.convert('RGB').save(output, format='JPEG', quality=80)
-                pending = out / f'.{prefix}.jpg.pending'
-                pending.write_bytes(output.getvalue())
-                os.replace(pending, out / f'{prefix}.jpg')
+                publish_preview(out, prefix, output.getvalue())
                 value['sides'][side.spec.adventure_id].update(side=prefix,
                     preview_path=str((out / f'{prefix}.jpg').resolve()))
             if progress:

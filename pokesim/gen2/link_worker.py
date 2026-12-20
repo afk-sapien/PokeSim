@@ -11,6 +11,7 @@ from ..interactions.cable import checked, sha256
 from ..trade.preferences import base, sendable
 from .views import mon_view
 from ..interactions.link_worker import _write
+from ..interactions.preview import publish as publish_preview
 from .cable import CableSide
 from .cable_driver import CableDriver
 from .cable_metadata import ADAPTER_ID, BUILDS
@@ -59,9 +60,7 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
                 prefix = 'left' if index == 0 else 'right'
                 output = io.BytesIO()
                 side.pb.screen.image.convert('RGB').save(output, format='JPEG', quality=80)
-                pending = out / f'.{prefix}.jpg.pending'
-                pending.write_bytes(output.getvalue())
-                os.replace(pending, out / f'{prefix}.jpg')
+                publish_preview(out, prefix, output.getvalue())
                 snapshot = read_snapshot(side.pb.memory, side.data, side.frame)
                 value['sides'][side.spec.adventure_id].update(side=prefix, map=snapshot.map, x=snapshot.x,
                     y=snapshot.y, preview_path=str((out / f'{prefix}.jpg').resolve()))
