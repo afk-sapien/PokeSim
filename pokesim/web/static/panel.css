@@ -1545,18 +1545,85 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
 .dex-grid .skeleton-card { min-height: 236px; }
 @keyframes skeleton-pulse { 50% { opacity: .55; } }
 
-/* ---- keys: the Stats pages, a period, a sort order, the Library's view ---- */
-.stats-keys { display: flex; }
-.stats-key { height: 32px; margin: 0; padding: 0 var(--s4); display: flex; align-items: center; justify-content: center;
-  color: var(--ink-2); text-decoration: none; background: var(--panel-2); border: 1px solid var(--rule); border-radius: 0;
-  box-shadow: var(--key-inset); font: 13px / 1 var(--font-text); letter-spacing: 0; text-transform: none; cursor: pointer;
-  white-space: nowrap; }
-.stats-key + .stats-key { border-left: 0; }
-.stats-key:hover { color: var(--ink); text-decoration: none; }
-.stats-key[aria-current], .stats-key[aria-pressed="true"] { background: var(--ink); color: var(--panel); box-shadow: none; }
-/* Inside the key, so the key beside it never covers the ring. */
-.stats-key:focus-visible { outline-offset: -4px; }
+/* ---- the house selectors ------------------------------------------------
+   Two components, both mono uppercase. A page switch (.filters): the Journal's
+   views, the Library's views, the Stats pages and the Trading tabs, set as one
+   recessed slot of keys; the pressed key is raised and lit, and carries
+   aria-pressed, aria-selected when the keys are tabs, or aria-current when
+   they are links. A small in-panel toggle (.segmented):
+   the PC's view and the Stats pages' periods and order, keys on one bezel. */
+.filters {
+  display: flex;
+  background: var(--well);
+  border: var(--hair) solid var(--rule);
+  box-shadow: var(--well-inset);
+}
+.filters :is(button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 var(--s4);
+  background: none;
+  border: 0;
+  border-left: var(--hair) solid var(--rule-faint);
+  font: var(--f-label) / 1 var(--font-mono);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background var(--t), color var(--t);
+}
+.filters :is(button, a):first-child { border-left: 0; }
+.filters :is(button, a):hover { color: var(--ink); text-decoration: none; }
+.filters :is(button[aria-pressed="true"], button[aria-selected="true"], a[aria-current]) {
+  background: var(--panel);
+  color: var(--signal);
+  box-shadow: var(--key-inset), inset 0 -3px 0 var(--signal);
+}
 
+.segmented {
+  display: inline-flex;
+  border: var(--hair) solid var(--rule);
+  background: var(--rule);
+  gap: var(--hair);
+}
+.segmented button {
+  min-height: 32px;
+  padding: 0 var(--s3);
+  background: var(--panel-2);
+  border: 0;
+  box-shadow: var(--key-inset);
+  font: var(--f-micro) / 1 var(--font-mono);
+  letter-spacing: var(--track-micro);
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segmented button:hover { background: var(--panel); }
+.segmented button[aria-pressed="true"] {
+  background: var(--well);
+  box-shadow: var(--well-inset);
+  color: var(--ink);
+}
+
+@media (max-width: 860px) {
+  .segmented { display: flex; }
+  .segmented button { flex: 1; }
+}
+@media (max-width: 640px) {
+  .filters { width: 100%; }
+  .filters :is(button, a) { flex: 1 1 0; min-height: 44px; padding: 0 var(--s2); }
+  /* A phone's toggle keys are full touch targets, and a long label such as "Since last visit" wraps. */
+  .segmented button { min-height: 44px; padding: var(--s1) var(--s2); line-height: 1.2; white-space: normal; }
+}
+@media (max-width: 400px) {
+  .filters :is(button, a) { padding: 0 var(--s1); letter-spacing: 0.04em; white-space: nowrap; }
+}
 @media (forced-colors: active) {
-  .stats-key[aria-current], .stats-key[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
+  .filters { border: 1px solid CanvasText; box-shadow: none; }
+  .filters :is(button[aria-pressed="true"], button[aria-selected="true"], a[aria-current]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .segmented button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }

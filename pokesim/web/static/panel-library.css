@@ -505,8 +505,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 .inline-label input:disabled { opacity: 0.5; cursor: not-allowed; }
 .inline-label small { display: block; font-size: 13px; color: var(--ink-3); }
 .toolbar .check { align-items: center; }
-/* Adventures and Archived: the Stats page keys at the Stats head's 40px height. */
-.toolbar .stats-key { height: 40px; padding: 0 var(--s5); }
 /* An empty archive: one plain line where the cards would be. */
 #empty-archived { color: var(--ink-2); }
 

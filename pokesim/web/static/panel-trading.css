@@ -298,35 +298,15 @@ main.shell { padding-bottom: var(--s7); }
 .offer-answer { padding: 0 var(--s4) var(--s4) }
 .offer-owner { color: var(--ink-2) }
 
-/* ---- two tabs under the switch: Make a trade and History ---------------- */
-.trade-tabs { display: flex }
-.trade-tabs { flex-wrap: wrap }
-.trade-tabs { gap: var(--s1) }
+/* ---- the tabs under the switch: Make a trade, History and Offers --------- */
+/* They are the house page switch (.filters in panel.css); only their place is set here. */
 .trade-tabs { margin: var(--s5) 0 0 }
-.trade-tabs { border-bottom: var(--hair) solid var(--rule) }
-.trade-tabs [role="tab"] { display: inline-flex }
-.trade-tabs [role="tab"] { align-items: center }
-.trade-tabs [role="tab"] { gap: var(--s2) }
-.trade-tabs [role="tab"] { min-height: 44px }
-.trade-tabs [role="tab"] { padding: 0 var(--s4) }
-.trade-tabs [role="tab"] { margin-bottom: calc(-1 * var(--hair)) }
-.trade-tabs [role="tab"] { background: var(--panel-2) }
-.trade-tabs [role="tab"] { color: var(--ink-2) }
-.trade-tabs [role="tab"] { border: var(--hair) solid var(--rule-faint) }
-.trade-tabs [role="tab"] { font: var(--f-legend) / 1 var(--font-panel) }
-.trade-tabs [role="tab"] { letter-spacing: var(--track-legend) }
-.trade-tabs [role="tab"] { white-space: nowrap }
-.trade-tabs [role="tab"] { text-transform: uppercase }
-.trade-tabs [role="tab"] { cursor: pointer }
-.trade-tabs [role="tab"]:hover { color: var(--ink) }
+.trade-tabs [role="tab"] { gap: var(--s1) }
 .trade-tabs [role="tab"]:focus-visible { outline: 2px solid var(--signal) }
 .trade-tabs [role="tab"]:focus-visible { outline-offset: -4px }
-.trade-tabs [role="tab"][aria-selected="true"] { background: var(--panel) }
-.trade-tabs [role="tab"][aria-selected="true"] { color: var(--ink) }
-.trade-tabs [role="tab"][aria-selected="true"] { border-color: var(--rule) }
-.trade-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--panel) }
-.trade-tabs [role="tab"][aria-selected="true"] { box-shadow: inset 0 3px 0 var(--signal) }
-.tab-count { font: 12px / 1 var(--font-panel) }
+@media (min-width: 641px) {
+  .trade-tabs { width: fit-content }
+}
 .tab-count { color: var(--ink-2) }
 .tab-count { font-variant-numeric: tabular-nums }
 .tab-count:empty { display: none }
@@ -336,24 +316,6 @@ main.shell { padding-bottom: var(--s7); }
 .trade-panel:focus-visible { outline-offset: 2px }
 .trade-panel > .trade-section { margin-top: 0 }
 .trade-panel > .trade-section:not([hidden]) ~ .trade-section { margin-top: var(--s6) }
-@media (max-width: 640px) {
-  .trade-tabs [role="tab"] { flex: 1 1 0 }
-  .trade-tabs [role="tab"] { justify-content: center }
-  /* Untracked and tighter, so all three uppercase legends stay on one row at 360px. */
-  .trade-tabs { flex-wrap: nowrap }
-  .trade-tabs [role="tab"] { min-width: min-content }
-  /* Below about 380px a label breaks onto a second line inside its tab. */
-  .trade-tabs [role="tab"] { flex-wrap: wrap }
-  .trade-tabs [role="tab"] { white-space: normal }
-  .trade-tabs [role="tab"] { text-align: center }
-  .trade-tabs [role="tab"] { line-height: 1.2 }
-  .trade-tabs [role="tab"] { padding: var(--s1) }
-  .trade-tabs [role="tab"] { gap: var(--s1) }
-  .trade-tabs [role="tab"] { letter-spacing: 0 }
-}
-@media (forced-colors: active) {
-  .trade-tabs [role="tab"][aria-selected="true"] { outline: 2px solid Highlight }
-}
 .builder-slot .legend { font-size: var(--f-legend) }
 
 /* ---- game and Cable Club lists ------------------------------------------ */

@@ -24,36 +24,7 @@
 }
 
 
-/* ---- segmented filter -------------------------------------------------
-   Three mutually exclusive views, set as one recessed slot of keys. The
-   pressed key is raised and lit, and carries aria-pressed. */
-.filters {
-  display: flex;
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-}
-.filters button {
-  min-height: 40px;
-  padding: 0 var(--s4);
-  background: none;
-  border: 0;
-  border-left: var(--hair) solid var(--rule-faint);
-  font: var(--f-label) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition: background var(--t), color var(--t);
-}
-.filters button:first-child { border-left: 0; }
-.filters button:hover { color: var(--ink); }
-.filters button[aria-pressed="true"] {
-  background: var(--panel);
-  color: var(--signal);
-  box-shadow: var(--key-inset), inset 0 -3px 0 var(--signal);
-}
-
+/* The filter keys (.filters) live in panel.css, shared with the Library and Stats page switches. */
 .journal-top { margin-bottom: var(--s3); }
 
 
@@ -379,8 +350,6 @@
 @media (max-width: 640px) {
   .progress-row { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .journal-top { flex-wrap: wrap; padding-block: var(--s2); }
-  .filters { width: 100%; }
-  .filters button { flex: 1 1 0; min-height: 44px; padding: 0 var(--s2); }
 
   .event-card {
     grid-template-columns: minmax(0, 1fr);
@@ -433,13 +402,8 @@
   .entry-frame:empty { width: 100%; }
 }
 
-@media (max-width: 400px) {
-  .filters button { padding: 0 var(--s1); letter-spacing: 0.04em; white-space: nowrap; }
-}
-
 @media (forced-colors: active) {
-  .log, .entry-sheet, .filters { border: 1px solid CanvasText; box-shadow: none; }
-  .filters button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .log, .entry-sheet { border: 1px solid CanvasText; box-shadow: none; }
 }
 
 .statistics-section { margin-block: var(--s5) }
