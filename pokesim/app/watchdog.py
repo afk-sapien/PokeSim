@@ -125,6 +125,19 @@ def error_signature(kind, frames):
     return f'{kind} in {_short_path(filename)} line {line} ({function})'
 
 
+def stream_drop(kind, frames):
+    """Whether this is Windows asyncio failing to shut down a connection the browser already closed.
+
+    Leaving a game page while its live picture streams resets the connection, and on Windows
+    asyncio's proactor logs the reset (WinError 10054) as an error when it closes its end. Nothing
+    is lost, so the Library does not show it (#960). Only that exact frame is left out.
+    """
+    if kind != 'ConnectionResetError' or not frames:
+        return False
+    filename, _, function = frames[-1]
+    return function == '_call_connection_lost' and filename.replace('\\', '/').endswith('/asyncio/proactor_events.py')
+
+
 class TracebackReader:
     """Find Python tracebacks in a worker's stderr, one line at a time."""
     FRAME = re.compile(r'\s+File "(.+)", line (\d+), in (.+)')
@@ -171,14 +184,17 @@ class ErrorLog:
 
     def record_exception(self, kind, tb, source=None):
         frames = [(frame.filename, frame.lineno, frame.name) for frame in traceback.extract_tb(tb)]
-        self.record(error_signature(kind, frames), source)
+        if not stream_drop(kind, frames):
+            self.record(error_signature(kind, frames), source)
 
     def worker_line(self, aid, line):
+        def report(kind, frames):
+            if not stream_drop(kind, frames):
+                self.rows.append((self.clock(), error_signature(kind, frames), aid))
         with self.guard:
             reader = self.readers.get(aid)
             if reader is None:
-                reader = self.readers[aid] = TracebackReader(
-                    lambda kind, frames: self.rows.append((self.clock(), error_signature(kind, frames), aid)))
+                reader = self.readers[aid] = TracebackReader(report)
             reader.feed(line)
 
     def since(self, moment):
