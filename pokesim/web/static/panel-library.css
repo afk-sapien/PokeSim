@@ -202,16 +202,19 @@
 .card-actions { position: relative; z-index: 1; display: grid; gap: var(--s2); padding: var(--s4);
   border-top: var(--hair) solid var(--rule-faint); background: var(--panel-2); }
 .card-open { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 44px); gap: var(--s2); }
+/* Each icon has its own column, so a card that lacks Stop and Download still lines up
+   Archive and Settings with the rest. Start or Retry takes the room the missing icons leave. */
+.card-open .key--primary { grid-column: 1 / 4; }
 .card-open .card-stop { grid-column: 2; }
+.card-open .card-download-save { grid-column: 3; }
+.card-open .card-archive { grid-column: 4; }
+.card-open .card-settings { grid-column: 5; }
 .card-open--archived { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.card-open--archived .key--primary { grid-column: auto; }
 .card-actions .key { min-height: 44px; }
 .card-actions button.key { padding: 0 var(--s3); }
 .card-actions button.card-icon { display: grid; place-items: center; width: 44px; padding: 0; }
 .card-icon svg { flex-shrink: 0; }
-/* On the smallest phones Start or Retry takes the row above, and the four icons keep their columns. */
-@container card (max-width: 300px) {
-  .card-open .key--primary { grid-column: 1 / -1; }
-}
 
 
 

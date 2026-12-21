@@ -145,21 +145,22 @@ test('a card opens by its name and shows its actions as labelled icon buttons, w
     assert.equal(cards[index].match(/<a /g).length, 1)
   }
   assert.doesNotMatch(all, /card-stats|>Stats<|card-more|role="menu|More actions|Open adventure|View adventure|data-action="delete"/)
-  // The same four icon buttons in the same order on every card, each named and with a tooltip.
+  // Icon buttons in a fixed order, each named and with a tooltip. A running card has all four.
+  // Stopped and failed cards have only what they can do: Archive and Settings, never a greyed-out key.
   for (const [index, game] of games.entries()) {
     const actions = [...cards[index].matchAll(/<button [^>]*class="key card-icon[^"]*" data-action="([\w-]+)"[^>]*aria-label="([^"]+)"[^>]*title="([^"]+)"/g)]
-    assert.deepEqual(actions.map(match => match[1]), ['stop', 'download-save', 'archive', 'settings'])
-    assert.deepEqual(actions.map(match => match[2]), [`Stop ${game.name}`, `Download save for ${game.name}`, `Archive ${game.name}`, `Settings for ${game.name}`])
+    const expected = index === 0 ? ['stop', 'download-save', 'archive', 'settings'] : ['archive', 'settings']
+    const labels = {stop: `Stop ${game.name}`, 'download-save': `Download save for ${game.name}`, archive: `Archive ${game.name}`, settings: `Settings for ${game.name}`}
+    assert.deepEqual(actions.map(match => match[1]), expected)
+    assert.deepEqual(actions.map(match => match[2]), expected.map(action => labels[action]))
     for (const match of actions) assert.ok(match[3].length > 2)
     assert.match(cards[index], /<svg[^>]*aria-hidden="true"/)
+    assert.doesNotMatch(cards[index], /<button [^>]*disabled/)
   }
-  // A running card needs no main key. Stopped and failed ones keep Start and Retry, and cannot be stopped.
+  // A running card needs no main key. Stopped and failed ones keep Start and Retry.
   assert.doesNotMatch(cards[0], /key--primary/)
   assert.match(cards[1], /class="key key--primary" data-action="start"[^>]*>Start</)
   assert.match(cards[2], /class="key key--primary" data-action="start"[^>]*>Retry</)
-  assert.doesNotMatch(cards[0], /data-action="stop"[^>]*disabled/)
-  assert.match(cards[1], /data-action="stop"[^>]*disabled/)
-  assert.match(cards[1], /data-action="download-save"[^>]*disabled/)
 })
 
 test('the Archived view, chosen in the address, lists only archived adventures with Restore and Delete', async () => {
@@ -183,6 +184,8 @@ test('the Archived view, chosen in the address, lists only archived adventures w
   assert.match(cards[1], /data-action="delete"[^>]*aria-label="Retry deletion of Halfway"[^>]*>Retry deletion</)
   assert.equal(archived.element('#empty').hidden, true)
   assert.equal(archived.element('#empty-archived').hidden, true)
+  // The count line counts what the view shows.
+  assert.equal(archived.element('#running-summary').textContent, '2 archived')
   // The main view never shows an archived card or a Delete key.
   const main = library({respond})
   const mainCards = []
@@ -190,6 +193,7 @@ test('the Archived view, chosen in the address, lists only archived adventures w
   await settle()
   assert.equal(mainCards.length, 1)
   assert.match(mainCards[0], /data-adventure-id="a{32}"/)
+  assert.equal(main.element('#running-summary').textContent, '1 running, 1 adventure')
   assert.doesNotMatch(mainCards.join(''), /data-action="delete"/)
 })
 

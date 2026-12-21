@@ -262,11 +262,11 @@
         + (game.state === 'deleting'
           ? `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner aria-label="Retry deletion of ${name}" title="Finish removing this adventure">Retry deletion</button>`
           : `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner ${blocked} aria-label="Delete ${name}" title="Delete this adventure and its saves for good">Delete</button>`)
-      // A stopped or failed adventure keeps its main key, which starts it right here. The same four
-      // icons follow on every card, so they line up across the Library.
+      // A stopped or failed adventure keeps its main key, which starts it right here, and shows only the
+      // icons it can use. Each icon keeps its own column, so Archive and Settings line up on every card.
       : (!active && !transitional ? `<button type="button" class="key key--primary" data-action="start" data-id="${id}" data-owner aria-describedby="card-name-${id}">${game.state === 'failed' ? 'Retry' : 'Start'}</button>` : '')
-        + icon('stop', `Stop ${name}`, `${active ? blocked : 'disabled data-blocked'} title="Save progress and stop this adventure"`)
-        + icon('download-save', `Download save for ${name}`, active ? 'title="Download a .sav file for another emulator"' : 'disabled data-blocked title="Start this adventure to download its save"')
+        + (active ? icon('stop', `Stop ${name}`, 'title="Save progress and stop this adventure"')
+          + icon('download-save', `Download save for ${name}`, 'title="Download a .sav file for another emulator"') : '')
         + icon('archive', `Archive ${name}`, `${blocked} title="Save, stop, and archive this adventure"`)
         + icon('settings', `Settings for ${name}`, `${blocked} title="Adventure settings"`)
     // The name is the card's one link. It covers the whole card, and the action row sits above it.
@@ -350,8 +350,10 @@
     // The first-adventure welcome belongs to Adventures. An empty archive says so in one line.
     $('#empty').hidden = Boolean(visible.length) || archive
     $('#empty-archived').hidden = !archive || Boolean(visible.length)
+    // The count line counts what the view shows.
     const kept = adventures.filter(game => !game.archived).length
-    $('#running-summary').textContent = `${adventures.filter(running).length} running, ${kept} ${kept === 1 ? 'adventure' : 'adventures'}`
+    $('#running-summary').textContent = archive ? `${visible.length} archived`
+      : `${adventures.filter(running).length} running, ${kept} ${kept === 1 ? 'adventure' : 'adventures'}`
     if (page === 'stopped') {
       const game = adventures.find(item => item.id === currentId)
       $('#stopped-title').textContent = game?.name || 'Adventure unavailable'

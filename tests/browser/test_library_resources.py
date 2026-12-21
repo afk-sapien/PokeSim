@@ -177,7 +177,9 @@ def test_library_downloads_selected_save_and_reports_busy_game(page, tmp_path, m
         page.goto(url)
         blue = page.locator(f'[data-adventure-id="{games["Blue"]}"]')
         red = page.locator(f'[data-adventure-id="{games["Red"]}"]')
-        expect(red.get_by_role('button', name='Download save for Red')).to_be_disabled()
+        # A stopped card shows no greyed-out Download key: it has none at all.
+        expect(red.get_by_role('button', name='Download save for Red')).to_have_count(0)
+        expect(red.locator('button:disabled')).to_have_count(0)
         with page.expect_download() as downloaded:
             blue.get_by_role('button', name='Download save for Blue').click()
         result = downloaded.value
@@ -342,15 +344,20 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(cards).to_have_count(3)
         expect(page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')).to_have_count(0)
         expect(page.locator('[data-action="delete"]')).to_have_count(0)
-        # Stopped and failed cards keep their main key. The four icons sit at the same place on every card.
+        # Stopped and failed cards keep their main key and show only Archive and Settings, never a
+        # greyed-out key. Archive and Settings sit at the same place on every card, on the main key's row.
         expect(cards.nth(1).get_by_role('button', name='Start', exact=True)).to_be_enabled()
         expect(cards.nth(2).get_by_role('button', name='Retry', exact=True)).to_be_enabled()
-        expect(cards.nth(1).get_by_role('button', name='Stop Quiet Cove', exact=True)).to_be_disabled()
+        expect(page.locator('.adventure-card button:disabled')).to_have_count(0)
+        expect(cards.nth(0).locator('.card-icon')).to_have_count(4)
         offsets = []
         for index in range(3):
             card = cards.nth(index).bounding_box()
-            icons = [button.bounding_box() for button in cards.nth(index).locator('.card-icon').all()]
-            assert len(icons) == 4 and len({round(box['y']) for box in icons}) == 1
+            if index:
+                expect(cards.nth(index).locator('.card-icon')).to_have_count(2)
+            row = [button.bounding_box() for button in cards.nth(index).locator('.card-open > button').all()]
+            assert len({round(box['y']) for box in row}) == 1
+            icons = [cards.nth(index).locator(f'.card-{action}').bounding_box() for action in ('archive', 'settings')]
             offsets.append([(round(box['x'] - card['x']), round(card['y'] + card['height'] - box['y'])) for box in icons])
         assert offsets[0] == offsets[1] == offsets[2], offsets
         # The stopped card's name opens its status page.
@@ -368,6 +375,7 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(shelved.get_by_role('button', name='Restore', exact=True)).to_be_enabled()
         expect(shelved.get_by_role('button', name='Delete Shelved Red', exact=True)).to_be_enabled()
         expect(shelved.get_by_role('link', name='Shelved Red', exact=True)).to_have_attribute('href', f'/games/{ids["Shelved Red"]}/')
+        expect(page.locator('#running-summary')).to_have_text('1 archived')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(folder / f'archived-{width}-{theme.lower()}.png'), full_page=True, animations='disabled')
         page.reload()
@@ -383,4 +391,5 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         shelved.get_by_role('button', name='Restore', exact=True).click()
         expect(cards).to_have_count(0)
         expect(page.locator('#empty-archived')).to_have_text('No archived adventures.')
+        expect(page.locator('#running-summary')).to_have_text('0 archived')
         expect(page.locator('#empty')).to_be_hidden()
