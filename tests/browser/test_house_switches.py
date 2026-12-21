@@ -40,6 +40,8 @@ def measure(page, url, selector, theme):
 def shoot(page, name, width, theme):
     SHOTS.mkdir(exist_ok=True)
     page.evaluate('window.scrollTo(0, 0)')
+    # The theme click leaves the pointer low on the page; after the scroll it would hover a card.
+    page.mouse.move(0, 0)
     page.screenshot(path=str(SHOTS / f'{name}-{width}-{theme.lower()}.png'), animations='disabled')
 
 
