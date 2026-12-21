@@ -46,8 +46,9 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         # CPU and memory are one small line, always in view, in the same type as the reading above it.
         usage_line = page.locator('.card-usage')
         expect(usage_line).to_have_text('CPU 83.4% · Memory 244 MiB')
-        assert usage_line.evaluate('(line) => getComputedStyle(line).font') == page.locator('.card-stat').first.evaluate(
-            '(line) => getComputedStyle(line).font')
+        # Chrome leaves the font shorthand empty once tabular numbers are on, so compare its parts.
+        type_style = '(line) => { const s = getComputedStyle(line); return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.color] }'
+        assert usage_line.evaluate(type_style) == page.locator('.card-stat').first.evaluate(type_style)
         expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)
@@ -70,6 +71,8 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             expect(button).to_be_enabled()
             assert button.get_attribute('title')
             expect(button.locator('svg')).to_have_count(1)
+            # elementFromPoint sees only the viewport, and the row can sit below it on a narrow page.
+            button.scroll_into_view_if_needed()
             box = button.bounding_box()
             assert box['height'] >= 44 and box['width'] >= 44
             assert button.evaluate('(button, [x, y]) => document.elementFromPoint(x, y)?.closest("button") === button',

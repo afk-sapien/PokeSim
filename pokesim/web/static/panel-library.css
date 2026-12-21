@@ -208,10 +208,9 @@
 .card-actions button.key { padding: 0 var(--s3); }
 .card-actions button.card-icon { display: grid; place-items: center; width: 44px; padding: 0; }
 .card-icon svg { flex-shrink: 0; }
-/* A narrow card keeps the row: the gaps and the main key's padding give way first. */
+/* On the smallest phones Start or Retry takes the row above, and the four icons keep their columns. */
 @container card (max-width: 300px) {
-  .card-open { gap: var(--s1); }
-  .card-open .key--primary { padding-inline: var(--s1); font-size: 14px; letter-spacing: 0; }
+  .card-open .key--primary { grid-column: 1 / -1; }
 }
 
 
@@ -503,6 +502,8 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 .inline-label input:disabled { opacity: 0.5; cursor: not-allowed; }
 .inline-label small { display: block; font-size: 13px; color: var(--ink-3); }
 .toolbar .check { align-items: center; }
+/* Adventures and Archived: the Stats page keys at the Stats head's 40px height. */
+.toolbar .stats-key { height: 40px; padding: 0 var(--s5); }
 /* An empty archive: one plain line where the cards would be. */
 #empty-archived { color: var(--ink-2); }
 
