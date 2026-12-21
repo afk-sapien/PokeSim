@@ -31,8 +31,11 @@ Stats overview to read top to bottom. There is no schema version change.
 - Lately sets moments beside totals for 24 hours, 7 days, 30 days or since your last visit, each
   total against the period before when the record covers it. The visit time stays in your
   browser.
-- Each Library card shows its collection reading beside League wins. CPU, memory and speed move
-  into a Technical area that opens on demand.
+- Each Library card shows its collection reading beside League wins, with CPU and memory on one
+  small line. Click anywhere on a card to open the adventure. Stop, Download save, Archive and
+  Settings are icon keys on one row.
+- The Library has two views, Adventures and Archived. Delete an adventure from the Archived
+  view, where each card shows Restore and Delete.
 - An old achievement's age reads in days or as a date, and the goal line reads "Level X of Y"
   while a Pokémon trains.
 - Overview, Pokémon and Items share one page head, so the page keys stay put when you switch

@@ -152,8 +152,14 @@
 }
 .card-activity { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 .card-stat { color: var(--ink-2); }
-/* The Stats link: a full 44px touch target that still reads as a link. */
-.card-stats { justify-self: start; display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font: var(--f-label) / 1.4 var(--font-mono); }
+/* The name is the card's one link, stretched over the whole card. The action row sits above it,
+   so a click on a key reaches the key and a click anywhere else opens the adventure. */
+.adventure-card { position: relative; }
+.card-link { color: inherit; text-decoration: none; }
+.card-link::after { content: ""; position: absolute; inset: 0; }
+.card-link:hover { text-decoration: underline; }
+.card-link:focus-visible { outline: 0; box-shadow: none; }
+.card-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
 .card-note { font-size: 13px; color: var(--ink-3); }
 .card-error {
   padding: var(--s2) var(--s3);
@@ -191,65 +197,22 @@
 .status-links .key { text-decoration: none; white-space: normal; text-align: center; max-width: 100%; }
 .stopped-missing { padding: var(--s5); background: var(--panel); border: var(--hair) solid var(--rule); }
 
-/* One main key, then settings and a More menu for everything else. */
-.card-actions { display: grid }
-.card-actions { gap: var(--s2) }
-.card-actions { padding: var(--s4) }
-.card-actions { border-top: var(--hair) solid var(--rule-faint) }
-.card-actions { background: var(--panel-2) }
-.card-open { display: grid }
-.card-open { grid-template-columns: minmax(0, 1fr) 44px auto }
-.card-open { gap: var(--s2) }
-.card-actions .key { min-height: 44px }
-.card-actions button.key { padding: 0 var(--s3) }
-.card-actions .card-settings { padding: 0 }
-/* "Open adventure" holds one line in a narrow card: the tracking comes in
-   first, then the size, and on the smallest phones it takes a row of its own. */
-@container card (max-width: 400px) {
-  .card-open .key--primary { padding-inline: var(--s2); letter-spacing: 0.02em; }
-}
-@container card (max-width: 360px) {
+/* Start or Retry on the left when the card has one, then the same four icon keys at the same
+   place on every card: Stop, Download save, Archive, Settings. Archived cards: Restore and Delete. */
+.card-actions { position: relative; z-index: 1; display: grid; gap: var(--s2); padding: var(--s4);
+  border-top: var(--hair) solid var(--rule-faint); background: var(--panel-2); }
+.card-open { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 44px); gap: var(--s2); }
+.card-open .card-stop { grid-column: 2; }
+.card-open--archived { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.card-actions .key { min-height: 44px; }
+.card-actions button.key { padding: 0 var(--s3); }
+.card-actions button.card-icon { display: grid; place-items: center; width: 44px; padding: 0; }
+.card-icon svg { flex-shrink: 0; }
+/* A narrow card keeps the row: the gaps and the main key's padding give way first. */
+@container card (max-width: 300px) {
+  .card-open { gap: var(--s1); }
   .card-open .key--primary { padding-inline: var(--s1); font-size: 14px; letter-spacing: 0; }
 }
-@container card (max-width: 330px) {
-  .card-open { grid-template-columns: 44px minmax(0, 1fr); }
-  .card-open .key--primary { grid-column: 1 / -1; }
-  .card-more-toggle { width: 100%; }
-}
-.card-more { position: relative }
-.card-more-toggle { height: 100% }
-.card-more-toggle[aria-expanded="true"] { background: var(--well); box-shadow: var(--well-inset) }
-.card-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--s1));
-  z-index: 5;
-  display: grid;
-  min-width: 200px;
-  padding: var(--s1) 0;
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset), 4px 4px 0 var(--bevel-lo);
-}
-.card-menu[hidden] { display: none }
-.menu-item {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 var(--s4);
-  background: none;
-  border: 0;
-  font: 15px / 1.2 var(--font-text);
-  text-align: left;
-  color: var(--ink);
-  text-decoration: none;
-  cursor: pointer;
-}
-.menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); text-decoration: none }
-.menu-item:focus-visible { outline-offset: -3px }
-.menu-item:disabled { color: var(--ink-3); cursor: not-allowed }
-.menu-item--danger { color: var(--crit); border-top: var(--hair) solid var(--rule-faint) }
-.card-settings svg { flex-shrink: 0 }
 
 
 
@@ -540,6 +503,8 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 .inline-label input:disabled { opacity: 0.5; cursor: not-allowed; }
 .inline-label small { display: block; font-size: 13px; color: var(--ink-3); }
 .toolbar .check { align-items: center; }
+/* An empty archive: one plain line where the cards would be. */
+#empty-archived { color: var(--ink-2); }
 
 .notify-choices { display: grid; gap: var(--s3); width: 100%; }
 .notify-subscribe { font-size: 14px; overflow-wrap: anywhere; }
@@ -649,18 +614,8 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
   .check input:checked::after, .inline-label input:checked::after { background: Highlight; }
 }
 
-/* Session readings update in place without replacing the card or its controls. */
-.card-resources { display: grid }
-.card-resources { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-.card-resources { gap: var(--s3) }
-.card-resources { padding-block: var(--s3) }
-.card-resources { border-block: var(--hair) solid var(--rule-faint) }
-.card-resources dt { font-size: 12px }
-.card-resources dt { color: var(--ink-2) }
-.card-resources dd { margin: var(--s1) 0 0 }
-.card-resources dd { font: 16px / 1.4 var(--font-mono) }
-.card-resources dd { font-variant-numeric: tabular-nums }
-.card-resources dd.is-pending { font: 12px / 1.8 var(--font-text) }
+/* CPU and memory update in place without replacing the card or its controls. */
+.card-usage { font-variant-numeric: tabular-nums }
 .card-log { padding-top: var(--s2) }
 .card-log ol { list-style: none }
 .card-log ol { padding: 0 }
@@ -677,11 +632,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 .card-actions .key { white-space: normal }
 .card-actions .key { text-align: center }
 .adventure-card { grid-template-columns: minmax(0, 1fr) }
-
-@media (max-width: 400px) {
-  .card-resources { gap: var(--s2) }
-  .card-resources dd { font-size: 14px }
-}
 
 .sheet-head h2 { min-width: 0 }
 .sheet-head h2 { overflow-wrap: anywhere }
@@ -993,24 +943,3 @@ a.game-card-add { color: var(--link); text-decoration: underline; }
 /* A failed cancel says why above the line of waiting trades. */
 .exchange-note { font-size: 14px; color: var(--crit); }
 
-/* CPU, memory and speed wait behind Technical on each card. The summary is a full 44px
-   touch target with its own arrow, and the readings drop their top rule inside it. */
-.card-technical { border-block: var(--hair) solid var(--rule-faint) }
-.card-technical > summary { display: flex }
-.card-technical > summary { align-items: center }
-.card-technical > summary { gap: var(--s2) }
-.card-technical > summary { min-height: 44px }
-.card-technical > summary { font: var(--f-micro) / 1.4 var(--font-mono) }
-.card-technical > summary { letter-spacing: var(--track-micro) }
-.card-technical > summary { text-transform: uppercase }
-.card-technical > summary { color: var(--ink-2) }
-.card-technical > summary { cursor: pointer }
-.card-technical > summary { list-style: none }
-.card-technical > summary::-webkit-details-marker { display: none }
-.card-technical > summary::before { content: "\25B6" }
-.card-technical > summary::before { font: 8px / 1 var(--font-panel) }
-.card-technical > summary::before { color: var(--ink-3) }
-.card-technical[open] > summary::before { content: "\25BC" }
-.card-technical > summary:hover { color: var(--ink) }
-.card-technical .card-resources { border-block: 0 }
-.card-technical .card-resources { padding-block: 0 var(--s3) }

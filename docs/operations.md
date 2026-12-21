@@ -187,14 +187,15 @@ These savings do not change the configured simulation speed or policy cadence.
 
 Each adventure card shows its collection reading, the species registered against
 that game's own Pokédex and its League wins. A stopped adventure keeps the last
-reading its worker sent. The card's Technical area opens to show its worker's CPU
-usage, resident memory, and actual speed, and stays open across refreshes. CPU is
+reading its worker sent. A running card shows its worker's CPU usage and resident
+memory on one line, updated in place. CPU is
 measured over the interval between samples. 100% means one fully used logical
 core, and a process using several cores can exceed 100%. Memory excludes the
 shared library process and is shown in MiB. These are current readings, not
 cumulative totals or the whole container's usage.
 
-Actual speed measures simulated seconds per real second over the latest worker
+The card no longer shows speed. The resources API still reports it as
+`observed_speed`, which measures simulated seconds per real second over the latest worker
 health-check interval, normally about three seconds. For example, 2.3× means
 2.3 seconds of game time per real second, even if the selected limit is 4×.
 Max has no fixed target. Paused or held workers settle to 0.0×. Cable Club work
