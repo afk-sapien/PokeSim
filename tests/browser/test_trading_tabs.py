@@ -233,7 +233,7 @@ def test_trading_has_the_switch_up_top_then_make_a_trade_and_history_tabs(page, 
     expect(tabs(page)).to_have_text(['Make a trade', re.compile(r'^History \(2\)$'), 'Offers'][:len(names)])
     expect(page.locator('#tab-history')).to_have_attribute('title', '1 completed, 1 did not complete')
     order = page.evaluate("""[...document.querySelectorAll('main > *')].map(el => el.id || el.className)""")
-    assert order[1:] == ['trade-overview', 'trade-connection-note', 'trade-tabs', *(f'panel-{name}' for name in names)], order
+    assert order[1:] == ['trade-overview', 'trade-connection-note', 'filters trade-tabs', *(f'panel-{name}' for name in names)], order
     on_tab(page, 'make')
     expect(page.locator('#make-trade')).to_be_visible()
     expect(page.locator('#trade-history')).to_be_hidden()

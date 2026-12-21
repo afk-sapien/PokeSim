@@ -206,7 +206,7 @@ test('an empty Archived view says so in one line, and the selector keeps the pic
   assert.equal(view.element('#empty').hidden, true)
   const html = fs.readFileSync('pokesim/web/static/library.html', 'utf8')
   assert.match(html, /<p class="section-note" id="empty-archived" hidden>No archived adventures\.<\/p>/)
-  assert.match(html, /<nav class="stats-keys" aria-label="Library view"><a class="stats-key" href="\/" data-library-view="adventures">Adventures<\/a><a class="stats-key" href="\/\?view=archived" data-library-view="archived">Archived<\/a><\/nav>/)
+  assert.match(html, /<nav class="filters" aria-label="Library view"><a href="\/" data-library-view="adventures">Adventures<\/a><a href="\/\?view=archived" data-library-view="archived">Archived<\/a><\/nav>/)
   assert.doesNotMatch(html, /show-archived/)
   // Picking Adventures puts it in the address without leaving the page, so back returns to Archived.
   let prevented = false

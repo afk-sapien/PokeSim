@@ -26,7 +26,7 @@
 .ov ul, .ov ol { list-style: none; }
 /* A key is a link too, and keeps the key's own colour, as it does on the other Stats pages. The head and
    the keys are in stats-pages.css. */
-.ov a:not(.stats-key) { color: var(--link); }
+.ov a:not(.filters > a) { color: var(--link); }
 
 /* ---- sections ---- */
 .ov-sec { margin-bottom: var(--s7); }
@@ -199,10 +199,10 @@ a.ov-row:hover { background: var(--panel-2); }
 .ov-chart-line { fill: none; stroke: var(--signal); stroke-width: 2; }
 .ov-chart-area { fill: var(--wash); stroke: none; }
 .ov-chart-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s4); gap: var(--s4); flex-wrap: wrap; }
-.ov-chart-bar select { height: 32px; padding: 0 var(--s3); font: 13px/1 var(--font-text); color: var(--ink); background: var(--panel-2);
-  border: 1px solid var(--rule); box-shadow: var(--key-inset); max-width: 100%; }
+/* The house field: a .micro label beside a recessed well, as tall as the period keys. */
+.ov-chart-bar select { height: 32px; padding: 0 var(--s3); font: 13px/1 var(--font-text); color: var(--ink); background: var(--well);
+  border: var(--hair) solid var(--rule); border-radius: 0; box-shadow: var(--well-inset); max-width: 100%; }
 .ov-chart-bar label { display: flex; align-items: center; gap: var(--s2); }
-.ov-chart-bar .stats-keys[hidden] { display: none; }
 .ov-more-button { margin-top: var(--s3); }
 
 /* ---- narrow laptop and tablet ---- */
@@ -226,8 +226,7 @@ a.ov-row:hover { background: var(--panel-2); }
   .ov-sec { margin-bottom: var(--s6); }
   .ov-sec-head { flex-wrap: wrap; }
   .ov-sec-head > .ov-label { display: none; }
-  .ov-sec-head > .stats-keys { width: 100%; }
-  .ov-sec-head > .stats-keys .stats-key { flex: 1; padding: 0 var(--s1); height: 40px; }
+  .ov-sec-head > .segmented { width: 100%; }
   .ov-sub-head a { display: inline-flex; align-items: center; min-height: 40px; }
   .ov-now, .ov-recent, .ov-rare, .ov-split { grid-template-columns: 1fr; }
   .ov-goal { padding: var(--s4); }

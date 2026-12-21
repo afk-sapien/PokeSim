@@ -111,8 +111,9 @@
     if (!selected.length) add(add(fragment, 'tr'), 'td', 'No matching records.').colSpan = columns.length + 1
     $('#ledger-rows').replaceChildren(fragment)
     $('#ledger-status').textContent = `${selected.length} of ${rows.length} ${pokemon ? 'Pokémon' : 'items'}`
-    // The button names the order shown, and a screen reader hears the same word.
-    $('#ledger-order').textContent = descending ? 'Descending' : 'Ascending'
+    // The pressed key names the order shown, and a screen reader hears the same.
+    for (const key of $('#ledger-order').querySelectorAll('[data-order]'))
+      key.setAttribute('aria-pressed', String((key.dataset.order === 'desc') === descending))
   }
   function change() {
     const next = new URLSearchParams()
@@ -129,8 +130,12 @@
     descending = !['id', 'name'].includes($('#ledger-sort').value)
     change()
   })
-  $('#ledger-order').addEventListener('click', () => { descending = !descending
-    change() })
+  $('#ledger-order').addEventListener('click', event => {
+    const key = event.target.closest('[data-order]')
+    if (!key) return
+    descending = key.dataset.order === 'desc'
+    change()
+  })
   async function refresh() {
     if (busy) return
     busy = true

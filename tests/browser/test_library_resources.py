@@ -335,11 +335,8 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(selector.get_by_role('link')).to_have_text(['Adventures', 'Archived'])
         expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
         expect(page.get_by_role('checkbox', name='Show archived adventures')).to_have_count(0)
-        # The selector is the Stats page's own keys, in the same font.
-        assert selector.get_by_role('link', name='Archived', exact=True).evaluate(
-            '(key) => getComputedStyle(key).fontSize + " " + getComputedStyle(key).fontFamily') == page.evaluate(
-            '() => { const probe = document.createElement("a"); probe.className = "stats-key"; document.body.append(probe);'
-            ' const style = getComputedStyle(probe); const font = style.fontSize + " " + style.fontFamily; probe.remove(); return font }')
+        # The selector is the Journal's filter keys; test_house_switches.py compares their type and place.
+        expect(selector).to_have_class('filters')
         cards = page.locator('.adventure-card')
         expect(cards).to_have_count(3)
         expect(page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')).to_have_count(0)

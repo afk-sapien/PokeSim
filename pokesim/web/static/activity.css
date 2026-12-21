@@ -5,11 +5,9 @@
 .ledger-tools label { display: grid }
 .ledger-tools label { gap: var(--s2) }
 .ledger-tools label { min-width: 0 }
-/* Labels, status and notes in the overview's small text: 13px, a step quieter than the readings. */
-.ledger-tools label { font: 13px / 20px var(--font-text) }
-.ledger-tools label { color: var(--ink-2) }
-/* The order key stands as tall as the fields beside it. */
-.ledger-tools .stats-key { height: 44px }
+/* Each label is the house field label (.micro), as on the PC and Pokédex. */
+/* The order keys stand as tall as the fields beside them. */
+.ledger-tools .segmented button { min-height: 44px }
 /* The same recessed wells and caret as the Library's form fields. */
 .ledger-tools input, .ledger-tools select { min-height: 44px }
 .ledger-tools input, .ledger-tools select { max-width: 100% }
@@ -98,7 +96,7 @@
   .ledger-tools { display: grid }
   .ledger-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
   .ledger-tools label:first-child { grid-column: 1 / -1 }
-  .ledger-tools button { grid-column: 1 / -1 }
+  .ledger-tools .segmented { grid-column: 1 / -1 }
   .ledger-tools select { width: 100% }
   .ledger-tools label:first-child input { width: 100% }
   .ledger-table th, .ledger-table td { padding: var(--s2) }
