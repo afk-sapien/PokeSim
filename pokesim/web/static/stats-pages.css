@@ -17,21 +17,7 @@
 .stats-status:empty { display: none; }
 .stats-status { margin-left: var(--s3); font-size: 13px; color: var(--ink-3); }
 
-/* ---- keys: the pages, a period, a sort order ---- */
-.stats-keys { display: flex; }
-.stats-key { height: 32px; margin: 0; padding: 0 var(--s4); display: flex; align-items: center; justify-content: center;
-  color: var(--ink-2); text-decoration: none; background: var(--panel-2); border: 1px solid var(--rule); border-radius: 0;
-  box-shadow: var(--key-inset); font: 13px / 1 var(--font-text); letter-spacing: 0; text-transform: none; cursor: pointer;
-  white-space: nowrap; }
-.stats-key + .stats-key { border-left: 0; }
-.stats-key:hover { color: var(--ink); text-decoration: none; }
-.stats-key[aria-current], .stats-key[aria-pressed="true"] { background: var(--ink); color: var(--panel); box-shadow: none; }
-/* Inside the key, so the key beside it never covers the ring. */
-.stats-key:focus-visible { outline-offset: -4px; }
-
-@media (forced-colors: active) {
-  .stats-key[aria-current], .stats-key[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
-}
+/* The keys themselves (.stats-keys, .stats-key) live in panel.css, shared with the Library's view selector. */
 
 /* ---- tablet and phone ---- */
 /* The keys go under the title, full width, and the line about the adventure under them, so however

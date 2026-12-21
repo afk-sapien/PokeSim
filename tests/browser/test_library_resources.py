@@ -41,70 +41,65 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
-        expect(page.locator('.card-stat')).to_have_text('140/151 registered · 52 League wins')
-        # Usage waits behind Technical, closed at first, and stays open through each usage refresh.
-        technical = page.locator('.card-technical > summary')
-        expect(technical).to_have_text('Technical')
-        expect(page.locator('[data-usage="cpu"]')).to_be_hidden()
-        assert technical.bounding_box()['height'] >= 44
-        technical.click()
-        expect(page.locator('[data-usage="cpu"]')).to_be_visible()
-        expect(page.locator('[data-usage="cpu"]')).to_have_text('83.4%')
-        expect(page.locator('[data-usage="memory"]')).to_have_text('244 MiB')
-        expect(page.locator('[data-usage="speed"]')).to_have_text('2.3×')
+        card = page.locator('.adventure-card')
+        expect(page.locator('.card-stat').first).to_have_text('140/151 registered · 52 League wins')
+        # CPU and memory are one small line, always in view, in the same type as the reading above it.
+        usage_line = page.locator('.card-usage')
+        expect(usage_line).to_have_text('CPU 83.4% · Memory 244 MiB')
+        # Chrome leaves the font shorthand empty once tabular numbers are on, so compare its parts.
+        type_style = '(line) => { const s = getComputedStyle(line); return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.color] }'
+        assert usage_line.evaluate(type_style) == page.locator('.card-stat').first.evaluate(type_style)
+        expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more')).to_have_count(0)
+        expect(page.get_by_role('menuitem')).to_have_count(0)
+        expect(card.get_by_role('link')).to_have_count(1)
+        expect(page.get_by_role('link', name='Open adventure')).to_have_count(0)
+        expect(card.locator('[data-action="delete"]')).to_have_count(0)
         expect(page.locator('.card-log li')).to_have_count(3)
         page.evaluate('window.originalCard = document.querySelector(".adventure-card")')
-        # One main key, then settings and More. Everything else waits in the More menu.
-        expect(page.locator('.card-actions .key--primary')).to_have_count(1)
-        more = page.get_by_role('button', name='More actions for Blue', exact=True)
-        expect(more).to_have_attribute('aria-expanded', 'false')
-        expect(page.get_by_role('menuitem')).to_have_count(0)
-        more.click()
-        expect(more).to_have_attribute('aria-expanded', 'true')
-        for label in ('Stop Blue', 'Download save for Blue', 'Archive Blue', 'Delete Blue'):
-            expect(page.get_by_role('menuitem', name=label, exact=True)).to_be_enabled()
-        for item in page.get_by_role('menuitem').all():
-            assert item.bounding_box()['height'] >= 44
-        page.get_by_role('menuitem', name='Stop Blue', exact=True).focus()
-        expect(page.get_by_role('button', name='Settings for Blue', exact=True)).to_be_enabled()
-        opening = page.get_by_role('link', name='Open adventure').bounding_box()
-        settings = page.get_by_role('button', name='Settings for Blue', exact=True).bounding_box()
-        if page.locator('.adventure-card').evaluate('(card) => card.clientWidth') > 330:
-            assert settings['x'] >= opening['x'] + opening['width']
-            assert abs(settings['y'] - opening['y']) < 1
-        else:
-            # The smallest cards give the main key a row of its own.
-            assert settings['y'] >= opening['y'] + opening['height']
-        # The main key reads on one line, and the screen is 2x once the card has room.
-        assert page.locator('.card-open .key--primary').evaluate(
-            '(key) => { const r = document.createRange(); r.selectNodeContents(key); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size }') == 1
-        if page.locator('.adventure-card').evaluate('(card) => card.clientWidth') >= 320:
+        # The name is the one link, and it covers the card: a click anywhere off the buttons opens the adventure.
+        name = card.get_by_role('link', name='Blue', exact=True)
+        expect(name).to_have_attribute('href', f"/games/{managers[0].registry.adventures()[0]['id']}/")
+        for spot in ('.card-activity', '.card-screen', '.card-log', '.card-banner'):
+            box = card.locator(spot).bounding_box()
+            assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
+                                 [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
+        # Each action is an icon button with a name and a tooltip, on one row, above the link.
+        labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
+        buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]
+        boxes = []
+        for button in buttons:
+            expect(button).to_be_enabled()
+            assert button.get_attribute('title')
+            expect(button.locator('svg')).to_have_count(1)
+            # elementFromPoint sees only the viewport, and the row can sit below it on a narrow page.
+            button.scroll_into_view_if_needed()
+            box = button.bounding_box()
+            assert box['height'] >= 44 and box['width'] >= 44
+            assert button.evaluate('(button, [x, y]) => document.elementFromPoint(x, y)?.closest("button") === button',
+                                   [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+            boxes.append(box)
+        assert len({round(box['y']) for box in boxes}) == 1
+        assert all(left['x'] + left['width'] <= right['x'] for left, right in zip(boxes, boxes[1:]))
+        assert boxes[-1]['x'] + boxes[-1]['width'] <= card.bounding_box()['x'] + card.bounding_box()['width']
+        # By keyboard: the name, then each action in order.
+        name.focus()
+        for button in buttons:
+            page.keyboard.press('Tab')
+            expect(button).to_be_focused()
+        if card.evaluate('(card) => card.clientWidth') >= 320:
             assert page.locator('.card-screen img').bounding_box()['width'] == 320
-        for button in page.locator('.card-actions .key').all():
-            assert button.bounding_box()['height'] >= 44
         usage.update(cpu_percent=47.1, memory_bytes=251 * 1048576, observed_speed=18.7)
-        expect(page.locator('[data-usage="cpu"]')).to_have_text('47.1%', timeout=10000)
-        expect(page.locator('[data-usage="speed"]')).to_have_text('18.7×')
+        expect(usage_line).to_have_text('CPU 47.1% · Memory 251 MiB', timeout=10000)
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
-        expect(page.locator('.card-technical')).to_have_attribute('open', '')
-        expect(page.get_by_role('menuitem', name='Stop Blue', exact=True)).to_be_focused()
-        page.keyboard.press('ArrowDown')
-        expect(page.get_by_role('menuitem', name='Download save for Blue', exact=True)).to_be_focused()
-        page.keyboard.press('Escape')
-        expect(page.get_by_role('menuitem')).to_have_count(0)
-        expect(more).to_have_attribute('aria-expanded', 'false')
-        expect(more).to_be_focused()
-        page.keyboard.press('ArrowDown')
-        expect(page.get_by_role('menuitem', name='Stop Blue', exact=True)).to_be_focused()
-        page.keyboard.press('Escape')
-        # A new reading redraws the card, and an opened Technical area stays open through that.
+        # A new reading redraws the card, and the focused button keeps focus on the new copy.
+        buttons[1].focus()
         stored = managers[0].registry.adventures()[0]
         managers[0].registry.update(stored['id'], summary={
             **stored['summary'], 'collection': {**stored['summary']['collection'], 'registered': 141}})
-        expect(page.locator('.card-stat')).to_have_text('141/151 registered · 52 League wins', timeout=10000)
+        expect(page.locator('.card-stat').first).to_have_text('141/151 registered · 52 League wins', timeout=10000)
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
-        expect(page.locator('.card-technical')).to_have_attribute('open', '')
-        expect(page.locator('[data-usage="cpu"]')).to_be_visible()
+        expect(buttons[1]).to_be_focused()
+        expect(usage_line).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('.card-screen').bounding_box()['width'] <= page.locator('.adventure-card').bounding_box()['width']
         folder = Path('/tmp/pokesim-library-ui')
@@ -182,12 +177,11 @@ def test_library_downloads_selected_save_and_reports_busy_game(page, tmp_path, m
         page.goto(url)
         blue = page.locator(f'[data-adventure-id="{games["Blue"]}"]')
         red = page.locator(f'[data-adventure-id="{games["Red"]}"]')
-        red.get_by_role('button', name='More actions for Red').click()
-        expect(red.get_by_role('menuitem', name='Download save for Red')).to_be_disabled()
-        page.keyboard.press('Escape')
-        blue.get_by_role('button', name='More actions for Blue').click()
+        # A stopped card shows no greyed-out Download key: it has none at all.
+        expect(red.get_by_role('button', name='Download save for Red')).to_have_count(0)
+        expect(red.locator('button:disabled')).to_have_count(0)
         with page.expect_download() as downloaded:
-            blue.get_by_role('menuitem', name='Download save for Blue').click()
+            blue.get_by_role('button', name='Download save for Blue').click()
         result = downloaded.value
         assert result.suggested_filename == 'Blue.sav'
         result.save_as(tmp_path / 'Blue.sav')
@@ -202,11 +196,9 @@ def test_library_downloads_selected_save_and_reports_busy_game(page, tmp_path, m
         page.unroute('**/api/export-save')
         page.route('**/api/export-save', lambda route: route.fulfill(
             status=409, json={'detail': 'Wait for the battle to finish.'}))
-        blue.get_by_role('button', name='More actions for Blue').click()
-        blue.get_by_role('menuitem', name='Download save for Blue').click()
+        blue.get_by_role('button', name='Download save for Blue').click()
         expect(page.locator('#notice')).to_have_text('Wait for the battle to finish.')
-        blue.get_by_role('button', name='More actions for Blue').click()
-        expect(blue.get_by_role('menuitem', name='Download save for Blue')).to_be_enabled()
+        expect(blue.get_by_role('button', name='Download save for Blue')).to_be_enabled()
 
 
 @pytest.mark.parametrize('width', [320, 1280])
@@ -252,8 +244,7 @@ def test_adventure_speed_changes_independently_and_global_controls_are_removed(p
         page.screenshot(path=f'/tmp/pokesim-global-settings-{width}.png', full_page=True)
 
 
-@pytest.mark.parametrize('action', ['archive', 'delete'])
-def test_running_adventure_removal_saves_and_stops_first(page, tmp_path, monkeypatch, action):
+def test_running_adventure_archive_saves_and_stops_first_and_delete_waits_in_the_archive(page, tmp_path, monkeypatch):
     captured = {}
     def factory(url):
         manager = Manager(tmp_path / 'library', url)
@@ -276,19 +267,23 @@ def test_running_adventure_removal_saves_and_stops_first(page, tmp_path, monkeyp
     serve_screens(page)
     with serve(factory) as url:
         page.goto(url)
-        page.get_by_role('button', name='More actions for Disposable', exact=True).click()
-        page.get_by_role('menuitem', name=f'{action.title()} Disposable', exact=True).click()
-        if action == 'delete':
-            page.locator('#delete-confirmation').fill('Disposable')
-            page.get_by_role('button', name='Delete adventure', exact=True).click()
+        page.get_by_role('button', name='Archive Disposable', exact=True).click()
         expect(page.locator('.adventure-card')).to_have_count(0)
         assert captured['saved'] == [captured['row']['id']]
-        if action == 'archive':
-            assert (captured['path'] / 'save.state').read_bytes() == b'latest progress'
-            row = captured['manager'].registry.adventure(captured['row']['id'])
-            assert row['archived'] and row['state'] == 'stopped'
-        else:
-            assert not captured['path'].exists()
+        assert (captured['path'] / 'save.state').read_bytes() == b'latest progress'
+        row = captured['manager'].registry.adventure(captured['row']['id'])
+        assert row['archived'] and row['state'] == 'stopped'
+        # Delete lives in the archive, behind the type-the-name confirmation.
+        page.get_by_role('navigation', name='Library view').get_by_role('link', name='Archived', exact=True).click()
+        expect(page).to_have_url(url + '/?view=archived')
+        archived = page.locator(f'[data-adventure-id="{row["id"]}"]')
+        expect(archived.get_by_role('button', name='Restore', exact=True)).to_be_enabled()
+        archived.get_by_role('button', name='Delete Disposable', exact=True).click()
+        page.locator('#delete-confirmation').fill('Disposable')
+        page.get_by_role('button', name='Delete adventure', exact=True).click()
+        expect(page.locator('.adventure-card')).to_have_count(0)
+        expect(page.locator('#empty-archived')).to_have_text('No archived adventures.')
+        assert not captured['path'].exists()
 
 
 @pytest.mark.parametrize('width', [390, 1280])
@@ -308,3 +303,93 @@ def test_library_has_three_tabs_and_the_old_trading_address_lands_on_the_library
         expect(nav.get_by_role('link')).to_have_text(['Library', 'Notifications', 'Settings'])
         expect(page.locator('a[href="/trading"], #trade-queued, #trade-howto')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+@pytest.mark.parametrize('width,theme', [(390, 'Dark'), (1440, 'Light')])
+def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, monkeypatch, width, theme):
+    usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
+    ids = {}
+    def factory(url):
+        manager = Manager(tmp_path / 'library', url)
+        monkeypatch.setattr(manager, 'start', lambda: None)
+        monkeypatch.setattr(manager.supervisor, 'resources', lambda aid: usage)
+        manager.registry.add_rom('fixture', 'sha1', 'blue')
+        for name, state, archived in [('Blue', 'running', False), ('Quiet Cove', 'stopped', False),
+                                      ('Cozy Escape', 'failed', False), ('Shelved Red', 'stopped', True)]:
+            row = manager.registry.create(name, 'fixture', {}, identifier())
+            manager.registry.transition(row['id'], state, 'test setup', desired_state='running' if state == 'running' else 'stopped',
+                                        summary={'activity': 'Cerulean Cave', 'collection': {'registered': 140, 'dex_total': 151,
+                                                                                             'league_wins': 52, 'as_of': 1790697600}})
+            if archived:
+                manager.registry.update(row['id'], archived=True)
+            ids[name] = row['id']
+        return create_app(manager)
+    serve_screens(page)
+    folder = Path('/tmp/pokesim-library-ui')
+    folder.mkdir(exist_ok=True)
+    with serve(factory) as url:
+        page.set_viewport_size({'width': width, 'height': 1000})
+        page.goto(url)
+        page.get_by_role('button', name=theme, exact=True).click()
+        selector = page.get_by_role('navigation', name='Library view')
+        expect(selector.get_by_role('link')).to_have_text(['Adventures', 'Archived'])
+        expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
+        expect(page.get_by_role('checkbox', name='Show archived adventures')).to_have_count(0)
+        # The selector is the Stats page's own keys, in the same font.
+        assert selector.get_by_role('link', name='Archived', exact=True).evaluate(
+            '(key) => getComputedStyle(key).fontSize + " " + getComputedStyle(key).fontFamily') == page.evaluate(
+            '() => { const probe = document.createElement("a"); probe.className = "stats-key"; document.body.append(probe);'
+            ' const style = getComputedStyle(probe); const font = style.fontSize + " " + style.fontFamily; probe.remove(); return font }')
+        cards = page.locator('.adventure-card')
+        expect(cards).to_have_count(3)
+        expect(page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')).to_have_count(0)
+        expect(page.locator('[data-action="delete"]')).to_have_count(0)
+        # Stopped and failed cards keep their main key and show only Archive and Settings, never a
+        # greyed-out key. Archive and Settings sit at the same place on every card, on the main key's row.
+        expect(cards.nth(1).get_by_role('button', name='Start', exact=True)).to_be_enabled()
+        expect(cards.nth(2).get_by_role('button', name='Retry', exact=True)).to_be_enabled()
+        expect(page.locator('.adventure-card button:disabled')).to_have_count(0)
+        expect(cards.nth(0).locator('.card-icon')).to_have_count(4)
+        offsets = []
+        for index in range(3):
+            card = cards.nth(index).bounding_box()
+            if index:
+                expect(cards.nth(index).locator('.card-icon')).to_have_count(2)
+            row = [button.bounding_box() for button in cards.nth(index).locator('.card-open > button').all()]
+            assert len({round(box['y']) for box in row}) == 1
+            icons = [cards.nth(index).locator(f'.card-{action}').bounding_box() for action in ('archive', 'settings')]
+            offsets.append([(round(box['x'] - card['x']), round(card['y'] + card['height'] - box['y'])) for box in icons])
+        assert offsets[0] == offsets[1] == offsets[2], offsets
+        # The stopped card's name opens its status page.
+        expect(cards.nth(1).get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(
+            'href', f'/games/{ids["Quiet Cove"]}/')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.evaluate('window.scrollTo(0, 0)')
+        page.screenshot(path=str(folder / f'cards-{width}-{theme.lower()}.png'), full_page=True, animations='disabled')
+        # Archived: only archived cards, with Restore and Delete. The pick is in the address, so reload and back keep it.
+        selector.get_by_role('link', name='Archived', exact=True).click()
+        expect(page).to_have_url(url + '/?view=archived')
+        expect(selector.get_by_role('link', name='Archived', exact=True)).to_have_attribute('aria-current', 'page')
+        expect(cards).to_have_count(1)
+        shelved = page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')
+        expect(shelved.get_by_role('button', name='Restore', exact=True)).to_be_enabled()
+        expect(shelved.get_by_role('button', name='Delete Shelved Red', exact=True)).to_be_enabled()
+        expect(shelved.get_by_role('link', name='Shelved Red', exact=True)).to_have_attribute('href', f'/games/{ids["Shelved Red"]}/')
+        expect(page.locator('#running-summary')).to_have_text('1 archived')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.screenshot(path=str(folder / f'archived-{width}-{theme.lower()}.png'), full_page=True, animations='disabled')
+        page.reload()
+        expect(cards).to_have_count(1)
+        expect(selector.get_by_role('link', name='Archived', exact=True)).to_have_attribute('aria-current', 'page')
+        page.go_back()
+        expect(page).to_have_url(url + '/')
+        expect(cards).to_have_count(3)
+        expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
+        page.go_forward()
+        expect(cards).to_have_count(1)
+        # Restoring sends it back to Adventures, and the empty archive says so in one line.
+        shelved.get_by_role('button', name='Restore', exact=True).click()
+        expect(cards).to_have_count(0)
+        expect(page.locator('#empty-archived')).to_have_text('No archived adventures.')
+        expect(page.locator('#running-summary')).to_have_text('0 archived')
+        expect(page.locator('#empty')).to_be_hidden()

@@ -101,7 +101,11 @@ def test_adventure_palette_and_permanent_deletion(page, tmp_path, monkeypatch):
         page.get_by_role('button', name='Save adventure settings', exact=True).click()
         expect(page.locator('#adventure-settings')).not_to_be_visible()
         assert captured['manager'].registry.adventure(captured['row']['id'])['settings']['palette'] == 'blue'
-        page.locator('.card-more-toggle').click()
+        # Delete waits in the archive: archive first, then delete from the Archived view.
+        expect(page.locator('[data-action="delete"]')).to_have_count(0)
+        page.locator('[data-action="archive"]').click()
+        expect(page.locator('.adventure-card')).to_have_count(0)
+        page.get_by_role('link', name='Archived', exact=True).click()
         page.locator('[data-action="delete"]').click()
         dialog = page.locator('#adventure-delete-dialog')
         expect(dialog).to_be_visible()

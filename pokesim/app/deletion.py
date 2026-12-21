@@ -71,6 +71,9 @@ def delete_adventure(manager, aid, confirmation, actor=None):
             raise Conflict('Type the adventure name to confirm permanent deletion')
         if row['state'] not in {'stopped', 'failed', 'deleting'} or row['desired_state'] != 'stopped':
             raise Conflict('Save and stop this adventure before deleting it')
+        # Deletion lives in the archive: the page offers Delete only on archived adventures.
+        if not row['archived']:
+            raise Conflict('Archive this adventure before deleting it')
         if manager.coordinator.reserved(aid):
             raise Conflict('Resolve this adventure\'s trade before deleting it')
         with manager.supervisor.guard:

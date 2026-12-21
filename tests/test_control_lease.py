@@ -1307,6 +1307,7 @@ def test_deleting_an_adventure_ends_its_lease_and_tells_its_line(game, people): 
     lease(game.carol, game.red, 'request')
     # Stopped, inside the sweep's window, so the lease is still there.
     manager.registry.transition(game.red, 'stopped', 'test setup', desired_state='stopped')
+    manager.registry.update(game.red, archived=True)
     delete_adventure(manager, game.red, 'Red', manager.actor_for(manager.auth.user(people.alice['id'])))
     assert leases.holder(game.red) is None
     assert leases.dropped[game.red, game.ids.carol] == 'ended'

@@ -97,6 +97,7 @@ def test_an_old_owner_cannot_delete_the_adventure(quiet, people, meanwhile):  # 
     admin = manager.actor_for(people.admin)
     for aid in (people.red,):
         manager.registry.transition(aid, 'stopped', 'test setup', desired_state='stopped')
+        manager.registry.update(aid, archived=True)
     name = manager.registry.adventure(people.red)['name']
     alice = quiet.login('alice')
     meanwhile(lambda: ownership.transfer(manager, people.red, people.bob['id'], admin))
@@ -106,6 +107,7 @@ def test_an_old_owner_cannot_delete_the_adventure(quiet, people, meanwhile):  # 
     # A deletion that read its rights before a transfer checks again once it holds its locks.
     green = quiet.adventure('Green', people.alice)
     manager.registry.transition(green, 'stopped', 'test setup', desired_state='stopped')
+    manager.registry.update(green, archived=True)
     stale = manager.actor_for(people.alice)
     ownership.transfer(manager, green, people.bob['id'], admin)
     with pytest.raises(NoLongerOwner):

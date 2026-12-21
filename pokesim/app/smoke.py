@@ -283,6 +283,8 @@ class Smoke:
             return response
         if self.adventure:
             aid, name = self.adventure
+            # Only an archived adventure can be deleted.
+            step('archiving the adventure', lambda: admin.request('POST', f'/api/v1/adventures/{aid}/archive'), (200, 404))
             step('the adventure', lambda: admin.request('DELETE', f'/api/v1/adventures/{aid}', json={'confirmation': name}),
                  (200, 404))
         if self.cartridge:
