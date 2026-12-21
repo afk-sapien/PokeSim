@@ -86,8 +86,8 @@ def test_card_controls_keep_focus_through_a_redraw_and_stats_opens_from_the_card
     with serve(factory) as url:
         page.goto(url)
         card = page.locator('.adventure-card')
-        expect(card.get_by_role('link', name='Stats for Blue')).to_have_attribute('href', f"/games/{built['id']}/stats")
-        for control, place in (('.key--primary', 'Cerulean Cave'), ('.card-stats', 'Seafoam Islands'),
+        expect(card.get_by_role('link', name='Stats for Blue')).to_have_count(0)
+        for control, place in (('.card-link', 'Cerulean Cave'), ('[data-action="archive"]', 'Seafoam Islands'),
                                ('.card-settings', 'Victory Road')):
             card.locator(control).focus()
             built['manager'].registry.update(built['id'], summary={'activity': place})

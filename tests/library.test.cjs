@@ -31,7 +31,7 @@ function library(options = {}) {
     })
     return elements.get(selector)
   }
-  const location = {hash: options.hash || '', pathname: '/', search: '', replace() {}}
+  const location = {hash: options.hash || '', pathname: '/', search: options.search || '', replace() {}}
   const context = vm.createContext({
     document: {body: {dataset: {page: options.page || 'library', adventure: options.adventure || ''}}, querySelector: element,
       // Controls that need rights, as the real page lists them, when a test names them.
@@ -43,7 +43,8 @@ function library(options = {}) {
     }, hidden: false},
     setTimeout: callback => setImmediate(callback),
     location, history: {replaceState(_, __, path) { calls.push({path: 'history', next: path})
-      location.hash = '' }}, crypto, Uint8Array, URLSearchParams, setInterval(callback) { poll = callback },
+      location.hash = '' }, pushState(_, __, path) { calls.push({path: 'history', next: path})
+      location.search = new URL(path, 'http://library').search }}, addEventListener() {}, crypto, Uint8Array, URLSearchParams, setInterval(callback) { poll = callback },
     fetch: async (path, opts = {}) => {
       calls.push({path, options: opts})
       if (options.respond) {
@@ -106,7 +107,7 @@ test('adventure cards show League wins independently of reward counts', async ()
   assert.doesNotMatch(markup, />2 League wins/)
 })
 
-test('adventure cards read their collection beside League wins and keep usage behind Technical', async () => {
+test('adventure cards read their collection beside League wins and show CPU and memory in one line', async () => {
   const games = [
     {id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running',
       summary: {league_rewards: {wins: 3}, collection: {registered: 219, dex_total: 251, league_wins: 3}}},
@@ -115,26 +116,103 @@ test('adventure cards read their collection beside League wins and keep usage be
       summary: {message: 'Stopped', collection: {registered: 1, dex_total: 151, league_wins: 1}}},
   ]
   const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
-  let markup = ''
-  view.element('#adventure-list').insertAdjacentHTML = (_, html) => { markup += html }
+  const cards = []
+  view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
-  assert.match(markup, /219\/251 registered · 3 League wins/)
-  assert.match(markup, /1\/151 registered · 1 League win</)
-  assert.match(markup, /<details class="card-technical"><summary>Technical<\/summary><dl class="card-resources"/)
-  // An opened Technical area stays open when a changed summary redraws its card. It opens after
-  // the drawing, so the open state alone never redraws a card.
-  view.listeners.toggle({target: {matches: () => true, open: true, closest: () => ({dataset: {adventureId: 'a'.repeat(32)}})}})
-  let redrawn = ''
-  const opened = []
-  const card = `[data-adventure-id="${'a'.repeat(32)}"]`
-  view.element('#adventure-list').querySelector = selector => selector === card
-    ? {set outerHTML(html) { redrawn = html }, querySelector: () => null}
-    : selector === `${card} .card-technical` ? {setAttribute: (name, value) => opened.push([name, value])} : null
-  games[0].summary = {...games[0].summary, activity: 'Training'}
-  view.poll()
+  assert.match(cards[0], /219\/251 registered · 3 League wins/)
+  assert.match(cards[1], /1\/151 registered · 1 League win</)
+  // Usage is always in view, one small line in the same style as the other readings. No speed.
+  assert.match(cards[0], /<p class="card-stat card-usage micro"[^>]*>CPU <span data-usage="cpu">[^<]*<\/span> · Memory <span data-usage="memory">/)
+  assert.doesNotMatch(cards.join(''), /card-technical|<details|data-usage="speed"/)
+  // A stopped adventure runs nothing, so it has no usage line.
+  assert.doesNotMatch(cards[1], /card-usage/)
+})
+
+test('a card opens by its name and shows its actions as labelled icon buttons, with no Stats, More or Delete', async () => {
+  const games = [
+    {id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running', summary: {}},
+    {id: 'b'.repeat(32), name: 'Red', version: 'red', state: 'stopped', desired_state: 'stopped', summary: {}},
+    {id: 'c'.repeat(32), name: 'Lost', version: 'blue', state: 'failed', desired_state: 'running', summary: {}},
+  ]
+  const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
+  const cards = []
+  view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
-  assert.match(redrawn, /<details class="card-technical"><summary>Technical/)
-  assert.deepEqual(opened, [['open', '']])
+  const all = cards.join('')
+  // One link, on the name, opens the adventure: the live view or the status page of a stopped one.
+  for (const [index, game] of games.entries()) {
+    assert.match(cards[index], new RegExp(`<h2 id="card-name-${game.id}"><a class="card-link" href="/games/${game.id}/">${game.name}</a></h2>`))
+    assert.equal(cards[index].match(/<a /g).length, 1)
+  }
+  assert.doesNotMatch(all, /card-stats|>Stats<|card-more|role="menu|More actions|Open adventure|View adventure|data-action="delete"/)
+  // The same four icon buttons in the same order on every card, each named and with a tooltip.
+  for (const [index, game] of games.entries()) {
+    const actions = [...cards[index].matchAll(/<button [^>]*class="key card-icon[^"]*" data-action="([\w-]+)"[^>]*aria-label="([^"]+)"[^>]*title="([^"]+)"/g)]
+    assert.deepEqual(actions.map(match => match[1]), ['stop', 'download-save', 'archive', 'settings'])
+    assert.deepEqual(actions.map(match => match[2]), [`Stop ${game.name}`, `Download save for ${game.name}`, `Archive ${game.name}`, `Settings for ${game.name}`])
+    for (const match of actions) assert.ok(match[3].length > 2)
+    assert.match(cards[index], /<svg[^>]*aria-hidden="true"/)
+  }
+  // A running card needs no main key. Stopped and failed ones keep Start and Retry, and cannot be stopped.
+  assert.doesNotMatch(cards[0], /key--primary/)
+  assert.match(cards[1], /class="key key--primary" data-action="start"[^>]*>Start</)
+  assert.match(cards[2], /class="key key--primary" data-action="start"[^>]*>Retry</)
+  assert.doesNotMatch(cards[0], /data-action="stop"[^>]*disabled/)
+  assert.match(cards[1], /data-action="stop"[^>]*disabled/)
+  assert.match(cards[1], /data-action="download-save"[^>]*disabled/)
+})
+
+test('the Archived view, chosen in the address, lists only archived adventures with Restore and Delete', async () => {
+  const games = [
+    {id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running', summary: {}},
+    {id: 'b'.repeat(32), name: 'Shelved', version: 'red', state: 'stopped', desired_state: 'stopped', archived: true, summary: {}},
+    // A deletion that did not finish stays archived, so its retry is here.
+    {id: 'c'.repeat(32), name: 'Halfway', version: 'blue', state: 'deleting', desired_state: 'stopped', archived: true, summary: {}},
+  ]
+  const respond = path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null
+  const archived = library({search: '?view=archived', respond})
+  const cards = []
+  archived.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
+  await settle()
+  assert.equal(cards.length, 2)
+  assert.match(cards[0], /data-adventure-id="b{32}"/)
+  assert.match(cards[0], /class="key key--primary" data-action="restore"[^>]*>Restore</)
+  assert.match(cards[0], /data-action="delete"[^>]*aria-label="Delete Shelved"[^>]*>Delete</)
+  assert.match(cards[0], /<a class="card-link" href="\/games\/b{32}\/">Shelved<\/a>/)
+  assert.doesNotMatch(cards[0], /data-action="(stop|archive|download-save)"/)
+  assert.match(cards[1], /data-action="delete"[^>]*aria-label="Retry deletion of Halfway"[^>]*>Retry deletion</)
+  assert.equal(archived.element('#empty').hidden, true)
+  assert.equal(archived.element('#empty-archived').hidden, true)
+  // The main view never shows an archived card or a Delete key.
+  const main = library({respond})
+  const mainCards = []
+  main.element('#adventure-list').insertAdjacentHTML = (_, html) => { mainCards.push(html) }
+  await settle()
+  assert.equal(mainCards.length, 1)
+  assert.match(mainCards[0], /data-adventure-id="a{32}"/)
+  assert.doesNotMatch(mainCards.join(''), /data-action="delete"/)
+})
+
+test('an empty Archived view says so in one line, and the selector keeps the pick in the address', async () => {
+  const games = [{id: 'a'.repeat(32), name: 'Gold', version: 'gold', state: 'running', summary: {}}]
+  const view = library({search: '?view=archived',
+    respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
+  await settle()
+  assert.equal(view.element('#empty-archived').hidden, false)
+  assert.equal(view.element('#empty').hidden, true)
+  const html = fs.readFileSync('pokesim/web/static/library.html', 'utf8')
+  assert.match(html, /<p class="section-note" id="empty-archived" hidden>No archived adventures\.<\/p>/)
+  assert.match(html, /<nav class="stats-keys" aria-label="Library view"><a class="stats-key" href="\/" data-library-view="adventures">Adventures<\/a><a class="stats-key" href="\/\?view=archived" data-library-view="archived">Archived<\/a><\/nav>/)
+  assert.doesNotMatch(html, /show-archived/)
+  // Picking Adventures puts it in the address without leaving the page, so back returns to Archived.
+  let prevented = false
+  const pick = {target: {closest: selector => selector === '[data-library-view]' ? {dataset: {libraryView: 'adventures'}, href: 'http://library/'} : null},
+    preventDefault() { prevented = true }, button: 0}
+  for (const listener of view.clicks) listener(pick)
+  await settle()
+  assert.equal(prevented, true)
+  assert.deepEqual(view.calls.filter(call => call.path === 'history').map(call => call.next), ['/'])
+  assert.equal(view.element('#empty-archived').hidden, true)
 })
 
 test('library cards omit the generic stall warning', async () => {
@@ -923,7 +1001,7 @@ test('settings shows every slot and a wrong-slot upload reports where it went', 
   assert.match(grid.innerHTML, /went into the Blue slot/)
 })
 
-test('a game paused for a trade shows Paused rather than a measured 0.0× speed', async () => {
+test('a paused or trading card reads CPU and memory and no speed', async () => {
   const resources = {cpu_percent: 2.1, memory_bytes: 160 * 1048576, observed_speed: 0, speed_status: 'ready'}
   const games = [
     {id: 'a'.repeat(32), name: 'Trading', version: 'silver', state: 'running', resources, summary: {paused: true}},
@@ -943,11 +1021,12 @@ test('a game paused for a trade shows Paused rather than a measured 0.0× speed'
   await settle()
   view.poll()
   await settle()
-  assert.equal(labels['a-speed'], 'Paused')
-  // A game held for a trade says so rather than a bare Paused.
-  assert.equal(labels['b-speed'], 'Trading')
-  assert.equal(labels['c-speed'], '2.3×')
+  // The card reads CPU and memory only. A paused or trading game says so on its state chip.
   assert.equal(labels['a-cpu'], '2.1%')
+  assert.equal(labels['a-memory'], '160 MiB')
+  assert.equal(labels['b-cpu'], '2.1%')
+  assert.equal(labels['c-memory'], '160 MiB')
+  assert.deepEqual(Object.keys(labels).filter(key => key.endsWith('-speed')), [])
 })
 
 

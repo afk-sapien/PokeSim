@@ -178,6 +178,9 @@ def library(tmp_path, monkeypatch):
                                                                      enumerate(['Caught a wild THUNDERPAW on Route 24',
                                                                                 'Entered the Hall of Fame again',
                                                                                 'Beat Cooltrainer Samantha'])]})
+            # One stopped adventure waits in the archive, so the Archived view is audited too.
+            if name == 'Silver Rival Rematches':
+                manager.registry.update(row['id'], archived=True)
         from pokesim.app.watchdog import Problem
         # The watchdog list with a long message, so it is audited at every width.
         manager.watchdog.problems = {'stuck:x': Problem(
@@ -360,7 +363,7 @@ LIBRARY_PAGES = [
     ('notifications', '/notifications', '#notify-add', None, None),
     ('new adventure', '/', '#new-adventure', '#new-adventure', '#create-dialog'),
     ('adventure settings', '/', '.card-settings', '.card-settings', '#adventure-settings'),
-    ('card menu', '/', '.card-more-toggle', '.card-more-toggle', None),
+    ('archived view', '/?view=archived', '.adventure-card', None, None),
     ('nickname pool', '/settings', '#nickname-edit', '#nickname-edit', '#nickname-dialog'),
     ('add integration', '/notifications', '#notify-add', '#notify-add', '#integration-dialog'),
 ]

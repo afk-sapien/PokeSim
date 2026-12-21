@@ -7,12 +7,32 @@ from pokesim.app.deletion import delete_adventure, recover_deletions, PREFIX
 from pokesim.app.registry import identifier
 
 
-def adventure(manager, name='Disposable'):
+def adventure(manager, name='Disposable', archived=True):
     manager.registry.add_rom('fixture-rom', 'sha1', 'red')
     row = manager.registry.create(name, 'fixture-rom', {}, identifier())
     path = manager.root / 'adventures' / row['id']
     (path / 'save.state').write_bytes(b'private save')
+    # Only an archived adventure can be deleted, so most of these start in the archive.
+    if archived:
+        manager.registry.update(row['id'], archived=True)
     return row, path
+
+
+def test_delete_refuses_an_adventure_that_is_not_archived(client):
+    http, manager = client
+    row, path = adventure(manager, archived=False)
+    with pytest.raises(ValueError, match='Archive'):
+        delete_adventure(manager, row['id'], row['name'])
+    headers = login(http, manager)
+    route = '/api/v1/adventures/' + row['id']
+    refused = http.request('DELETE', route, headers=headers, json={'confirmation': row['name']})
+    assert refused.status_code == 409
+    assert 'Archive' in refused.json()['detail']
+    assert path.exists() and not manager.registry.adventure(row['id'])['archived']
+    assert http.post(route + '/archive', headers=headers).status_code == 200
+    deleted = http.request('DELETE', route, headers=headers, json={'confirmation': row['name']})
+    assert deleted.status_code == 200 and deleted.json() == {'deleted': row['id']}
+    assert not path.exists()
 
 
 def test_delete_preserves_other_adventures_roms_backups_and_is_idempotent(client):
