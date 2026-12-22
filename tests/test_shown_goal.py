@@ -390,8 +390,16 @@ def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
 
 def test_a_gen1_checkpoint_load_names_no_trainee(red, monkeypatch):
     from pokesim import emulator
-    decide_red(red[0], dict(TRAIN))
-    loading_names_no_trainee(*red, emulator, None, monkeypatch)
+    emu, store = red
+    decide_red(emu, dict(TRAIN))
+    loading_names_no_trainee(emu, store, emulator, None, monkeypatch)
+    # A save made in a battle: its decisions keep the goal the policy held before the load.
+    invariants.decided(emu, emu.snapshot, emu.mem)
+    assert shown(emu, store) == NOTHING
+    decide_red(emu, dict(TRAIN))
+    assert shown(emu, store) == trains(0, 30)
+    invariants.decided(emu, emu.snapshot, emu.mem)
+    assert shown(emu, store) == trains(0, 30)
 
 
 def test_a_gen2_checkpoint_load_names_no_trainee(gold, monkeypatch):
@@ -406,6 +414,12 @@ def test_a_gen2_checkpoint_load_names_no_trainee(gold, monkeypatch):
     metadata = {**checkpoint_metadata(), 'generation': 2, 'rom_sha1': 'rom', 'frame': emu.frame,
                 'policy_state': emu.policy.state_dict(), 'run_memory': {}, 'gen2_history': emu.history}
     loading_names_no_trainee(emu, store, emulator, metadata, monkeypatch)
+    invariants.reported(emu, emu.snapshot, lambda event: None)
+    assert shown(emu, store) == NOTHING
+    training_goal(emu, True, target=1, level_goal=30)
+    assert shown(emu, store) == trains(0, 30)
+    invariants.reported(emu, emu.snapshot, lambda event: None)
+    assert shown(emu, store) == trains(0, 30)
 
 
 def test_the_mark_follows_a_gen1_trainee_or_names_no_one(red):

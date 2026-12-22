@@ -338,6 +338,8 @@ class GoalWatch:
         self.kept = False
         # The goal a worker restart left and its rate (state_dict), until the first goal after it.
         self.resumed = None
+        # The policy's goal at a checkpoint load, until its first new one (loaded).
+        self.stale = None
 
     def state_dict(self):
         # A worker that stops again before its first decision hands on the battle it resumed, not an empty goal.
@@ -485,9 +487,18 @@ class GoalWatch:
             self.pending = pending + self.pending
             log.warning('%d encounters wait for the next decision, the database was busy: %s', len(pending), error)
 
-    def loaded(self):
-        """A checkpoint load: what the last decision trained goes, and the next decision records its own."""
-        self.choice = None
+    def loaded(self, goal):
+        """A checkpoint load: what the last decision trained goes, and the next decision records its own.
+        ``goal`` is the one the policy still holds from before the load. A save made in a battle keeps it
+        until the battle ends, and it names nothing until then (trains)."""
+        self.choice, self.stale = None, goal
+
+    def trains(self, goal):
+        """What a decision's running ``goal`` trains (Choice), or None, as for a goal a load left behind."""
+        if goal is self.stale:
+            return None
+        self.stale = None
+        return getattr(goal, 'choice', None)
 
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
