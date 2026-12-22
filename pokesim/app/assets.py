@@ -8,7 +8,6 @@ from pathlib import Path
 import threading
 
 from ..checkpoints import CheckpointStore
-from ..downloads import retrying
 from ..desktop_setup import MAX_ROM, ROM_NAMES, ensure_game_data
 from .. import game_data
 from .errors import Conflict, NotFound, Refused
@@ -370,8 +369,7 @@ class Assets:
     def _prepare_gen1(self, report):
         if self.reference_source and not self._has_gen1_data():
             self._adopt_reference()
-        retrying(lambda: ensure_game_data(self.game_data_dir, report, self.cancelled, self.reference_archive),
-                 'Pokémon', report)
+        ensure_game_data(self.game_data_dir, report, self.cancelled, self.reference_archive)
 
     def prepare(self, report=lambda message: None, version=None):
         with self.guard:
@@ -402,5 +400,4 @@ class Assets:
                         shutil.copytree(bundle, copied)
                         copied.rename(destination)
                 CheckpointStore.atomic_write(target / 'current.json', (source / 'current.json').read_bytes())
-        retrying(lambda: ensure_game_data(self.game_data_dir, report, self.cancelled, variant='yellow'),
-                 'Pokémon Yellow', report)
+        ensure_game_data(self.game_data_dir, report, self.cancelled, variant='yellow')

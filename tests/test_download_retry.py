@@ -1,15 +1,18 @@
 """Pinned data downloads retry brief outages, explain failures in words, and heal themselves."""
+import io
 from types import SimpleNamespace
 import threading
 from urllib.error import HTTPError, URLError
 
 import pytest
 
-from pokesim import downloads
+from pokesim import desktop_setup, downloads, prepare_data
 from pokesim.app import supervisor as supervisor_module
+from pokesim.app.assets import Assets
 from pokesim.app.registry import Registry, identifier
 from pokesim.app.supervisor import Supervisor
 from pokesim.downloads import DataDownloadError, retrying
+from tools import release
 from test_managed_supervisor import FakeChild
 
 DNS = URLError(OSError(-5, 'No address associated with hostname'))
@@ -57,6 +60,91 @@ def test_gen2_data_download_uses_the_shared_retry(monkeypatch, tmp_path):
     monkeypatch.setattr(downloads.time, 'sleep', lambda _: None)
     with pytest.raises(DataDownloadError, match='Pokémon Silver game data \\(no network\\)'):
         data.ensure(tmp_path, 'silver')
+
+
+class Waits:
+    """A cancel flag that notes each wait and returns at once. With `cancel` the user cancels in the first one."""
+    def __init__(self, cancel=False):
+        self.waits, self.cancel = [], cancel
+
+    def is_set(self):
+        return self.cancel and bool(self.waits)
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Gen I setup against a download server that answers with each of `answers` in turn."""
+    server = SimpleNamespace(answers=[], calls=0, prepared=[])
+    def urlopen(url, **kwargs):
+        answer = server.answers[min(server.calls, len(server.answers) - 1)]
+        server.calls += 1
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(answer)
+    monkeypatch.setattr(desktop_setup, 'urlopen', urlopen)
+    monkeypatch.setattr(desktop_setup, 'prepare_archive', lambda raw, destination, variant: server.prepared.append(raw))
+    return server
+
+
+def test_first_setup_finishes_after_a_brief_dns_failure(server, tmp_path):
+    server.answers = [DNS, HTTPError('https://example.invalid', 503, 'Unavailable', {}, None), b'archive']
+    cancelled = Waits()
+    desktop_setup.ensure_game_data(tmp_path, lambda message: None, cancelled)
+    assert server.prepared == [b'archive'] and cancelled.waits == [2, 5]
+
+
+@pytest.mark.parametrize('code', [403, 404, 429])
+def test_first_setup_gives_up_at_once_when_the_server_refuses(server, tmp_path, code):
+    server.answers = [HTTPError('https://example.invalid', code, 'Refused', {}, None)]
+    with pytest.raises(DataDownloadError, match=f'server answered {code}'):
+        desktop_setup.ensure_game_data(tmp_path, lambda message: None, Waits())
+    assert server.calls == 1
+
+
+def test_first_setup_never_downloads_an_archive_with_a_bad_hash_again(monkeypatch, tmp_path):
+    downloads = []
+    monkeypatch.setattr(desktop_setup, 'urlopen', lambda *args, **kwargs: downloads.append(1) or io.BytesIO(b'wrong'))
+    with pytest.raises(ValueError):
+        desktop_setup.ensure_game_data(tmp_path, lambda message: None, Waits())
+    assert len(downloads) == 1
+
+
+def test_a_cancel_during_the_wait_ends_first_setup(server, tmp_path):
+    server.answers = [DNS]
+    desktop_setup.ensure_game_data(tmp_path, lambda message: None, Waits(cancel=True))
+    assert server.calls == 1 and not server.prepared
+
+
+def test_the_command_line_setup_words_a_lasting_outage(server, monkeypatch, tmp_path):
+    server.answers = [DNS]
+    monkeypatch.setattr(prepare_data.threading, 'Event', Waits)
+    with pytest.raises(SystemExit, match='Cannot prepare game data: .*no network'):
+        prepare_data.main(['--download', '--output', str(tmp_path)])
+    assert server.calls == downloads.ATTEMPTS
+
+
+def test_the_library_does_not_repeat_the_setup_retries(server, tmp_path):
+    server.answers = [DNS]
+    assets = Assets(SimpleNamespace(root=tmp_path))
+    assets.cancelled = Waits()
+    with pytest.raises(DataDownloadError):
+        assets.prepare()
+    assert server.calls == downloads.ATTEMPTS
+
+
+def test_a_release_check_downloads_an_asset_again_after_a_brief_failure(monkeypatch):
+    answers = [DNS, io.BytesIO(b'wheel')]
+    def urlopen(url, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(release, 'urlopen', urlopen)
+    monkeypatch.setattr(downloads.time, 'sleep', lambda _: None)
+    assert release.fetch('https://example.invalid/wheel#sha256=0') == b'wheel'
 
 
 @pytest.fixture
