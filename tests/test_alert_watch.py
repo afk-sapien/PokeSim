@@ -83,6 +83,20 @@ def test_an_alert_handed_over_is_seen_even_if_the_run_is_then_stopped(tmp_path, 
     assert json.loads(state.read_text(encoding='utf-8')) == ['help:a', 'help:old']
 
 
+def test_a_save_cut_short_keeps_the_last_whole_state(tmp_path, monkeypatch):
+    state = tmp_path / 'alerts.json'
+    state.write_text(json.dumps(['help:a']), encoding='utf-8')
+    write = Path.write_text
+
+    def cut_short(path, content, **kwargs):
+        write(path, content[:5], **kwargs)
+        raise OSError('No space left on device')
+    monkeypatch.setattr(Path, 'write_text', cut_short)
+    with pytest.raises(OSError, match='No space'):
+        run(monkeypatch, state, [problem('help:a'), problem('help:b')], ['hand-over'])
+    assert json.loads(state.read_text(encoding='utf-8')) == ['help:a']
+
+
 def test_hand_offs_that_all_hang_end_before_the_timer_stops_the_run(tmp_path, monkeypatch):
     unit = (TOOLS.parent / 'deploy' / 'systemd' / 'pokesim-alerts.service').read_text(encoding='utf-8')
     assert 'TimeoutStartSec=5min' in unit

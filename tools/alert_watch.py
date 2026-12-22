@@ -42,7 +42,10 @@ def hand_over(command, message):
 
 
 def save(state, seen):
-    state.write_text(json.dumps(sorted(seen)), encoding='utf-8')
+    """Replace the state in one step, so a run stopped midway leaves one the next run can read."""
+    part = state.with_name(state.name + '.part')
+    part.write_text(json.dumps(sorted(seen)), encoding='utf-8')
+    part.replace(state)
 
 
 def main(argv):
