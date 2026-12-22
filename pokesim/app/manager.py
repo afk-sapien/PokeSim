@@ -1139,11 +1139,13 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.post('/api/v1/adventures/{aid}/archive')
     async def archive(aid: str):
+        from .deletion import write_archived
         manager.check_available()
-        adventure = manager.registry.adventure(aid)
-        if adventure['state'] not in {'stopped', 'failed'} or manager.coordinator.reserved(aid):
-            raise Conflict('Stop this adventure and resolve its trades before archiving')
-        return manager.registry.update(aid, archived=True, desired_state='stopped')
+        manager.registry.adventure(aid)
+        refusal = 'Stop this adventure and resolve its trades before archiving'
+        if manager.coordinator.reserved(aid):
+            raise Conflict(refusal)
+        return await asyncio.to_thread(write_archived, manager, aid, {'archived': True, 'desired_state': 'stopped'}, refusal)
 
     @app.patch('/api/v1/adventures/{aid}')
     async def edit(aid: str, request: Request):
@@ -1182,7 +1184,12 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             values['settings'] = manager.validate_adventure_settings({**previous, **changes})
             from .validation import validate_generation_settings
             validate_generation_settings(values['settings'], adventure['version'])
-        result = manager.registry.update(aid, **values) if values else adventure
+        if 'archived' in values:
+            from .deletion import write_archived
+            result = await asyncio.to_thread(write_archived, manager, aid, values,
+                                             'Archive state can only change while stopped')
+        else:
+            result = manager.registry.update(aid, **values) if values else adventure
         if 'speed' in data.get('settings', {}):
             result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         if 'palette' in data.get('settings', {}):

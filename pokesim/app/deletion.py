@@ -86,11 +86,25 @@ def delete_adventure(manager, aid, confirmation, actor=None):
         _paths(manager, aid)
         _end_offers(manager, aid, actor)
         with manager.registry.lock, manager.registry.db:
+            # Only a game still in the archive goes. A restore since the check rolls this back.
+            if not manager.registry.db.execute('UPDATE adventures SET archived=1 WHERE id=? AND archived=1',
+                                               (aid,)).rowcount:
+                raise Conflict('Archive this adventure before deleting it')
             manager.registry.db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)',
                                         (PREFIX + aid, json.dumps({'complete': False})))
-            manager.registry.db.execute('UPDATE adventures SET archived=1 WHERE id=?', (aid,))
             manager.registry.move(aid, 'deleting', 'it was deleted')
         return _finish(manager, aid)
+
+
+def write_archived(manager, aid, values, refusal):
+    """Write `values`, which change `archived`, while the adventure is stopped or failed.
+
+    The adventure's lock is the one a deletion holds from its archive check to its last write, so a
+    restore lands before a deletion looks or after it ends, never in between."""
+    with manager.supervisor._lock(aid):
+        if manager.registry.adventure(aid)['state'] not in {'stopped', 'failed'}:
+            raise Conflict(refusal)
+        return manager.registry.update(aid, **values)
 
 
 @contextmanager

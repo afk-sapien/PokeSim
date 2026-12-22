@@ -1,3 +1,4 @@
+import threading
 from unittest.mock import Mock
 
 import pytest
@@ -96,6 +97,59 @@ def test_interrupted_delete_is_archived_and_resumes(client, monkeypatch):
     assert manager.registry.setting(PREFIX + row['id']) == {'complete': True}
     assert not (manager.root / '.deleted-adventures' / row['id']).exists()
     assert manager.registry.adventures() == []
+
+
+def test_a_restore_during_close_viewer_keeps_the_save_and_the_row(client, monkeypatch):
+    _, manager = client
+    row, path = adventure(manager)
+
+    # The restore lands after the archive check, while the viewer closes: the write PATCH makes.
+    def restore(aid):
+        manager.registry.update(aid, archived=False)
+    monkeypatch.setattr(manager.supervisor, 'close_viewer', restore)
+    with pytest.raises(ValueError, match='Archive'):
+        delete_adventure(manager, row['id'], row['name'])
+    assert (path / 'save.state').read_bytes() == b'private save'
+    kept = manager.registry.adventure(row['id'])
+    assert not kept['archived'] and kept['state'] == 'stopped'
+    assert manager.registry.setting(PREFIX + row['id']) is None
+
+
+def test_a_delete_waiting_on_a_restore_sees_it_and_refuses(client, monkeypatch):
+    http, manager = client
+    row, path = adventure(manager)
+    headers = login(http, manager)
+    entered, release = threading.Event(), threading.Event()
+    real = manager.registry.update
+
+    def held(aid, **values):
+        if 'archived' in values:
+            entered.set()
+            release.wait(5)
+        return real(aid, **values)
+    monkeypatch.setattr(manager.registry, 'update', held)
+    restored = {}
+    restore = threading.Thread(target=lambda: restored.update(
+        response=http.patch('/api/v1/adventures/' + row['id'], headers=headers, json={'archived': False})))
+    restore.start()
+    assert entered.wait(5)
+    outcome = {}
+
+    def delete():
+        try:
+            outcome['result'] = delete_adventure(manager, row['id'], row['name'])
+        except ValueError as error:
+            outcome['error'] = str(error)
+    deleting = threading.Thread(target=delete)
+    deleting.start()
+    deleting.join(0.5)
+    release.set()
+    restore.join(5)
+    deleting.join(5)
+    assert restored['response'].status_code == 200
+    assert 'Archive' in outcome.get('error', '')
+    assert (path / 'save.state').read_bytes() == b'private save'
+    assert not manager.registry.adventure(row['id'])['archived']
 
 
 def test_delete_refuses_symlink(client, tmp_path):
