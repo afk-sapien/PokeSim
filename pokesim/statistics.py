@@ -52,12 +52,15 @@ def battle_gauges(rated, names):
 def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
-    # The party and the PC, as the live page and the chart name them. The Day Care is left out.
-    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    daycare = getattr(snapshot, 'daycare', None)
+    # The live type table and the chart's note rate the party and the PC, so Battle Power leaves out the
+    # Pokémon at the Day Care. Every other gauge counts it.
+    stored = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    rows = stored + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
     complete = all(power is not None for power in powers)
-    rated = [(power, type_powers(mon)) for mon in rows if (power := battle_power(mon)) is not None]
+    rated = [(power, type_powers(mon)) for mon in stored if (power := battle_power(mon)) is not None]
     return {
         **battle_gauges(rated, [TYPES[kind] for kind in REFERENCE_TYPES]),
         'held': len(rows),

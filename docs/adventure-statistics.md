@@ -143,15 +143,14 @@ encounters cannot be shiny or perfect there. Fishing, gifts and trades can.
 ## Collection strength
 
 All current party members and all PC boxes contribute once to total collection
-power. Like the live page, the history leaves out a Pokémon at the Day Care.
-Strongest-six power sums the six highest individual power scores, regardless of
+power. Strongest-six power sums the six highest individual power scores, regardless of
 their current box or party slot. Average power distinguishes
 individual improvement from simply collecting more Pokémon.
 
 Two Battle Power gauges follow how strong the collection is in battle: best 30
 sums the 30 highest Battle Power ratings held, and strongest six sums the top six.
 Battle Power is the moves-aware rating in [Pokémon stats](pokemon-stats.md), and a
-Pokémon with no rating is left out of both. The chart list offers strongest six by
+Pokémon with no rating is left out of both. So is one at the Day Care. The chart list offers strongest six by
 Battle Power in place of the stat-only strongest six, which stays in the API.
 Both gauges start on the first sample after this release. Earlier
 samples are not filled in, and the chart says on which day the line starts.
