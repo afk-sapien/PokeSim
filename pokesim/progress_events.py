@@ -407,8 +407,7 @@ class GoalWatch:
                 self.last = frame(store)
             if (hunt, method) != (self.hunt, self.method):
                 self.ended(store)
-                self.began(store, hunt, method)
-            self.hunt = hunt
+                self.began(store, key, hunt, method)
             return
         if self.key:
             try:
@@ -419,8 +418,8 @@ class GoalWatch:
                 log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
                 return
         self.ended(store)
-        self.key, self.tier, self.hunt = key, tier, hunt
-        self.began(store, hunt, method)
+        self.tier = tier
+        self.began(store, key, hunt, method)
         resumed, self.resumed = self.resumed, None
         same = resumed is not None and resumed['key'] == key
         last = resumed.get('last') if same else None
@@ -428,17 +427,20 @@ class GoalWatch:
         if same and hunt and resumed.get('base') and same_hunt(resumed.get('hunt'), hunt):
             self.base = resumed['base']
 
-    def began(self, store, hunt, method):
-        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet, and none of what its
-        key counted before it (base)."""
-        self.method, self.start, self.battles, self.base = method, frame(store) if hunt else None, [0, None, None], None
+    def began(self, store, key, hunt, method):
+        """``hunt`` by ``method`` starts now under ``key``, or no hunt runs, with no battle counted yet, and none
+        of what the key counted before it (base). The page reads on another thread, so the hunt and its base are
+        set together, after the read."""
+        base = None
         if hunt:
             try:
-                self.base = self.counted(store, self.key)
+                base = self.counted(store, key)
             except Exception:
                 # A count for the Stats page must never cost the run its decision.
-                self.base = [None, None]
-                log.exception('Cannot read what %s counted before its hunt began', self.key)
+                base = [None, None]
+                log.exception('Cannot read what %s counted before its hunt began', key)
+        self.key, self.hunt, self.method, self.base = key, hunt, method, base
+        self.start, self.battles = frame(store) if hunt else None, [0, None, None]
 
     def counted(self, store, key):
         """The wild battles counted under the goal ``key``, written to ``encounter_counts`` or pending, and how
@@ -447,10 +449,11 @@ class GoalWatch:
             return None
         with store.reading() as db:
             encounters, met = goal_encounters(db, key)
-        for goal, _, aim, found in list(self.pending):
-            if goal == key:
-                encounters += 1
-                met += bool(aim) and aim[0] in (None, found)
+            # Under the same lock as the rows, since flush moves these to them.
+            for goal, _, aim, found in list(self.pending):
+                if goal == key:
+                    encounters += 1
+                    met += bool(aim) and aim[0] in (None, found)
         return [encounters, met]
 
     def ended(self, store):
@@ -476,15 +479,16 @@ class GoalWatch:
             row = counts.setdefault((goal, hour), [0, 0])
             row[0] += 1
             row[1] += bool(hunt) and hunt[0] in (None, species)
-        pending, self.pending = self.pending, []
+        pending = self.pending
         try:
             with store.transaction() as db:
+                self.pending = []
                 for (goal, hour), row in counts.items():
                     add_encounters(db, goal, hour, *row)
         except Exception as error:
             if not busy(error):
                 raise
-            self.pending = pending + self.pending
+            self.pending = pending
             log.warning('%d encounters wait for the next decision, the database was busy: %s', len(pending), error)
 
     def loaded(self, goal):

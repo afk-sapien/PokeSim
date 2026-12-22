@@ -4,6 +4,7 @@ The code that builds a training walk records what it trains on the walk's Goal (
 names what it looks for, and the goal watch keeps both for the pages. Each table below has one row for every kind
 in its generation's rules, driven through the real goal builder and decision hook to the page's own payload.
 """
+from contextlib import contextmanager
 from dataclasses import replace
 import io
 import json
@@ -586,6 +587,63 @@ def test_a_hunt_that_turns_to_a_better_copy_under_one_key_counts_from_there(tmp_
         observe(None, hunt=False)
     ends = [record.getMessage() for record in caplog.records if record.getMessage().startswith('A hunt ended: ')]
     assert [line.rsplit(', ', 1)[1] for line in ends] == ['catch', 'better']
+
+
+@pytest.mark.parametrize('key', ['quality', 'other'], ids=['same key', 'other key'])
+def test_a_page_read_while_a_hunt_begins_never_counts_the_searches_before_it(tmp_path, key):
+    """The page reads on its own thread, here right after the decision read what the new hunt's key counted."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    with store.transaction() as db:
+        for name in ('quality', 'other'):
+            add_encounters(db, name, 0, 80, 4)
+    watch.observe(store, 'quality', hunt=(16, 12, 'grass', 'better'), place=12, method='grass')
+    reading, pages = store.reading, []
+
+    @contextmanager
+    def read_then_page():
+        with reading() as db:
+            yield db
+        store.reading = reading
+        pages.append(statistics.running_hunt(store, str, str))
+    store.reading = read_then_page
+    watch.observe(store, key, hunt=(19, 12, 'grass', 'better'), place=12, method='grass')
+    pages.append(statistics.running_hunt(store, str, str))
+    assert [page['encounters'] for page in pages] == [0, 0]
+
+
+def test_a_page_read_while_a_decision_files_its_encounters_counts_each_once(tmp_path):
+    """The page reads on its own thread, here right before the decision's write and between the page's two reads."""
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    watch.observe(store, 'hunt', hunt=(16, 12, 'grass', 'catch'), place=12, method='grass')
+    transaction, reading, pages = store.transaction, store.reading, []
+
+    def page():
+        pages.append(statistics.running_hunt(store, str, str)['encounters'])
+
+    def page_then_write():
+        store.transaction = transaction
+        page()
+        return transaction()
+
+    @contextmanager
+    def read_then_file():
+        with reading() as db:
+            yield db
+        watch.flush(store)
+    encounter(store, 16)
+    store.transaction = page_then_write
+    watch.flush(store)
+    page()
+    encounter(store, 16)
+    store.reading = read_then_file
+    page()
+    page()
+    assert pages == [1, 1, 2, 2]
 
 
 def test_only_what_the_health_clock_told_apart_before_resets_it(tmp_path):
