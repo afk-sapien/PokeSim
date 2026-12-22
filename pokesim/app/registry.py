@@ -327,6 +327,7 @@ class Registry:
             self.db.execute('INSERT INTO operations VALUES (?, ?, ?, ?)',
                             (request_id, 'create', fingerprint, json.dumps({'id': aid})))
         result = self.adventure(aid)
+        (self.root / 'adventures' / aid).mkdir(parents=True, exist_ok=True)
         self.write_manifest(result)
         return result
 
@@ -346,6 +347,7 @@ class Registry:
         with self.lock, self.db:
             if owner in self.leaving:
                 raise Conflict('This account is being deleted')
+            self._refuse_deleting(aid)
             before = self.db.execute('SELECT owner_id FROM adventures WHERE id=?', (aid,)).fetchone()
             self.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', (owner, aid))
             if before is not None and before[0] != owner:
@@ -452,9 +454,16 @@ class Registry:
         return before
 
     def write_manifest(self, adventure):
+        """Write the adventure's manifest into its folder, which only `create` makes. Without the folder there
+        is nothing to describe. A deletion may have moved it since the change, and a second folder in its
+        place would keep that deletion from ever finishing."""
         root = self.root / 'adventures' / adventure['id']
-        root.mkdir(parents=True, exist_ok=True)
-        CheckpointStore.atomic_write(root / 'adventure.json', json.dumps(adventure, indent=2).encode())
+        try:
+            CheckpointStore.atomic_write(root / 'adventure.json', json.dumps(adventure, indent=2).encode())
+        except FileNotFoundError:
+            if root.exists():
+                raise
+            log.info('Adventure %s has no folder, so its manifest was not written', adventure['id'])
 
     @staticmethod
     def _interaction(row):

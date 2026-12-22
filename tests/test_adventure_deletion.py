@@ -99,6 +99,25 @@ def test_interrupted_delete_is_archived_and_resumes(client, monkeypatch):
     assert manager.registry.adventures() == []
 
 
+def test_a_late_write_never_brings_back_the_folder_a_deletion_moved(client, monkeypatch):
+    """The new folder stood beside the moved one, and every later try to finish the deletion refused both."""
+    _, manager = client
+    row, path = adventure(manager)
+    before = manager.registry.adventure(row['id'])
+    with monkeypatch.context() as broken:
+        broken.setattr('pokesim.app.deletion.shutil.rmtree', Mock(side_effect=OSError('disk busy')))
+        with pytest.raises(OSError):
+            delete_adventure(manager, row['id'], row['name'])
+    with pytest.raises(ValueError, match='deleted'):
+        manager.registry.set_owner(row['id'], identifier())
+    assert manager.registry.adventure(row['id'])['owner_id'] == before['owner_id']
+    # A change written just before the deletion reaches its manifest only now.
+    manager.registry.write_manifest(before)
+    assert not path.exists()
+    assert delete_adventure(manager, row['id'], row['name']) == {'deleted': row['id']}
+    assert manager.registry.adventures() == []
+
+
 def test_nothing_revives_an_adventure_whose_delete_did_not_finish(client, monkeypatch):
     """A Stop used to turn its state to stopped. A Restore then worked, and the next start of PokeSim
     deleted the restored save."""

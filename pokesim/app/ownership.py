@@ -220,11 +220,17 @@ def _delete_owner(manager, uid, user, plan, actor):
                              successor=actor.id)
     # The account is gone and a retry cannot find it, so each step below runs whatever the one
     # before it did.
+    leaving = set()
     for aid, target in plan.items():
-        # As in hand_on, the trades end and the owner changes in one hold of the guard.
+        # As in hand_on, the trades end and the owner changes in one hold of the guard, which a deletion
+        # of the adventure holds too.
         with manager.offers.guard:
             attempt(end_trades, manager, aid, actor)
-            if target == 'archive':
+            if attempt(manager.registry.deleting, aid):
+                # Nobody receives it. Another Delete by an admin, or the next start, finishes its deletion.
+                leaving.add(aid)
+                log.info('Adventure %s is already being deleted, so it keeps its removed owner', aid)
+            elif target == 'archive':
                 attempt(archive, manager, aid, uid, actor)
             else:
                 attempt(give, manager, aid, uid, target, actor)
@@ -243,7 +249,7 @@ def _delete_owner(manager, uid, user, plan, actor):
     attempt(manager.auth.audit, 'user.delete', user_id=actor.id, target=uid)
     # Last, once every record is saved: stop the archived adventures.
     for aid, target in plan.items():
-        if target == 'archive':
+        if target == 'archive' and aid not in leaving:
             attempt(manager.background, manager.start_adventure, aid)
     return {'ok': True, 'adventures': plan}
 
