@@ -459,13 +459,13 @@ def test_a_copy_another_rung_withdrew_stays_when_a_return_makes_room_for_its_lea
     assert (key(copy) in team) == claimed
 
 
-def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data):
+def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data, monkeypatch):
     """The Tower class: the challenge is written only when its rung is picked, and from then on it holds
     ahead of every rung (collection.holds), so a return's setup never cuts into the Tower team's."""
     if real_data.game != 'crystal':
         pytest.skip('Only Crystal has the Battle Tower')
     from pokesim.gen2.teams import key
-    returns = Returns(real_data, pytest.MonkeyPatch(), {249: 3}, front=None)
+    returns = Returns(real_data, monkeypatch, {249: 3}, front=None)
     policy, snapshot = returns.policy, returns.snapshot
     assert quests.legends(policy, snapshot, returns.Goal, returned={249}).key == 'collection_static_lead'
     partner = mon(real_data, 19, 7)
