@@ -1227,7 +1227,8 @@ class Coordinator:
         A game in ``left_out`` is one automatic trading leaves out entirely for now, so it can neither
         take a Pokémon collected for it nor send one. It is still asked to collect for the others.
         ``paired(aid, peer)`` says whether automatic trading may pair two games now. Only such a peer's
-        offers count as supply, since a store purchase waiting on any other offer waits in vain.
+        offers count as supply, and only while the game has one of its own to give back for them, since
+        a store purchase waiting on any other offer waits in vain.
         """
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
@@ -1239,7 +1240,7 @@ class Coordinator:
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
                              for offer in inv.get('offers', [])
-                             if self._compatible_pair(inventory, inv, {'time_capsule_compatible': True}, offer)
+                             if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', []))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
                              in missing[aid]})
             # Every other linked adventure's trainer, so this one may release the copies they traded it.

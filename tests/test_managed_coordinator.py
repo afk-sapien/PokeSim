@@ -1236,11 +1236,26 @@ def test_collection_demand_names_the_missing_species_a_peer_offers(setup):
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.coordinator._refresh_collection_demand([
         (left, {'owned': list(range(1, 152)), 'offers': [{'trade_key': 'a', 'dex': 69}, {'trade_key': 'b', 'dex': 70}]}),
-        (right, {'owned': [dex for dex in range(1, 152) if dex not in {69, 103}], 'offers': []})])
+        (right, {'owned': [dex for dex in range(1, 152) if dex not in {69, 103}], 'offers': [{'trade_key': 'c', 'dex': 19}]})])
     # Bellsprout can come by trade, so a store item waits. Nobody offers Exeggutor.
     assert setup.peers[right].collection_payload['supply'] == [69]
     assert setup.peers[right].collection_payload['peers'] == 1
     assert setup.peers[left].collection_payload['supply'] == []
+
+
+@pytest.mark.parametrize('mine, supply', [([], []), ([False], []), ([False, True], [121])],
+                         ids=['nothing', 'only Johto', 'one Kanto'])
+def test_an_offer_the_receiver_can_give_nothing_back_for_is_no_supply(setup, mine, supply):
+    """A trade needs a Pokémon from each side. A Gold run whose spare Pokémon are all from Johto has
+    nothing a Gen I game can take, so the Starmie it waited for instead of a Water Stone never came."""
+    left, right = setup.data['left_id'], setup.data['right_id']
+    setup.coordinator._refresh_collection_demand([
+        (left, {'cartridge_generation': 2, 'dex_total': 251, 'time_capsule_ready': True,
+                'owned': [dex for dex in range(1, 252) if dex != 121],
+                'offers': [{'trade_key': str(index), 'dex': 19 if kanto else 161, 'time_capsule_compatible': kanto}
+                           for index, kanto in enumerate(mine)]}),
+        (right, {'cartridge_generation': 1, 'owned': list(range(1, 152)), 'offers': [{'trade_key': 'b', 'dex': 121}]})])
+    assert setup.peers[left].collection_payload['supply'] == supply
 
 
 def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
