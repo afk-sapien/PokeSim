@@ -278,8 +278,8 @@ def available(store):
 
 
 def next_return(store):
-    """The return whose walking clock ends first, as its name, the step total it ends at and the steps left,
-    or None when no clock runs. A clock that ended waits for a visit or a League win, not for steps."""
+    """The return whose walking clock ends first, as its name and the steps left, or None when no clock runs.
+    A clock that ended waits for a visit or a League win, not for steps."""
     from . import legendary_returns, mew_returns
     walking = store.get(STEPS) or {}
     if not walking.get('available'):
@@ -296,7 +296,7 @@ def next_return(store):
         clocks.append((mew['next_at'], 'Mew return'))
     total = walking.get('total', 0)
     at, name = min((clock for clock in clocks if clock[0] > total), default=(None, None))
-    return None if at is None else {'name': name, 'at': at, 'steps': at - total}
+    return None if at is None else {'name': name, 'steps': at - total}
 
 
 def status(store):

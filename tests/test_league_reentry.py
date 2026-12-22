@@ -95,7 +95,7 @@ def test_the_walk_between_expeditions_names_the_return_and_the_steps_left():
     p, s = postgame_policy()
     named = []
     for frame, steps in ((100, 1200), (120, 1199), (140, 1)):
-        p.collection.wait_for({'name': 'Eevee gift', 'at': 6200, 'steps': steps})
+        p.collection.wait_for({'name': 'Eevee gift', 'steps': steps})
         named.append(p.step(PolicyContext(replace(s, frame=frame), frame, bytearray(65536))))
         count = {1200: '1,200 steps', 1199: '1,199 steps', 1: '1 step'}[steps]
         assert p.goal.title == f'Walk until the next Eevee gift, {count} to go'

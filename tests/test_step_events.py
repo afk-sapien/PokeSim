@@ -196,12 +196,12 @@ def test_the_next_return_is_the_running_clock_that_ends_first(world, monkeypatch
         'dojo': {**events.new_clock(5000, 100), 'next_at': 5080},
         'snorlax': {**events.new_clock(5000, 100), 'next_at': 5060}}})
     # An Eevee gift whose clock came round is open, so nothing walks for it.
-    assert events.next_return(store) == {'name': 'Snorlax', 'at': 5060, 'steps': 60}
+    assert events.next_return(store) == {'name': 'Snorlax', 'steps': 60}
     store.set(legendary_returns.KEY, {'cycle': 0, 'interval': 100, 'next_at': 5050})
-    assert events.next_return(store) == {'name': 'legendary return', 'at': 5050, 'steps': 50}
+    assert events.next_return(store) == {'name': 'legendary return', 'steps': 50}
     mew_returns.observe(store, snapshot)
     store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'next_at': 5040})
-    assert events.next_return(store) == {'name': 'Mew return', 'at': 5040, 'steps': 40}
+    assert events.next_return(store) == {'name': 'Mew return', 'steps': 40}
     # A Mew whose walk is over waits for a League win and no step.
     store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'armed_after_win': 3})
     assert events.next_return(store)['name'] == 'legendary return'
@@ -225,10 +225,10 @@ def test_only_the_plan_with_no_project_is_told_the_next_return(world):
     assert collection.walk['steps'] == 100
     policy.goal.key = 'heal'
     store_observe.observe(host, snapshot, 0)
-    assert 'steps' not in collection.walk
+    assert collection.walk is None
     policy.goal.key, collection.project = 'collect_plan', {'method': 'train'}
     store_observe.observe(host, snapshot, 0)
-    assert 'steps' not in collection.walk
+    assert collection.walk is None
 
 
 def test_disabled_steps_do_not_build_a_backlog(world, monkeypatch):

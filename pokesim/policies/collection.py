@@ -864,8 +864,8 @@ class Collection:
         # (invariants.spare): the frames, the project's key and its pace at the read
         # (encounter_frames), or None.
         self.charged = None
-        # The return the walk between expeditions goes on for (wait_for), with its steps left while it does.
-        self.walk = {}
+        # The return the walk between expeditions goes on for, with its steps left, or None (wait_for).
+        self.walk = None
         # Why the last repeat_target refused its target (pcvalue.worth's reason), or None, and the refused copy's
         # DV rarity, the roll the refusal line gives (policies/catch_watch.py).
         self.refusal = None
@@ -1225,7 +1225,7 @@ class Collection:
         return target
 
     def state_dict(self):
-        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','quality_searches','dry_comeback','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand','walk')},
+        return {**{k:getattr(self,k) for k in ('project','remaining','eevee_choice','dojo_choice','history','completed_champion','league_appearances','project_maps','project_flags','quality_searches','dry_comeback','deferred_catches','next_marathon','marathon_records','activity_events','paused','day_care_errand')},
                 'director': self.director.state_dict(self.clock)}
 
     def defer(self, s, species):
@@ -1253,22 +1253,16 @@ class Collection:
 
     def wait_for(self, found):
         """Take the return the walk between expeditions goes on for (step_events.next_return), or None while a
-        project or another goal runs. The record of one return stays through an errand, since it holds the
-        number its spared frames count under (invariants.allowance)."""
-        if found is None:
-            self.walk.pop('steps', None)
-        elif found['at'] == self.walk.get('at'):
-            self.walk.update(found)
-        else:
-            self.walk = dict(found)
+        project or another goal runs."""
+        self.walk = found
 
     def plan_goal(self):
         """The goal while no project runs: the walk that brings the next return round, or the plan's
         placeholder. The key never changes, since seeds and goal time follow it."""
-        steps = self.walk.get('steps')
-        if not steps:
+        if not self.walk:
             return Goal('collect_plan', 'Plan the next adventure project',
                         'Choose a collecting, evolution, training, or exploration objective')
+        steps = self.walk['steps']
         return Goal('collect_plan', f'Walk until the next {self.walk["name"]}, {steps:,} step{"s" * (steps > 1)} to go',
                     'Nothing else can be done now, and walking brings the next return', steps=steps)
 
@@ -1539,9 +1533,8 @@ class Collection:
         raw = s.frame - self.last_frame if self.last_frame is not None else 0
         delta = max(0, min(progress_events.READ_FRAMES, raw))
         self.last_frame = s.frame
-        # The walk between expeditions has no budget, so only its steps judge it (progress_events.stepped).
-        self.charged = ((delta, None, progress_events.READ_FRAMES, self.walk)
-                        if self.walk.get('steps') and not self.project else None)
+        # The walk between expeditions has no budget, so only its steps judge it (progress_events.GoalWatch.walking).
+        self.charged = (delta, None, None, None) if self.walk and not self.project else None
         self.completed_champion |= champion(s)
         for chosen, flag in ((106, 'EVENT_GOT_HITMONLEE'), (107, 'EVENT_GOT_HITMONCHAN')):
             if event_set(s.event_flags, flag):

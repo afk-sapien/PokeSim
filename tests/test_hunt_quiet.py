@@ -367,9 +367,9 @@ def test_a_hunt_older_than_the_kept_numbers_counts_as_capped():
     assert host.play_clock.exempt == spared + MINUTE
 
 
-def walk(store, collection, host, frames, *, steps, clock=6000):
+def walk(store, collection, host, frames, *, steps, toward=True):
     """Walk between expeditions for ``frames``, a decision every 20 frames with one step finished before it
-    while ``steps``, toward a return whose clock ends at step ``clock``, or toward none."""
+    while ``steps``, ``toward`` a return or toward none."""
     from test_collection import state
 
     from pokesim.legendary_returns import StepTracker
@@ -378,7 +378,7 @@ def walk(store, collection, host, frames, *, steps, clock=6000):
         frame = host.play_clock.frames = host.play_clock.frames + 20
         if steps:
             tracker.completed(None)
-        collection.wait_for({'name': 'Eevee gift', 'at': clock, 'steps': 100} if clock else None)
+        collection.wait_for({'name': 'Eevee gift', 'steps': 100} if toward else None)
         collection.observe(state(frame=frame))
         decided(host, SNAPSHOT, RunMemory())
 
@@ -396,28 +396,46 @@ def test_a_walk_between_expeditions_is_healthy_only_while_its_steps_go_on(tmp_pa
         assert 60 <= quiet(host) < 61
         # Another goal or no running clock charges nothing, however many steps it walks.
         spared = host.play_clock.exempt
-        walk(store, collection, host, MINUTE, steps=True, clock=None)
+        walk(store, collection, host, MINUTE, steps=True, toward=False)
         assert host.play_clock.exempt == spared
 
 
-def test_a_walk_between_expeditions_spares_at_most_one_hunts_cap(tmp_path):
-    """The walk toward one return keeps its number through an errand, a reload and a restart. The walk toward
-    the next return is a new one."""
-    import json
-
+def test_a_walk_between_expeditions_goes_on_past_a_hunts_cap_until_its_steps_stop(tmp_path):
+    """A return is 100,000 steps away, far more frames than one hunt may spare."""
     from pokesim.policies.collection import Collection
     with closing(Store(tmp_path)) as store:
         collection = Collection()
         host = worker(store, collection)
-        walk(store, collection, host, HUNT_CAP - 10 * MINUTE, steps=True)
-        collection.wait_for(None)
-        saved = json.loads(json.dumps(collection.state_dict()))
-        collection = host.policy.collection = Collection()
-        collection.load(saved)
-        walk(store, collection, host, 20 * MINUTE, steps=True)
-        assert host.play_clock.exempt == HUNT_CAP and host.play_clock.hunts == 1
-        walk(store, collection, host, MINUTE, steps=True, clock=6100)
-        assert HUNT_CAP < host.play_clock.exempt <= HUNT_CAP + MINUTE and host.play_clock.hunts == 2
+        walk(store, collection, host, HUNT_CAP + 70 * MINUTE, steps=True)
+        assert quiet(host) < 0.1 and host.play_clock.hunts == 0
+        walk(store, collection, host, 61 * MINUTE, steps=False)
+        assert 60 <= quiet(host) < 61
+
+
+def test_only_a_finished_step_lets_a_walk_between_expeditions_spare_frames(tmp_path):
+    """The walk's bound is the steps left to its return, and a step is walked once. A reload, a restart or a
+    project that comes and goes gives a walker that stands still nothing."""
+    from pokesim.policies.collection import Collection
+    with closing(Store(tmp_path)) as store:
+        collection = Collection()
+        host = worker(store, collection)
+        walk(store, collection, host, MINUTE, steps=True)
+        walk(store, collection, host, MINUTE, steps=False)
+        spared = host.play_clock.exempt
+        for _ in range(3):
+            for key in ('project', None):
+                host.goal_watch.observe(store, key)
+            walk(store, collection, host, 400, steps=False)
+            saved = collection.state_dict()
+            collection = host.policy.collection = Collection()
+            collection.load(saved)
+            store.goal_watch = host.goal_watch = progress_events.GoalWatch()
+            walk(store, collection, host, 400, steps=False)
+        assert host.play_clock.exempt == spared
+        # An owner's restart plays its clock from 0, so a step of the old game says nothing of the new one.
+        host.goal_watch.step = host.play_clock.frames
+        host.goal_watch.restart()
+        assert not host.goal_watch.walking(0)
 
 
 def test_a_charge_judged_unhealthy_numbers_nothing():

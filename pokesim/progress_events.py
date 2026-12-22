@@ -241,11 +241,10 @@ def encounter(store, species):
 
 
 def stepped(store):
-    """Count a finished walking step for the walk between expeditions, which runs under no project key. A step
-    brings its return nearer as a wild battle on its map is a hunt at work (GoalWatch.healthy)."""
+    """Note a finished walking step, which judges the walk between expeditions (GoalWatch.walking)."""
     watch = getattr(store, 'goal_watch', None)
-    if watch is not None and watch.key is None:
-        watch.last = frame(store)
+    if watch is not None:
+        watch.step = frame(store)
 
 
 def packed(dvs):
@@ -319,7 +318,7 @@ class GoalWatch:
     holds the encounters the next decision writes. ``expected`` holds the copies the worth oracle kept for an
     improve reason, by species and DV bytes, until one is caught or received (improved). ``last`` is the
     PlayClock frame of the last wild battle of any species on the hunt's map, or of the hunt's start, for its
-    health (healthy). While no project runs it is the frame of the last finished step (stepped).
+    health (healthy). ``step`` is that of the last finished walking step, for the walk between expeditions (walking).
 
     A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
     as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild
@@ -338,7 +337,7 @@ class GoalWatch:
     def __init__(self):
         self.key, self.tier, self.hunt, self.place, self.choice = None, '', None, None, None
         self.pending, self.expected = [], {}
-        self.last = None
+        self.last = self.step = None
         self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
         # The emulator's hook from a snapshot to the next boss's readiness target, for level gains (gained).
         self.readiness = None
@@ -379,6 +378,12 @@ class GoalWatch:
         its map is at work all the same. Its budget, at most HUNT_CAP, ends a hunt that never meets it
         (docs/design/progress-and-recovery.md 4.3)."""
         return bool(pace) and self.last is not None and at is not None and at - self.last <= self.SHARE * pace
+
+    def walking(self, at):
+        """Whether a walking step finished within SHARE full reads of the PlayClock frame ``at``. Only a step
+        says so, never a new goal, a reload or a restart, so the walk between expeditions spares at most that
+        many frames for each step left to its return, and a reload never takes a counted step back (StepTracker)."""
+        return self.step is not None and at is not None and at - self.step <= self.SHARE * READ_FRAMES
 
     def expect(self, species, dvs, found):
         """Note a copy ``found`` (pcvalue.Worth) keeps for an improve reason, under the running goal."""
@@ -511,7 +516,7 @@ class GoalWatch:
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""
         self.pending, self.expected = [], {}
-        self.last, self.resumed, self.choice = None, None, None
+        self.last, self.step, self.resumed, self.choice = None, None, None, None
         # The new game empties encounter_counts (state/domains.py), so nothing counted before is left out.
         self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
 
