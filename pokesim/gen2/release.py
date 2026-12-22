@@ -285,9 +285,8 @@ def refill_takes(policy, snapshot, box, position):
     return row is None or takes(row, headroom(snapshot))
 
 
-def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False, item=0):
-    """Whether the PC would keep one more copy of ``dex`` (pcvalue.worth), with ``dvs`` and the held ``item``
-    when known.
+def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
+    """Whether the PC would keep one more copy of ``dex`` (pcvalue.worth), with ``dvs`` when known.
 
     A walking return or a repeat gift is skipped when its Pokémon would be the next spare, as
     Sudowoodo, Eevee and Tyrogue were, received and released again every return. Its DVs are rolled
@@ -300,13 +299,13 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False, item=0):
     noted on the policy's goal watch, so its catch writes an ``improve`` row. Before the Hall of Fame
     a catch only its family would keep is not taken.
     """
-    found = catch_worth(policy, snapshot, dex, level, dvs, gift, item=item)
+    found = catch_worth(policy, snapshot, dex, level, dvs, gift)
     if dvs and (watch := getattr(policy, 'goal_watch', None)) is not None:
         watch.expect(dex, dvs, found)
     return found.keep
 
 
-def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, item=0):
+def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0):
     """keeps_another's pcvalue.worth, whose reason says why a refused copy is left, with ``boxed`` party
     Pokémon counted as boxed already. Boxing one from the party takes a box slot and frees a party slot,
     so the room a catch may fill stays as it was."""
@@ -314,7 +313,7 @@ def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, i
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
     # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
-    return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, item), missing=owned is not None and dex not in owned,
+    return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
                          active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
@@ -438,7 +437,7 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(snapshot), missing=True)
 
 
-def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, item=0):
+def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
     """The PC rated as the next release rates it, with one more copy of ``dex`` last.
 
     The copy carries the group and origin release_rated will read once it is held (pcvalue.incoming). Crystal's caught data marks
@@ -446,14 +445,13 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, item=0):
     every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
     ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
     keeps once caught. A copy an in-game trade would take while no held one may go holds a plan role, as
-    the PC gives it once caught (plan_partners). ``item`` is what the wild copy holds, which can keep it
-    out of the trade (npc_trades.item_stays)."""
+    the PC gives it once caught (plan_partners)."""
     from ..pcvalue import incoming
     from .npc_trades import asks_for
     names = getattr(policy.data, 'species', {})
     phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
                        gift=gift and getattr(policy.data, 'game', '') == 'crystal')
-    phantom = replace(phantom, role=asks_for(policy, snapshot, dex, dvs, item))
+    phantom = replace(phantom, role=asks_for(policy, dex, dvs))
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 

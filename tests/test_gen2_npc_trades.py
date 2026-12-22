@@ -240,21 +240,6 @@ def test_a_requested_partner_is_kept_whatever_its_dvs_when_the_trade_accepts_it(
     assert collection.hunt_wanted(policy, snapshot)(species)
 
 
-@pytest.mark.parametrize('held, full, kept', [(0, True, True), (ITEM, False, True), (ITEM, True, False), (FLOWER_MAIL, False, False)],
-                         ids=['no item', 'room', 'full bag', 'mail'])
-def test_a_wild_partner_is_kept_for_a_trade_only_when_its_item_can_come_off(monkeypatch, held, full, kept):
-    from pokesim.gen2.release import keeps_another
-    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
-    policy, snapshot = partner_policy(69, 3, [69])
-    policy.data.item_attributes = {item: {'pocket': 'ITEM'} for item in range(256)}
-    snapshot.items = tuple((item, 1) for item in range(20, 40)) if full else ()
-    snapshot.pockets = {'items': snapshot.items}
-    assert keeps_another(policy, snapshot, 69, dvs=MALE, item=held) is kept
-    # The trade takes the same copy once it is held.
-    caught = mon(69, held=held, dvs=MALE)
-    assert (candidate(policy.data, SimpleNamespace(**{**vars(snapshot), 'party': (caught,), 'stored': ()}), KYLE) is caught) is kept
-
-
 def test_the_partner_for_a_trade_is_never_a_spare(monkeypatch):
     from pokesim.gen2.release import release_rated
     from pokesim.pcvalue import queue
@@ -273,7 +258,7 @@ def test_the_partner_for_a_trade_is_never_a_spare(monkeypatch):
 def test_the_worst_wild_copy_a_hunt_is_rated_with_fits_every_trade(real_data):
     policy = SimpleNamespace(data=real_data, collection={'npc_requests': [row.request for row in TRADES[real_data.game]]})
     from pokesim.pcvalue import WORST_WILD
-    assert all(npc_trades.asks_for(policy, None, row.request, WORST_WILD) for row in TRADES[real_data.game])
+    assert all(npc_trades.asks_for(policy, row.request, WORST_WILD) for row in TRADES[real_data.game])
 
 
 def test_female_only_trade_skips_males_and_eggs():

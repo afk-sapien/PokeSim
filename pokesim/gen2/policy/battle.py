@@ -129,7 +129,7 @@ class BattlePart:
         from ..release import keeps_another
         asked = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
                  and bool(requested or catch_species == quality_species(self) or catch_species in self.returned))
-        kept = asked and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs, item=enemy.held_item)
+        kept = asked and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs)
         upgrade = kept
         from ..quests import LEGEND_TRIPS
         from ...pcvalue import LEGENDARY_DEX
@@ -370,7 +370,7 @@ class BattlePart:
         refusal = roll = None
         if refused and not self.catch_watch.refused:
             from ..release import catch_worth
-            found = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs, item=self.reads.enemy.held_item)
+            found = catch_worth(self, snapshot, species, dvs=self.reads.enemy.dvs)
             refusal, roll = found.reason, found.rarity
         self.catch_watch.decided(snapshot, SimpleNamespace(catch=catch, kind=None), hunt, refusal, limit=floor,
                                  roll=roll, species=species)

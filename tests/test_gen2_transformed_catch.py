@@ -63,9 +63,9 @@ def test_the_keep_rule_judges_the_ditto_by_its_own_dvs(real_data, monkeypatch):
     policy.capture_move = lambda *args, **kwargs: None
     seen, rolled = [], []
     monkeypatch.setattr(release, 'keeps_another',
-                        lambda policy, snapshot, dex, level=5, dvs=None, item=0: seen.append((dex, dvs)) and False)
+                        lambda policy, snapshot, dex, level=5, dvs=None: seen.append((dex, dvs)) and False)
     # The refused line's roll is the same Ditto's.
-    monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None, item=0: rolled.append(
+    monkeypatch.setattr(release, 'catch_worth', lambda policy, snapshot, dex, dvs=None: rolled.append(
         (dex, dvs)) or pcvalue.Worth(False, pcvalue.SPARE, 0.5))
     monkeypatch.setattr(postgame, 'quality_species', lambda policy: DITTO)
     snapshot = meeting(real_data, owned={RAIKOU, DITTO}, balls=[(real_data.items['ULTRA_BALL'], 20)])
