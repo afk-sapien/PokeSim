@@ -145,11 +145,13 @@ def test_sealed_storage_trains_only_the_party_and_never_walks_to_the_pc(data, mo
     snapshot = SimpleNamespace(party=party, stored=stored, items=(), owned={154, 18, 61, 62, 186}, box_counts=(20,) * 14,
                                map=data.map_ids['ROUTE_29'], x=1, y=1, badges=0)
     policy.collection.update(training=None, prerequisites=[])
-    monkeypatch.setattr(training, 'projects', lambda *args, **kwargs: [])
+    rows = [(cost, mon.box is not None, mon.species, training.identity(mon), mon.species, None)
+            for cost, mon in ((1, stored[0]), (2, party[2]))]
+    monkeypatch.setattr(training, 'projects', lambda *args, **kwargs: rows)
     monkeypatch.setattr(training, 'site', lambda policy, snapshot, project, mon: training.SITE)
     mem = SimpleNamespace(byte=lambda name: 1)
     policy.no_room = lambda snapshot: True
-    # The Poliwhirl closest to level 100 is boxed, and the Exp. Share it holds cannot come out either.
+    # The Poliwhirl cheapest to train is boxed, and the Exp. Share it holds cannot come out either.
     assert training.journey(policy, snapshot, mem, Goal, terminal=True) is None
     assert policy.collection['training']['identity'] != training.identity(stored[0])
     assert not policy.monitor_tables.get('stood_down')

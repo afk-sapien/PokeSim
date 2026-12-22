@@ -611,7 +611,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     if goal:
         return goal
     project = state.get('training')
-    if project and project.get('terminal') and not project.get('level_goal') and not terminal:
+    if project and project.get('terminal') and not project.get('level_goal'):
+        # Only a save holds a levelling project with no goal. No plan asked for it, so it ends.
         state['training'] = None
     if project and project.get('postgame') and not terminal:
         # Postgame training waits behind collection work and only runs from postgame.journey, but an
@@ -648,20 +649,13 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     # instead of walking to the PC to stand each stored partner down in turn.
     closed = sealed(policy, snapshot)
     if project is None:
-        choices = kept_projects(policy, snapshot, current_time)
-        terminal_project = False
-        if not choices and terminal:
-            terminal_project = True
-            choices = [(experience_at(100, data.species[mon.species]['growth']) - mon.experience,
-                        mon.box is not None, mon.species, identity(mon), mon.species, None)
-                       for mon in snapshot.party + snapshot.stored if not mon.egg and mon.level < 100]
-        choices = [row for row in choices if not standing_down(policy, train_key(row[3]))
-                   and not (row[1] and closed)]
+        choices = [row for row in kept_projects(policy, snapshot, current_time)
+                   if not standing_down(policy, train_key(row[3])) and not (row[1] and closed)]
         if not choices:
             return None
         _, _, species, key, target, item = min(choices)
         project = begin(policy, kinds.project(
-            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': terminal_project}),
+            {'identity': key, 'target': target, 'item': item, 'species': species, 'terminal': False}),
             snapshot)
     mon = find(snapshot.party + snapshot.stored, project['identity'], project.get('species'))
     reached = mon is not None and not project.get('item') and mon.level >= project.get('level_goal', 100)

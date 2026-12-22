@@ -32,6 +32,7 @@ from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search
 from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
+from .release import worth_levels
 
 # What a better copy is worth, per unit of drop in the species' best DV tail (planner design S3).
 QUALITY_WEIGHT = QUALITY
@@ -535,7 +536,8 @@ def pick_trainee(copies, power, sealed, stood_down):
 def trainee(policy, snapshot, current_time):
     """Train the best copy of a species to its next multiple of ten levels, as Gen I does.
 
-    A species is skipped when a level 100 copy is already about as strong. A copy below HUNT_FIRST_BELOW
+    A species is skipped when a level 100 copy is already about as strong. A copy the PC would let go once the
+    levels are spent is left out before the pick (worth_levels). A copy below HUNT_FIRST_BELOW
     waits while a better-DV hunt for its species can start at ``current_time`` (actionable), now or once
     an errand the planner offers has run (hunt_coming), so the training goes to the copy worth keeping.
     A hunt listed only at another time of day, out of reach, standing down or wanted holds no copy back.
@@ -545,7 +547,8 @@ def trainee(policy, snapshot, current_time):
     sealed = len(snapshot.party) >= 6 and bool(policy.no_room(snapshot))
     groups = {}
     for mon in held(snapshot):
-        groups.setdefault(mon.species, []).append(mon)
+        if mon.level >= 100 or worth_levels(policy, snapshot, mon):
+            groups.setdefault(mon.species, []).append(mon)
     choices = []
     for species, copies in groups.items():
         best = pick_trainee(copies, lambda mon: potential(data, mon), sealed,

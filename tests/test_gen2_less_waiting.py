@@ -280,18 +280,6 @@ def test_without_exp_share_a_levelling_plan_trains_the_partner_in_the_lead(data,
     assert goal.key == 'collection_train' and goal.label.endswith('toward level 37 in the lead')
 
 
-def test_without_exp_share_the_terminal_walk_still_trains_someone(data, monkeypatch):
-    from pokesim.gen2.policy import Goal
-    from pokesim.gen2.training import journey
-    walk_anywhere(monkeypatch)
-    state = snapshot([lead(), mon(94, box=None, position=1, level=99, experience=1050000)])
-    policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, demand={}, decisions=1000, clock=1000,
-                             no_room=lambda snapshot: False)
-    goal = journey(policy, state, clock(), Goal, terminal=True)
-    assert goal.key == 'collection_train' and goal.label == 'Train 94 toward level 100 in the lead'
-    assert policy.collection['training']['terminal']
-
-
 def shareless_policy(data, party, project, **fields):
     from pokesim.gen2 import kinds
     from pokesim.gen2.policy import Policy

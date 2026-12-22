@@ -67,6 +67,8 @@ def test_a_party_copy_trains_before_a_boxed_one_only_a_little_stronger(data, mon
     from pokesim.gen2 import postgame
     monkeypatch.setattr(postgame, 'huntable', lambda *args: {})
     policy = expedition(data)
+    # The lead is a better Typhlosion, so the levels are for a linked adventure that lacks one.
+    policy.demand = {157: 1}
     near, boxed = (0, 14, 14, 14, 14), (0, 15, 15, 15, 15)
     party = mon(156, box=None, level=20, dvs=near, experience=8000)
     stored = [mon(156, level=22, dvs=boxed, experience=10000), mon(155, position=1, level=5, experience=150)]
@@ -78,6 +80,85 @@ def test_a_party_copy_trains_before_a_boxed_one_only_a_little_stronger(data, mon
     weak = mon(156, box=None, level=20, dvs=ORDINARY, experience=8000, trainer_id=7)
     assert postgame.potential(data, weak) * (1 + postgame.MIN_UPGRADE) < postgame.potential(data, stored[0])
     assert postgame.trainee(policy, snapshot([lead(), weak], stored), 'day')['identity'] != [7, list(ORDINARY)]
+
+
+PIDGEY, PIDGEOTTO, PIDGEOT = 16, 17, 18
+
+
+def raising(data, monkeypatch, *held, collection=None, party=None, **snapshot_fields):
+    """What trainee picks for a party of the lead and a level 15 Pidgey, the only one held, beside the boxed ``held``."""
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {})
+    policy = expedition(data)
+    policy.collection.update(collection or {})
+    for name in ('demand', 'trade_preferences'):
+        if name in snapshot_fields:
+            setattr(policy, name, snapshot_fields.pop(name))
+    pidgey = mon(PIDGEY, box=None, level=15, experience=2000) if party is None else party
+    view = snapshot([lead(), pidgey], [mon(sid, position=i, level=100, dvs=PERFECT, trainer_id=50 + i)
+                                       for i, sid in enumerate(held)])
+    for name, value in snapshot_fields.items():
+        setattr(view, name, value)
+    return postgame.trainee(policy, view, 'day')
+
+
+def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare(data, monkeypatch):
+    # A Crystal run trained the only copy of an early stage to level 20. Two evolutions on it ranked under a
+    # better copy, so the PC let it go, and the empty early stage was caught and trained again.
+    picked = {'kind': 'train', 'identity': [4321, list(ORDINARY)], 'species': PIDGEY, 'level_goal': 20}
+    assert raising(data, monkeypatch) == picked
+    assert raising(data, monkeypatch, PIDGEOT) is None
+    # The project ends every ten levels, so a stage on the way counts too.
+    assert raising(data, monkeypatch, PIDGEOTTO) is None
+
+
+def test_levels_a_linked_adventure_or_the_pokedex_needs_are_still_trained(data, monkeypatch):
+    # A copy is raised for the trade although a better Pidgeot is held, and one Pidgeot is enough for that.
+    assert raising(data, monkeypatch, PIDGEOT, demand={PIDGEOT: 1})['species'] == PIDGEY
+    assert raising(data, monkeypatch, PIDGEOT, PIDGEOT, demand={PIDGEOT: 1}) is None
+    # One Gloom covers one of its two stages, so the Oddish that becomes the second Gloom is worth its levels.
+    oddish = mon(43, box=None, level=15, experience=2000)
+    missing = set(range(1, 252)) - {45, 182}
+    assert raising(data, monkeypatch, 44, party=oddish, owned=missing)['species'] == 43
+    assert raising(data, monkeypatch, 44, party=oddish) is None
+
+
+def test_only_the_training_projects_own_role_is_left_out_of_the_question(data, monkeypatch):
+    own = {'identity': [4321, list(ORDINARY)], 'species': PIDGEY}
+    # The role a training project gives its trainee ends with the project, so it keeps nothing.
+    assert raising(data, monkeypatch, PIDGEOT, collection={'training': own}) is None
+    assert raising(data, monkeypatch, PIDGEOT, collection={'tower': {'previous_training': own}}) is None
+    # A copy withdrawn to be handed over, a breeding parent and a Tower team member are other plans' copies.
+    claim = {'npc_trade_withdraw': own['identity'], 'npc_trade_withdraw_species': PIDGEY}
+    parent = {'breeding': {'parents': [own['identity']], 'species': [PIDGEY]}}
+    for plan in (claim, parent):
+        assert raising(data, monkeypatch, PIDGEOT, collection={**plan, 'training': own})['species'] == PIDGEY
+
+
+@pytest.mark.parametrize('state, trains', [('locked', True), ('offered', True), ('available', False)])
+def test_the_owners_keep_and_an_offered_copy_stay_worth_levels(data, monkeypatch, state, trains):
+    from pokesim.trade.preferences import identity
+    key = identity({'trainer_id': 4321, 'dvs': ORDINARY, 'dex': PIDGEY})
+    picked = raising(data, monkeypatch, PIDGEOT, trade_preferences=lambda: {key: {'state': state}})
+    assert (picked is not None) == trains
+
+
+def test_a_copy_not_worth_levels_does_not_shut_out_a_weaker_one(data, monkeypatch):
+    from pokesim.gen2 import postgame
+    monkeypatch.setattr(postgame, 'huntable', lambda *args: {})
+    monkeypatch.setattr(postgame, 'worth_levels', lambda policy, snapshot, mon: mon.trainer_id != 9)
+    strong, weak = mon(19, level=30, dvs=PERFECT, trainer_id=9), mon(19, position=1, level=30)
+    assert postgame.trainee(expedition(data), snapshot([lead()], [strong, weak]), 'day')['identity'][0] == 4321
+
+
+def test_training_ends_when_no_copy_is_worth_levels(data):
+    # The terminal walk used to train any copy to 100 once nothing else was asked for.
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.training import journey
+    policy = expedition(data)
+    state = snapshot([lead(), mon(PIDGEY, box=None, level=99)])
+    assert journey(policy, state, clock(), Goal, terminal=True) is None
+    assert not policy.collection.get('training')
 
 
 def test_ordinary_copies_wait_for_their_better_dv_hunts(data, monkeypatch):

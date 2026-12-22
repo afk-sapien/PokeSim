@@ -127,14 +127,15 @@ def claimed(collection, mon):
     return holds(claims(collection), mon)
 
 
-def plan_partners(collection):
-    """Identities a running plan relies on: breeding parents, trainees, copies a rung withdrew for its own
-    work (CLAIMS) and assembled teams. Each copy is a partner, with the species where the plan recorded it."""
+def plan_partners(collection, trainees=True):
+    """Identities a running plan relies on: breeding parents, trainees unless ``trainees`` is False, copies a
+    rung withdrew for its own work (CLAIMS) and assembled teams. Each copy is a partner, with the species where
+    the plan recorded it."""
     keys = set(claims(collection))
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training')):
-        if project:
+        if project and trainees:
             keys.add(partner(project.get('identity'), project.get('species')))
     keys.discard(None)
     tower = collection.get('tower') or {}
@@ -269,6 +270,23 @@ def may_release(policy, snapshot, box, position):
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
     return any(row.entry.slot == (box, position) and may_go(row) and kept_item(policy.data, snapshot, row.entry.record) is None
                for row in rated)
+
+
+def level_stages(data, species):
+    """Every species a held ``species`` may still evolve into with no item or trade, or itself when none is left."""
+    later = [stage for row in data.species[species].get('evolutions', ()) if row['method'] in ('level', 'stat', 'happiness')
+             for stage in {row['species'], *level_stages(data, row['species'])}]
+    return list(dict.fromkeys(later)) or [species]
+
+
+def worth_levels(policy, snapshot, mon):
+    """Whether the PC would keep the held ``mon`` after the levels a training project gives it
+    (pcvalue.worth_levels). Its roles in the running plans count, but not the trainee's own."""
+    from ..pcvalue import worth_levels as worth
+    rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
+    entry = next((row.entry for row in rated if row.entry.record is mon), None)
+    return entry is None or worth(rated, entry, level_stages(policy.data, mon.species),
+                                  holds(plan_partners(policy.collection, trainees=False), mon))
 
 
 def refill_takes(policy, snapshot, box, position):

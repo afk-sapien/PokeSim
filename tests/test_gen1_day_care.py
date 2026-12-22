@@ -325,6 +325,17 @@ def test_a_copy_set_aside_by_a_release_request_or_a_trade_never_goes_in():
         assert errands(s, trade_preferences=lambda: {key(COPY): {'state': state}}) == []
 
 
+def test_a_copy_the_pc_would_let_go_once_raised_never_goes_in():
+    s = postgame(party=(STRONG,))
+    better = replace(individual(100, 21), dvs=(15,) * 5)
+    assert errands(boxed(s, COPY)) and errands(boxed(s, COPY, better)) == []
+    # The copy a trade will hand over has a plan role, which is not the trainee's own.
+    held = boxed(s, COPY, better)
+    c = planner(held)
+    c.trade_gives = lambda snapshot: frozenset({key(COPY)})
+    assert c.day_care_offer(held, {}) is not None
+
+
 def test_a_full_party_lends_only_a_level_100_seat():
     s = boxed(postgame(party=FULL), COPY)
     [errand] = errands(s)

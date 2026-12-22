@@ -15,7 +15,8 @@ seen without a trainee, so the check carries across nights.
 
 A trainee is the copy ``pick_trainee()`` in pokesim/gen2/postgame.py picks for each held species,
 the rule the policy's ``trainee()`` trains by. The wait for better-DV hunts below level 80 is left
-out, so a run whose last trainees wait on their hunts is not counted yet. The watch runs once a night, so a hunt
+out, and so are the copies ``trainee()`` skips because the PC would let them go once raised, so a run
+whose last copies are only those is not counted yet. The watch runs once a night, so a hunt
 start is placed from the policy's decisions, or from its first catch for a hunt that already ended,
 both spread evenly between the first sighting and now.
 """
