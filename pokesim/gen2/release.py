@@ -11,7 +11,6 @@ counts in what the release costs, as it does for a release straight from the box
 item a plan wants, the Exp. Share included, goes with it only when a full party cannot take it off and
 the bag or another Pokémon keeps a copy, so the last copy never leaves.
 """
-from dataclasses import replace
 from functools import cache
 from hashlib import blake2b
 
@@ -130,10 +129,8 @@ def claimed(collection, mon):
 
 def plan_partners(collection):
     """Identities a running plan relies on: breeding parents, trainees, copies a rung withdrew for its own
-    work (CLAIMS), copies the in-game trades will hand over (npc_trades.plan) and assembled teams. Each copy
-    is a partner, with the species where the plan recorded it."""
+    work (CLAIMS) and assembled teams. Each copy is a partner, with the species where the plan recorded it."""
     keys = set(claims(collection))
-    keys.update(partner(pair, species) for pair, species in collection.get('npc_gives', ()))
     breeding = collection.get('breeding') or {}
     keys.update(map(partner, breeding.get('parents', ()), breeding.get('species') or (None, None)))
     for project in (collection.get('training'), (collection.get('tower') or {}).get('previous_training')):
@@ -352,8 +349,7 @@ def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
     The catch rule keeps a copy, a shiny aside, when it is at least as rare as one bar the PC sets. Counted
     over all 65,536 rolls in five PC states, no other copy was kept. So one copy answers for the share:
     the commonest among the rarest ``share`` (rarity.roll_within), rated as keeps_worst_copy rates the
-    worst, and its answers are kept in the facts on the same inputs. A copy an in-game trade asks for holds a
-    plan role whatever its rarity (_with_new), so WORST_WILD, which every trade accepts, answers for it."""
+    worst, and its answers are kept in the facts on the same inputs."""
     return hunt_keeps(policy, snapshot)(dex, share)
 
 
@@ -371,8 +367,7 @@ def hunt_keeps(policy, snapshot):
     def keeps(dex, share=None):
         boxed, kept = pc()
         if (dex, share) not in kept:
-            worst = share is None or dex in policy.collection.get('npc_requests', ())
-            dvs = WORST_WILD if worst else families(policy.data).roll_within(dex, share)
+            dvs = WORST_WILD if share is None else families(policy.data).roll_within(dex, share)
             kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
         return kept[dex, share]
     return keeps
@@ -387,8 +382,8 @@ def pc_digest(policy, snapshot):
 
 
 def _hunt_pc(policy, snapshot):
-    """The party Pokémon a hunt's trip boxes (keeps_worst_copy), and the rating, slots, open box, Pokédex,
-    Hall of Fame mark and in-game trade requests the hunt's catch tests are kept on."""
+    """The party Pokémon a hunt's trip boxes (keeps_worst_copy), and the rating, slots, open box, Pokédex
+    and Hall of Fame mark the hunt's catch tests are kept on."""
     from .collection import peer_store_slots
     boxes = hasattr(snapshot, 'box_counts')
     rated = policy.pc_rated(snapshot) if hasattr(policy, 'pc_rated') else release_rated(policy, snapshot)
@@ -396,7 +391,7 @@ def _hunt_pc(policy, snapshot):
              if boxes and len(getattr(snapshot, 'party', ())) > 1 else 0)
     return boxed, (rated, headroom(snapshot) - boxed if boxes else None, room(snapshot) if boxes else None,
                    getattr(snapshot, 'active_box', None), getattr(snapshot, 'owned', None),
-                   bool(getattr(snapshot, 'hall_of_fame_count', 0)), tuple(policy.collection.get('npc_requests', ())))
+                   bool(getattr(snapshot, 'hall_of_fame_count', 0)))
 
 
 def hatch_worth(policy, snapshot):
@@ -444,14 +439,11 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
     a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
     every copy there is a catch. Rated as a gift, a wild Crystal copy scored 80 points over the held
     ones, ranked first and had to be twice as rare as the best, so the battle ran from copies the PC
-    keeps once caught. A copy an in-game trade would take while no held one may go holds a plan role, as
-    the PC gives it once caught (plan_partners)."""
+    keeps once caught."""
     from ..pcvalue import incoming
-    from .npc_trades import asks_for
     names = getattr(policy.data, 'species', {})
     phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
                        gift=gift and getattr(policy.data, 'game', '') == 'crystal')
-    phantom = replace(phantom, role=asks_for(policy, dex, dvs))
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 

@@ -106,7 +106,7 @@ class BattlePart:
         partner = (not any(needed in self.data.species[mon.species]['machines'] for mon in snapshot.party if not mon.egg)
                    and needed in self.data.species.get(catch_species, {}).get('machines', []))
         # A linked adventure's request asks keeps_another below, which counts held copies per letter and DVs.
-        requested = bool(self.demand.get(catch_species)) or catch_species in self.collection.get('npc_requests', ())
+        requested = bool(self.demand.get(catch_species))
         requested |= (catch_species in self.collection.get('prerequisites', ())
                       and not any(mon.species == catch_species and not mon.egg
                                   for mon in snapshot.party + snapshot.stored))

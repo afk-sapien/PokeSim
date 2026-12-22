@@ -38,7 +38,7 @@ class StoragePart:
     def rating_key(self, snapshot):
         """Everything the PC values read: the Pokémon, the plans, the trade settings, the linked
         adventures, the League rewards, the owner's release requests, the Favor setting, the team
-        seen at this PC visit, the Pokédex, the open hunt and the in-game trade requests."""
+        seen at this PC visit, the Pokédex and the open hunt."""
         from ..release import hunt_focus, plan_partners
         preferences = self.trade_preferences()
         return (snapshot.party, snapshot.stored, getattr(snapshot, 'active_box', None), tuple(sorted(self.demand.items())), self.visit_team.keys,
@@ -47,7 +47,7 @@ class StoragePart:
                 tuple(sorted((key, (value or {}).get('state')) for key, value in preferences.items())),
                 frozenset(self.league_marks()) if hasattr(self, 'league_marks') else frozenset(),
                 tuple(sorted(self.release_requests().items())) if hasattr(self, 'release_requests') else (),
-                self.pc_favor() if hasattr(self, 'pc_favor') else None, tuple(self.collection.get('npc_requests', ())))
+                self.pc_favor() if hasattr(self, 'pc_favor') else None)
 
     def pc_rated(self, snapshot, marks=frozenset(), extra=()):
         """Every Pokémon scored as the next release scores it (pcvalue.py), for the PC tab, the ledger

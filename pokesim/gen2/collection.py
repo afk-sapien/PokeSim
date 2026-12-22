@@ -452,9 +452,8 @@ def wanted(policy, snapshot, species):
 
 def own_wanted(policy, snapshot, species):
     """Whether this adventure wants a copy of ``species`` for itself: a missing entry, a plan's
-    missing prerequisite, a missing Unown letter, a carrier of a trade item or a copy an in-game trade
-    may have while it may have none of the held ones (npc_trades.plan)."""
-    return (own_rule(policy, snapshot, species) or species in policy.collection.get('npc_requests', ())
+    missing prerequisite, a missing Unown letter or a carrier of a trade item."""
+    return (own_rule(policy, snapshot, species)
             or species in policy.collection.get('prerequisites', ()) and not held_counts(policy, snapshot)[species])
 
 
@@ -1407,10 +1406,8 @@ def journey(policy, snapshot, mem, Goal):
     # The decision that asked the collection, which tells the decide pipeline the story goal is its own.
     policy.collection_decision = getattr(policy, 'decisions', None)
     policy.collection_offers, policy.collection_pinned, policy.collection_goal = [], None, None
-    from .npc_trades import plan as trade_plan
-    asked, state['npc_gives'] = trade_plan(policy, snapshot, getattr(mem, 'memory', None))
-    state['npc_requests'] = sorted(asked)
-    state['prerequisites'] = sorted(prerequisites(policy, snapshot) | asked)
+    from .npc_trades import requests as trade_requests
+    state['prerequisites'] = sorted(prerequisites(policy, snapshot) | trade_requests(policy, snapshot, getattr(mem, 'memory', None)))
     goal = held(policy, snapshot, mem, Goal)
     policy.ladder_hold = goal or None
     if goal:

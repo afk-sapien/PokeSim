@@ -64,7 +64,7 @@ def stub_activities(monkeypatch, **goals):
                          (gamecorner, 'journey'), (training, 'journey'), (postgame, 'journey')]:
         goal = goals.get(f'{module.__name__.rsplit(".", 1)[1]}.{name}')
         monkeypatch.setattr(module, name, lambda *args, goal=goal, **kwargs: goal)
-    monkeypatch.setattr(npc_trades, 'plan', lambda *args: (set(), []))
+    monkeypatch.setattr(npc_trades, 'requests', lambda *args: set())
     monkeypatch.setattr(quests, 'ultra_shortfall', lambda *args: False)
     patrols = []
     monkeypatch.setattr(collection, 'patrol', lambda policy, snapshot, Goal, label: patrols.append(label) or
