@@ -29,8 +29,10 @@ none for a shiny search that takes any species), its kind (catch, better or
 shiny), the map and encounter method, the wild encounters counted while the goal
 ran, how many met its target on its map, and the game time since the hunt began.
 The counts come from the encounter counters, which a worker restart keeps. The
-game time counts from a worker restart. `hunt` is null when no hunt runs, and the
-page hides it while the adventure is stopped.
+game time counts from a worker restart. `hunt` is null when no hunt runs, and
+while anything else interrupts one, such as a heal, a box errand, a training walk
+or a trade, up to the end of its wait at the Cable Club. It comes back with its
+counts. The page hides it while the adventure is stopped.
 
 ## Party
 
@@ -73,7 +75,8 @@ top three by Battle Power with the count at level 100.
 ## Overview and shared totals
 
 The More detail rows show Pokémon held, catches tracked, perfect finds, and shiny
-acquisitions. Pokémon held includes the party and every PC box. Activity details
+acquisitions. Pokémon held includes the party and every PC box, and leaves out one
+at the Day Care, here and in the history. Activity details
 show areas explored, current money, battles entered, and steps from the same
 completed-step tracker used for return visits.
 

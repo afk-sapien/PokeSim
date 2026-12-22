@@ -344,6 +344,8 @@ class Store:
         as a new adventure never had it. The same transaction sets ``restart-pending-v1``. After the
         commit the old game's autosaves go and the marker clears. A crash before the commit leaves
         the old game whole, and one after it starts the new game whole when the store opens again.
+        The goal watch forgets the old game under the same lock as the commit, so a page never reads the old
+        hunt with the new game's counts.
         """
         if self.read_only:
             raise PermissionError('A stopped adventure is read only')
@@ -351,17 +353,21 @@ class Store:
         unknown = set(values) - {domain.key for domain in reset if domain.kind == domains.KEY}
         if unknown:
             raise ValueError(f'A restart does not reset {sorted(unknown)}')
-        with self.durable() as db:
-            for domain in reset:
-                if domain.kind == domains.TABLE:
-                    db.execute(f'DELETE FROM {domain.key}')
-                elif domain.kind == domains.PREFIX:
-                    db.execute('DELETE FROM kv WHERE substr(k, 1, ?) = ?', (len(domain.key), domain.key))
-                elif domain.key in values:
-                    db.execute('INSERT OR REPLACE INTO kv(k,v) VALUES (?,?)', (domain.key, json.dumps(values[domain.key])))
-                else:
-                    db.execute('DELETE FROM kv WHERE k=?', (domain.key,))
-            db.execute('INSERT OR REPLACE INTO kv(k,v) VALUES (?,?)', (domains.RESTART_PENDING, json.dumps(True)))
+        with self.lock:
+            with self.durable() as db:
+                for domain in reset:
+                    if domain.kind == domains.TABLE:
+                        db.execute(f'DELETE FROM {domain.key}')
+                    elif domain.kind == domains.PREFIX:
+                        db.execute('DELETE FROM kv WHERE substr(k, 1, ?) = ?', (len(domain.key), domain.key))
+                    elif domain.key in values:
+                        db.execute('INSERT OR REPLACE INTO kv(k,v) VALUES (?,?)',
+                                   (domain.key, json.dumps(values[domain.key])))
+                    else:
+                        db.execute('DELETE FROM kv WHERE k=?', (domain.key,))
+                db.execute('INSERT OR REPLACE INTO kv(k,v) VALUES (?,?)', (domains.RESTART_PENDING, json.dumps(True)))
+            if self.goal_watch is not None:
+                self.goal_watch.restart()
         self._finish_restart()
 
     def _finish_restart(self):

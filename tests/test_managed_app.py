@@ -535,7 +535,8 @@ def test_stopped_adventure_pages_come_from_a_read_only_view(client, monkeypatch)
     monkeypatch.setattr(manager.supervisor, 'viewer', lambda aid: opened.append(aid) or child)
     monkeypatch.setattr(manager.supervisor, 'child', lambda aid: pytest.fail('a stopped adventure has no worker'))
     def worker(request):
-        assert request.method == 'GET' and request.headers['authorization'] == 'Bearer viewer-token'
+        assert request.headers['authorization'] == 'Bearer viewer-token'
+        assert (request.method, request.url.path) in {('GET', '/api/state'), ('POST', '/api/export-save')}
         return httpx.Response(200, json={'stopped': True})
     client.app.state.children = httpx.AsyncClient(transport=httpx.MockTransport(worker))
     base = f'/games/{adventure["id"]}'
@@ -543,8 +544,15 @@ def test_stopped_adventure_pages_come_from_a_read_only_view(client, monkeypatch)
     assert opened == [adventure['id']]
     assert client.post(base + '/api/control', json={'action': 'pause'}).status_code in {403, 409}
     assert opened == [adventure['id']]
+    # Downloading the save changes nothing, so the same view serves it.
+    csrf = client.get('/api/v1/session').json()['csrf_token']
+    headers = {'origin': 'http://testserver', 'x-pokesim-csrf': csrf}
+    assert client.post(base + '/api/export-save', headers=headers).status_code == 200
+    assert opened == [adventure['id']] * 2
     monkeypatch.setattr(manager.supervisor, 'viewer', lambda aid: (_ for _ in ()).throw(RuntimeError('no save')))
     assert client.get(base + '/api/state').status_code == 409
+    refused = client.post(base + '/api/export-save', headers=headers)
+    assert refused.status_code == 409 and 'no save to download' in refused.json()['detail']
 
 
 def test_a_starting_adventure_asks_for_a_retry_without_a_traceback(client, monkeypatch, caplog):

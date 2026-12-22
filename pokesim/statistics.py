@@ -24,7 +24,7 @@ def moments(rows, cutoff):
     shown newest first. ``rows`` holds one entry of each type, so no two are of a kind."""
     chosen = sorted((row for row in rows if row['ts'] >= cutoff),
                     key=lambda row: (row['priority'], row['ts']), reverse=True)[:MOMENTS]
-    return [{'id': row['id'], 'ts': row['ts'], 'type': row['type'], 'title': row['title']}
+    return [{key: row[key] for key in ('id', 'ts', 'type', 'title', 'species_dex')}
             for row in sorted(chosen, key=lambda row: row['ts'], reverse=True)]
 
 
@@ -53,24 +53,24 @@ def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
     daycare = getattr(snapshot, 'daycare', None)
-    # The live type table and the chart's note rate the party and the PC, so Battle Power leaves out the
-    # Pokémon at the Day Care. Every other gauge counts it.
+    # The page counts and rates the party and the PC, so both held counts and Battle Power leave out the
+    # Pokémon at the Day Care. The sums and averages count it.
     stored = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
     rows = stored + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
+    stars = [dv_rating(mon)['dv_stars'] for mon in stored]
     complete = all(power is not None for power in powers)
     rated = [(power, type_powers(mon)) for mon in stored if (power := battle_power(mon)) is not None]
     return {
         **battle_gauges(rated, [TYPES[kind] for kind in REFERENCE_TYPES]),
-        'held': len(rows),
+        'held': len(stored),
         'collection_power': sum(powers) if complete else None,
         'strongest_six_power': sum(sorted(powers, reverse=True)[:6]) if complete else None,
         'average_power': round(sum(powers) / len(rows), 1) if rows and complete else None,
         'average_dv': round(sum(dvs) / len(rows), 1) if rows and all(v is not None for v in dvs) else None,
         'average_level': round(sum(mon['level'] for mon in rows) / len(rows), 1) if rows else None,
-        'high_quality_held': (sum((dv_rating(mon)['dv_stars'] or 0) >= 3 for mon in rows)
-                              if all(v is not None for v in dvs) else None),
+        'high_quality_held': sum(count >= 3 for count in stars) if None not in stars else None,
     }
 
 
@@ -267,26 +267,29 @@ def running_hunt(store, species_name, place_name):
     """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
 
     The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
-    the two always agree. The encounters come from ``encounter_counts`` plus the ones the next decision writes,
-    less what the goal's key counted before the hunt began (GoalWatch.base), which a Red, Blue or Yellow worker
-    restart keeps. They count every wild battle while the hunt ran, and ``target`` the ones on the hunt's map
-    that met its target, or any species there for a shiny search. Both are None for a hunt whose earlier counts
-    could not be read when it began. ``kind`` is what the hunt looks for, 'catch', 'better' or 'shiny', as its
-    own goal recorded it. ``seconds`` is game time from the hunt's start, or from a later worker restart, which
-    the watch counts from.
+    the two always agree. A heal, a box errand or a training walk that interrupts a hunt leaves it on the watch, so
+    none shows unless the last decision ran the hunt itself (GoalWatch.hunting). The encounters come from ``encounter_counts`` plus the ones the
+    next decision writes, less what the goal's key counted before the hunt began (GoalWatch.base), which a Red,
+    Blue or Yellow worker restart keeps. They count every wild battle while the hunt ran, and ``target`` the
+    ones on the hunt's map that met its target, or any species there for a shiny search. Both are None for a
+    hunt whose earlier counts could not be read when it began. ``kind`` is what the hunt looks for,
+    'catch', 'better' or 'shiny', as its own goal recorded it. ``seconds`` is game time from the hunt's start,
+    or from a later worker restart, which the watch counts from.
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
-    key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
-    if not key or not target:
-        return None
+    # A decision and a restart change the hunt, its base and the rows under this lock too.
+    with store.reading():
+        key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
+        if not key or not target or not watch.hunting:
+            return None
+        if base and None in base:
+            encounters = met = None
+        else:
+            encounters, met = watch.counted(store, key)
+            if base:
+                encounters, met = encounters - base[0], met - base[1]
     species, place, _, aim = (*target, None, None, None)[:4]
-    if base and None in base:
-        encounters = met = None
-    else:
-        encounters, met = watch.counted(store, key)
-        if base:
-            encounters, met = encounters - base[0], met - base[1]
     now = frame(store)
     return {'species': species, 'name': species_name(species) if species else None, 'kind': aim or 'catch',
             'place': place_name(place) if place is not None else None,

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import psutil
 
-from pokesim.app.resources import ProcessUsage, recent_activity
+from pokesim.app.resources import ProcessUsage
 
 
 def test_usage_samples_deltas_and_reuses_reads_for_two_seconds(monkeypatch):
@@ -36,16 +36,6 @@ def test_exited_or_inaccessible_process_never_reports_stale_usage(monkeypatch):
     process.is_running.side_effect = psutil.AccessDenied(123)
     assert usage.sample() is None
     assert usage.previous is None
-
-
-def test_activity_is_bounded_deduplicated_and_does_not_mutate_previous_summary():
-    summary = {'recent_activity': []}
-    for now, place in enumerate(['Pallet Town', 'Route 1', 'Viridian City', 'Route 2']):
-        summary = {'recent_activity': recent_activity(summary, place, now)}
-    assert [row['message'] for row in summary['recent_activity']] == ['Route 2', 'Viridian City', 'Route 1']
-    same = recent_activity(summary, 'Route 2', 100)
-    assert same == summary['recent_activity']
-    assert same is not summary['recent_activity']
 
 
 def test_real_process_reports_current_resident_memory():

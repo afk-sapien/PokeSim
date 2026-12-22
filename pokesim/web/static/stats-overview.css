@@ -47,6 +47,7 @@
 .ov-spr { display: block; flex: none; width: 56px; height: 56px; background: var(--plate); border: 1px solid var(--rule); overflow: hidden; }
 .ov-spr img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .ov-spr--s { width: 28px; height: 28px; border: 0; }
+.ov-spr--s:empty { background: none; }
 .ov-spr--egg::after { content: "Egg"; display: grid; place-items: center; height: 100%; font: 11px/1 var(--font-mono); color: var(--plate-ink); }
 .ov-tag { display: inline-block; font: 11px/16px var(--font-mono); padding: 0 6px; border: 1px solid var(--signal); color: var(--signal); vertical-align: 2px; white-space: nowrap; }
 .ov-tag--ok { border-color: var(--ok); color: var(--ok); }

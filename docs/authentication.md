@@ -48,7 +48,7 @@ Run this on the machine that holds the data. It prints a new random password, en
 session of that user, and works while PokeSim runs:
 
 ```sh
-docker exec pokesim pokesim admin reset-password <username>
+docker compose exec pokesim pokesim admin reset-password --data-dir /data <username>
 ```
 
 ### API reference and smoke check
@@ -61,7 +61,7 @@ To check a running server through its HTTP API, run this on the machine that hol
 data:
 
 ```sh
-docker exec pokesim pokesim smoke
+docker compose exec pokesim pokesim smoke --data-dir /data
 ```
 
 It acts as an admin through the command line token, so no password is typed. It checks

@@ -258,6 +258,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     app = FastAPI(title="pokesim", docs_url=None, redoc_url=None, openapi_url=None)
     export_lock = threading.Lock()
+    frozen = getattr(emu, 'frozen', False) is True
     if browser_origin is not None:
         from .security import install_browser_boundary
         install_browser_boundary(app, browser_origin)
@@ -274,7 +275,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         role = 'viewer' if viewing else role if role in ROLES_BELOW_OWNER else 'owner'
         if not role_allows(role, request.method, request.url.path):
             return JSONResponse({'detail': 'Your role on this adventure does not allow this'}, status_code=403)
-        if getattr(emu, 'frozen', False) is True and request.method not in {'GET', 'HEAD'}:
+        # A save download only reads the stopped adventure's files.
+        if frozen and request.method not in {'GET', 'HEAD'} and request.url.path != '/api/export-save':
             return JSONResponse({'detail': 'This adventure is stopped. Start it to make changes.'}, status_code=409)
         token = VIEWING.set(viewing)
         role_token = ROLE.set(role)
@@ -378,6 +380,12 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         from ..ram import MAP_NAMES
         return MAP_NAMES.get(mid)
 
+    def current_hunt():
+        """The running hunt, or None while none runs or a trade has the game."""
+        from ..progress_events import paged
+        from ..statistics import running_hunt
+        return running_hunt(store, hunt_species, hunt_places) if paged(emu, store) else None
+
     def recent_moments(periods):
         """The recent windows, each moment with the species the journal draws for it."""
         for period in periods.values():
@@ -388,7 +396,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
     @app.get('/api/statistics')
     def statistics(since: float | None = Query(None, ge=0)):
         """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
-        from ..statistics import status, recent, overview, highlights, running_hunt, type_view
+        from ..statistics import status, recent, overview, highlights, type_view
         from ..adventure_records import status as record_status
         from ..adventure_counters import status as tallies
         from ..money_flow import status as money_flow
@@ -419,7 +427,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                     'overview': summary,
                     'milestone_records': record_status(store, 2),
                     'recent': recent_moments(recent(store, since=since, generation=2)),
-                    'hunt': running_hunt(store, hunt_species, hunt_places),
+                    'hunt': current_hunt(),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                                     lambda mon: None if mon.get('egg') else mon.get('dv_total')),
@@ -453,7 +461,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         shinies = shiny_records(records['shiny'])
         return {**status(store), 'overview': summary,
                 'milestone_records': record_status(store), 'recent': recent_moments(recent(store, since=since)),
-                'hunt': running_hunt(store, hunt_species, hunt_places),
+                'hunt': current_hunt(),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
                 'types': type_view(current.get('game'), type_outcomes, type_powers,
                                    lambda: [TYPES[kind] for kind in REFERENCE_TYPES], SPECIES),
@@ -890,13 +898,17 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         try:
             if gen2:
                 from ..gen2.save import capture, clock_archive, export_with_clock
-                state = emu.call(lambda: capture(emu), timeout=5)
-                save, clock = export_with_clock(emu.rom, state, emu.data)
-                data = clock_archive(save, clock, name)
+                def make(state):
+                    return clock_archive(*export_with_clock(emu.rom, state, emu.data), name)
             else:
                 from ..save_export import capture, export
-                state = emu.call(lambda: capture(emu), timeout=5)
-                data = export(emu.rom, state)
+                def make(state):
+                    return export(emu.rom, state)
+            if frozen:
+                from ..save_export import export_stopped
+                data = export_stopped(emu, make)
+            else:
+                data = make(emu.call(lambda: capture(emu), timeout=5))
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         except CAPABILITY_ERRORS as error:

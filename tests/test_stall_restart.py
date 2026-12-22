@@ -209,6 +209,24 @@ def test_a_red_restart_starts_the_new_game_with_no_quiet_stretch_or_hunt_battle(
         assert not store.get(KEY) and not store.get(progress_events.WATCH_KEY)
 
 
+def test_a_restart_forgets_the_old_games_hunt_and_writes_no_row_for_it(tmp_path):
+    """The Stats page showed the old game's hunt until the new one decided, and that decision filed the end of the
+    old goal in the new game's progress."""
+    from pokesim import statistics
+    with closing(Store(tmp_path)) as store:
+        emu = red_shell(store)
+        emu._boot, emu.input_epoch = Mock(), 0
+        emu._manifest = Mock(return_value={'policy_state': {}, 'run_memory': {}})
+        emu.goal_watch = store.goal_watch = progress_events.GoalWatch()
+        readiness = emu.goal_watch.readiness = Mock()
+        emu.goal_watch.observe(store, 'hunt:surf', 'DEX', hunt=(72, 12, 'surf', 'catch'), place=12, method='surf')
+        emu._handle_command('restart', None)
+        assert statistics.running_hunt(store, str, str) is None
+        emu.goal_watch.observe(store, 'story', 'STORY')
+        assert store.db.execute('SELECT COUNT(*) FROM progress_events').fetchone()[0] == 0
+        assert emu.goal_watch.readiness is readiness
+
+
 def test_the_quiet_rung_after_an_owner_restart_reads_the_exempt_count_as_at_boot(tmp_path):
     """The counters an owner restart built read no exempt count, so the Quiet rung counted a healthy hunt's
     frames as quiet until the worker was built again. Boot and restart build them in one helper."""

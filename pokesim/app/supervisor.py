@@ -23,7 +23,7 @@ from . import lifecycle
 from .errors import Conflict, NotReady, Refused
 from .loops import Loop
 from .registry import digest, identifier
-from .resources import ObservedSpeed, ProcessUsage, recent_activity
+from .resources import ObservedSpeed, ProcessUsage
 from ..runtime.settings import PLAY_SETTINGS
 
 log = logging.getLogger(__name__)
@@ -858,7 +858,6 @@ class Supervisor:
             child.pace.observe(status.get('performance'))
             child.watch = (time.time(), status)
             settings_errors = self.sync_optional(aid, child, status)
-            game = status.get('game') or {}
             # A worker pauses itself for a cable trade or for manual play, so the library
             # says which rather than showing Running beside a speed that reads Paused.
             trading = bool(self.registry.transactions(True, adventure_id=aid))
@@ -876,20 +875,21 @@ class Supervisor:
                 self.healthy(aid, child)
             # The stored summary holds only what the Library shows, and it is written only when that
             # changes. The frame and play time change on every pass and live in child.watch.
-            summary = {'activity': game.get('map_name') or 'Adventure in progress',
-                       'paused': status.get('paused', False),
+            summary = {'paused': status.get('paused', False),
                        'manual_mode': bool(status.get('manual_mode')), 'trading': trading,
-                       'league_rewards': status.get('league_rewards'),
                        'stalled': (status.get('progress') or {}).get('state') == 'stalled',
                        'settings_errors': settings_errors}
             current = self.registry.adventure(aid)
             stored = current.get('summary') or {}
-            summary['recent_activity'] = recent_activity(stored, summary['activity'], child.watch[0])
             # The collection figures carry the hour they were read, so a stopped adventure says when,
-            # and figures that do not change write the summary at most once an hour.
+            # and figures that do not change write the summary at most once an hour. The hours played
+            # are whole and kept with them, for the Library card.
             # Before the game is read the last figures stay, as the registry keeps them on any write.
             if isinstance(status.get('collection'), dict):
                 summary['collection'] = {**status['collection'], 'as_of': int(child.watch[0] // 3600 * 3600)}
+                if clock := status.get('play_clock'):
+                    summary['collection'].update(played_hours=int(clock['seconds'] // 3600),
+                                                 played_at_least=bool(clock.get('lower_bound')))
             elif 'collection' in stored:
                 summary['collection'] = stored['collection']
             if current['generation'] == child.generation and summary != stored:

@@ -65,7 +65,11 @@ test('a line that ends where it started says how far it moved in between', () =>
     values.map((power, ts) => ({ts, power})), values.length, [{key: 'power', label: 'Power'}])[0])
   assert.equal(summary(900, 1200, 900), 'Power: from 900 to 900, between 900 and 1,200')
   assert.equal(summary(900, 400, 1000), 'Power: from 900 to 1,000, between 400 and 1,000')
-  assert.equal(summary(900, null, 900), 'Power: 900 throughout')
+  assert.equal(summary(900, 900), 'Power: 900 throughout')
+  // The line starts at its first recorded value, and breaks where a later one is missing.
+  assert.equal(summary(null, 900, 900), 'Power: 900 throughout')
+  assert.equal(summary(900, null, 900), 'Power: 900, with gaps')
+  assert.equal(summary(900, null, 1000), 'Power: from 900 to 1,000, with gaps')
   assert.equal(summary(1000, 950, 900), 'Power: from 1,000 to 900')
   assert.equal(summary(null, null), 'Power: not recorded')
   const [power] = Progress.describe([900, 1200, 900].map((value, ts) => ({ts, power: value})), 3, [{key: 'power', label: 'Power'}])

@@ -4,11 +4,13 @@ The code that builds a training walk records what it trains on the walk's Goal (
 names what it looks for, and the goal watch keeps both for the pages. Each table below has one row for every kind
 in its generation's rules, driven through the real goal builder and decision hook to the page's own payload.
 """
+from contextlib import contextmanager
 from dataclasses import replace
 import io
 import json
 import logging
 import sqlite3
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -149,6 +151,14 @@ def test_the_page_shows_the_goal_a_gen1_decision_made(red, method, project, held
         goal = decide_red(emu, dict(project), party, held.get('items'))
     assert goal.key == key
     assert shown(emu, store) == page
+
+
+def test_a_gen1_trade_partner_hunt_says_it_is_for_the_trade(red):
+    """The reason beside the hunt agrees with its kind, and nothing else about the goal differs."""
+    plain, partner_hunt = (decide_red(red[0], project_of('grass', dv_hunt=True, **extra)) for extra in ({}, {'partner': True}))
+    assert plain.reason.endswith('for more chances to find high DV partners')
+    assert partner_hunt.reason.endswith('for a partner an in-game trade needs')
+    assert partner_hunt == replace(plain, reason=partner_hunt.reason)
 
 
 def test_the_page_shows_the_partner_a_gen1_errand_trains(red):
@@ -357,21 +367,87 @@ def test_gen2_names_the_trainee_only_while_its_walk_runs(gold, monkeypatch):
     assert shown(emu, store) == trains(0, 30)
 
 
-def preparation_names_no_trainee(emu, store):
-    """A trade preparation decides without the goal watch, which still holds the walk it interrupted."""
-    assert shown(emu, store) == trains(0, 30)
+def a_trade_shows_nothing(emu, store, page):
+    """A trade preparation decides without the goal watch, which still holds what it interrupted. It ends at the
+    Cable Club, where the game waits for the exchange and decides nothing. ``page`` is back once that ends too."""
+    assert shown(emu, store) == page
     emu.preparation = SimpleNamespace(details=lambda strategy: strategy)
-    assert emu.goal_watch.choice is not None and shown(emu, store) == NOTHING
+    assert shown(emu, store) == NOTHING
+    store.set('trade_hold', {'id': 'x', 'source': 'auto.state', 'phase': 'prepared'})
+    emu.preparation = None
+    assert shown(emu, store) == NOTHING
+    store.set('trade_hold', None)
+    assert shown(emu, store) == page
 
 
-def test_a_gen1_trade_preparation_names_no_trainee(red):
+def test_a_gen1_trade_names_no_trainee(red):
     decide_red(red[0], dict(TRAIN))
-    preparation_names_no_trainee(*red)
+    a_trade_shows_nothing(*red, trains(0, 30))
 
 
-def test_a_gen2_trade_preparation_names_no_trainee(gold):
+def test_a_gen2_trade_names_no_trainee(gold):
     training_goal(gold[0], True, target=1, level_goal=30)
-    preparation_names_no_trainee(*gold)
+    a_trade_shows_nothing(*gold, trains(0, 30))
+
+
+def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
+    """A kept hunt target stays the goal's key while a training walk holds the plan. The page shows the walk, and
+    the hunt with its counts again once a decision hunts."""
+    emu, store = gold
+    gen2_hunt(emu)
+    encounter(store, 19)
+    training_goal(emu, True, target=1, level_goal=30)
+    assert emu.goal_watch.hunt and shown(emu, store) == trains(0, 30)
+    gen2_hunt(emu)
+    assert shown(emu, store) == hunts(19, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+
+
+def test_the_page_shows_no_hunt_while_gen2_changes_boxes_for_it(gold):
+    """A full party switches boxes before the active one runs out. The hunt target stays the goal's key through
+    that errand, and the hunt is back with its counts once a decision hunts."""
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Goal
+    emu, store = gold
+    gen2_hunt(emu)
+    encounter(store, 19)
+    found, base = emu.snapshot, emu.goal_watch.start
+    emu.snapshot = replace(found, party=found.party * 6, box_counts=(19,) + (0,) * 13)
+    emu.policy.completed = {'red': True}
+    goal = decide_gold(emu, lambda policy, snapshot: collection.holds(policy, snapshot, None, Goal))
+    assert goal.key == 'collection_box' and emu.goal_watch.hunt
+    assert shown(emu, store) == NOTHING
+    emu.snapshot = found
+    gen2_hunt(emu)
+    assert shown(emu, store) == hunts(19, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1 and emu.goal_watch.start == base
+
+
+def test_the_page_shows_no_hunt_while_gen1_heals_for_it(red):
+    """The project stays the goal's key while the party walks to a Pokémon Center and back."""
+    emu, store = red
+    decide_red(emu, project_of('grass'))
+    encounter(store, 16)
+    whole, policy = emu.snapshot, emu.policy
+    emu.snapshot = replace(whole, party=(replace(whole.party[0], hp=1),))
+    policy.heal.update(policy, emu.snapshot)
+    policy.goal, _ = policy.heal.offer(policy, emu.snapshot)
+    invariants.decided(emu, emu.snapshot, emu.mem)
+    assert policy.goal.key == 'heal' and emu.goal_watch.hunt
+    assert shown(emu, store) == NOTHING
+    decide_red(emu, project_of('grass'), whole.party)
+    assert shown(emu, store) == hunts(16, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+
+
+def test_a_gen1_trade_shows_no_hunt(red):
+    decide_red(red[0], project_of('grass'))
+    a_trade_shows_nothing(*red, hunts(16, 'catch', 'grass'))
+
+
+def test_a_gen2_trade_shows_no_hunt(gold):
+    gen2_hunt(gold[0])
+    a_trade_shows_nothing(*gold, hunts(19, 'catch', 'grass'))
 
 
 def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
@@ -433,6 +509,20 @@ def test_the_mark_follows_a_gen2_trainee_or_names_no_one(gold):
     mark_follows(gold[0])
 
 
+def test_the_gen2_mark_and_the_party_come_from_one_reading(gold, monkeypatch):
+    """The game reads the party again while a page builds its answer, here with the trainee moved to the back."""
+    emu, store = gold
+    training_goal(emu, True, target=1, level_goal=30)
+    mon, details = emu.snapshot.party[0], emu.policy.details
+
+    def moved():
+        emu.snapshot = replace(emu.snapshot, party=(replace(mon, nick='OTHER', trainer_id=mon.trainer_id + 1), mon))
+        return details()
+    monkeypatch.setattr(emu.policy, 'details', moved)
+    page = emu.status()
+    assert page['game']['party'][page['strategy']['trainee']]['nick'] == mon.nick
+
+
 def evolution(mon):
     """A Bulbasaur party record of either generation once it evolved, which also renames it."""
     return replace(mon, species=2 if hasattr(mon, 'egg') else BY_LEVEL['species'], nick='IVYSAUR')
@@ -475,7 +565,7 @@ def test_the_choice_follows_a_decision_under_the_same_key(tmp_path):
     encounter(store, 16)
     started, base = watch.start, watch.base
     store.clock = lambda: 9000
-    for choice in (second, None, first):
+    for choice in (second, first, None):
         watch.observe(store, 'hunt', hunt=hunt, place=12, method='grass', choice=choice)
         assert watch.choice is choice
     assert (watch.start, watch.base, watch.battles[0]) == (started, base, 1)
@@ -532,6 +622,127 @@ def test_a_hunt_that_turns_to_a_better_copy_under_one_key_counts_from_there(tmp_
         observe(None, hunt=False)
     ends = [record.getMessage() for record in caplog.records if record.getMessage().startswith('A hunt ended: ')]
     assert [line.rsplit(', ', 1)[1] for line in ends] == ['catch', 'better']
+
+
+@pytest.mark.parametrize('key', ['quality', 'other'], ids=['same key', 'other key'])
+def test_a_page_read_while_a_hunt_begins_never_counts_the_searches_before_it(tmp_path, key):
+    """The page reads on its own thread, here right after the decision read what the new hunt's key counted."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    with store.transaction() as db:
+        for name in ('quality', 'other'):
+            add_encounters(db, name, 0, 80, 4)
+    watch.observe(store, 'quality', hunt=(16, 12, 'grass', 'better'), place=12, method='grass')
+    reading, pages = store.reading, []
+
+    @contextmanager
+    def read_then_page():
+        with reading() as db:
+            yield db
+        store.reading = reading
+        pages.append(statistics.running_hunt(store, str, str))
+    store.reading = read_then_page
+    watch.observe(store, key, hunt=(19, 12, 'grass', 'better'), place=12, method='grass')
+    pages.append(statistics.running_hunt(store, str, str))
+    assert [page['encounters'] for page in pages] == [0, 0]
+
+
+def page_thread(store, pages):
+    """The page reads the hunt on a thread of its own from here on. It gets a moment to finish, and waits longer
+    only where the game holds the store's lock."""
+    page = threading.Thread(target=lambda: pages.append(statistics.running_hunt(store, str, str)))
+    page.start()
+    page.join(0.3)
+    return page
+
+
+def test_a_page_read_while_a_new_game_starts_never_shows_the_old_hunt_below_zero(tmp_path):
+    """The restart empties the counts the old hunt's starting count is taken from, here with the page reading right
+    after that commit. A restart that fails before it leaves the old hunt as it was."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    with store.transaction() as db:
+        add_encounters(db, 'quality', 0, 80, 4)
+    watch.observe(store, 'quality', hunt=(16, 12, 'grass', 'better'), place=12, method='grass')
+    encounter(store, 16)
+    durable, pages, threads = store.durable, [], []
+
+    @contextmanager
+    def failing():
+        with durable() as db:
+            yield db
+            raise sqlite3.OperationalError('disk I/O error')
+
+    @contextmanager
+    def then_page():
+        with durable() as db:
+            yield db
+        threads.append(page_thread(store, pages))
+    store.durable = failing
+    with pytest.raises(sqlite3.OperationalError):
+        store.restart(1, {})
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+    store.durable = then_page
+    store.restart(1, {})
+    threads[0].join()
+    assert pages == [None]
+
+
+def test_a_page_read_while_a_worker_restart_resumes_a_hunt_counts_from_the_hunts_own_start(tmp_path):
+    """The decision that resumes a hunt reads what its key counted and then puts back the count it started from,
+    here with the page reading between the two."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    hunt = (16, 12, 'grass', 'better')
+    store.goal_watch = watch = GoalWatch().restore({'key': 'quality', 'last': 7000, 'hunt': hunt, 'base': [80, 4]})
+    with store.transaction() as db:
+        add_encounters(db, 'quality', 0, 90, 6)
+    began, pages, threads = watch.began, [], []
+
+    def then_page(*args):
+        began(*args)
+        threads.append(page_thread(store, pages))
+    watch.began = then_page
+    watch.observe(store, 'quality', hunt=hunt, place=12, method='grass')
+    threads[0].join()
+    assert [(page['encounters'], page['target']) for page in pages] == [(10, 2)]
+
+
+def test_a_page_read_while_a_decision_files_its_encounters_counts_each_once(tmp_path):
+    """The page reads on its own thread, here right before the decision's write and between the page's two reads."""
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    watch.observe(store, 'hunt', hunt=(16, 12, 'grass', 'catch'), place=12, method='grass')
+    transaction, reading, pages = store.transaction, store.reading, []
+
+    def page():
+        pages.append(statistics.running_hunt(store, str, str)['encounters'])
+
+    def page_then_write():
+        store.transaction = transaction
+        page()
+        return transaction()
+
+    @contextmanager
+    def read_then_file():
+        with reading() as db:
+            yield db
+        watch.flush(store)
+    encounter(store, 16)
+    store.transaction = page_then_write
+    watch.flush(store)
+    page()
+    encounter(store, 16)
+    store.reading = read_then_file
+    page()
+    page()
+    assert pages == [1, 1, 2, 2]
 
 
 def test_only_what_the_health_clock_told_apart_before_resets_it(tmp_path):

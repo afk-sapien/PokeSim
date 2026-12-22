@@ -55,7 +55,7 @@ def test_a_transaction_commits_together_or_not_at_all(store):
         raise RuntimeError
     with store.reading() as db:
         assert not kv.exists(db, 'r2-probe')
-        assert tracking.captures_between(db, 0, 20) == 0
+        assert tracking.captures_in(db, [(0, 20)]) == [0]
 
 
 def test_a_capture_receipt_counts_once(store):
@@ -64,12 +64,11 @@ def test_a_capture_receipt_counts_once(store):
         assert tracking.add_capture(db, 'probe', 25, 11.0) is False
     with store.reading() as db:
         assert tracking.has_capture_receipts(db)
-        assert tracking.captures_between(db, 0, 20) == 1
-        assert tracking.captures_between(db, 11, 20) == 0
+        assert tracking.captures_in(db, [(0, 20), (11, 20)]) == [1, 0]
         assert not tracking.undated_gifts(db)
 
 
-def test_one_pass_counts_each_span_as_captures_between_does(store):
+def test_one_pass_counts_the_receipts_dated_in_each_span(store):
     from pokesim.state import journal
     spans = [(0, 200), (0, 100), (50, 100), (10, 50), (100, 160), (160, 200), (50, 50), (300, 400)]
     with store.transaction() as db:
@@ -87,7 +86,6 @@ def test_one_pass_counts_each_span_as_captures_between_does(store):
     with store.reading() as db:
         assert tracking.undated_gifts(db)
         counts = tracking.captures_in(db, spans)
-        assert counts == [tracking.captures_between(db, since, until) for since, until in spans]
         assert tracking.captures_in(db, []) == []
     # Both ends of a span count, and neither gift counts at the time its receipt was written.
     assert counts == [8, 6, 3, 4, 2, 0, 2, 0]

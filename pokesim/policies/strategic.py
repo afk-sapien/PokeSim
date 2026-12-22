@@ -1043,8 +1043,9 @@ class StrategicPolicy(Policy):
             return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(targets) is not None
         verdict, rows = league.check(
             BOSS_TABLE, self, goal, fighters(s.party), reachable, where=s.map, inside=in_league,
-            center=s.map in CENTER_MAPS, treatment=lambda: league_treatment(s.party, s.items) is not None,
-            title=lambda: goal.title, names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
+            champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
+            treatment=lambda: league_treatment(s.party, s.items) is not None, title=lambda: goal.title,
+            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
         self.heal.before_boss = verdict == boss.HEAL
         self.collection.activity_events.extend(rows)
         return verdict

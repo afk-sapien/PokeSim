@@ -21,6 +21,7 @@ pass calls (drain, GoalWatch and the story flags) then log one warning instead o
 """
 import logging
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from .state.journal import add_encounters, add_progress, best_level, goal_encounters
@@ -63,11 +64,19 @@ class Choice:
     level: int | None = None
 
 
+def paged(emu, store):
+    """The goal watch as the pages read it, or None while a trade has the game: its preparation decides without the
+    watch, and the game then waits at the Cable Club and decides nothing. The watch still holds what the trade
+    interrupted. The preparation sets the hold before it ends, so reading it first leaves no gap."""
+    trading = getattr(emu, 'preparation', None) or store.get('trade_hold')
+    return None if trading else getattr(store, 'goal_watch', None)
+
+
 def trained(watch, party):
     """The party slot of the Pokémon the last decision trains and its level goal, for the pages, or (None,
     None): no training walk runs, the Pokémon left the party, or it moved and two copies match it. Members of its
-    own species go before one that shares its key as the species it evolves into. A trade preparation decides
-    without the watch, so the pages ask with no watch while one runs."""
+    own species go before one that shares its key as the species it evolves into. The pages ask with the watch
+    ``paged`` gives."""
     choice = getattr(watch, 'choice', None)
     if choice is None:
         return None, None
@@ -314,11 +323,13 @@ class GoalWatch:
     ``hunt`` is the goal's target species for the encounter counters, then its map, its kind and what it
     looks for ('catch', 'better' or 'shiny') when it names them, or None. A target of None takes any species
     and a map of None any map. ``place`` is the map at the last decision. ``choice`` is what that decision
-    trains (Choice), or None. It never starts or ends a hunt, writes no row and is not saved. ``pending``
-    holds the encounters the next decision writes. ``expected`` holds the copies the worth oracle kept for an
-    improve reason, by species and DV bytes, until one is caught or received (improved). ``last`` is the
-    PlayClock frame of the last wild battle of any species on the hunt's map, or of the hunt's start, for its
-    health (healthy). ``step`` is that of the last finished walking step, for the walk between expeditions (walking).
+    trains (Choice), or None, and ``hunting`` whether it runs the hunt itself, not a step that interrupts it,
+    such as a heal, a box errand or a training walk. Both are for the pages: they never start or end a hunt,
+    write no row and are not saved. ``pending`` holds the encounters the next decision writes. ``expected``
+    holds the copies the worth oracle kept for an improve reason, by species and DV bytes, until one is caught
+    or received (improved). ``last`` is the PlayClock frame of the last wild battle of any species on the
+    hunt's map, or of the hunt's start, for its health (healthy). ``step`` is that of the last finished
+    walking step, for the walk between expeditions (walking).
 
     A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
     as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild
@@ -335,7 +346,8 @@ class GoalWatch:
     SHARE = 4
 
     def __init__(self):
-        self.key, self.tier, self.hunt, self.place, self.choice = None, '', None, None, None
+        self.key, self.tier, self.hunt, self.place = None, '', None, None
+        self.choice, self.hunting = None, False
         self.pending, self.expected = [], {}
         self.last = self.step = None
         self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
@@ -400,58 +412,63 @@ class GoalWatch:
         """Whether the last decision was on the running hunt's map, or the hunt names none."""
         return len(self.hunt) < 2 or self.hunt[1] is None or self.hunt[1] == self.place
 
-    def observe(self, store, key, tier='', hunt=None, place=None, method=None, choice=None):
+    def observe(self, store, key, tier='', hunt=None, place=None, method=None, choice=None, hunting=True):
         """Called at each decision on the map ``place``: write the encounters so far, then take the goal now
-        running, with the encounter method ``method`` of its hunt and what it trains (``choice``).
+        running, with the encounter method ``method`` of its hunt, what it trains (``choice``) and whether it
+        runs the hunt itself (``hunting``).
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
         its row. A hunt bound to another target, map or kind under the same key starts again, so one key
         held across two hunts never lends one's last battle to the other. One that only looks for something
         else, a partner catch that turned to a better copy, counts from there on the Stats page, and the
-        last battle health reads stays. The choice follows every decision, also under an unchanged key and
-        while the database is busy.
+        last battle health reads stays. ``choice`` and ``hunting`` follow every decision, also under an unchanged
+        key and while the database is busy. The page reads on another thread, so all of it changes under the store's
+        lock, which the page's read holds too (statistics.running_hunt).
         """
-        self.choice = choice
-        self.flush(store)
-        self.place = place
-        method = method if hunt else None
-        if key == self.key:
-            if (hunt or ())[:3] != (self.hunt or ())[:3]:
-                self.last = frame(store)
-            if (hunt, method) != (self.hunt, self.method):
-                self.ended(store)
-                self.began(store, hunt, method)
-            self.hunt = hunt
-            return
-        if self.key:
-            try:
-                write(store, 'goal', goal=self.key, tier=self.tier)
-            except Exception as error:
-                if not busy(error):
-                    raise
-                log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
+        with getattr(store, 'lock', None) or nullcontext():
+            self.choice, self.hunting = choice, hunting
+            self.flush(store)
+            self.place = place
+            method = method if hunt else None
+            if key == self.key:
+                if (hunt or ())[:3] != (self.hunt or ())[:3]:
+                    self.last = frame(store)
+                if (hunt, method) != (self.hunt, self.method):
+                    self.ended(store)
+                    self.began(store, key, hunt, method)
                 return
-        self.ended(store)
-        self.key, self.tier, self.hunt = key, tier, hunt
-        self.began(store, hunt, method)
-        resumed, self.resumed = self.resumed, None
-        same = resumed is not None and resumed['key'] == key
-        last = resumed.get('last') if same else None
-        self.last = frame(store) if last is None else last
-        if same and hunt and resumed.get('base') and same_hunt(resumed.get('hunt'), hunt):
-            self.base = resumed['base']
+            if self.key:
+                try:
+                    write(store, 'goal', goal=self.key, tier=self.tier)
+                except Exception as error:
+                    if not busy(error):
+                        raise
+                    log.warning('The goal row for %s waits for the next decision, the database was busy: %s',
+                                self.key, error)
+                    return
+            self.ended(store)
+            self.tier = tier
+            self.began(store, key, hunt, method)
+            resumed, self.resumed = self.resumed, None
+            same = resumed is not None and resumed['key'] == key
+            last = resumed.get('last') if same else None
+            self.last = frame(store) if last is None else last
+            if same and hunt and resumed.get('base') and same_hunt(resumed.get('hunt'), hunt):
+                self.base = resumed['base']
 
-    def began(self, store, hunt, method):
-        """A hunt by ``method`` starts now, or no hunt runs, with no battle counted yet, and none of what its
-        key counted before it (base)."""
-        self.method, self.start, self.battles, self.base = method, frame(store) if hunt else None, [0, None, None], None
+    def began(self, store, key, hunt, method):
+        """``hunt`` by ``method`` starts now under ``key``, or no hunt runs, with no battle counted yet, and none
+        of what the key counted before it (base)."""
+        base = None
         if hunt:
             try:
-                self.base = self.counted(store, self.key)
+                base = self.counted(store, key)
             except Exception:
                 # A count for the Stats page must never cost the run its decision.
-                self.base = [None, None]
-                log.exception('Cannot read what %s counted before its hunt began', self.key)
+                base = [None, None]
+                log.exception('Cannot read what %s counted before its hunt began', key)
+        self.key, self.hunt, self.method, self.base = key, hunt, method, base
+        self.start, self.battles = frame(store) if hunt else None, [0, None, None]
 
     def counted(self, store, key):
         """The wild battles counted under the goal ``key``, written to ``encounter_counts`` or pending, and how
@@ -460,10 +477,11 @@ class GoalWatch:
             return None
         with store.reading() as db:
             encounters, met = goal_encounters(db, key)
-        for goal, _, aim, found in list(self.pending):
-            if goal == key:
-                encounters += 1
-                met += bool(aim) and aim[0] in (None, found)
+            # Under the same lock as the rows, since flush moves these to them.
+            for goal, _, aim, found in list(self.pending):
+                if goal == key:
+                    encounters += 1
+                    met += bool(aim) and aim[0] in (None, found)
         return [encounters, met]
 
     def ended(self, store):
@@ -489,36 +507,38 @@ class GoalWatch:
             row = counts.setdefault((goal, hour), [0, 0])
             row[0] += 1
             row[1] += bool(hunt) and hunt[0] in (None, species)
-        pending, self.pending = self.pending, []
+        pending = self.pending
         try:
             with store.transaction() as db:
+                self.pending = []
                 for (goal, hour), row in counts.items():
                     add_encounters(db, goal, hour, *row)
         except Exception as error:
             if not busy(error):
                 raise
-            self.pending = pending + self.pending
+            self.pending = pending
             log.warning('%d encounters wait for the next decision, the database was busy: %s', len(pending), error)
 
     def loaded(self, goal):
-        """A checkpoint load: what the last decision trained goes, and the next decision records its own.
+        """A checkpoint load: what the last decision trained or hunted goes, and the next decision records its own.
         ``goal`` is the one the policy still holds from before the load. A save made in a battle keeps it
-        until the battle ends, and it names nothing until then (trains)."""
-        self.choice, self.stale = None, goal
+        until the battle ends, and it names nothing until then (doing)."""
+        self.choice, self.hunting, self.stale = None, False, goal
 
-    def trains(self, goal):
-        """What a decision's running ``goal`` trains (Choice), or None, as for a goal a load left behind."""
+    def doing(self, goal, hunts):
+        """What a decision's running ``goal`` does, as ``observe`` takes it: what it trains (Choice), or None, and
+        whether its key is one of ``hunts``, the generation's own. A goal a load left behind does neither."""
         if goal is self.stale:
-            return None
+            return {'choice': None, 'hunting': False}
         self.stale = None
-        return getattr(goal, 'choice', None)
+        return {'choice': getattr(goal, 'choice', None), 'hunting': getattr(goal, 'key', None) in hunts}
 
     def restart(self):
-        """A new game: no encounters or kept copies of the old one carry over."""
-        self.pending, self.expected = [], {}
-        self.last, self.step, self.resumed, self.choice = None, None, None, None
-        # The new game empties encounter_counts (state/domains.py), so nothing counted before is left out.
-        self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
+        """A new game (Store.restart): only the emulator's hook stays, and nothing the old game ran, met or
+        counted."""
+        readiness = self.readiness
+        self.__init__()
+        self.readiness = readiness
 
 
 def union(seen, flags):

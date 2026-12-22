@@ -108,17 +108,16 @@ def test_a_type_rows_best_hit_is_its_holders_own_and_breaks_a_power_tie():
 
 
 def test_history_rates_the_party_and_pc_without_the_day_care():
-    """The live type table and the Battle Power chart's stated scope are the party and the PC, so those gauges
-    leave out the Pokémon at the Day Care. The held count still has it."""
+    """The live counts, the type table and the Battle Power chart's stated scope are the party and the PC, so
+    those gauges leave out the Pokémon at the Day Care."""
     from pokecore.formulas import experience_at
     from pokesim.strategy_data import SPECIES
     leaf = replace(individual(), moves=(75, 33, 0, 0))
     inside = StoredMon(None, 0, 153, 80, 'BIG', (75, 33, 0, 0), experience_at(80, SPECIES[153]['growth']),
                        (15,) * 5, (0,) * 5, 100)
     walking, alone = (statistics.collection(snap(party=(leaf,), daycare=mon)) for mon in (inside, None))
-    for gauge in ('strongest_six_battle_power', 'best_thirty_battle_power', 'type_power'):
+    for gauge in ('held', 'high_quality_held', 'strongest_six_battle_power', 'best_thirty_battle_power', 'type_power'):
         assert walking[gauge] == alone[gauge] is not None, gauge
-    assert (walking['held'], alone['held']) == (2, 1)
 
 
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
@@ -576,7 +575,7 @@ def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_pat
     # One entry of each kind, newest first, up to MOMENTS of them.
     assert titles('month') == titles('week') + ['Togepi hatched from its Egg']
     assert titles('last') == ['Caught Scyther!']
-    assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title'}
+    assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title', 'species_dex'}
     # Each kind is one lookup in its index, however long the journal grows.
     lookups = [sql for sql in statements if 'priority >= 4' in sql]
     assert len(lookups) == len(journal.HIGHLIGHT_TYPES)
@@ -615,3 +614,18 @@ def test_stats_route_draws_each_moment_with_its_species(tmp_path):
         '/api/statistics').json()['recent']['day']['moments']
     assert [(row['title'], row.get('species_dex')) for row in moments] == [
         ('Caught Scyther!', 123), ('Traded Abra for Mr. Mime', None), ('Pidgeotto evolved into Pidgeot!', 18)]
+
+
+def test_stats_route_draws_a_trade_moment_with_the_pokemon_received(tmp_path):
+    """A trade's title holds nicknames, so its species comes from what the exchange recorded."""
+    import time
+    from pokesim.runtime.participant import _trade_story
+    store = Store(tmp_path)
+    abra, mime = ({'nick': nick, 'name': name, 'species': species, 'level': 20, 'trainer': 'BLUE'}
+                  for nick, name, species in [('SPARKY', 'Abra', 148), ('MIMEY', 'Mr. Mime', 42)])
+    title, body, detail = _trade_story({'outgoing_display': abra, 'incoming_display': mime})
+    with store.db as db:
+        journal.add(db, time.time() - 60, 'trade', title, body, 1, 4, '', detail=json.dumps(detail))
+    (row,) = TestClient(create_app(SimpleNamespace(status=lambda: {}), store)).get(
+        '/api/statistics').json()['recent']['day']['moments']
+    assert (row['title'], row['species_dex']) == ('Traded SPARKY for MIMEY', 122)

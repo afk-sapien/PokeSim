@@ -29,7 +29,8 @@ VBLANK = 0x0040  # The VBlank interrupt vector, the same in all six games.
 HUNTS = frozenset({'collection_hunt', 'collection_fish', 'collection_field', 'collect_hunt'})
 TRAINING = frozenset({'collection_train', 'collect_train'})
 # The reason a Red, Blue or Yellow hunt gives for its trip, and the hunt kind it stands for.
-GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'more chances to find high DV partners': 'quality',
+GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'a partner an in-game trade needs': 'partner',
+                 'more chances to find high DV partners': 'quality',
                  'another partner for the collection': 'repeat', 'a missing Pokédex entry': 'completion'}
 # The gate plays 30 game minutes from every rung on each of three goal seeds and judges the rung on the
 # three runs together: how many stalled, and the mean errors, story milestones and wasted share. One seed

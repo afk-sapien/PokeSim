@@ -173,11 +173,7 @@ def library(tmp_path, monkeypatch):
             row = manager.registry.create(name, version, {}, identifier())
             manager.registry.transition(row['id'], state, 'test setup',
                                         error='The cartridge file changed since it was added' if state == 'failed' else None,
-                                        summary={'activity': 'Cerulean Cave Basement Floor Two', 'league_rewards': {'wins': 9_297},
-                                                 'recent_activity': [{'time': 1790700000 - i * 60, 'message': message} for i, message in
-                                                                     enumerate(['Caught a wild THUNDERPAW on Route 24',
-                                                                                'Entered the Hall of Fame again',
-                                                                                'Beat Cooltrainer Samantha'])]})
+                                        summary={'collection': {'played_hours': 129_412, 'played_at_least': True}})
             # One stopped adventure waits in the archive, so the Archived view is audited too.
             if name == 'Silver Rival Rematches':
                 manager.registry.update(row['id'], archived=True)

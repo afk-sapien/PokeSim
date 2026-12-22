@@ -35,6 +35,8 @@ def test_red_blue_and_yellow_hunts_read_the_title_and_reason():
         ('collect_hunt quality Pikachu', 'Find Pikachu for more chances to find high DV partners')
     missing = SimpleNamespace(key='collect_hunt', title='Find Abra', reason='Search Route 24 for a missing Pokédex entry')
     assert row(missing.key, describe(missing))[0] == 'collect_hunt completion Abra'
+    trade = SimpleNamespace(key='collect_hunt', title='Find Abra', reason='Search Route 24 for a partner an in-game trade needs')
+    assert row(trade.key, describe(trade))[0] == 'collect_hunt partner Abra'
 
 
 def test_training_splits_by_trainee_and_other_goals_keep_their_key():
