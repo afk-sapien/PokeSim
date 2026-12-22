@@ -14,6 +14,7 @@ SPECIES_TYPES = ('catch', 'obtain', 'hatch', 'evolve', 'level', 'day_care')
 PATTERNS = (
     re.compile(r'^Caught (?:the legendary )?(.+?)!?$'),
     re.compile(r'^Got (.+?)!?$'),
+    re.compile(r'^Received (.+?) from (?:a|the) custom PokeSim '),
     re.compile(r'^(.+?) joined the Pok[eé]dex$'),
     re.compile(r'^(.+?) hatched from its Egg$'),
     re.compile(r'^.+? evolved into (.+?)!?$'),

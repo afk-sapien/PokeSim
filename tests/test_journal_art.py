@@ -13,6 +13,12 @@ def test_entries_about_one_pokemon_name_its_species():
         assert annotate({'type': kind, 'title': title}, INDEX)['species_dex'] == dex, title
 
 
+def test_a_received_gift_names_its_species():
+    from pokesim.gen2.rewards import gift_title
+    for title in (gift_title('Eevee'), 'Received Eevee from the custom PokeSim event'):
+        assert annotate({'type': 'obtain', 'title': title}, INDEX).get('species_dex') == 133, title
+
+
 def test_other_entries_and_nicknames_are_left_alone():
     assert 'species_dex' not in annotate({'type': 'badge', 'title': 'Got EEVEE!'}, INDEX)
     assert 'species_dex' not in annotate({'type': 'level', 'title': 'SPARKY grew to level 40'}, INDEX)

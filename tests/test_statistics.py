@@ -576,7 +576,7 @@ def test_recent_moments_name_one_entry_of_each_kind_by_priority_then_age(tmp_pat
     # One entry of each kind, newest first, up to MOMENTS of them.
     assert titles('month') == titles('week') + ['Togepi hatched from its Egg']
     assert titles('last') == ['Caught Scyther!']
-    assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title'}
+    assert set(periods['day']['moments'][0]) == {'id', 'ts', 'type', 'title', 'species_dex'}
     # Each kind is one lookup in its index, however long the journal grows.
     lookups = [sql for sql in statements if 'priority >= 4' in sql]
     assert len(lookups) == len(journal.HIGHLIGHT_TYPES)
@@ -615,3 +615,18 @@ def test_stats_route_draws_each_moment_with_its_species(tmp_path):
         '/api/statistics').json()['recent']['day']['moments']
     assert [(row['title'], row.get('species_dex')) for row in moments] == [
         ('Caught Scyther!', 123), ('Traded Abra for Mr. Mime', None), ('Pidgeotto evolved into Pidgeot!', 18)]
+
+
+def test_stats_route_draws_a_trade_moment_with_the_pokemon_received(tmp_path):
+    """A trade's title holds nicknames, so its species comes from what the exchange recorded."""
+    import time
+    from pokesim.runtime.participant import _trade_story
+    store = Store(tmp_path)
+    abra, mime = ({'nick': nick, 'name': name, 'species': species, 'level': 20, 'trainer': 'BLUE'}
+                  for nick, name, species in [('SPARKY', 'Abra', 148), ('MIMEY', 'Mr. Mime', 42)])
+    title, body, detail = _trade_story({'outgoing_display': abra, 'incoming_display': mime})
+    with store.db as db:
+        journal.add(db, time.time() - 60, 'trade', title, body, 1, 4, '', detail=json.dumps(detail))
+    (row,) = TestClient(create_app(SimpleNamespace(status=lambda: {}), store)).get(
+        '/api/statistics').json()['recent']['day']['moments']
+    assert (row['title'], row['species_dex']) == ('Traded SPARKY for MIMEY', 122)

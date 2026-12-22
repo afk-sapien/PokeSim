@@ -24,7 +24,7 @@ def moments(rows, cutoff):
     shown newest first. ``rows`` holds one entry of each type, so no two are of a kind."""
     chosen = sorted((row for row in rows if row['ts'] >= cutoff),
                     key=lambda row: (row['priority'], row['ts']), reverse=True)[:MOMENTS]
-    return [{'id': row['id'], 'ts': row['ts'], 'type': row['type'], 'title': row['title']}
+    return [{key: row[key] for key in ('id', 'ts', 'type', 'title', 'species_dex')}
             for row in sorted(chosen, key=lambda row: row['ts'], reverse=True)]
 
 

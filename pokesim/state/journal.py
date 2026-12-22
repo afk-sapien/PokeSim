@@ -42,10 +42,12 @@ LEAGUE_GIFTS = "(title LIKE '% for League reward #%' OR title LIKE 'Received % f
 
 
 def newest_highlights(db, since):
-    """(id, ts, type, title, priority) of the newest entry of each HIGHLIGHT_TYPES type dated ``since`` or
-    later, League gifts aside. Each type is one lookup in the events_highlights index, however long the
-    journal, and an older gift of another kind still counts when League gifts came after it."""
-    rows = (db.execute(f'SELECT id, ts, type, title, priority FROM events WHERE type = ? AND {HIGHLIGHTS} '
+    """(id, ts, type, title, priority, species_dex) of the newest entry of each HIGHLIGHT_TYPES type dated
+    ``since`` or later, League gifts aside. ``species_dex`` is the Pokémon a trade's detail says arrived. Each
+    type is one lookup in the events_highlights index, however long the journal, and an older gift of another
+    kind still counts when League gifts came after it."""
+    received = "CASE WHEN json_valid(detail) THEN json_extract(detail, '$.received.dex') END AS species_dex"
+    rows = (db.execute(f'SELECT id, ts, type, title, priority, {received} FROM events WHERE type = ? AND {HIGHLIGHTS} '
                        f'AND ts >= ? {"AND NOT " + LEAGUE_GIFTS if kind == "obtain" else ""} '
                        'ORDER BY ts DESC LIMIT 1', (kind, since)).fetchone() for kind in HIGHLIGHT_TYPES)
     return [row for row in rows if row]

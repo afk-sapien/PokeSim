@@ -680,7 +680,9 @@ def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, wi
     assert moments.first.get_attribute('href').endswith(f'/events/{caught}')
     expect(moments.first.locator('img')).to_have_attribute('src', re.compile(r'/sprites/123\.png'))
     expect(moments.nth(1)).to_contain_text('Boulder Badge')
+    # A badge is about no Pokémon, so its row keeps the titles in line and draws no empty tile.
     expect(moments.nth(1).locator('img')).to_have_count(0)
+    expect(moments.nth(1).locator('.ov-spr')).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     expect(page.locator('#recent-moments-empty')).to_be_hidden()
     page.get_by_role('button', name='24 hours').click()
     expect(moments).to_have_count(1)
