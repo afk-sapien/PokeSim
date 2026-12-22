@@ -1365,12 +1365,13 @@ class Coordinator:
         # cannot take what the others collect for it. Live, a postgame Gold run spent two game hours
         # catching the same species for a stuck Red that never traded, and each copy left in a trade
         # with another game instead.
+        inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories]
         self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, paired)
         self.refused_species = {side: until for side, until in self.refused_species.items() if until > now}
         refused = self.refused_species
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
-        inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories
+        inventories = [(aid, inv) for aid, inv in inventories
                        if settings[aid]['enabled'] and time.time() - last.get(aid, 0) >= COOLDOWN_SECONDS
                        and aid not in waiting]
         candidates = []

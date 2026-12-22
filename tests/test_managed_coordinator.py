@@ -1264,6 +1264,33 @@ def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
     assert setup.peers[left].collection_payload['supply'] == []
 
 
+@pytest.mark.parametrize('barred', ['shiny', 'failing', 'vanished', 'chosen'])
+def test_a_pokemon_automatic_trading_leaves_out_is_no_supply(setup, barred):
+    """A Gen II store purchase waits while a linked game offers the species it would buy, so a
+    Pokémon no automatic trade will bring must not hold it back."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    assert c.schedule_once()['phase'] == 'completed'
+    assert setup.peers[left].collection_payload['supply'] == [2]
+    if barred == 'shiny':
+        setup.peers[right].offer = {'shiny': True}
+    elif barred == 'failing':
+        setup.peers[right].key = 'fails'
+        for index in range(2):
+            row = c.propose({**setup.data, 'left_key': '0', 'right_key': 'fails', 'request_id': identifier()})
+            registry.update_transaction(row['id'], phase='aborted', decision='ABORT', error='The same refusal')
+    elif barred == 'vanished':
+        c.ineligible = {(right, '1'): time.monotonic() + 60}
+    else:
+        setup.manager.auth_mode = 'accounts'
+        registry.trade_offers = lambda *args, **kwargs: [
+            {'from_id': right, 'from_key': '1', 'to_id': left, 'to_key': None}]
+    assert c.schedule_once() is None
+    assert setup.peers[left].collection_payload['supply'] == []
+    # The game is still asked to collect what the other misses.
+    assert '2' in setup.peers[right].collection_requests
+
+
 def test_collection_demand_passes_every_other_adventures_trainer_id(setup):
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.coordinator._refresh_collection_demand([
