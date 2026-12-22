@@ -151,6 +151,14 @@ def test_the_page_shows_the_goal_a_gen1_decision_made(red, method, project, held
     assert shown(emu, store) == page
 
 
+def test_a_gen1_trade_partner_hunt_says_it_is_for_the_trade(red):
+    """The reason beside the hunt agrees with its kind, and nothing else about the goal differs."""
+    plain, partner_hunt = (decide_red(red[0], project_of('grass', dv_hunt=True, **extra)) for extra in ({}, {'partner': True}))
+    assert plain.reason.endswith('for more chances to find high DV partners')
+    assert partner_hunt.reason.endswith('for a partner an in-game trade needs')
+    assert partner_hunt == replace(plain, reason=partner_hunt.reason)
+
+
 def test_the_page_shows_the_partner_a_gen1_errand_trains(red):
     """The errand that gives a promising partner some experience trains it to its next level."""
     from pokesim.policies.progression import Goal

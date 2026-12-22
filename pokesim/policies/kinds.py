@@ -181,6 +181,7 @@ class Hunt(Kind):
         sid = p.get('species')
         points = c.tiles(p)
         purpose = ('a partner another adventure needs' if view.collection.demand().get(c.dex(sid), 0)
+                   else 'a partner an in-game trade needs' if p.get('partner')
                    else 'more chances to find high DV partners' if p.get('dv_hunt')
                    else 'another partner for the collection' if p.get('repeat') else 'a missing Pokédex entry')
         # Every hunt runs from the battles it cannot catch from (planner design S5): Pokédex, partner,
