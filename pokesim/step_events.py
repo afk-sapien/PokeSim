@@ -122,6 +122,16 @@ def new_clock(total, every, fossil='helix', dojo=106):
     return {'next_at': total + every, 'interval': every, 'cycle': 0, 'choice': fossil, 'dojo': dojo}
 
 
+def eligible(default, row, snapshot, memory):
+    """Whether this game has reached the activity, so its clock counts. ``row`` is its claim, if it has one.
+    A restart clears the claims and keeps the clocks, so a new game's activity waits for its story."""
+    if row is not None:
+        return True
+    if default.key == 'fossil':
+        return bool(snapshot.owned & {138, 139, 140, 141, 142})
+    return any(read(memory, bit) for bit in default.done)
+
+
 def observe(store, snapshot, memory, keeps=None):
     """Open, close and journal each activity's walking return, and say whether the cartridge changed.
 
@@ -152,13 +162,8 @@ def observe(store, snapshot, memory, keeps=None):
         for default in activities(fossil, dojo):
             clock, row = clocks.get(default.key), found.get(default.key)
             state = row['state'] if row else None
-            if row is None:
-                # The claims reset on restart, so a new game's activity waits for its story.
-                eligible = any(read(memory, bit) for bit in default.done)
-                if default.key == 'fossil':
-                    eligible = bool(snapshot.owned & {138, 139, 140, 141, 142})
-                if not eligible:
-                    continue
+            if not eligible(default, row, snapshot, memory):
+                continue
             if clock is None:
                 clock = clocks[default.key] = new_clock(total, every, fossil, dojo)
             spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == default.key)
@@ -275,6 +280,32 @@ def available(store):
             spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == key)
             rows[key] = {'dex': spec.dex, 'room': spec.room, 'item': spec.item, 'delivered_at': row['delivered_at']}
     return rows
+
+
+def next_return(store, snapshot, memory):
+    """The return whose walking clock ends first, as its name and the steps left, or None when no clock runs.
+    A clock that ended waits for a visit or a League win, not for steps. One the last game left brings
+    this game nothing until it is eligible."""
+    from . import legendary_returns, mew_returns
+    walking = store.get(STEPS) or {}
+    if not walking.get('available'):
+        return None
+    clocks = []
+    if getattr(config, 'EVENT_RETURN_STEPS', 100000):
+        found = return_claims.kept_events(store)
+        for key, clock in (store.get(KEY) or {}).get('clocks', {}).items():
+            spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == key)
+            if eligible(spec, found.get(key), snapshot, memory):
+                clocks.append((clock['next_at'], spec.name))
+    if (legendary_returns.interval() and (legends := store.get(legendary_returns.KEY))
+            and legendary_returns.eligible(snapshot, return_claims.kept_rows(store))):
+        clocks.append((legends['next_at'], 'legendary return'))
+    mew = store.get(mew_returns.KEY) if mew_returns.status(store)['enabled'] else None
+    if mew and mew_returns.eligible(store, snapshot) and mew['next_at'] is not None and mew['armed_after_win'] is None:
+        clocks.append((mew['next_at'], 'Mew return'))
+    total = walking.get('total', 0)
+    at, name = min((clock for clock in clocks if clock[0] > total), default=(None, None))
+    return None if at is None else {'name': name, 'steps': at - total}
 
 
 def status(store):

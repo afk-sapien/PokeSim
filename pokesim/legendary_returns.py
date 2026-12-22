@@ -66,7 +66,9 @@ class StepTracker:
 
     def completed(self, pb):
         # This instruction runs once per completed, nonscripted walking tile.
+        from .progress_events import stepped
         self.value['total'] += 1
+        stepped(self.store)
         intervals = (interval(), getattr(config, 'EVENT_RETURN_STEPS', 100000),
                      getattr(config, 'MEW_RETURN_STEPS', 1000000))
         if any(every and self.value['total'] % every == 0 for every in intervals):
@@ -87,6 +89,11 @@ def encounter_flags(memory, room, obj, flag, *, hidden):
         (Flag(W_EVENT_FLAGS, EVENTS[flag]), hidden),
         (Flag(W_TOGGLE_OBJECT_FLAGS, DATA['toggle_objects'].index([room, obj])), hidden),
     )))
+
+
+def eligible(snapshot, found):
+    """The legendaries a walking milestone brings back in this game: the owned ones and those with a claim in ``found``."""
+    return [dex for dex, _, _, _ in ENCOUNTERS if dex in snapshot.owned or dex in found]
 
 
 def observe(store, snapshot, memory):
@@ -117,7 +124,7 @@ def observe(store, snapshot, memory):
             passed = 1 + (total - value['next_at']) // every
             value['cycle'] += passed
             value['next_at'] += passed * every
-            return_claims.earn(db, [dex for dex, _, _, _ in ENCOUNTERS if dex in snapshot.owned or dex in found], now)
+            return_claims.earn(db, eligible(snapshot, found), now)
             found = return_claims.rows(db)
             updated = True
         if not snapshot.in_battle and not snapshot.textbox and not snapshot.start_menu:
