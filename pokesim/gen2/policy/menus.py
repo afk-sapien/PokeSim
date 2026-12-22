@@ -27,6 +27,9 @@ class MenuPart:
                 self.block(menu, box)
                 self.menu = None
                 return self.refused('A release chose a Pokémon the PC values keep')
+        from ..npc_trades import Trade, kept_back
+        if isinstance(menu, Trade) and kept_back(self, snapshot, menu):
+            menu.leave()
         self.menu_steps += 1
         limit = self.MENU_STEP_LIMITS.get(name, self.MENU_STEP_LIMIT)
         if self.menu_steps > limit:

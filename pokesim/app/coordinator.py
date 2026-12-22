@@ -305,6 +305,22 @@ def travel_failures(history, now=None):
     return out
 
 
+def end_cable_worker(process):
+    """Stop a cable worker that still runs. One blocked in the kernel outlives even a kill, and that
+    must not replace the session's own result or keep a shutdown from waiting for the scheduler."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            log.warning('A cable worker is still running after it was killed')
+
+
 class Coordinator:
     def __init__(self, manager):
         self.manager = manager
@@ -982,13 +998,7 @@ class Coordinator:
         finally:
             if process.stdin:
                 process.stdin.close()
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=3)
+            end_cable_worker(process)
             reader.join(timeout=2)
             try:
                 CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
@@ -1048,13 +1058,14 @@ class Coordinator:
                     row = self.registry.update_transaction(tid, decision='COMMIT', phase='committed', result=manifest, error=None)
                 return self._recover(row)
             except Exception as error:
-                row = self.registry.transaction(tid)
-                if row['decision'] is None:
-                    row = self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error=str(error))
-                elif row['decision'] == 'ABORT' and row.get('error'):
-                    pass    # Keep the reason the exchange was stopped for, such as an owner cancel.
-                else:
-                    self.registry.update_transaction(tid, error=str(error))
+                with self.guard:    # A cancel reads and writes the exchange under it too.
+                    row = self.registry.transaction(tid)
+                    if row['decision'] is None:
+                        row = self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error=str(error))
+                    elif row['decision'] == 'ABORT' and row.get('error'):
+                        pass    # Keep the reason the exchange was stopped for, such as an owner cancel.
+                    else:
+                        self.registry.update_transaction(tid, error=str(error))
                 try:
                     return self._recover(row)
                 except Exception as recovery_error:
@@ -1160,10 +1171,11 @@ class Coordinator:
         A game that cannot take the abort says nothing about why the exchange failed, and the history
         and both failure backoffs read that first reason, so a later error is only logged.
         """
-        first = self.registry.transaction(tid).get('error')
-        if first:
-            log.warning('Exchange %s is still recovering: %s', tid, error)
-        return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
+        with self.guard:
+            first = self.registry.transaction(tid).get('error')
+            if first:
+                log.warning('Exchange %s is still recovering: %s', tid, error)
+            return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
 
     def recovery_delay(self, tid):
         """Back off a repeatedly failing recovery instead of retrying twice a minute forever.
@@ -1187,7 +1199,10 @@ class Coordinator:
                 raise Conflict('This exchange is committed and must finish recovery')
             if row['phase'] in TERMINAL:
                 return row
-            self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error='Cancelled by the owner')
+            # An exchange already stopped keeps its first reason, which both failure backoffs read.
+            first = row['error'] if row['decision'] == 'ABORT' else None
+            self.registry.update_transaction(tid, decision='ABORT', phase='aborting',
+                                             error=first or 'Cancelled by the owner')
         self._wake_settles()
         with self.process_guard:
             if self.process and self.process.poll() is None:
@@ -1212,7 +1227,8 @@ class Coordinator:
         A game in ``left_out`` is one automatic trading leaves out entirely for now, so it can neither
         take a Pokémon collected for it nor send one. It is still asked to collect for the others.
         ``paired(aid, peer)`` says whether automatic trading may pair two games now. Only such a peer's
-        offers count as supply, since a store purchase waiting on any other offer waits in vain.
+        offers count as supply, and only while the game has one of its own to give back for them, since
+        a store purchase waiting on any other offer waits in vain.
         """
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
@@ -1224,7 +1240,7 @@ class Coordinator:
             supply = sorted({dex for peer, inv in inventories if peer != aid and peer not in left_out
                              and (paired is None or paired(aid, peer))
                              for offer in inv.get('offers', [])
-                             if self._compatible_pair(inventory, inv, {'time_capsule_compatible': True}, offer)
+                             if any(self._compatible_pair(inventory, inv, give, offer) for give in inventory.get('offers', []))
                              and (dex := self._offer_for(offer, inventory).get('arrived_dex', offer.get('dex')))
                              in missing[aid]})
             # Every other linked adventure's trainer, so this one may release the copies they traded it.
@@ -1352,12 +1368,13 @@ class Coordinator:
         # cannot take what the others collect for it. Live, a postgame Gold run spent two game hours
         # catching the same species for a stuck Red that never traded, and each copy left in a trade
         # with another game instead.
+        inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories]
         self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, paired)
         self.refused_species = {side: until for side, until in self.refused_species.items() if until > now}
         refused = self.refused_species
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
-        inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories
+        inventories = [(aid, inv) for aid, inv in inventories
                        if settings[aid]['enabled'] and time.time() - last.get(aid, 0) >= COOLDOWN_SECONDS
                        and aid not in waiting]
         candidates = []
@@ -1790,23 +1807,6 @@ class Coordinator:
                 self._manual_save(entries)
         return self.manual_status(mid)
 
-    def cancel_manual(self, mid):
-        """Cancel a chosen trade before it commits. A committed trade always finishes."""
-        with self.manual_guard:
-            entries = self._manual_entries()
-            entry = next((item for item in entries if item['id'] == mid), None)
-            if entry is None:
-                raise NotFound('Manual trade not found')
-            state = entry['state']
-            if state == 'queued':
-                entry.update(state='cancelled', error='Cancelled by the owner', updated_at=time.time())
-            elif state == 'starting':
-                entry.update(cancel_requested=True, updated_at=time.time())
-            self._manual_save(entries)
-        if state == 'started':
-            self.cancel(mid)
-        return self.manual_status(mid)
-
     def start_scheduler(self):
         if self.scheduler and self.scheduler.is_alive():
             return
@@ -1853,14 +1853,8 @@ class Coordinator:
         self._wake_settles()
         with self.process_guard:
             process = self.process
-            if process and process.poll() is None:
-                process.terminate()
         if process:
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
+            end_cable_worker(process)
         if self.scheduler and self.scheduler is not threading.current_thread():
             self.scheduler.join(timeout=60)
             if self.scheduler.is_alive():

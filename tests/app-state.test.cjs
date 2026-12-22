@@ -28,7 +28,7 @@ function statsPage(state) {
     setInterval() {}, setTimeout, clearTimeout, URLSearchParams, console,
   })
   vm.runInContext(source, context)
-  return {elements, events}
+  return {elements, events, refresh: () => context.refreshState()}
 }
 
 const game = {map_name: 'Pallet Town', x: 1, y: 2, playtime: '1:02:03', owned: 4, seen: 9, badges: ['Boulder'], party: [], money: 3000}
@@ -37,6 +37,23 @@ test('a randomized adventure stays connected on a page without the share code', 
   const page = statsPage({version: '1', game, randomizer: {code: 'ABCD'}, paused: false})
   await settle()
   assert.equal(page.elements['#status'].textContent, 'Running')
+})
+
+test('a walk between expeditions shows its own goal and its count, and a planning gap keeps the last goal', async () => {
+  const strategy = (title, steps) => ({objective: {id: 'collect_plan', title, steps}, goal: {key: 'collect_plan', title}, reason: 'Nothing else is due'})
+  const answer = {version: '1', game, paused: false, strategy: strategy('Walk until the next Eevee gift, 12 steps to go', 12)}
+  const page = statsPage(answer)
+  await settle()
+  const shown = () => page.events.filter(event => event.type === 'pokesim:state').at(-1).detail
+  assert.equal(shown().planning, false)
+  assert.equal(shown().reason, 'Nothing else is due')
+  answer.strategy = strategy('Walk until the next Eevee gift, 5 steps to go', 5)
+  await page.refresh()
+  assert.equal(shown().objective.title, 'Walk until the next Eevee gift, 5 steps to go')
+  answer.strategy = strategy('Plan the next adventure project', null)
+  await page.refresh()
+  assert.equal(shown().planning, true)
+  assert.equal(shown().objective.title, 'Walk until the next Eevee gift, 5 steps to go')
 })
 
 test('each live answer reaches the page with the goal the Live page shows', async () => {

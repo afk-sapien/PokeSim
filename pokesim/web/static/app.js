@@ -43,7 +43,9 @@ function tradeArt(event) {
 // The planner passes through a gap between projects, and a decision tick can land on a League map
 // or the ceremony, so the raw objective flickers several times a minute. Hold the last real one:
 // a gap is not a new plan, and a title has to persist to replace the headline.
+// The walk between projects keeps the gap's id, and its steps left tell it apart.
 const PLANNING = 'collect_plan'
+const isGap = objective => objective?.id === PLANNING && objective.steps == null
 let speedBusy = false
 let currentSpeed = 1
 let shownObjective = null
@@ -61,8 +63,13 @@ function objectiveOf(strategy) {
 function steadyObjective(objective) {
   if (!objective) return shownObjective
   if (!shownObjective) { shownObjective = objective; return shownObjective }
-  if (objective.id === PLANNING) return shownObjective
-  if (objective.id === shownObjective.id) { pendingObjective = null; pendingSightings = 0; return shownObjective }
+  if (isGap(objective)) return shownObjective
+  if (objective.id === shownObjective.id) {
+    pendingObjective = null
+    pendingSightings = 0
+    if (objective.id === PLANNING) shownObjective = objective
+    return shownObjective
+  }
   if (pendingObjective && pendingObjective.id === objective.id) {
     pendingSightings += 1
     if (pendingSightings >= 2) {
@@ -352,7 +359,7 @@ async function refreshState() {
     const progress = state.progress
     const strategy = state.strategy
     const objective = objectiveOf(strategy)
-    const planning = objective?.id === PLANNING
+    const planning = isGap(objective)
     set('#progress-state', 'textContent', paused ? 'Paused' : planning ? 'Choosing what is next' : ({exploring: 'Exploring', making_progress: 'Making progress', recovering: 'Recovering', waiting: 'Waiting', stalled: 'Stuck?'}[progress?.state] || 'Exploring'))
     const achievement = progress?.last_achievement
     set('#last-achievement', 'textContent', achievement ? `Last achievement: ${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : 'Waiting for the first achievement.')

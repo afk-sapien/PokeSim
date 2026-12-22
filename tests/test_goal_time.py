@@ -32,6 +32,16 @@ def test_counts_survive_a_restart_and_a_long_gap_is_not_counted(tmp_path):
     assert result['current'] == {'key': 'hunt', 'label': 'Catch Pikachu', 'since': 11}
 
 
+def test_the_current_goal_shows_its_latest_title_and_keeps_its_start(tmp_path):
+    with closing(Store(tmp_path)) as store:
+        tracker = goal_time.GoalTime(store)
+        tracker.observe(('collect_plan', 'Plan the next adventure project'), {}, 100, now=10)
+        tracker.observe(('collect_plan', 'Walk until the next Snorlax, 60 steps to go'), {}, 130, now=11)
+        tracker.flush(now=12)
+        assert goal_time.status(store)['current'] == {
+            'key': 'collect_plan', 'label': 'Walk until the next Snorlax, 60 steps to go', 'since': 10}
+
+
 def test_each_stand_down_is_noted_once_and_a_rewind_is_not_one(tmp_path):
     with closing(Store(tmp_path)) as store:
         tracker = goal_time.GoalTime(store)

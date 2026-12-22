@@ -36,13 +36,16 @@ class Goal:
     # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
     # two goals that differ only here are equal.
     choice: object = field(default=None, compare=False, repr=False)
+    # The steps left to the return a walk between expeditions waits for, for the page. None for any other goal.
+    steps: int | None = None
 
     def facing_at(self, pos):
         return next((direction for m, x, y, direction in self.approaches if (m, x, y) == pos), self.facing)
 
     def to_dict(self):
         return {"id": self.key, "title": self.title, "reason": self.reason,
-                "targets": self.targets[:8], "target_count": len(self.targets), "facing": self.facing}
+                "targets": self.targets[:8], "target_count": len(self.targets), "facing": self.facing,
+                "steps": self.steps}
 
 
 def at(key, title, reason, map_name, x, y, facing=None):

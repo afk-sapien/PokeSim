@@ -634,14 +634,20 @@ def spare(host, watch, collection):
     the decision left it (live), and its own budget, three times its price, ends it before then (Gold,
     Silver and Crystal's standdown.spend, Red, Blue and Yellow's Kind.budget).
 
+    A charge with no record is the walk between expeditions. It is no hunt, so no cap or budget bounds it, only
+    the steps left to its return (GoalWatch.walking).
+
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
     clock = host.play_clock
     if charge:
         frames, key, pace, record = charge
-        if frames > 0 and key == watch.key and watch.healthy(clock.frames, pace):
-            clock.exempt += allowance(clock, live(collection, record), frames)
+        if frames > 0 and key == watch.key:
+            if record is None:
+                clock.exempt += frames if watch.walking(clock.frames) else 0
+            elif watch.healthy(clock.frames, pace):
+                clock.exempt += allowance(clock, live(collection, record), frames)
     clock.settled = clock.frames
 
 

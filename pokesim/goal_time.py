@@ -63,6 +63,9 @@ class GoalTime:
             current = value.get('current') or {}
             if current.get('key') != key:
                 value['current'] = {'key': key, 'label': label, 'since': now}
+            else:
+                # One goal's title can change while it runs, as a walk's steps left do.
+                current['label'] = label
             self.goal = (key, label)
         if now - self.last_flush >= FLUSH_SECONDS:
             self.flush(now)

@@ -244,6 +244,29 @@ def test_trade_task_answers_yes_then_picks_the_slot_and_stops_on_the_flag():
     assert task.step(menu, Mem(flags=0b10, cursor=2)) is None
 
 
+@pytest.mark.parametrize('kept_by', ['owner', 'plan'])
+def test_a_trade_under_way_backs_out_when_its_copy_is_kept_before_the_pick(kept_by):
+    from pokesim.gen2.policy.menus import MenuPart
+    from pokesim.gen2.release import _keys
+    bellsprout = mon(69, dvs=dvs(5, 6, 7, 8))
+    locks = {}
+    policy = MenuPart()
+    vars(policy).update(menu=Trade(1, KYLE.index), menu_ref=None, menu_steps=0, blocked={}, clock=0, result_ref=None,
+                        collection={'npc_trade': KYLE.index}, trade_preferences=lambda: locks)
+    party = [mon(155), bellsprout]
+    yes = SimpleNamespace(party=party, text='Want to trade?', tiles=['▶YES', ' NO'], active_box=0)
+    pick = SimpleNamespace(party=party, text='QUILAVA ♂ BELLSPROUT ♂ CANCEL Choose a #MON.', tiles=[], active_box=0)
+    assert policy.menu_step(yes, Mem()) == 'a'
+    assert policy.menu_step(pick, Mem(cursor=1)) == 'down'
+    if kept_by == 'owner':
+        locks[_keys(bellsprout)[0]] = {'state': 'locked'}
+    else:
+        policy.collection['breeding'] = {'parents': [[bellsprout.trainer_id, list(bellsprout.dvs)]]}
+    presses = [policy.menu_step(pick, Mem(cursor=2)) for _ in range(10)]
+    # B leaves the party list and then the conversation, and the task ends.
+    assert set(presses[:presses.index(None)]) == {'b'}
+
+
 def test_trade_task_ends_when_the_partner_leaves_its_slot():
     party = [mon(155), mon(69)]
     task = Trade(1, 1)
