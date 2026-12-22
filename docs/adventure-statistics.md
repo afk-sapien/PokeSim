@@ -167,6 +167,7 @@ Each history sample also keeps one Battle Power per opponent type, the most any
 one Pokémon held has against that type. Against each type lists them from the
 Pokémon held now: who answers each type best, with that Battle Power, and the most
 of a target's HP that Pokémon takes in a turn, where 99.6% is a one-hit knockout.
+On equal power the one with the better hit answers the type.
 Its tooltip counts how many Pokémon held reach that cap. The three types with the
 lowest power are named as the weakest, in the row heading and under Strongest. On
 equal power the lower best hit is weaker. When types still tie across third place,

@@ -534,7 +534,7 @@
         sprite(mon.dex)}<span>${esc(monName(mon))}<span class="ov-label">Lv ${esc(mon.level)}, ${esc(place(mon))}</span></span></span></td><td class="ov-r ov-num">${
         number(row.power)}</td><td class="ov-r ov-num" title="${esc(reach)}">${number(row.best_percent)}%</td></tr>`
     }).join('')
-    $('#type-note').textContent = `Power is Battle Power as if every opponent were that type. Best hit is the most of its HP one Pokémon held takes in a turn, and 99.6% is a one-hit knockout. Rated from the moves each one knows.${
+    $('#type-note').textContent = `Power is Battle Power as if every opponent were that type. Best hit is the most of its HP the Pokémon named takes in a turn, and 99.6% is a one-hit knockout. Rated from the moves each one knows.${
       view.partial ? ' Some Pokémon held cannot be rated yet.' : ''}`
   }
 

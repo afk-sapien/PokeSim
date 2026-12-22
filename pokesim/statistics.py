@@ -391,9 +391,9 @@ def type_view(game, outcomes, powers, names, species):
     ``outcomes(mon)`` gives a Pokémon's percent of HP per turn and ``powers(mon)`` its typed power against
     each reference type, in the order ``names()`` names them, asked only once something is rated. Both are
     None when it cannot be rated. Against
-    each type the table keeps the best typed power held and who holds it, the best percent of HP per turn
-    and how many held reach CAP. ``weakest`` names the weakest types as weakest_types picks them, the
-    weakest first.
+    each type the table keeps the best typed power held, who holds it and that holder's own percent of HP
+    per turn, which also breaks a tie on power, and how many held reach CAP. ``weakest`` names the weakest
+    types as weakest_types picks them, the weakest first.
     """
     rows = [mon for mon in held(game) if mon.get('species') in species]
     rated = [(mon, (value, powers(mon))) for mon in rows if (value := outcomes(mon)) is not None]
@@ -401,11 +401,10 @@ def type_view(game, outcomes, powers, names, species):
         return None
     types = []
     for index, name in enumerate(names()):
-        mon, (_, typed) = max(rated, key=lambda row: row[1][1][index])
-        percents = [values[index] for _, (values, _) in rated]
+        mon, (hits, typed) = max(rated, key=lambda row: (row[1][1][index], row[1][0][index]))
         types.append({'type': name, 'power': typed[index], 'holder': held_entry(mon, species, typed[index]),
-                      'best_percent': round(max(percents), 1),
-                      'at_cap': sum(round(percent, 1) >= CAP for percent in percents)})
+                      'best_percent': round(hits[index], 1),
+                      'at_cap': sum(round(values[index], 1) >= CAP for _, (values, _) in rated)})
     return {'types': types, 'weakest': weakest_types(types), 'partial': len(rated) < len(rows)}
 
 

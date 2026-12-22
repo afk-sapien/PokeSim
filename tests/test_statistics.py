@@ -93,6 +93,20 @@ def test_weakest_types_break_ties_by_best_hit_and_stop_at_a_tie_across_the_cut()
     assert statistics.weakest_types(rows(('Fire', 900, 99.6), ('Water', 900, 99.6))) == ['Fire', 'Water']
 
 
+def test_a_type_rows_best_hit_is_its_holders_own_and_breaks_a_power_tie():
+    species = {1: {'dex': 1}}
+    game = {'party': [{'species': 1, 'nick': nick, 'level': 50} for nick in 'ABCD']}
+    # A has the most power against Fire with a weak hit, and B the best hit. C and D tie on Water power.
+    ratings = {'A': ((60.0, 10.0), (900, 100)), 'B': ((99.6, 10.0), (700, 100)),
+               'C': ((10.0, 50.0), (100, 800)), 'D': ((10.0, 90.0), (100, 800))}
+    view = statistics.type_view(game, lambda mon: ratings[mon['nick']][0], lambda mon: ratings[mon['nick']][1],
+                                lambda: ['Fire', 'Water'], species)
+    assert [(row['holder']['name'], row['power'], row['best_percent']) for row in view['types']] == [
+        ('A', 900, 60.0), ('D', 800, 90.0)]
+    # The tooltip still counts every Pokémon held at the cap.
+    assert [row['at_cap'] for row in view['types']] == [1, 0]
+
+
 def test_history_rates_the_party_and_pc_without_the_day_care():
     """The live table and the chart's stated scope are the party and the PC, so the history leaves out the
     Pokémon at the Day Care."""
