@@ -171,7 +171,8 @@ On equal power the one with the better hit answers the type.
 Its tooltip counts how many Pokémon held reach that cap. The three types with the
 lowest power are named as the weakest, in the row heading and under Strongest. On
 equal power the lower best hit is weaker. When types still tie across third place,
-none of the tied types is named, so fewer than three may be.
+none of the tied types is named, so fewer than three may be. With none named, the
+row heading and Strongest name no weakest type.
 Only known moves count. Red, Blue and Yellow rate 15 types. Gold, Silver and
 Crystal add Dark and Steel.
 

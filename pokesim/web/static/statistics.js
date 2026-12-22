@@ -525,7 +525,8 @@
     $('#type-details').hidden = !view
     if (!view) return
     const weakest = new Set(view.weakest)
-    $('#type-summary').textContent = `Weakest against ${listed(view.weakest)}`
+    // A tie across third place names no weakest type, so the heading then names none, as the footer does.
+    $('#type-summary').textContent = view.weakest.length ? `Weakest against ${listed(view.weakest)}` : ''
     $('#type-list').innerHTML = view.types.map(row => {
       const mon = row.holder
       const reach = row.at_cap ? `${plural(row.at_cap, 'Pokémon held reaches', 'Pokémon held reach')} 99.6%, a one-hit knockout.`

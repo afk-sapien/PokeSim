@@ -84,6 +84,26 @@ def test_journal_entries_and_stats(page, game, width, theme):
     expect(page.locator('#events')).to_contain_text('Caught a partner')
 
 
+def test_the_type_table_claims_no_weakest_type_or_safety_it_cannot_show(page, game):
+    """A Magikarp that knows only Splash ties every type at zero, so no weakest type is named, and a best hit
+    under the cap is not proof against a one-hit knockout: accuracy lowers it too."""
+    url, _, _, _ = game
+    now = time.time()
+    holder = {'name': 'MAGIKARP', 'species': 'MAGIKARP', 'dex': 129, 'level': 5, 'value': 0, 'box': None}
+    types = [{'type': name, 'power': 0, 'holder': holder, 'best_percent': 0, 'at_cap': 0}
+             for name in ('Normal', 'Fire', 'Water', 'Grass')]
+    page.route('**/api/statistics', lambda route: route.fulfill(json={
+        'started_at': now - 3600, 'updated_at': now, 'current': {'captures': 1},
+        'history': [{'ts': now - 3600, 'captures': 1}, {'ts': now, 'captures': 1}],
+        'highlights': {'battle': {**holder, 'partial': False}, 'strongest': [holder]},
+        'types': {'types': types, 'weakest': [], 'partial': False}}))
+    page.goto(url + '/stats')
+    expect(page.locator('#type-details')).to_be_visible()
+    expect(page.locator('#type-list tr')).to_have_count(4)
+    expect(page.locator('#type-summary')).to_be_empty()
+    expect(page.locator('#rare-strong-foot')).not_to_contain_text('Weakest')
+
+
 @pytest.mark.parametrize('marathon, shown', [(None, False), ({}, True)])
 def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, shown):
     url, _, _, _ = game
