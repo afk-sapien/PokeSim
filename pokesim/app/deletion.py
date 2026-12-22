@@ -113,15 +113,18 @@ def deleted_if_cut_off(manager, aid):
 
     A process killed inside the block, by a deploy, a container stop or the OOM killer, leaves the
     deletion for the next start to finish (recover_deletions). Any other way out, an error included,
-    clears the mark."""
+    clears the mark. When the mark cannot be cleared, as on a full disk, the next start still deletes
+    the adventure, so it is refused like any other whose deletion began."""
     key = PREFIX + validate_id(aid)
     manager.registry.importing.add(aid)
     try:
         manager.registry.set_setting(key, {'complete': False})
-        yield
+        try:
+            yield
+        finally:
+            with manager.registry.lock, manager.registry.db:
+                manager.registry.db.execute('DELETE FROM settings WHERE key=?', (key,))
     finally:
-        with manager.registry.lock, manager.registry.db:
-            manager.registry.db.execute('DELETE FROM settings WHERE key=?', (key,))
         manager.registry.importing.discard(aid)
 
 

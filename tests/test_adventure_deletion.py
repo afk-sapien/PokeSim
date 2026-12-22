@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from test_managed_app import client, login
-from pokesim.app.deletion import delete_adventure, recover_deletions, PREFIX
+from pokesim.app.deletion import delete_adventure, deleted_if_cut_off, recover_deletions, PREFIX
 from pokesim.app.registry import identifier
 
 
@@ -146,6 +146,22 @@ def test_an_import_cut_off_and_not_yet_deleted_never_starts(tmp_path, monkeypatc
         started.assert_not_called()
     finally:
         manager.close()
+
+
+def test_an_import_whose_mark_cannot_be_cleared_is_refused(client):
+    """A full disk keeps the mark, so the next start deletes the import. It must not be played until then."""
+    _, manager = client
+    row, _ = adventure(manager, archived=False)
+    manager.registry.db.execute("CREATE TRIGGER full BEFORE DELETE ON settings "
+                                "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(Exception, match='disk full'):
+        with deleted_if_cut_off(manager, row['id']):
+            manager.registry.update(row['id'], name='Imported')
+    assert manager.registry.setting(PREFIX + row['id']) == {'complete': False}
+    with pytest.raises(ValueError, match='deleted'):
+        manager.registry.update(row['id'], name='Kept')
+    with pytest.raises(ValueError, match='deleted'):
+        manager.registry.request_lifecycle(row['id'], 'start', identifier())
 
 
 def test_a_restore_during_close_viewer_keeps_the_save_and_the_row(client, monkeypatch):
