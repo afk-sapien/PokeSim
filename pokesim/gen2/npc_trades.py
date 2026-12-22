@@ -40,17 +40,21 @@ def guarded(mon, keys):
     return bool(protected(KEEP if holds(keys, mon) else AUTO, mon.dvs))
 
 
+def item_stays(data, snapshot, item):
+    """Whether the held ``item`` cannot come off a copy, which then stays out of every trade here: the person
+    would keep the item (arrive). Mail has no place in the bag, and any other item needs room there."""
+    return bool(item) and (is_mail(item) or not fits(data, snapshot, item))
+
+
 def candidate(data, snapshot, trade, keys=frozenset()):
     """The copy to hand over: a party member or box copy that no plan depends on and the managed trade
     rule lets go (guarded). A party member that alone knows a field move stays, and one the policy would
     fetch a water HM partner for once it left goes only when no other copy can (field_keep). A copy that
-    holds an item goes after those that hold none, and only when the bag can take the item (arrive)."""
+    holds an item goes after those that hold none, and only when the item can come off (item_stays)."""
     party, owned = snapshot.party, fetched(snapshot)
     choices = []
     for mon in party + snapshot.stored:
-        if not qualifies(mon, trade) or guarded(mon, keys):
-            continue
-        if mon.held_item and (is_mail(mon.held_item) or not fits(data, snapshot, mon.held_item)):
+        if not qualifies(mon, trade) or guarded(mon, keys) or item_stays(data, snapshot, mon.held_item):
             continue
         refetched, sole = field_keep(data, party, mon, owned) if mon.box is None else (False, 0)
         if sole:
@@ -120,10 +124,10 @@ def _open(policy, snapshot, value, returned=frozenset()):
     return frozenset(wanted), tuple(held)
 
 
-def asks_for(policy, dex, dvs):
+def asks_for(policy, snapshot, dex, dvs, item=0):
     """Whether an open trade with no copy to hand over (plan) would take a wild ``dex`` with ``dvs``, whose
-    Attack and Speed set the gender one person asks for."""
-    if dex not in policy.collection.get('npc_requests', ()):
+    Attack and Speed set the gender one person asks for, once the ``item`` it holds comes off (item_stays)."""
+    if dex not in policy.collection.get('npc_requests', ()) or item_stays(policy.data, snapshot, item):
         return False
     gender = Mon.gender.fget(SimpleNamespace(data=policy.data, species=dex, dvs=dvs)) if dvs else None
     return any(qualifies({'species': dex, 'gender': gender}, trade) for trade in trades(policy.data.game))
