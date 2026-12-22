@@ -2,6 +2,7 @@
 import json
 import logging
 import sys
+import threading
 import time
 
 import pytest
@@ -118,6 +119,51 @@ def test_a_diagnostics_file_windows_will_not_write_leaves_the_session_result(set
     assert 'diagnostics.json' in caplog.text
 
 
+@pytest.fixture
+def unkillable(monkeypatch):
+    """Starts cable workers that outlive a kill, as one blocked in the kernel does, until the test ends."""
+    from pokesim.app import coordinator as module
+    popen = module.subprocess.Popen
+    started = []
+
+    class Stuck(popen):
+        def terminate(self):
+            pass
+
+        kill = terminate
+
+        def wait(self, timeout=None):
+            return super().wait(timeout=timeout and 0.01)
+
+    def start(command, **kwargs):
+        started.append(Stuck([sys.executable, '-c', 'import time; time.sleep(60)'], **kwargs))
+        return started[-1]
+    monkeypatch.setattr(module.subprocess, 'Popen', start)
+    yield start
+    for process in started:
+        popen.kill(process)
+        popen.wait(process)
+
+
+def test_a_cable_worker_that_outlives_its_kill_leaves_the_session_result(setup, unkillable):  # noqa: F811
+    c = setup.coordinator
+    c._run_cable = lambda row, plan: Coordinator._run_cable(c, row, plan)
+    c.session_timeout = 0
+    done = c.execute(c.propose(setup.data)['id'])
+    assert (done['phase'], done['error']) == ('aborted', 'Cable Club session exceeded its deadline')
+    assert c.process is None
+
+
+def test_closing_with_a_cable_worker_that_outlives_its_kill_still_ends_the_scheduler(setup, unkillable):  # noqa: F811
+    c = setup.coordinator
+    c.process = unkillable([])
+    ended = threading.Event()
+    c.scheduler = threading.Thread(target=lambda: ended.wait(0.2) or ended.set())
+    c.scheduler.start()
+    c.close()
+    assert ended.is_set()
+
+
 def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_failed(setup, monkeypatch, caplog):  # noqa: F811
     """Each session failed on its files, and one game could not take the abort the first two times.
     Once the abort lands, the history still names the files and both failures count towards the wait."""
@@ -144,6 +190,73 @@ def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_faile
     assert c.schedule_once() is None
     later()
     assert c.schedule_once()['phase'] == 'aborted'
+
+
+def test_cancelling_an_exchange_that_already_failed_keeps_why_it_failed(setup, monkeypatch):  # noqa: F811
+    """The owner cancels while one game still cannot take the abort of a failed session. The failure
+    counts towards the pair's wait as before, so the pair does not try again five minutes later."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+
+    def failed(row, plan):
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.peers[right].failures['abort'] = index
+        row = c.execute(tx['id'])
+    assert row['phase'] == 'recovering'
+    done = c.cancel(tx['id'])
+    assert (done['phase'], done['error']) == ('aborted', WINDOWS)
+    two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+
+
+@pytest.mark.parametrize('first', ['Cancelled by the owner', WINDOWS, 'Injected abort failure'])
+def test_a_cancel_and_a_failure_at_the_same_moment_keep_the_first_reason(setup, monkeypatch, first):  # noqa: F811
+    """The one that writes first has read the exchange and is held there while the other one runs."""
+    c, registry = setup.coordinator, setup.registry
+    tid = c.propose(setup.data)['id']
+    held, other_wrote, reasons = threading.Event(), threading.Event(), []
+    write = registry.update_transaction
+
+    def update(tid, **values):
+        reason = values.get('error')
+        if reason == first and not held.is_set():
+            held.set()
+            other_wrote.wait(0.5)
+        row = write(tid, **values)
+        if reason:
+            reasons.append(reason)
+            if reason != first:
+                other_wrote.set()
+        return row
+    monkeypatch.setattr(registry, 'update_transaction', update)
+
+    def cancel():
+        if first != 'Cancelled by the owner':
+            held.wait(5)
+        c.cancel(tid)
+    owner = threading.Thread(target=cancel)
+
+    def failed(row, plan):
+        owner.start()
+        if first == 'Cancelled by the owner':
+            held.wait(5)
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    if first == 'Injected abort failure':
+        # An exchange a restart left with no decision, whose game cannot take the abort at first.
+        setup.peers[setup.data['right_id']].failures['abort'] = 1
+        owner.start()
+        c.recover_one(tid)
+    else:
+        c.execute(tid)
+    owner.join(5)
+    assert set(reasons) == {first}
+    done = registry.transaction(tid)
+    assert (done['phase'], done['error']) == ('aborted', first)
 
 
 def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811

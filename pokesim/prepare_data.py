@@ -9,6 +9,7 @@ from pathlib import Path
 from . import __version__
 from . import game_data
 from .data_tools import collection, strategy, tables
+from .downloads import DataDownloadError
 from .store import Store
 
 
@@ -78,7 +79,7 @@ def main(argv=None):
                 ensure_game_data(args.output, lambda message: print(message, flush=True),
                                  threading.Event(), variant='yellow')
                 print(f'Yellow game data ready: {game_data.bundle_path(args.output, "yellow")}')
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (DataDownloadError, OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(f'Cannot prepare game data: {error}') from error
 
 

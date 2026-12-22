@@ -14,6 +14,7 @@ import certifi
 
 from . import game_data
 from .checkpoints import CheckpointStore
+from .downloads import check_whole, retrying
 
 REFERENCE_URL = f'https://codeload.github.com/pret/pokered/zip/{game_data.SOURCE_REVISION}'
 REFERENCE_SHA256 = 'd651b4495b353b1521b42494e635aae2ffe9c89c3609f8cf166975c0bc723fcc'
@@ -104,6 +105,25 @@ def prepare_archive(raw, destination, variant='red'):
         return generate_bundle(root / prefix, destination, revision, variant)
 
 
+def download(variant, cancelled):
+    """The reference archive's bytes, or None once the user cancels."""
+    if cancelled.is_set():
+        return None
+    chunks = []
+    total = 0
+    context = ssl.create_default_context(cafile=os.environ.get('SSL_CERT_FILE') or certifi.where())
+    with urlopen(reference(variant)[1], timeout=30, context=context) as response:
+        while chunk := response.read(65536):
+            if cancelled.is_set():
+                return None
+            total += len(chunk)
+            if total > MAX_ARCHIVE:
+                raise ValueError('Reference download is unexpectedly large')
+            chunks.append(chunk)
+        check_whole(response)
+    return b''.join(chunks)
+
+
 def ensure_game_data(destination, report, cancelled, archive_path=None, variant='red'):
     try:
         for name in game_data.FILES:
@@ -118,18 +138,9 @@ def ensure_game_data(destination, report, cancelled, archive_path=None, variant=
     else:
         report('Downloading Pokémon Yellow reference data (about 2 MB)…' if variant == 'yellow'
                else 'Downloading reference data (about 2 MB)…')
-        chunks = []
-        total = 0
-        context = ssl.create_default_context(cafile=os.environ.get('SSL_CERT_FILE') or certifi.where())
-        with urlopen(reference(variant)[1], timeout=30, context=context) as response:
-            while chunk := response.read(65536):
-                if cancelled.is_set():
-                    return
-                total += len(chunk)
-                if total > MAX_ARCHIVE:
-                    raise ValueError('Reference download is unexpectedly large')
-                chunks.append(chunk)
-        raw = b''.join(chunks)
+        # A cancel ends the wait between two attempts.
+        raw = retrying(lambda: download(variant, cancelled), 'Pokémon Yellow' if variant == 'yellow' else 'Pokémon',
+                       report, cancelled.wait)
     if cancelled.is_set():
         return
     report('Preparing maps and the Pokédex…')

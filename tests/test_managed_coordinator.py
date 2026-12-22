@@ -1236,11 +1236,26 @@ def test_collection_demand_names_the_missing_species_a_peer_offers(setup):
     left, right = setup.data['left_id'], setup.data['right_id']
     setup.coordinator._refresh_collection_demand([
         (left, {'owned': list(range(1, 152)), 'offers': [{'trade_key': 'a', 'dex': 69}, {'trade_key': 'b', 'dex': 70}]}),
-        (right, {'owned': [dex for dex in range(1, 152) if dex not in {69, 103}], 'offers': []})])
+        (right, {'owned': [dex for dex in range(1, 152) if dex not in {69, 103}], 'offers': [{'trade_key': 'c', 'dex': 19}]})])
     # Bellsprout can come by trade, so a store item waits. Nobody offers Exeggutor.
     assert setup.peers[right].collection_payload['supply'] == [69]
     assert setup.peers[right].collection_payload['peers'] == 1
     assert setup.peers[left].collection_payload['supply'] == []
+
+
+@pytest.mark.parametrize('mine, supply', [([], []), ([False], []), ([False, True], [121])],
+                         ids=['nothing', 'only Johto', 'one Kanto'])
+def test_an_offer_the_receiver_can_give_nothing_back_for_is_no_supply(setup, mine, supply):
+    """A trade needs a Pokémon from each side. A Gold run whose spare Pokémon are all from Johto has
+    nothing a Gen I game can take, so the Starmie it waited for instead of a Water Stone never came."""
+    left, right = setup.data['left_id'], setup.data['right_id']
+    setup.coordinator._refresh_collection_demand([
+        (left, {'cartridge_generation': 2, 'dex_total': 251, 'time_capsule_ready': True,
+                'owned': [dex for dex in range(1, 252) if dex != 121],
+                'offers': [{'trade_key': str(index), 'dex': 19 if kanto else 161, 'time_capsule_compatible': kanto}
+                           for index, kanto in enumerate(mine)]}),
+        (right, {'cartridge_generation': 1, 'owned': list(range(1, 152)), 'offers': [{'trade_key': 'b', 'dex': 121}]})])
+    assert setup.peers[left].collection_payload['supply'] == supply
 
 
 def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
@@ -1262,6 +1277,33 @@ def test_an_offer_no_automatic_trade_may_bring_is_no_supply(setup):
     trade_settings.update(registry, right, enabled=False)
     c.schedule_once()
     assert setup.peers[left].collection_payload['supply'] == []
+
+
+@pytest.mark.parametrize('barred', ['shiny', 'failing', 'vanished', 'chosen'])
+def test_a_pokemon_automatic_trading_leaves_out_is_no_supply(setup, barred):
+    """A Gen II store purchase waits while a linked game offers the species it would buy, so a
+    Pokémon no automatic trade will bring must not hold it back."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    assert c.schedule_once()['phase'] == 'completed'
+    assert setup.peers[left].collection_payload['supply'] == [2]
+    if barred == 'shiny':
+        setup.peers[right].offer = {'shiny': True}
+    elif barred == 'failing':
+        setup.peers[right].key = 'fails'
+        for index in range(2):
+            row = c.propose({**setup.data, 'left_key': '0', 'right_key': 'fails', 'request_id': identifier()})
+            registry.update_transaction(row['id'], phase='aborted', decision='ABORT', error='The same refusal')
+    elif barred == 'vanished':
+        c.ineligible = {(right, '1'): time.monotonic() + 60}
+    else:
+        setup.manager.auth_mode = 'accounts'
+        registry.trade_offers = lambda *args, **kwargs: [
+            {'from_id': right, 'from_key': '1', 'to_id': left, 'to_key': None}]
+    assert c.schedule_once() is None
+    assert setup.peers[left].collection_payload['supply'] == []
+    # The game is still asked to collect what the other misses.
+    assert '2' in setup.peers[right].collection_requests
 
 
 def test_collection_demand_passes_every_other_adventures_trainer_id(setup):
@@ -1404,13 +1446,14 @@ def test_manual_trade_waits_when_execution_is_already_running(setup):
 def test_cancelling_manual_trades_before_commit(setup):
     c = setup.coordinator
     queued = c.enqueue_manual(manual_request(setup))
-    status = c.cancel_manual(queued['id'])
+    status = c.cancel_queued(queued['id'])
     assert status['state'] == 'cancelled'
     assert status['cancellable'] is False
     assert not c.manual_waiting()
     starting = c.enqueue_manual(manual_request(setup))
-    c._manual_update(starting['id'], state='starting')
-    assert c.cancel_manual(starting['id'])['cancellable'] is False
+    # A trade whose game changes hands while it starts is asked to stop.
+    c._manual_update(starting['id'], state='starting', cancel_requested=True)
+    assert c.manual_status(starting['id'])['cancellable'] is False
     c._manual_update(starting['id'], state='queued')    # A restart puts it back in line with the request kept.
     # Its turn comes, and the cancel asked for is kept: nothing is recorded or sent.
     assert c.drain_manual() is None
@@ -1424,11 +1467,12 @@ def test_cancelling_manual_trades_before_commit(setup):
                      'request_id': started['id'], 'manual': True})
     c._manual_update(started['id'], state='started')
     assert c.manual_status(started['id'])['cancellable'] is True
-    status = c.cancel_manual(row['id'])
+    c.cancel(row['id'])
+    status = c.manual_status(row['id'])
     assert status['phase'] == 'aborted'
     assert status['failure_reason'] == 'This exchange was cancelled.'
     with pytest.raises(KeyError):
-        c.cancel_manual(identifier())
+        c.cancel_queued(identifier())
 
 
 def test_a_trade_cancelled_while_the_queue_is_read_stays_cancelled(setup, monkeypatch):

@@ -35,6 +35,9 @@ from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from pokesim.downloads import retry  # noqa: E402
 
 # Release pins. The 0.5.0 release candidate pointed its two emulator dependencies (pokecore and pyboy-rs) at
 # copies of their wheels stored in this repository, because the upstream GitHub releases did not exist yet.
@@ -221,8 +224,10 @@ def local_problems(root=ROOT):
 
 
 def fetch(url):
-    with urlopen(url.partition('#')[0], timeout=120) as response:
-        return response.read()
+    def read():
+        with urlopen(url.partition('#')[0], timeout=120) as response:
+            return response.read()
+    return retry(read)
 
 
 def remote_problems(root=ROOT, opener=fetch):
