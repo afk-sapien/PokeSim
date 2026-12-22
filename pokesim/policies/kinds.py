@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, replace
 from ..planning.goals import Abandon, Rules
 from ..planning.monitor import hold_key
 from ..planning.stance import HUNT, TRAIN
+from ..progress_events import Choice
 from ..strategy_data import ITEMS, MAPS, WORLD, event_set
 from . import collection as c
 from . import marathon, training
@@ -560,14 +561,17 @@ class Evolve(Partner):
                 level, move = wait_for
                 return Goal('collect_train', f'Learn {move_name(move)} before evolving',
                             f'Train {mon.nick or c.name(p["parent"])} to level {level} before using a stone',
-                            c.evolution_training_targets(version, mon.level), kind=TRAIN)
+                            c.evolution_training_targets(version, mon.level), kind=TRAIN,
+                            choice=Choice(mon, index, level))
             if not dict(s.items).get(ITEMS[evo['requirement']]):
                 return at('collect_stone', 'Buy an evolution stone', 'Complete another Pokédex entry', 'CELADON_MART_4F', 5, 5, 'down')
             return Goal('collect_evolve', 'Evolve ' + c.name(p['parent']), 'Use ' + evo['requirement'].replace('_', ' ').title(),
                         ((s.map, s.x, s.y),))
+        # A trainee already past the evolution's level evolves at its next level up.
         return Goal('collect_train', 'Train ' + c.name(p['parent']) + ' toward ' + c.name(p['species']),
                     f'Work toward level {evo["requirement"]}, then resume other activities',
-                    c.evolution_training_targets(version, mon.level), kind=TRAIN)
+                    c.evolution_training_targets(version, mon.level), kind=TRAIN,
+                    choice=Choice(mon, index, max(mon.level + 1, evo['requirement'])))
 
 
 class Train(Partner):
@@ -588,7 +592,8 @@ class Train(Partner):
         mon = view.s.party[index]
         return Goal('collect_train', f'Train {mon.nick or c.name(mon.species)} to level {p["target_level"]}',
                     f'Level {mon.level} of {p["target_level"]}. Stay with this partner while training is productive',
-                    c.training_targets(view.collection.version, mon.level), kind=TRAIN)
+                    c.training_targets(view.collection.version, mon.level), kind=TRAIN,
+                    choice=Choice(mon, index, p['target_level']))
 
     def finished(self, view, run):
         super().finished(view, run)

@@ -103,7 +103,10 @@
       : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
     $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ') || 'Not known yet'
     const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
-    $('#stats-hunt-count').textContent = `${plural(hunt.encounters, 'wild encounter')} on this goal, ${met}${
+    // A hunt that could not read its key's earlier counts when it began leaves its counts unknown.
+    const counted = hunt.encounters == null ? 'Wild encounters not known'
+      : `${plural(hunt.encounters, 'wild encounter')} on this goal, ${met}`
+    $('#stats-hunt-count').textContent = `${counted}${
       hunt.seconds == null ? '' : ` · ${duration(hunt.seconds)} of game time`}`
   }
 
@@ -135,7 +138,8 @@
       const bar = $('#stats-goal-meter')
       bar.style.setProperty('--v', `${clamp(share).toFixed(1)}%`)
       bar.setAttribute('aria-valuemax', String(strategy.trainee_goal))
-      bar.setAttribute('aria-valuenow', String(trainee.level))
+      // A trainee can pass its goal between two decisions, and a meter's value never exceeds its max.
+      bar.setAttribute('aria-valuenow', String(Math.min(trainee.level, strategy.trainee_goal)))
       bar.setAttribute('aria-label', `Level ${trainee.level} of ${strategy.trainee_goal}`)
       $('#stats-goal-meter-value').textContent = `Lv ${trainee.level} / ${strategy.trainee_goal}`
     }
@@ -311,7 +315,9 @@
     key.onclick = () => {
       period = key.dataset.period
       for (const other of periodKeys) other.setAttribute('aria-pressed', String(other === key))
+      // The last answer can be up to a poll old, so the choice shows it and asks again at once.
       renderRecent()
+      refresh(true)
     }
   }
   const LENGTHS = {day: '24 hours', week: '7 days', month: '30 days'}
@@ -525,16 +531,17 @@
     $('#type-details').hidden = !view
     if (!view) return
     const weakest = new Set(view.weakest)
-    $('#type-summary').textContent = `Weakest against ${listed(view.weakest)}`
+    // A tie across third place names no weakest type, so the heading then names none, as the footer does.
+    $('#type-summary').textContent = view.weakest.length ? `Weakest against ${listed(view.weakest)}` : ''
     $('#type-list').innerHTML = view.types.map(row => {
       const mon = row.holder
       const reach = row.at_cap ? `${plural(row.at_cap, 'Pokémon held reaches', 'Pokémon held reach')} 99.6%, a one-hit knockout.`
-        : 'No Pokémon held knocks it out in one hit.'
+        : 'No Pokémon held reaches 99.6%.'
       return `<tr data-type="${esc(row.type)}"><td>${esc(row.type)}${weakest.has(row.type) ? ' <span class="ov-tag">Weakest</span>' : ''}</td><td><span class="ov-who">${
         sprite(mon.dex)}<span>${esc(monName(mon))}<span class="ov-label">Lv ${esc(mon.level)}, ${esc(place(mon))}</span></span></span></td><td class="ov-r ov-num">${
         number(row.power)}</td><td class="ov-r ov-num" title="${esc(reach)}">${number(row.best_percent)}%</td></tr>`
     }).join('')
-    $('#type-note').textContent = `Power is Battle Power as if every opponent were that type. Best hit is the most of its HP one Pokémon held takes in a turn, and 99.6% is a one-hit knockout. Rated from the moves each one knows.${
+    $('#type-note').textContent = `Power is Battle Power as if every opponent were that type. Best hit is the most of its HP the Pokémon named takes in a turn, and 99.6% is a one-hit knockout. Rated from the moves each one knows.${
       view.partial ? ' Some Pokémon held cannot be rated yet.' : ''}`
   }
 
@@ -725,8 +732,7 @@
     const change = changeLine(series.first, current, Math.max(began ?? rows[0].ts, rows[0].ts), until)
     $('#history-chart').innerHTML = `<div><span class="ov-label">${esc(series.label)}</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num">${shown}</span></div><p class="ov-label">${
       esc(change)}</p></div>${series.available
-      ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(series.first === series.last
-        ? `${series.label}: ${number(series.last)} throughout` : `${series.label}: from ${number(series.first)} to ${number(series.last)}`)}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
+      ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(Progress.summary(series))}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
       : '<p class="ov-label">Not recorded</p>'}`
     // The closed list names the change, so a gauge still climbing does not read as flat from outside.
     $('#history-span').textContent = `${option.series.label}, ${change || Progress.span(rows, until).replace(/^Since/, 'since')}`
@@ -759,11 +765,16 @@
     renderMarathon(data)
     renderHistory()
   }
-  let busy = false
+  // A period chosen while a request runs asks again once that one ends. The timer does not, since on a
+  // server slower than its 30 seconds the page would then ask without a pause.
+  let busy = false, again = false
   // The window since the last visit, from the newest answer that was asked for it.
   let lastWindow = null
-  async function refresh() {
-    if (busy) return
+  async function refresh(chosen = false) {
+    if (busy) {
+      again ||= chosen
+      return
+    }
     busy = true
     try {
       // The last visit goes with the first request, then only while its period is the one shown.
@@ -779,6 +790,10 @@
       $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }
     busy = false
+    if (again) {
+      again = false
+      refresh()
+    }
   }
   // The Pokédex and League goals, once a minute. The Journal page draws no chart and asks for none.
   let progressBusy = false

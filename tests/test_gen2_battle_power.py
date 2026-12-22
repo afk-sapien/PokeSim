@@ -78,6 +78,9 @@ def test_gen2_collection_sums_battle_power_and_keeps_each_types_best_answer():
     assert gauges['type_power'] == {name: max(type_powers(mon, data)[index] for mon in rated)
                                     for index, name in enumerate(['Normal', 'Ground', 'Steel', 'Grass'])}
     assert collection(SimpleNamespace(**{**vars(snapshot), 'data': None}))['type_power'] is None
+    # Like the live table, the history leaves out the Day Care.
+    inside = SimpleNamespace(**{**vars(snapshot), 'daycare': (held(meganium(level=100)), None)})
+    assert collection(inside) == gauges
 
 
 def test_gen2_live_party_carries_the_pc_detail_battle_and_hidden_power():

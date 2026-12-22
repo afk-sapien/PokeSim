@@ -1,9 +1,13 @@
 """Two adventures whose link cable sessions keep failing stop trying each other for a while (#960)."""
+import json
+import logging
+import sys
 import time
 
 import pytest
 
 from pokesim.app.coordinator import FAILURE_BACKOFF_SECONDS, Coordinator, failure_backoff, pair_backoff
+from pokesim.app.errors import Refused
 from pokesim.app.registry import identifier
 from pokesim.interactions import link_worker
 from pokesim.interactions.cable_metadata import FILE_FAILURE
@@ -65,6 +69,159 @@ def test_the_scheduler_stops_pairing_two_adventures_whose_sessions_keep_failing(
     assert setup.cable_calls == []
     monkeypatch.setattr(time, 'time', lambda: real() + 400 + FAILURE_BACKOFF_SECONDS)
     assert c.schedule_once()['phase'] == 'completed'
+
+
+def two_failed_sessions_then_later(setup, monkeypatch):
+    """The scheduler's clock moved past the five minute cooldown, and two Pokémon that never failed on offer."""
+    left, right = setup.data['left_id'], setup.data['right_id']
+    setup.peers[left].key, setup.peers[right].key = 'L-new', 'R-new'
+    real = time.time
+    monkeypatch.setattr(time, 'time', lambda: real() + 400)
+    return lambda: monkeypatch.setattr(time, 'time', lambda: real() + 400 + FAILURE_BACKOFF_SECONDS)
+
+
+@pytest.mark.parametrize('code', [1, 0])
+def test_a_diagnostics_file_windows_will_not_write_leaves_the_session_result(setup, monkeypatch, caplog, code):  # noqa: F811
+    """The coordinator keeps the worker's lines in diagnostics.json after every session. When Windows
+    denies that write, a failed session still names its own failure, which is what the history and the
+    pair's wait read, and a session that worked still trades. The denied write is only logged."""
+    from pokesim.app import coordinator as module
+    from pokesim.checkpoints import CheckpointStore
+    popen, write = module.subprocess.Popen, CheckpointStore.atomic_write
+    worker = ('import json, pathlib, sys\n'
+              'out = pathlib.Path(sys.argv[1])\n'
+              'if sys.argv[2] == "1":\n'
+              f'    print({FILE_FAILURE!r} + ": [WinError 5] Access is denied", flush=True)\n'
+              '    sys.exit(1)\n'
+              'out.mkdir()\n'
+              '(out / "manifest.json").write_text(json.dumps({"status": "verified"}))\n')
+    monkeypatch.setattr(module.subprocess, 'Popen', lambda command, **kwargs: popen(
+        [sys.executable, '-c', worker, command[command.index('--out') + 1], str(code)], **kwargs))
+
+    def denied(path, data):
+        if path.name == 'diagnostics.json':
+            raise PermissionError(13, 'Access is denied', str(path))
+        return write(path, data)
+    monkeypatch.setattr(CheckpointStore, 'atomic_write', staticmethod(denied))
+    caplog.set_level(logging.WARNING, logger='pokesim.app.coordinator')
+    c = setup.coordinator
+    tx = c.propose(setup.data)
+    if code:
+        with pytest.raises(Refused) as failed:
+            Coordinator._run_cable(c, tx, {})
+        error = str(failed.value)
+        assert error.startswith(f'Cable Club session failed: {FILE_FAILURE}: [WinError 5]')
+        now = 10_000
+        assert pair_backoff([row(now - 400, error=error), row(now - 10, error=error)], now)
+    else:
+        assert Coordinator._run_cable(c, tx, {}) == {'status': 'verified'}
+    assert 'diagnostics.json' in caplog.text
+
+
+def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_failed(setup, monkeypatch, caplog):  # noqa: F811
+    """Each session failed on its files, and one game could not take the abort the first two times.
+    Once the abort lands, the history still names the files and both failures count towards the wait."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+
+    def failed(row, plan):
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    caplog.set_level(logging.WARNING, logger='pokesim.app.coordinator')
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.peers[right].failures['abort'] = 2
+        stuck = c.execute(tx['id'])
+        assert (stuck['phase'], stuck['error']) == ('recovering', WINDOWS)
+        stuck = c.recover_one(tx['id'])
+        assert (stuck['phase'], stuck['error']) == ('recovering', WINDOWS)
+        done = c.recover_one(tx['id'])
+        assert (done['phase'], done['error']) == ('aborted', WINDOWS)
+        assert c._failure_reason(done).startswith('The link cable session could not read or write its working files')
+    assert caplog.text.count('Injected abort failure') == 4
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    later()
+    assert c.schedule_once()['phase'] == 'aborted'
+
+
+def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811
+    """A Gen II store purchase waits while a linked game offers the species it would buy. While the
+    pair's sessions keep failing, the trade cannot happen, so the purchase must not wait for it."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.registry.update_transaction(tx['id'], phase='aborted', decision='ABORT', error=WINDOWS)
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    assert setup.peers[left].collection_payload['supply'] == []
+    assert setup.peers[right].collection_payload['supply'] == []
+    later()
+    assert c.schedule_once()['phase'] == 'completed'
+    # Each misses the Ivysaur the other offers.
+    assert setup.peers[left].collection_payload['supply'] == [2]
+
+
+def test_failures_behind_a_thousand_other_exchanges_still_keep_the_pair_apart(setup, monkeypatch):  # noqa: F811
+    """The two failures need not be among the library's newest 1,000 exchanges, only the pair's own since it last traded."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    others = identifier(), identifier()
+
+    def plan(first, second, key):
+        return {'participants': [first, second], 'left_id': first, 'right_id': second,
+                'left_key': 'L' + key, 'right_key': 'R' + key}
+    start = time.time() - 60
+    rows = [(plan(left, right, '0'), 'ABORT', 'aborted', WINDOWS, start)]
+    rows += [(plan(*others, str(index)), 'COMMIT', 'completed', None, start + 1 + index / 1000) for index in range(1000)]
+    rows += [(plan(right, left, '1'), 'ABORT', 'aborted', WINDOWS, start + 2)]
+    with registry.lock, registry.db:
+        registry.db.executemany('INSERT INTO interactions VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
+                                [(identifier(), json.dumps(item), decision, phase, error, when, when)
+                                 for item, decision, phase, error, when in rows])
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    assert setup.cable_calls == []
+    later()
+    assert c.schedule_once()['phase'] == 'completed'
+    # The pair's own history ends at its newest completed trade.
+    assert [row['phase'] for row in registry.pair_transactions(left, right)] == ['completed']
+
+
+def test_a_pass_reads_only_its_own_pairs_and_only_after_they_changed(setup, monkeypatch):  # noqa: F811
+    """The pass runs every ten seconds, and each pair's history is a search through every exchange."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    stopped = identifier()
+
+    def fail(first, second):
+        tid = identifier()
+        registry.create_transaction(tid, {'participants': [first, second], 'left_id': first, 'right_id': second,
+                                          'left_key': identifier(), 'right_key': identifier()})
+        registry.update_transaction(tid, decision='ABORT', phase='aborted', error=WINDOWS)
+    for _ in range(2):
+        fail(left, right)
+        fail(left, stopped)
+    searched = []
+    registry.db.set_trace_callback(lambda sql: searched.append(sql) if 'instr(plan' in sql else None)
+    try:
+        # The other pair's game is not in this pass, so nothing asks about it.
+        assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
+        assert len(searched) == 1 and stopped not in searched[0]
+        assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
+        assert len(searched) == 1
+        fail(right, left)
+        assert len(registry.pair_transactions(left, right)) == 3
+        assert len(searched) == 2
+        # Another pair's exchange leaves this one's history as it was read.
+        fail(left, stopped)
+        assert len(registry.pair_transactions(right, left)) == 3
+        assert len(searched) == 2
+    finally:
+        registry.db.set_trace_callback(None)
 
 
 def test_a_worker_that_cannot_use_its_files_says_so(tmp_path, capsys):

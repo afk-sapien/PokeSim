@@ -990,7 +990,11 @@ class Coordinator:
                     process.kill()
                     process.wait(timeout=3)
             reader.join(timeout=2)
-            CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
+            try:
+                CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
+            except OSError:
+                # Windows can deny the write. The session's own result still decides the exchange.
+                log.warning('Could not keep the cable diagnostics of exchange %s', row['id'], exc_info=True)
             with self.process_guard:
                 if self.process is process:
                     self.process = None
@@ -1054,7 +1058,7 @@ class Coordinator:
                 try:
                     return self._recover(row)
                 except Exception as recovery_error:
-                    return self.registry.update_transaction(tid, phase='recovering', error=str(recovery_error))
+                    return self._recovering(tid, recovery_error)
         finally:
             self.execution.release()
             self._kick_manual()
@@ -1146,9 +1150,20 @@ class Coordinator:
                 result = self._recover(row)
             except Exception as error:
                 self.recovery_failures[tid] = self.recovery_failures.get(tid, 0) + 1
-                return self.registry.update_transaction(tid, phase='recovering', error=str(error))
+                return self._recovering(tid, error)
             self.recovery_failures.pop(tid, None)
             return result
+
+    def _recovering(self, tid, error):
+        """Leave the exchange for another recovery pass, keeping the reason it first stopped for.
+
+        A game that cannot take the abort says nothing about why the exchange failed, and the history
+        and both failure backoffs read that first reason, so a later error is only logged.
+        """
+        first = self.registry.transaction(tid).get('error')
+        if first:
+            log.warning('Exchange %s is still recovering: %s', tid, error)
+        return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
 
     def recovery_delay(self, tid):
         """Back off a repeatedly failing recovery instead of retrying twice a minute forever.
@@ -1196,8 +1211,8 @@ class Coordinator:
 
         A game in ``left_out`` is one automatic trading leaves out entirely for now, so it can neither
         take a Pokémon collected for it nor send one. It is still asked to collect for the others.
-        ``paired(aid, peer)`` says whether automatic trading may ever pair two games. Only such a peer's
-        offers count as supply, since a store purchase waiting on any other offer waits forever.
+        ``paired(aid, peer)`` says whether automatic trading may pair two games now. Only such a peer's
+        offers count as supply, since a store purchase waiting on any other offer waits in vain.
         """
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
@@ -1225,6 +1240,17 @@ class Coordinator:
             except (RuntimeError, OSError):
                 log.debug('Collection requests could not reach adventure %s', aid)
         together(push, payloads)
+
+    def pairs_apart(self, ids):
+        """The pairs of the adventures `ids` that pair_backoff keeps apart now, each read from its own
+        exchanges since it last traded, however many the others made since. No wait outlasts
+        FAILURE_BACKOFF_MAX, so only a pair whose session failed within it is read."""
+        now, ids = time.time(), set(ids)
+        failed = {frozenset((row['plan'].get('left_id'), row['plan'].get('right_id')))
+                  for row in self.registry.aborted_since(now - FAILURE_BACKOFF_MAX)
+                  if any(text in (row.get('error') or '') for text in SESSION_FAILURES)}
+        return {pair for both in failed if both <= ids and len(both) == 2
+                for pair in pair_backoff(self.registry.pair_transactions(*both), now)}
 
     def schedule_once(self):
         self.pass_rated = Counter()
@@ -1300,9 +1326,13 @@ class Coordinator:
         # what the others are asked to collect, and hand-picked trades still reach it.
         settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
 
+        apart = self.pairs_apart(aid for aid, _ in inventories)
+
         def paired(left_id, right_id):
-            # Adventures of two different people trade automatically only when both owners opted in.
-            return (settings[left_id]['enabled'] and settings[right_id]['enabled']
+            # Adventures of two different people trade automatically only when both owners opted in,
+            # and two whose sessions keep failing wait, so neither counts the other's offers as supply.
+            return (frozenset((left_id, right_id)) not in apart
+                    and settings[left_id]['enabled'] and settings[right_id]['enabled']
                     and (owners[left_id] == owners[right_id]
                          or settings[left_id]['across_owners'] and settings[right_id]['across_owners']))
         reserved = self.hand_picked_keys()
@@ -1334,10 +1364,9 @@ class Coordinator:
         # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
         # score every offer once per pair rather than once per combination.
         receivers = {aid: Receiver(inv) for aid, inv in inventories}
-        apart = pair_backoff(history)
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
-                if not paired(left_id, right_id) or frozenset((left_id, right_id)) in apart:
+                if not paired(left_id, right_id):
                     continue
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]

@@ -1,5 +1,6 @@
 """Running caps, giving an adventure to someone else, and deleting a user without losing their adventures."""
 import threading
+from unittest.mock import Mock
 from urllib.parse import urlsplit
 
 import pytest
@@ -304,6 +305,46 @@ def test_background_work_runs_with_no_loop_to_take_it(library):  # noqa: F811
     assert late.wait(2)
     manager.join_background(5)
     assert not manager.threads
+
+
+@pytest.mark.parametrize('heir', ['archive', 'bob'])
+def test_deleting_a_user_leaves_an_adventure_already_being_deleted_on_its_way_out(quiet, people, monkeypatch, heir):  # noqa: F811
+    from pokesim.app.deletion import delete_adventure, recover_deletions
+    manager = quiet.manager
+    admin = quiet.login('admin')
+    kept = quiet.adventure('Kept', people.alice)
+    manager.registry.transition(people.red, 'stopped', 'test', archived=True, desired_state='stopped')
+    name = manager.registry.adventure(people.red)['name']
+    with monkeypatch.context() as broken:
+        broken.setattr('pokesim.app.deletion.shutil.rmtree', Mock(side_effect=OSError('disk busy')))
+        with pytest.raises(OSError):
+            delete_adventure(manager, people.red, name)
+    started = []
+    monkeypatch.setattr(manager, 'background', lambda function, *args: started.append(args))
+    target = heir if heir == 'archive' else people.bob['id']
+    done = admin.request('DELETE', f'/api/v1/users/{people.alice["id"]}',
+                         json={'adventures': {people.red: target, kept: 'archive'}})
+    assert done.status_code == 200, done.text
+    assert manager.registry.adventure(people.red)['state'] == 'deleting'
+    assert manager.registry.adventure(kept)['owner_id'] == people.admin['id']
+    assert started == [(kept,)]
+    # No audit row says it was archived or given to anyone.
+    moved = [entry for entry in manager.auth.audit_rows() if entry['action'] in {'adventure.archive', 'adventure.transfer'}]
+    assert [entry['adventure_id'] for entry in moved] == [kept]
+    recover_deletions(manager)
+    assert people.red not in {row['id'] for row in manager.registry.adventures()}
+
+
+def test_an_adventure_being_deleted_is_not_given_away(quiet, people):  # noqa: F811
+    from pokesim.app import ownership
+    from pokesim.app.deletion import PREFIX
+    manager = quiet.manager
+    manager.registry.set_setting(PREFIX + people.red, {'complete': False})
+    before = len(manager.auth.audit_rows())
+    with pytest.raises(ValueError, match='deleted'):
+        ownership.transfer(manager, people.red, people.bob['id'], manager.actor_for(manager.auth.user(people.admin['id'])))
+    assert manager.registry.adventure(people.red)['owner_id'] == people.alice['id']
+    assert len(manager.auth.audit_rows()) == before
 
 
 def test_a_failed_cleanup_step_never_skips_the_rest_of_a_deletion(quiet, people, monkeypatch):  # noqa: F811

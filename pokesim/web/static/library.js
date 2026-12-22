@@ -156,6 +156,8 @@
     const path = `/api/v1/adventures/${encodeURIComponent(id)}`
     let game = await api(path)
     if (action === 'delete' && confirmation !== game.name) throw new Error('Type the adventure name to confirm permanent deletion')
+    // Restored in another tab since the dialog opened: the server refuses, so nothing is stopped first.
+    if (action === 'delete' && !game.archived) throw new Error('Archive this adventure before deleting it')
     if (game.state === 'deleting' && action === 'delete') return
     if (['stopped', 'failed'].includes(game.state) && game.desired_state === 'stopped') return
     const message = `Saving and stopping before ${action === 'archive' ? 'archiving' : 'deleting'}… Waiting for any current trade to finish. Keep this page open.`

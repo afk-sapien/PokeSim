@@ -16,6 +16,7 @@ from ..planning.errand import Errand
 from ..planning.ledger import PP
 from ..planning.stance import TRAIN
 from ..ground_items import goal_ball
+from ..progress_events import Choice
 from ..runtime.supervision import CHAT_REST, DETOUR_REST, LOOK_AROUND, PARTNER_TRAINING
 from ..strategy_data import WORLD
 from .battle import needs_healing
@@ -200,10 +201,10 @@ class Detour(Errand):
         grass = tuple((s.map, x, y) for y, row in enumerate(w.get('tiles', [])) for x, tile in enumerate(row)
                       if tile == grass_tile and abs(x - s.x) + abs(y - s.y) <= 8)
         if trainee is not None and grass and policy.clock >= self.development_cooldown:
-            goal = Goal('train_partner', 'Give a promising partner some experience',
-                        f'Train {s.party[trainee].nick or s.party[trainee].name} in nearby manageable encounters', grass,
-                        kind=TRAIN)
             mon = s.party[trainee]
+            goal = Goal('train_partner', 'Give a promising partner some experience',
+                        f'Train {mon.nick or mon.name} in nearby manageable encounters', grass,
+                        kind=TRAIN, choice=Choice(mon, trainee, mon.level + 1))
             self.development = {'partner': (mon.species, mon.nick, mon.dvs), 'level': mon.level,
                                 'experience': mon.experience, 'since': s.frame}
             self.development_cooldown = PARTNER_TRAINING.until(policy.clock)

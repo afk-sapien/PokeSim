@@ -29,7 +29,7 @@ def walk(monkeypatch):
     from pokesim.gen2 import training
     from pokesim.gen2.policy import Goal
     monkeypatch.setattr(training, 'site', lambda policy, snapshot, project, mon: SITE)
-    monkeypatch.setattr(training, 'walk_goal', lambda policy, snapshot, Goal_, label, map_name=SITE: Goal(
+    monkeypatch.setattr(training, 'walk_goal', lambda policy, snapshot, Goal_, label, map_name=SITE, choice=None: Goal(
         'collection_train', label(), map_name, 5, 5))
 
 

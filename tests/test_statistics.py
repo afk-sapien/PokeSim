@@ -93,6 +93,34 @@ def test_weakest_types_break_ties_by_best_hit_and_stop_at_a_tie_across_the_cut()
     assert statistics.weakest_types(rows(('Fire', 900, 99.6), ('Water', 900, 99.6))) == ['Fire', 'Water']
 
 
+def test_a_type_rows_best_hit_is_its_holders_own_and_breaks_a_power_tie():
+    species = {1: {'dex': 1}}
+    game = {'party': [{'species': 1, 'nick': nick, 'level': 50} for nick in 'ABCD']}
+    # A has the most power against Fire with a weak hit, and B the best hit. C and D tie on Water power.
+    ratings = {'A': ((60.0, 10.0), (900, 100)), 'B': ((99.6, 10.0), (700, 100)),
+               'C': ((10.0, 50.0), (100, 800)), 'D': ((10.0, 90.0), (100, 800))}
+    view = statistics.type_view(game, lambda mon: ratings[mon['nick']][0], lambda mon: ratings[mon['nick']][1],
+                                lambda: ['Fire', 'Water'], species)
+    assert [(row['holder']['name'], row['power'], row['best_percent']) for row in view['types']] == [
+        ('A', 900, 60.0), ('D', 800, 90.0)]
+    # The tooltip still counts every Pokémon held at the cap.
+    assert [row['at_cap'] for row in view['types']] == [1, 0]
+
+
+def test_history_rates_the_party_and_pc_without_the_day_care():
+    """The live type table and the Battle Power chart's stated scope are the party and the PC, so those gauges
+    leave out the Pokémon at the Day Care. The held count still has it."""
+    from pokecore.formulas import experience_at
+    from pokesim.strategy_data import SPECIES
+    leaf = replace(individual(), moves=(75, 33, 0, 0))
+    inside = StoredMon(None, 0, 153, 80, 'BIG', (75, 33, 0, 0), experience_at(80, SPECIES[153]['growth']),
+                       (15,) * 5, (0,) * 5, 100)
+    walking, alone = (statistics.collection(snap(party=(leaf,), daycare=mon)) for mon in (inside, None))
+    for gauge in ('strongest_six_battle_power', 'best_thirty_battle_power', 'type_power'):
+        assert walking[gauge] == alone[gauge] is not None, gauge
+    assert (walking['held'], alone['held']) == (2, 1)
+
+
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
     store = Store(tmp_path)
     tracker = statistics.StatisticsTracker(store)
@@ -361,7 +389,7 @@ def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path)
     watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
     assert statistics.running_hunt(store, names, places)['encounters'] == 42
     # A shiny search takes any species on its map, and a Gen II kind names it.
-    watch.observe(store, 'postgame.shiny', '', (None, 220, 'postgame.shiny'), 220, 'good_rod')
+    watch.observe(store, 'postgame.shiny', '', (None, 220, 'postgame.shiny', 'shiny'), 220, 'good_rod')
     encounter(store, 50)
     shiny = statistics.running_hunt(store, names, places)
     assert (shiny['kind'], shiny['name'], shiny['method'], shiny['target'], shiny['seconds']) == ('shiny', None, 'good rod', 1, 0)
@@ -416,7 +444,7 @@ def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
     store = Store(tmp_path)
     store.clock = lambda: 7200
     store.goal_watch = watch = GoalWatch()
-    first, second = (16, 'ROUTE_29', 'postgame.quality'), (19, 'ROUTE_30', 'postgame.quality')
+    first, second = (16, 'ROUTE_29', 'postgame.quality', 'better'), (19, 'ROUTE_30', 'postgame.quality', 'better')
     watch.observe(store, 'quality', hunt=first, place='ROUTE_29', method='grass')
     for species in (16, 16, 21):
         encounter(store, species)

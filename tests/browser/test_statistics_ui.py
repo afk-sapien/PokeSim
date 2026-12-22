@@ -84,6 +84,28 @@ def test_journal_entries_and_stats(page, game, width, theme):
     expect(page.locator('#events')).to_contain_text('Caught a partner')
 
 
+def test_the_type_table_claims_no_weakest_type_or_safety_it_cannot_show(page, game):
+    """A Magikarp that knows only Splash ties every type at zero, so no weakest type is named, and a best hit
+    under the cap is not proof against a one-hit knockout: accuracy lowers it too."""
+    url, _, _, _ = game
+    now = time.time()
+    holder = {'name': 'MAGIKARP', 'species': 'MAGIKARP', 'dex': 129, 'level': 5, 'value': 0, 'box': None}
+    types = [{'type': name, 'power': 0, 'holder': holder, 'best_percent': 0, 'at_cap': 0}
+             for name in ('Normal', 'Fire', 'Water', 'Grass')]
+    page.route('**/api/statistics', lambda route: route.fulfill(json={
+        'started_at': now - 3600, 'updated_at': now, 'current': {'captures': 1},
+        'history': [{'ts': now - 3600, 'captures': 1}, {'ts': now, 'captures': 1}],
+        'highlights': {'battle': {**holder, 'partial': False}, 'strongest': [holder]},
+        'types': {'types': types, 'weakest': [], 'partial': False}}))
+    page.goto(url + '/stats')
+    expect(page.locator('#type-details')).to_be_visible()
+    expect(page.locator('#type-list tr')).to_have_count(4)
+    expect(page.locator('#type-summary')).to_be_empty()
+    expect(page.locator('#rare-strong-foot')).not_to_contain_text('Weakest')
+    expect(page.locator('#type-list tr[data-type="Fire"] td').last).to_have_attribute(
+        'title', 'No Pokémon held reaches 99.6%.')
+
+
 @pytest.mark.parametrize('marathon, shown', [(None, False), ({}, True)])
 def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, shown):
     url, _, _, _ = game
@@ -292,6 +314,10 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     # The player is still in Viridian City, so the hunt's place stands alone and no second line names another map.
     expect(page.locator('#stats-place-row')).to_be_hidden()
     assert fits(page)
+    # A hunt that could not read its key's earlier counts when it began says its counts are not known.
+    store.goal_watch.base = [None, None]
+    page.reload()
+    expect(page.locator('#stats-hunt-count')).to_have_text('Wild encounters not known · 2h 14m of game time')
     # A stopped adventure runs no hunt, so the last one is not shown as running, and the save's map comes back.
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
@@ -324,6 +350,12 @@ def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(pa
     page.reload()
     expect(value).to_have_text(f'Lv {level} / 30')
     expect(detail).to_have_text('')
+    # A trainee that passed its goal before the next decision never reads as more than the meter holds.
+    plan.update(trainee_goal=level - 1)
+    page.reload()
+    expect(value).to_have_text(f'Lv {level} / {level - 1}')
+    expect(page.locator('#stats-goal-meter')).to_have_attribute('aria-valuenow', str(level - 1))
+    plan.update(trainee_goal=30)
     # Outside training a bare move is left to Live, and a reason that explains the goal stays.
     plan.update(trainee=None, trainee_goal=None, reason='Use THUNDERBOLT')
     page.reload()
@@ -555,12 +587,17 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
 
 
+def saved_visit(page):
+    """The key and value of the visit the page saves once its first answer is drawn."""
+    return page.wait_for_function(
+        "() => Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))").json_value()
+
+
 def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, game):
     url, *_ = game
     page.clock.install()
     page.goto(url + '/stats')
-    expect(page.locator('#recent-note')).not_to_be_empty()
-    visit = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    visit = saved_visit(page)
     since = int(visit[1]) - 3600
     page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
     statistics = lambda request: '/api/statistics' in request.url
@@ -572,6 +609,55 @@ def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, ga
     with page.expect_request(statistics) as refresh:
         page.clock.fast_forward('00:31')
     assert 'since=' not in refresh.value.url, refresh.value.url
+
+
+def test_choosing_a_period_asks_for_fresh_totals(page, game):
+    """A period's totals come from the last answer, which can be up to 30 seconds old, so a choice asks again
+    at once, or as soon as a request under way ends. Since last visit sends the visit with that request."""
+    url, *_ = game
+    page.clock.install()
+    page.goto(url + '/stats')
+    visit = saved_visit(page)
+    since = int(visit[1]) - 3600
+    page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
+    statistics = lambda request: '/api/statistics' in request.url
+    with page.expect_request(statistics):
+        page.reload()
+    # The answer to the reload's own request saves a newer visit.
+    page.wait_for_function(f"() => localStorage.getItem('{visit[0]}') !== '{since}'")
+    with page.expect_request(statistics, timeout=5000) as day:
+        page.get_by_role('button', name='24 hours').click()
+    assert 'since=' not in day.value.url, day.value.url
+    expect(page.locator('#recent-title')).to_have_text('Totals for the last 24 hours')
+    # Chosen while the 24 hours request may still be under way.
+    with page.expect_request(lambda request: statistics(request) and 'since=' in request.url, timeout=5000) as last:
+        page.get_by_role('button', name='Since last visit').click()
+    assert f'since={since}' in last.value.url, last.value.url
+
+
+def test_only_a_choice_asks_again_once_a_slow_answer_ends(page, game):
+    """On a server that takes longer than the 30 second refresh to answer, a refresh that queued another
+    request would keep the page asking without a pause."""
+    url, *_ = game
+    page.clock.install()
+    held, passing = [], []
+    page.route('**/api/statistics*', lambda route: route.continue_() if passing else held.append(route))
+    statistics = lambda request: '/api/statistics' in request.url
+    with page.expect_request(statistics):
+        page.goto(url + '/stats')
+    page.clock.fast_forward('00:31')
+    assert len(held) == 1
+    held[0].continue_()
+    saved_visit(page)
+    page.wait_for_timeout(300)
+    assert len(held) == 1, 'the refresh that came due during the request asked again'
+    with page.expect_request(statistics):
+        page.clock.fast_forward('00:31')
+    page.get_by_role('button', name='24 hours').click()
+    assert len(held) == 2
+    passing.append(True)
+    with page.expect_request(statistics, timeout=5000):
+        held[1].continue_()
 
 
 @pytest.mark.parametrize('width', [1280, 320])

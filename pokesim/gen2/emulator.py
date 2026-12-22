@@ -485,6 +485,8 @@ class Emulator(EmulatorBase):
                  and metadata.get('trade_id') == hold.get('id'))
         with open_state(path) as source:
             self.pb.load_state(source)
+        if watch := getattr(self, 'goal_watch', None):
+            watch.loaded(getattr(self.policy, 'goal', None))
         # A raw state restores the clock's zero point but not the lock, so lock again at the furthest reading.
         self._sync_clock(metadata, running, fresh=fresh)
         for button in BUTTONS:
@@ -1199,7 +1201,7 @@ class Emulator(EmulatorBase):
         from ..pcvalue import boxes_full
         from ..stall_truth import observe_help
         from .release import room
-        from .training import training_goal, training_slot
+        from ..progress_events import trained
         # The same help request and progress line as Red, Blue and Yellow (Supervisor.help_request).
         held, frames = self.paused or self.manual_mode, self.play_clock.frames
         shared = dict(held=held, waiting=self.waiting, loop=None if held else Emulator._looping(self))
@@ -1208,8 +1210,8 @@ class Emulator(EmulatorBase):
             return boxes_full(getattr(self.policy, 'boxes_full', False), room(self.snapshot) if self.snapshot else None)
         # The party slot in training, which the Stats page marks, and the level it trains to, as Red, Blue
         # and Yellow send them.
-        trainee = training_slot(self.policy, self.snapshot) if self.snapshot else None
-        goal = training_goal(self.policy, self.snapshot, trainee)
+        trainee, goal = trained(None if getattr(self, 'preparation', None) else getattr(self, 'goal_watch', None),
+                                self.snapshot.party if self.snapshot else ())
         return {**self._shared_status(), 'generation': 2,
                 'strategy': {**self.policy.details(), 'trainee': trainee, 'trainee_goal': goal},
                 'game': state_view(self.snapshot, egg_view=True) if self.snapshot else None,

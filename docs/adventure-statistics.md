@@ -143,14 +143,14 @@ encounters cannot be shiny or perfect there. Fishing, gifts and trades can.
 ## Collection strength
 
 All current party members and all PC boxes contribute once to total collection
-power. Strongest-six power sums the six highest individual power scores,
-regardless of their current box or party slot. Average power distinguishes
+power. Strongest-six power sums the six highest individual power scores, regardless of
+their current box or party slot. Average power distinguishes
 individual improvement from simply collecting more Pokémon.
 
 Two Battle Power gauges follow how strong the collection is in battle: best 30
 sums the 30 highest Battle Power ratings held, and strongest six sums the top six.
 Battle Power is the moves-aware rating in [Pokémon stats](pokemon-stats.md), and a
-Pokémon with no rating is left out of both. The chart list offers strongest six by
+Pokémon with no rating is left out of both. So is one at the Day Care. The chart list offers strongest six by
 Battle Power in place of the stat-only strongest six, which stays in the API.
 Both gauges start on the first sample after this release. Earlier
 samples are not filled in, and the chart says on which day the line starts.
@@ -166,10 +166,13 @@ Each history sample also keeps one Battle Power per opponent type, the most any
 one Pokémon held has against that type. Against each type lists them from the
 Pokémon held now: who answers each type best, with that Battle Power, and the most
 of a target's HP that Pokémon takes in a turn, where 99.6% is a one-hit knockout.
-Its tooltip counts how many Pokémon held reach that cap. The three types with the
+On equal power the one with the better hit answers the type.
+Its tooltip counts how many Pokémon held reach that cap. The best hit counts each
+move's accuracy, so a hit under the cap can still knock out. The three types with the
 lowest power are named as the weakest, in the row heading and under Strongest. On
 equal power the lower best hit is weaker. When types still tie across third place,
-none of the tied types is named, so fewer than three may be.
+none of the tied types is named, so fewer than three may be. With none named, the
+row heading and Strongest name no weakest type.
 Only known moves count. Red, Blue and Yellow rate 15 types. Gold, Silver and
 Crystal add Dark and Steel.
 

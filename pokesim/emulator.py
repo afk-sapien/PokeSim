@@ -276,18 +276,16 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
-        from .policies.training import trainee_level, trainee_slot
+        from .progress_events import trained
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
         # The party slot in training, which the Stats page marks, and the level it trains to, which the page
-        # counts toward.
-        project = getattr(getattr(self.policy, 'collection', None), 'project', None)
-        trainee = trainee_slot(project, snap)
-        strategy = {**strategy, 'trainee': trainee,
-                    'trainee_goal': None if trainee is None else trainee_level(project)}
+        # counts toward, as the last decision recorded them.
+        trainee, goal = trained(None if preparation else getattr(self, 'goal_watch', None), snap.party if snap else ())
+        strategy = {**strategy, 'trainee': trainee, 'trainee_goal': goal}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.
@@ -364,6 +362,8 @@ class Emulator(EmulatorBase):
         with open_state(path) as f:
             raw = f.read()
             self.pb.load_state(io.BytesIO(enable_checkpoint_sound(raw)))
+        if watch := getattr(self, 'goal_watch', None):
+            watch.loaded(getattr(self.policy, 'goal', None))
         if getattr(self, "audio", None) is not None:
             self.audio.clear()
         # A checkpoint can be captured while a direction is held. The next

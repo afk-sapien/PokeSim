@@ -104,6 +104,28 @@ def test_the_battle_keeps_the_plainest_copy_a_partner_catch_meets():
     assert c.repeat_target(sid(ASKED), c.project['map'], battle, (0, 0, 0, 0, 0)) is None
 
 
+def test_stats_names_a_partner_catch_a_hunt_not_a_search_for_a_better_copy(tmp_path):
+    """The trade takes the first copy met, so Stats says it hunts the species, as for any catch, and never
+    "Searching for a better" one. A DV hunt with no trade waiting is still a search for a better copy."""
+    from pokesim import statistics
+    from pokesim.progress_events import GoalWatch
+    from pokesim.store import Store
+    _, options, projects, _ = draw(SPENT, SEARCH_BUDGET)
+    c = collection(SPENT, SEARCH_BUDGET)
+    c.project = partner_catches(options, projects)[0]
+    assert c.project['dv_hunt'] and c.project['partner']
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+
+    def shown():
+        watch.observe(store, c.project_key, '', hunt=c.hunt(), place=c.project['map'], method=c.project['method'])
+        return statistics.running_hunt(store, lambda _: 'Abra', lambda _: None)['kind']
+    assert shown() == 'catch'
+    c.project = dict(c.project, partner=False)
+    assert shown() == 'better'
+
+
 def boxed(position, dvs):
     return StoredMon(1, position, sid(16), 30, '', (33,), 8000, dvs, (0,) * 5, trainer_id=1)
 

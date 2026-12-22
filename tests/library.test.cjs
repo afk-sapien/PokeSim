@@ -478,6 +478,8 @@ test('failed master switch update restores the saved state', async () => {
 
 function removalView(action, states) {
   const id = 'a'.repeat(32)
+  // Delete is offered only in the archive, so a delete's states are archived unless a test says not.
+  if (action === 'delete') states = states.map(state => ({archived: true, ...state}))
   let state = states[0]
   let stopping = false
   let reads = 0
@@ -543,6 +545,15 @@ test('incorrect deletion confirmation cannot stop a running adventure', async ()
   assert.deepEqual(await submit('Wrong name'), [])
   assert.match(view.element('#notice').textContent, /Type the adventure name/)
 })
+
+for (const [label, state] of [['running after a restore', {state: 'running', desired_state: 'running'}],
+  ['restored and stopped', {state: 'stopped', desired_state: 'stopped'}]]) {
+  test(`delete of an adventure ${label} stops nothing and asks to archive it first`, async () => {
+    const {view, submit} = removalView('delete', [{...state, archived: false}])
+    assert.deepEqual(await submit(), [])
+    assert.equal(view.element('#notice').textContent, 'Archive this adventure before deleting it')
+  })
+}
 
 test('a concurrent restart cancels removal', async () => {
   const {view, submit} = removalView('archive', [{state: 'running', desired_state: 'running'}])

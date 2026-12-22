@@ -53,11 +53,14 @@ def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
     daycare = getattr(snapshot, 'daycare', None)
-    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries() + ([asdict(daycare)] if daycare else [])
+    # The live type table and the chart's note rate the party and the PC, so Battle Power leaves out the
+    # Pokémon at the Day Care. Every other gauge counts it.
+    stored = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    rows = stored + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
     complete = all(power is not None for power in powers)
-    rated = [(power, type_powers(mon)) for mon in rows if (power := battle_power(mon)) is not None]
+    rated = [(power, type_powers(mon)) for mon in stored if (power := battle_power(mon)) is not None]
     return {
         **battle_gauges(rated, [TYPES[kind] for kind in REFERENCE_TYPES]),
         'held': len(rows),
@@ -267,22 +270,25 @@ def running_hunt(store, species_name, place_name):
     the two always agree. The encounters come from ``encounter_counts`` plus the ones the next decision writes,
     less what the goal's key counted before the hunt began (GoalWatch.base), which a Red, Blue or Yellow worker
     restart keeps. They count every wild battle while the hunt ran, and ``target`` the ones on the hunt's map
-    that met its target, or any species there for a shiny search. ``seconds`` is game time from the hunt's
-    start, or from a later worker restart, which the watch counts from.
+    that met its target, or any species there for a shiny search. Both are None for a hunt whose earlier counts
+    could not be read when it began. ``kind`` is what the hunt looks for, 'catch', 'better' or 'shiny', as its
+    own goal recorded it. ``seconds`` is game time from the hunt's start, or from a later worker restart, which
+    the watch counts from.
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
     key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
     if not key or not target:
         return None
-    species, place, kind = (*target, None, None)[:3]
-    encounters, met = watch.counted(store, key)
-    if base:
-        encounters, met = encounters - base[0], met - base[1]
+    species, place, _, aim = (*target, None, None, None)[:4]
+    if base and None in base:
+        encounters = met = None
+    else:
+        encounters, met = watch.counted(store, key)
+        if base:
+            encounters, met = encounters - base[0], met - base[1]
     now = frame(store)
-    kind = str(kind or '')
-    return {'species': species, 'name': species_name(species) if species else None,
-            'kind': 'shiny' if kind.endswith('shiny') else 'better' if kind.endswith('quality') else 'catch',
+    return {'species': species, 'name': species_name(species) if species else None, 'kind': aim or 'catch',
             'place': place_name(place) if place is not None else None,
             'method': method.replace('_', ' ') if isinstance(method, str) else None,
             'encounters': encounters, 'target': met,
@@ -391,9 +397,9 @@ def type_view(game, outcomes, powers, names, species):
     ``outcomes(mon)`` gives a Pokémon's percent of HP per turn and ``powers(mon)`` its typed power against
     each reference type, in the order ``names()`` names them, asked only once something is rated. Both are
     None when it cannot be rated. Against
-    each type the table keeps the best typed power held and who holds it, the best percent of HP per turn
-    and how many held reach CAP. ``weakest`` names the weakest types as weakest_types picks them, the
-    weakest first.
+    each type the table keeps the best typed power held, who holds it and that holder's own percent of HP
+    per turn, which also breaks a tie on power, and how many held reach CAP. ``weakest`` names the weakest
+    types as weakest_types picks them, the weakest first.
     """
     rows = [mon for mon in held(game) if mon.get('species') in species]
     rated = [(mon, (value, powers(mon))) for mon in rows if (value := outcomes(mon)) is not None]
@@ -401,11 +407,10 @@ def type_view(game, outcomes, powers, names, species):
         return None
     types = []
     for index, name in enumerate(names()):
-        mon, (_, typed) = max(rated, key=lambda row: row[1][1][index])
-        percents = [values[index] for _, (values, _) in rated]
+        mon, (hits, typed) = max(rated, key=lambda row: (row[1][1][index], row[1][0][index]))
         types.append({'type': name, 'power': typed[index], 'holder': held_entry(mon, species, typed[index]),
-                      'best_percent': round(max(percents), 1),
-                      'at_cap': sum(round(percent, 1) >= CAP for percent in percents)})
+                      'best_percent': round(hits[index], 1),
+                      'at_cap': sum(round(values[index], 1) >= CAP for _, (values, _) in rated)})
     return {'types': types, 'weakest': weakest_types(types), 'partial': len(rated) < len(rows)}
 
 

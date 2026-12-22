@@ -1,9 +1,10 @@
 """Story prerequisites and concrete short-term destinations."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
 from .battle import replacement_slot
 from ..battle_power import battler, moveset_score
+from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
 from .team import readiness
@@ -32,6 +33,9 @@ class Goal:
     approaches: tuple[tuple[int, int, int, str], ...] = ()
     # The goal kind the battle stance follows (planning/stance.py): story, travel, train or hunt.
     kind: str = STORY
+    # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
+    # two goals that differ only here are equal.
+    choice: object = field(default=None, compare=False, repr=False)
 
     def facing_at(self, pos):
         return next((direction for m, x, y, direction in self.approaches if (m, x, y) == pos), self.facing)
@@ -212,8 +216,9 @@ GYM_HELP = {
 GRASS_TILES = {'OVERWORLD': 0x52, 'FOREST': 0x20, 'PLATEAU': 0x45}
 
 
-def training_goal(key, title, reason, map_name):
-    """Training on the grass of ``map_name``, one map name or a tuple of them."""
+def training_goal(key, title, reason, map_name, choice=None):
+    """Training on the grass of ``map_name``, one map name or a tuple of them. ``choice`` names the Pokémon it
+    raises (progress_events.Choice) when it picks one."""
     targets = []
     for name in (map_name,) if isinstance(map_name, str) else map_name:
         m = MAPS[name]
@@ -224,7 +229,7 @@ def training_goal(key, title, reason, map_name):
         grass = GRASS_TILES.get(w["tileset"])
         targets.extend((m, x, y) for y, row in enumerate(w["tiles"]) for x, tile in enumerate(row)
                        if tile == grass or (name == "POKEMON_MANSION_1F" and tile in w["passable"]))
-    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN)
+    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN, choice=choice)
 
 
 LEAGUE_TRAINERS = (("league_lorelei", "Lorelei"), ("league_bruno", "Bruno"), ("league_agatha", "Agatha"),
@@ -321,8 +326,10 @@ def boss_training(s, goal, losses):
         return training_goal(row.key, f"Prepare for {row.name}",
                              f"Train the best fighter to level {level} after a loss to {row.name}", plan.where)
     if plan.verdict.reason == PARTNER:
+        slot = league.partner(s.party, BOSS_TABLE.partner)
         return training_goal('league_partner', 'Prepare a second League battler',
-                             'Build coverage for the League matchups that remain difficult', 'POKEMON_MANSION_1F')
+                             'Build coverage for the League matchups that remain difficult', 'POKEMON_MANSION_1F',
+                             choice=Choice(s.party[slot], slot, level))
     if row.league:
         return training_goal(row.key, 'Prepare for the Pokémon League',
                              'Improve damage and survival across the final matchups', plan.where)
