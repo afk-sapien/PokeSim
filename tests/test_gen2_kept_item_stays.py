@@ -295,7 +295,7 @@ LEAVES = {
     ('gen2/ledger.py', 'release_step', 'Release'): 'policy menu',
     ('gen2/preparation.py', 'Preparation.make_room', 'Release'): 'make room',
     ('gen2/menus.py', 'Release.build', 'ReleasePokemon'): 'policy menu',
-    ('gen2/npc_trades.py', 'hand_over', 'Trade'): 'npc trade',
+    ('gen2/npc_trades.py', 'arrive', 'Trade'): 'npc trade',
     ('gen2/preparation.py', 'Preparation.advance', 'ready'): 'preparation',
     # Only the refused-shortcut key of a release, no press.
     ('gen2/policy/storage.py', 'StoragePart.trade_spare', 'Release'): 'no press',
@@ -365,4 +365,4 @@ def test_every_way_a_pokemon_leaves_is_listed_with_its_check():
     # An NPC trade takes the item off before it hands the Pokémon over.
     source = (ROOT / 'gen2/npc_trades.py').read_text(encoding='utf-8')
     assert 'Take(slot, pokemon_key(mon)) if mon.held_item else Trade(slot' in ast.get_source_segment(source, next(
-        node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef) and node.name == 'hand_over'))
+        node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef) and node.name == 'arrive'))

@@ -87,7 +87,7 @@ def test_candidate_never_gives_a_shiny_or_perfect_dv_copy(dvs):
 def kyle_policy(**fields):
     data = SimpleNamespace(symbols={'wTradeFlags': [0, 0]}, game='gold', species={n: {'name': n} for n in range(252)})
     return SimpleNamespace(data=data, demand={}, collection={}, person=lambda snapshot, key, *rest: key,
-                           storage_goal=lambda snapshot: None, allowed=lambda task, snapshot: True, **fields)
+                           storage_goal=lambda snapshot: None, **fields)
 
 
 @pytest.mark.parametrize('kept_by', ['owner', 'plan'])
@@ -178,25 +178,6 @@ def test_trade_requests_ask_for_a_species_whose_only_copy_holds_an_item_that_sta
     policy, _, snapshot = holder_state(held, bag)
     assert candidate(policy.data, snapshot, KYLE) is None
     assert npc_trades.plan(policy, snapshot, b'')[0] == {69}
-
-
-def test_a_refused_item_take_is_not_asked_again_until_its_block_ends(monkeypatch):
-    from pokesim.gen2.menus import Take, block_key
-    from pokesim.gen2.policy.menus import MenuPart
-    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
-    policy, _, snapshot = holder_state(ITEM)
-    snapshot.active_box = 0
-    policy.blocked, policy.clock = {block_key(Take(1), 0): 3600}, 0
-    policy.allowed = lambda task, shown: MenuPart.allowed(policy, task, shown)
-    policy.unlisted_box = MenuPart.unlisted_box
-    mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
-    assert npc_trades.arrive(policy, snapshot) == 'b' and policy.menu is None
-    assert npc_trades.journey(policy, snapshot, mem, goal) is None
-    # The copy still waits for its trade, so no hunt asks for another.
-    assert npc_trades.plan(policy, snapshot, b'')[0] == frozenset()
-    policy.clock = 3600
-    assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'
-    assert npc_trades.arrive(policy, snapshot) == 'wait' and isinstance(policy.menu, Take)
 
 
 def test_a_request_for_another_copy_opens_the_hunt_and_the_catch_when_the_only_copy_is_kept(real_data, monkeypatch):
@@ -322,7 +303,7 @@ def test_journey_scans_the_party_and_boxes_again_only_when_they_change(monkeypat
     species = {n: {'name': n} for n in range(252)}
     data = SimpleNamespace(symbols={'wTradeFlags': [0, 0]}, game='gold', species=species)
     policy = SimpleNamespace(data=data, demand={}, collection={}, person=lambda snapshot, key, *rest: key,
-                             allowed=lambda task, snapshot: True, storage_goal=lambda snapshot: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up'))
+                             storage_goal=lambda snapshot: Goal('storage', 'PC', 'GOLDENROD_POKECENTER_1F', 1, 1, 'up'))
     snapshot = SimpleNamespace(party=(mon(155), mon(69)), stored=(), owned=frozenset(), event=no_hms)
     mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
     assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'

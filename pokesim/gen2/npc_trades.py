@@ -173,9 +173,6 @@ def journey(policy, snapshot, mem, Goal):
             # With the party and every box full the PC cannot swap the partner out, so the errand would
             # press B at the PC forever. The trade waits until there is room.
             continue
-        if mon.box is None and not policy.allowed(hand_over(snapshot, mon, trade), snapshot):
-            # The game refused to take the item off a moment ago, so the trade waits until the block ends.
-            continue
         request, give = data.species[trade.request]['name'], data.species[trade.give]['name']
         if policy.collection.get('npc_trade') != trade.index:
             unclaim(policy.collection, CLAIM)
@@ -188,12 +185,6 @@ def journey(policy, snapshot, mem, Goal):
     policy.collection.pop('npc_trade', None)
     unclaim(policy.collection, CLAIM)
     return None
-
-
-def hand_over(snapshot, mon, trade):
-    """The task beside the person for the party member ``mon``. They would keep its item, so that comes off first."""
-    slot = next(i for i, row in enumerate(snapshot.party) if row is mon)
-    return Take(slot, pokemon_key(mon)) if mon.held_item else Trade(slot, trade.index)
 
 
 def arrive(policy, snapshot):
@@ -210,10 +201,9 @@ def arrive(policy, snapshot):
     if key == 'collection_npc_trade':
         if mon.box is not None:
             return 'b'
-        task = hand_over(snapshot, mon, trade)
-        if not policy.allowed(task, snapshot):
-            return 'b'
-        policy.menu = task
+        slot = next(i for i, row in enumerate(snapshot.party) if row is mon)
+        # The person would keep the item, so it comes off here first.
+        policy.menu = Take(slot, pokemon_key(mon)) if mon.held_item else Trade(slot, trade.index)
         return 'wait' if mon.held_item else 'a'
     if mon.box is None:
         return 'b'
