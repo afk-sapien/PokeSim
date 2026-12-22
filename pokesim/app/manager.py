@@ -332,6 +332,7 @@ class Manager:
             if self.closing:
                 return
             if (not adventure['archived'] and adventure['state'] != 'recovering'
+                    and not self.registry.deleting(adventure['id'])
                     and (adventure['desired_state'] == 'running' or adventure['settings'].get('auto_start'))):
                 try:
                     if adventure['desired_state'] != 'running':

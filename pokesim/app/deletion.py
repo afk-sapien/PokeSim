@@ -5,11 +5,9 @@ import logging
 import shutil
 
 from .errors import Conflict
-from .registry import validate_id
+from .registry import DELETION as PREFIX, validate_id
 
 log = logging.getLogger(__name__)
-
-PREFIX = 'adventure-deletion:'
 
 
 def _paths(manager, aid):
@@ -100,8 +98,10 @@ def write_archived(manager, aid, values, refusal):
     """Write `values`, which change `archived`, while the adventure is stopped or failed.
 
     The adventure's lock is the one a deletion holds from its archive check to its last write, so a
-    restore lands before a deletion looks or after it ends, never in between."""
-    with manager.supervisor._lock(aid):
+    restore lands before a deletion looks or after it ends, never in between. Maintenance comes first,
+    as in a start and a deletion: a backup holds it, and takes this lock while it holds the registry's."""
+    with manager.maintenance, manager.supervisor._lock(aid):
+        manager.check_available()
         if manager.registry.adventure(aid)['state'] not in {'stopped', 'failed'}:
             raise Conflict(refusal)
         return manager.registry.update(aid, **values)
@@ -115,12 +115,14 @@ def deleted_if_cut_off(manager, aid):
     deletion for the next start to finish (recover_deletions). Any other way out, an error included,
     clears the mark."""
     key = PREFIX + validate_id(aid)
-    manager.registry.set_setting(key, {'complete': False})
+    manager.registry.importing.add(aid)
     try:
+        manager.registry.set_setting(key, {'complete': False})
         yield
     finally:
         with manager.registry.lock, manager.registry.db:
             manager.registry.db.execute('DELETE FROM settings WHERE key=?', (key,))
+        manager.registry.importing.discard(aid)
 
 
 def recover_deletions(manager):

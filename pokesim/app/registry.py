@@ -28,6 +28,8 @@ UPDATABLE = frozenset({'name', 'settings', 'desired_state', 'generation', 'archi
 # Adventures from before accounts belong to this placeholder user until setup names the first
 # admin, and so do adventures whose owner no longer exists.
 LIBRARY_OWNER = '0' * 32
+# The settings that mark each adventure's deletion, begun or complete (deletion.py).
+DELETION = 'adventure-deletion:'
 # The setting that holds each adventure's trading switches, read through trade_settings.
 TRADE_SETTINGS = 'trade_auto'
 # Shown on the Library card of an adventure imported alone after it had traded (migration.import_directory).
@@ -80,6 +82,8 @@ class Registry:
         self._closed = False
         # Users being deleted, or deleted. Nothing new may belong to them.
         self.leaving = set()
+        # New adventures whose import still copies. They hold a deletion's mark in case it is cut off.
+        self.importing = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
         self._trade_visits = None
         self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
@@ -373,10 +377,22 @@ class Registry:
                 if previous['kind'] != action or previous['digest'] != fingerprint:
                     raise Conflict('This request ID already belongs to another operation')
                 return False
+            self._refuse_deleting(aid)
             self.db.execute('UPDATE adventures SET desired_state=? WHERE id=?', (desired, aid))
             self.db.execute('INSERT INTO operations VALUES (?, ?, ?, ?)',
                             (request_id, action, fingerprint, json.dumps({'id': aid})))
         return True
+
+    def deleting(self, aid):
+        """Whether a deletion of the adventure began and did not finish. The next start of PokeSim, or
+        another Delete, finishes it."""
+        return self.setting(DELETION + aid, {'complete': True}).get('complete') is not True
+
+    def _refuse_deleting(self, aid):
+        """Every write to an adventure passes here, so nothing brings back one whose save the rest of its
+        deletion still removes. The deletion's own steps write the tables directly."""
+        if aid not in self.importing and self.deleting(aid):
+            raise Conflict('This adventure is being deleted. Choose Delete again or restart PokeSim to finish.')
 
     def update(self, aid, **values):
         """Change an adventure's fields other than its state, which only `transition` changes."""
@@ -403,6 +419,7 @@ class Registry:
             values = {**values, 'summary': {**values['summary'], 'collection': kept}}
         encoded = {key: json.dumps(value) if key in {'settings', 'summary', 'provenance'} else value for key, value in values.items()}
         with self.lock, self.db:
+            self._refuse_deleting(aid)
             if to is not None:
                 self.move(aid, to, reason)
             if encoded:

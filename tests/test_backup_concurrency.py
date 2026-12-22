@@ -146,6 +146,64 @@ def test_a_stopped_view_asked_for_during_a_backup_never_wedges_it(tmp_path, monk
             manager.close()
 
 
+def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other(tmp_path, monkeypatch):
+    """The backup holds the registry's lock until it has started the worker again, which takes the
+    adventure's lock. An archive that took the adventure's lock and then waited for the registry left
+    the two waiting on each other."""
+    import pokesim.app.backup as backup
+    from pokesim.app.deletion import write_archived
+    from pokesim.app.errors import Conflict
+    outcomes = {}
+
+    class QuietChild(FakeChild):
+        def request(self, method, path, body=None, **kwargs):
+            return {}
+
+    manager = Manager(tmp_path, child_factory=QuietChild)
+    manager.registry.add_rom('rom', 'sha1', 'red')
+    aid = manager.registry.create('Red', 'rom', {'starter': 'random'}, identifier())['id']
+    manager.registry.request_lifecycle(aid, 'start', identifier())
+    monkeypatch.setattr(manager.assets, 'rom_path', lambda rid: tmp_path / 'fixture.gb')
+    monkeypatch.setattr(manager.assets, 'prepare', lambda report: tmp_path)
+    monkeypatch.setattr(manager.assets, 'install_portraits', lambda raw: 0)
+    (tmp_path / 'fixture.gb').write_bytes(b'fake')
+
+    def run(name, call):
+        try:
+            outcomes[name] = call()
+        except BaseException as error:
+            outcomes[name] = error
+
+    values = {'archived': True, 'desired_state': 'stopped'}
+    archiving = threading.Thread(target=run, daemon=True, args=(
+        'archive', lambda: write_archived(manager, aid, values, 'Stop it first')))
+    saving = threading.Thread(target=run, args=('backup', lambda: create_backup(manager)), daemon=True)
+    original_copy = backup.shutil.copytree
+
+    def copytree(source, destination, *args, **kwargs):
+        if source.name == 'adventures':
+            # The worker is stopped here, so the archive gets as far as the locks let it.
+            archiving.start()
+            archiving.join(0.5)
+        return original_copy(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(backup.shutil, 'copytree', copytree)
+    try:
+        manager.supervisor.start(aid)
+        saving.start()
+        saving.join(10)
+        archiving.join(10)
+        assert not saving.is_alive() and not archiving.is_alive(), 'the backup and the archive wait on each other'
+        assert isinstance(outcomes['backup'], dict), outcomes['backup']
+        # The backup started the game again, so the archive that waited for it is refused.
+        assert isinstance(outcomes['archive'], Conflict), outcomes['archive']
+        row = manager.registry.adventure(aid)
+        assert row['state'] == 'running' and not row['archived']
+    finally:
+        if not saving.is_alive() and not archiving.is_alive():
+            manager.close()
+
+
 @pytest.mark.parametrize('opened', ['before the walk', 'during the walk'])
 def test_a_stopped_view_open_during_the_copy_leaves_a_backup_that_restores(tmp_path, monkeypatch, opened):
     """A page asks for the stopped view, again and again, of an adventure the backup stopped.

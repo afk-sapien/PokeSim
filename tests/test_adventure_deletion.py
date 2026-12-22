@@ -99,6 +99,55 @@ def test_interrupted_delete_is_archived_and_resumes(client, monkeypatch):
     assert manager.registry.adventures() == []
 
 
+def test_nothing_revives_an_adventure_whose_delete_did_not_finish(client, monkeypatch):
+    """A Stop used to turn its state to stopped. A Restore then worked, and the next start of PokeSim
+    deleted the restored save."""
+    http, manager = client
+    row, path = adventure(manager)
+    headers = login(http, manager)
+    route = '/api/v1/adventures/' + row['id']
+    with monkeypatch.context() as broken:
+        broken.setattr('pathlib.Path.rename', Mock(side_effect=PermissionError('refused')))
+        with pytest.raises(PermissionError):
+            delete_adventure(manager, row['id'], row['name'])
+    assert (path / 'save.state').exists()
+    before = manager.registry.adventure(row['id'])
+    for method, url, body in (
+            ('POST', '/stop', {'request_id': identifier()}), ('POST', '/start', {'request_id': identifier()}),
+            ('POST', '/archive', {}), ('PATCH', '', {'archived': False}), ('PATCH', '', {'name': 'Kept'}),
+            ('PATCH', '', {'settings': {'auto_start': True}}), ('PATCH', '/play', {'battle_animations': True})):
+        assert http.request(method, route + url, headers=headers, json=body).status_code == 409, (method, url, body)
+    # The stop a request queued just before the delete lands after it.
+    with pytest.raises(ValueError, match='deleted'):
+        manager.supervisor.stop(row['id'])
+    with pytest.raises(ValueError, match='deleted'):
+        manager.registry.transition(row['id'], 'stopped', 'test')
+    assert manager.registry.adventure(row['id']) == before
+    assert manager.registry.setting(PREFIX + row['id']) == {'complete': False}
+    assert delete_adventure(manager, row['id'], row['name']) == {'deleted': row['id']}
+    assert not path.exists() and manager.registry.adventures() == []
+
+
+def test_an_import_cut_off_and_not_yet_deleted_never_starts(tmp_path, monkeypatch):
+    """Its files could not be removed at this start either. It is no game to play, and it must not
+    keep the others from starting."""
+    from pokesim.app.manager import Manager
+    manager = Manager(tmp_path)
+    try:
+        row, _ = adventure(manager, archived=False)
+        manager.registry.update(row['id'], settings={'auto_start': True})
+        manager.registry.set_setting(PREFIX + row['id'], {'complete': False})
+        monkeypatch.setattr('pathlib.Path.rename', Mock(side_effect=PermissionError('refused')))
+        started = Mock()
+        monkeypatch.setattr(manager.supervisor, 'start', started)
+        monkeypatch.setattr(manager.supervisor, 'run_monitor', lambda: None)
+        monkeypatch.setattr(manager.coordinator, 'start_scheduler', lambda: None)
+        manager.start()
+        started.assert_not_called()
+    finally:
+        manager.close()
+
+
 def test_a_restore_during_close_viewer_keeps_the_save_and_the_row(client, monkeypatch):
     _, manager = client
     row, path = adventure(manager)
