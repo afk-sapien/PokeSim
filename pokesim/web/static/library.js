@@ -253,7 +253,7 @@
     const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}
     const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''}` : '—'
     const strip = game.archived && hoursText === '—' ? ''
-      : `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro">Hours played</dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
+      : `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro"><span title="Hours played">Hours<span class="vh"> played</span></span></dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
     // A running card's one message says that a stop is waiting for a trade.
     const waiting = active && summary.message ? `<p class="card-note">${esc(summary.message)}</p>` : ''
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''
@@ -284,7 +284,7 @@
         + icon('archive', 'Archive', 'Save, stop, and archive this adventure')
         + icon('settings', 'Settings for', 'Adventure settings')
     // The name is the card's one link. It covers the whole card, and the action row sits above it.
-    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}">${name}</a></h2>${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}${strip}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
+    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}"><span class="card-name" title="${name}">${name}</span></a></h2>${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}${strip}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
   }
   function stoppedLede(game) {
     if (game.state === 'deleting') return 'Deletion is incomplete. Retry to finish removing this adventure.'

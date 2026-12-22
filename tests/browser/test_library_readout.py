@@ -9,10 +9,12 @@ from pokesim.app.registry import identifier
 from conftest import serve, serve_screens
 
 MIB = 1048576
+# The longest name an adventure can have, 120 characters.
+LONG = 'The Long Way Round Kanto With Every Badge Every Gift And A Full Box Of Friends To Bring Home Before The Next Trip Begins'
 # Name, state, hours played, whether they are a lower bound, and the worker's reading.
 CARDS = [
     ('Running', 'running', 9412, False, {'cpu_percent': 47.1, 'memory_bytes': 251 * MIB}),
-    ('A Long Name On Two Lines', 'running', 46003, True,
+    (LONG, 'running', 46003, True,
      {'cpu_percent': 143.2, 'memory_bytes': 1024 * MIB}),
     ('Measuring', 'running', 12, False, {'cpu_percent': None, 'memory_bytes': None}),
     ('Stopped', 'stopped', 46003, False, None),
@@ -51,8 +53,10 @@ def lit(reading, key):
     return reading.locator(f'[data-meter="{key}"] i.on')
 
 
-# A phone, the narrowest desktop card and two desktop pages. A card width sets the grid's own.
-@pytest.mark.parametrize('width, card_width', [(320, None), (390, None), (1280, 340), (1280, None), (1600, None)])
+# A phone, the narrowest desktop card with a pixel either side, where the strip changes, and two desktop
+# pages. A card width sets the grid's own.
+@pytest.mark.parametrize('width, card_width', [(320, None), (390, None), (1280, 339), (1280, 340), (1280, 341),
+                                               (1280, None), (1600, None)])
 def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, monkeypatch, width, card_width):
     serve_screens(page)
     with serve(library(tmp_path, monkeypatch, CARDS)) as url:
@@ -64,7 +68,12 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         running, large, measuring = (strip(page, CARDS[index][0]) for index in range(3))
         stopped, unread = strip(page, 'Stopped'), strip(page, 'Unread')
 
+        # The label shows "Hours". Its tooltip and a screen reader say "Hours played".
         expect(running.locator('dt')).to_have_text(['Hours played', 'CPU', 'Memory'])
+        expect(running.locator('dt [title="Hours played"]')).to_have_count(1)
+        unseen = running.locator('dt .vh')
+        expect(unseen).to_have_text(' played')
+        assert unseen.bounding_box()['width'] <= 1 and unseen.bounding_box()['height'] <= 1
         expect(running.locator('dd.readout')).to_have_text(['9,412', '47.1%', '251 MiB'])
         expect(large.locator('dd.readout')).to_have_text(['46,003+', '143.2%', '1,024 MiB'])
         expect(measuring.locator('dd.readout')).to_have_text(['12', '—', '—'])
@@ -94,12 +103,59 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             for edge in ('top', 'keys'):
                 assert max(card[edge] for card in row) - min(card[edge] for card in row) < 1, edge
 
+        # The name is the largest text on the card, the labels are the smallest, and the three values share a size.
+        for card in page.locator('.adventure-card').all():
+            sizes = card.evaluate('''card => {
+                const size = element => parseFloat(getComputedStyle(element).fontSize)
+                const texts = [...card.querySelectorAll('*')].filter(element =>
+                    [...element.childNodes].some(node => node.nodeType === 3 && node.textContent.trim()))
+                return {name: size(card.querySelector('.card-name')),
+                        others: texts.filter(element => !element.matches('.card-name')).map(size),
+                        labels: [...card.querySelectorAll('.card-strip dt')].map(size),
+                        values: [...card.querySelectorAll('.card-strip dd.readout')].map(size)}
+            }''')
+            assert sizes['name'] > max(sizes['others']) and max(sizes['labels']) == min(sizes['others']), sizes
+            assert len(set(sizes['values'])) == 1 and sizes['values'][0] > max(sizes['labels']), sizes
+
+        # Three across from a 340px card up. A narrower card has hours on a row of its own over CPU and memory.
+        # Labels and values in a row each share a line, and no cell moves with its value.
+        across = page.locator('.adventure-card').first.bounding_box()['width'] >= 340
+        assert across == (width > 320 and card_width != 339)
+        cells = page.locator('.card-strip').evaluate_all("""strips => strips.map(strip => {
+            const place = element => element.getBoundingClientRect()
+            const {left, top} = place(strip)
+            const lines = part => [...strip.children].map(cell => Math.round(place(cell.querySelector(part)).bottom - top))
+            return {labels: lines('dt'), values: lines('dd.readout'),
+                    edges: [...strip.children].map(cell => Math.round(place(cell).left - left))}
+        })""")
+        assert all(cell == cells[0] for cell in cells), cells
+        for hours, cpu, memory in (cells[0]['labels'], cells[0]['values']):
+            assert cpu == memory and (hours == cpu if across else hours < cpu), cells
+        assert len(set(cells[0]['edges'])) == (3 if across else 2), cells
+
+        # The same hairline and space lie over each row, and a rule has 8px on both sides.
+        rules = page.locator('.card-strip').first.evaluate("""strip => {
+            const place = element => element.getBoundingClientRect()
+            const [hours, cpu, memory] = strip.children
+            const text = cell => place(cell.querySelector('dt'))
+            return {over: [text(hours).top - place(strip).top, text(cpu).top - (place(hours).bottom - 1)],
+                    beside: [[hours, cpu], [cpu, memory]].map(([one, two]) =>
+                        [place(two).left - text(one).right, text(two).left - place(two).left - 1])}
+        }""")
+        assert rules['over'][0] == pytest.approx(13, abs=0.1)
+        if not across:
+            assert rules['over'][1] == pytest.approx(13, abs=0.1)
+        for beside in rules['beside'] if across else rules['beside'][1:]:
+            assert beside == pytest.approx([8, 8], abs=0.1)
+
         # Every label and number is whole inside its own cell, clear of the rule beside it.
         spill = page.locator('.card-strip dt, .card-strip dd.readout').evaluate_all('''values => values.map(value => {
             const text = document.createRange()
             text.selectNodeContents(value)
+            const unseen = value.querySelector('.vh')
+            if (unseen) text.setEndBefore(unseen)
             return {text: value.textContent, over: text.getBoundingClientRect().right - value.getBoundingClientRect().right}
-        }).filter(({over}) => over > 0.5)''')
+        }).filter(({over}) => over > 0)''')
         assert spill == []
         assert page.locator('.card-strip').evaluate_all('strips => strips.every(strip => strip.scrollWidth <= strip.clientWidth)')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -126,6 +182,38 @@ def test_a_click_on_a_reading_opens_the_adventure(page, tmp_path, monkeypatch, s
         box = reading.bounding_box()
         page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
         expect(page).to_have_url(opened)
+
+
+@pytest.mark.parametrize('width', [320, 1280])
+@pytest.mark.parametrize('archived', [False, True])
+def test_a_long_name_stays_on_one_line_and_can_be_read_whole(page, tmp_path, monkeypatch, width, archived):
+    assert len(LONG) == 120
+    serve_screens(page)
+    state = 'stopped' if archived else 'running'
+    cards = [('Red', state, 12, False, None), (LONG, state, 12, False, None)]
+    with serve(library(tmp_path, monkeypatch, cards, archived)) as url:
+        page.set_viewport_size({'width': width, 'height': 1000})
+        page.goto(url + ('/?view=archived' if archived else ''))
+        short, long = (page.get_by_role('link', name=name, exact=True).locator('.card-name') for name in ('Red', LONG))
+        # A screen reader and the tooltip get all of it. The card shows one line, cut with an ellipsis.
+        expect(long).to_have_text(LONG)
+        for name, text in ((short, 'Red'), (long, LONG)):
+            expect(name).to_have_attribute('title', text)
+            assert name.evaluate('name => getComputedStyle(name).textOverflow') == 'ellipsis'
+        assert long.bounding_box()['height'] == short.bounding_box()['height']
+        assert long.evaluate('name => name.scrollWidth > name.clientWidth')
+        assert short.evaluate('name => name.scrollWidth <= name.clientWidth')
+        # The tooltip belongs to the name alone. The rest of the card is still the link, without it.
+        for spot, title in (('.card-name', LONG), ('.card-screen', None)):
+            card = page.locator('.adventure-card', has=long)
+            part = card.locator(spot)
+            part.scroll_into_view_if_needed()
+            box = part.bounding_box()
+            hit = page.evaluate("""([x, y]) => {
+                const top = document.elementFromPoint(x, y)
+                return [top.closest('a')?.className, top.closest('[title]')?.title ?? null]
+            }""", [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+            assert hit == ['card-link', title], spot
 
 
 def test_refreshed_readings_are_not_announced(page, tmp_path, monkeypatch):
@@ -191,5 +279,10 @@ def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):
         page.goto(url + '/?view=archived')
         expect(page.locator('.adventure-card')).to_have_count(2)
         expect(strip(page, 'Stopped').locator('dt')).to_have_text(['Hours played'])
+        expect(strip(page, 'Stopped').locator('dt .vh')).to_have_text(' played')
         expect(strip(page, 'Stopped').locator('dd.readout')).to_have_text(['46,003'])
         expect(strip(page, 'Unread')).to_have_count(0)
+        # With nothing under or beside the hours, a narrow card draws no rule there.
+        page.set_viewport_size({'width': 320, 'height': 1000})
+        assert strip(page, 'Stopped').locator('.card-played').evaluate(
+            'cell => [getComputedStyle(cell).borderBottomWidth, getComputedStyle(cell).borderRightWidth]') == ['0px', '0px']
