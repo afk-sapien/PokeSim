@@ -52,8 +52,8 @@ def battle_gauges(rated, names):
 def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
-    daycare = getattr(snapshot, 'daycare', None)
-    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries() + ([asdict(daycare)] if daycare else [])
+    # The party and the PC, as the live page and the chart name them. The Day Care is left out.
+    rows = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
     complete = all(power is not None for power in powers)

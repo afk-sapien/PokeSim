@@ -143,8 +143,9 @@ encounters cannot be shiny or perfect there. Fishing, gifts and trades can.
 ## Collection strength
 
 All current party members and all PC boxes contribute once to total collection
-power. Strongest-six power sums the six highest individual power scores,
-regardless of their current box or party slot. Average power distinguishes
+power. Like the live page, the history leaves out a Pokémon at the Day Care.
+Strongest-six power sums the six highest individual power scores, regardless of
+their current box or party slot. Average power distinguishes
 individual improvement from simply collecting more Pokémon.
 
 Two Battle Power gauges follow how strong the collection is in battle: best 30

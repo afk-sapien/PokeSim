@@ -93,6 +93,17 @@ def test_weakest_types_break_ties_by_best_hit_and_stop_at_a_tie_across_the_cut()
     assert statistics.weakest_types(rows(('Fire', 900, 99.6), ('Water', 900, 99.6))) == ['Fire', 'Water']
 
 
+def test_history_rates_the_party_and_pc_without_the_day_care():
+    """The live table and the chart's stated scope are the party and the PC, so the history leaves out the
+    Pokémon at the Day Care."""
+    from pokecore.formulas import experience_at
+    from pokesim.strategy_data import SPECIES
+    leaf = replace(individual(), moves=(75, 33, 0, 0))
+    inside = StoredMon(None, 0, 153, 80, 'BIG', (75, 33, 0, 0), experience_at(80, SPECIES[153]['growth']),
+                       (15,) * 5, (0,) * 5, 100)
+    assert statistics.collection(snap(party=(leaf,), daycare=inside)) == statistics.collection(snap(party=(leaf,)))
+
+
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
     store = Store(tmp_path)
     tracker = statistics.StatisticsTracker(store)
