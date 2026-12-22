@@ -53,12 +53,13 @@ def collection(snapshot):
     from .battle_power import REFERENCE_TYPES, battle_power, type_powers
     from .pokemon import TYPES, dv_rating, stored_strength
     daycare = getattr(snapshot, 'daycare', None)
-    # The page counts and rates the party and the PC, so held and Battle Power leave out the Pokémon at the
-    # Day Care. Every other gauge counts it.
+    # The page counts and rates the party and the PC, so both held counts and Battle Power leave out the
+    # Pokémon at the Day Care. The sums and averages count it.
     stored = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
     rows = stored + ([asdict(daycare)] if daycare else [])
     powers = [stored_strength(mon)['power'] for mon in rows]
     dvs = [dv_rating(mon)['dv_percent'] for mon in rows]
+    stars = [dv_rating(mon)['dv_stars'] for mon in stored]
     complete = all(power is not None for power in powers)
     rated = [(power, type_powers(mon)) for mon in stored if (power := battle_power(mon)) is not None]
     return {
@@ -69,8 +70,7 @@ def collection(snapshot):
         'average_power': round(sum(powers) / len(rows), 1) if rows and complete else None,
         'average_dv': round(sum(dvs) / len(rows), 1) if rows and all(v is not None for v in dvs) else None,
         'average_level': round(sum(mon['level'] for mon in rows) / len(rows), 1) if rows else None,
-        'high_quality_held': (sum((dv_rating(mon)['dv_stars'] or 0) >= 3 for mon in rows)
-                              if all(v is not None for v in dvs) else None),
+        'high_quality_held': sum(count >= 3 for count in stars) if None not in stars else None,
     }
 
 
