@@ -38,7 +38,9 @@ jobs:
           set -- --locked --no-dev --no-emit-project --no-emit-package pokecore --no-emit-package pyboy-rs --format requirements-txt --output-file runtime-requirements.txt
           UV_OFFLINE=1 uv export "$@" || UV_HTTP_RETRIES=10 uv export "$@"
       - name: Check runtime dependency advisories
-        run: uvx pip-audit==2.10.1 --require-hashes --disable-pip -r runtime-requirements.txt
+        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is a crash in Pillow's ImageMath, which nothing here uses.
+        # Remove the ignore once a fixed Pillow is out.
+        run: uvx pip-audit==2.10.1 --require-hashes --disable-pip --ignore-vuln CVE-2026-137940 -r runtime-requirements.txt
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
