@@ -38,16 +38,13 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
-        # The hours played are the one readable line, in the page's body font and plain ink.
-        played = page.locator('.card-played')
-        expect(played).to_have_text('9,412 hours played')
-        type_style = '(line) => { const s = getComputedStyle(line); return [s.fontFamily, s.color, s.textTransform] }'
-        assert played.evaluate(type_style) == page.locator('body').evaluate(type_style)
-        assert played.evaluate('(line) => getComputedStyle(line).fontSize') == '14px'
-        # CPU and memory are the one small line, always in view.
-        usage_line = card.locator('.card-body .micro')
-        expect(usage_line).to_have_count(1)
-        expect(usage_line).to_have_text('CPU 83.4% · Memory 244 MiB')
+        # The hours played are the largest reading. CPU and memory stand beside them, always in view.
+        played = page.locator('.card-played .readout')
+        expect(played).to_have_text('9,412')
+        readings = card.locator('.card-usage .readout')
+        expect(readings).to_have_text(['83.4%', '244 MiB'])
+        size = '(value) => parseFloat(getComputedStyle(value).fontSize)'
+        assert played.evaluate(size) > readings.first.evaluate(size)
         expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more, .card-log')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)
@@ -61,11 +58,13 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             box = card.locator(spot).bounding_box()
             assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
-        # The reading has a tooltip, so it sits above the link and a hover reaches it.
-        assert usage_line.get_attribute('title')
-        box = usage_line.bounding_box()
-        assert usage_line.evaluate('(line, [x, y]) => line.contains(document.elementFromPoint(x, y))',
-                                   [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+        # CPU and memory each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
+        for reading, scale in zip(card.locator('.card-usage').all(), ('one full processor core', '1 GiB'), strict=True):
+            assert scale in reading.get_attribute('title')
+            reading.scroll_into_view_if_needed()
+            box = reading.bounding_box()
+            assert reading.evaluate('(cell, [x, y]) => cell.contains(document.elementFromPoint(x, y))',
+                                    [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
         # Each action is an icon button with a name and a tooltip, on one row, above the link.
         labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
         buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]
@@ -95,18 +94,20 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             expect(button).to_be_focused()
         if card.evaluate('(card) => card.clientWidth') >= 320:
             assert page.locator('.card-screen img').bounding_box()['width'] == 320
+        expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(8)
         usage.update(cpu_percent=47.1, memory_bytes=251 * 1048576, observed_speed=18.7)
-        expect(usage_line).to_have_text('CPU 47.1% · Memory 251 MiB', timeout=10000)
+        expect(readings).to_have_text(['47.1%', '251 MiB'], timeout=10000)
+        expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(5)
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         # A new reading redraws the card, and the focused button keeps focus on the new copy.
         buttons[1].focus()
         stored = managers[0].registry.adventures()[0]
         managers[0].registry.update(stored['id'], summary={
             **stored['summary'], 'collection': {**stored['summary']['collection'], 'played_hours': 9413}})
-        expect(played).to_have_text('9,413 hours played', timeout=10000)
+        expect(played).to_have_text('9,413', timeout=10000)
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         expect(buttons[1]).to_be_focused()
-        expect(usage_line).to_be_visible()
+        expect(readings).to_have_text(['47.1%', '251 MiB'])
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('.card-screen').bounding_box()['width'] <= page.locator('.adventure-card').bounding_box()['width']
         folder = Path('/tmp/pokesim-library-ui')
