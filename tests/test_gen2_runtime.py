@@ -80,7 +80,7 @@ def test_game_corner_funding_starts_the_league_run_in_the_same_decision(real_dat
     from pokesim.gen2.policy import Goal, Policy
     for module in (ruins, tower, celebi, contest, breeding, npc_trades):
         monkeypatch.setattr(module, 'journey', lambda *args, **kwargs: None)
-    monkeypatch.setattr(npc_trades, 'requests', lambda *args: set())
+    monkeypatch.setattr(npc_trades, 'plan', lambda *args: (set(), []))
     monkeypatch.setattr(quests, 'gifts', lambda *args: None)
     monkeypatch.setattr(quests, 'trade_items', lambda *args: None)
     from pokesim.planning.arbiter import Tier

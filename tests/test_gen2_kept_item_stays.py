@@ -362,7 +362,7 @@ def test_every_way_a_pokemon_leaves_is_listed_with_its_check():
     for guard in set(LEAVES.values()) & set(GUARDS):
         for name, function, callee in GUARDS[guard]:
             assert calls(name, function, callee), f'{name} {function} does not call {callee}'
-    # An NPC trade hands over only a Pokémon that holds nothing.
+    # An NPC trade takes the item off before it hands the Pokémon over.
     source = (ROOT / 'gen2/npc_trades.py').read_text(encoding='utf-8')
-    assert 'or mon.held_item or' in ast.get_source_segment(source, next(
-        node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef) and node.name == 'candidate'))
+    assert 'Take(slot, pokemon_key(mon)) if mon.held_item else Trade(slot' in ast.get_source_segment(source, next(
+        node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef) and node.name == 'arrive'))

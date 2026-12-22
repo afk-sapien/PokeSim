@@ -25,7 +25,7 @@ def data():
 
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch):
-    monkeypatch.setattr(npc_trades, 'requests', lambda *args: set())
+    monkeypatch.setattr(npc_trades, 'plan', lambda *args: (set(), []))
     monkeypatch.setattr(collection, 'patrol', lambda policy, snapshot, Goal, label: Goal('collection_idle', label, 'ROUTE_29', 12, 8))
 
 
