@@ -13,7 +13,7 @@ import tempfile
 from urllib.request import urlopen
 
 from ..display_names import place_name, title_name
-from ..downloads import retrying
+from ..downloads import check_whole, retrying
 from ..experimental.gen2 import PROFILES
 
 SCHEMA = 7
@@ -33,7 +33,10 @@ def download(url, limit, game, report=lambda message: None, sleep=None):
     """Read a pinned URL, retrying brief network failures a bounded number of times."""
     def read():
         with urlopen(url, timeout=30) as response:
-            return response.read(limit + 1)
+            raw = response.read(limit + 1)
+            if len(raw) <= limit:    # A longer one was not read to its end.
+                check_whole(response)
+            return raw
     return retrying(read, f'Pokémon {game.title()}', report, sleep)
 
 

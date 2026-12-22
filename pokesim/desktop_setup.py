@@ -14,7 +14,7 @@ import certifi
 
 from . import game_data
 from .checkpoints import CheckpointStore
-from .downloads import retrying
+from .downloads import check_whole, retrying
 
 REFERENCE_URL = f'https://codeload.github.com/pret/pokered/zip/{game_data.SOURCE_REVISION}'
 REFERENCE_SHA256 = 'd651b4495b353b1521b42494e635aae2ffe9c89c3609f8cf166975c0bc723fcc'
@@ -120,6 +120,7 @@ def download(variant, cancelled):
             if total > MAX_ARCHIVE:
                 raise ValueError('Reference download is unexpectedly large')
             chunks.append(chunk)
+        check_whole(response)
     return b''.join(chunks)
 
 

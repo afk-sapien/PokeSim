@@ -1,4 +1,5 @@
 """Pinned data downloads retry brief outages, explain failures in words, and heal themselves."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 from types import SimpleNamespace
 import threading
@@ -117,6 +118,46 @@ def test_first_setup_never_downloads_an_archive_with_a_bad_hash_again(monkeypatc
     with pytest.raises(ValueError):
         desktop_setup.ensure_game_data(tmp_path, lambda message: None, Waits())
     assert len(downloads) == 1
+
+
+@pytest.fixture
+def cut_short():
+    """The URL of a server that closes in the middle of its first body and sends the next ones whole."""
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            calls.append(1)
+            self.send_response(200)
+            self.send_header('Content-Length', '100000')
+            self.end_headers()
+            self.wfile.write(b'x' * (70000 if len(calls) == 1 else 100000))
+
+        def log_message(self, *args):
+            pass
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        yield SimpleNamespace(url=f'http://127.0.0.1:{httpd.server_port}/', calls=calls)
+        httpd.shutdown()
+
+
+def test_first_setup_downloads_an_archive_cut_short_again(cut_short, monkeypatch, tmp_path):
+    prepared = []
+    monkeypatch.setattr(desktop_setup, 'reference', lambda variant: ('pokered', cut_short.url, ''))
+    monkeypatch.setattr(desktop_setup, 'prepare_archive', lambda raw, destination, variant: prepared.append(raw))
+    desktop_setup.ensure_game_data(tmp_path, lambda message: None, Waits())
+    assert [len(raw) for raw in prepared] == [100000] and len(cut_short.calls) == 2
+
+
+def test_gen2_setup_downloads_an_archive_cut_short_again(cut_short):
+    from pokesim.gen2 import data
+    assert len(data.download(cut_short.url, 200000, 'silver', sleep=lambda _: None)) == 100000
+    assert len(cut_short.calls) == 2
+
+
+def test_gen2_setup_does_not_download_an_oversized_archive_again(cut_short):
+    from pokesim.gen2 import data
+    assert len(data.download(cut_short.url, 50000, 'silver', sleep=lambda _: pytest.fail('retried'))) == 50001
 
 
 def test_a_cancel_during_the_wait_ends_first_setup(server, tmp_path):

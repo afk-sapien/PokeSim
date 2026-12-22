@@ -29,6 +29,15 @@ def retry(read, report=lambda message: None, sleep=None):
         (sleep or time.sleep)(BACKOFF[min(attempt, len(BACKOFF)) - 1])
 
 
+def check_whole(response):
+    """Raise IncompleteRead if a body read to its end is shorter than its Content-Length.
+
+    read(size) returns a transfer cut short as if it ended there. Only read() with no size raises."""
+    missing = getattr(response, 'length', None)
+    if missing:
+        raise IncompleteRead(b'', missing)
+
+
 def retrying(read, label, report=lambda message: None, sleep=None):
     """retry() for game data, ending in a DataDownloadError."""
     try:
