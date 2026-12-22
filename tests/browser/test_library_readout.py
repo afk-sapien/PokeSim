@@ -1,4 +1,5 @@
 """The readings on a Library card: one strip of the same height in every state, level across a row."""
+import re
 from pathlib import Path
 
 import pytest
@@ -110,6 +111,21 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             page.evaluate('window.scrollTo(0, 0)')
             page.screenshot(path=str(folder / f'readout-{theme.lower()}-{width}-{card_width or "auto"}.png'),
                             full_page=True, animations='disabled')
+
+
+@pytest.mark.parametrize('spot', ['.card-played .readout', '[data-usage="cpu"]', '[data-meter="cpu"]',
+                                  '[data-usage="memory"]', '[data-meter="memory"]'])
+def test_a_click_on_a_reading_opens_the_adventure(page, tmp_path, monkeypatch, spot):
+    serve_screens(page)
+    opened = re.compile(r'/games/[0-9a-f]{32}/$')
+    page.route(opened, lambda route: route.fulfill(body='<title>Opened</title>', content_type='text/html'))
+    with serve(library(tmp_path, monkeypatch, CARDS[:1])) as url:
+        page.goto(url)
+        reading = strip(page, 'Running').locator(spot)
+        reading.scroll_into_view_if_needed()
+        box = reading.bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        expect(page).to_have_url(opened)
 
 
 def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):

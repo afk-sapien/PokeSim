@@ -58,13 +58,14 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             box = card.locator(spot).bounding_box()
             assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
-        # CPU and memory each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
-        for reading, scale in zip(card.locator('.card-usage').all(), ('one full processor core', '1 GiB'), strict=True):
-            assert scale in reading.get_attribute('title')
-            reading.scroll_into_view_if_needed()
-            box = reading.bounding_box()
-            assert reading.evaluate('(cell, [x, y]) => cell.contains(document.elementFromPoint(x, y))',
-                                    [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
+        # The CPU and memory labels each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
+        for label, scale in zip(card.locator('.card-usage dt span').all(), ('one full processor core', '1 GiB'), strict=True):
+            assert scale in label.get_attribute('title')
+            label.scroll_into_view_if_needed()
+            box = label.bounding_box()
+            assert box['width'] < 80
+            assert label.evaluate('(label, [x, y]) => document.elementFromPoint(x, y) === label',
+                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
         # Each action is an icon button with a name and a tooltip, on one row, above the link.
         labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
         buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]

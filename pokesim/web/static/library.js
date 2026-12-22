@@ -225,7 +225,7 @@
       container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, index) => cell.classList.toggle('on', index < lit))
     }
   }
-  const resourceCell = ([key, {label, title}]) => `<div class="card-usage" title="${title}"><dt class="micro">${label}</dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
+  const resourceCell = ([key, {label, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
   // The icons on each card's action row, drawn in the text colour.
   const ICON = {
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
