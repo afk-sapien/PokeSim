@@ -596,6 +596,30 @@ def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, ga
     assert 'since=' not in refresh.value.url, refresh.value.url
 
 
+def test_choosing_a_period_asks_for_fresh_totals(page, game):
+    """A period's totals come from the last answer, which can be up to 30 seconds old, so a choice asks again
+    at once, or as soon as a request under way ends. Since last visit sends the visit with that request."""
+    url, *_ = game
+    page.clock.install()
+    page.goto(url + '/stats')
+    expect(page.locator('#recent-note')).not_to_be_empty()
+    visit = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    since = int(visit[1]) - 3600
+    page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
+    statistics = lambda request: '/api/statistics' in request.url
+    with page.expect_request(statistics):
+        page.reload()
+    expect(page.locator('#recent-note')).not_to_be_empty()
+    with page.expect_request(statistics, timeout=5000) as day:
+        page.get_by_role('button', name='24 hours').click()
+    assert 'since=' not in day.value.url, day.value.url
+    expect(page.locator('#recent-title')).to_have_text('Totals for the last 24 hours')
+    # Chosen while the 24 hours request may still be under way.
+    with page.expect_request(lambda request: statistics(request) and 'since=' in request.url, timeout=5000) as last:
+        page.get_by_role('button', name='Since last visit').click()
+    assert f'since={since}' in last.value.url, last.value.url
+
+
 @pytest.mark.parametrize('width', [1280, 320])
 def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, width):
     from pokesim.state import journal

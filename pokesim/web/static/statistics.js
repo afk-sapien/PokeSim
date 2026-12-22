@@ -311,7 +311,9 @@
     key.onclick = () => {
       period = key.dataset.period
       for (const other of periodKeys) other.setAttribute('aria-pressed', String(other === key))
+      // The last answer can be up to a poll old, so the choice shows it and asks again at once.
       renderRecent()
+      refresh()
     }
   }
   const LENGTHS = {day: '24 hours', week: '7 days', month: '30 days'}
@@ -726,8 +728,7 @@
     const change = changeLine(series.first, current, Math.max(began ?? rows[0].ts, rows[0].ts), until)
     $('#history-chart').innerHTML = `<div><span class="ov-label">${esc(series.label)}</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num">${shown}</span></div><p class="ov-label">${
       esc(change)}</p></div>${series.available
-      ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(series.first === series.last
-        ? `${series.label}: ${number(series.last)} throughout` : `${series.label}: from ${number(series.first)} to ${number(series.last)}`)}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
+      ? `<svg viewBox="0 0 ${Progress.WIDTH} ${Progress.HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(Progress.summary(series))}"><path class="ov-chart-line" vector-effect="non-scaling-stroke" d="${series.path}"/></svg>`
       : '<p class="ov-label">Not recorded</p>'}`
     // The closed list names the change, so a gauge still climbing does not read as flat from outside.
     $('#history-span').textContent = `${option.series.label}, ${change || Progress.span(rows, until).replace(/^Since/, 'since')}`
@@ -760,11 +761,15 @@
     renderMarathon(data)
     renderHistory()
   }
-  let busy = false
+  // A refresh asked while one runs, such as a period chosen mid poll, runs once that one ends.
+  let busy = false, again = false
   // The window since the last visit, from the newest answer that was asked for it.
   let lastWindow = null
   async function refresh() {
-    if (busy) return
+    if (busy) {
+      again = true
+      return
+    }
     busy = true
     try {
       // The last visit goes with the first request, then only while its period is the one shown.
@@ -780,6 +785,10 @@
       $('#statistics-status').textContent = 'Stats are reconnecting. Saved history is safe.'
     }
     busy = false
+    if (again) {
+      again = false
+      refresh()
+    }
   }
   // The Pokédex and League goals, once a minute. The Journal page draws no chart and asks for none.
   let progressBusy = false

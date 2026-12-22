@@ -63,6 +63,11 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             box = card.locator(spot).bounding_box()
             assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
+        # The reading has a tooltip, so it sits above the link and a hover reaches it.
+        assert usage_line.get_attribute('title')
+        box = usage_line.bounding_box()
+        assert usage_line.evaluate('(line, [x, y]) => line.contains(document.elementFromPoint(x, y))',
+                                   [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
         # Each action is an icon button with a name and a tooltip, on one row, above the link.
         labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
         buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]
@@ -116,6 +121,25 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.screenshot(path=str(folder / f'settings-{width}.png'), animations='disabled')
         overflow = dialog.evaluate('node => [...node.querySelectorAll("*")].filter(el => el.getBoundingClientRect().right > node.getBoundingClientRect().right).map(el => ({tag: el.tagName, id: el.id, cls: el.className, text: el.textContent.slice(0, 40)}))')
         assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth'), overflow
+
+
+def test_a_failed_cards_reason_can_be_selected_and_copied(page, tmp_path, monkeypatch):
+    """The card's one link is stretched over the card, and the reason has to sit above it."""
+    def factory(url):
+        manager = Manager(tmp_path / 'library', url)
+        monkeypatch.setattr(manager, 'start', lambda: None)
+        manager.registry.add_rom('fixture', 'sha1', 'blue')
+        row = manager.registry.create('Blue', 'fixture', {}, identifier())
+        manager.registry.transition(row['id'], 'failed', 'test setup', error='The worker ended early')
+        return create_app(manager)
+    with serve(factory) as url:
+        page.goto(url)
+        reason = page.locator('.adventure-card .card-error')
+        expect(reason).to_be_visible()
+        text = reason.inner_text()
+        reason.click(click_count=3)
+        assert page.evaluate('getSelection().toString().trim()') == text.strip()
+        assert page.url.rstrip('/') == url.rstrip('/')
 
 
 @pytest.mark.parametrize('width', [320, 390, 1280])
