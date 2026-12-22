@@ -267,8 +267,8 @@ def running_hunt(store, species_name, place_name):
     """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
 
     The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
-    the two always agree. A training walk that interrupts a hunt leaves it on the watch, so none shows while the
-    last decision trains (GoalWatch.choice). The encounters come from ``encounter_counts`` plus the ones the
+    the two always agree. A heal, a box errand or a training walk that interrupts a hunt leaves it on the watch, so
+    none shows unless the last decision ran the hunt itself (GoalWatch.hunting). The encounters come from ``encounter_counts`` plus the ones the
     next decision writes, less what the goal's key counted before the hunt began (GoalWatch.base), which a Red,
     Blue or Yellow worker restart keeps. They count every wild battle while the hunt ran, and ``target`` the
     ones on the hunt's map that met its target, or any species there for a shiny search. Both are None for a
@@ -281,7 +281,7 @@ def running_hunt(store, species_name, place_name):
     # A decision and a restart change the hunt, its base and the rows under this lock too.
     with store.reading():
         key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
-        if not key or not target or watch.choice:
+        if not key or not target or not watch.hunting:
             return None
         if base and None in base:
             encounters = met = None

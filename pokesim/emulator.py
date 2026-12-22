@@ -276,7 +276,7 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
-        from .progress_events import trained
+        from .progress_events import paged, trained
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
@@ -284,7 +284,7 @@ class Emulator(EmulatorBase):
             strategy = preparation.details(strategy)
         # The party slot in training, which the Stats page marks, and the level it trains to, which the page
         # counts toward, as the last decision recorded them.
-        trainee, goal = trained(None if preparation else getattr(self, 'goal_watch', None), snap.party if snap else ())
+        trainee, goal = trained(paged(self, self.store), snap.party if snap else ())
         strategy = {**strategy, 'trainee': trainee, 'trainee_goal': goal}
         return {
             **self._shared_status(),

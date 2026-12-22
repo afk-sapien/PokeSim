@@ -381,9 +381,10 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         return MAP_NAMES.get(mid)
 
     def current_hunt():
-        """The running hunt, or None while a trade preparation decides without the goal watch."""
+        """The running hunt, or None while none runs or a trade has the game."""
+        from ..progress_events import paged
         from ..statistics import running_hunt
-        return None if getattr(emu, 'preparation', None) else running_hunt(store, hunt_species, hunt_places)
+        return running_hunt(store, hunt_species, hunt_places) if paged(emu, store) else None
 
     def recent_moments(periods):
         """The recent windows, each moment with the species the journal draws for it."""

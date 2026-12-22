@@ -581,7 +581,7 @@ def decided(host, snapshot, memory, preparation=None):
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(),
                       place=getattr(snapshot, 'map', None), method=hunt_method(collection.project),
-                      choice=watch.trains(getattr(host.policy, 'goal', None)))
+                      **watch.doing(getattr(host.policy, 'goal', None), ('collect_hunt',)))
     return events
 
 
@@ -603,6 +603,7 @@ def reported(host, snapshot, journal):
     (stalls.raced). Then, as after a Red, Blue or Yellow decision (decided), the search read's charge goes to
     the goal the watch still holds (spare) before the watch takes the goal now running."""
     from .events import Event
+    from .gen2.collection import HUNT_GOALS
     from .gen2.marathon import race, take_events
     from .gen2.standdown import goal_key, hunt, hunt_method
     from .policies.marathon import written
@@ -613,7 +614,7 @@ def reported(host, snapshot, journal):
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         spare(host, watch, policy)
         watch.observe(host.store, *goal_key(policy), hunt=hunt(policy), place=getattr(snapshot, 'map', None),
-                      method=hunt_method(policy), choice=watch.trains(getattr(policy, 'goal', None)))
+                      method=hunt_method(policy), **watch.doing(getattr(policy, 'goal', None), HUNT_GOALS))
 
 
 def spare(host, watch, collection):

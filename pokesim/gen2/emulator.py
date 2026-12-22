@@ -1199,7 +1199,7 @@ class Emulator(EmulatorBase):
         from ..pcvalue import boxes_full
         from ..stall_truth import observe_help
         from .release import room
-        from ..progress_events import trained
+        from ..progress_events import paged, trained
         # The same help request and progress line as Red, Blue and Yellow (Supervisor.help_request).
         held, frames, snapshot = self.paused or self.manual_mode, self.play_clock.frames, self.snapshot
         shared = dict(held=held, waiting=self.waiting, loop=None if held else Emulator._looping(self))
@@ -1208,8 +1208,7 @@ class Emulator(EmulatorBase):
             return boxes_full(getattr(self.policy, 'boxes_full', False), room(snapshot) if snapshot else None)
         # The party slot in training, which the Stats page marks, and the level it trains to, as Red, Blue
         # and Yellow send them.
-        trainee, goal = trained(None if getattr(self, 'preparation', None) else getattr(self, 'goal_watch', None),
-                                snapshot.party if snapshot else ())
+        trainee, goal = trained(paged(self, self.store), snapshot.party if snapshot else ())
         return {**self._shared_status(), 'generation': 2,
                 'strategy': {**self.policy.details(), 'trainee': trainee, 'trainee_goal': goal},
                 'game': state_view(snapshot, egg_view=True) if snapshot else None,

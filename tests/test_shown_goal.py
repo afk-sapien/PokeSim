@@ -367,21 +367,27 @@ def test_gen2_names_the_trainee_only_while_its_walk_runs(gold, monkeypatch):
     assert shown(emu, store) == trains(0, 30)
 
 
-def preparation_names_no_trainee(emu, store):
-    """A trade preparation decides without the goal watch, which still holds the walk it interrupted."""
-    assert shown(emu, store) == trains(0, 30)
+def a_trade_shows_nothing(emu, store, page):
+    """A trade preparation decides without the goal watch, which still holds what it interrupted. It ends at the
+    Cable Club, where the game waits for the exchange and decides nothing. ``page`` is back once that ends too."""
+    assert shown(emu, store) == page
     emu.preparation = SimpleNamespace(details=lambda strategy: strategy)
-    assert emu.goal_watch.choice is not None and shown(emu, store) == NOTHING
+    assert shown(emu, store) == NOTHING
+    store.set('trade_hold', {'id': 'x', 'source': 'auto.state', 'phase': 'prepared'})
+    emu.preparation = None
+    assert shown(emu, store) == NOTHING
+    store.set('trade_hold', None)
+    assert shown(emu, store) == page
 
 
-def test_a_gen1_trade_preparation_names_no_trainee(red):
+def test_a_gen1_trade_names_no_trainee(red):
     decide_red(red[0], dict(TRAIN))
-    preparation_names_no_trainee(*red)
+    a_trade_shows_nothing(*red, trains(0, 30))
 
 
-def test_a_gen2_trade_preparation_names_no_trainee(gold):
+def test_a_gen2_trade_names_no_trainee(gold):
     training_goal(gold[0], True, target=1, level_goal=30)
-    preparation_names_no_trainee(*gold)
+    a_trade_shows_nothing(*gold, trains(0, 30))
 
 
 def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
@@ -397,23 +403,51 @@ def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
     assert statistics.running_hunt(store, str, str)['encounters'] == 1
 
 
-def preparation_shows_no_hunt(emu, store, page):
-    """A trade preparation interrupts a hunt, which is back on the page once the preparation ends."""
-    assert shown(emu, store) == page
-    emu.preparation = SimpleNamespace(details=lambda strategy: strategy)
+def test_the_page_shows_no_hunt_while_gen2_changes_boxes_for_it(gold):
+    """A full party switches boxes before the active one runs out. The hunt target stays the goal's key through
+    that errand, and the hunt is back with its counts once a decision hunts."""
+    from pokesim.gen2 import collection
+    from pokesim.gen2.policy import Goal
+    emu, store = gold
+    gen2_hunt(emu)
+    encounter(store, 19)
+    found, base = emu.snapshot, emu.goal_watch.start
+    emu.snapshot = replace(found, party=found.party * 6, box_counts=(19,) + (0,) * 13)
+    emu.policy.completed = {'red': True}
+    goal = decide_gold(emu, lambda policy, snapshot: collection.holds(policy, snapshot, None, Goal))
+    assert goal.key == 'collection_box' and emu.goal_watch.hunt
     assert shown(emu, store) == NOTHING
-    emu.preparation = None
-    assert shown(emu, store) == page
+    emu.snapshot = found
+    gen2_hunt(emu)
+    assert shown(emu, store) == hunts(19, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1 and emu.goal_watch.start == base
 
 
-def test_a_gen1_trade_preparation_shows_no_hunt(red):
+def test_the_page_shows_no_hunt_while_gen1_heals_for_it(red):
+    """The project stays the goal's key while the party walks to a Pokémon Center and back."""
+    emu, store = red
+    decide_red(emu, project_of('grass'))
+    encounter(store, 16)
+    whole, policy = emu.snapshot, emu.policy
+    emu.snapshot = replace(whole, party=(replace(whole.party[0], hp=1),))
+    policy.heal.update(policy, emu.snapshot)
+    policy.goal, _ = policy.heal.offer(policy, emu.snapshot)
+    invariants.decided(emu, emu.snapshot, emu.mem)
+    assert policy.goal.key == 'heal' and emu.goal_watch.hunt
+    assert shown(emu, store) == NOTHING
+    decide_red(emu, project_of('grass'), whole.party)
+    assert shown(emu, store) == hunts(16, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+
+
+def test_a_gen1_trade_shows_no_hunt(red):
     decide_red(red[0], project_of('grass'))
-    preparation_shows_no_hunt(*red, hunts(16, 'catch', 'grass'))
+    a_trade_shows_nothing(*red, hunts(16, 'catch', 'grass'))
 
 
-def test_a_gen2_trade_preparation_shows_no_hunt(gold):
+def test_a_gen2_trade_shows_no_hunt(gold):
     gen2_hunt(gold[0])
-    preparation_shows_no_hunt(*gold, hunts(19, 'catch', 'grass'))
+    a_trade_shows_nothing(*gold, hunts(19, 'catch', 'grass'))
 
 
 def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
