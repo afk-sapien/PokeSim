@@ -180,6 +180,23 @@ def test_trade_requests_ask_for_a_species_whose_only_copy_holds_an_item_that_sta
     assert npc_trades.plan(policy, snapshot, b'')[0] == {69}
 
 
+def test_a_boxed_copy_with_no_way_out_neither_hides_a_party_copy_nor_is_reserved(monkeypatch):
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: 0)
+    policy, holder, snapshot = holder_state(ITEM)
+    mem, goal = SimpleNamespace(memory=b''), lambda key, *rest: key
+    boxed = mon(69, level=5, box=0, position=0, dvs=dvs(4, 6, 7, 8))
+    snapshot.party = (*(mon(155) for _ in range(5)), holder)
+    snapshot.stored, snapshot.box_counts = (boxed,), (20,) * 14
+    # Nothing can leave the full party for a box, so the boxed copy stays where it is.
+    assert npc_trades.plan(policy, snapshot, b'')[1] == [[[holder.trainer_id, list(holder.dvs)], 69]]
+    assert npc_trades.journey(policy, snapshot, mem, goal) == 'collection_npc_trade'
+    snapshot.party = tuple(mon(155) for _ in range(6))
+    assert npc_trades.plan(policy, snapshot, b'')[1] == []
+    # A free slot in any box lets it out again.
+    snapshot.box_counts = (20,) * 13 + (19,)
+    assert npc_trades.plan(policy, snapshot, b'')[1] == [[[boxed.trainer_id, list(boxed.dvs)], 69]]
+
+
 def test_a_refused_item_take_is_not_asked_again_until_its_block_ends(monkeypatch):
     from pokesim.gen2.menus import Take, block_key
     from pokesim.gen2.policy.menus import MenuPart
