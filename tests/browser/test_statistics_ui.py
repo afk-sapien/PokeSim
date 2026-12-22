@@ -102,6 +102,8 @@ def test_the_type_table_claims_no_weakest_type_or_safety_it_cannot_show(page, ga
     expect(page.locator('#type-list tr')).to_have_count(4)
     expect(page.locator('#type-summary')).to_be_empty()
     expect(page.locator('#rare-strong-foot')).not_to_contain_text('Weakest')
+    expect(page.locator('#type-list tr[data-type="Fire"] td').last).to_have_attribute(
+        'title', 'No Pokémon held reaches 99.6%.')
 
 
 @pytest.mark.parametrize('marathon, shown', [(None, False), ({}, True)])

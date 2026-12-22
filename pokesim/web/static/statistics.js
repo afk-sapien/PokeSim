@@ -530,7 +530,7 @@
     $('#type-list').innerHTML = view.types.map(row => {
       const mon = row.holder
       const reach = row.at_cap ? `${plural(row.at_cap, 'Pokémon held reaches', 'Pokémon held reach')} 99.6%, a one-hit knockout.`
-        : 'No Pokémon held knocks it out in one hit.'
+        : 'No Pokémon held reaches 99.6%.'
       return `<tr data-type="${esc(row.type)}"><td>${esc(row.type)}${weakest.has(row.type) ? ' <span class="ov-tag">Weakest</span>' : ''}</td><td><span class="ov-who">${
         sprite(mon.dex)}<span>${esc(monName(mon))}<span class="ov-label">Lv ${esc(mon.level)}, ${esc(place(mon))}</span></span></span></td><td class="ov-r ov-num">${
         number(row.power)}</td><td class="ov-r ov-num" title="${esc(reach)}">${number(row.best_percent)}%</td></tr>`
