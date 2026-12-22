@@ -190,37 +190,70 @@ def test_the_schema_moves_event_tickets_into_claims_rows_once(tmp_path):
 def test_the_next_return_is_the_running_clock_that_ends_first(world, monkeypatch):
     from pokesim import legendary_returns
     store, snapshot, memory = world
-    assert events.next_return(store) is None
+    snapshot = replace(snapshot, owned=snapshot.owned | {144})
+    for spec in events.activities():
+        events.write(memory, spec.done[0], True)
+
+    def next_return():
+        return events.next_return(store, snapshot, memory)
+    assert next_return() is None
     store.set(events.KEY, {'clocks': {
         'eevee': {**events.new_clock(5000, 100), 'next_at': 5000},
         'dojo': {**events.new_clock(5000, 100), 'next_at': 5080},
         'snorlax': {**events.new_clock(5000, 100), 'next_at': 5060}}})
     # An Eevee gift whose clock came round is open, so nothing walks for it.
-    assert events.next_return(store) == {'name': 'Snorlax', 'steps': 60}
+    assert next_return() == {'name': 'Snorlax', 'steps': 60}
     store.set(legendary_returns.KEY, {'cycle': 0, 'interval': 100, 'next_at': 5050})
-    assert events.next_return(store) == {'name': 'legendary return', 'steps': 50}
+    assert next_return() == {'name': 'legendary return', 'steps': 50}
     mew_returns.observe(store, snapshot)
     store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'next_at': 5040})
-    assert events.next_return(store) == {'name': 'Mew return', 'steps': 40}
+    assert next_return() == {'name': 'Mew return', 'steps': 40}
     # A Mew whose walk is over waits for a League win and no step.
     store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'armed_after_win': 3})
-    assert events.next_return(store)['name'] == 'legendary return'
+    assert next_return()['name'] == 'legendary return'
     monkeypatch.setattr(config, 'LEGENDARY_RETURN_STEPS', 0)
-    assert events.next_return(store)['name'] == 'Snorlax'
+    assert next_return()['name'] == 'Snorlax'
     monkeypatch.setattr(config, 'EVENT_RETURN_STEPS', 0)
-    assert events.next_return(store) is None
+    assert next_return() is None
+
+
+def planner(store, memory):
+    """A host whose collection plans with no project, so it walks for the next return."""
+    from types import SimpleNamespace
+
+    from pokesim.policies.collection import Collection
+    policy = SimpleNamespace(collection=Collection(), goal=SimpleNamespace(key='collect_plan'))
+    recovery = SimpleNamespace(observe=lambda *args, **kwargs: ([], False))
+    return SimpleNamespace(store=store, policy=policy, pb=SimpleNamespace(memory=memory), legendary_recovery=recovery, frame=0)
+
+
+@pytest.mark.parametrize('clock', ['trade_1', 'legendary', 'mew'])
+def test_a_new_game_does_not_walk_for_a_return_it_has_not_earned(world, clock):
+    """The clocks and the step count outlive a restart, and the claims, the dex and the story do not."""
+    from pokesim import legendary_returns, store_observe
+    store, snapshot, memory = world
+    snapshot = replace(snapshot, owned=frozenset({1}))
+    if clock == 'trade_1':
+        store.set(events.KEY, {'clocks': {clock: {**events.new_clock(5000, 100), 'next_at': 5040}}})
+    elif clock == 'mew':
+        store.set(mew_returns.KEY, {'interval': 100, 'next_at': 5040, 'armed_after_win': None})
+    store.set(legendary_returns.KEY, {'cycle': 1, 'interval': legendary_returns.interval(), 'next_at': 5060})
+    host = planner(store, memory)
+    store_observe.observe(host, snapshot, 0)
+    assert host.policy.collection.walk is None
+    # The new game reaches the same opportunity, so its clock counts again.
+    if clock == 'trade_1':
+        events.write(memory, next(a for a in events.activities() if a.key == clock).done[0], True)
+    owned = {'trade_1': {1}, 'legendary': {1, 144}, 'mew': {1, 151}}[clock]
+    store_observe.observe(host, replace(snapshot, owned=frozenset(owned)), 0)
+    assert host.policy.collection.walk['steps'] == (60 if clock == 'legendary' else 40)
 
 
 def test_only_the_plan_with_no_project_is_told_the_next_return(world):
-    from types import SimpleNamespace
-
     from pokesim import store_observe
-    from pokesim.policies.collection import Collection
     store, snapshot, memory = world
-    collection = Collection()
-    policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(key='collect_plan'))
-    recovery = SimpleNamespace(observe=lambda *args, **kwargs: ([], False))
-    host = SimpleNamespace(store=store, policy=policy, pb=SimpleNamespace(memory=memory), legendary_recovery=recovery, frame=0)
+    host = planner(store, memory)
+    policy, collection = host.policy, host.policy.collection
     store_observe.observe(host, snapshot, 0)
     assert collection.walk['steps'] == 100
     policy.goal.key = 'heal'
