@@ -165,6 +165,32 @@ def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # n
     assert setup.peers[left].collection_payload['supply'] == [2]
 
 
+def test_failures_behind_a_thousand_other_exchanges_still_keep_the_pair_apart(setup, monkeypatch):  # noqa: F811
+    """The two failures need not be among the library's newest 1,000 exchanges, only the pair's own since it last traded."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    others = identifier(), identifier()
+
+    def plan(first, second, key):
+        return {'participants': [first, second], 'left_id': first, 'right_id': second,
+                'left_key': 'L' + key, 'right_key': 'R' + key}
+    start = time.time() - 60
+    rows = [(plan(left, right, '0'), 'ABORT', 'aborted', WINDOWS, start)]
+    rows += [(plan(*others, str(index)), 'COMMIT', 'completed', None, start + 1 + index / 1000) for index in range(1000)]
+    rows += [(plan(right, left, '1'), 'ABORT', 'aborted', WINDOWS, start + 2)]
+    with registry.lock, registry.db:
+        registry.db.executemany('INSERT INTO interactions VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
+                                [(identifier(), json.dumps(item), decision, phase, error, when, when)
+                                 for item, decision, phase, error, when in rows])
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    assert setup.cable_calls == []
+    later()
+    assert c.schedule_once()['phase'] == 'completed'
+    # The pair's own history ends at its newest completed trade.
+    assert [row['phase'] for row in registry.pair_transactions(left, right)] == ['completed']
+
+
 def test_a_worker_that_cannot_use_its_files_says_so(tmp_path, capsys):
     with pytest.raises(SystemExit) as stopped:
         link_worker.main(['--plan', str(tmp_path / 'missing.json'), '--out', str(tmp_path)])

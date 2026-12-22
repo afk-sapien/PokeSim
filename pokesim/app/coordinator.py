@@ -1241,6 +1241,17 @@ class Coordinator:
                 log.debug('Collection requests could not reach adventure %s', aid)
         together(push, payloads)
 
+    def pairs_apart(self):
+        """The pairs pair_backoff keeps apart now, each read from its own exchanges since it last traded,
+        however many the others made since. No wait outlasts FAILURE_BACKOFF_MAX, so only a pair whose
+        session failed within it is read."""
+        now = time.time()
+        failed = {frozenset((row['plan'].get('left_id'), row['plan'].get('right_id')))
+                  for row in self.registry.aborted_since(now - FAILURE_BACKOFF_MAX)
+                  if any(text in (row.get('error') or '') for text in SESSION_FAILURES)}
+        return {pair for ids in failed if None not in ids and len(ids) == 2
+                for pair in pair_backoff(self.registry.pair_transactions(*ids), now)}
+
     def schedule_once(self):
         self.pass_rated = Counter()
         if self.closed.is_set() or self.manager.suspended or self.execution.locked():
@@ -1314,7 +1325,8 @@ class Coordinator:
         # Auto trading switched off stops only automatic trades. The game still counts towards
         # what the others are asked to collect, and hand-picked trades still reach it.
         settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
-        apart = pair_backoff(history)
+
+        apart = self.pairs_apart()
 
         def paired(left_id, right_id):
             # Adventures of two different people trade automatically only when both owners opted in,

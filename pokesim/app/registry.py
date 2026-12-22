@@ -119,6 +119,8 @@ class Registry:
             self.db.execute('CREATE INDEX IF NOT EXISTS interactions_created ON interactions (created_at)')
             self.db.execute("CREATE INDEX IF NOT EXISTS interactions_open ON interactions (created_at) "
                             "WHERE phase NOT IN ('completed','aborted')")
+            self.db.execute("CREATE INDEX IF NOT EXISTS interactions_aborted ON interactions (updated_at) "
+                            "WHERE phase='aborted'")
             # Offers one adventure makes to another. An accepted offer links to the manual trade it queued.
             self.db.execute('''CREATE TABLE IF NOT EXISTS trade_offers (
                 id TEXT PRIMARY KEY, from_id TEXT NOT NULL, from_key TEXT NOT NULL,
@@ -465,6 +467,31 @@ class Registry:
         with self._reading() as db:
             rows = db.execute(query + ' ORDER BY created_at DESC LIMIT 1000', parameters).fetchall()
         return [self._interaction(row) for row in rows]
+
+    def aborted_since(self, when):
+        """Every exchange that ended without a trade at ``when`` or later."""
+        with self._reading() as db:
+            rows = db.execute("SELECT * FROM interactions WHERE phase='aborted' AND updated_at >= ?", (when,)).fetchall()
+        return [self._interaction(row) for row in rows]
+
+    def pair_transactions(self, left_id, right_id):
+        """Two adventures' exchanges, either way round, from the newest back to their last completed trade.
+
+        The pair's failed sessions since it last traded decide its backoff. Read from the library's newest
+        1,000 exchanges, an older failure dropped out once other pairs traded that many times in between.
+        """
+        validate_id(left_id)
+        validate_id(right_id)
+        query = ("SELECT * FROM interactions WHERE instr(plan, ?) AND instr(plan, ?) "
+                 "AND json_extract(plan, '$.left_id') IN (?, ?) AND json_extract(plan, '$.right_id') IN (?, ?) "
+                 "AND json_extract(plan, '$.left_id') != json_extract(plan, '$.right_id') ORDER BY created_at DESC")
+        rows = []
+        with self._reading() as db, contextlib.closing(db.execute(query, (left_id, right_id) * 3)) as cursor:
+            for row in cursor:
+                rows.append(self._interaction(row))
+                if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+                    break
+        return rows
 
     def _visits(self, only=None):
         """(adventure, campaign, key) for both sides of each finished trade, or of the trade `only`."""
