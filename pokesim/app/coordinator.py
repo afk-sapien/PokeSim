@@ -305,6 +305,22 @@ def travel_failures(history, now=None):
     return out
 
 
+def end_cable_worker(process):
+    """Stop a cable worker that still runs. One blocked in the kernel outlives even a kill, and that
+    must not replace the session's own result or keep a shutdown from waiting for the scheduler."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            log.warning('A cable worker is still running after it was killed')
+
+
 class Coordinator:
     def __init__(self, manager):
         self.manager = manager
@@ -982,13 +998,7 @@ class Coordinator:
         finally:
             if process.stdin:
                 process.stdin.close()
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=3)
+            end_cable_worker(process)
             reader.join(timeout=2)
             try:
                 CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
@@ -1856,14 +1866,8 @@ class Coordinator:
         self._wake_settles()
         with self.process_guard:
             process = self.process
-            if process and process.poll() is None:
-                process.terminate()
         if process:
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
+            end_cable_worker(process)
         if self.scheduler and self.scheduler is not threading.current_thread():
             self.scheduler.join(timeout=60)
             if self.scheduler.is_alive():

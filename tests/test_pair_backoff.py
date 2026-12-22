@@ -2,6 +2,7 @@
 import json
 import logging
 import sys
+import threading
 import time
 
 import pytest
@@ -116,6 +117,51 @@ def test_a_diagnostics_file_windows_will_not_write_leaves_the_session_result(set
     else:
         assert Coordinator._run_cable(c, tx, {}) == {'status': 'verified'}
     assert 'diagnostics.json' in caplog.text
+
+
+@pytest.fixture
+def unkillable(monkeypatch):
+    """Starts cable workers that outlive a kill, as one blocked in the kernel does, until the test ends."""
+    from pokesim.app import coordinator as module
+    popen = module.subprocess.Popen
+    started = []
+
+    class Stuck(popen):
+        def terminate(self):
+            pass
+
+        kill = terminate
+
+        def wait(self, timeout=None):
+            return super().wait(timeout=timeout and 0.01)
+
+    def start(command, **kwargs):
+        started.append(Stuck([sys.executable, '-c', 'import time; time.sleep(60)'], **kwargs))
+        return started[-1]
+    monkeypatch.setattr(module.subprocess, 'Popen', start)
+    yield start
+    for process in started:
+        popen.kill(process)
+        popen.wait(process)
+
+
+def test_a_cable_worker_that_outlives_its_kill_leaves_the_session_result(setup, unkillable):  # noqa: F811
+    c = setup.coordinator
+    c._run_cable = lambda row, plan: Coordinator._run_cable(c, row, plan)
+    c.session_timeout = 0
+    done = c.execute(c.propose(setup.data)['id'])
+    assert (done['phase'], done['error']) == ('aborted', 'Cable Club session exceeded its deadline')
+    assert c.process is None
+
+
+def test_closing_with_a_cable_worker_that_outlives_its_kill_still_ends_the_scheduler(setup, unkillable):  # noqa: F811
+    c = setup.coordinator
+    c.process = unkillable([])
+    ended = threading.Event()
+    c.scheduler = threading.Thread(target=lambda: ended.wait(0.2) or ended.set())
+    c.scheduler.start()
+    c.close()
+    assert ended.is_set()
 
 
 def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_failed(setup, monkeypatch, caplog):  # noqa: F811
