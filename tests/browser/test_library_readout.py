@@ -128,6 +128,64 @@ def test_a_click_on_a_reading_opens_the_adventure(page, tmp_path, monkeypatch, s
         expect(page).to_have_url(opened)
 
 
+def test_refreshed_readings_are_not_announced(page, tmp_path, monkeypatch):
+    serve_screens(page)
+    with serve(library(tmp_path, monkeypatch, CARDS[:1])) as url:
+        page.goto(url)
+        # The card list announces its changes. A reading that moves every few seconds must not.
+        assert strip(page, 'Running').locator('[data-usage="cpu"]').evaluate(
+            'reading => reading.closest("[aria-live]").getAttribute("aria-live")') == 'off'
+
+
+def test_lit_and_unlit_cells_differ_in_forced_colors(page, tmp_path, monkeypatch):
+    serve_screens(page)
+    page.emulate_media(forced_colors='active')
+    with serve(library(tmp_path, monkeypatch, CARDS[:1])) as url:
+        page.goto(url)
+        reading = strip(page, 'Running')
+        expect(lit(reading, 'cpu')).to_have_count(5)
+        # Every level a meter can have, and none, follows the one rule.
+        for level in ('signal', 'ok', 'warn', 'crit', None):
+            on, off, highlight, canvas = reading.locator('[data-meter="cpu"]').evaluate('''(meter, level) => {
+                if (level) meter.dataset.level = level
+                else delete meter.dataset.level
+                const system = color => {
+                    const probe = document.body.appendChild(document.createElement('i'))
+                    probe.style.background = color
+                    const shown = getComputedStyle(probe).backgroundColor
+                    probe.remove()
+                    return shown
+                }
+                const shown = cell => getComputedStyle(meter.querySelector(cell)).backgroundColor
+                return [shown('i.on'), shown('i:not(.on)'), system('Highlight'), system('Canvas')]
+            }''', level)
+            assert (on, off) == (highlight, canvas), level
+            assert on != off, level
+
+
+def test_an_unchanged_reading_is_left_alone_and_a_new_one_is_drawn(page, tmp_path, monkeypatch):
+    serve_screens(page)
+    usage = {'cpu_percent': 47.1, 'memory_bytes': 251 * MIB}
+    with serve(library(tmp_path, monkeypatch, [('Running', 'running', 12, False, usage)])) as url:
+        page.goto(url)
+        reading = strip(page, 'Running')
+        expect(lit(reading, 'memory')).to_have_count(2)
+        # Mark the text and the meter. A refresh that works on an unchanged card would undo the marks.
+        reading.evaluate('''strip => {
+            strip.querySelector('[data-usage="memory"]').textContent = 'marked'
+            strip.querySelector('[data-meter="memory"] i').classList.remove('on')
+        }''')
+        # The second answer means the page has finished with the first.
+        for _ in range(2):
+            with page.expect_response('**/api/v1/adventures'):
+                pass
+        expect(reading.locator('[data-usage="memory"]')).to_have_text('marked')
+        expect(lit(reading, 'memory')).to_have_count(1)
+        usage['memory_bytes'] = 410 * MIB
+        expect(reading.locator('[data-usage="memory"]')).to_have_text('410 MiB', timeout=10000)
+        expect(lit(reading, 'memory')).to_have_count(4)
+
+
 def test_an_archived_card_shows_its_hours_alone(page, tmp_path, monkeypatch):
     with serve(library(tmp_path, monkeypatch, [CARDS[3], ('Unread', 'stopped', None, False, None)], archived=True)) as url:
         page.goto(url + '/?view=archived')

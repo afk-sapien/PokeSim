@@ -209,20 +209,25 @@
     memory: {label: 'Memory', field: 'memory_bytes', full: 1024 ** 3, unit: ' MiB', text: value => Math.round(value / 1048576).toLocaleString(),
       title: "The meter is full at 1 GiB. Memory is this simulation's own, without the shared library process."},
   }
+  // The readings each card on the page shows. A redrawn card is a new element, so it is filled in again.
+  const shownResources = new WeakMap()
   // Only a worker has a reading. Without one the value is a dash and the meter is unlit.
   function updateResources(container, game) {
     if (!container) return
     const measured = running(game) || transitionalStates.includes(game.state)
-    for (const [key, {field, full, unit, text}] of Object.entries(RESOURCES)) {
+    const values = Object.values(RESOURCES).map(({field}) => measured ? game.resources?.[field] : null)
+    const reading = values.join()
+    if (shownResources.get(container) === reading) return
+    shownResources.set(container, reading)
+    for (const [index, [key, {full, unit, text}]] of Object.entries(RESOURCES).entries()) {
       const node = container.querySelector(`[data-usage="${key}"]`)
       if (!node) continue
-      const value = measured ? game.resources?.[field] : null
+      const value = values[index]
       const known = Number.isFinite(value)
-      const reading = known ? `${text(value)}<span class="unit">${unit}</span>` : '—'
-      if (node.innerHTML !== reading) node.innerHTML = reading
+      node.innerHTML = known ? `${text(value)}<span class="unit">${unit}</span>` : '—'
       // Any use at all lights the first cell.
       const lit = known && value > 0 ? Math.max(1, Math.round(value / full * METER_CELLS)) : 0
-      container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, index) => cell.classList.toggle('on', index < lit))
+      container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, place) => cell.classList.toggle('on', place < lit))
     }
   }
   const resourceCell = ([key, {label, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
@@ -243,11 +248,12 @@
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
     // The Stats page's play clock in whole hours, then CPU and memory. A stopped adventure keeps its
-    // last hours. The strip has the same cells in every state, so the keys never move.
+    // last hours. The strip has the same cells in every state, so the keys never move. The card list
+    // announces its changes, and a reading that moves every few seconds must not be one of them.
     const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}
     const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''}` : '—'
     const strip = game.archived && hoursText === '—' ? ''
-      : `<dl class="card-strip"><div class="card-played"><dt class="micro">Hours played</dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
+      : `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro">Hours played</dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
     // A running card's one message says that a stop is waiting for a trade.
     const waiting = active && summary.message ? `<p class="card-note">${esc(summary.message)}</p>` : ''
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''

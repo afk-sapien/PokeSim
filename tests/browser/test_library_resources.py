@@ -96,9 +96,11 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         if card.evaluate('(card) => card.clientWidth') >= 320:
             assert page.locator('.card-screen img').bounding_box()['width'] == 320
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(8)
-        usage.update(cpu_percent=47.1, memory_bytes=251 * 1048576, observed_speed=18.7)
-        expect(readings).to_have_text(['47.1%', '251 MiB'], timeout=10000)
+        expect(card.locator('[data-meter="memory"] i.on')).to_have_count(2)
+        usage.update(cpu_percent=47.1, memory_bytes=410 * 1048576, observed_speed=18.7)
+        expect(readings).to_have_text(['47.1%', '410 MiB'], timeout=10000)
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(5)
+        expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         # A new reading redraws the card, and the focused button keeps focus on the new copy.
         buttons[1].focus()
@@ -108,7 +110,9 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(played).to_have_text('9,413', timeout=10000)
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         expect(buttons[1]).to_be_focused()
-        expect(readings).to_have_text(['47.1%', '251 MiB'])
+        # The new copy gets the unchanged reading too.
+        expect(readings).to_have_text(['47.1%', '410 MiB'])
+        expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.locator('.card-screen').bounding_box()['width'] <= page.locator('.adventure-card').bounding_box()['width']
         folder = Path('/tmp/pokesim-library-ui')

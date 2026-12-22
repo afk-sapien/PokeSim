@@ -1400,7 +1400,7 @@ html:has(.screen-well:fullscreen) { scrollbar-gutter: auto }
   }
   .lamp { border: 1px solid CanvasText; background: Canvas; }
   .lamp[data-on]:not([data-on=""]) { background: Highlight; }
-  .meter i.on { background: Highlight; }
+  .meter i.on, .meter[data-level] i.on { background: Highlight; }
   .meter i { background: Canvas; }
   .rail nav:not(.breadcrumb) a[aria-current] { box-shadow: none; outline: 2px solid Highlight; outline-offset: -2px; }
 }
