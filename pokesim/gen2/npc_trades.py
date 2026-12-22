@@ -222,6 +222,13 @@ def arrive(policy, snapshot):
     return 'a'
 
 
+def kept_back(policy, snapshot, task):
+    """Whether the copy a running ``Trade`` hands over is now kept (guarded). The owner can lock it, or a plan
+    can claim it, while the person still talks."""
+    mon = tracked(task, snapshot)
+    return mon is not None and guarded(mon, kept(policy))
+
+
 @dataclass
 class Trade:
     """Answer the trader YES, pick the requested partner and let the exchange finish.
@@ -235,6 +242,10 @@ class Trade:
     steps: int = 0
     exit_steps: int = 0
     member: str | None = None
+
+    def leave(self):
+        """Back out of the conversation with B, which answers NO and closes the party list."""
+        self.exit_steps = self.exit_steps or 1
 
     def step(self, snapshot, mem):
         self.steps += 1
