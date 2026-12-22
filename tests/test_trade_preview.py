@@ -44,9 +44,11 @@ def test_a_replacement_windows_refuses_drops_only_that_frame(tmp_path, monkeypat
 
 @pytest.mark.parametrize('module', ['pokesim.interactions.link_worker', 'pokesim.gen2.link_worker',
                                     'pokesim.gen2.timecapsule_worker'])
-def test_every_link_worker_publishes_both_sides_pictures(module, tmp_path, monkeypatch):
+@pytest.mark.parametrize('refused', [False, True])
+def test_every_link_worker_publishes_both_sides_pictures(module, refused, tmp_path, monkeypatch):
     """Each worker's own session runs up to its first preview with stand-ins for the cartridges, and the
-    page must then find a picture of each side at the path the worker reported."""
+    page must then find a picture of each side at the path the worker reported. Where Windows refuses every
+    replacement the worker still reports the step, since a refusal that got out would end the trade."""
     worker = importlib.import_module(module)
 
     class Ended(Exception):
@@ -87,9 +89,18 @@ def test_every_link_worker_publishes_both_sides_pictures(module, tmp_path, monke
     rom.write_bytes(b'not a cartridge')
     plan = link_worker.CableSessionPlan('trade', 'first', *(
         link_worker.CableParticipant(name, str(rom), str(rom), game_data_dir=str(tmp_path)) for name in ('left-game', 'right-game')))
+    if refused:
+        def replace(source, target, **kwargs):
+            raise PermissionError(errno.EACCES, 'Access is denied', str(source), 5, str(target))
+        monkeypatch.setattr(preview.os, 'replace', replace)
+        monkeypatch.setattr(preview.os, 'rename', replace)
     sent = []
     with pytest.raises(Ended):
         worker.run_session(plan, tmp_path / 'out', progress=sent.append)
+    if refused:
+        assert set(sent[-1]['sides']) == {'left-game', 'right-game'}
+        assert not list((tmp_path / 'out').glob('*.jpg*'))
+        return
     red, blue = (Image.open(sent[-1]['sides'][name]['preview_path']).convert('RGB').getpixel((80, 72))
                  for name in ('left-game', 'right-game'))
     assert red[0] > 200 > 50 > red[2] and blue[2] > 200 > 50 > blue[0]

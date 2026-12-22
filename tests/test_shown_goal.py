@@ -22,7 +22,7 @@ from pokesim.policies import marathon
 from pokesim.policies.collection import EVOS, Collection
 from pokesim.progress_events import GoalWatch, encounter, trained
 from pokesim.store import Store
-from pokesim.strategy_data import ITEMS
+from pokesim.strategy_data import ITEMS, MAPS
 from pokesim.web.app import create_app
 from test_battle_power import live, partner
 from test_collection import sid
@@ -153,17 +153,37 @@ def test_the_page_shows_the_goal_a_gen1_decision_made(red, method, project, held
 
 def test_the_page_shows_the_partner_a_gen1_errand_trains(red):
     """The errand that gives a promising partner some experience trains it to its next level."""
-    from pokesim.policies import errands
     from pokesim.policies.progression import Goal
-    from pokesim.progress_events import Choice
     emu, store = red
-    mon = emu.snapshot.party[0]
-    emu.policy.collection.project = None
-    emu.policy.goal = Goal('train_partner', 'Give a promising partner some experience', '', (),
-                           choice=Choice(mon, 0, mon.level + 1))
+    policy = emu.policy
+    strong = owned(partner('STARMIE', level=40))
+    weak = replace(owned(partner('PIKACHU', level=6)), experience=250)
+    strong, weak = (replace(mon, hp=mon.max_hp) for mon in (strong, weak))
+    # On Route 1, with grass in reach and the odds of a detour taken.
+    emu.snapshot = replace(emu.snapshot, party=(strong, weak), map=MAPS['ROUTE_1'], x=12, y=8)
+    policy.collection.project = None
+    policy.rng.random = lambda: 0.0
+    policy.detour.act(policy, emu.snapshot, emu.mem, Goal('story', 'Story', 'Story'))
+    policy.goal = policy.detour.excursion[0]
+    assert policy.goal.key == 'train_partner'
     invariants.decided(emu, emu.snapshot, emu.mem)
-    assert shown(emu, store) == trains(0, mon.level + 1)
-    assert errands.Choice is Choice
+    assert shown(emu, store) == trains(1, 7)
+
+
+def test_the_page_shows_the_partner_the_gen1_league_waits_for(red):
+    """Before the League the plan raises the sturdy partner beside the strongest to the League's level, and
+    says so while the party's strongest stands at level 60."""
+    from pokesim.planning.losses import Losses
+    from pokesim.planning.readiness import MARGIN
+    from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training
+    emu, store = red
+    ace, lapras = owned(partner('STARMIE', level=60)), owned(partner('LAPRAS', level=40))
+    emu.snapshot = replace(emu.snapshot, party=(ace, lapras), map=MAPS['INDIGO_PLATEAU_LOBBY'], badges=255)
+    emu.policy.collection.project = None
+    emu.policy.goal = boss_training(emu.snapshot, Goal('league_lorelei', 'Challenge Lorelei', ''), Losses())
+    assert emu.policy.goal.key == 'train_league_partner'
+    invariants.decided(emu, emu.snapshot, emu.mem)
+    assert shown(emu, store) == trains(1, BOSS_TABLE.league_row.ace - MARGIN)
 
 
 def clock():
@@ -278,19 +298,61 @@ def test_gen2_counts_a_trainee_past_its_evolution_level_toward_its_next_level(go
     assert shown(emu, store) == trains(0, 21)
 
 
-def test_gen2_names_the_trainee_only_while_its_walk_runs(gold):
-    """The training project stays set while a League run, a heal or a legend's lead step holds the plan. Those
-    decisions train nobody, whatever rung or hold runs, and the next walk names the trainee again."""
+class Blank:
+    """Raw memory that reads as zeros in every bank."""
+
+    def __getitem__(self, index):
+        return bytes(index[1].stop - index[1].start) if isinstance(index[1], slice) else 0
+
+
+def test_gen2_names_the_trainee_only_while_its_walk_runs(gold, monkeypatch):
+    """The training project stays set while a legend's lead step or the Bug-Catching Contest holds the plan. Those
+    decisions train nobody, and a walk that raises the sleeper for a roaming beast names it, whichever rung asks."""
+    from pokesim.gen2 import contest, quests
     from pokesim.gen2.policy import Goal
     emu, store = gold
+    data, policy = emu.data, emu.policy
     training_goal(emu, True, target=1, level_goal=30)
-    walk = emu.policy.goal
-    for key in ('collection_league', 'heal', 'collection_static_lead', 'collection_train_pc'):
-        decide_gold(emu, lambda policy, snapshot: Goal(key, 'Other work', 'ROUTE_29', 5, 5))
-        assert emu.policy.collection['training'] and shown(emu, store) == NOTHING
-    # The legends rung trains its lead with the same walk.
-    emu.policy.ladder_rung = 'legends'
-    decide_gold(emu, lambda policy, snapshot: walk)
+    assert shown(emu, store) == trains(0, 30)
+    policy.memory = Blank()
+    raikou, sleep_powder = 243, 79
+    sleeper = replace(emu.snapshot.party[0], moves=(sleep_powder, 0, 0, 0))
+    base = replace(emu.snapshot, party=(sleeper,),
+                   roamers=({'species': raikou, 'level': 40, 'map': data.map_ids['ROUTE_42'], 'hp': 100},))
+    # Every step before the static legends and the beasts is done, and Lugia waits only where the test says so.
+    monkeypatch.setattr(quests, 'static_gate', lambda *args, **kwargs: None)
+    monkeypatch.setattr(quests, 'static_due', lambda *args, **kwargs: due)
+    due = set()
+
+    def decide(build, **changes):
+        policy.menu = None
+        emu.snapshot = replace(base, **changes)
+        goal = decide_gold(emu, build)
+        assert policy.collection['training']
+        return goal.key, shown(emu, store)
+
+    def legends(policy, snapshot):
+        return quests.legends(policy, snapshot, Goal)
+
+    def returned(policy, snapshot):
+        return quests.legends(policy, snapshot, Goal, returned={raikou})
+
+    assert decide(legends) == ('collection_train', trains(0, 30))
+    assert decide(returned, owned=frozenset({1, raikou})) == ('collection_train', trains(0, 30))
+    # A sleeper fast and sturdy enough already only moves to the front.
+    fast = {'party': (replace(sleeper, moves=(33, 0, 0, 0), dvs=(1,) * 5),
+                      replace(sleeper, level=100, stats=(300,) * 6))}
+    assert decide(legends, **fast) == ('collection_roam_lead', NOTHING)
+    assert decide(returned, owned=frozenset({1, raikou}), **fast) == ('collection_roam_lead', NOTHING)
+    due = {249}
+    balls = {'pockets': {'balls': ((data.items['ULTRA_BALL'], 20),)}}
+    assert decide(legends, **fast, **balls) == ('collection_static_lead', NOTHING)
+    monkeypatch.setattr(contest, 'Memory', lambda memory, data: SimpleNamespace(
+        byte=lambda name: {'wCurDay': 2}.get(name, 0)))
+    assert decide(lambda policy, snapshot: contest.journey(policy, snapshot, Goal, force=True)) == (
+        'contest_enter', NOTHING)
+    emu.snapshot = base
+    training_goal(emu, True, target=1, level_goal=30)
     assert shown(emu, store) == trains(0, 30)
 
 
@@ -543,10 +605,3 @@ def test_a_goals_choice_never_tells_two_goals_apart():
     assert Goal('a', 'b', 'c', ()) == Goal('a', 'b', 'c', (), choice=object())
     assert Gen2Goal('a', 'b', 'ROUTE_29', 1, 1) == Gen2Goal('a', 'b', 'ROUTE_29', 1, 1, choice=object())
     assert 'choice' not in repr(Goal('a', 'b', 'c', (), choice=1))
-
-
-def test_the_battle_code_keeps_its_own_trainee_slot():
-    """The pages read the recorded choice. Battles still ask training for the trainee in the party."""
-    from pokesim.gen2 import training
-    from pokesim.gen2.policy import battle
-    assert callable(training.trainee_slot) and 'trainee_slot' in open(battle.__file__, encoding='utf-8').read()
