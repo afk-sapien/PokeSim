@@ -185,6 +185,7 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
             # The worker is stopped here, so the archive gets as far as the locks let it.
             archiving.start()
             archiving.join(0.5)
+            outcomes['waited'] = archiving.is_alive()
         return original_copy(source, destination, *args, **kwargs)
 
     monkeypatch.setattr(backup.shutil, 'copytree', copytree)
@@ -194,9 +195,11 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
         saving.join(10)
         archiving.join(10)
         assert not saving.is_alive() and not archiving.is_alive(), 'the backup and the archive wait on each other'
+        assert outcomes['waited'], 'the archive did not wait for the backup'
         assert isinstance(outcomes['backup'], dict), outcomes['backup']
         # The backup started the game again, so the archive that waited for it is refused.
         assert isinstance(outcomes['archive'], Conflict), outcomes['archive']
+        assert str(outcomes['archive']) == 'Stop it first'
         row = manager.registry.adventure(aid)
         assert row['state'] == 'running' and not row['archived']
     finally:
