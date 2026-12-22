@@ -1,9 +1,13 @@
 """Two adventures whose link cable sessions keep failing stop trying each other for a while (#960)."""
+import json
+import logging
+import sys
 import time
 
 import pytest
 
 from pokesim.app.coordinator import FAILURE_BACKOFF_SECONDS, Coordinator, failure_backoff, pair_backoff
+from pokesim.app.errors import Refused
 from pokesim.app.registry import identifier
 from pokesim.interactions import link_worker
 from pokesim.interactions.cable_metadata import FILE_FAILURE
@@ -65,6 +69,81 @@ def test_the_scheduler_stops_pairing_two_adventures_whose_sessions_keep_failing(
     assert setup.cable_calls == []
     monkeypatch.setattr(time, 'time', lambda: real() + 400 + FAILURE_BACKOFF_SECONDS)
     assert c.schedule_once()['phase'] == 'completed'
+
+
+def two_failed_sessions_then_later(setup, monkeypatch):
+    """The scheduler's clock moved past the five minute cooldown, and two Pokémon that never failed on offer."""
+    left, right = setup.data['left_id'], setup.data['right_id']
+    setup.peers[left].key, setup.peers[right].key = 'L-new', 'R-new'
+    real = time.time
+    monkeypatch.setattr(time, 'time', lambda: real() + 400)
+    return lambda: monkeypatch.setattr(time, 'time', lambda: real() + 400 + FAILURE_BACKOFF_SECONDS)
+
+
+@pytest.mark.parametrize('code', [1, 0])
+def test_a_diagnostics_file_windows_will_not_write_leaves_the_session_result(setup, monkeypatch, caplog, code):  # noqa: F811
+    """The coordinator keeps the worker's lines in diagnostics.json after every session. When Windows
+    denies that write, a failed session still names its own failure, which is what the history and the
+    pair's wait read, and a session that worked still trades. The denied write is only logged."""
+    from pokesim.app import coordinator as module
+    from pokesim.checkpoints import CheckpointStore
+    popen, write = module.subprocess.Popen, CheckpointStore.atomic_write
+    worker = ('import json, pathlib, sys\n'
+              'out = pathlib.Path(sys.argv[1])\n'
+              'if sys.argv[2] == "1":\n'
+              f'    print({FILE_FAILURE!r} + ": [WinError 5] Access is denied", flush=True)\n'
+              '    sys.exit(1)\n'
+              'out.mkdir()\n'
+              '(out / "manifest.json").write_text(json.dumps({"status": "verified"}))\n')
+    monkeypatch.setattr(module.subprocess, 'Popen', lambda command, **kwargs: popen(
+        [sys.executable, '-c', worker, command[command.index('--out') + 1], str(code)], **kwargs))
+
+    def denied(path, data):
+        if path.name == 'diagnostics.json':
+            raise PermissionError(13, 'Access is denied', str(path))
+        return write(path, data)
+    monkeypatch.setattr(CheckpointStore, 'atomic_write', staticmethod(denied))
+    caplog.set_level(logging.WARNING, logger='pokesim.app.coordinator')
+    c = setup.coordinator
+    tx = c.propose(setup.data)
+    if code:
+        with pytest.raises(Refused) as failed:
+            Coordinator._run_cable(c, tx, {})
+        error = str(failed.value)
+        assert error.startswith(f'Cable Club session failed: {FILE_FAILURE}: [WinError 5]')
+        now = 10_000
+        assert pair_backoff([row(now - 400, error=error), row(now - 10, error=error)], now)
+    else:
+        assert Coordinator._run_cable(c, tx, {}) == {'status': 'verified'}
+    assert 'diagnostics.json' in caplog.text
+
+
+def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_failed(setup, monkeypatch, caplog):  # noqa: F811
+    """Each session failed on its files, and one game could not take the abort the first two times.
+    Once the abort lands, the history still names the files and both failures count towards the wait."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+
+    def failed(row, plan):
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    caplog.set_level(logging.WARNING, logger='pokesim.app.coordinator')
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.peers[right].failures['abort'] = 2
+        stuck = c.execute(tx['id'])
+        assert (stuck['phase'], stuck['error']) == ('recovering', WINDOWS)
+        stuck = c.recover_one(tx['id'])
+        assert (stuck['phase'], stuck['error']) == ('recovering', WINDOWS)
+        done = c.recover_one(tx['id'])
+        assert (done['phase'], done['error']) == ('aborted', WINDOWS)
+        assert c._failure_reason(done).startswith('The link cable session could not read or write its working files')
+    assert caplog.text.count('Injected abort failure') == 4
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    later()
+    assert c.schedule_once()['phase'] == 'aborted'
 
 
 def test_a_worker_that_cannot_use_its_files_says_so(tmp_path, capsys):

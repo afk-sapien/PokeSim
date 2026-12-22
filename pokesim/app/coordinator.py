@@ -990,7 +990,11 @@ class Coordinator:
                     process.kill()
                     process.wait(timeout=3)
             reader.join(timeout=2)
-            CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
+            try:
+                CheckpointStore.atomic_write(directory / 'diagnostics.json', json.dumps(list(messages)).encode())
+            except OSError:
+                # Windows can deny the write. The session's own result still decides the exchange.
+                log.warning('Could not keep the cable diagnostics of exchange %s', row['id'], exc_info=True)
             with self.process_guard:
                 if self.process is process:
                     self.process = None
@@ -1054,7 +1058,7 @@ class Coordinator:
                 try:
                     return self._recover(row)
                 except Exception as recovery_error:
-                    return self.registry.update_transaction(tid, phase='recovering', error=str(recovery_error))
+                    return self._recovering(tid, recovery_error)
         finally:
             self.execution.release()
             self._kick_manual()
@@ -1146,9 +1150,20 @@ class Coordinator:
                 result = self._recover(row)
             except Exception as error:
                 self.recovery_failures[tid] = self.recovery_failures.get(tid, 0) + 1
-                return self.registry.update_transaction(tid, phase='recovering', error=str(error))
+                return self._recovering(tid, error)
             self.recovery_failures.pop(tid, None)
             return result
+
+    def _recovering(self, tid, error):
+        """Leave the exchange for another recovery pass, keeping the reason it first stopped for.
+
+        A game that cannot take the abort says nothing about why the exchange failed, and the history
+        and both failure backoffs read that first reason, so a later error is only logged.
+        """
+        first = self.registry.transaction(tid).get('error')
+        if first:
+            log.warning('Exchange %s is still recovering: %s', tid, error)
+        return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
 
     def recovery_delay(self, tid):
         """Back off a repeatedly failing recovery instead of retrying twice a minute forever.
