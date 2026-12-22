@@ -213,6 +213,52 @@ def test_cancelling_an_exchange_that_already_failed_keeps_why_it_failed(setup, m
     assert c.schedule_once() is None
 
 
+@pytest.mark.parametrize('first', ['Cancelled by the owner', WINDOWS, 'Injected abort failure'])
+def test_a_cancel_and_a_failure_at_the_same_moment_keep_the_first_reason(setup, monkeypatch, first):  # noqa: F811
+    """The one that writes first has read the exchange and is held there while the other one runs."""
+    c, registry = setup.coordinator, setup.registry
+    tid = c.propose(setup.data)['id']
+    held, other_wrote, reasons = threading.Event(), threading.Event(), []
+    write = registry.update_transaction
+
+    def update(tid, **values):
+        reason = values.get('error')
+        if reason == first and not held.is_set():
+            held.set()
+            other_wrote.wait(0.5)
+        row = write(tid, **values)
+        if reason:
+            reasons.append(reason)
+            if reason != first:
+                other_wrote.set()
+        return row
+    monkeypatch.setattr(registry, 'update_transaction', update)
+
+    def cancel():
+        if first != 'Cancelled by the owner':
+            held.wait(5)
+        c.cancel(tid)
+    owner = threading.Thread(target=cancel)
+
+    def failed(row, plan):
+        owner.start()
+        if first == 'Cancelled by the owner':
+            held.wait(5)
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    if first == 'Injected abort failure':
+        # An exchange a restart left with no decision, whose game cannot take the abort at first.
+        setup.peers[setup.data['right_id']].failures['abort'] = 1
+        owner.start()
+        c.recover_one(tid)
+    else:
+        c.execute(tid)
+    owner.join(5)
+    assert set(reasons) == {first}
+    done = registry.transaction(tid)
+    assert (done['phase'], done['error']) == ('aborted', first)
+
+
 def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811
     """A Gen II store purchase waits while a linked game offers the species it would buy. While the
     pair's sessions keep failing, the trade cannot happen, so the purchase must not wait for it."""

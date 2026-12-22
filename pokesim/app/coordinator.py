@@ -1058,13 +1058,14 @@ class Coordinator:
                     row = self.registry.update_transaction(tid, decision='COMMIT', phase='committed', result=manifest, error=None)
                 return self._recover(row)
             except Exception as error:
-                row = self.registry.transaction(tid)
-                if row['decision'] is None:
-                    row = self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error=str(error))
-                elif row['decision'] == 'ABORT' and row.get('error'):
-                    pass    # Keep the reason the exchange was stopped for, such as an owner cancel.
-                else:
-                    self.registry.update_transaction(tid, error=str(error))
+                with self.guard:    # A cancel reads and writes the exchange under it too.
+                    row = self.registry.transaction(tid)
+                    if row['decision'] is None:
+                        row = self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error=str(error))
+                    elif row['decision'] == 'ABORT' and row.get('error'):
+                        pass    # Keep the reason the exchange was stopped for, such as an owner cancel.
+                    else:
+                        self.registry.update_transaction(tid, error=str(error))
                 try:
                     return self._recover(row)
                 except Exception as recovery_error:
@@ -1170,10 +1171,11 @@ class Coordinator:
         A game that cannot take the abort says nothing about why the exchange failed, and the history
         and both failure backoffs read that first reason, so a later error is only logged.
         """
-        first = self.registry.transaction(tid).get('error')
-        if first:
-            log.warning('Exchange %s is still recovering: %s', tid, error)
-        return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
+        with self.guard:
+            first = self.registry.transaction(tid).get('error')
+            if first:
+                log.warning('Exchange %s is still recovering: %s', tid, error)
+            return self.registry.update_transaction(tid, phase='recovering', error=first or str(error))
 
     def recovery_delay(self, tid):
         """Back off a repeatedly failing recovery instead of retrying twice a minute forever.
