@@ -146,6 +146,25 @@ def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_faile
     assert c.schedule_once()['phase'] == 'aborted'
 
 
+def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811
+    """A Gen II store purchase waits while a linked game offers the species it would buy. While the
+    pair's sessions keep failing, the trade cannot happen, so the purchase must not wait for it."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.registry.update_transaction(tx['id'], phase='aborted', decision='ABORT', error=WINDOWS)
+    later = two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+    assert setup.peers[left].collection_payload['supply'] == []
+    assert setup.peers[right].collection_payload['supply'] == []
+    later()
+    assert c.schedule_once()['phase'] == 'completed'
+    # Each misses the Ivysaur the other offers.
+    assert setup.peers[left].collection_payload['supply'] == [2]
+
+
 def test_a_worker_that_cannot_use_its_files_says_so(tmp_path, capsys):
     with pytest.raises(SystemExit) as stopped:
         link_worker.main(['--plan', str(tmp_path / 'missing.json'), '--out', str(tmp_path)])

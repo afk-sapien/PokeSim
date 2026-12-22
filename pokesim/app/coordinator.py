@@ -1211,8 +1211,8 @@ class Coordinator:
 
         A game in ``left_out`` is one automatic trading leaves out entirely for now, so it can neither
         take a Pokémon collected for it nor send one. It is still asked to collect for the others.
-        ``paired(aid, peer)`` says whether automatic trading may ever pair two games. Only such a peer's
-        offers count as supply, since a store purchase waiting on any other offer waits forever.
+        ``paired(aid, peer)`` says whether automatic trading may pair two games now. Only such a peer's
+        offers count as supply, since a store purchase waiting on any other offer waits in vain.
         """
         missing = {aid: set(range(1, inv.get('dex_total', 151) + 1)) - set(inv.get('owned', [])) for aid, inv in inventories}
         payloads = []
@@ -1314,10 +1314,13 @@ class Coordinator:
         # Auto trading switched off stops only automatic trades. The game still counts towards
         # what the others are asked to collect, and hand-picked trades still reach it.
         settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
+        apart = pair_backoff(history)
 
         def paired(left_id, right_id):
-            # Adventures of two different people trade automatically only when both owners opted in.
-            return (settings[left_id]['enabled'] and settings[right_id]['enabled']
+            # Adventures of two different people trade automatically only when both owners opted in,
+            # and two whose sessions keep failing wait, so neither counts the other's offers as supply.
+            return (frozenset((left_id, right_id)) not in apart
+                    and settings[left_id]['enabled'] and settings[right_id]['enabled']
                     and (owners[left_id] == owners[right_id]
                          or settings[left_id]['across_owners'] and settings[right_id]['across_owners']))
         reserved = self.hand_picked_keys()
@@ -1349,10 +1352,9 @@ class Coordinator:
         # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
         # score every offer once per pair rather than once per combination.
         receivers = {aid: Receiver(inv) for aid, inv in inventories}
-        apart = pair_backoff(history)
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
-                if not paired(left_id, right_id) or frozenset((left_id, right_id)) in apart:
+                if not paired(left_id, right_id):
                     continue
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]
