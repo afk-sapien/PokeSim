@@ -624,7 +624,7 @@ def test_choosing_a_period_asks_for_fresh_totals(page, game):
     with page.expect_request(statistics):
         page.reload()
     # The answer to the reload's own request saves a newer visit.
-    page.wait_for_function(f"localStorage.getItem('{visit[0]}') !== '{since}'")
+    page.wait_for_function(f"() => localStorage.getItem('{visit[0]}') !== '{since}'")
     with page.expect_request(statistics, timeout=5000) as day:
         page.get_by_role('button', name='24 hours').click()
     assert 'since=' not in day.value.url, day.value.url
