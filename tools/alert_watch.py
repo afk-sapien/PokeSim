@@ -41,11 +41,15 @@ def hand_over(command, message):
         return False
 
 
-def save(state, seen):
-    """Replace the state in one step, so a run stopped midway leaves one the next run can read."""
-    part = state.with_name(state.name + '.part')
-    part.write_text(json.dumps(sorted(seen)), encoding='utf-8')
-    part.replace(state)
+def load(path):
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
+
+
+def save(path, keys):
+    """Replace the file in one step, so a run stopped midway leaves one the next run can read."""
+    part = path.with_name(path.name + '.part')
+    part.write_text(json.dumps(keys), encoding='utf-8')
+    part.replace(path)
 
 
 def main(argv):
@@ -54,26 +58,41 @@ def main(argv):
     state = Path(argv[1])
     command = argv[2:]
     problems = json.load(sys.stdin)
-    seen = set(json.loads(state.read_text(encoding='utf-8'))) if state.exists() else set()
+    seen = set(load(state))
     alerts = new_alerts(problems, seen)
     if not command:
         for problem in alerts:
             print(text(problem))
         return 0
-    # While the app is down its alerts cannot be read, so the ones already handed over stay seen.
+    # The alerts tried and not handed over, the one waiting longest first.
+    tried_state = state.with_name(state.stem + '-tried.json')
+    tried = load(tried_state)
+    # While the app is down its alerts cannot be read, so what is known about them stays.
     if not any(row['kind'] == 'app_down' for row in problems):
-        seen &= {row['key'] for row in problems}
+        present = {row['key'] for row in problems}
+        seen &= present
+        tried = [key for key in tried if key in present]
     state.parent.mkdir(parents=True, exist_ok=True)
-    save(state, seen)
+    save(state, sorted(seen))
+    save(tried_state, tried)
+    # The ones not tried yet go first, so alerts that keep failing cannot use up every run.
+    order = {key: place for place, key in enumerate(tried)}
+    alerts.sort(key=lambda problem: order.get(problem['key'], -1))
     failed = False
     deadline = time.monotonic() + RUN_SECONDS
     for problem in alerts:
-        message = text(problem)
+        key, message = problem['key'], text(problem)
         print(message, flush=True)
-        # One that fails, or that there is no time left for, stays unseen, so the next run hands it over.
-        if time.monotonic() + HANDOVER_SECONDS <= deadline and hand_over(command, message):
-            seen.add(problem['key'])
-            save(state, seen)
+        # One that fails, or that there is no time left for, stays unseen, so a later run hands it over.
+        if time.monotonic() + HANDOVER_SECONDS > deadline:
+            failed = True
+            continue
+        # Noted before the try, so a run stopped during it counts too.
+        tried = [other for other in tried if other != key] + [key]
+        save(tried_state, tried)
+        if hand_over(command, message):
+            seen.add(key)
+            save(state, sorted(seen))
         else:
             failed = True
     return 1 if failed else 0

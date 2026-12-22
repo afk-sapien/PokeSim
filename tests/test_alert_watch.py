@@ -114,6 +114,34 @@ def test_hand_offs_that_all_hang_end_before_the_timer_stops_the_run(tmp_path, mo
     assert json.loads(state.read_text(encoding='utf-8')) == []
 
 
+def test_alerts_that_keep_failing_wait_behind_the_ones_not_tried_yet(tmp_path, monkeypatch):
+    clock, tried = [0.0], []
+    monkeypatch.setattr(alert_watch.time, 'monotonic', lambda: clock[0])
+
+    def slow_failure(command, input, **kwargs):
+        clock[0] += 40
+        tried.append(input.split()[-1])
+        return subprocess.CompletedProcess(command, 0 if tried[-1] == 'good' else 1)
+    monkeypatch.setattr(alert_watch.subprocess, 'run', slow_failure)
+    state = tmp_path / 'alerts.json'
+    bad = [problem(f'bad:{n}', message=f'bad{n}') for n in range(7)]
+    problems = [*bad, problem('good', message='good')]
+    assert run(monkeypatch, state, problems, ['hand-over']) == 1
+    assert tried == ['bad0', 'bad1', 'bad2', 'bad3', 'bad4']
+    # The app going down hides the alerts for a while and forgets nothing about them.
+    assert run(monkeypatch, state, [problem('app-down', 'app_down', 'down')], ['hand-over']) == 1
+    tried.clear()
+    assert run(monkeypatch, state, problems, ['hand-over']) == 1
+    assert tried == ['bad5', 'bad6', 'good', 'bad0', 'bad1']
+    assert json.loads(state.read_text(encoding='utf-8')) == ['good']
+    tried.clear()
+    # One that cleared and came back is new again.
+    run(monkeypatch, state, problems[:6], ['hand-over'])
+    tried.clear()
+    run(monkeypatch, state, problems, ['hand-over'])
+    assert tried[:2] == ['bad6', 'good']
+
+
 def test_a_failed_app_down_hand_off_keeps_the_earlier_alerts_seen(tmp_path, monkeypatch):
     state = tmp_path / 'alerts.json'
     state.write_text(json.dumps(['help:a']), encoding='utf-8')
