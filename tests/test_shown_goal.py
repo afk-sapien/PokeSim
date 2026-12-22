@@ -374,6 +374,38 @@ def test_a_gen2_trade_preparation_names_no_trainee(gold):
     preparation_names_no_trainee(*gold)
 
 
+def test_the_page_shows_the_walk_and_not_the_hunt_it_interrupts(gold):
+    """A kept hunt target stays the goal's key while a training walk holds the plan. The page shows the walk, and
+    the hunt with its counts again once a decision hunts."""
+    emu, store = gold
+    gen2_hunt(emu)
+    encounter(store, 19)
+    training_goal(emu, True, target=1, level_goal=30)
+    assert emu.goal_watch.hunt and shown(emu, store) == trains(0, 30)
+    gen2_hunt(emu)
+    assert shown(emu, store) == hunts(19, 'catch', 'grass')
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+
+
+def preparation_shows_no_hunt(emu, store, page):
+    """A trade preparation interrupts a hunt, which is back on the page once the preparation ends."""
+    assert shown(emu, store) == page
+    emu.preparation = SimpleNamespace(details=lambda strategy: strategy)
+    assert shown(emu, store) == NOTHING
+    emu.preparation = None
+    assert shown(emu, store) == page
+
+
+def test_a_gen1_trade_preparation_shows_no_hunt(red):
+    decide_red(red[0], project_of('grass'))
+    preparation_shows_no_hunt(*red, hunts(16, 'catch', 'grass'))
+
+
+def test_a_gen2_trade_preparation_shows_no_hunt(gold):
+    gen2_hunt(gold[0])
+    preparation_shows_no_hunt(*gold, hunts(19, 'catch', 'grass'))
+
+
 def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
     """A loaded checkpoint holds the same Pokémon and no decision, so the pages name no trainee until the next one."""
     party = emu.snapshot.party
@@ -475,7 +507,7 @@ def test_the_choice_follows_a_decision_under_the_same_key(tmp_path):
     encounter(store, 16)
     started, base = watch.start, watch.base
     store.clock = lambda: 9000
-    for choice in (second, None, first):
+    for choice in (second, first, None):
         watch.observe(store, 'hunt', hunt=hunt, place=12, method='grass', choice=choice)
         assert watch.choice is choice
     assert (watch.start, watch.base, watch.battles[0]) == (started, base, 1)

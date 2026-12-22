@@ -378,6 +378,11 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         from ..ram import MAP_NAMES
         return MAP_NAMES.get(mid)
 
+    def current_hunt():
+        """The running hunt, or None while a trade preparation decides without the goal watch."""
+        from ..statistics import running_hunt
+        return None if getattr(emu, 'preparation', None) else running_hunt(store, hunt_species, hunt_places)
+
     def recent_moments(periods):
         """The recent windows, each moment with the species the journal draws for it."""
         for period in periods.values():
@@ -388,7 +393,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
     @app.get('/api/statistics')
     def statistics(since: float | None = Query(None, ge=0)):
         """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
-        from ..statistics import status, recent, overview, highlights, running_hunt, type_view
+        from ..statistics import status, recent, overview, highlights, type_view
         from ..adventure_records import status as record_status
         from ..adventure_counters import status as tallies
         from ..money_flow import status as money_flow
@@ -419,7 +424,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                     'overview': summary,
                     'milestone_records': record_status(store, 2),
                     'recent': recent_moments(recent(store, since=since, generation=2)),
-                    'hunt': running_hunt(store, hunt_species, hunt_places),
+                    'hunt': current_hunt(),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                                     lambda mon: None if mon.get('egg') else mon.get('dv_total')),
@@ -453,7 +458,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         shinies = shiny_records(records['shiny'])
         return {**status(store), 'overview': summary,
                 'milestone_records': record_status(store), 'recent': recent_moments(recent(store, since=since)),
-                'hunt': running_hunt(store, hunt_species, hunt_places),
+                'hunt': current_hunt(),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
                 'types': type_view(current.get('game'), type_outcomes, type_powers,
                                    lambda: [TYPES[kind] for kind in REFERENCE_TYPES], SPECIES),
