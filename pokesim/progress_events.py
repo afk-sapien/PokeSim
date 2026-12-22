@@ -501,11 +501,10 @@ class GoalWatch:
         return getattr(goal, 'choice', None)
 
     def restart(self):
-        """A new game: no encounters or kept copies of the old one carry over."""
-        self.pending, self.expected = [], {}
-        self.last, self.resumed, self.choice = None, None, None
-        # The new game empties encounter_counts (state/domains.py), so nothing counted before is left out.
-        self.method, self.start, self.battles, self.base = None, None, [0, None, None], None
+        """A new game: only the emulator's hook stays, and nothing the old game ran, met or counted."""
+        readiness = self.readiness
+        self.__init__()
+        self.readiness = readiness
 
 
 def union(seen, flags):
