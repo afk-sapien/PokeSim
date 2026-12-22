@@ -187,6 +187,50 @@ def test_the_schema_moves_event_tickets_into_claims_rows_once(tmp_path):
         store.close()
 
 
+def test_the_next_return_is_the_running_clock_that_ends_first(world, monkeypatch):
+    from pokesim import legendary_returns
+    store, snapshot, memory = world
+    assert events.next_return(store) is None
+    store.set(events.KEY, {'clocks': {
+        'eevee': {**events.new_clock(5000, 100), 'next_at': 5000},
+        'dojo': {**events.new_clock(5000, 100), 'next_at': 5080},
+        'snorlax': {**events.new_clock(5000, 100), 'next_at': 5060}}})
+    # An Eevee gift whose clock came round is open, so nothing walks for it.
+    assert events.next_return(store) == {'name': 'Snorlax', 'at': 5060, 'steps': 60}
+    store.set(legendary_returns.KEY, {'cycle': 0, 'interval': 100, 'next_at': 5050})
+    assert events.next_return(store) == {'name': 'legendary return', 'at': 5050, 'steps': 50}
+    mew_returns.observe(store, snapshot)
+    store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'next_at': 5040})
+    assert events.next_return(store) == {'name': 'Mew return', 'at': 5040, 'steps': 40}
+    # A Mew whose walk is over waits for a League win and no step.
+    store.set(mew_returns.KEY, {**store.get(mew_returns.KEY), 'armed_after_win': 3})
+    assert events.next_return(store)['name'] == 'legendary return'
+    monkeypatch.setattr(config, 'LEGENDARY_RETURN_STEPS', 0)
+    assert events.next_return(store)['name'] == 'Snorlax'
+    monkeypatch.setattr(config, 'EVENT_RETURN_STEPS', 0)
+    assert events.next_return(store) is None
+
+
+def test_only_the_plan_with_no_project_is_told_the_next_return(world):
+    from types import SimpleNamespace
+
+    from pokesim import store_observe
+    from pokesim.policies.collection import Collection
+    store, snapshot, memory = world
+    collection = Collection()
+    policy = SimpleNamespace(collection=collection, goal=SimpleNamespace(key='collect_plan'))
+    recovery = SimpleNamespace(observe=lambda *args, **kwargs: ([], False))
+    host = SimpleNamespace(store=store, policy=policy, pb=SimpleNamespace(memory=memory), legendary_recovery=recovery, frame=0)
+    store_observe.observe(host, snapshot, 0)
+    assert collection.walk['steps'] == 100
+    policy.goal.key = 'heal'
+    store_observe.observe(host, snapshot, 0)
+    assert 'steps' not in collection.walk
+    policy.goal.key, collection.project = 'collect_plan', {'method': 'train'}
+    store_observe.observe(host, snapshot, 0)
+    assert 'steps' not in collection.walk
+
+
 def test_disabled_steps_do_not_build_a_backlog(world, monkeypatch):
     store, snapshot, memory = world
     events.write(memory, events.activities()[0].done[0], True)

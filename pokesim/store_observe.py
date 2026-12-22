@@ -63,6 +63,8 @@ def observe(host, snap, now, *, returns=True):
         restored |= activity_changed or bool(activity_events)
         if collection is not None:
             collection.returned_events = step_events.available(store)
+            walking = policy.goal.key == 'collect_plan' and collection.project is None
+            collection.wait_for(step_events.next_return(store) if walking else None)
         if restored:
             snap = read_snapshot(memory, host.frame)
         decline_returns(store, policy)

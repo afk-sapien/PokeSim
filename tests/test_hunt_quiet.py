@@ -367,6 +367,59 @@ def test_a_hunt_older_than_the_kept_numbers_counts_as_capped():
     assert host.play_clock.exempt == spared + MINUTE
 
 
+def walk(store, collection, host, frames, *, steps, clock=6000):
+    """Walk between expeditions for ``frames``, a decision every 20 frames with one step finished before it
+    while ``steps``, toward a return whose clock ends at step ``clock``, or toward none."""
+    from test_collection import state
+
+    from pokesim.legendary_returns import StepTracker
+    tracker = StepTracker(store, None)
+    for _ in range(frames // 20):
+        frame = host.play_clock.frames = host.play_clock.frames + 20
+        if steps:
+            tracker.completed(None)
+        collection.wait_for({'name': 'Eevee gift', 'at': clock, 'steps': 100} if clock else None)
+        collection.observe(state(frame=frame))
+        decided(host, SNAPSHOT, RunMemory())
+
+
+def test_a_walk_between_expeditions_is_healthy_only_while_its_steps_go_on(tmp_path):
+    """No project runs on that walk, so it counted as quiet from its first step."""
+    from pokesim.policies.collection import Collection
+    with closing(Store(tmp_path)) as store:
+        collection = Collection()
+        host = worker(store, collection)
+        walk(store, collection, host, 10 * MINUTE, steps=True)
+        assert quiet(host) < 0.1
+        # A walker that finishes no step for four reads is stuck, and every frame past them is quiet.
+        walk(store, collection, host, 61 * MINUTE, steps=False)
+        assert 60 <= quiet(host) < 61
+        # Another goal or no running clock charges nothing, however many steps it walks.
+        spared = host.play_clock.exempt
+        walk(store, collection, host, MINUTE, steps=True, clock=None)
+        assert host.play_clock.exempt == spared
+
+
+def test_a_walk_between_expeditions_spares_at_most_one_hunts_cap(tmp_path):
+    """The walk toward one return keeps its number through an errand, a reload and a restart. The walk toward
+    the next return is a new one."""
+    import json
+
+    from pokesim.policies.collection import Collection
+    with closing(Store(tmp_path)) as store:
+        collection = Collection()
+        host = worker(store, collection)
+        walk(store, collection, host, HUNT_CAP - 10 * MINUTE, steps=True)
+        collection.wait_for(None)
+        saved = json.loads(json.dumps(collection.state_dict()))
+        collection = host.policy.collection = Collection()
+        collection.load(saved)
+        walk(store, collection, host, 20 * MINUTE, steps=True)
+        assert host.play_clock.exempt == HUNT_CAP and host.play_clock.hunts == 1
+        walk(store, collection, host, MINUTE, steps=True, clock=6100)
+        assert HUNT_CAP < host.play_clock.exempt <= HUNT_CAP + MINUTE and host.play_clock.hunts == 2
+
+
 def test_a_charge_judged_unhealthy_numbers_nothing():
     """Only a charge that spares frames numbers its hunt, so a hunt that never ran healthy holds no number."""
     host, watch = healthy_watch('hunt')

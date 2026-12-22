@@ -66,7 +66,9 @@ class StepTracker:
 
     def completed(self, pb):
         # This instruction runs once per completed, nonscripted walking tile.
+        from .progress_events import stepped
         self.value['total'] += 1
+        stepped(self.store)
         intervals = (interval(), getattr(config, 'EVENT_RETURN_STEPS', 100000),
                      getattr(config, 'MEW_RETURN_STEPS', 1000000))
         if any(every and self.value['total'] % every == 0 for every in intervals):

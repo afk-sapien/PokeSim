@@ -277,6 +277,28 @@ def available(store):
     return rows
 
 
+def next_return(store):
+    """The return whose walking clock ends first, as its name, the step total it ends at and the steps left,
+    or None when no clock runs. A clock that ended waits for a visit or a League win, not for steps."""
+    from . import legendary_returns, mew_returns
+    walking = store.get(STEPS) or {}
+    if not walking.get('available'):
+        return None
+    clocks = []
+    if getattr(config, 'EVENT_RETURN_STEPS', 100000):
+        for key, clock in (store.get(KEY) or {}).get('clocks', {}).items():
+            spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == key)
+            clocks.append((clock['next_at'], spec.name))
+    if legendary_returns.interval() and (legends := store.get(legendary_returns.KEY)):
+        clocks.append((legends['next_at'], 'legendary return'))
+    mew = store.get(mew_returns.KEY) if mew_returns.status(store)['enabled'] else None
+    if mew and mew['next_at'] is not None and mew['armed_after_win'] is None:
+        clocks.append((mew['next_at'], 'Mew return'))
+    total = walking.get('total', 0)
+    at, name = min((clock for clock in clocks if clock[0] > total), default=(None, None))
+    return None if at is None else {'name': name, 'at': at, 'steps': at - total}
+
+
 def status(store):
     total = (store.get(STEPS) or {}).get('total', 0)
     enabled = bool(getattr(config, 'EVENT_RETURN_STEPS', 100000))

@@ -240,6 +240,14 @@ def encounter(store, species):
             watch.battles = [watch.battles[0] + 1, watch.battles[1] or at, at]
 
 
+def stepped(store):
+    """Count a finished walking step for the walk between expeditions, which runs under no project key. A step
+    brings its return nearer as a wild battle on its map is a hunt at work (GoalWatch.healthy)."""
+    watch = getattr(store, 'goal_watch', None)
+    if watch is not None and watch.key is None:
+        watch.last = frame(store)
+
+
 def packed(dvs):
     """The two DV bytes the cartridge holds, from HP, Attack, Defense, Speed and Special or as read."""
     if len(dvs) == 5:
@@ -311,7 +319,7 @@ class GoalWatch:
     holds the encounters the next decision writes. ``expected`` holds the copies the worth oracle kept for an
     improve reason, by species and DV bytes, until one is caught or received (improved). ``last`` is the
     PlayClock frame of the last wild battle of any species on the hunt's map, or of the hunt's start, for its
-    health (healthy).
+    health (healthy). While no project runs it is the frame of the last finished step (stepped).
 
     A hunt ends when the goal's key, the hunt's target, map or kind, or its encounter method (``method``, such
     as grass or good rod) changes, and then logs END_LINE: its method, the frames from its start, its wild

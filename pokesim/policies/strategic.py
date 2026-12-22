@@ -670,8 +670,7 @@ class StrategicPolicy(Policy):
             bike = None if self.collection.project else bicycle_goal(s, room) or fly_goal(s, room)
             if bike and self.north_of_victory_road(s):
                 bike = None
-            base = bike or Goal('collect_plan', 'Plan the next adventure project',
-                                'Choose a collecting, evolution, training, or exploration objective')
+            base = bike or self.collection.plan_goal()
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if bike else 'plan')
         else:
             base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal

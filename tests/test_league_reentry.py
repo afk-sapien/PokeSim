@@ -87,6 +87,22 @@ def test_an_empty_postgame_plan_does_not_start_an_accidental_league_attempt():
     assert p.recoveries == 0
 
 
+def test_the_walk_between_expeditions_names_the_return_and_the_steps_left():
+    """The key stays the plan's, since seeds and goal time follow it, and the count is no part of play."""
+    p, s = postgame_policy()
+    unnamed = [p.step(PolicyContext(replace(s, frame=frame), frame, bytearray(65536))) for frame in (100, 120, 140)]
+    assert p.goal.title == 'Plan the next adventure project' and p.goal.steps is None
+    p, s = postgame_policy()
+    named = []
+    for frame, steps in ((100, 1200), (120, 1199), (140, 1)):
+        p.collection.wait_for({'name': 'Eevee gift', 'at': 6200, 'steps': steps})
+        named.append(p.step(PolicyContext(replace(s, frame=frame), frame, bytearray(65536))))
+        count = {1200: '1,200 steps', 1199: '1,199 steps', 1: '1 step'}[steps]
+        assert p.goal.title == f'Walk until the next Eevee gift, {count} to go'
+        assert p.goal.key == 'collect_plan' and p.details()['objective']['steps'] == steps
+    assert named == unnamed
+
+
 def test_postgame_planning_still_selects_the_next_expedition():
     p, s = postgame_policy()
     del p.collection.pick
