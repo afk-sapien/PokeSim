@@ -16,6 +16,10 @@ import sys
 import time
 from pathlib import Path
 
+# deploy/systemd/pokesim-alerts.service stops a run after 5 minutes, and its SSH read comes out of that too.
+HANDOVER_SECONDS = 45
+RUN_SECONDS = 240
+
 
 def text(problem):
     adventure = f" (adventure {problem['adventure_id']})" if problem.get('adventure_id') else ''
@@ -28,6 +32,19 @@ def new_alerts(problems, seen):
     return [problem for problem in problems if problem['key'] not in seen]
 
 
+def hand_over(command, message):
+    """Whether COMMAND took the alert. One that timed out may have passed it on already, so it can arrive twice."""
+    try:
+        return subprocess.run(command, input=message, text=True, timeout=HANDOVER_SECONDS).returncode == 0
+    except subprocess.TimeoutExpired:
+        print(f'The hand-off took over {HANDOVER_SECONDS} seconds and was stopped', file=sys.stderr)
+        return False
+
+
+def save(state, seen):
+    state.write_text(json.dumps(sorted(seen)), encoding='utf-8')
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
@@ -35,20 +52,27 @@ def main(argv):
     command = argv[2:]
     problems = json.load(sys.stdin)
     seen = set(json.loads(state.read_text(encoding='utf-8'))) if state.exists() else set()
-    failed = False
-    for problem in new_alerts(problems, seen):
-        message = text(problem)
-        print(message)
-        if command and subprocess.run(command, input=message, text=True).returncode != 0:
-            # Keep it unseen, so the next run hands it over again.
-            failed = True
-            problems = [row for row in problems if row['key'] != problem['key']]
+    alerts = new_alerts(problems, seen)
     if not command:
+        for problem in alerts:
+            print(text(problem))
         return 0
     # While the app is down its alerts cannot be read, so the ones already handed over stay seen.
-    keep = seen if any(row['kind'] == 'app_down' for row in problems) else set()
+    if not any(row['kind'] == 'app_down' for row in problems):
+        seen &= {row['key'] for row in problems}
     state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text(json.dumps(sorted(keep | {row['key'] for row in problems})), encoding='utf-8')
+    save(state, seen)
+    failed = False
+    deadline = time.monotonic() + RUN_SECONDS
+    for problem in alerts:
+        message = text(problem)
+        print(message, flush=True)
+        # One that fails, or that there is no time left for, stays unseen, so the next run hands it over.
+        if time.monotonic() + HANDOVER_SECONDS <= deadline and hand_over(command, message):
+            seen.add(problem['key'])
+            save(state, seen)
+        else:
+            failed = True
     return 1 if failed else 0
 
 

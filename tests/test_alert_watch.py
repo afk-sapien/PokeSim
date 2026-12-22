@@ -48,6 +48,66 @@ def test_an_alert_the_command_could_not_hand_over_is_tried_again(tmp_path, monke
     assert json.loads(state.read_text(encoding='utf-8')) == ['help:a']
 
 
+def hanging_command(out, word='trade'):
+    """Records each alert it was given, then never returns for one that says `word`."""
+    return [sys.executable, '-c', 'import sys, time; text = sys.stdin.read()\n'
+            f'print(text, file=open({str(out)!r}, "a"), flush=True)\n'
+            f'if {word!r} in text: time.sleep(60)']
+
+
+def test_a_hung_hand_off_keeps_the_others_and_is_tried_again(tmp_path, monkeypatch):
+    # The timed out command may have delivered its alert already, so that one can arrive twice.
+    monkeypatch.setattr(alert_watch, 'HANDOVER_SECONDS', 2)
+    state, out = tmp_path / 'alerts.json', tmp_path / 'tasks.txt'
+    problems = [problem('help:a', message='first'), problem('trade:x', 'trade'), problem('help:b', message='last')]
+    assert run(monkeypatch, state, problems, hanging_command(out)) == 1
+    assert json.loads(state.read_text(encoding='utf-8')) == ['help:a', 'help:b']
+    assert run(monkeypatch, state, problems, hanging_command(out)) == 1
+    tasks = out.read_text(encoding='utf-8')
+    assert [tasks.count(word) for word in ('first', 'last', 'alert, trade')] == [1, 1, 2]
+
+
+def test_an_alert_handed_over_is_seen_even_if_the_run_is_then_stopped(tmp_path, monkeypatch):
+    state = tmp_path / 'alerts.json'
+    state.write_text(json.dumps(['help:old', 'help:gone']), encoding='utf-8')
+    handed = []
+
+    def stopped_at_the_second(command, **kwargs):
+        handed.append(command)
+        if len(handed) == 2:
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(alert_watch.subprocess, 'run', stopped_at_the_second)
+    with pytest.raises(KeyboardInterrupt):
+        run(monkeypatch, state, [problem('help:old'), problem('help:a'), problem('help:b')], ['hand-over'])
+    assert json.loads(state.read_text(encoding='utf-8')) == ['help:a', 'help:old']
+
+
+def test_hand_offs_that_all_hang_end_before_the_timer_stops_the_run(tmp_path, monkeypatch):
+    unit = (TOOLS.parent / 'deploy' / 'systemd' / 'pokesim-alerts.service').read_text(encoding='utf-8')
+    assert 'TimeoutStartSec=5min' in unit
+    clock = [0.0]
+    monkeypatch.setattr(alert_watch.time, 'monotonic', lambda: clock[0])
+
+    def hang(command, timeout, **kwargs):
+        clock[0] += timeout
+        raise subprocess.TimeoutExpired(command, timeout)
+    monkeypatch.setattr(alert_watch.subprocess, 'run', hang)
+    state = tmp_path / 'alerts.json'
+    assert run(monkeypatch, state, [problem(f'help:{n}') for n in range(50)], ['hand-over']) == 1
+    # Several are tried, and a minute is left for the SSH read before them.
+    assert 3 * alert_watch.HANDOVER_SECONDS <= clock[0] <= 240
+    assert json.loads(state.read_text(encoding='utf-8')) == []
+
+
+def test_a_failed_app_down_hand_off_keeps_the_earlier_alerts_seen(tmp_path, monkeypatch):
+    state = tmp_path / 'alerts.json'
+    state.write_text(json.dumps(['help:a']), encoding='utf-8')
+    down = problem('app-down', 'app_down', 'The app is not running.')
+    assert run(monkeypatch, state, [down], [sys.executable, '-c', 'raise SystemExit(1)']) == 1
+    assert json.loads(state.read_text(encoding='utf-8')) == ['help:a']
+
+
 def test_a_run_with_no_command_prints_alerts_but_marks_none_seen(tmp_path, monkeypatch, capsys):
     # The overnight watch runs without a command and shares the timer's state file.
     state = tmp_path / 'alerts.json'
