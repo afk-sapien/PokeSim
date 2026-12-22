@@ -17,12 +17,13 @@ class DataDownloadError(RuntimeError):
 def retry(read, report=lambda message: None, sleep=None):
     """Call read(), calling it again with backoff after a brief network failure. The last error is raised as it is.
 
-    An HTTPError is a URLError too, but one below 500 is the server's answer and stays the same."""
+    An HTTPError is a URLError too, but one below 500 is the server's answer and stays the same. Only 429,
+    too many requests, passes with time."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             return read()
         except NETWORK_ERRORS as error:
-            if attempt == ATTEMPTS or isinstance(error, HTTPError) and error.code < 500:
+            if attempt == ATTEMPTS or isinstance(error, HTTPError) and error.code < 500 and error.code != 429:
                 raise
         report(f'Could not reach the download server. Trying again (retry {attempt} of {ATTEMPTS - 1})')
         (sleep or time.sleep)(BACKOFF[min(attempt, len(BACKOFF)) - 1])

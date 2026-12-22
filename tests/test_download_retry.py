@@ -96,7 +96,14 @@ def test_first_setup_finishes_after_a_brief_dns_failure(server, tmp_path):
     assert server.prepared == [b'archive'] and cancelled.waits == [2, 5]
 
 
-@pytest.mark.parametrize('code', [403, 404, 429])
+def test_first_setup_tries_again_when_the_server_asks_it_to_slow_down(server, tmp_path):
+    server.answers = [HTTPError('https://example.invalid', 429, 'Too Many Requests', {}, None), b'archive']
+    cancelled = Waits()
+    desktop_setup.ensure_game_data(tmp_path, lambda message: None, cancelled)
+    assert server.prepared == [b'archive'] and cancelled.waits == [2]
+
+
+@pytest.mark.parametrize('code', [403, 404])
 def test_first_setup_gives_up_at_once_when_the_server_refuses(server, tmp_path, code):
     server.answers = [HTTPError('https://example.invalid', code, 'Refused', {}, None)]
     with pytest.raises(DataDownloadError, match=f'server answered {code}'):
