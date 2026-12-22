@@ -6,6 +6,7 @@ from .menus import ChangeBox, Give, PutAway, Release, Remedy, Storage, StoreOne,
 from pokecore.gen2.ram import calculated_stats, experience_at
 from pokecore.identity import family
 from ..planning.stance import TRAIN
+from ..progress_events import Choice
 from ..stalls import ended
 from .facts import facts
 from .ledger import fight_room, fighter, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
@@ -183,37 +184,6 @@ def trainee_index(policy, snapshot):
         return None
     mon = find((mon for mon in snapshot.party if not mon.egg), project['identity'], project.get('species'))
     return None if mon is None else snapshot.party.index(mon)
-
-
-def training_slot(policy, snapshot):
-    """The party slot of the Pokémon training now, for the pages, or None: another goal runs (kinds.running), the
-    ladder picked a rung other than training while the project stays set, no training project is set or the
-    trainee waits in the PC. The Tower's walk to train its partner runs under the Tower's rung."""
-    rules, _ = kinds.running(policy.collection)
-    if rules is None or rules.kind not in (kinds.TRAINING.kind, kinds.TERMINAL.kind, kinds.ACTIVITIES['train'].kind):
-        return None
-    tower = policy.collection.get('tower') or {}
-    if (rules is not kinds.ACTIVITIES['train'] and getattr(policy, 'ladder_rung', None) not in (None, 'training')
-            and (tower.get('trained') or 'previous_training' not in tower)):
-        return None
-    return trainee_index(policy, snapshot)
-
-
-def training_goal(policy, snapshot, slot):
-    """The level the Pokémon in party ``slot`` (training_slot) trains to, for the pages, or None: none trains,
-    or it trains for an item or a friendship evolution, which no level names. An evolution by level comes at
-    its level, or at the next level up for a trainee already past it, as projects counts it."""
-    if slot is None:
-        return None
-    project = policy.collection.get('training')
-    if not project or project.get('item'):
-        return None
-    if project.get('terminal'):
-        return project.get('level_goal', 100)
-    level = snapshot.party[slot].level
-    evo = next((evo for evo in policy.data.species[snapshot.party[slot].species]['evolutions']
-                if evo['species'] == project.get('target')), None)
-    return max(level + 1, int(evo['requirements'][0])) if evo and evo['method'] in {'level', 'stat'} else None
 
 
 def trainee_slot(policy, snapshot):
@@ -750,6 +720,11 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
         return pc_step(f'Prepare {mon.name} for training')
     if project['item']:
         return Goal('collection_evolve_item', f'Evolve {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
+    # What the walks below train and to which level, for the Stats page. An evolution by level comes at its level,
+    # or at the next level up for a trainee already past it, as projects counts it. Friendship names no level.
+    level = (project.get('level_goal', 100) if project.get('terminal')
+             else max(mon.level + 1, int(evo['requirements'][0])) if evo and evo['method'] in {'level', 'stat'} else None)
+    choice = Choice(mon, next(i for i, row in enumerate(snapshot.party) if row is mon), level)
     # The walk below runs on ``place``, so the item is the one its lead calls for there.
     item = held_wanted(policy, snapshot, project, mon, place)
     blocked = share_room(data, snapshot, mon, item)
@@ -765,7 +740,7 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
         # it in front and switches it out on the first turn of a battle it cannot win, which still splits the
         # experience with it. A trainee tall enough for the egg leads alone and needs no share, so it goes on.
         target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
-        return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target} in the lead', **spot)
+        return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target} in the lead', choice=choice, **spot)
     # With the Lucky Egg on the trainee, a partner holding the share would take half of each battle, so the
     # share goes to the bag. A new trainee takes the egg from the one before.
     moving = (item, share) if item != share else (share,)
@@ -797,11 +772,13 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
         return Goal('collection_equip', f'Give {name} to {mon.name}', data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y)
     state.pop('share_holder', None)
     target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
-    return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target}', **spot)
+    return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target}', choice=choice, **spot)
 
 
-def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
+def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE, choice=None):
     """Walk encounter tiles, which trains the party and counts carried eggs down.
+
+    ``choice`` is the Pokémon the walk trains (progress_events.Choice), or None for a walk that only hatches an egg.
 
     ``label`` names the walk once the grass is known. None when no encounter tile of the map can be reached.
     The walk owns the lead (Goal.lead), so the trainee or a member that can fight the map leads it
@@ -814,7 +791,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
         return None
     if not points:
         return Goal('collection_train', 'Wait for the training map to finish loading',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, lead='train')
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, lead='train', choice=choice)
     if snapshot.map == mid:
         candidates = [(policy.nav.local(snapshot, [point[:2]], policy.memory), point) for point in points
                       if 0 < abs(point[0] - snapshot.x) + abs(point[1] - snapshot.y) <= 3]
@@ -826,7 +803,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE):
             x, y, _ = points[0]
     else:
         x, y = (9, 31) if map_name == 'SILVER_CAVE_ROOM_1' else points[0][:2]
-    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN, lead='train')
+    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN, lead='train', choice=choice)
 
 
 def tidy_tasks(state, snapshot, item, count):

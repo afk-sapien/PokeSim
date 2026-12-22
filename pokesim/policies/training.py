@@ -68,36 +68,6 @@ def route_progress(project, goal, endpoint, distance):
         routes[key] = min(distance, previous) if previous is not None else distance
 
 
-def trainee_slot(project, snapshot):
-    """The party slot of the Pokémon the training project raises, or an evolve project trains toward its
-    evolution's level (trainee_level), for the pages, or None: no training runs, the trainee waits in the PC or
-    two held copies match. It matches as Collection.trainee does, without that answer's shared cache, since the
-    web thread asks while the game thread plays."""
-    if not trains(project) or snapshot is None:
-        return None
-    from .collection import Collection
-    if not project.get('trainee_key'):
-        return Collection.trainee(snapshot, project)
-    matches = Collection._partner_matches(snapshot, project)
-    return matches[0].get('party_index') if len(matches) == 1 else None
-
-
-def trains(project):
-    """Whether ``project`` raises a Pokémon's level: a training project, or an evolve project whose evolution
-    comes at a level (kinds.Evolve trains toward it)."""
-    project = project or {}
-    return project.get('method') == 'train' or (
-        project.get('method') == 'evolve' and (project.get('evolution') or {}).get('method') == 'level')
-
-
-def trainee_level(project):
-    """The level the trainee of ``project`` (trains) is raised to, or None: a training project's target or the
-    level an evolve project's evolution comes at."""
-    if not trains(project):
-        return None
-    return project['evolution'].get('requirement') if project['method'] == 'evolve' else project.get('target_level')
-
-
 def details(project, remaining):
     if not project or project['method'] != 'train':
         return None

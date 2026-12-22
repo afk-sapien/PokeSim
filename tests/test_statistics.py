@@ -389,7 +389,7 @@ def test_running_hunt_counts_saved_and_pending_encounters_for_its_goal(tmp_path)
     watch.observe(store, 'safari:123', '', (123, 220, 'safari'), 220, 'safari')
     assert statistics.running_hunt(store, names, places)['encounters'] == 42
     # A shiny search takes any species on its map, and a Gen II kind names it.
-    watch.observe(store, 'postgame.shiny', '', (None, 220, 'postgame.shiny'), 220, 'good_rod')
+    watch.observe(store, 'postgame.shiny', '', (None, 220, 'postgame.shiny', 'shiny'), 220, 'good_rod')
     encounter(store, 50)
     shiny = statistics.running_hunt(store, names, places)
     assert (shiny['kind'], shiny['name'], shiny['method'], shiny['target'], shiny['seconds']) == ('shiny', None, 'good rod', 1, 0)
@@ -444,7 +444,7 @@ def test_running_hunt_keeps_its_own_counts_through_a_worker_restart(tmp_path):
     store = Store(tmp_path)
     store.clock = lambda: 7200
     store.goal_watch = watch = GoalWatch()
-    first, second = (16, 'ROUTE_29', 'postgame.quality'), (19, 'ROUTE_30', 'postgame.quality')
+    first, second = (16, 'ROUTE_29', 'postgame.quality', 'better'), (19, 'ROUTE_30', 'postgame.quality', 'better')
     watch.observe(store, 'quality', hunt=first, place='ROUTE_29', method='grass')
     for species in (16, 16, 21):
         encounter(store, species)

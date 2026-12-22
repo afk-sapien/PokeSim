@@ -1,5 +1,5 @@
 """Story prerequisites and concrete short-term destinations."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
 from .battle import replacement_slot
@@ -32,6 +32,9 @@ class Goal:
     approaches: tuple[tuple[int, int, int, str], ...] = ()
     # The goal kind the battle stance follows (planning/stance.py): story, travel, train or hunt.
     kind: str = STORY
+    # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
+    # two goals that differ only here are equal.
+    choice: object = field(default=None, compare=False, repr=False)
 
     def facing_at(self, pos):
         return next((direction for m, x, y, direction in self.approaches if (m, x, y) == pos), self.facing)

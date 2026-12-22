@@ -80,7 +80,7 @@ def test_a_gen2_hunt_that_ends_writes_its_method_frames_and_battles(caplog):
         owner.collection['target'] = {**RARE, 'species': 129}
         decide(owner, host, store, here)
     assert messages(caplog, 'A hunt ended: ') == [
-        'A hunt ended: hunt, 113, good rod, 30060 frames, 10 wild battles, 27000 frames from the first to the last']
+        'A hunt ended: hunt, 113, good rod, 30060 frames, 10 wild battles, 27000 frames from the first to the last, catch']
 
 
 def test_a_new_method_at_the_same_map_ends_the_hunt(caplog):
@@ -97,8 +97,8 @@ def test_a_new_method_at_the_same_map_ends_the_hunt(caplog):
         owner.collection['target'] = None
         decide(owner, host, store, here)
     assert messages(caplog, 'A hunt ended: ') == [
-        'A hunt ended: hunt, 113, surf, 6060 frames, 4 wild battles, 4500 frames from the first to the last',
-        'A hunt ended: hunt, 113, old rod, 6060 frames, 2 wild battles, 3000 frames from the first to the last']
+        'A hunt ended: hunt, 113, surf, 6060 frames, 4 wild battles, 4500 frames from the first to the last, catch',
+        'A hunt ended: hunt, 113, old rod, 6060 frames, 2 wild battles, 3000 frames from the first to the last, catch']
 
 
 def test_a_hunt_with_no_battle_on_its_map_ends_with_none(caplog):
@@ -112,7 +112,7 @@ def test_a_hunt_with_no_battle_on_its_map_ends_with_none(caplog):
         owner.collection['target'] = None
         decide(owner, host, store, here)
     assert messages(caplog, 'A hunt ended: ') == [
-        'A hunt ended: hunt, 113, headbutt, 660 frames, 0 wild battles, 0 frames from the first to the last']
+        'A hunt ended: hunt, 113, headbutt, 660 frames, 0 wild battles, 0 frames from the first to the last, catch']
 
 
 def test_a_goal_that_is_no_hunt_writes_no_end_line(caplog):

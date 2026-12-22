@@ -270,22 +270,25 @@ def running_hunt(store, species_name, place_name):
     the two always agree. The encounters come from ``encounter_counts`` plus the ones the next decision writes,
     less what the goal's key counted before the hunt began (GoalWatch.base), which a Red, Blue or Yellow worker
     restart keeps. They count every wild battle while the hunt ran, and ``target`` the ones on the hunt's map
-    that met its target, or any species there for a shiny search. ``seconds`` is game time from the hunt's
-    start, or from a later worker restart, which the watch counts from.
+    that met its target, or any species there for a shiny search. Both are None for a hunt whose earlier counts
+    could not be read when it began. ``kind`` is what the hunt looks for, 'catch', 'better' or 'shiny', as its
+    own goal recorded it. ``seconds`` is game time from the hunt's start, or from a later worker restart, which
+    the watch counts from.
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
     key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
     if not key or not target:
         return None
-    species, place, kind = (*target, None, None)[:3]
-    encounters, met = watch.counted(store, key)
-    if base:
-        encounters, met = encounters - base[0], met - base[1]
+    species, place, _, aim = (*target, None, None, None)[:4]
+    if base and None in base:
+        encounters = met = None
+    else:
+        encounters, met = watch.counted(store, key)
+        if base:
+            encounters, met = encounters - base[0], met - base[1]
     now = frame(store)
-    kind = str(kind or '')
-    return {'species': species, 'name': species_name(species) if species else None,
-            'kind': 'shiny' if kind.endswith('shiny') else 'better' if kind.endswith('quality') else 'catch',
+    return {'species': species, 'name': species_name(species) if species else None, 'kind': aim or 'catch',
             'place': place_name(place) if place is not None else None,
             'method': method.replace('_', ' ') if isinstance(method, str) else None,
             'encounters': encounters, 'target': met,

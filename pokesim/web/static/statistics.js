@@ -103,7 +103,10 @@
       : hunt.kind === 'better' ? `Searching for a better ${name || 'copy'}` : `Hunting for ${name || 'a wild Pokémon'}`
     $('#stats-hunt-where').textContent = [hunt.place, hunt.method && hunt.method[0].toUpperCase() + hunt.method.slice(1)].filter(Boolean).join(' · ') || 'Not known yet'
     const met = hunt.species ? `${number(hunt.target)} of them ${name}` : `${number(hunt.target)} on its map`
-    $('#stats-hunt-count').textContent = `${plural(hunt.encounters, 'wild encounter')} on this goal, ${met}${
+    // A hunt that could not read its key's earlier counts when it began leaves its counts unknown.
+    const counted = hunt.encounters == null ? 'Wild encounters not known'
+      : `${plural(hunt.encounters, 'wild encounter')} on this goal, ${met}`
+    $('#stats-hunt-count').textContent = `${counted}${
       hunt.seconds == null ? '' : ` · ${duration(hunt.seconds)} of game time`}`
   }
 
@@ -135,7 +138,8 @@
       const bar = $('#stats-goal-meter')
       bar.style.setProperty('--v', `${clamp(share).toFixed(1)}%`)
       bar.setAttribute('aria-valuemax', String(strategy.trainee_goal))
-      bar.setAttribute('aria-valuenow', String(trainee.level))
+      // A trainee can pass its goal between two decisions, and a meter's value never exceeds its max.
+      bar.setAttribute('aria-valuenow', String(Math.min(trainee.level, strategy.trainee_goal)))
       bar.setAttribute('aria-label', `Level ${trainee.level} of ${strategy.trainee_goal}`)
       $('#stats-goal-meter-value').textContent = `Lv ${trainee.level} / ${strategy.trainee_goal}`
     }

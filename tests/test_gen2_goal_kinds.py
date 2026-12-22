@@ -141,11 +141,11 @@ def test_goal_key_and_counters_follow_the_goal_in_progress():
 
     assert standdown.hunt(policy()) is None
     assert standdown.hunt(policy(training=training)) is None
-    assert standdown.hunt(policy(target=target)) == (16, 'ROUTE_29', 'hunt')
+    assert standdown.hunt(policy(target=target)) == (16, 'ROUTE_29', 'hunt', 'catch')
     shiny = standdown.hunt(policy(target=target, activity=SHINY))
-    assert shiny[0] is None and shiny[2] == 'postgame.shiny'
-    species, _, kind = standdown.hunt(policy(activity=QUALITY))
-    assert species == 16 and kind == 'postgame.quality'
+    assert shiny[0] is None and shiny[2:] == ('postgame.shiny', 'shiny')
+    species, _, kind, aim = standdown.hunt(policy(activity=QUALITY))
+    assert species == 16 and (kind, aim) == ('postgame.quality', 'better')
     for record in (TRAIN, MARATHON, LEAGUE):
         assert standdown.hunt(policy(target=target, activity=record)) is None
 

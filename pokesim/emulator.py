@@ -276,18 +276,16 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
-        from .policies.training import trainee_level, trainee_slot
+        from .progress_events import trained
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
         # The party slot in training, which the Stats page marks, and the level it trains to, which the page
-        # counts toward.
-        project = getattr(getattr(self.policy, 'collection', None), 'project', None)
-        trainee = trainee_slot(project, snap)
-        strategy = {**strategy, 'trainee': trainee,
-                    'trainee_goal': None if trainee is None else trainee_level(project)}
+        # counts toward, as the last decision recorded them.
+        trainee, goal = trained(None if preparation else getattr(self, 'goal_watch', None), snap.party if snap else ())
+        strategy = {**strategy, 'trainee': trainee, 'trainee_goal': goal}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.

@@ -314,6 +314,10 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     # The player is still in Viridian City, so the hunt's place stands alone and no second line names another map.
     expect(page.locator('#stats-place-row')).to_be_hidden()
     assert fits(page)
+    # A hunt that could not read its key's earlier counts when it began says its counts are not known.
+    store.goal_watch.base = [None, None]
+    page.reload()
+    expect(page.locator('#stats-hunt-count')).to_have_text('Wild encounters not known · 2h 14m of game time')
     # A stopped adventure runs no hunt, so the last one is not shown as running, and the save's map comes back.
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'stopped': True})
@@ -346,6 +350,12 @@ def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(pa
     page.reload()
     expect(value).to_have_text(f'Lv {level} / 30')
     expect(detail).to_have_text('')
+    # A trainee that passed its goal before the next decision never reads as more than the meter holds.
+    plan.update(trainee_goal=level - 1)
+    page.reload()
+    expect(value).to_have_text(f'Lv {level} / {level - 1}')
+    expect(page.locator('#stats-goal-meter')).to_have_attribute('aria-valuenow', str(level - 1))
+    plan.update(trainee_goal=30)
     # Outside training a bare move is left to Live, and a reason that explains the goal stays.
     plan.update(trainee=None, trainee_goal=None, reason='Use THUNDERBOLT')
     page.reload()

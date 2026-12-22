@@ -34,6 +34,9 @@ class Goal:
     # party and keeps the lead it found). None is the default rule: the shareless trainee, then the
     # strongest member by level.
     lead: str | None = None
+    # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
+    # two goals that differ only here are equal.
+    choice: object = field(default=None, compare=False, repr=False)
 
 
 # The version Policy.state_dict writes. Version 1 kept the heal and shop errands in flat keys.

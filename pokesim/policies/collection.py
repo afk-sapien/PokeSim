@@ -1254,17 +1254,19 @@ class Collection:
         return (self.project,)
 
     def hunt(self):
-        """The project's target species, map and kind for the encounter counters, or None.
+        """The project's target species, map, kind and what it looks for, for the encounter counters and the
+        Stats page, or None.
 
         Only a project that catches wild Pokémon over and over is a hunt. A project with no map param
-        counts its targets on any map (progress_events.GoalWatch). A DV hunt's kind ends in '.quality', as a
-        Gold, Silver or Crystal search for a better copy does, so the Stats page names it one.
+        counts its targets on any map (progress_events.GoalWatch). A DV hunt looks for a 'better' copy, but one
+        for an in-game trade's give takes the first copy it meets, a 'catch' like any other.
         """
         project = self.project or {}
         species = project.get('species')
         if not kinds.rules(project.get('method')).wild or not species:
             return None
-        return dex(species), project.get('map'), project.get('method') + ('.quality' if project.get('dv_hunt') else '')
+        aim = 'better' if project.get('dv_hunt') and not project.get('partner') else 'catch'
+        return dex(species), project.get('map'), project.get('method'), aim
 
     def encounter_frames(self):
         """The frames the running hunt expects from one wild battle of any species on its map to the next,
