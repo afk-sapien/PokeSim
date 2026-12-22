@@ -278,16 +278,18 @@ def running_hunt(store, species_name, place_name):
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
-    key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
-    if not key or not target or watch.choice:
-        return None
+    # A decision and a restart change the hunt, its base and the rows under this lock too.
+    with store.reading():
+        key, target, start, method, base = (getattr(watch, name, None) for name in ('key', 'hunt', 'start', 'method', 'base'))
+        if not key or not target or watch.choice:
+            return None
+        if base and None in base:
+            encounters = met = None
+        else:
+            encounters, met = watch.counted(store, key)
+            if base:
+                encounters, met = encounters - base[0], met - base[1]
     species, place, _, aim = (*target, None, None, None)[:4]
-    if base and None in base:
-        encounters = met = None
-    else:
-        encounters, met = watch.counted(store, key)
-        if base:
-            encounters, met = encounters - base[0], met - base[1]
     now = frame(store)
     return {'species': species, 'name': species_name(species) if species else None, 'kind': aim or 'catch',
             'place': place_name(place) if place is not None else None,

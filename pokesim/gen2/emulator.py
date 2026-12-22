@@ -1098,8 +1098,6 @@ class Emulator(EmulatorBase):
         self.statistics = Statistics(self.store, clock=lambda: self.play_clock.status())
         self.goal_time = GoalTime(self.store)
         self.legendary_recovery = Recovery()
-        if watch := getattr(self, 'goal_watch', None):
-            watch.restart()
         self.pb = self._boot(tracer=getattr(self, 'tracer', None))
         self._sync_clock()
         self.options_written = None

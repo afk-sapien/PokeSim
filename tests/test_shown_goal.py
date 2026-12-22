@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import sqlite3
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -612,6 +613,70 @@ def test_a_page_read_while_a_hunt_begins_never_counts_the_searches_before_it(tmp
     watch.observe(store, key, hunt=(19, 12, 'grass', 'better'), place=12, method='grass')
     pages.append(statistics.running_hunt(store, str, str))
     assert [page['encounters'] for page in pages] == [0, 0]
+
+
+def page_thread(store, pages):
+    """The page reads the hunt on a thread of its own from here on. It gets a moment to finish, and waits longer
+    only where the game holds the store's lock."""
+    page = threading.Thread(target=lambda: pages.append(statistics.running_hunt(store, str, str)))
+    page.start()
+    page.join(0.3)
+    return page
+
+
+def test_a_page_read_while_a_new_game_starts_never_shows_the_old_hunt_below_zero(tmp_path):
+    """The restart empties the counts the old hunt's starting count is taken from, here with the page reading right
+    after that commit. A restart that fails before it leaves the old hunt as it was."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    store.goal_watch = watch = GoalWatch()
+    with store.transaction() as db:
+        add_encounters(db, 'quality', 0, 80, 4)
+    watch.observe(store, 'quality', hunt=(16, 12, 'grass', 'better'), place=12, method='grass')
+    encounter(store, 16)
+    durable, pages, threads = store.durable, [], []
+
+    @contextmanager
+    def failing():
+        with durable() as db:
+            yield db
+            raise sqlite3.OperationalError('disk I/O error')
+
+    @contextmanager
+    def then_page():
+        with durable() as db:
+            yield db
+        threads.append(page_thread(store, pages))
+    store.durable = failing
+    with pytest.raises(sqlite3.OperationalError):
+        store.restart(1, {})
+    assert statistics.running_hunt(store, str, str)['encounters'] == 1
+    store.durable = then_page
+    store.restart(1, {})
+    threads[0].join()
+    assert pages == [None]
+
+
+def test_a_page_read_while_a_worker_restart_resumes_a_hunt_counts_from_the_hunts_own_start(tmp_path):
+    """The decision that resumes a hunt reads what its key counted and then puts back the count it started from,
+    here with the page reading between the two."""
+    from pokesim.state.journal import add_encounters
+    store = Store(tmp_path)
+    store.clock = lambda: 7200
+    hunt = (16, 12, 'grass', 'better')
+    store.goal_watch = watch = GoalWatch().restore({'key': 'quality', 'last': 7000, 'hunt': hunt, 'base': [80, 4]})
+    with store.transaction() as db:
+        add_encounters(db, 'quality', 0, 90, 6)
+    began, pages, threads = watch.began, [], []
+
+    def then_page(*args):
+        began(*args)
+        threads.append(page_thread(store, pages))
+    watch.began = then_page
+    watch.observe(store, 'quality', hunt=hunt, place=12, method='grass')
+    threads[0].join()
+    assert [(page['encounters'], page['target']) for page in pages] == [(10, 2)]
 
 
 def test_a_page_read_while_a_decision_files_its_encounters_counts_each_once(tmp_path):

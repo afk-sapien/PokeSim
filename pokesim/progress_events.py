@@ -21,6 +21,7 @@ pass calls (drain, GoalWatch and the story flags) then log one warning instead o
 """
 import logging
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from .state.journal import add_encounters, add_progress, best_level, goal_encounters
@@ -396,41 +397,43 @@ class GoalWatch:
         held across two hunts never lends one's last battle to the other. One that only looks for something
         else, a partner catch that turned to a better copy, counts from there on the Stats page, and the
         last battle health reads stays. The choice follows every decision, also under an unchanged key and
-        while the database is busy.
+        while the database is busy. The page reads on another thread, so all of it changes under the store's
+        lock, which the page's read holds too (statistics.running_hunt).
         """
-        self.choice = choice
-        self.flush(store)
-        self.place = place
-        method = method if hunt else None
-        if key == self.key:
-            if (hunt or ())[:3] != (self.hunt or ())[:3]:
-                self.last = frame(store)
-            if (hunt, method) != (self.hunt, self.method):
-                self.ended(store)
-                self.began(store, key, hunt, method)
-            return
-        if self.key:
-            try:
-                write(store, 'goal', goal=self.key, tier=self.tier)
-            except Exception as error:
-                if not busy(error):
-                    raise
-                log.warning('The goal row for %s waits for the next decision, the database was busy: %s', self.key, error)
+        with getattr(store, 'lock', None) or nullcontext():
+            self.choice = choice
+            self.flush(store)
+            self.place = place
+            method = method if hunt else None
+            if key == self.key:
+                if (hunt or ())[:3] != (self.hunt or ())[:3]:
+                    self.last = frame(store)
+                if (hunt, method) != (self.hunt, self.method):
+                    self.ended(store)
+                    self.began(store, key, hunt, method)
                 return
-        self.ended(store)
-        self.tier = tier
-        self.began(store, key, hunt, method)
-        resumed, self.resumed = self.resumed, None
-        same = resumed is not None and resumed['key'] == key
-        last = resumed.get('last') if same else None
-        self.last = frame(store) if last is None else last
-        if same and hunt and resumed.get('base') and same_hunt(resumed.get('hunt'), hunt):
-            self.base = resumed['base']
+            if self.key:
+                try:
+                    write(store, 'goal', goal=self.key, tier=self.tier)
+                except Exception as error:
+                    if not busy(error):
+                        raise
+                    log.warning('The goal row for %s waits for the next decision, the database was busy: %s',
+                                self.key, error)
+                    return
+            self.ended(store)
+            self.tier = tier
+            self.began(store, key, hunt, method)
+            resumed, self.resumed = self.resumed, None
+            same = resumed is not None and resumed['key'] == key
+            last = resumed.get('last') if same else None
+            self.last = frame(store) if last is None else last
+            if same and hunt and resumed.get('base') and same_hunt(resumed.get('hunt'), hunt):
+                self.base = resumed['base']
 
     def began(self, store, key, hunt, method):
         """``hunt`` by ``method`` starts now under ``key``, or no hunt runs, with no battle counted yet, and none
-        of what the key counted before it (base). The page reads on another thread, so the hunt and its base are
-        set together, after the read."""
+        of what the key counted before it (base)."""
         base = None
         if hunt:
             try:
@@ -505,7 +508,8 @@ class GoalWatch:
         return getattr(goal, 'choice', None)
 
     def restart(self):
-        """A new game: only the emulator's hook stays, and nothing the old game ran, met or counted."""
+        """A new game (Store.restart): only the emulator's hook stays, and nothing the old game ran, met or
+        counted."""
         readiness = self.readiness
         self.__init__()
         self.readiness = readiness

@@ -1091,8 +1091,6 @@ class Emulator(EmulatorBase):
         self.invariants = invariants.worker(self, 1)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
-        if watch := getattr(self, 'goal_watch', None):
-            watch.restart()
         self.goal_time = GoalTime(self.store)
         if hasattr(self, 'milestones'):
             from .milestones import MilestoneTracker
