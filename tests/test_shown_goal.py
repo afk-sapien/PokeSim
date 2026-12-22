@@ -5,11 +5,12 @@ names what it looks for, and the goal watch keeps both for the pages. Each table
 in its generation's rules, driven through the real goal builder and decision hook to the page's own payload.
 """
 from dataclasses import replace
+import io
 import json
 import logging
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -310,6 +311,41 @@ def test_a_gen2_trade_preparation_names_no_trainee(gold):
     preparation_names_no_trainee(*gold)
 
 
+def loading_names_no_trainee(emu, store, module, metadata, monkeypatch):
+    """A loaded checkpoint holds the same Pokémon and no decision, so the pages name no trainee until the next one."""
+    party = emu.snapshot.party
+    assert shown(emu, store) == trains(0, 30)
+    monkeypatch.setattr(module, 'read_snapshot', lambda *args: emu.snapshot)
+    monkeypatch.setattr(module, 'open_state', lambda path: io.BytesIO(b'state'))
+    monkeypatch.setattr('pokesim.rewards.initialize', lambda *args: None)
+    emu.pb, emu.audio = Mock(), Mock()
+    emu.rom_sha1 = 'rom'
+    path = store.write_checkpoint(b'state', metadata) if metadata else store.states / 'legacy.state'
+    path.touch()
+    emu._load_state_file(path)
+    assert emu.snapshot.party == party and shown(emu, store) == NOTHING
+
+
+def test_a_gen1_checkpoint_load_names_no_trainee(red, monkeypatch):
+    from pokesim import emulator
+    decide_red(red[0], dict(TRAIN))
+    loading_names_no_trainee(*red, emulator, None, monkeypatch)
+
+
+def test_a_gen2_checkpoint_load_names_no_trainee(gold, monkeypatch):
+    from pokesim.gen2 import emulator
+    from pokecore.emulator_state import checkpoint_metadata
+    emu, store = gold
+    training_goal(emu, True, target=1, level_goal=30)
+    emu._sync_clock = emu._publish_frame = Mock()
+    emu._clock_reading = lambda: None
+    emu._read = lambda: emu.snapshot
+    emu.statistics = SimpleNamespace(previous=None)
+    metadata = {**checkpoint_metadata(), 'generation': 2, 'rom_sha1': 'rom', 'frame': emu.frame,
+                'policy_state': emu.policy.state_dict(), 'run_memory': {}, 'gen2_history': emu.history}
+    loading_names_no_trainee(emu, store, emulator, metadata, monkeypatch)
+
+
 def test_the_mark_follows_a_gen1_trainee_or_names_no_one(red):
     decide_red(red[0], dict(TRAIN))
     mark_follows(red[0])
@@ -318,6 +354,11 @@ def test_the_mark_follows_a_gen1_trainee_or_names_no_one(red):
 def test_the_mark_follows_a_gen2_trainee_or_names_no_one(gold):
     training_goal(gold[0], True, target=1, level_goal=30)
     mark_follows(gold[0])
+
+
+def evolution(mon):
+    """A Bulbasaur party record of either generation once it evolved, which also renames it."""
+    return replace(mon, species=2 if hasattr(mon, 'egg') else BY_LEVEL['species'], nick='IVYSAUR')
 
 
 def mark_follows(emu):
@@ -330,6 +371,13 @@ def mark_follows(emu):
     assert trained(watch, (grown, mon)) == (0, 30)
     assert trained(watch, (other,)) == trained(watch, ()) == (None, None)
     assert trained(watch, (other, mon, grown)) == (None, None)
+    # A member of its evolution family can share its trainer and DVs. Its own species goes first in any slot, and
+    # the other answers only when no member of its species is left, as when the trainee evolved.
+    evolved = evolution(mon)
+    assert trained(watch, (evolved, mon)) == (1, 30)
+    assert trained(watch, (evolved, other)) == trained(watch, (evolved, evolved)) == (0, 30)
+    assert trained(watch, (other, evolved)) == (1, 30)
+    assert trained(watch, (evolved, mon, grown)) == (None, None)
     # A new game starts with nobody in training.
     watch.restart()
     assert trained(watch, (mon,)) == (None, None)
@@ -409,13 +457,39 @@ def test_a_hunt_that_turns_to_a_better_copy_under_one_key_counts_from_there(tmp_
     assert [line.rsplit(', ', 1)[1] for line in ends] == ['catch', 'better']
 
 
+def test_only_what_the_health_clock_told_apart_before_resets_it(tmp_path):
+    """A partner catch and a search for a better copy were one hunt to the health clock before the hunt named
+    what it looks for. Their turn starts the Stats counts again and leaves the last battle, so a hunt with no
+    battle for a while is not called healthy by it. A plain catch that turns to a DV hunt still resets both."""
+    from types import SimpleNamespace
+    from pokesim.policies.collection import Collection
+    store = Store(tmp_path)
+    clock = SimpleNamespace(frames=1000)
+    store.clock = lambda: clock.frames
+    watch = GoalWatch()
+
+    def observe(**flags):
+        project = project_of('grass', **flags)
+        hunt = Collection.hunt(SimpleNamespace(project=project))
+        watch.observe(store, 'collection:grass:16', hunt=hunt, place=project.get('map'), method='grass')
+        return watch.last, watch.start
+    assert observe(dv_hunt=True, partner=True) == (1000, 1000)
+    clock.frames = 9000
+    assert observe(dv_hunt=True) == (1000, 9000)
+    assert observe(dv_hunt=True) == (1000, 9000)
+    clock.frames = 12000
+    assert observe() == (12000, 12000)
+    clock.frames = 15000
+    assert observe(dv_hunt=True, partner=True) == (15000, 15000)
+
+
 @pytest.mark.parametrize('kind, now, same', [
     # Red, Blue and Yellow named a better-copy search, and a partner catch for a trade, with this ending.
-    ('grass.quality', ('grass', 'better'), True),
-    ('grass.quality', ('grass', 'catch'), True),
+    ('grass.quality', ('grass.quality', 'better'), True),
+    ('grass.quality', ('grass.quality', 'catch'), True),
     ('grass', ('grass', 'catch'), True),
-    ('grass', ('grass', 'better'), False),
-    ('grass.quality', ('surf', 'better'), False),
+    ('grass', ('grass.quality', 'better'), False),
+    ('grass.quality', ('surf.quality', 'better'), False),
     # Gold, Silver and Crystal keep their kind's whole name.
     ('postgame.quality', ('postgame.quality', 'better'), True),
 ])

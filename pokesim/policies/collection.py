@@ -1266,7 +1266,8 @@ class Collection:
         if not kinds.rules(project.get('method')).wild or not species:
             return None
         aim = 'better' if project.get('dv_hunt') and not project.get('partner') else 'catch'
-        return dex(species), project.get('map'), project.get('method'), aim
+        # The health clock tells hunts apart by the kind alone, and every DV hunt's ends in '.quality'.
+        return dex(species), project.get('map'), project.get('method') + ('.quality' if project.get('dv_hunt') else ''), aim
 
     def encounter_frames(self):
         """The frames the running hunt expects from one wild battle of any species on its map to the next,

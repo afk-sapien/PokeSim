@@ -485,6 +485,8 @@ class Emulator(EmulatorBase):
                  and metadata.get('trade_id') == hold.get('id'))
         with open_state(path) as source:
             self.pb.load_state(source)
+        if watch := getattr(self, 'goal_watch', None):
+            watch.loaded()
         # A raw state restores the clock's zero point but not the lock, so lock again at the furthest reading.
         self._sync_clock(metadata, running, fresh=fresh)
         for button in BUTTONS:

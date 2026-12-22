@@ -65,13 +65,15 @@ class Choice:
 
 def trained(watch, party):
     """The party slot of the Pokémon the last decision trains and its level goal, for the pages, or (None,
-    None): no training walk runs, the Pokémon left the party, or it moved and two copies match it. A trade
-    preparation decides without the watch, so the pages ask with no watch while one runs."""
+    None): no training walk runs, the Pokémon left the party, or it moved and two copies match it. Members of its
+    own species go before one that shares its key as the species it evolves into. A trade preparation decides
+    without the watch, so the pages ask with no watch while one runs."""
     choice = getattr(watch, 'choice', None)
     if choice is None:
         return None, None
     wanted = _named(choice.mon)
     matches = [slot for slot, mon in enumerate(party) if wanted and _named(mon) == wanted]
+    matches = [slot for slot in matches if party[slot].species == choice.mon.species] or matches
     if choice.slot in matches:
         return choice.slot, choice.level
     return (matches[0], choice.level) if len(matches) == 1 else (None, None)
@@ -88,15 +90,9 @@ def _named(mon):
 
 def same_hunt(saved, hunt):
     """Whether ``hunt`` is the one a worker restart saved. A save from before the tuple named what the hunt
-    looks for has three elements, and its kind ends in '.quality' for every better-copy search, a partner
-    catch for a trade among them, which now reads as a catch."""
+    looks for has its first three elements."""
     saved = tuple(saved or ())
-    if len(saved) != 3 or len(hunt) != 4:
-        return saved == tuple(hunt)
-    kind = str(saved[2])
-    quality = kind.endswith('.quality')
-    return (saved[:2] == tuple(hunt[:2]) and hunt[2] in (kind, kind.removesuffix('.quality'))
-            and (quality or hunt[3] != 'better'))
+    return saved == tuple(hunt)[:3 if len(saved) == 3 else None]
 
 
 def frame(store):
@@ -395,15 +391,17 @@ class GoalWatch:
 
         While the database is busy the old goal and its hunt stay running, so the next decision writes
         its row. A hunt bound to another target, map or kind under the same key starts again, so one key
-        held across two hunts never lends one's last battle to the other. The choice follows every decision,
-        also under an unchanged key and while the database is busy.
+        held across two hunts never lends one's last battle to the other. One that only looks for something
+        else, a partner catch that turned to a better copy, counts from there on the Stats page, and the
+        last battle health reads stays. The choice follows every decision, also under an unchanged key and
+        while the database is busy.
         """
         self.choice = choice
         self.flush(store)
         self.place = place
         method = method if hunt else None
         if key == self.key:
-            if hunt != self.hunt:
+            if (hunt or ())[:3] != (self.hunt or ())[:3]:
                 self.last = frame(store)
             if (hunt, method) != (self.hunt, self.method):
                 self.ended(store)
@@ -486,6 +484,10 @@ class GoalWatch:
                 raise
             self.pending = pending + self.pending
             log.warning('%d encounters wait for the next decision, the database was busy: %s', len(pending), error)
+
+    def loaded(self):
+        """A checkpoint load: what the last decision trained goes, and the next decision records its own."""
+        self.choice = None
 
     def restart(self):
         """A new game: no encounters or kept copies of the old one carry over."""

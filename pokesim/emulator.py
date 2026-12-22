@@ -362,6 +362,8 @@ class Emulator(EmulatorBase):
         with open_state(path) as f:
             raw = f.read()
             self.pb.load_state(io.BytesIO(enable_checkpoint_sound(raw)))
+        if watch := getattr(self, 'goal_watch', None):
+            watch.loaded()
         if getattr(self, "audio", None) is not None:
             self.audio.clear()
         # A checkpoint can be captured while a direction is held. The next
