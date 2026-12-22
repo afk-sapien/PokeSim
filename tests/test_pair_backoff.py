@@ -191,6 +191,39 @@ def test_failures_behind_a_thousand_other_exchanges_still_keep_the_pair_apart(se
     assert [row['phase'] for row in registry.pair_transactions(left, right)] == ['completed']
 
 
+def test_a_pass_reads_only_its_own_pairs_and_only_after_they_changed(setup, monkeypatch):  # noqa: F811
+    """The pass runs every ten seconds, and each pair's history is a search through every exchange."""
+    c, registry = setup.coordinator, setup.registry
+    left, right = setup.data['left_id'], setup.data['right_id']
+    stopped = identifier()
+
+    def fail(first, second):
+        tid = identifier()
+        registry.create_transaction(tid, {'participants': [first, second], 'left_id': first, 'right_id': second,
+                                          'left_key': identifier(), 'right_key': identifier()})
+        registry.update_transaction(tid, decision='ABORT', phase='aborted', error=WINDOWS)
+    for _ in range(2):
+        fail(left, right)
+        fail(left, stopped)
+    searched = []
+    registry.db.set_trace_callback(lambda sql: searched.append(sql) if 'instr(plan' in sql else None)
+    try:
+        # The other pair's game is not in this pass, so nothing asks about it.
+        assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
+        assert len(searched) == 1 and stopped not in searched[0]
+        assert set(c.pairs_apart([left, right])) == {frozenset((left, right))}
+        assert len(searched) == 1
+        fail(right, left)
+        assert len(registry.pair_transactions(left, right)) == 3
+        assert len(searched) == 2
+        # Another pair's exchange leaves this one's history as it was read.
+        fail(left, stopped)
+        assert len(registry.pair_transactions(right, left)) == 3
+        assert len(searched) == 2
+    finally:
+        registry.db.set_trace_callback(None)
+
+
 def test_a_worker_that_cannot_use_its_files_says_so(tmp_path, capsys):
     with pytest.raises(SystemExit) as stopped:
         link_worker.main(['--plan', str(tmp_path / 'missing.json'), '--out', str(tmp_path)])

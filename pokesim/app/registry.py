@@ -86,6 +86,8 @@ class Registry:
         self.importing = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
         self._trade_visits = None
+        # Each pair's exchanges as pair_transactions last read them.
+        self._pair_history = {}
         self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
             # Library settings can hold an ntfy access token.
@@ -496,9 +498,21 @@ class Registry:
 
         The pair's failed sessions since it last traded decide its backoff. Read from the library's newest
         1,000 exchanges, an older failure dropped out once other pairs traded that many times in between.
+        The search goes through every exchange and the scheduler asks on every pass, so what it found
+        stays until one of the pair's exchanges changes.
         """
         validate_id(left_id)
         validate_id(right_id)
+        pair = frozenset((left_id, right_id))
+        with self.lock:
+            if pair not in self._pair_history:
+                self._pair_history[pair] = self._read_pair(left_id, right_id)
+            return self._pair_history[pair]
+
+    def _forget_pair(self, plan):
+        self._pair_history.pop(frozenset((plan.get('left_id'), plan.get('right_id'))), None)
+
+    def _read_pair(self, left_id, right_id):
         query = ("SELECT * FROM interactions WHERE instr(plan, ?) AND instr(plan, ?) "
                  "AND json_extract(plan, '$.left_id') IN (?, ?) AND json_extract(plan, '$.right_id') IN (?, ?) "
                  "AND json_extract(plan, '$.left_id') != json_extract(plan, '$.right_id') ORDER BY created_at DESC")
@@ -539,6 +553,7 @@ class Registry:
                 now = time.time()
                 self.db.execute('INSERT INTO interactions VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?)',
                                 (tid, json.dumps(plan), 'preparing', now, now))
+                self._forget_pair(plan)
         return self.transaction(tid)
 
     def update_transaction(self, tid, **values):
@@ -547,6 +562,7 @@ class Registry:
         with self.lock:
             with self.db:
                 previous = self.transaction(tid)
+                self._forget_pair(previous['plan'])
                 if previous['decision'] and 'decision' in values and values['decision'] != previous['decision']:
                     raise Conflict('A durable interaction decision cannot change')
                 encoded = {key: json.dumps(value) if key == 'result' else value for key, value in values.items()}
