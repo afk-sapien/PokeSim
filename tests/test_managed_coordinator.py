@@ -1404,13 +1404,14 @@ def test_manual_trade_waits_when_execution_is_already_running(setup):
 def test_cancelling_manual_trades_before_commit(setup):
     c = setup.coordinator
     queued = c.enqueue_manual(manual_request(setup))
-    status = c.cancel_manual(queued['id'])
+    status = c.cancel_queued(queued['id'])
     assert status['state'] == 'cancelled'
     assert status['cancellable'] is False
     assert not c.manual_waiting()
     starting = c.enqueue_manual(manual_request(setup))
-    c._manual_update(starting['id'], state='starting')
-    assert c.cancel_manual(starting['id'])['cancellable'] is False
+    # A trade whose game changes hands while it starts is asked to stop.
+    c._manual_update(starting['id'], state='starting', cancel_requested=True)
+    assert c.manual_status(starting['id'])['cancellable'] is False
     c._manual_update(starting['id'], state='queued')    # A restart puts it back in line with the request kept.
     # Its turn comes, and the cancel asked for is kept: nothing is recorded or sent.
     assert c.drain_manual() is None
@@ -1424,11 +1425,12 @@ def test_cancelling_manual_trades_before_commit(setup):
                      'request_id': started['id'], 'manual': True})
     c._manual_update(started['id'], state='started')
     assert c.manual_status(started['id'])['cancellable'] is True
-    status = c.cancel_manual(row['id'])
+    c.cancel(row['id'])
+    status = c.manual_status(row['id'])
     assert status['phase'] == 'aborted'
     assert status['failure_reason'] == 'This exchange was cancelled.'
     with pytest.raises(KeyError):
-        c.cancel_manual(identifier())
+        c.cancel_queued(identifier())
 
 
 def test_a_trade_cancelled_while_the_queue_is_read_stays_cancelled(setup, monkeypatch):

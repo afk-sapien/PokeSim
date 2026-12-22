@@ -1803,23 +1803,6 @@ class Coordinator:
                 self._manual_save(entries)
         return self.manual_status(mid)
 
-    def cancel_manual(self, mid):
-        """Cancel a chosen trade before it commits. A committed trade always finishes."""
-        with self.manual_guard:
-            entries = self._manual_entries()
-            entry = next((item for item in entries if item['id'] == mid), None)
-            if entry is None:
-                raise NotFound('Manual trade not found')
-            state = entry['state']
-            if state == 'queued':
-                entry.update(state='cancelled', error='Cancelled by the owner', updated_at=time.time())
-            elif state == 'starting':
-                entry.update(cancel_requested=True, updated_at=time.time())
-            self._manual_save(entries)
-        if state == 'started':
-            self.cancel(mid)
-        return self.manual_status(mid)
-
     def start_scheduler(self):
         if self.scheduler and self.scheduler.is_alive():
             return
