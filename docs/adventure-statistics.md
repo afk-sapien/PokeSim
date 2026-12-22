@@ -73,7 +73,8 @@ top three by Battle Power with the count at level 100.
 ## Overview and shared totals
 
 The More detail rows show Pokémon held, catches tracked, perfect finds, and shiny
-acquisitions. Pokémon held includes the party and every PC box. Activity details
+acquisitions. Pokémon held includes the party and every PC box, and leaves out one
+at the Day Care, here and in the history. Activity details
 show areas explored, current money, battles entered, and steps from the same
 completed-step tracker used for return visits.
 

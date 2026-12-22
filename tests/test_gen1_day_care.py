@@ -195,10 +195,12 @@ def test_the_copy_inside_is_held_so_a_catch_while_it_walks_is_a_rise():
     assert held(snap(inside(100))) == held(snap(box_counts=one_boxed))
 
 
-def test_the_copy_is_counted_and_shown_but_never_offered_from_the_boxes():
+def test_the_copy_is_shown_but_never_offered_from_the_boxes_or_counted_as_held():
     reading = snap(inside(70), daycare_fee=4100)
-    assert statistics.collection(reading)['held'] == 2
     shown = reading.to_dict()
+    # The Stats page sets its own count beside the history's under one name.
+    page = statistics.overview({'game': shown}, {'milestones': {'perfect_held': 0}}, {})
+    assert statistics.collection(reading)['held'] == page['held'] == 1
     assert shown['daycare'] == {**{name: getattr(inside(70), name) for name in (
         'species', 'level', 'nick', 'moves', 'experience', 'dvs', 'stat_exp', 'trainer_id', 'hp', 'status', 'pp',
         'max_pp', 'types')}, 'name': 'Chansey', 'fee': 4100}

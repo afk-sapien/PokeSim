@@ -108,17 +108,16 @@ def test_a_type_rows_best_hit_is_its_holders_own_and_breaks_a_power_tie():
 
 
 def test_history_rates_the_party_and_pc_without_the_day_care():
-    """The live type table and the Battle Power chart's stated scope are the party and the PC, so those gauges
-    leave out the Pokémon at the Day Care. The held count still has it."""
+    """The live counts, the type table and the Battle Power chart's stated scope are the party and the PC, so
+    those gauges leave out the Pokémon at the Day Care."""
     from pokecore.formulas import experience_at
     from pokesim.strategy_data import SPECIES
     leaf = replace(individual(), moves=(75, 33, 0, 0))
     inside = StoredMon(None, 0, 153, 80, 'BIG', (75, 33, 0, 0), experience_at(80, SPECIES[153]['growth']),
                        (15,) * 5, (0,) * 5, 100)
     walking, alone = (statistics.collection(snap(party=(leaf,), daycare=mon)) for mon in (inside, None))
-    for gauge in ('strongest_six_battle_power', 'best_thirty_battle_power', 'type_power'):
+    for gauge in ('held', 'strongest_six_battle_power', 'best_thirty_battle_power', 'type_power'):
         assert walking[gauge] == alone[gauge] is not None, gauge
-    assert (walking['held'], alone['held']) == (2, 1)
 
 
 def test_steps_reject_warps_invalid_gaps_restores_and_trade_holds(tmp_path):
