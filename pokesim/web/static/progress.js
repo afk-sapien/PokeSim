@@ -44,7 +44,10 @@
   function describe(rows, until, seriesList = series()) {
     const start = rows[0].ts
     return seriesList.map((series) => {
-      const values = rows.map((row) => row[series.key]).filter((value) => value != null)
+      const all = rows.map((row) => row[series.key])
+      const values = all.filter((value) => value != null)
+      // The line starts at its first recorded value, so only a value missing after it leaves a gap.
+      const gaps = all.slice(all.indexOf(values[0])).length > values.length
       const first = values[0] ?? null
       const last = values.at(-1) ?? null
       const low = values.reduce((best, value) => Math.min(best, value), first)
@@ -56,7 +59,7 @@
         min = Math.max(0, low - padding)
         max = Math.min(series.max || Infinity, high + padding)
       }
-      return {...series, min, available: values.length > 0, first, last, low, high, max, fixed: Boolean(series.max), path: stepPath(rows, series.key, start, until, max, min)}
+      return {...series, min, available: values.length > 0, gaps, first, last, low, high, max, fixed: Boolean(series.max), path: stepPath(rows, series.key, start, until, max, min)}
     })
   }
 
@@ -68,12 +71,12 @@
     return `Since ${day(rows[0].ts)}, ${days} ${days === 1 ? 'day' : 'days'}`
   }
 
-  // A chart line in words: where it starts and ends, and how far it went when that is further than either.
-  function summary({label, available, first, last, low, high}) {
+  // A chart line in words: where it starts and ends, how far it went when that is further than either, and whether it breaks.
+  function summary({label, available, gaps, first, last, low, high}) {
     if (!available) return `${label}: not recorded`
-    if (low === high) return `${label}: ${number(last)} throughout`
+    if (low === high) return `${label}: ${number(last)}${gaps ? ', with gaps' : ' throughout'}`
     const beyond = low < Math.min(first, last) || high > Math.max(first, last)
-    return `${label}: from ${number(first)} to ${number(last)}${beyond ? `, between ${number(low)} and ${number(high)}` : ''}`
+    return `${label}: from ${number(first)} to ${number(last)}${beyond ? `, between ${number(low)} and ${number(high)}` : ''}${gaps ? ', with gaps' : ''}`
   }
 
   // One chart row: the newest value, its change since the first record, and the line. `current` is
