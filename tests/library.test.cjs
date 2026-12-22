@@ -104,26 +104,22 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
     {id: 'b'.repeat(32), name: 'Red', version: 'red', state: 'stopped',
       summary: {message: waiting, collection: {...collection, played_hours: 1234, played_at_least: true}}},
     {id: 'c'.repeat(32), name: 'Blue', version: 'blue', state: 'running', summary: {collection: {...collection, played_hours: 1}}},
-    // No reading yet, so the line is empty. The one message a running card can carry stays.
+    // No reading yet, so the hours are a dash. The one message a running card can carry stays.
     {id: 'd'.repeat(32), name: 'Yellow', version: 'yellow', state: 'running', summary: {message: waiting, collection}},
   ]
   const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
   const cards = []
   view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
-  assert.match(cards[0], /<p class="card-played">9,412 hours played<\/p>/)
-  assert.match(cards[1], /<p class="card-played">1,234\+ hours played<\/p>/)
-  assert.match(cards[2], /<p class="card-played">1 hour played<\/p>/)
-  assert.match(cards[3], /<p class="card-played"><\/p>/)
-  // A message covers part of the picture, so the lines below it stay where they are.
+  const hours = html => html.match(/<div class="card-played"><dt class="micro">Hours played<\/dt><dd class="readout">([^<]*)<\/dd>/)?.[1]
+  assert.deepEqual(cards.map(hours), ['9,412', '1,234+', '1', '—'])
+  // A message covers part of the picture, so the readings below it stay where they are.
   assert.match(cards[3], new RegExp(`<div class="card-message"><p class="card-note">${waiting}</p></div></div><div class="card-body">`))
   assert.doesNotMatch(cards[1], new RegExp(waiting))
   assert.doesNotMatch(cards.join(''), /Recent activity|Route 24|registered|League win|Adventure in progress|waiting here/)
-  // Usage is always in view, one small line. No speed.
-  assert.match(cards[0], /<p class="card-usage micro"[^>]*>CPU <span data-usage="cpu">[^<]*<\/span> · Memory <span data-usage="memory">/)
-  assert.doesNotMatch(cards.join(''), /card-technical|<details|data-usage="speed"/)
-  // A stopped adventure runs nothing, and the line says so.
-  assert.match(cards[1], /<p class="card-usage micro">Not running<\/p>/)
+  // CPU and memory are always in view, on a running card and a stopped one alike. No speed.
+  for (const html of cards) assert.deepEqual([...html.matchAll(/data-(?:usage|meter)="(\w+)"/g)].map(match => match[1]), ['cpu', 'cpu', 'memory', 'memory'])
+  assert.doesNotMatch(cards.join(''), /card-technical|<details/)
 })
 
 test('a card opens by its name and shows its actions as labelled icon buttons, with no Stats, More or Delete', async () => {
@@ -1031,8 +1027,8 @@ test('a paused or trading card reads CPU and memory and no speed', async () => {
     return id && {querySelector: usage => {
       const key = usage.match(/data-usage="(\w+)"/)?.[1]
       if (!key) return null
-      return {set textContent(value) { labels[`${id[0]}-${key}`] = value }, get textContent() { return labels[`${id[0]}-${key}`] }, classList: {toggle() {}}}
-    }}
+      return {set innerHTML(value) { labels[`${id[0]}-${key}`] = value.replace(/<[^>]*>/g, '') }, get innerHTML() { return labels[`${id[0]}-${key}`] }}
+    }, querySelectorAll: () => []}
   }
   await settle()
   view.poll()

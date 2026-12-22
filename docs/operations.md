@@ -187,12 +187,14 @@ These savings do not change the configured simulation speed or policy cadence.
 
 Each adventure card shows its hours played, from the same play clock as the Stats
 page. A `+` means the true time is at least that much. A stopped adventure keeps the
-last hours its worker sent. A running card shows its worker's CPU usage and resident
-memory on one line, updated in place. A stopped card says Not running there. CPU is
-measured over the interval between samples. 100% means one fully used logical
-core, and a process using several cores can exceed 100%. Memory excludes the
-shared library process and is shown in MiB. These are current readings, not
-cumulative totals or the whole container's usage.
+last hours its worker sent. Beside them a running card shows its worker's CPU usage and
+resident memory, each with a meter, updated in place. A stopped card shows a dash and
+unlit meters. CPU is measured over the interval between samples. 100% means one fully
+used logical core, and a process using several cores can exceed 100%. The CPU meter is
+full at one core and stays full above it. The memory meter is full at 1 GiB on every
+card, so cards can be compared. Neither is a limit. Memory excludes the shared library
+process and is shown in MiB. These are current readings, not cumulative totals or the
+whole container's usage.
 
 The card no longer shows speed. The resources API still reports it as
 `observed_speed`, which measures simulated seconds per real second over the latest worker
@@ -200,12 +202,12 @@ health-check interval, normally about three seconds. For example, 2.3× means
 2.3 seconds of game time per real second, even if the selected limit is 4×.
 Max has no fixed target. Paused or held workers settle to 0.0×. Cable Club work
 runs separately and is not included in this worker reading. Loading a checkpoint
-does not count restored frames as new work. Readings older than 15 seconds become
-Unavailable, and a restarted worker needs two fresh samples.
+does not count restored frames as new work. A speed reading older than 15 seconds is
+reported as unavailable, and a restarted worker needs two fresh samples.
 
-The first CPU reading says Measuring until a second sample is available.
-Unavailable means the process could not be measured. Samples are reused for at least
-two seconds across browser requests.
+CPU is a dash until a second sample is available, and either reading is a dash when the
+process cannot be measured. Samples are reused for at least two seconds across browser
+requests.
 
 Every card that is not archived has the same four keys in the same places: Stop, Start
 or Retry, then Download save, Archive and Settings. They are disabled while the

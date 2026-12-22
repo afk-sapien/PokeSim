@@ -64,7 +64,7 @@ def test_running_cards_show_new_frames_in_place(page, tmp_path, monkeypatch):
         assert any('?at=' in request for request in asked)
         # A changed summary redraws the card. It keeps the newer picture.
         built['manager'].registry.update(built['id'], summary={'collection': {'played_hours': 12}})
-        expect(page.locator('.adventure-card')).to_contain_text('12 hours played')
+        expect(page.locator('.card-played .readout')).to_have_text('12')
         expect(page.locator('.card-screen img')).to_have_count(1)
         assert page.evaluate('() => window.thumbs') == {'blank': 0, 'reverted': 0, 'swapped': True}
 
@@ -90,5 +90,5 @@ def test_card_controls_keep_focus_through_a_redraw_and_stats_opens_from_the_card
         for control, hours in (('.card-link', 12), ('[data-action="archive"]', 13), ('.card-settings', 14)):
             card.locator(control).focus()
             built['manager'].registry.update(built['id'], summary={'collection': {'played_hours': hours}})
-            expect(card).to_contain_text(f'{hours} hours played')
+            expect(card.locator('.card-played .readout')).to_have_text(str(hours))
             expect(card.locator(control)).to_be_focused()

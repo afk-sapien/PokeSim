@@ -201,23 +201,36 @@
     finally { busy = false
       permissions() }
   }
-  function resourceLabels(game) {
-    const usage = game.resources
-    return {
-      cpu: Number.isFinite(usage?.cpu_percent) ? `${usage.cpu_percent.toFixed(1)}%` : usage?.cpu_percent === null ? 'Measuring…' : 'Unavailable',
-      memory: Number.isFinite(usage?.memory_bytes) ? `${Math.round(usage.memory_bytes / 1048576).toLocaleString()} MiB` : 'Unavailable'
-    }
+  // A meter is full at one processor core or 1 GiB on every card, so cards can be compared.
+  const METER_CELLS = 10
+  const RESOURCES = {
+    cpu: {label: 'CPU', field: 'cpu_percent', full: 100, unit: '%', text: value => value.toFixed(1),
+      title: '100% CPU is one full processor core, where the meter is full.'},
+    memory: {label: 'Memory', field: 'memory_bytes', full: 1024 ** 3, unit: ' MiB', text: value => Math.round(value / 1048576).toLocaleString(),
+      title: "The meter is full at 1 GiB. Memory is this simulation's own, without the shared library process."},
   }
+  // The readings each card on the page shows. A redrawn card is a new element, so it is filled in again.
+  const shownResources = new WeakMap()
+  // Only a worker has a reading. Without one the value is a dash and the meter is unlit.
   function updateResources(container, game) {
     if (!container) return
-    for (const [key, value] of Object.entries(resourceLabels(game))) {
+    const measured = running(game) || transitionalStates.includes(game.state)
+    const values = Object.values(RESOURCES).map(({field}) => measured ? game.resources?.[field] : null)
+    const reading = values.join()
+    if (shownResources.get(container) === reading) return
+    shownResources.set(container, reading)
+    for (const [index, [key, {full, unit, text}]] of Object.entries(RESOURCES).entries()) {
       const node = container.querySelector(`[data-usage="${key}"]`)
-      if (node) {
-        if (node.textContent !== value) node.textContent = value
-        node.classList.toggle('is-pending', ['Measuring…', 'Unavailable'].includes(value))
-      }
+      if (!node) continue
+      const value = values[index]
+      const known = Number.isFinite(value)
+      node.innerHTML = known ? `${text(value)}<span class="unit">${unit}</span>` : '—'
+      // Any use at all lights the first cell.
+      const lit = known && value > 0 ? Math.max(1, Math.round(value / full * METER_CELLS)) : 0
+      container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, place) => cell.classList.toggle('on', place < lit))
     }
   }
+  const resourceCell = ([key, {label, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
   // The icons on each card's action row, drawn in the text colour.
   const ICON = {
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -234,16 +247,15 @@
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
-    // The Stats page's play clock in whole hours. A stopped adventure keeps its last one. Before the
-    // first reading the line is empty but keeps its height, so the keys never move.
+    // The Stats page's play clock in whole hours, then CPU and memory. A stopped adventure keeps its
+    // last hours. The strip has the same cells in every state, so the keys never move. The card list
+    // announces its changes, and a reading that moves every few seconds must not be one of them.
     const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}
-    const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''} ${hours === 1 && !atLeast ? 'hour' : 'hours'} played` : ''
-    const played = hoursText || !game.archived ? `<p class="card-played">${hoursText}</p>` : ''
+    const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''}` : '—'
+    const strip = game.archived && hoursText === '—' ? ''
+      : `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro">Hours played</dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
     // A running card's one message says that a stop is waiting for a trade.
     const waiting = active && summary.message ? `<p class="card-note">${esc(summary.message)}</p>` : ''
-    // CPU and memory in one small line. Without a worker to measure, it says so in the same place.
-    const usage = game.archived ? '' : !active && !transitional ? '<p class="card-usage micro">Not running</p>'
-      : `<p class="card-usage micro" aria-live="off" title="100% CPU is one full processor core. Memory is this simulation's own, without the shared library process.">CPU <span data-usage="cpu">Measuring…</span> · Memory <span data-usage="memory">Measuring…</span></p>`
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''
     const failure = game.error ? `<p class="card-error">${esc(explainError(game))}</p>` : ''
     const lamp = game.archived ? '' : failure || game.state === 'error' ? 'crit' : transitional || (active && summary.stalled) || liveState(game) ? 'warn' : active ? 'ok' : ''
@@ -272,7 +284,7 @@
         + icon('archive', 'Archive', 'Save, stop, and archive this adventure')
         + icon('settings', 'Settings for', 'Adventure settings')
     // The name is the card's one link. It covers the whole card, and the action row sits above it.
-    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}">${name}</a></h2>${played}${usage}${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
+    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}">${name}</a></h2>${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}${strip}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
   }
   function stoppedLede(game) {
     if (game.state === 'deleting') return 'Deletion is incomplete. Retry to finish removing this adventure.'
