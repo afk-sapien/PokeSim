@@ -317,7 +317,7 @@
       for (const other of periodKeys) other.setAttribute('aria-pressed', String(other === key))
       // The last answer can be up to a poll old, so the choice shows it and asks again at once.
       renderRecent()
-      refresh()
+      refresh(true)
     }
   }
   const LENGTHS = {day: '24 hours', week: '7 days', month: '30 days'}
@@ -765,13 +765,14 @@
     renderMarathon(data)
     renderHistory()
   }
-  // A refresh asked while one runs, such as a period chosen mid poll, runs once that one ends.
+  // A period chosen while a request runs asks again once that one ends. The timer does not, since on a
+  // server slower than its 30 seconds the page would then ask without a pause.
   let busy = false, again = false
   // The window since the last visit, from the newest answer that was asked for it.
   let lastWindow = null
-  async function refresh() {
+  async function refresh(chosen = false) {
     if (busy) {
-      again = true
+      again ||= chosen
       return
     }
     busy = true

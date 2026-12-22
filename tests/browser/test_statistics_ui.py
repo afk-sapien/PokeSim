@@ -587,12 +587,17 @@ def test_recent_progress_offers_a_window_since_the_last_visit(page, game):
     assert int(page.evaluate(f"localStorage.getItem('{first[0]}')")) >= int(first[1])
 
 
+def saved_visit(page):
+    """The key and value of the visit the page saves once its first answer is drawn."""
+    return page.wait_for_function(
+        "() => Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))").json_value()
+
+
 def test_a_refresh_on_another_period_does_not_send_the_last_visit_again(page, game):
     url, *_ = game
     page.clock.install()
     page.goto(url + '/stats')
-    expect(page.locator('#recent-note')).not_to_be_empty()
-    visit = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    visit = saved_visit(page)
     since = int(visit[1]) - 3600
     page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
     statistics = lambda request: '/api/statistics' in request.url
@@ -612,14 +617,14 @@ def test_choosing_a_period_asks_for_fresh_totals(page, game):
     url, *_ = game
     page.clock.install()
     page.goto(url + '/stats')
-    expect(page.locator('#recent-note')).not_to_be_empty()
-    visit = page.evaluate("Object.entries(localStorage).find(([key]) => key.startsWith('pokesim:stats-visit:'))")
+    visit = saved_visit(page)
     since = int(visit[1]) - 3600
     page.evaluate(f"localStorage.setItem('{visit[0]}', '{since}')")
     statistics = lambda request: '/api/statistics' in request.url
     with page.expect_request(statistics):
         page.reload()
-    expect(page.locator('#recent-note')).not_to_be_empty()
+    # The answer to the reload's own request saves a newer visit.
+    page.wait_for_function(f"localStorage.getItem('{visit[0]}') !== '{since}'")
     with page.expect_request(statistics, timeout=5000) as day:
         page.get_by_role('button', name='24 hours').click()
     assert 'since=' not in day.value.url, day.value.url
@@ -628,6 +633,31 @@ def test_choosing_a_period_asks_for_fresh_totals(page, game):
     with page.expect_request(lambda request: statistics(request) and 'since=' in request.url, timeout=5000) as last:
         page.get_by_role('button', name='Since last visit').click()
     assert f'since={since}' in last.value.url, last.value.url
+
+
+def test_only_a_choice_asks_again_once_a_slow_answer_ends(page, game):
+    """On a server that takes longer than the 30 second refresh to answer, a refresh that queued another
+    request would keep the page asking without a pause."""
+    url, *_ = game
+    page.clock.install()
+    held, passing = [], []
+    page.route('**/api/statistics*', lambda route: route.continue_() if passing else held.append(route))
+    statistics = lambda request: '/api/statistics' in request.url
+    with page.expect_request(statistics):
+        page.goto(url + '/stats')
+    page.clock.fast_forward('00:31')
+    assert len(held) == 1
+    held[0].continue_()
+    saved_visit(page)
+    page.wait_for_timeout(300)
+    assert len(held) == 1, 'the refresh that came due during the request asked again'
+    with page.expect_request(statistics):
+        page.clock.fast_forward('00:31')
+    page.get_by_role('button', name='24 hours').click()
+    assert len(held) == 2
+    passing.append(True)
+    with page.expect_request(statistics, timeout=5000):
+        held[1].continue_()
 
 
 @pytest.mark.parametrize('width', [1280, 320])
