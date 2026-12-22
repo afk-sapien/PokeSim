@@ -1974,9 +1974,10 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             if image is not None:
                 return FileResponse(image, media_type='image/png')
         stopped_view = None
+        download = request.method == 'POST' and path == 'api/export-save'
         if (adventure['state'] in {'stopped', 'failed'} and not adventure['archived']
-                and request.method in {'GET', 'HEAD'}):
-            # A stopped adventure is shown read only from its newest save.
+                and (request.method in {'GET', 'HEAD'} or download)):
+            # A stopped adventure is shown, and its save downloaded, read only from its newest save.
             try:
                 stopped_view = await run_in_threadpool(manager.supervisor.viewer, aid)
             except AdventureRunning:
@@ -1996,6 +1997,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             if path in GAME_PAGES:
                 from ..web.library import render_library
                 return HTMLResponse(render_library('stopped', adventure))
+            if download and adventure['state'] in {'stopped', 'failed'}:
+                raise HTTPException(409, 'This adventure has no save to download yet')
             raise HTTPException(409, 'This adventure is stopped or starting')
         if path in {'frame.jpg', 'stream'}:
             active = next((row for row in await run_in_threadpool(manager.registry.transactions, True)

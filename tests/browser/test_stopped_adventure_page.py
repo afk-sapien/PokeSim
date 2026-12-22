@@ -104,8 +104,8 @@ def test_library_cards_show_state_and_start_without_a_detour(page, tmp_path, mon
             expect(stopped.locator('.state-pill')).to_have_text('Stopped')
             expect(failed.locator('.card-error')).to_have_text(
                 "Couldn't download the Pokémon Silver game data (no network). Retry.")
-            expect(failed.get_by_role('button', name='Retry', exact=True)).to_be_enabled()
-            expect(stopped.get_by_role('button', name='Start', exact=True)).to_be_enabled()
+            expect(failed.get_by_role('button', name='Retry Cozy Escape', exact=True)).to_be_enabled()
+            expect(stopped.get_by_role('button', name='Start Quiet Cove', exact=True)).to_be_enabled()
             expect(stopped.get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(
                 'href', f'/games/{ids["Quiet Cove"]}/')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -114,7 +114,7 @@ def test_library_cards_show_state_and_start_without_a_detour(page, tmp_path, mon
         started = []
         page.route('**/api/v1/adventures/*/start', lambda route: (started.append(route.request.url),
                                                                    route.fulfill(json={'state': 'starting'})))
-        stopped.get_by_role('button', name='Start', exact=True).click()
+        stopped.get_by_role('button', name='Start Quiet Cove', exact=True).click()
         page.wait_for_timeout(300)
         assert started and ids['Quiet Cove'] in started[0]
         expect(page).to_have_url(url + '/')

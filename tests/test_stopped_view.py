@@ -59,6 +59,9 @@ with SimulationRuntime(settings, frozen=True) as runtime:
     state = client.get('/api/state').json()
     assert state['stopped'] is True
     assert client.post('/api/control', json={{'action': 'pause'}}).status_code == 409
+    # A download reads the saves too. A game this new may have none made while walking, and says so.
+    export = client.post('/api/export-save')
+    assert export.status_code == 200 or 'walking' in export.json()['detail'], export.text[:300]
 after = digest()
 # A read-only open of a cleanly closed WAL store leaves an empty -wal beside it, since a read-only
 # connection cannot remove it (docs/design/store-busy-writes.md). An empty one holds nothing.

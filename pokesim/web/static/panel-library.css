@@ -136,6 +136,10 @@
    line up across a row whatever each adventure is doing. */
 .card-screen--off { background: var(--well); box-shadow: var(--well-inset); }
 .card-screen--off .micro { color: var(--ink-3); }
+/* An error or a waiting stop lies over the foot of the screen box and scrolls when it is long. */
+.card-screen { position: relative; }
+.card-message { position: absolute; z-index: 1; inset: auto 0 0; max-height: 100%; overflow-y: auto; background: var(--panel-2); }
+.card-message .card-note { padding: var(--s2) var(--s3); color: var(--ink-2); }
 /* 2x as soon as the card is 320px across, which takes in a phone and a
    three-across desktop row. Under 354px the bezel gives up its side margin. */
 @container card (min-width: 320px) {
@@ -150,8 +154,9 @@
   text-transform: uppercase;
   overflow-wrap: anywhere;
 }
-.card-activity { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
-.card-stat { color: var(--ink-2); }
+/* Both lines are always one line high, empty or not, so the keys below stay in place. */
+.card-played { min-height: 21px; color: var(--ink); font-size: 14px; line-height: 1.5; }
+.card-usage { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The name is the card's one link, stretched over the whole card. The action row sits above it,
    so a click on a key reaches the key and a click anywhere else opens the adventure. */
 .adventure-card { position: relative; }
@@ -199,23 +204,15 @@
 .status-links .key { text-decoration: none; white-space: normal; text-align: center; max-width: 100%; }
 .stopped-missing { padding: var(--s5); background: var(--panel); border: var(--hair) solid var(--rule); }
 
-/* Start or Retry on the left when the card has one, then the same four icon keys at the same
-   place on every card: Stop, Download save, Archive, Settings. Archived cards: Restore and Delete. */
+/* Four equal keys fill the row in every state: Stop, Start or Retry, then Download save, Archive and
+   Settings. Archived cards: Restore and Delete. */
 .card-actions { position: relative; z-index: 1; display: grid; gap: var(--s2); padding: var(--s4);
   border-top: var(--hair) solid var(--rule-faint); background: var(--panel-2); }
-.card-open { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 44px); gap: var(--s2); }
-/* Each icon has its own column, so a card that lacks Stop and Download still lines up
-   Archive and Settings with the rest. Start or Retry takes the room the missing icons leave. */
-.card-open .key--primary { grid-column: 1 / 4; }
-.card-open .card-stop { grid-column: 2; }
-.card-open .card-download-save { grid-column: 3; }
-.card-open .card-archive { grid-column: 4; }
-.card-open .card-settings { grid-column: 5; }
+.card-open { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
 .card-open--archived { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.card-open--archived .key--primary { grid-column: auto; }
 .card-actions .key { min-height: 44px; }
 .card-actions button.key { padding: 0 var(--s3); }
-.card-actions button.card-icon { display: grid; place-items: center; width: 44px; padding: 0; }
+.card-actions button.card-icon { display: grid; place-items: center; padding: 0; }
 .card-icon svg { flex-shrink: 0; }
 
 
@@ -620,18 +617,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 
 /* CPU and memory update in place without replacing the card or its controls. */
 .card-usage { font-variant-numeric: tabular-nums }
-.card-log { padding-top: var(--s2) }
-.card-log ol { list-style: none }
-.card-log ol { padding: 0 }
-.card-log ol { margin: var(--s2) 0 0 }
-.card-log li { display: grid }
-.card-log li { grid-template-columns: auto minmax(0, 1fr) }
-.card-log li { gap: var(--s3) }
-.card-log li { margin-top: var(--s1) }
-.card-log li { font-size: 13px }
-.card-log li { overflow-wrap: anywhere }
-.card-log time { color: var(--ink-2) }
-.card-log time { font-variant-numeric: tabular-nums }
 .card-actions .key { min-width: 0 }
 .card-actions .key { white-space: normal }
 .card-actions .key { text-align: center }

@@ -36,14 +36,6 @@ class ProcessUsage:
                 return None
 
 
-def recent_activity(previous, location, now):
-    """Keep three observed location changes, without collecting raw worker logs."""
-    rows = list(previous.get('recent_activity') or [])[:3]
-    if not rows or rows[0]['message'] != location:
-        rows.insert(0, {'time': now, 'message': location})
-    return rows[:3]
-
-
 class ObservedSpeed:
     """Recent worker throughput from executed frames, never restored save progress."""
     def __init__(self):

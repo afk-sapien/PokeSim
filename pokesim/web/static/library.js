@@ -203,10 +203,9 @@
   }
   function resourceLabels(game) {
     const usage = game.resources
-    const off = !running(game) && ['stopped', 'archived', 'failed'].includes(game.state)
     return {
-      cpu: Number.isFinite(usage?.cpu_percent) ? `${usage.cpu_percent.toFixed(1)}%` : off ? 'Not running' : usage?.cpu_percent === null ? 'Measuring…' : 'Unavailable',
-      memory: Number.isFinite(usage?.memory_bytes) ? `${Math.round(usage.memory_bytes / 1048576).toLocaleString()} MiB` : off ? 'Not running' : 'Unavailable'
+      cpu: Number.isFinite(usage?.cpu_percent) ? `${usage.cpu_percent.toFixed(1)}%` : usage?.cpu_percent === null ? 'Measuring…' : 'Unavailable',
+      memory: Number.isFinite(usage?.memory_bytes) ? `${Math.round(usage.memory_bytes / 1048576).toLocaleString()} MiB` : 'Unavailable'
     }
   }
   function updateResources(container, game) {
@@ -215,13 +214,15 @@
       const node = container.querySelector(`[data-usage="${key}"]`)
       if (node) {
         if (node.textContent !== value) node.textContent = value
-        node.classList.toggle('is-pending', ['Measuring…', 'Unavailable', 'Not running'].includes(value))
+        node.classList.toggle('is-pending', ['Measuring…', 'Unavailable'].includes(value))
       }
     }
   }
   // The icons on each card's action row, drawn in the text colour.
   const ICON = {
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+    start: '<path d="M8 5v14l11-7Z"/>',
+    retry: '<path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.5M20 3.5v5h-5"/>',
     'download-save': '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
     archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
     settings: '<path d="M9 3h6l1 3 3-1 3 5-2 2 2 2-3 5-3-1-1 3H9l-1-3-3 1-3-5 2-2-2-2 3-5 3 1Z"/><circle cx="12" cy="12" r="3"/>',
@@ -233,30 +234,28 @@
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
-    const activity = summary.message || summary.activity || summary.game?.location || summary.map || (active ? 'Adventure in progress' : 'Your saves are waiting here')
-    // The collection reading the Statistics table also shows. A stopped adventure keeps its last one.
-    const collection = summary.collection || {}
-    const wins = summary.league_rewards?.wins ?? collection.league_wins
-    const reading = [
-      Number.isInteger(collection.registered) && collection.dex_total > 0 ? `${collection.registered.toLocaleString()}/${collection.dex_total.toLocaleString()} registered` : '',
-      Number.isInteger(wins) ? `${wins.toLocaleString()} League ${wins === 1 ? 'win' : 'wins'}` : '',
-    ].filter(Boolean)
-    const league = reading.length ? `<p class="card-stat micro">${reading.join(' · ')}</p>` : ''
-    const recent = (summary.recent_activity || []).slice(0, 3)
-    const log = recent.length ? `<section class="card-log" aria-label="Recent activity, ${esc(game.name)}"><h3 class="micro">Recent activity</h3><ol>${recent.map(row => `<li><time datetime="${esc(new Date(row.time * 1000).toISOString())}">${esc(new Date(row.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}))}</time><span>${esc(row.message)}</span></li>`).join('')}</ol></section>` : ''
-    // CPU and memory in one small line, while the adventure has a worker to measure.
-    const off = game.archived || (!active && ['stopped', 'failed'].includes(game.state))
-    const usage = off ? '' : `<p class="card-stat card-usage micro" aria-live="off" title="100% CPU is one full processor core. Memory is this simulation's own, without the shared library process.">CPU <span data-usage="cpu">Measuring…</span> · Memory <span data-usage="memory">Measuring…</span></p>`
+    // The Stats page's play clock in whole hours. A stopped adventure keeps its last one. Before the
+    // first reading the line is empty but keeps its height, so the keys never move.
+    const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}
+    const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''} ${hours === 1 && !atLeast ? 'hour' : 'hours'} played` : ''
+    const played = hoursText || !game.archived ? `<p class="card-played">${hoursText}</p>` : ''
+    // A running card's one message says that a stop is waiting for a trade.
+    const waiting = active && summary.message ? `<p class="card-note">${esc(summary.message)}</p>` : ''
+    // CPU and memory in one small line. Without a worker to measure, it says so in the same place.
+    const usage = game.archived ? '' : !active && !transitional ? '<p class="card-usage micro">Not running</p>'
+      : `<p class="card-usage micro" aria-live="off" title="100% CPU is one full processor core. Memory is this simulation's own, without the shared library process.">CPU <span data-usage="cpu">Measuring…</span> · Memory <span data-usage="memory">Measuring…</span></p>`
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''
     const failure = game.error ? `<p class="card-error">${esc(explainError(game))}</p>` : ''
     const lamp = game.archived ? '' : failure || game.state === 'error' ? 'crit' : transitional || (active && summary.stalled) || liveState(game) ? 'warn' : active ? 'ok' : ''
     const name = esc(game.name)
     const id = esc(game.id)
+    // A message that comes and goes lies over the foot of the picture, so the card keeps its height.
+    const message = !game.archived && (failure || waiting) ? `<div class="card-message">${failure}${waiting}</div>` : ''
     const screen = active
-      ? `<div class="card-screen"><img src="${gameUrl(game.id)}frame.jpg" alt="${name} game screen" loading="lazy" width="160" height="144"></div>`
-      : `<div class="card-screen card-screen--off"><span class="micro">${game.archived ? 'Archived' : game.state === 'failed' ? 'Failed to start. Saves kept' : transitional ? esc(stateLabel(game)) + '…' : 'Stopped. Saves kept'}</span></div>`
+      ? `<div class="card-screen"><img src="${gameUrl(game.id)}frame.jpg" alt="${name} game screen" loading="lazy" width="160" height="144">${message}</div>`
+      : `<div class="card-screen card-screen--off"><span class="micro">${game.archived ? 'Archived' : game.state === 'failed' ? 'Failed to start. Saves kept' : transitional ? esc(stateLabel(game)) + '…' : 'Stopped. Saves kept'}</span>${message}</div>`
     const blocked = transitional ? 'disabled data-blocked' : ''
-    const icon = (action, label, extra) => `<button type="button" class="key card-icon card-${action}" data-action="${action}" data-id="${id}" data-owner aria-label="${label}" ${extra}>${svg(action)}</button>`
+    const icon = (action, label, title, drawing = action) => `<button type="button" class="key card-icon card-${action}" data-action="${action}" data-id="${id}" data-owner ${blocked} aria-label="${label} ${name}" title="${title}">${svg(drawing)}</button>`
     // Archived cards restore or delete, and nothing else. Delete lives only here.
     // A deletion that did not finish stays archived, so its retry is here too.
     const actions = game.archived
@@ -264,15 +263,16 @@
         + (game.state === 'deleting'
           ? `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner aria-label="Retry deletion of ${name}" title="Finish removing this adventure">Retry deletion</button>`
           : `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner ${blocked} aria-label="Delete ${name}" title="Delete this adventure and its saves for good">Delete</button>`)
-      // A stopped or failed adventure keeps its main key, which starts it right here, and shows only the
-      // icons it can use. Each icon keeps its own column, so Archive and Settings line up on every card.
-      : (!active && !transitional ? `<button type="button" class="key key--primary" data-action="start" data-id="${id}" data-owner aria-describedby="card-name-${id}">${game.state === 'failed' ? 'Retry' : 'Start'}</button>` : '')
-        + (active ? icon('stop', `Stop ${name}`, 'title="Save progress and stop this adventure"')
-          + icon('download-save', `Download save for ${name}`, 'title="Download a .sav file for another emulator"') : '')
-        + icon('archive', `Archive ${name}`, `${blocked} title="Save, stop, and archive this adventure"`)
-        + icon('settings', `Settings for ${name}`, `${blocked} title="Adventure settings"`)
+      // Every other card has the same four keys in the same places. Only the first one changes. While the
+      // adventure starts or stops they all stay, disabled.
+      : (active || transitional ? icon('stop', 'Stop', 'Save progress and stop this adventure')
+        : game.state === 'failed' ? icon('start', 'Retry', 'Try to start this adventure again', 'retry')
+          : icon('start', 'Start', 'Start this adventure'))
+        + icon('download-save', 'Download save for', 'Download a .sav file for another emulator')
+        + icon('archive', 'Archive', 'Save, stop, and archive this adventure')
+        + icon('settings', 'Settings for', 'Adventure settings')
     // The name is the card's one link. It covers the whole card, and the action row sits above it.
-    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}">${name}</a></h2><p class="card-activity">${esc(activity)}</p>${league}${usage}${log}${failure}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
+    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}">${name}</a></h2>${played}${usage}${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
   }
   function stoppedLede(game) {
     if (game.state === 'deleting') return 'Deletion is incomplete. Retry to finish removing this adventure.'

@@ -62,6 +62,70 @@ def test_export_failure_never_returns_save_bytes(export_client, monkeypatch):
     assert 'content-disposition' not in response.headers
 
 
+@pytest.fixture
+def stopped_client(tmp_path, monkeypatch):
+    """A stopped adventure's read-only page, with three saves and no running game."""
+    shots = tmp_path / 'shots'
+    shots.mkdir()
+    saves = []
+    for name in ('before-trade', 'walking', 'battle'):
+        path = tmp_path / f'auto-v1-{name}.state'
+        path.write_bytes(name.encode())
+        saves.append(path)
+    held = {}
+    store = SimpleNamespace(shots=shots, get=held.get, autosaves=lambda: list(saves),
+                            checkpoint_metadata=lambda path: {'rom_sha1': 'red', 'path': path.name})
+    def call(*_, **__):
+        raise AssertionError('a stopped adventure has no game thread to ask')
+    emu = SimpleNamespace(rom=tmp_path / 'red.gb', rom_sha1='red', frozen=True, call=call, store=store, pb=Mock(),
+                          _behind_barrier=lambda metadata: 'before-trade' in metadata['path'])
+    monkeypatch.setattr(config, 'VIEWER_ONLY', False)
+    client = TestClient(create_app(emu, store, adventure_name='Red'))
+    client.emu, client.saves, client.held = emu, saves, held
+    return client
+
+
+def test_a_stopped_adventure_exports_its_newest_save_made_while_walking(stopped_client, monkeypatch):
+    tried = []
+    def export(rom, state):
+        tried.append(state)
+        if state != b'walking':
+            raise ValueError('The trainer was changing screens.')
+        return bytes(32768)
+    monkeypatch.setattr(save_export, 'export', export)
+    response = stopped_client.post('/api/export-save')
+    assert response.status_code == 200 and len(response.content) == 32768
+    assert tried == [b'battle', b'walking']
+    assert stopped_client.emu.pb.method_calls == []
+    # Nothing else may change a stopped adventure.
+    assert stopped_client.post('/api/control', json={'action': 'pause'}).status_code == 409
+
+
+def test_a_stopped_adventure_never_exports_a_save_from_before_a_trade(stopped_client, monkeypatch):
+    tried = []
+    def export(rom, state):
+        tried.append(state)
+        raise ValueError('The trainer was changing screens.')
+    monkeypatch.setattr(save_export, 'export', export)
+    response = stopped_client.post('/api/export-save')
+    assert response.status_code == 409 and 'walking' in response.json()['detail']
+    assert tried == [b'battle', b'walking']
+    stopped_client.held['trade_hold'] = {'id': 'trade'}
+    tried.clear()
+    response = stopped_client.post('/api/export-save')
+    assert response.status_code == 409 and 'trade' in response.json()['detail']
+    assert tried == []
+
+
+def test_a_stopped_adventure_refuses_a_viewers_export(stopped_client, monkeypatch):
+    from pokesim.web.security import ROLE_HEADER, VIEWER_HEADER
+    export = Mock()
+    monkeypatch.setattr(save_export, 'export', export)
+    for headers in ({VIEWER_HEADER: '1'}, {ROLE_HEADER: 'player'}):
+        assert stopped_client.post('/api/export-save', headers=headers).status_code == 403
+    export.assert_not_called()
+
+
 def test_view_only_cannot_export(export_client, monkeypatch):
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)
     capture = Mock()

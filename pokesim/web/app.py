@@ -258,6 +258,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     app = FastAPI(title="pokesim", docs_url=None, redoc_url=None, openapi_url=None)
     export_lock = threading.Lock()
+    frozen = getattr(emu, 'frozen', False) is True
     if browser_origin is not None:
         from .security import install_browser_boundary
         install_browser_boundary(app, browser_origin)
@@ -274,7 +275,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         role = 'viewer' if viewing else role if role in ROLES_BELOW_OWNER else 'owner'
         if not role_allows(role, request.method, request.url.path):
             return JSONResponse({'detail': 'Your role on this adventure does not allow this'}, status_code=403)
-        if getattr(emu, 'frozen', False) is True and request.method not in {'GET', 'HEAD'}:
+        # A save download only reads the stopped adventure's files.
+        if frozen and request.method not in {'GET', 'HEAD'} and request.url.path != '/api/export-save':
             return JSONResponse({'detail': 'This adventure is stopped. Start it to make changes.'}, status_code=409)
         token = VIEWING.set(viewing)
         role_token = ROLE.set(role)
@@ -895,13 +897,17 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         try:
             if gen2:
                 from ..gen2.save import capture, clock_archive, export_with_clock
-                state = emu.call(lambda: capture(emu), timeout=5)
-                save, clock = export_with_clock(emu.rom, state, emu.data)
-                data = clock_archive(save, clock, name)
+                def make(state):
+                    return clock_archive(*export_with_clock(emu.rom, state, emu.data), name)
             else:
                 from ..save_export import capture, export
-                state = emu.call(lambda: capture(emu), timeout=5)
-                data = export(emu.rom, state)
+                def make(state):
+                    return export(emu.rom, state)
+            if frozen:
+                from ..save_export import export_stopped
+                data = export_stopped(emu, make)
+            else:
+                data = make(emu.call(lambda: capture(emu), timeout=5))
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         except CAPABILITY_ERRORS as error:

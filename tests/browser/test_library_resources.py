@@ -28,12 +28,8 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         manager.registry.add_rom('fixture', 'sha1', 'blue')
         row = manager.registry.create('Blue', 'fixture', {}, identifier())
         manager.registry.transition(row['id'], 'running', 'test setup', summary={
-            'activity': 'Cerulean Cave', 'league_rewards': {'wins': 52},
             'collection': {'registered': 140, 'dex_total': 151, 'level100_species': 6, 'shinies_held': 1,
-                           'league_wins': 52, 'as_of': 1790697600},
-            'recent_activity': [{'time': 1790700000, 'message': 'Cerulean Cave'},
-                                {'time': 1790699940, 'message': 'Cerulean City'},
-                                {'time': 1790699880, 'message': 'Route 24'}]})
+                           'league_wins': 52, 'as_of': 1790697600, 'played_hours': 9412, 'played_at_least': False}})
         return create_app(manager)
     image = io.BytesIO()
     Image.new('RGB', (160, 144), '#99aa77').save(image, 'JPEG')
@@ -42,24 +38,26 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
-        expect(page.locator('.card-stat').first).to_have_text('140/151 registered · 52 League wins')
-        # CPU and memory are one small line, always in view, in the same type as the reading above it.
-        usage_line = page.locator('.card-usage')
+        # The hours played are the one readable line, in the page's body font and plain ink.
+        played = page.locator('.card-played')
+        expect(played).to_have_text('9,412 hours played')
+        type_style = '(line) => { const s = getComputedStyle(line); return [s.fontFamily, s.color, s.textTransform] }'
+        assert played.evaluate(type_style) == page.locator('body').evaluate(type_style)
+        assert played.evaluate('(line) => getComputedStyle(line).fontSize') == '14px'
+        # CPU and memory are the one small line, always in view.
+        usage_line = card.locator('.card-body .micro')
+        expect(usage_line).to_have_count(1)
         expect(usage_line).to_have_text('CPU 83.4% · Memory 244 MiB')
-        # Chrome leaves the font shorthand empty once tabular numbers are on, so compare its parts.
-        type_style = '(line) => { const s = getComputedStyle(line); return [s.fontFamily, s.fontSize, s.lineHeight, s.fontWeight, s.letterSpacing, s.color] }'
-        assert usage_line.evaluate(type_style) == page.locator('.card-stat').first.evaluate(type_style)
-        expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more')).to_have_count(0)
+        expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more, .card-log')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)
         expect(page.get_by_role('link', name='Open adventure')).to_have_count(0)
         expect(card.locator('[data-action="delete"]')).to_have_count(0)
-        expect(page.locator('.card-log li')).to_have_count(3)
         page.evaluate('window.originalCard = document.querySelector(".adventure-card")')
         # The name is the one link, and it covers the card: a click anywhere off the buttons opens the adventure.
         name = card.get_by_role('link', name='Blue', exact=True)
         expect(name).to_have_attribute('href', f"/games/{managers[0].registry.adventures()[0]['id']}/")
-        for spot in ('.card-activity', '.card-screen', '.card-log', '.card-banner'):
+        for spot in ('.card-played', '.card-screen', '.card-banner'):
             box = card.locator(spot).bounding_box()
             assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
@@ -85,7 +83,11 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
             boxes.append(box)
         assert len({round(box['y']) for box in boxes}) == 1
         assert all(left['x'] + left['width'] <= right['x'] for left, right in zip(boxes, boxes[1:]))
-        assert boxes[-1]['x'] + boxes[-1]['width'] <= card.bounding_box()['x'] + card.bounding_box()['width']
+        # Four equal columns fill the row from edge to edge.
+        assert max(box['width'] for box in boxes) - min(box['width'] for box in boxes) < 1
+        row = card.locator('.card-open').bounding_box()
+        assert abs(boxes[0]['x'] - row['x']) < 1
+        assert abs(boxes[-1]['x'] + boxes[-1]['width'] - row['x'] - row['width']) < 1
         # By keyboard: the name, then each action in order.
         name.focus()
         for button in buttons:
@@ -100,8 +102,8 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         buttons[1].focus()
         stored = managers[0].registry.adventures()[0]
         managers[0].registry.update(stored['id'], summary={
-            **stored['summary'], 'collection': {**stored['summary']['collection'], 'registered': 141}})
-        expect(page.locator('.card-stat').first).to_have_text('141/151 registered · 52 League wins', timeout=10000)
+            **stored['summary'], 'collection': {**stored['summary']['collection'], 'played_hours': 9413}})
+        expect(played).to_have_text('9,413 hours played', timeout=10000)
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         expect(buttons[1]).to_be_focused()
         expect(usage_line).to_be_visible()
@@ -201,8 +203,8 @@ def test_library_downloads_selected_save_and_reports_busy_game(page, tmp_path, m
         page.goto(url)
         blue = page.locator(f'[data-adventure-id="{games["Blue"]}"]')
         red = page.locator(f'[data-adventure-id="{games["Red"]}"]')
-        # A stopped card shows no greyed-out Download key: it has none at all.
-        expect(red.get_by_role('button', name='Download save for Red')).to_have_count(0)
+        # A stopped card downloads from its last good save, so its key works too.
+        expect(red.get_by_role('button', name='Download save for Red')).to_be_enabled()
         expect(red.locator('button:disabled')).to_have_count(0)
         with page.expect_download() as downloaded:
             blue.get_by_role('button', name='Download save for Blue').click()
@@ -329,7 +331,49 @@ def test_library_has_three_tabs_and_the_old_trading_address_lands_on_the_library
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-@pytest.mark.parametrize('width,theme', [(390, 'Dark'), (1440, 'Light')])
+@pytest.mark.parametrize('width', [320, 390, 1440])
+@pytest.mark.parametrize('name', ['Blue', 'The long way round to Cerulean Cave'])
+def test_a_card_keeps_its_height_and_its_keys_in_every_state(page, tmp_path, monkeypatch, width, name):
+    usage = {'cpu_percent': 1183.4, 'memory_bytes': 1244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
+    waiting = 'Will stop after the pending trade is resolved'
+    error = 'The game data for this cartridge could not be read from the disk it was kept on. ' * 6
+    captured = {}
+    def factory(url):
+        manager = Manager(tmp_path / 'library', url)
+        monkeypatch.setattr(manager, 'start', lambda: None)
+        monkeypatch.setattr(manager.supervisor, 'resources', lambda aid: usage)
+        manager.registry.add_rom('fixture', 'sha1', 'blue')
+        captured.update(manager=manager, aid=manager.registry.create(name, 'fixture', {}, identifier())['id'])
+        return create_app(manager)
+    serve_screens(page)
+    hours = {'collection': {'played_hours': 9412, 'played_at_least': True}}
+    places = {}
+    with serve(factory) as url:
+        page.set_viewport_size({'width': width, 'height': 1000})
+        # A new adventure has no hours yet, and the first reading must not move its keys.
+        for label, state, reason, summary in [
+                ('new', 'stopped', None, {}), ('starting', 'starting', None, {}), ('running', 'running', None, hours),
+                ('stop waits', 'running', None, {**hours, 'message': waiting}), ('stopping', 'stopping', None, hours),
+                ('stopped', 'stopped', None, hours), ('failed', 'failed', error, hours),
+                ('recovering', 'recovering', error, hours)]:
+            captured['manager'].registry.transition(captured['aid'], state, 'test setup', error=reason, summary=summary)
+            page.goto(url)
+            card = page.locator('.adventure-card')
+            expect(card.locator('.card-open > button')).to_have_count(4)
+            box = card.bounding_box()
+            keys = [button.bounding_box() for button in card.locator('.card-open > button').all()]
+            places[label] = (round(box['height']), [tuple(round(key[side] - box.get(side, 0)) if side in 'xy' else round(key[side])
+                                                          for side in ('x', 'y', 'width', 'height')) for key in keys])
+            if reason or 'message' in summary:
+                message = card.locator('.card-message')
+                expect(message).to_be_visible()
+                screen, note = card.locator('.card-screen').bounding_box(), message.bounding_box()
+                assert note['y'] >= screen['y'] - 1 and note['y'] + note['height'] <= screen['y'] + screen['height'] + 1
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert len({str(place) for place in places.values()}) == 1, places
+
+
+@pytest.mark.parametrize('width,theme', [(390, 'Dark'), (390, 'Light'), (1440, 'Dark'), (1440, 'Light')])
 def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, monkeypatch, width, theme):
     usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
     ids = {}
@@ -339,11 +383,11 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         monkeypatch.setattr(manager.supervisor, 'resources', lambda aid: usage)
         manager.registry.add_rom('fixture', 'sha1', 'blue')
         for name, state, archived in [('Blue', 'running', False), ('Quiet Cove', 'stopped', False),
-                                      ('Cozy Escape', 'failed', False), ('Shelved Red', 'stopped', True)]:
+                                      ('The long way round to Cerulean Cave', 'failed', False), ('Shelved Red', 'stopped', True)]:
             row = manager.registry.create(name, 'fixture', {}, identifier())
             manager.registry.transition(row['id'], state, 'test setup', desired_state='running' if state == 'running' else 'stopped',
-                                        summary={'activity': 'Cerulean Cave', 'collection': {'registered': 140, 'dex_total': 151,
-                                                                                             'league_wins': 52, 'as_of': 1790697600}})
+                                        error='The worker ended early' if state == 'failed' else None,
+                                        summary={'collection': {'played_hours': 9412, 'played_at_least': True}})
             if archived:
                 manager.registry.update(row['id'], archived=True)
             ids[name] = row['id']
@@ -365,21 +409,18 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(cards).to_have_count(3)
         expect(page.locator(f'[data-adventure-id="{ids["Shelved Red"]}"]')).to_have_count(0)
         expect(page.locator('[data-action="delete"]')).to_have_count(0)
-        # Stopped and failed cards keep their main key and show only Archive and Settings, never a
-        # greyed-out key. Archive and Settings sit at the same place on every card, on the main key's row.
-        expect(cards.nth(1).get_by_role('button', name='Start', exact=True)).to_be_enabled()
-        expect(cards.nth(2).get_by_role('button', name='Retry', exact=True)).to_be_enabled()
+        # Every card has the same four keys of one size. Only the first one's icon and name differ.
+        long_name = 'The long way round to Cerulean Cave'
+        for index, first in enumerate(('Stop Blue', 'Start Quiet Cove', f'Retry {long_name}')):
+            expect(cards.nth(index).get_by_role('button').first).to_have_accessible_name(first)
+            expect(cards.nth(index).get_by_role('button')).to_have_count(4)
         expect(page.locator('.adventure-card button:disabled')).to_have_count(0)
-        expect(cards.nth(0).locator('.card-icon')).to_have_count(4)
         offsets = []
         for index in range(3):
             card = cards.nth(index).bounding_box()
-            if index:
-                expect(cards.nth(index).locator('.card-icon')).to_have_count(2)
             row = [button.bounding_box() for button in cards.nth(index).locator('.card-open > button').all()]
-            assert len({round(box['y']) for box in row}) == 1
-            icons = [cards.nth(index).locator(f'.card-{action}').bounding_box() for action in ('archive', 'settings')]
-            offsets.append([(round(box['x'] - card['x']), round(card['y'] + card['height'] - box['y'])) for box in icons])
+            assert len({(round(box['y']), round(box['width']), round(box['height'])) for box in row}) == 1
+            offsets.append([(round(box['x'] - card['x']), round(card['y'] + card['height'] - box['y'])) for box in row])
         assert offsets[0] == offsets[1] == offsets[2], offsets
         # The stopped card's name opens its status page.
         expect(cards.nth(1).get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(

@@ -185,10 +185,10 @@ These savings do not change the configured simulation speed or policy cadence.
 
 ## Library resource readings
 
-Each adventure card shows its collection reading, the species registered against
-that game's own Pokédex and its League wins. A stopped adventure keeps the last
-reading its worker sent. A running card shows its worker's CPU usage and resident
-memory on one line, updated in place. CPU is
+Each adventure card shows its hours played, from the same play clock as the Stats
+page. A `+` means the true time is at least that much. A stopped adventure keeps the
+last hours its worker sent. A running card shows its worker's CPU usage and resident
+memory on one line, updated in place. A stopped card says Not running there. CPU is
 measured over the interval between samples. 100% means one fully used logical
 core, and a process using several cores can exceed 100%. Memory excludes the
 shared library process and is shown in MiB. These are current readings, not
@@ -204,12 +204,16 @@ does not count restored frames as new work. Readings older than 15 seconds becom
 Unavailable, and a restarted worker needs two fresh samples.
 
 The first CPU reading says Measuring until a second sample is available.
-Unavailable means the process could not be measured. Stopped adventures say
-Not running. Samples are reused for at least two seconds across browser requests.
+Unavailable means the process could not be measured. Samples are reused for at least
+two seconds across browser requests.
 
-Recent activity shows the last three observed location changes, with local times.
-It is a compact overview, not the full journal or a raw diagnostic log. Every
-managed simulation page links back to the Library through the PokeSim logo.
+Every card that is not archived has the same four keys in the same places: Stop, Start
+or Retry, then Download save, Archive and Settings. They are disabled while the
+adventure starts or stops. Download save also works on a stopped adventure. It reads the
+newest save the cartridge can save from, which is one made while the trainer was
+walking, so it can be a little older than the last moment played.
+
+Every managed simulation page links back to the Library through the PokeSim logo.
 The adventure selector switches between games without returning to the Library.
 
 ## Watchdog
