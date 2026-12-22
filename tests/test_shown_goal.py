@@ -473,6 +473,20 @@ def test_the_mark_follows_a_gen2_trainee_or_names_no_one(gold):
     mark_follows(gold[0])
 
 
+def test_the_gen2_mark_and_the_party_come_from_one_reading(gold, monkeypatch):
+    """The game reads the party again while a page builds its answer, here with the trainee moved to the back."""
+    emu, store = gold
+    training_goal(emu, True, target=1, level_goal=30)
+    mon, details = emu.snapshot.party[0], emu.policy.details
+
+    def moved():
+        emu.snapshot = replace(emu.snapshot, party=(replace(mon, nick='OTHER', trainer_id=mon.trainer_id + 1), mon))
+        return details()
+    monkeypatch.setattr(emu.policy, 'details', moved)
+    page = emu.status()
+    assert page['game']['party'][page['strategy']['trainee']]['nick'] == mon.nick
+
+
 def evolution(mon):
     """A Bulbasaur party record of either generation once it evolved, which also renames it."""
     return replace(mon, species=2 if hasattr(mon, 'egg') else BY_LEVEL['species'], nick='IVYSAUR')
