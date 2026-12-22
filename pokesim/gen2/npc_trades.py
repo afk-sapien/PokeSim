@@ -50,12 +50,10 @@ def candidate(data, snapshot, trade, keys=frozenset()):
     """The copy to hand over: a party member or box copy that no plan depends on and the managed trade
     rule lets go (guarded). A party member that alone knows a field move stays, and one the policy would
     fetch a water HM partner for once it left goes only when no other copy can (field_keep). A copy that
-    holds an item goes after those that hold none, and only when the item can come off (item_stays). With
-    the party and every box full the PC cannot swap a partner out, so no boxed copy counts."""
-    from pokecore.gen2.breeding import free_slots
+    holds an item goes after those that hold none, and only when the item can come off (item_stays)."""
     party, owned = snapshot.party, fetched(snapshot)
     choices = []
-    for mon in (*party, *(snapshot.stored if len(party) < 6 or free_slots(snapshot) else ())):
+    for mon in party + snapshot.stored:
         if not qualifies(mon, trade) or guarded(mon, keys) or item_stays(data, snapshot, mon.held_item):
             continue
         refetched, sole = field_keep(data, party, mon, owned) if mon.box is None else (False, 0)
@@ -69,8 +67,7 @@ def candidate(data, snapshot, trade, keys=frozenset()):
 def choice(policy, snapshot, trade, keys):
     """``candidate``, kept in the facts until the party, the boxes, the bag or ``keys`` change."""
     return facts(policy).answer(('trade candidate', trade.index),
-                                (snapshot.party, snapshot.stored, keys, fetched(snapshot), getattr(snapshot, 'pockets', None),
-                                 getattr(snapshot, 'box_counts', None)),
+                                (snapshot.party, snapshot.stored, keys, fetched(snapshot), getattr(snapshot, 'pockets', None)),
                                 lambda: candidate(policy.data, snapshot, trade, keys))
 
 
@@ -160,6 +157,7 @@ def record(policy, snapshot, memory):
 
 
 def journey(policy, snapshot, mem, Goal):
+    from pokecore.gen2.breeding import free_slots
     if 'wTradeFlags' not in policy.data.symbols or getattr(mem, 'memory', None) is None:
         return None
     value = record(policy, snapshot, mem.memory)
@@ -170,6 +168,10 @@ def journey(policy, snapshot, mem, Goal):
         # Read here, for a trade worth making, since a read of the trade settings parses every one.
         mon = choice(policy, snapshot, trade, kept(policy))
         if mon is None:
+            continue
+        if mon.box is not None and len(snapshot.party) == 6 and free_slots(snapshot) < 1:
+            # With the party and every box full the PC cannot swap the partner out, so the errand would
+            # press B at the PC forever. The trade waits until there is room.
             continue
         if mon.box is None and not policy.allowed(hand_over(snapshot, mon, trade), snapshot):
             # The game refused to take the item off a moment ago, so the trade waits until the block ends.
