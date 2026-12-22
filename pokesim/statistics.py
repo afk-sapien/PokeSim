@@ -266,15 +266,15 @@ def recent(store, *, now=None, since=None, generation=1):
 def running_hunt(store, species_name, place_name):
     """The hunt the adventure runs now, for the Stats page's Right now panel, or None while none runs.
 
-    A training walk that interrupts a hunt leaves it on the goal watch, so none shows while the last decision
-    trains (GoalWatch.choice). The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
-    the two always agree. The encounters come from ``encounter_counts`` plus the ones the next decision writes,
-    less what the goal's key counted before the hunt began (GoalWatch.base), which a Red, Blue or Yellow worker
-    restart keeps. They count every wild battle while the hunt ran, and ``target`` the ones on the hunt's map
-    that met its target, or any species there for a shiny search. Both are None for a hunt whose earlier counts
-    could not be read when it began. ``kind`` is what the hunt looks for, 'catch', 'better' or 'shiny', as its
-    own goal recorded it. ``seconds`` is game time from the hunt's start, or from a later worker restart, which
-    the watch counts from.
+    The goal and its hunt are the ones the last decision gave the goal watch (progress_events.GoalWatch), so
+    the two always agree. A training walk that interrupts a hunt leaves it on the watch, so none shows while the
+    last decision trains (GoalWatch.choice). The encounters come from ``encounter_counts`` plus the ones the
+    next decision writes, less what the goal's key counted before the hunt began (GoalWatch.base), which a Red,
+    Blue or Yellow worker restart keeps. They count every wild battle while the hunt ran, and ``target`` the
+    ones on the hunt's map that met its target, or any species there for a shiny search. Both are None for a
+    hunt whose earlier counts could not be read when it began. ``kind`` is what the hunt looks for,
+    'catch', 'better' or 'shiny', as its own goal recorded it. ``seconds`` is game time from the hunt's start,
+    or from a later worker restart, which the watch counts from.
     """
     from .progress_events import frame
     watch = getattr(store, 'goal_watch', None)
