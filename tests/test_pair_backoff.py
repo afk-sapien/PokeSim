@@ -146,6 +146,27 @@ def test_an_abort_a_game_cannot_take_at_first_keeps_the_reason_the_session_faile
     assert c.schedule_once()['phase'] == 'aborted'
 
 
+def test_cancelling_an_exchange_that_already_failed_keeps_why_it_failed(setup, monkeypatch):  # noqa: F811
+    """The owner cancels while one game still cannot take the abort of a failed session. The failure
+    counts towards the pair's wait as before, so the pair does not try again five minutes later."""
+    c = setup.coordinator
+    left, right = setup.data['left_id'], setup.data['right_id']
+
+    def failed(row, plan):
+        raise Refused(WINDOWS)
+    c._run_cable = failed
+    for index in range(2):
+        setup.peers[left].key, setup.peers[right].key = f'L{index}', f'R{index}'
+        tx = c.propose({**setup.data, 'left_key': f'L{index}', 'right_key': f'R{index}', 'request_id': identifier()})
+        setup.peers[right].failures['abort'] = index
+        row = c.execute(tx['id'])
+    assert row['phase'] == 'recovering'
+    done = c.cancel(tx['id'])
+    assert (done['phase'], done['error']) == ('aborted', WINDOWS)
+    two_failed_sessions_then_later(setup, monkeypatch)
+    assert c.schedule_once() is None
+
+
 def test_a_pair_kept_apart_offers_each_other_no_supply(setup, monkeypatch):  # noqa: F811
     """A Gen II store purchase waits while a linked game offers the species it would buy. While the
     pair's sessions keep failing, the trade cannot happen, so the purchase must not wait for it."""

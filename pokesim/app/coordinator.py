@@ -1187,7 +1187,10 @@ class Coordinator:
                 raise Conflict('This exchange is committed and must finish recovery')
             if row['phase'] in TERMINAL:
                 return row
-            self.registry.update_transaction(tid, decision='ABORT', phase='aborting', error='Cancelled by the owner')
+            # An exchange already stopped keeps its first reason, which both failure backoffs read.
+            first = row['error'] if row['decision'] == 'ABORT' else None
+            self.registry.update_transaction(tid, decision='ABORT', phase='aborting',
+                                             error=first or 'Cancelled by the owner')
         self._wake_settles()
         with self.process_guard:
             if self.process and self.process.poll() is None:
