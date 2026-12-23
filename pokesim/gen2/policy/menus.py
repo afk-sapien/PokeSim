@@ -46,8 +46,8 @@ class MenuPart:
             self.result_ref = menu
             if result.completed:
                 self.refused_in_row = 0
-                if isinstance(menu, Buy):
-                    from ..errands import BUY_KEY
+                from ..errands import BUY_KEY, buys_ball
+                if isinstance(menu, Buy) and buys_ball(self.data, menu.item):
                     from ..standdown import forget
                     forget(self, BUY_KEY)
             elif getattr(menu, 'battle', False) and not isinstance(menu, Remedy) and not snapshot.in_battle:

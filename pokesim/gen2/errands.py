@@ -37,6 +37,11 @@ BUY_TRIES = 3
 _PUZZLES = {}
 
 
+def buys_ball(data, item):
+    """Whether ``item`` is a ball the ball trip buys, whose purchases are the ones it counts."""
+    return item in {data.items[name] for name in BALLS}
+
+
 def puzzle_maps(data):
     """Maps whose layout resets when left: ice floors, maps with two or more boulders, and the indoor
     or cave maps whose warps lead straight into one, such as the gym floor below the boulder holes."""
@@ -349,9 +354,9 @@ class Shop(Errand):
                 policy.interaction = None
                 return Action('b', 8, 36)
             buy = Buy(item, min(amount, affordable), dict(snapshot.items).get(item, 0))
-            # A press the refusal block holds back is no new try, and a purchase that completes clears the
-            # count (MenuPart.menu_step).
-            if (item in {policy.data.items[name] for name in BALLS} and policy.allowed(buy, snapshot)
+            # A press the refusal block holds back is no new try, and a ball purchase that completes clears
+            # the count (MenuPart.menu_step).
+            if (buys_ball(policy.data, item) and policy.allowed(buy, snapshot)
                     and exhausted(policy, BUY_KEY, BUY_TRIES + 1)):
                 stand_down(policy, BUY_KEY)
                 self.drop()

@@ -135,6 +135,15 @@ def test_a_purchase_that_keeps_failing_stands_the_ball_trip_and_its_hunt_down(ru
     assert run.decide() == 'buy_balls'
 
 
+def bought(run, buy):
+    """End the purchase ``buy`` as one the clerk served."""
+    buy.step = lambda snapshot, mem: 'b'
+    buy.result = SimpleNamespace(completed=True)
+    run.policy.menu = buy
+    type(run.policy).menu_step(run.policy, run.snapshot, None)
+    run.policy.menu = run.policy.interaction = None
+
+
 def test_a_purchase_that_works_clears_the_failed_tries(run):
     policy, snapshot = run.policy, run.snapshot
     for _ in range(3 * errands.BUY_TRIES):
@@ -143,7 +152,19 @@ def test_a_purchase_that_works_clears_the_failed_tries(run):
         policy.shop.offer(policy, snapshot, empty=True)[1]()
         policy.shop.act(policy, snapshot)
         assert isinstance(policy.menu, Buy)
-        policy.menu.step = lambda snapshot, mem: 'b'
-        policy.menu.result = SimpleNamespace(completed=True)
-        type(policy).menu_step(policy, snapshot, None)
-        policy.menu = policy.interaction = None
+        bought(run, policy.menu)
+
+
+def test_a_potion_bought_between_failed_ball_purchases_keeps_their_count(run, data):
+    policy, snapshot = run.policy, run.snapshot
+    presses = 0
+    for _ in range(10):
+        if run.decide() != 'buy_balls':
+            break
+        policy.shop.offer(policy, snapshot, empty=True)[1]()
+        policy.interaction, policy.menu = 'buy_balls', None
+        policy.shop.act(policy, snapshot)
+        presses += isinstance(policy.menu, Buy)
+        bought(run, Buy(data.items['POTION'], 1, 0))
+    assert presses == errands.BUY_TRIES
+    assert run.decide() == 'collection_wait'
