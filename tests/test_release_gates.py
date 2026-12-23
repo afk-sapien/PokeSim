@@ -399,7 +399,7 @@ class GitHub:
 
     def __init__(self, monkeypatch, runs, jobs, compare='identical', logs=None):
         self.runs, self.jobs, self.compare, self.logs = runs, jobs, compare, logs or {}
-        self.published, self.reruns, self.paths, self.tools = None, [], [], {}
+        self.published, self.reruns, self.paths, self.tools, self.earlier = None, [], [], {}, {}
         monkeypatch.setattr(release, 'request', self.request)
         monkeypatch.setattr(release, 'utcnow', lambda: NOW)
 
@@ -413,7 +413,8 @@ class GitHub:
         if found := re.match(r'repos/o/r/actions/workflows/([\w.-]+)/runs\?', path):
             body = {'workflow_runs': [run for run in self.runs if run['path'].endswith('/' + found[1])]}
         elif found := re.match(r'repos/o/r/actions/runs/(\d+)/jobs\?', path):
-            body = {'jobs': self.jobs[int(found[1])]}
+            # filter=all adds the jobs of the attempts before the newest one.
+            body = {'jobs': self.jobs[int(found[1])] + ('filter=all' in path) * self.earlier.get(int(found[1]), [])}
         elif found := re.fullmatch(r'repos/o/r/commits/(\w{40})', path):
             body = {'parents': [{'sha': self.parents[found[1]]}]}
         elif found := re.fullmatch(r'repos/o/r/contents/tools/release\.py\?ref=(\w{40})', path):
@@ -593,8 +594,12 @@ def installs(*replaced):
     return [named.get(item['name'], item) for item in complete('python-install.yml')]
 
 
-def ordinary(jobs):
-    return release.judge('python-install.yml', jobs, ordinary=True)
+def ordinary(jobs, failed=frozenset()):
+    return release.judge('python-install.yml', jobs, failed=failed)
+
+
+def deploy_gate():
+    return release.Gate('o/r', SHA, 'unused', ordinary=True).workflow('python-install.yml')
 
 
 @pytest.mark.parametrize('label', ['macos-15', 'macos-15-intel', 'windows-latest'])
@@ -603,7 +608,7 @@ def test_an_ordinary_deploy_passes_without_a_macos_or_windows_job_that_got_no_ru
     state, reason, _ = ordinary(jobs)
     assert state == 'ok' and reason.endswith(f'no runner for: {MAC}=cancelled')
     GitHub(monkeypatch, [run_of(7, 'python-install.yml', attempt=3)], {7: jobs})
-    deploy = release.Gate('o/r', SHA, 'unused', ordinary=True).workflow('python-install.yml')
+    deploy = deploy_gate()
     assert deploy[0] == 'ok' and MAC in deploy[1]
     # Every other use of the gate, a public release among them, still needs the job.
     assert gate().workflow('python-install.yml')[0] == 'stop'
@@ -634,6 +639,61 @@ def test_an_ordinary_deploy_still_refuses_a_missing_job_and_a_gate_job_that_fail
     jobs = installs(off_linux(no_runner(MAC)))
     assert ordinary([item for item in jobs if item['name'] != INTEL])[0] == 'fail'
     assert ordinary(installs())[0] == 'fail'
+
+
+@pytest.mark.parametrize('conclusion', ['failure', 'cancelled', 'timed_out'])
+def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_an_earlier_attempt(monkeypatch, conclusion):
+    github = GitHub(monkeypatch, [run_of(7, 'python-install.yml', attempt=2)], {7: installs(off_linux(no_runner(MAC)))})
+    github.earlier[7] = installs(off_linux({**ran_and_failed(MAC, 11), 'conclusion': conclusion}))
+    state, reason, _ = deploy_gate()
+    assert state == 'stop' and MAC in reason
+    # An earlier attempt that got no runner either, or a failure of another job that then passed, is no failure of it.
+    github.earlier[7] = installs(off_linux(no_runner(MAC)), off_linux(ran_and_failed(INTEL, 12), 'macos-15-intel'))
+    assert deploy_gate()[0] == 'ok'
+
+
+@pytest.mark.parametrize('failed_run', [8, 9])
+def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_another_run(monkeypatch, failed_run):
+    jobs = {run: installs(off_linux(ran_and_failed(MAC, 11) if run == failed_run else no_runner(MAC))) for run in (8, 9)}
+    GitHub(monkeypatch, [run_of(run, 'python-install.yml', attempt=2) for run in jobs], jobs, logs={11: ['FAILED it']})
+    assert deploy_gate()[0] == 'stop'
+
+
+def test_an_ordinary_deploy_of_a_page_change_judges_the_commit_before_it_the_same_way(monkeypatch):
+    before = 'b' * 40
+    skips = release.WEB_SKIPS['python-install.yml']
+    pages = [{**item, 'conclusion': 'skipped'} if item['name'].split(' (')[0] in skips else item
+             for item in complete('python-install.yml')]
+    github = GitHub(monkeypatch, [run_of(9, 'python-install.yml'), {**run_of(7, 'python-install.yml', attempt=2),
+                                                                    'head_sha': before}],
+                    {9: pages, 7: installs(off_linux(no_runner(MAC)))})
+    github.parents = {SHA: before}
+    state, reason, _ = deploy_gate()
+    assert state == 'ok' and f'no runner for: {MAC}' in reason
+    github.earlier[7] = installs(off_linux(ran_and_failed(MAC, 11)))
+    assert deploy_gate()[0] == 'stop'
+
+
+def test_the_ordinary_deploy_flag_reaches_the_gate_and_the_log_names_the_job(monkeypatch, capsys):
+    GitHub(monkeypatch, [run_of(6), run_of(7, 'python-install.yml', attempt=3)],
+           {6: complete('ci.yml'), 7: installs(off_linux(no_runner(MAC)))})
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    command = ['check-gates', '--repo', 'o/r', '--sha', SHA]
+    with pytest.raises(SystemExit):
+        release.main(command)
+    capsys.readouterr()
+    release.main([*command, '--ordinary-deploy'])
+    out = capsys.readouterr().out
+    assert f'no runner for: {MAC}=cancelled' in out and f'All required checks passed for {SHA}' in out
+
+
+@pytest.mark.parametrize('extra', [['--event', 'pull_request'], ['--tree', '.'], ['--release', 'v0.7.14']])
+def test_only_a_deploy_of_main_may_miss_a_job_with_no_runner(monkeypatch, extra):
+    monkeypatch.setattr(release, 'request', lambda *_: pytest.fail('the gate asked GitHub'))
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--ordinary-deploy', *extra])
+    assert stopped.value.code not in (0, None)
 
 
 def test_on_main_the_gate_leaves_rerun_failed_main_two_minutes_first(monkeypatch):

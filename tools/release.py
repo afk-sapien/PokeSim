@@ -781,10 +781,11 @@ def failed_line(repo, job_id, token):
     return error
 
 
-def jobs_of(repo, run_id, token):
+def jobs_of(repo, run_id, token, attempts='latest'):
+    """The jobs of a run's newest attempt, or of every attempt with attempts='all'."""
     jobs, page = [], 1
     while True:
-        batch = api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={page}', token)['jobs']
+        batch = api(f'repos/{repo}/actions/runs/{run_id}/jobs?filter={attempts}&per_page=100&page={page}', token)['jobs']
         jobs.extend(batch)
         if len(batch) < 100:
             return jobs
@@ -835,11 +836,12 @@ def own_lists(repo, sha, token):
     return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
 
 
-def judge(workflow, jobs, pull_request=False, lists=None, ordinary=False):
+def judge(workflow, jobs, pull_request=False, lists=None, failed=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    ``lists`` is what own_lists read for the run's commit, by default this file's own. ``ordinary`` is an
-    ordinary deploy, which passes without a job that is spare and names it in the reason.
+    ``lists`` is what own_lists read for the run's commit, by default this file's own. ``failed`` is given
+    only for an ordinary deploy: the names of the jobs that ran and failed in any attempt or run of the
+    commit. Such a deploy passes without a job that is spare and not among them, and the reason names it.
 
     state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
     failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
@@ -862,7 +864,7 @@ def judge(workflow, jobs, pull_request=False, lists=None, ordinary=False):
     causes = [job for job in bad if not job['name'].endswith(' gate')] or bad
     listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
     missed = ''
-    if causes and ordinary and all(spare(job) for job in causes):
+    if causes and failed is not None and all(spare(job) and job['name'] not in failed for job in causes):
         causes, missed = [], ', no runner for: ' + listed
     if causes:
         if all(runner_fault(job) for job in causes):
@@ -914,6 +916,11 @@ class Gate:
             raise
         return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
 
+    def ran_and_failed(self, runs):
+        """The names of the jobs that got a runner and did not pass, in any attempt of these runs."""
+        return {job['name'] for run in runs for job in jobs_of(self.repo, run['id'], self.token, 'all')
+                if job['conclusion'] not in (None, 'success', 'skipped') and not runner_fault(job)}
+
     def workflow(self, workflow, sha=None):
         """Return (state, reason, url): state is ok, wait or stop.
 
@@ -936,8 +943,10 @@ class Gate:
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue
-            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists,
-                                          self.ordinary)
+            jobs = jobs_of(self.repo, run['id'], self.token)
+            state, reason, failed = judge(workflow, jobs, self.pull_request, lists)
+            if state == 'fault' and self.ordinary:
+                state, reason, failed = judge(workflow, jobs, self.pull_request, lists, self.ran_and_failed(runs))
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
@@ -1009,13 +1018,16 @@ def check_release_gates(arguments):
     --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
     requires must pass. Runs still going are awaited. With --release the release must also be published. With
     --ordinary-deploy, which only tools/deploy_host.sh passes, a macOS or Windows job that got no runner is
-    named and does not refuse. Every Linux job must still pass, and a job that ran and failed still refuses.
+    named and does not refuse. Every Linux job must still pass, and so must that job have never run and failed
+    in another attempt or run of the commit.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
     main, in push mode; and at the deadline. On main it first leaves Rerun failed main 120 s to rerun a failed
     first attempt.
     """
+    if arguments.ordinary_deploy and (arguments.event != 'push' or arguments.tree):
+        sys.exit('--ordinary-deploy is only for a deploy of a commit on main, not a pull request or a release tree')
     token = github_token()
     deadline = time.monotonic() + arguments.timeout
     if arguments.tree:
