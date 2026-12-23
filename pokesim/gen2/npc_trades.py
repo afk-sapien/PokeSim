@@ -246,7 +246,11 @@ class Trade:
     exit_steps: int = 0
     member: str | None = None
 
-    def leave(self):
+    def giving_up(self, snapshot):
+        """Whether the partner can still be handed over by this task's next press."""
+        return not self.exit_steps and tracked(self, snapshot) is not None
+
+    def back_out(self):
         """Back out of the conversation with B, which answers NO and closes the party list."""
         self.exit_steps = self.exit_steps or 1
 

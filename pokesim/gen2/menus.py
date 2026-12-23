@@ -261,6 +261,10 @@ class CoreTask:
             return None
         return 'wait' if resting else 'b'
 
+    def back_out(self):
+        """Stop the shortcut and leave every menu with B, which answers NO to a question on the way."""
+        self.phase = 'exit'
+
     def key(self):
         """What the task asks for, so a refused request is not repeated at once."""
         return (type(self).__name__, *(getattr(self, field.name) for field in fields(self) if not field.kw_only
@@ -609,6 +613,10 @@ class Release(CoreTask):
     def spare(self, snapshot):
         mon = next((mon for mon in snapshot.stored if mon.box == self.box and mon.position == self.position), None)
         return mon is not None and not mon.egg and [mon.species, mon.trainer_id, list(mon.dvs)] == self.member
+
+    def giving_up(self, snapshot):
+        """Whether the spare can still be let go by this task's next press."""
+        return self.phase != 'exit' and self.spare(snapshot)
 
     def finished(self, snapshot):
         return snapshot.active_box != self.box or not self.spare(snapshot)

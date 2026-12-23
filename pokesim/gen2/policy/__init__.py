@@ -18,7 +18,8 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose, close_pc, restore)
+                     Release, Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose,
+                     close_pc, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
@@ -70,11 +71,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.backing_out = False
         self.goal = None
         # The heal and supply errands (gen2/errands.py), the one the last errand decision picked, the
-        # step's journey pick, and whether this step reached the errand decision.
+        # step's journey pick, the pick of the step before, and whether this step reached the errand decision.
         from ...planning.errand import Trip
         from ..errands import Heal, Shop
         self.heal, self.shop, self.trip = Heal(), Shop(), Trip()
-        self.pick = None
+        self.pick = self.under = None
         self.decided = False
         self.menu = None
         self.talk_key, self.talk_frames = None, 0
@@ -279,13 +280,14 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         objects = self.nav.objects
         self.nav = Navigator(self.data)
         self.nav.objects = objects
+        self.pick = None
 
     def step(self, ctx):
         """The one action of a decision. ``ctx.sp`` is the CPU stack pointer, which Core's PC lists read
         to press through a <CONT> name, and ``ctx.clock`` the PlayClock frame the policy's waits count."""
         snapshot = ctx.snapshot
         self.clock = ctx.clock
-        self.pick, self.decided = None, False
+        self.under, self.pick, self.decided = self.pick, None, False
         self.ballot = self.pipeline_pick = None
         try:
             action = self._step(snapshot, ctx.mem, ctx.sp)
@@ -388,7 +390,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if snapshot.in_battle:
             self.mode = 'battle'
             return still.watch(self, snapshot, mem, self.battle(snapshot, mem))
-        if not ('┌' in snapshot.tiles[12] or snapshot.script_running):
+        # Textboxes cover the bottom six rows.
+        talking = '┌' in snapshot.tiles[12] or snapshot.script_running
+        if not talking:
             self.talk_key, self.talk_frames = None, 0
         # A script holds the pad while it runs and while it waits, as when a trainer walks up.
         self.nav.observe(snapshot, interrupted=movement_ignored(memory, self.data.game) is not None)
@@ -398,10 +402,15 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         starting = self.goal is not None and self.battle_starting(snapshot)
         # Each site that sets the goal from here on offers it on the step's ballot, and the goal is the
         # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
+        from ..npc_trades import Trade
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        if starting:
-            self.goal = journey_goal = ballot.offer(self.goal, 'current', self.story_candidate(self.goal, 'current'))
+        # An open menu or a talk runs to its end under the journey goal it began with. A release or an in-game
+        # trade cannot be undone, so until it is done the plan is asked on every step and menu_step reads it fresh.
+        giving_up = isinstance(self.menu, (Release, Trade)) and self.menu.giving_up(snapshot)
+        kept = self.goal if starting else self.under if (self.menu or talking) and not giving_up else None
+        if kept is not None:
+            self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
         else:
             self.goal = journey_goal = self.journey(snapshot, mem)
         release = self.release_goal(snapshot, mem, releasing)
@@ -439,8 +448,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if self.goal.key == 'radio_card' and 'YES' in snapshot.text and 'NO' in snapshot.text:
             negative = any(word in snapshot.text for word in ('FLASH', 'CHARMANDER', 'APRIKORN', 'MARIE'))
             return Action(choose(snapshot.tiles, 'NO' if negative else 'YES', exact=True) or 'a', 8, 28)
-        # Textboxes cover the bottom six rows. Scripted walking is allowed to finish.
-        if '┌' in snapshot.tiles[12] or snapshot.script_running:
+        # Scripted walking is allowed to finish.
+        if talking:
             self.mode = 'conversation'
             # The nurse and every other talk on the way run under the heal, not the journey goal, so one
             # trip stays one goal and the restore lands inside it.

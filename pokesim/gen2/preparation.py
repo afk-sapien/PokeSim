@@ -288,6 +288,15 @@ class Preparation:
         policy.nav.regions.observe(snapshot.map, policy.nav.collision(snapshot, emu.pb.memory))
         policy.nav.observe(snapshot)
         if self.menu:
+            if isinstance(self.menu, Release) and self.menu.giving_up(snapshot):
+                # The policy does not plan during a preparation, so the plan is asked here before every press
+                # that could let the spare go. A menu the plan asks for is not wanted now.
+                from .release import may_release
+                policy.memory, policy.clock, policy.ballot = emu.pb.memory, emu.play_clock.frames, None
+                policy.journey(snapshot, mem)
+                policy.menu = None
+                if not may_release(policy, snapshot, self.menu.box, self.menu.position):
+                    self.menu.back_out()
             button = self.menu.step(snapshot, mem)
             if button:
                 return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)

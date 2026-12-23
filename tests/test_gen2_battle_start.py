@@ -61,10 +61,10 @@ def test_the_hunt_goal_carries_through_the_battle_transition(data, monkeypatch):
     assert policy.goal is hunt
 
 
-def test_other_scripts_still_replan(data, monkeypatch):
+def test_a_script_no_step_led_up_to_is_planned(data, monkeypatch):
     policy, snapshot, hunt, planned = policy_on_route(data, monkeypatch)
     policy.goal = hunt
-    # A script with no wild Pokémon chosen, such as a conversation, is planned as before.
+    # A script with no wild Pokémon chosen, such as a conversation, with no journey pick from the step before.
     snapshot.script_running = 255
     policy.step(PolicyContext(snapshot, policy.clock, Cartridge(data, wScriptRunning=255, wMapWidth=20)))
     assert planned == [10]
