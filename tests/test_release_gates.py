@@ -827,6 +827,51 @@ def test_an_ordinary_deploy_never_passes_a_ci_run_still_going(monkeypatch):
     assert release.Gate('o/r', SHA, 'unused', ordinary=True).workflow('ci.yml')[0] == 'wait'
 
 
+def test_an_ordinary_deploy_asks_again_about_a_macos_job_while_it_waits_for_ci(monkeypatch, capsys):
+    """Python install passes with a macOS job left while CI goes on. The job fails before CI ends."""
+    github = going_run(monkeypatch, unfinished(MAC, 'macos-15'))
+    github.runs.append(run_of(6, status='in_progress'))
+    github.jobs[6] = [unfinished('web', 'ubuntu-latest') if item['name'] == 'web' else item for item in complete('ci.yml')]
+    github.logs[11] = ['FAILED tests/test_x.py::test_y']
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+
+    def finish(_seconds):
+        github.runs[:] = [run_of(7, 'python-install.yml'), run_of(6)]
+        github.jobs.update({7: installs(off_linux(ran_and_failed(MAC, 11))), 6: complete('ci.yml')})
+
+    monkeypatch.setattr(release.time, 'sleep', finish)
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--ordinary-deploy'])
+    assert str(stopped.value) == f'Gate failed for python-install.yml at {SHA}.'
+    out = capsys.readouterr().out
+    assert 'python-install.yml: ok: run 7' in out and 'FAILED tests/test_x.py::test_y' in out
+
+
+@pytest.mark.parametrize('event', ['push', 'schedule', 'workflow_dispatch'])
+def test_an_ordinary_deploy_waits_for_another_run_only_until_it_lists_its_jobs(monkeypatch, event):
+    github = going_run(monkeypatch, unfinished(MAC, 'macos-15'))
+    github.runs.append(run_of(9, 'python-install.yml', event, status='queued'))
+    github.jobs[9] = []
+    assert deploy_gate()[0] == 'wait'
+    # Two runs that both have only macOS jobs left do not bring the wait back.
+    github.jobs[9] = installing(unfinished(MAC, 'macos-15'), unfinished(INTEL, 'macos-15-intel'))
+    assert deploy_gate()[0] == 'ok'
+
+
+def test_waiting_for_all_jobs_follows_the_newest_run_past_an_older_complete_one(monkeypatch):
+    github = GitHub(monkeypatch, [run_of(7, 'python-install.yml'), run_of(9, 'python-install.yml', status='in_progress')],
+                    {7: complete('python-install.yml'), 9: installing(unfinished(MAC, 'macos-15'))},
+                    logs={11: ['FAILED tests/test_x.py::test_y']})
+    ask = release.Gate('o/r', SHA, 'unused', ordinary=True, wait_all=True)
+    state, reason, _ = ask.workflow('python-install.yml')
+    assert state == 'wait' and 'run 9' in reason and MAC in reason
+    github.runs[1], github.jobs[9] = run_of(9, 'python-install.yml'), installs(off_linux(ran_and_failed(MAC, 11)))
+    state, reason, _ = ask.workflow('python-install.yml')
+    assert state == 'stop' and MAC in reason and 'FAILED tests/test_x.py::test_y' in reason
+    github.jobs[9] = complete('python-install.yml')
+    assert ask.workflow('python-install.yml')[0] == 'ok'
+
+
 def test_after_an_ordinary_deploy_the_gate_waits_for_the_jobs_it_left_and_reports_a_late_failure(monkeypatch, capsys):
     github = going_run(monkeypatch, unfinished(MAC, 'macos-15'))
     github.runs.append(run_of(6))

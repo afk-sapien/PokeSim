@@ -906,7 +906,8 @@ class Gate:
 
     def runs(self, workflow, sha):
         """The counted runs of one workflow for a commit, newest first. A pull request counts only its newest, since
-        its draft run skipped jobs that the run after the draft plays."""
+        its draft run skipped jobs that the run after the draft plays. So does --wait-all, since an older complete
+        run would hide a late failure in a newer one."""
         query = f'head_sha={sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
         runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?{query}', self.token)['workflow_runs']
         counted = sorted((run for run in runs if run['head_sha'] == sha and run['event'] == self.event
@@ -914,7 +915,7 @@ class Gate:
                           and run['head_repository']['full_name'] == self.repo
                           and (self.pull_request or run['head_branch'] == 'main')),
                          key=lambda run: run['id'], reverse=True)
-        return counted[:1] if self.pull_request else counted
+        return counted[:1] if self.pull_request or self.wait_all else counted
 
     def off_main(self):
         """Why the commit is not on main, or None when it is."""
@@ -953,13 +954,17 @@ class Gate:
     def unfinished(self, workflow, sha, run, lists):
         """Return why an ordinary deploy need not wait for a run still going, naming the jobs left, or None when
         it must. Only macOS or Windows jobs may be left, and none of them may have run and failed in any run of
-        the commit. A pool out of runners can hold such a job for half an hour."""
+        the commit. Another run still going that lists no jobs yet is awaited, since nothing in it can be judged.
+        A pool out of runners can hold such a job for half an hour."""
         if not self.ordinary:
             return None
         jobs = jobs_of(self.repo, run['id'], self.token)
         if not any(off_linux(job) and job['status'] != 'completed' for job in jobs):
             return None
-        state, reason, _ = judge(workflow, jobs, lists=lists, failed=self.failures(self.every_run(workflow, sha)))
+        runs = self.every_run(workflow, sha)
+        if any(other['status'] != 'completed' and not jobs_of(self.repo, other['id'], self.token) for other in runs):
+            return None
+        state, reason, _ = judge(workflow, jobs, lists=lists, failed=self.failures(runs))
         return reason if state == 'ok' else None
 
     def grace(self, run, attempts=1):
@@ -1069,8 +1074,9 @@ def check_release_gates(arguments):
     --release the release must also be published. With --ordinary-deploy, which only tools/deploy_host.sh
     passes, a macOS or Windows job that got no runner or is still going is named, and is neither refused nor
     awaited. Every Linux job must still pass, and so must that job have never run and failed in another attempt
-    or run of the commit. With --wait-all beside it, which the script passes after such a deploy, the jobs still
-    going are named and awaited, so a late failure shows.
+    or run of the commit. Here too all workflows must pass in the same round of asking. With --wait-all beside
+    it, which the script passes after such a deploy, only the newest run counts and the jobs still going are
+    named and awaited, so a late failure shows.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
@@ -1101,8 +1107,9 @@ def check_release_gates(arguments):
     pending = required = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
     shown = {}
     while True:
-        # A pull request that leaves draft starts new runs, so there every workflow must pass in the same round.
-        asked, pending = required if gate.pull_request else pending, []
+        # A pull request that leaves draft starts new runs, and a job an ordinary deploy left can still fail, so
+        # there every workflow must pass in the same round.
+        asked, pending = required if gate.pull_request or gate.ordinary else pending, []
         for item in asked:
             try:
                 state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
