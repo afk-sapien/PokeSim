@@ -1,5 +1,8 @@
 """Nickname vocabulary and bounded global customization without game-data imports."""
+import hashlib
 from functools import lru_cache
+
+from pokecore.dvs import shiny_bytes
 
 TRAINER_NAMES = (
     "ALEX", "ASH", "AVERY", "BLAIR", "CASEY", "CHARLIE", "DREW", "ELLIOT",
@@ -92,40 +95,64 @@ def _paired_names():
 POKEMON_NAMES = CURATED_NAMES + _paired_names()
 
 
-
-NICKNAME_FIELDS = ('nickname_prefixes', 'nickname_suffixes', 'nickname_names',
-                   'nickname_excluded_prefixes', 'nickname_excluded_suffixes', 'nickname_excluded_names')
+POOL_FIELDS = ('nickname_prefixes', 'nickname_suffixes', 'nickname_names',
+               'nickname_excluded_prefixes', 'nickname_excluded_suffixes', 'nickname_excluded_names')
+# The words that mark a shiny or perfect Pokémon's name. A saved list replaces its default, so a
+# user can empty it.
+SPECIAL_WORDS = {
+    'nickname_shiny_prefixes': ('SHINY', 'STAR', 'GLOW', 'SPARK', 'PRISM'),
+    'nickname_shiny_suffixes': ('SHINE', 'STAR', 'GLOW', 'SPARK', 'GLEAM'),
+    'nickname_perfect_prefixes': ('ACE', 'ELITE', 'PRIME', 'GOD', 'MAX'),
+    'nickname_perfect_suffixes': ('ACE', 'ELITE', 'PRIME', 'GOD', 'MAX'),
+}
+NICKNAME_FIELDS = (*POOL_FIELDS, *SPECIAL_WORDS)
 
 
 def nickname_defaults():
-    return {name: [] for name in NICKNAME_FIELDS}
+    return {name: list(SPECIAL_WORDS.get(name, ())) for name in NICKNAME_FIELDS}
 
 
 def validate_parts(values):
     if (not isinstance(values, dict) or not {'nickname_prefixes', 'nickname_suffixes'} <= set(values)
             or set(values) - set(NICKNAME_FIELDS)):
         raise ValueError('Provide nickname_prefixes and nickname_suffixes with supported nickname settings')
-    result = {}
-    for field, parts in values.items():
-        full_names = field.endswith('_names')
-        maximum = 500 if full_names else 100
-        limit = NAME_LIMIT if full_names else 7
-        if not isinstance(parts, (list, tuple)) or len(parts) > maximum:
-            raise ValueError(f'Use at most {maximum} entries per nickname list')
-        cleaned = []
-        for part in parts:
-            if not isinstance(part, str):
-                raise ValueError('Nickname entries must be text')
-            part = part.strip().upper()
-            if not 1 <= len(part) <= limit or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' for c in part):
-                raise ValueError(f'Each nickname entry must contain 1 to {limit} letters A to Z')
-            if full_names and part in MENU_WORDS:
-                raise ValueError(f'{part} is a game menu word and would confuse the bot, pick another nickname')
-            if part not in cleaned:
-                cleaned.append(part)
-        result[field] = cleaned
     # A pool that leaves no names is allowed. It means the bot keeps every species name.
-    return result
+    return {field: validate_words(field, parts) for field, parts in values.items()}
+
+
+def validate_words(field, parts):
+    """The words of one nickname list in upper case, each once, or a ValueError for one the bot cannot type."""
+    full_names = field.endswith('_names')
+    maximum = 500 if full_names else 100
+    limit = NAME_LIMIT if full_names else 7
+    if not isinstance(parts, (list, tuple)) or len(parts) > maximum:
+        raise ValueError(f'Use at most {maximum} entries per nickname list')
+    cleaned = []
+    for part in parts:
+        if not isinstance(part, str):
+            raise ValueError('Nickname entries must be text')
+        part = part.strip().upper()
+        if not 1 <= len(part) <= limit or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' for c in part):
+            raise ValueError(f'Each nickname entry must contain 1 to {limit} letters A to Z')
+        if full_names and part in MENU_WORDS:
+            raise ValueError(f'{part} is a game menu word and would confuse the bot, pick another nickname')
+        if part not in cleaned:
+            cleaned.append(part)
+    return cleaned
+
+
+def saved_parts(registry):
+    """The nickname lists the Library saved, without any it never saved.
+
+    The marker words have their own key. A release before them refuses to start an adventure when
+    ``nickname_parts`` holds a field it does not know, so a rollback would stop them all.
+    """
+    return {**registry.setting('nickname_parts', {}), **registry.setting('nickname_markers', {})}
+
+
+def save_parts(registry, parts):
+    registry.set_setting('nickname_markers', {field: parts[field] for field in SPECIAL_WORDS})
+    registry.set_setting('nickname_parts', {field: parts[field] for field in POOL_FIELDS})
 
 
 @lru_cache(maxsize=16)
@@ -154,13 +181,57 @@ def configured_pool():
     from . import config
     if not getattr(config, 'NICKNAMES', True):
         return ()
-    return name_pool(*(tuple(getattr(config, key.upper(), ())) for key in NICKNAME_FIELDS))
+    return name_pool(*_configured(POOL_FIELDS))
+
+
+def _configured(fields):
+    from . import config
+    return tuple(tuple(getattr(config, field.upper(), ())) for field in fields)
+
+
+def special_kind(dvs):
+    """'shiny' or 'perfect' for the two stored DV bytes, by the badge's own rules, else None."""
+    if dvs is None:
+        return None
+    return 'shiny' if shiny_bytes(dvs) else 'perfect' if bytes(dvs) == b'\xff\xff' else None
+
+
+@lru_cache(maxsize=16)
+def _special_pool(marker_prefixes, marker_suffixes, pool_parts):
+    """A marker word joined to any word of the normal pool, never a name the normal pool can give."""
+    prefixes, suffixes, _, excluded_prefixes, excluded_suffixes, excluded_names = pool_parts
+    excluded = {*excluded_prefixes, *excluded_suffixes}
+    words = dict.fromkeys(word for word in (*NAME_PREFIXES, *prefixes, *NAME_SUFFIXES, *suffixes)
+                          if word not in excluded)
+    names = [marker + word for marker in marker_prefixes if marker not in excluded_prefixes for word in words]
+    names += [word + marker for marker in marker_suffixes if marker not in excluded_suffixes for word in words]
+    refused = {*MENU_WORDS, *excluded_names, *name_pool(*pool_parts)}
+    return tuple(dict.fromkeys(name for name in names if len(name) <= NAME_LIMIT and name not in refused))
+
+
+def special_name(dvs, ordinary, occupied=()):
+    """The name that shows a shiny or perfect Pokémon, or None to keep its ``ordinary`` name.
+
+    ``ordinary`` is the name already drawn for it. The choice hashes that name instead of drawing
+    again, so it repeats on a retry and every later ordinary name stays the same.
+    """
+    kind = special_kind(dvs)
+    if kind is None or not configured_pool():
+        return None
+    markers = _configured((f'nickname_{kind}_prefixes', f'nickname_{kind}_suffixes'))
+    pool = _special_pool(*markers, _configured(POOL_FIELDS))
+    choices = [name for name in pool if name not in occupied] or pool
+    if not choices:
+        return None
+    digest = hashlib.sha256(f'{kind}:{ordinary}'.encode()).digest()
+    return choices[int.from_bytes(digest, 'big') % len(choices)]
 
 
 def nickname_catalog(values):
     complete = {**nickname_defaults(), **values}
-    pool = name_pool(*(tuple(complete[key]) for key in NICKNAME_FIELDS))
+    pool = name_pool(*(tuple(complete[key]) for key in POOL_FIELDS))
     return {'prefixes': NAME_PREFIXES, 'suffixes': NAME_SUFFIXES, 'names': CURATED_NAMES,
+            'special': {field.removeprefix('nickname_'): words for field, words in SPECIAL_WORDS.items()},
             'available': len(pool), 'examples': list(pool[:8])}
 
 

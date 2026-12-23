@@ -21,9 +21,11 @@
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
-# python-install.yml passed, and a release version's GitHub release is published. --before-release drops only
-# that last check, so the owner can look at a release version on the host before it is public. It is refused
-# for a dev version, and it says UNRELEASED on its output and in its deploy.log line. It needs a passing smoke from
+# python-install.yml passed, and a release version's GitHub release is published. A commit after its version's
+# release, when the tag v<version> on GitHub names another commit, is an ordinary deploy without that last
+# check. --before-release drops only that check, so the owner can look at a release version on the host before
+# it is public. It is refused for a dev version and once the tag exists, and it says UNRELEASED on its output
+# and in its deploy.log line. A tag that cannot be read refuses the deploy. It needs a passing smoke from
 # tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
@@ -87,6 +89,19 @@ git -C "$ROOT" cat-file -e "$SHA^{commit}"
 RELEASE=$(git -C "$ROOT" show "$SHA:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
 VERSION=${VERSION:-$RELEASE}
 TAG=pokesim:$VERSION-local-$SHORT
+# The one place that says what this deploy is, read by the release check and the trial length below.
+# public: the version's tag on GitHub names this commit. waiting: that tag does not exist yet. ordinary:
+# the tag names another commit, or a dev version. An annotated tag lists its commit last, under ^{}.
+KIND=ordinary
+case $RELEASE in
+  *dev*) ;;
+  *) released=$(git -C "$ROOT" ls-remote origin "refs/tags/v$RELEASE" "refs/tags/v$RELEASE^{}" 2>/dev/null) \
+       || { echo "deploy: could not read the tag v$RELEASE from GitHub, refusing" >&2; exit 1; }
+     case $(echo "$released" | tail -1 | cut -f1) in
+       '') KIND=waiting ;;
+       "$SHA") KIND=public ;;
+     esac ;;
+esac
 # What deploy.log says after "deployed": empty, or that this build has no GitHub release yet.
 RELEASE_NOTE=
 if [ -n "$BEFORE_RELEASE" ]; then
@@ -94,6 +109,7 @@ if [ -n "$BEFORE_RELEASE" ]; then
     *dev*) echo "deploy: --before-release is for a release version, and $RELEASE has no release to wait for" >&2
            exit 2 ;;
   esac
+  [ "$KIND" = waiting ] || { echo "deploy: --before-release is refused, v$RELEASE is already public" >&2; exit 2; }
   RELEASE_NOTE=" UNRELEASED, before the v$RELEASE GitHub release (--before-release)"
 fi
 SCHEMA=$(git -C "$ROOT" show "$SHA:pokesim/app/registry.py" | sed -n 's/^SCHEMA = \([0-9]*\)$/\1/p' | head -1)
@@ -155,13 +171,11 @@ if [ -z "$ROLLBACK" ]; then
 fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
-# deployed. A release version also waits for its GitHub release to be published, unless --before-release.
-case $RELEASE in
-  *dev*) set -- ;;
-  *) set -- --release "v$RELEASE" ;;
-esac
-if [ -n "$BEFORE_RELEASE" ]; then
-  set --
+# deployed. A public or waiting one also needs its GitHub release published, unless --before-release.
+set --
+if [ -z "$BEFORE_RELEASE" ]; then
+  [ "$KIND" = ordinary ] || set -- --release "v$RELEASE"
+else
   echo "deploy: UNRELEASED: $SHORT deploys $RELEASE before its GitHub release v$RELEASE (--before-release);" \
     "every other gate still holds" >&2
 fi

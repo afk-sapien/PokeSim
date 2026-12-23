@@ -197,11 +197,12 @@ def test_full_names_and_exclusions_reach_the_effective_pool(monkeypatch):
 
 def test_an_empty_nickname_pool_is_accepted_and_long_full_names_are_rejected():
     import pytest
-    from pokesim.nicknames import CURATED_NAMES, NAME_PREFIXES, name_pool, nickname_defaults, validate_parts
+    from pokesim.nicknames import (CURATED_NAMES, NAME_PREFIXES, POOL_FIELDS, name_pool, nickname_defaults,
+                                   validate_parts)
     empty = validate_parts({**nickname_defaults(), 'nickname_excluded_prefixes': list(NAME_PREFIXES),
                             'nickname_excluded_names': list(CURATED_NAMES)})
     assert empty['nickname_excluded_names'] == list(CURATED_NAMES)
-    assert name_pool(*(tuple(value) for value in empty.values())) == ()
+    assert name_pool(*(tuple(empty[field]) for field in POOL_FIELDS)) == ()
     with pytest.raises(ValueError, match='1 to 10'):
         validate_parts({**nickname_defaults(), 'nickname_names': ['ELEVENABCDE']})
     result = validate_parts({**nickname_defaults(), 'nickname_names': ['TENLETTERS']})
@@ -211,9 +212,9 @@ def test_an_empty_nickname_pool_is_accepted_and_long_full_names_are_rejected():
 def nickname_mode(monkeypatch, mode):
     """Set up nicknames as on with no saved pool, off, or on with a saved pool that leaves nothing."""
     from pokesim import config
-    from pokesim.nicknames import CURATED_NAMES, NAME_PREFIXES, NICKNAME_FIELDS
-    for field in NICKNAME_FIELDS:
-        monkeypatch.setattr(config, field.upper(), ())
+    from pokesim.nicknames import CURATED_NAMES, NAME_PREFIXES, nickname_defaults
+    for field, words in nickname_defaults().items():
+        monkeypatch.setattr(config, field.upper(), tuple(words))
     monkeypatch.setattr(config, 'NICKNAMES', mode != 'off')
     if mode == 'empty':
         monkeypatch.setattr(config, 'NICKNAME_EXCLUDED_PREFIXES', NAME_PREFIXES)

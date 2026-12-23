@@ -20,8 +20,8 @@ def gift(memory, data, species, seed, box, position):
 
     With nicknames off or an empty pool, the gift keeps its species name.
     """
-    from ..nicknames import configured_pool
-    box_gift(memory, data, species, seed, box, position, nicknames=configured_pool() or None)
+    from ..nicknames import configured_pool, special_name
+    box_gift(memory, data, species, seed, box, position, nicknames=configured_pool() or None, special=special_name)
 
 
 class Gen2(Side):

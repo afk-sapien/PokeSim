@@ -121,6 +121,21 @@ def read_box_structs(memory, version, box=None):
                                egg=raw[1 + i] == EGG) for i in range(count))
 
 
+def named_dvs(mem):
+    """The two DV bytes of the Pokémon on the naming keyboard, or None when it cannot be told.
+
+    ``mem`` reads symbols, as :func:`memory_reader` returns. The games set ``wMonType`` before every
+    Pokémon keyboard: 0 names party slot ``wCurPartyMon``, 2 names the first Pokémon of the open box.
+    """
+    source = mem.byte('wMonType')
+    if source == 0:
+        slot = mem.byte('wCurPartyMon')
+        return mem.read('wPartyMons', 2, offset=slot * PARTY_STRUCT + 21) if slot < PARTY_CAPACITY else None
+    if source == 2:
+        return mem.read('sBox', 2, offset=22 + 21)
+    return None
+
+
 def read_box_counts(memory, version):
     """Pokémon count of each of the 14 boxes, and the active box index."""
     mem = memory_reader(memory, version)

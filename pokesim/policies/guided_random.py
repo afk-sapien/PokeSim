@@ -64,7 +64,7 @@ class GuidedRandomPolicy(Policy):
         s = ctx.snapshot
         self.still = self.stillness.frames(ctx)
         if ctx.mem is not None:
-            naming_action = self.naming.step(Screen(ctx.mem), s)
+            naming_action = self.naming.step(Screen(ctx.mem), s, ctx.mem)
             if naming_action is not None:
                 self.mode = "naming"
                 return [naming_action]

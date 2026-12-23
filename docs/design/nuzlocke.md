@@ -35,7 +35,7 @@ The core rules are always on in the mode:
 
 1. **A fainted Pokémon is dead.** It is never sent into battle, trained, traded or withdrawn again, and it goes to the dead box at the next PC. A Center still heals it, but the ledger keeps it dead by its identity (trainer ID, DVs and species, as `mon_identity` builds it).
 2. **First encounter per area.** The first wild battle in an area spends that area, whatever comes of it: a catch, a flee, a knockout or a loss. Areas met before the first Poké Ball is in the bag stay open.
-3. **Every catch gets a nickname.** The `nicknames` setting is forced on and covers the starter, gifts and trades too (`nicknames.configured_pool`, `pokesim/nicknames.py:149`). Create refuses a run whose name pool is empty.
+3. **Every catch gets a nickname.** The `nicknames` setting is forced on and covers the starter, gifts and trades too (`nicknames.configured_pool`, `pokesim/nicknames.py:160`). Create refuses a run whose name pool is empty.
 
 An area is a place named on the town map, so Mt. Moon's three floors are one area. Fishing, surfing and grass in one area share its one encounter.
 

@@ -11,7 +11,7 @@ import pytest
 
 from pokesim.cartridges import supported_names
 from tools.check_container import compose_command, compose_environment
-from tools.release import installed_version
+from tools.release import package_version
 
 ROOT = Path(__file__).resolve().parents[1]
 # install.sh is the Linux and macOS installer, so its tests skip on Windows only.
@@ -19,7 +19,7 @@ POSIX = pytest.mark.skipif(os.name == 'nt', reason='POSIX bootstrap tests run on
 
 
 def test_installers_select_the_current_release():
-    version = installed_version(ROOT)
+    version = package_version(ROOT)
     assert f'    version={version}\n' in (ROOT / 'install.sh').read_text(encoding='utf-8')
     assert f"$version = '{version}'\n" in (ROOT / 'install.ps1').read_text(encoding='utf-8')
 

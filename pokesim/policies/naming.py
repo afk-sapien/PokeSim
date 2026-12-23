@@ -1,5 +1,6 @@
 """Enter random, readable names using the game's normal naming menus."""
 import random
+from pokecore.gen1 import W_ENEMY_DVS, W_IS_IN_BATTLE
 from pokecore.naming import name_step
 
 from ..runtime.policy import Action
@@ -9,8 +10,19 @@ from pokecore.textmatch import ScreenText
 from ..nicknames import (
     POKEMON_NAMES as POKEMON_NAMES, CURATED_NAMES as CURATED_NAMES,
     NAME_LIMIT as NAME_LIMIT, NAME_PREFIXES as NAME_PREFIXES, NAME_SUFFIXES as NAME_SUFFIXES,
-    TRAINER_NAMES, configured_pool,
+    TRAINER_NAMES, configured_pool, special_name,
 )
+
+
+def _caught_dvs(mem):
+    """The DV bytes of the wild Pokémon being named, or None for a gift or starter.
+
+    A catch is named before its battle ends, while the enemy DVs are still the ones it keeps.
+    Outside a wild battle those bytes belong to an earlier Pokémon.
+    """
+    if mem is None or mem[W_IS_IN_BATTLE] != 1:
+        return None
+    return bytes((mem[W_ENEMY_DVS], mem[W_ENEMY_DVS + 1]))
 
 
 class NamingController:
@@ -34,8 +46,11 @@ class NamingController:
         self.target = data.get("target")
         self.subject = data.get("subject")
 
-    def step(self, scr, snapshot):
-        """Return one observed menu action, or None when naming is not needed."""
+    def step(self, scr, snapshot, mem=None):
+        """Return one observed menu action, or None when naming is not needed.
+
+        Without ``mem`` a shiny or perfect catch gets an ordinary name.
+        """
         text = ScreenText(scr.text.upper())
         if not scr.naming:
             self.target = self.subject = None
@@ -63,6 +78,9 @@ class NamingController:
                          getattr(config, 'RIVAL_NAME', '') if subject == 'rival' else '')
             self.target = preferred or self.rng.choice(choices or pool)
             self.used.add(self.target)
+            if subject == "pokemon" and (special := special_name(_caught_dvs(mem), self.target, occupied)):
+                self.target = special
+                self.used.add(special)
             self.subject = subject
 
         action = name_step(scr.rows, scr.cursor, self.target,

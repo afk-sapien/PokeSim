@@ -756,6 +756,7 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 }
 .nickname-builtins h3 { line-height: 1.3 }
 .nickname-builtins h3 { margin-bottom: var(--s2) }
+.nickname-builtins .nickname-fields { margin-block: var(--s3) }
 
 
 /* Backup actions share the same keys and stay together as the panel narrows. */

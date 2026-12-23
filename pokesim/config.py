@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pokecore.rom import KNOWN_ROM_SHA1 as KNOWN_ROM_SHA1
 
+from .nicknames import NICKNAME_FIELDS, SPECIAL_WORDS, validate_words
 from .yellow import YELLOW_NAME, YELLOW_SHA1
 
 # Gen 1 cartridges whose verified layout PokeSim reads. Yellow uses translated Red addresses.
@@ -26,6 +27,9 @@ NICKNAME_NAMES = tuple(filter(None, _env("NICKNAME_NAMES", "").split(",")))
 NICKNAME_EXCLUDED_PREFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_PREFIXES", "").split(",")))
 NICKNAME_EXCLUDED_SUFFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_SUFFIXES", "").split(",")))
 NICKNAME_EXCLUDED_NAMES = tuple(filter(None, _env("NICKNAME_EXCLUDED_NAMES", "").split(",")))
+# Unset keeps the default marker words. Set but empty means none, so those Pokémon get ordinary names.
+NICKNAME_SHINY_PREFIXES, NICKNAME_SHINY_SUFFIXES, NICKNAME_PERFECT_PREFIXES, NICKNAME_PERFECT_SUFFIXES = (
+    tuple(filter(None, _env(field.upper(), ",".join(words)).split(","))) for field, words in SPECIAL_WORDS.items())
 POLICY = _env("POLICY", "strategic")
 FAST_TEXT = _env("FAST_TEXT", "1") == "1"                  # force text speed FAST via wOptions
 BATTLE_ANIMATIONS = _env("BATTLE_ANIMATIONS", "1") == "1"  # 0 = turn battle animations off (faster)
@@ -101,6 +105,12 @@ def validate():
         raise ValueError("POLICY must be strategic, smart_random, or guided_random")
     if STARTER not in {"random", "bulbasaur", "charmander", "squirtle"}:
         raise ValueError("STARTER must be random, bulbasaur, charmander, or squirtle")
+    # Kept as checked, so a word written in lower case can be typed.
+    for field in NICKNAME_FIELDS:
+        try:
+            globals()[field.upper()] = tuple(validate_words(field, globals()[field.upper()]))
+        except ValueError as error:
+            raise ValueError(f"{field.upper()}: {error}") from error
     for name in ("FAST_TEXT", "BATTLE_ANIMATIONS", "VIEWER_ONLY"):
         if _env(name, "0") not in {"0", "1"}:
             raise ValueError(f"{name} must be 0 or 1")

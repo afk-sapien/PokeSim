@@ -381,6 +381,32 @@ def test_walking_reward_choice_validation():
             Manager.validate_adventure_settings({field: 'random-garbage'})
 
 
+# The fields a 0.7.16 worker knows. It refuses to start with any other under nickname_parts.
+RELEASED_NICKNAME_FIELDS = ('nickname_prefixes', 'nickname_suffixes', 'nickname_names', 'nickname_excluded_prefixes',
+                            'nickname_excluded_suffixes', 'nickname_excluded_names')
+
+
+def test_saved_marker_words_reach_workers_and_an_older_release_still_starts(client, monkeypatch):
+    client, manager = client
+    headers = login(client, manager)
+    monkeypatch.setattr(manager.supervisor, 'update_nicknames', lambda: [])
+    from pokesim.nicknames import SPECIAL_WORDS
+    payload = {'nickname_prefixes': ['SPICY'], 'nickname_suffixes': [], 'nickname_shiny_prefixes': ['RARE'],
+               'nickname_shiny_suffixes': []}
+    assert client.patch('/api/v1/settings', json=payload, headers=headers).status_code == 200
+    assert set(manager.registry.setting('nickname_parts')) == set(RELEASED_NICKNAME_FIELDS)
+    # A later save that names no marker words keeps them, the emptied list too.
+    plain = {'nickname_prefixes': ['SPICY'], 'nickname_suffixes': []}
+    assert client.patch('/api/v1/settings', json=plain, headers=headers).status_code == 200
+    expected = {**{field: list(words) for field, words in SPECIAL_WORDS.items()}, **payload}
+    monkeypatch.setattr(manager.supervisor.assets, 'rom_path', lambda rom_id: 'game.gb')
+    sent = []
+    manager.supervisor.sync_nicknames(SimpleNamespace(url='http://worker', request=lambda *args, **_: sent.append(args[2])))
+    for parts in (client.get('/api/v1/settings').json(), sent[0],
+                  manager.supervisor._settings('a' * 32, {'settings': {}, 'rom_id': 'rom'})):
+        assert {field: parts[field] for field in expected} == expected
+
+
 def test_global_nickname_settings_are_validated_persisted_and_reset(client, monkeypatch):
     client, manager = client
     headers = login(client, manager)
@@ -392,8 +418,8 @@ def test_global_nickname_settings_are_validated_persisted_and_reset(client, monk
     assert result.status_code == 200
     assert result.json()['pending'] == ['reconnecting']
     saved = manager.registry.setting('nickname_parts')
-    from pokesim.nicknames import nickname_defaults
-    assert saved == {**nickname_defaults(), 'nickname_prefixes': ['SPICY'], 'nickname_suffixes': ['GOOSE']}
+    assert saved == {**dict.fromkeys(RELEASED_NICKNAME_FIELDS, []),
+                     'nickname_prefixes': ['SPICY'], 'nickname_suffixes': ['GOOSE']}
     assert client.get('/api/v1/settings').json()['nickname_prefixes'] == ['SPICY']
     assert client.patch('/api/v1/settings', json={**payload, 'speed': 4}, headers=headers).status_code == 409
     assert client.patch('/api/v1/settings', json={**payload, 'nickname_prefixes': ['<script>']}, headers=headers).status_code == 409

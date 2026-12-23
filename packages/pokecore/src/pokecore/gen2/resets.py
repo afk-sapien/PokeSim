@@ -91,12 +91,14 @@ def reset_event(memory, data, flags):
     return tuple(changed)
 
 
-def box_gift(memory, data, species, seed, box, position, *, nicknames=None, ot='POKESIM'):
+def box_gift(memory, data, species, seed, box, position, *, nicknames=None, special=None, ot='POKESIM'):
     """Put a level 5 ``species`` in PC ``box`` (0 to 13) at ``position``, the next free slot.
 
     ``seed`` fixes the trainer ID and DVs. Moves are the last four it learns by level 5, with
     full PP and 70 happiness. The nickname is drawn from ``nicknames`` with the same generator,
-    or is the species name when ``nicknames`` is None. The Pokédex caught and seen bits are set.
+    or is the species name when ``nicknames`` is None. ``special(dvs, nickname)`` may replace the
+    drawn nickname from the two DV bytes, or return None to keep it.
+    The Pokédex caught and seen bits are set.
     Raises ValueError unless the box holds exactly ``position`` Pokémon.
     Reads ``data.species`` (``learnset``, ``growth``, ``name``), ``data.moves`` and ``data.charmap``.
     """
@@ -120,7 +122,11 @@ def box_gift(memory, data, species, seed, box, position, *, nicknames=None, ot='
 
     def encode(text):
         return bytes([alphabet.get(char, 0x7F) for char in text.upper()[:10]] + [0x50]).ljust(11, b'\x50')
-    nickname = encode(rng.choice(nicknames) if nicknames is not None else entry['name'])
+    name = entry['name']
+    if nicknames is not None:
+        name = rng.choice(nicknames)
+        name = special and special(bytes(raw[21:23]), name) or name
+    nickname = encode(name)
     mem = Memory(memory, data)
     name = 'sBox' if box == mem.byte('wCurBox') & 0x7F else f'sBox{box + 1}'
     if mem.byte(name) != position or not 0 <= position < 20:
