@@ -126,9 +126,9 @@ def test_required_jobs_are_exactly_the_jobs_of_the_workflow(workflow):
 
 
 FAST = {
-    'ci.yml': ['dependency-audit', 'lint', 'tests (3.12)', 'pokecore (3.12)', 'browser (1/4)', 'browser (2/4)', 'browser (3/4)',
+    'ci.yml': ['changes', 'dependency-audit', 'lint', 'web', 'tests (3.12)', 'pokecore (3.12)', 'browser (1/4)', 'browser (2/4)', 'browser (3/4)',
                'browser (4/4)', 'container (amd64)', 'ci gate'],
-    'python-install.yml': ['native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
+    'python-install.yml': ['changes', 'native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
 }
 # Out of draft, a pull request also runs the native tests on Intel macOS, the runner that failed on every
 # macOS or Windows break main found in December 2026.
@@ -408,6 +408,8 @@ class GitHub:
             body = {'workflow_runs': [run for run in self.runs if run['path'].endswith('/' + found[1])]}
         elif found := re.match(r'repos/o/r/actions/runs/(\d+)/jobs\?', path):
             body = {'jobs': self.jobs[int(found[1])]}
+        elif found := re.fullmatch(r'repos/o/r/commits/(\w{40})', path):
+            body = {'parents': [{'sha': self.parents[found[1]]}]}
         elif path.startswith('repos/o/r/compare/main...'):
             body = {'status': self.compare}
         elif path.startswith('repos/o/r/releases/tags/'):
@@ -442,6 +444,81 @@ def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monke
     github.runs = [run_of(6)]
     assert gate().workflow('ci.yml')[0] == 'stop'
     assert gate(pull_request=True).workflow('ci.yml')[0] == 'wait'
+
+
+SKIP_WHEN = "needs.changes.outputs.web_only != 'true'"
+PARENT = 'b' * 40
+
+
+def web_only_run(workflow, skipped='skipped'):
+    """The jobs of a main push that changed only pages. GitHub lists a skipped matrix job once."""
+    found = []
+    for key, item in load_workflow(workflow)['jobs'].items():
+        if item.get('if') == SKIP_WHEN:
+            found.append({**job(item.get('name', key), skipped), 'steps': []})
+    names = {item['name'].split(' (')[0] for item in found}
+    return [item for item in complete(workflow) if item['name'].split(' (')[0] not in names] + found
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_a_web_only_change_skips_exactly_the_jobs_the_gate_lets_it_skip(workflow):
+    jobs = load_workflow(workflow)['jobs']
+    skipped = {item.get('name', key).split(' (')[0] for key, item in jobs.items() if item.get('if') == SKIP_WHEN}
+    assert skipped == set(release.WEB_SKIPS[workflow])
+    assert all('changes' in item['needs'] for item in jobs.values() if item.get('if') == SKIP_WHEN)
+    # Nothing else has a condition, so a skipped job always means a change of only pages.
+    assert {key for key, item in jobs.items() if item.get('if', SKIP_WHEN) != SKIP_WHEN} == {'gate'}
+    assert set(jobs['gate']['needs']) == set(jobs) - {'gate'}
+
+
+def test_the_web_checks_still_run_for_a_web_only_change():
+    assert set(release.WEB_SKIPS['ci.yml']) == {'dependency-audit', 'pokecore', 'tests'}
+    text = json.dumps(load_workflow('ci.yml')['jobs']['web'])
+    assert all(check in text for check in ('npm run lint:css', 'tools/check_web.py', 'tools/check_docs.py'))
+
+
+@pytest.mark.parametrize(('results', 'web_only', 'passes'), [
+    ('success success', '', True), ('success skipped', 'true', True), ('success skipped', 'false', False),
+    ('success skipped', '', False), ('failure skipped', 'true', False), ('cancelled success', 'true', False)])
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+@pytest.mark.linux_host
+def test_the_gate_job_takes_a_skipped_job_only_for_a_web_only_change(workflow, results, web_only, passes):
+    step = load_workflow(workflow)['jobs']['gate']['steps'][0]
+    assert step['env'] == {'RESULTS': "${{ join(needs.*.result, ' ') }}",
+                           'WEB_ONLY': '${{ needs.changes.outputs.web_only }}'}
+    run = subprocess.run(['bash', '-e', '-c', step['run']], capture_output=True,
+                         env={'RESULTS': results, 'WEB_ONLY': web_only, 'PATH': '/usr/bin:/bin'})
+    assert (run.returncode == 0) is passes
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_a_web_only_main_commit_passes_only_with_the_commit_before_it(monkeypatch, workflow):
+    """Its run skipped the Python suite and the platforms, so a full run of the code it kept must have passed."""
+    before = {**run_of(10, workflow), 'head_sha': PARENT}
+    github = GitHub(monkeypatch, [run_of(11, workflow)], {10: complete(workflow), 11: web_only_run(workflow)})
+    github.parents = {SHA: PARENT}
+    assert gate().workflow(workflow)[0] == 'wait'
+    github.runs.append(before)
+    state, reason, _ = gate().workflow(workflow)
+    assert state == 'ok' and 'run 11' in reason and 'run 10' in reason
+    github.jobs[10] = swap(workflow, ran_and_failed(release.REQUIRED[workflow][0], 9))
+    github.logs[9] = ['FAILED tests/test_x.py::test_y']
+    assert gate().workflow(workflow)[0] == 'stop'
+
+
+@pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
+def test_a_web_only_run_with_a_failed_missing_or_other_skipped_job_does_not_pass(workflow):
+    jobs = web_only_run(workflow)
+    assert release.judge(workflow, jobs)[0] == 'web'
+    ran = [index for index, item in enumerate(jobs) if item['conclusion'] == 'success']
+    for index in ran:
+        rest = jobs[:index] + jobs[index + 1:]
+        assert release.judge(workflow, rest)[0] == 'fail', jobs[index]['name']
+        for conclusion in ('skipped', 'failure'):
+            assert release.judge(workflow, [*rest, {**jobs[index], 'conclusion': conclusion}])[0] == 'fail'
+    # Some skipped and some not is no web-only run.
+    assert release.judge(workflow, [{**item, 'conclusion': 'success'} if item is jobs[-1] else item
+                                    for item in jobs])[0] == 'fail'
 
 
 def test_a_runner_fault_is_rerun_once_and_stops_the_gate_if_it_stays(monkeypatch):

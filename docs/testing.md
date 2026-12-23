@@ -287,7 +287,7 @@ Checkouts and environments are kept in `data/replay-cache`, and runs and reports
 
 CI has no cartridges or private saves, so a pull request that changes bot, planner, policy,
 battle, overworld or game loop code runs the ladder gate and every stuck scenario locally before
-it merges. Push the branch, then run from its clean checkout:
+it merges. Run it once, on the final head after review, from that head's clean checkout:
 
 ```sh
 uv run --locked --extra dev python tools/preflight.py roms/

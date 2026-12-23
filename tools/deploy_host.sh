@@ -27,9 +27,11 @@
 # tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
-# building it again. The host's compose.yaml must be the one the trial ran. A rollback builds its image
-# here and needs no trial. The script copies the folder but its databases while the app runs, stops the
-# app, copies what changed and every database, starts the new image with up --wait and runs the smoke
+# building it again. The trial of a public release ran 30 minutes, any other 10. The host's compose.yaml
+# must be the one the trial ran. When DEPLOY_DIR has a pages folder, which tools/push_static.sh changes, a
+# deploy and a rollback fill pages/<commit> from the image and remove the older ones. A rollback builds
+# its image here and needs no trial. The script copies the folder but its databases while the app runs,
+# stops the app, copies what changed and every database, starts the new image with up --wait and runs the smoke
 # check, then archives the copy, tests the archive with gzip -t and removes the copy. If any step from
 # the stop to the smoke check fails, it puts .env back and starts the old image again, and the log says
 # when that start failed too. When the new image has started by then, the folder comes back from the
@@ -176,11 +178,12 @@ if ! python3 "$(dirname "$0")/live_soak.py" check "$SHA"; then
   exit 1
 fi
 
-# Only the image a trial ran for 30 minutes as a container on a copy of the live data is deployed. The
-# check prints the sha256 of the compose.yaml the trial ran, which the host must still have.
+# Only the image a trial ran for 10 minutes as a container on a copy of the live data is deployed, 30 for a
+# public release, which is when the gate above got --release. The check prints the sha256 of the compose.yaml
+# the trial ran, which the host must still have.
 COMPOSE_SHA=
 if [ -z "$ROLLBACK" ]; then
-  if ! COMPOSE_SHA=$(python3 "$(dirname "$0")/image_trial.py" check "$SHA" "$TAG"); then
+  if ! COMPOSE_SHA=$(python3 "$(dirname "$0")/image_trial.py" check ${1:+--public} "$SHA" "$TAG"); then
     echo "deploy: $SHORT has no passing image trial of $TAG, run tools/image_trial.py run --candidate $SHA, refusing" >&2
     exit 1
   fi
@@ -287,6 +290,22 @@ if [ "$free_kb" -lt "$need_kb" ]; then
   exit 1
 fi
 
+# With a pages folder the app serves pages/<its commit>, which tools/push_static.sh changes. The new image's
+# own pages wait here and move in after the stop, so what was pushed onto an older build never sits on it.
+if [ -d pages ]; then
+  rm -rf "pages/$SHA.new"
+  if ! { mkdir -p "pages/$SHA.new/static" \
+      && docker run --rm --entrypoint tar "$TAG" -C /usr/share/pokesim/source/pokesim/web/static -cf - . \
+        > "pages/$SHA.new/static.tar" \
+      && tar -xmf "pages/$SHA.new/static.tar" -C "pages/$SHA.new/static" && rm "pages/$SHA.new/static.tar" \
+      && [ -f "pages/$SHA.new/static/library.html" ] && echo "$SHA" > "pages/$SHA.new/commit" \
+      && chmod -R u+rwX,go+rX "pages/$SHA.new"; }; then
+    rm -rf "pages/$SHA.new"
+    log "refused: the pages of $TAG could not be read, so the app was not stopped"
+    exit 1
+  fi
+fi
+
 BACKUP=backups/pre-local-$SHORT-$TS.tar.gz
 COPY=backups/pre-local-$SHORT-$TS.copy
 cp .env ".env.bak-$TS-pre-local-$SHORT"
@@ -340,6 +359,9 @@ printf '{\n  "archive": "%s",\n  "writer_image": "%s",\n  "writer_revision": "%s
   "${BACKUP#backups/}" "$OLD" "$WRITER" "$TAG" "$SHA" > "${BACKUP%.tar.gz}.json" \
   || restore "the json beside backup $BACKUP was not written"
 sed -i "s|^POKESIM_IMAGE=.*|POKESIM_IMAGE=$TAG|" .env || restore "$TAG could not be set in .env"
+if [ -d pages ]; then
+  { rm -rf "pages/$SHA" && mv "pages/$SHA.new" "pages/$SHA"; } || restore "the pages of $TAG could not be put in place"
+fi
 docker compose up -d --wait || restore "the new image did not become healthy, copy $COPY" "$COPY"
 docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
   || restore "the smoke check failed, copy $COPY" "$COPY"
@@ -350,6 +372,9 @@ docker run --rm --cpu-shares 128 -v "$DIR":/w -w /w "$RSYNC" ionice -c 3 sh -c \
   || { log "deployed$RELEASE_NOTE, but backup $BACKUP was not written or does not pass gzip -t, so $COPY stays"; exit 1; }
 drop_copy || { log "deployed$RELEASE_NOTE, backup $BACKUP, but $COPY could not be removed"; exit 1; }
 log "deployed$RELEASE_NOTE, backup $BACKUP"
+for folder in pages/*; do
+  if [ -d "$folder" ] && [ "$folder" != "pages/$SHA" ]; then rm -rf "$folder"; fi
+done
 
 # Keep the 5 newest archives of every kind, the json files beside them, every rewind-undo copy and the images
 # that wrote the pre-* backups.

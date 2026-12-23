@@ -272,7 +272,7 @@ def fake_host(tmp_path, shas, running=None):
     until a build of it, runs what the copy helper runs here, runs the rm that removes a work folder here,
     runs the script AT_STOP
     names at the first compose stop, waits in compose stop until the file HOLD names exists, lists one
-    stale pokesim image, and
+    stale pokesim image, gives the folder IMAGE_PAGES names as the pages the app image holds, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
     for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. rsync
     logs each call, runs RSYNC_BEFORE_<n> in the folder before the n-th call, then runs and exits with
@@ -314,6 +314,7 @@ def fake_host(tmp_path, shas, running=None):
         '    echo 2 > app/app.sqlite; for end in journal wal shm; do echo 2 > app/app.sqlite-$end; done\n'
         '    [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
+        'echo " $* " | grep -q " --entrypoint tar pokesim:" && { tar -C "${IMAGE_PAGES:?}" -cf - .; exit; }\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " --entrypoint rm "; then\n'
         '  for last; do :; done\n  mount=$(echo " $* " | sed -n "s/.* -v \\([^ ]*\\):\\/p .*/\\1/p")\n'
         '  exec rm -rf "$mount/${last#/p/}"\nfi\n'
@@ -356,6 +357,65 @@ def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
     assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
     assert not (host / 'deploy.lock').exists()
+
+
+@pytest.fixture
+def paged(tmp_path, repo):
+    """A fake host whose app serves pages pushed onto the base commit, and the pages the new image holds."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    pushed, image = host / 'pages' / shas['base'], tmp_path / 'image'
+    for folder, text in ((pushed / 'static', 'pushed'), (image, 'image')):
+        folder.mkdir(parents=True)
+        (folder / 'library.html').write_text(text, encoding='utf-8')
+    (pushed / 'commit').write_text(shas['feature'] + '\n', encoding='utf-8')
+    return repo, shas, {**env, 'IMAGE_PAGES': str(image)}, host
+
+
+@pytest.mark.parametrize('rollback', [False, True])
+def test_a_deploy_and_a_rollback_serve_the_pages_of_their_own_image(paged, rollback):
+    repo, shas, env, host = paged
+    # Pages an earlier run of the same build had pushed onto it go too.
+    (host / 'pages' / shas['main'] / 'static').mkdir(parents=True)
+    (host / 'pages' / shas['main'] / 'static' / 'library.html').write_text('pushed', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), *(['--rollback-to'] if rollback else []), shas['main']], cwd=repo,
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert [folder.name for folder in (host / 'pages').iterdir()] == [shas['main']]
+    pages = host / 'pages' / shas['main']
+    assert sorted(path.name for path in pages.iterdir()) == ['commit', 'static']
+    assert (pages / 'static' / 'library.html').read_text(encoding='utf-8') == 'image'
+    assert (pages / 'commit').read_text(encoding='utf-8').strip() == shas['main']
+
+
+def test_a_failed_deploy_leaves_the_old_image_its_pushed_pages(paged):
+    repo, shas, env, host = paged
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, 'FAIL_HEALTH': '1'},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    pushed = host / 'pages' / shas['base']
+    assert (pushed / 'static' / 'library.html').read_text(encoding='utf-8') == 'pushed'
+    assert (pushed / 'commit').read_text(encoding='utf-8').strip() == shas['feature']
+
+
+def test_an_image_whose_pages_cannot_be_read_is_refused_before_the_stop(tmp_path, paged):
+    repo, shas, env, host = paged
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo,
+                            env={**env, 'IMAGE_PAGES': str(tmp_path / 'none')}, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'the app was not stopped' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'docker compose stop' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize(('seconds', 'args', 'passes'), [(600, [], False), (1800, [], True),
+                                                         (600, ['--before-release'], True)])
+def test_only_a_public_release_needs_the_30_minute_trial(tmp_path, repo, seconds, args, passes):
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True}, *args,
+                    trial=passing_trial(sha, seconds=seconds))
+    assert ('docker reached' in result.stderr) == passes
+    assert ('a public release needs 30' in result.stderr) != passes
 
 
 def test_a_deploy_before_release_ships_the_trial_image_of_the_exact_commit_and_marks_its_record(tmp_path, repo):
