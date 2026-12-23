@@ -1235,8 +1235,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.get('/api/v1/settings')
     def settings(request: Request):
-        from ..nicknames import nickname_defaults, nickname_catalog
-        parts = {**nickname_defaults(), **manager.registry.setting('nickname_parts', {})}
+        from ..nicknames import nickname_defaults, nickname_catalog, saved_parts
+        parts = {**nickname_defaults(), **saved_parts(manager.registry)}
         # Where the library lives on disk, and which commits run it, are for the person who runs the server.
         place = {'data_dir': str(manager.root), 'app_revision': build_info()['revision'],
                  'pages_revision': pages.pages_revision()} if request.state.actor.admin else {}
@@ -1245,11 +1245,11 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     @app.patch('/api/v1/settings')
     async def set_settings(request: Request):
         manager.check_available()
-        from ..nicknames import nickname_defaults
+        from ..nicknames import nickname_defaults, save_parts, saved_parts
         from .validation import validate_parts
         changes = validate_parts(await json_body(request))
-        parts = validate_parts({**nickname_defaults(), **manager.registry.setting('nickname_parts', {}), **changes})
-        manager.registry.set_setting('nickname_parts', parts)
+        parts = validate_parts({**nickname_defaults(), **saved_parts(manager.registry), **changes})
+        save_parts(manager.registry, parts)
         pending = await asyncio.to_thread(manager.supervisor.update_nicknames)
         return {**settings(request), 'pending': pending}
 

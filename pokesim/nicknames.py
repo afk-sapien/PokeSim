@@ -141,6 +141,20 @@ def validate_words(field, parts):
     return cleaned
 
 
+def saved_parts(registry):
+    """The nickname lists the Library saved, without any it never saved.
+
+    The marker words have their own key. A release before them refuses to start an adventure when
+    ``nickname_parts`` holds a field it does not know, so a rollback would stop them all.
+    """
+    return {**registry.setting('nickname_parts', {}), **registry.setting('nickname_markers', {})}
+
+
+def save_parts(registry, parts):
+    registry.set_setting('nickname_markers', {field: parts[field] for field in SPECIAL_WORDS})
+    registry.set_setting('nickname_parts', {field: parts[field] for field in POOL_FIELDS})
+
+
 @lru_cache(maxsize=16)
 def name_pool(prefixes=(), suffixes=(), full_names=(), excluded_prefixes=(), excluded_suffixes=(), excluded_names=()):
     """The names a pool gives. User parts add to the built-ins, so only exclusions can empty it.

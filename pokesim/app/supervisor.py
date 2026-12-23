@@ -19,6 +19,7 @@ import psutil
 
 from .. import stall_truth
 from ..downloads import DataDownloadError
+from ..nicknames import saved_parts
 from . import lifecycle
 from .errors import Conflict, NotReady, Refused
 from .loops import Loop
@@ -263,7 +264,7 @@ class Supervisor:
 
     def _settings(self, aid, adventure):
         settings = {**adventure['settings'],
-                    **self.registry.setting('nickname_parts', {}),
+                    **saved_parts(self.registry),
                     'speed': adventure['settings'].get('speed', 1),
                     'rom_path': str(self.assets.rom_path(adventure['rom_id'])),
                     'data_dir': str(self.registry.root / 'adventures' / aid),
@@ -689,7 +690,7 @@ class Supervisor:
     def sync_nicknames(self, child):
         if not child.url:
             return
-        parts = self.registry.setting('nickname_parts', {'nickname_prefixes': [], 'nickname_suffixes': []})
+        parts = {'nickname_prefixes': [], 'nickname_suffixes': [], **saved_parts(self.registry)}
         fingerprint = digest(parts)
         if getattr(child, 'nickname_settings', None) != fingerprint:
             child.request('POST', '/internal/nicknames', parts, timeout=5)
