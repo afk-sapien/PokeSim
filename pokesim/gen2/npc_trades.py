@@ -7,11 +7,14 @@ sets that bit before the trade animation, so a set bit means the trade has happe
 from dataclasses import dataclass, replace
 
 from .facts import facts
-from .menus import ChangeBox, Storage, choose, tracked
-from .release import NPC_TRADE_CLAIM as CLAIM, claim, unclaim
+from .ledger import fits
+from .menus import ChangeBox, Storage, Take, choose, tracked
+from .release import NPC_TRADE_CLAIM as CLAIM, SPECIES, claim, holds, partner, unclaim
 from pokecore.gen2.ram import Memory
 from pokecore.gen2.state import npc_trade_qualifies as qualifies
 from pokecore.gen2.tables import NPC_TRADES as TRADES, NpcTrade, npc_trades as trades  # noqa: F401  (re-exported)
+from pokecore.timecapsule import is_mail
+from ..runtime.ledger import pokemon_key
 from ..trade.preferences import AUTO, KEEP, protected
 from .field_keep import fetched, field_keep
 
@@ -32,35 +35,42 @@ def kept(policy):
 def guarded(mon, keys):
     """Whether the managed trade rule (trade.preferences.protected) keeps ``mon`` from every automatic
     trade: its key is in ``keys`` (kept), or it is shiny or has perfect DVs."""
-    from .release import holds
     return bool(protected(KEEP if holds(keys, mon) else AUTO, mon.dvs))
 
 
 def candidate(data, snapshot, trade, keys=frozenset()):
-    """The copy to hand over: an untouched party member or box copy that no plan depends on and the
-    managed trade rule lets go (guarded). A party member that alone knows a field move stays, and one the
-    policy would fetch a water HM partner for once it left goes only when no other copy can (field_keep)."""
+    """The copy to hand over: a party member or box copy that no plan depends on and the managed trade rule
+    lets go (guarded). A party member that alone knows a field move stays, and one the policy would fetch a
+    water HM partner for once it left goes only when no other copy can (field_keep). A held item comes off
+    first (arrive), so a copy whose item the bag has no room for stays, and one with mail, which is no bag item."""
     party, owned = snapshot.party, fetched(snapshot)
     choices = []
     for mon in party + snapshot.stored:
-        if not qualifies(mon, trade) or mon.held_item or guarded(mon, keys):
+        item = mon.held_item
+        if not qualifies(mon, trade) or guarded(mon, keys) or item and (is_mail(item) or not fits(data, snapshot, item)):
             continue
         refetched, sole = field_keep(data, party, mon, owned) if mon.box is None else (False, 0)
         if sole:
             continue
-        choices.append((refetched, mon.box is not None, mon.level, mon.box or 0, mon.position or 0, mon))
-    return min(choices, key=lambda row: row[:5])[-1] if choices else None
+        choices.append((refetched, bool(item), mon.box is not None, mon.level, mon.box or 0, mon.position or 0, mon))
+    return min(choices, key=lambda row: row[:6])[-1] if choices else None
 
 
 def worth_trading(policy, snapshot, trade):
+    """Whether the trade brings a species that is not owned yet, or another copy that was returned or that a plan
+    asks for and no spare copy covers, while a copy stays for every plan that needs the one handed over."""
+    from .collection import held_counts
+    if trade.give not in snapshot.owned:
+        return True
+    asked = policy.demand.get(trade.give, 0)
+    # A walking return reopens a trade because its Pokémon has no other source.
+    if (trade.give not in getattr(policy, 'returned', ())
+            and not (asked and held_counts(policy, snapshot)[trade.give] <= asked)):
+        return False
     # The count of Pokémon the person accepts is kept in the facts until the party or the boxes change.
     held = facts(policy).answer(('trade holdings', trade.index), (snapshot.party, snapshot.stored),
                                 lambda: sum(qualifies(mon, trade) for mon in snapshot.party + snapshot.stored))
-    if trade.give not in snapshot.owned or trade.give in getattr(policy, 'returned', ()):
-        # A walking return reopened this trade because its Pokémon has no other source.
-        return held - policy.demand.get(trade.request, 0) >= 1 if trade.give in snapshot.owned else True
-    spare = held - policy.demand.get(trade.request, 0)
-    return spare >= 2 or spare >= 1 and trade.request not in policy.collection.get('prerequisites', ())
+    return held > policy.demand.get(trade.request, 0)
 
 
 def wild(data, species):
@@ -138,7 +148,8 @@ def journey(policy, snapshot, mem, Goal):
         # Read here, for a trade worth making, since a read of the trade settings parses every one.
         keys = kept(policy)
         mon = facts(policy).answer(('trade candidate', trade.index),
-                                   (snapshot.party, snapshot.stored, keys, fetched(snapshot)),
+                                   (snapshot.party, snapshot.stored, keys, fetched(snapshot),
+                                    getattr(snapshot, 'pockets', None)),
                                    lambda: candidate(data, snapshot, trade, keys))
         if mon is None:
             continue
@@ -174,14 +185,18 @@ def arrive(policy, snapshot):
     if key == 'collection_npc_trade':
         if mon.box is not None:
             return 'b'
-        policy.menu = Trade(next(i for i, row in enumerate(snapshot.party) if row is mon), trade.index)
-        return 'a'
+        slot = next(i for i, row in enumerate(snapshot.party) if row is mon)
+        policy.menu = Take(slot, pokemon_key(mon)) if mon.held_item else Trade(slot, trade.index)
+        return 'wait' if mon.held_item else 'a'
     if mon.box is None:
         return 'b'
+    # Claimed before a slot is freed for it, so a hatching trip leaves that slot alone (partner_waits).
+    claim(policy.collection, CLAIM, mon)
     if len(snapshot.party) == 6:
-        from .breeding import carried
+        from .breeding import carried, hatch_spares
         party, owned = snapshot.party, fetched(snapshot)
-        slot = min(range(1, 6), key=lambda i: (
+        # A trainee or the holder of its item would be fetched straight back, so a member no plan needs goes first.
+        slot = next(iter(hatch_spares(policy, snapshot)), None) or min(range(1, 6), key=lambda i: (
             carried(policy, snapshot, party[i]), field_keep(policy.data, party, party[i], owned), party[i].egg,
             party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level))
         if snapshot.box_counts[snapshot.active_box] >= 20:
@@ -192,9 +207,17 @@ def arrive(policy, snapshot):
         else:
             policy.menu = Storage('DEPOSIT', slot, len(snapshot.party))
         return 'a'
-    claim(policy.collection, CLAIM, mon)
     policy.menu = ChangeBox(mon.box) if mon.box != snapshot.active_box else Storage('WITHDRAW', mon.position, len(snapshot.party))
     return 'a'
+
+
+def partner_waits(policy, snapshot):
+    """Whether the partner of a trade under way is still in the PC, so the next free party slot is its own. A
+    trade the watchdog set aside is not asked again for a while, and holds no slot meanwhile."""
+    from .standdown import rung_key, standing_down
+    copy = partner(policy.collection.get(CLAIM), policy.collection.get(CLAIM + SPECIES))
+    return (copy is not None and any(holds({copy}, mon) for mon in snapshot.stored)
+            and not standing_down(policy, rung_key('npc_trades')))
 
 
 def kept_back(policy, snapshot, task):

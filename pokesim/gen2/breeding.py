@@ -351,10 +351,12 @@ def hatching(policy, snapshot, Goal):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee waiting in the PC needs the party slot, so the eggs wait for it. The holder of the item its walk
-    # fetches comes out ahead of the eggs instead (hatch_arrive).
+    # A trainee waiting in the PC needs the party slot, so the eggs wait for it, and so does the partner of an
+    # in-game trade under way. The holder of the item its walk fetches comes out ahead of the eggs instead
+    # (hatch_arrive).
+    from .npc_trades import partner_waits
     project = state.get('training') or {}
-    if project and any(identity(mon) == project['identity'] for mon in getattr(snapshot, 'stored', ())):
+    if project and any(identity(mon) == project['identity'] for mon in stored) or partner_waits(policy, snapshot):
         return None
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
         # Once the holder is out the trip ends with the party full. The give makes the holder a spare, and
