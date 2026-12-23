@@ -894,27 +894,6 @@ def league_loop(policy, snapshot, Goal):
     return None
 
 
-def choice_key(row):
-    return f"{row['species']}:{row['map']}:{row['method']}"
-
-
-def hunt_candidates(choices):
-    """The arbiter's candidates for the hunt pick, for shadow mode only.
-
-    A species the Pokédex lacks, or one a request, prerequisite or carried item asks for, is worth a
-    new entry. Any other is a repeat. Frames are the walk there, MAP_FRAMES for each map crossing on its
-    route, and the wild battles the encounter chance says it takes, at the shared estimates in planning/cost.py.
-    """
-    candidates = []
-    for elsewhere, owned, rank, species, mid, method, row in choices:
-        crossings = rank - 50 / max(1, row['chance'])
-        kind = 'hunt new entry' if not owned else 'hunt repeat' if elsewhere else 'hunt request'
-        frames = crossings * MAP_FRAMES + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
-        candidates.append(Candidate(choice_key(row), Tier.PROGRESS, values.SMALL if kind == 'hunt repeat' else values.NEW_ENTRY,
-                                    frames, goal=kind))
-    return candidates
-
-
 # Frames of one map crossed on the way to a rung's goal, about thirty steps.
 MAP_FRAMES = 30 * FRAMES_PER_TILE
 # Frames a rung's work takes once its walk is over. A short errand is a talk, a gift, a pickup or a
@@ -1851,10 +1830,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
         if choices:
             target = dict(min(choices, key=lambda row: row[:-1])[-1], started=policy.decisions)
             target['expected'] = target_expected(policy, snapshot, target, distances.get(target['map'], 0) % 9999)
-            state['target'] = target = kinds.target(target)
-            shadow = getattr(policy, 'shadow', None)
-            if shadow is not None:
-                shadow.compare('hunt', lambda: hunt_candidates(choices), choice_key(target))
+            state['target'] = kinds.target(target)
         else:
             return None
     return hunt(policy, snapshot, Goal)

@@ -37,6 +37,9 @@ REPLAY = 'test_the_player_gets_going_again'
 GATE_TIMEOUT = '30m'
 REPLAY_MINUTES = 40
 SLOW_TIMEOUT = '20m'
+# Free memory in MB each part waits for in the load gate. Their peaks were 1,035 MB and 2,954 MB.
+GATE_MEMORY = '2000'
+REPLAY_MEMORY = '4000'
 CARTRIDGES = {'ROM_PATH': 'red.gb', 'BLUE_ROM_PATH': 'blue.gb', 'YELLOW_ROM_PATH': 'yellow.gb'}
 
 
@@ -194,6 +197,7 @@ def environment(roms):
 
 def run_gate(roms, env):
     """Plays the ladder gate, which takes the heavy load gate itself, and returns its exit code."""
+    env = {'POKESIM_LOAD_GATE_MEMORY': GATE_MEMORY, **env}
     command = ['timeout', GATE_TIMEOUT, sys.executable, str(ROOT / 'tools' / 'stage_ladder.py'), 'gate', str(roms),
                str(data_dir() / 'ladder')]
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
@@ -201,7 +205,8 @@ def run_gate(roms, env):
 
 def run_replays(env, junit):
     """Replays every private scenario in one pytest run under the heavy load gate and returns its exit code."""
-    env = dict(env, POKESIM_SCENARIO_TESTS='1', POKESIM_SCENARIOS=str(scenarios_dir()))
+    env = {'POKESIM_LOAD_GATE_MEMORY': REPLAY_MEMORY, **env, 'POKESIM_SCENARIO_TESTS': '1',
+           'POKESIM_SCENARIOS': str(scenarios_dir())}
     # One fixture plays every replay before the first test ends, about 11 minutes and longer with each replay
     # added, so the run's stall limit sits 5 minutes under the timeout in place of its 15 minute default. A hang
     # then prints its stacks before the timeout ends the run.

@@ -463,6 +463,8 @@ def test_a_party_member_trains_when_its_stronger_copy_cannot_leave_the_box(monke
     stronger = StoredMon(1, 0, 0x08, 30, 'BOX', (33, 0, 0, 0), 0, (15,) * 5, (0,) * 5, 1)
     s = replace(s, party=(lead, *keepers), box_counts=(20, 1) + (0,) * 10,
                 stored_pokemon=((1, 0x08, 30, 'BOX'),), stored_details=(stronger,))
+    # A linked adventure lacks Slowbro, so the PC keeps both copies.
+    p.collection.set_demand({80: 1})
     trained = []
     goal = p.collection.goal
     def spy(snapshot, project=None, appearances=None):

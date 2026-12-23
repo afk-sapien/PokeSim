@@ -196,12 +196,6 @@ class StrategicPolicy(Policy):
     # The emulator's progress_events.GoalWatch, where a catch kept for an improve reason is noted.
     goal_watch = None
 
-    @property
-    def shadow(self):
-        """The shadow arbiter, which the collection holds so that it outlives a reload."""
-        collection = getattr(self, 'collection', None)
-        return getattr(collection, 'shadow', None)
-
     def __init__(self, seed=None, starter=None):
         self.seed = seed
         self.rng = random.Random(seed)
@@ -1245,13 +1239,8 @@ class StrategicPolicy(Policy):
         self.decided = True
         choice.commit()
         self.committing = None
-        shadow = self.shadow
-        if shadow is not None:
-            # The decision is the pipeline's, and the shadow keeps its record for the gate and the replays.
-            # It reads the project after the commit, so a project this step starts is one decision, not two.
-            decision = shadow.weigh('pipeline', lambda: choice.decision, goal.key,
-                                    (self.collection.project or {}).get('key'), s.frame)
-            self.pipeline_pick = decision.record() if decision is not None else None
+        # The trace's decide record names the pick, its source and the rule that made it.
+        self.pipeline_pick = choice.decision.record()
         if self.next_goal and self.next_goal['id'] == goal.key:
             next_badge = next((row['title'] for row in self.journey if not row['done']), 'Celebrate the Champion victory')
             self.next_goal = {'id': 'milestone', 'title': next_badge}

@@ -28,7 +28,6 @@ from ..planning import arbiter, catalogue, decide, pin, throws
 from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
-from ..planning.shadow import Shadow
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
 from ..planning.monitor import CONTINUE, ProgressEvent
@@ -154,8 +153,8 @@ def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
             values.full_chance(chance, tries))
 
 
-def shadow_kind(project):
-    """The kind of a project for the audit's share by chosen kind."""
+def project_kind(project):
+    """The kind of a project as an offer, which decides what may replace it while it is under way (planning/decide.py)."""
     kind = category(project)
     if kind == 'collection':
         return 'collection quality' if project.get('dv_hunt') else 'collection repeat' if (
@@ -340,7 +339,7 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None, bound=
     else:
         frames = kind_frames(project, wild)
     frames += (travel or 0) * FRAMES_PER_TILE
-    return Candidate(project.get('key', method), tier, value, frames, goal=shadow_kind(project))
+    return Candidate(project.get('key', method), tier, value, frames, goal=project_kind(project))
 
 
 def boxed_trainee(project):
@@ -833,6 +832,15 @@ def training_family(sid):
     return sorted(family)
 
 
+def level_stages(sid):
+    """The Pokédex numbers of every species levels may still turn ``sid`` into, the last stage last, or its own
+    when none is left or it refuses to evolve."""
+    later = [] if dex(sid) in REFUSES_EVOLUTION else [other for other in training_family(sid) if other != sid]
+    # The family is in internal id order. A later stage has fewer stages ahead.
+    later.sort(key=lambda other: -len(training_family(other)))
+    return [dex(other) for other in later] or [dex(sid)]
+
+
 def enters_day_care(mon):
     """Whether ``mon``, a party or storage row, may walk to 100 at the Day Care: below 100, holding no HM
     move, with no level evolution left, and knowing every move its learnset still teaches. The Day Care
@@ -918,8 +926,6 @@ class Collection:
         self.marathon_records = {}
         self.activity_events = []
         self.marathon_previous = None
-        # The arbiter's picks beside the director's, for the log and the replay audit. Never saved.
-        self.shadow = Shadow()
         # The key of the project the pick last started, its arbiter candidate and the candidates it was
         # weighed with, by key, which the overworld decision weighs the project under way by. Never saved.
         self.weighed = None
@@ -1051,9 +1057,10 @@ class Collection:
         A copy at the Day Care comes back at 100 once the purse covers its fee over tm_shop.RESERVE.
         With the Day Care empty, a boxed copy that enters_day_care goes in: first one no machine lets
         train, then the slowest to 100 by battle frames, then one whose family is short of its credit. A
-        copy the trainer means to release, offer or keep, the project's trainee and the reserve the next
-        League run brings out stay. A full party lends the seat of a level 100 member, which the errand
-        boxes first and gives back last (day_care_move), so the party is never left a seat short.
+        copy the trainer means to release, offer or keep, one the PC would let go once raised (raised_kept),
+        the project's trainee and the reserve the next League run brings out stay. A full party lends the
+        seat of a level 100 member, which the errand boxes first and gives back last (day_care_move), so the
+        party is never left a seat short.
         """
         from ..battle_power import battler
         from ..tm_shop import RESERVE, teach_first
@@ -1086,11 +1093,12 @@ class Collection:
         kept = [identity(reserve)] if reserve is not None else []
         kept += [p.get('trainee_key') for p in (self.project, (self.paused or {}).get('project')) if p]
         kept += list(self.release_requests())
+        raised = self.raised_kept(s, self.pc_rated(s))
         choices = []
-        for mon in s.storage_entries():
+        for index, mon in enumerate(s.storage_entries(), len(s.party)):
             key = identity(mon)
             if (not key or not enters_day_care(mon) or any(other and same(key, other) for other in kept)
-                    or preferences.get(key, {}).get('state') in ('offered', 'locked')):
+                    or preferences.get(key, {}).get('state') in ('offered', 'locked') or not raised(index)):
                 continue
             project = errand(mon, mastery_needed=self.credit_short(training_family(mon['species']), s))
             if len(self.partner_matches(s, project)) != 1:
@@ -1166,6 +1174,24 @@ class Collection:
         policy. ``extra`` adds rows, as a wild copy's (improves)."""
         from .team import release_rated
         return release_rated(s, demand=self.demand(), extra=extra)
+
+    def raised_kept(self, s, rated):
+        """Whether the PC, ``rated``, would keep a held copy after its levels (pcvalue.worth_levels), asked by the
+        copy's place in the party and then the boxes. The copy a wanted trade would hand over keeps its role. A
+        copy with an unregistered species ahead always passes: the better copy on the way may never evolve, as
+        one offered for trade does not."""
+        from ..pcvalue import worth_levels
+        from ..trade.preferences import identity
+        given = self.trade_gives(s)
+
+        def kept(index):
+            entry = rated[index].entry
+            sid = entry.record['species']
+            stages = level_stages(sid)
+            return (not s.owned.issuperset(stages)
+                    or worth_levels(rated, entry, stages, identity(entry.record) in given,
+                                    experience_at_level(100, SPECIES[sid]['growth'])))
+        return kept
 
     def set_demand(self, requests):
         """Keep the partners other adventures ask for until the coordinator's next note replaces them.
@@ -2265,6 +2291,10 @@ class Collection:
         # machine can help must not keep a weaker copy from training, while one waiting for the purse does.
         ready = [True if can_train(mon) else self.teach_plan(s, mon) for mon in individuals]
         keys = [identity(mon) for mon in individuals]
+        raised = self.raised_kept(s, rated())
+        # A copy the PC would let go once raised must not keep one it would keep from training.
+        ready = [plan if plan is None or mon['level'] >= 100 or raised(i) else None
+                 for i, (mon, plan) in enumerate(zip(individuals, ready))]
         reachable_best, leading = {}, {}
         for i, (mon, plan, key) in enumerate(zip(individuals, ready, keys)):
             if (exchange or mon['box'] is None) and plan is not None:

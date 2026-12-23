@@ -282,15 +282,32 @@ def carried(policy, snapshot, mon):
     """Whether a party member is an egg a hatching trip brought from the PC that is worth hatching, or a
     copy another rung withdrew for its own work (release.CLAIMS).
 
-    Every PC deposit ranks such a member last of all, so an egg taken out to hatch stays out and a withdrawn
-    copy stays until its work ends. An egg that adds nothing may go back to make room for a trainee, and so
-    may one far from hatching when nothing else can (hatch_store).
+    Every PC deposit ranks such a member after the ones no errand wants (put_away_rank), so an egg taken out to
+    hatch stays out and a withdrawn copy stays until its work ends. An egg that adds nothing may go back to make
+    room for a trainee, and so may one far from hatching when nothing else can (hatch_store).
     """
     from .release import claimed
     state = getattr(policy, 'collection', {})
     if getattr(mon, 'egg', False):
         return egg_key(mon) in brought_eggs(state, snapshot) and any(_hatches(policy, snapshot, (mon,)))
     return claimed(state, mon)
+
+
+def put_away_rank(policy, snapshot, team, mon, owned):
+    """How strongly ``mon`` stays when a member of ``team`` goes to the PC, lowest first. ``owned`` is from fetched.
+
+    A copy another rung withdrew stays most, then a member the policy would fetch straight back for a water HM,
+    then an egg brought out to hatch, then a member by the field moves only it knows (field_keep). The egg goes
+    before the HM member because it makes one round trip, while that member would be swapped without end. While
+    the hatching trip still fills the party it would fetch the egg back too, so the egg stays most until then.
+    A trade's boxed partner keeps that trip waiting (hatching), so the egg may go meanwhile.
+    """
+    from .npc_trades import partner_waits
+    refetched, sole = field_keep(policy.data, team, mon, owned)
+    stays = carried(policy, snapshot, mon)
+    filling = (policy.collection.get('hatch_fill') and sum(row.egg for row in team) < HATCH_BATCH
+               and not partner_waits(policy, snapshot))
+    return stays and (not mon.egg or bool(filling)), refetched, stays, sole
 
 
 def hatch_spares(policy, snapshot, *, trainee=True):
@@ -351,10 +368,12 @@ def hatching(policy, snapshot, Goal):
         state.pop('hatch_fill', None)
         state.pop('hatch_ops', None)
         return None
-    # A trainee waiting in the PC needs the party slot, so the eggs wait for it. The holder of the item its walk
-    # fetches comes out ahead of the eggs instead (hatch_arrive).
+    # A trainee waiting in the PC needs the party slot, so the eggs wait for it, and so does the partner of an
+    # in-game trade under way. The holder of the item its walk fetches comes out ahead of the eggs instead
+    # (hatch_arrive).
+    from .npc_trades import partner_waits
     project = state.get('training') or {}
-    if project and any(identity(mon) == project['identity'] for mon in getattr(snapshot, 'stored', ())):
+    if project and any(identity(mon) == project['identity'] for mon in stored) or partner_waits(policy, snapshot):
         return None
     if len(snapshot.party) >= 6 and (not hatch_spares(policy, snapshot) or free_slots(snapshot) < 1):
         # Once the holder is out the trip ends with the party full. The give makes the holder a spare, and

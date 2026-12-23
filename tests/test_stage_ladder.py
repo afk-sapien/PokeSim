@@ -723,8 +723,7 @@ def test_on_main_a_rung_up_on_waste_alone_fails_on_the_screen(tmp_path, monkeypa
 
 
 def _run(seed, waste, story=(), stall=None, errors=0):
-    return dict(_result('badges_6', waste=waste, errors=errors, stall=stall, story=story), seed=seed, frames=108000,
-                pipeline={'decisions': 4, 'agreed': 3, 'frames': 100, 'frames_agreed': 90})
+    return dict(_result('badges_6', waste=waste, errors=errors, stall=stall, story=story), seed=seed, frames=108000)
 
 
 def test_a_rung_on_three_seeds_keeps_the_mean_and_counts_its_stalls():
@@ -734,7 +733,6 @@ def test_a_rung_on_three_seeds_keeps_the_mean_and_counts_its_stalls():
         'seeds': [7, 8, 9], 'frames': 324000, 'errors': 0.33, 'stalls': 1, 'waste': 11.33, 'milestones': 2,
         'story': ['fog', 'storm', 'mineral']}
     assert result['stall']['reason'] == 'quiet' and [run['seed'] for run in result['runs']] == [7, 8, 9]
-    assert result['pipeline'] == {'decisions': 12, 'agreed': 9, 'frames': 300, 'frames_agreed': 270}
     failed = stage_ladder.mean_result([_run(7, 10.0), {'ladder': 'gold', 'rung': 'badges_6', 'seed': 8,
                                                        'failed': 'exit 1'}, _run(9, 10.0)])
     assert failed == {'ladder': 'gold', 'rung': 'badges_6', 'seeds': [7, 8, 9], 'failed': 'seed 8: exit 1'}

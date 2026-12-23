@@ -22,12 +22,12 @@ JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 SLOW_JUNIT = """<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest">
 <testcase classname="tests.test_fair_dvs" name="test_draws_are_fair"/>
-<testcase classname="tests.test_shadow_equivalence" name="test_the_goal_is_the_same[silver]"/>
+<testcase classname="tests.test_gen2_park" name="test_a_stall_the_collection_cannot_park_reloads_as_before[story]"/>
 <testcase classname="tests.test_nightly_soak" name="test_the_soak_plays"><skipped message="no fixtures"/></testcase>
 </testsuite></testsuites>
 """
 SLOW_OUTCOMES = {'tests.test_fair_dvs::test_draws_are_fair': 'passed',
-                 'tests.test_shadow_equivalence::test_the_goal_is_the_same[silver]': 'passed',
+                 'tests.test_gen2_park::test_a_stall_the_collection_cannot_park_reloads_as_before[story]': 'passed',
                  'tests.test_nightly_soak::test_the_soak_plays': 'skipped'}
 SLOW = {'exit': 0, 'tests': {'tests.test_fair_dvs::test_draws_are_fair': 'passed'}}
 
@@ -167,6 +167,17 @@ def test_the_replay_run_stalls_out_after_the_default_and_before_its_timeout(tmp_
     assert 15 < stall < float(command[1].removesuffix('m'))
 
 
+def test_the_ladder_gate_and_the_replays_wait_for_the_memory_they_need(tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda command, env, **_: waits.append(
+        env.get('POKESIM_LOAD_GATE_MEMORY')) or subprocess.CompletedProcess(command, 0))
+    for env in ({}, {'POKESIM_LOAD_GATE_MEMORY': ''}):
+        preflight.run_gate(tmp_path, env)
+        preflight.run_replays(env, tmp_path / 'junit.xml')
+        preflight.run_slow(tmp_path, env, tmp_path / 'junit.xml')
+    assert waits == ['2000', '4000', None, '', '', '']
+
+
 @pytest.fixture
 def fake_run(tmp_path, monkeypatch):
     """Runs main with the gate, the replays and gh replaced, and returns the statuses it posted."""
@@ -211,9 +222,10 @@ def test_a_passing_run_posts_pending_then_success(fake_run):
 
 def test_a_failed_slow_test_fails_the_run_and_is_in_the_report(fake_run):
     junit = JUNIT.replace('<error message="raised"/>', '').replace('<skipped message="no cartridge"/>', '')
-    slow = SLOW_JUNIT.replace('[silver]"/>', '[silver]"><failure message="ceiling"/></testcase>')
+    slow = SLOW_JUNIT.replace('[story]"/>', '[story]"><failure message="ceiling"/></testcase>')
     code, posted, report = fake_run(0, junit, slow)
-    problem = '1 slow tests failed: tests.test_shadow_equivalence::test_the_goal_is_the_same[silver]'
+    problem = ('1 slow tests failed: '
+               'tests.test_gen2_park::test_a_stall_the_collection_cannot_park_reloads_as_before[story]')
     assert code == 1 and posted[-1] == ('failure', problem) and report['problems'] == [problem]
     assert not report['passed'] and report['slow']['tests'][problem.split(': ')[1]] == 'failed'
 

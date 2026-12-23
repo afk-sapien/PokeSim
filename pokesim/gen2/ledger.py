@@ -81,7 +81,7 @@ def kept_item(data, snapshot, mon, trade=False, group=()):
     with ``mon``, the whole party in a Cable Club session, so a copy on one of them does not stay. Every way
     a Pokémon leaves the save asks this first: a release (release.may_release), an automatic offer
     (trading.offers) and the walk to the Cable Club or the Time Capsule (preparation.Preparation.advance).
-    An NPC trade takes only a Pokémon that holds nothing (npc_trades.candidate).
+    An NPC trade takes the item off first, whatever it is (npc_trades.arrive).
     """
     item = mon.held_item
     if not item or item not in wanted_items(data):

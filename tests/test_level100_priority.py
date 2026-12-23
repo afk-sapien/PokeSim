@@ -14,7 +14,7 @@ from pokesim.policies.progression import Goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.policies.team import reserve_to_deposit
 from pokesim.ram import StoredMon
-from pokesim.strategy_data import ITEMS, MAPS, WORLD
+from pokesim.strategy_data import ITEMS, MAPS, SPECIES, WORLD
 from pokesim.trade.preferences import identity
 from test_collection import sid, state
 from test_strategy import mon
@@ -48,6 +48,51 @@ def postgame(**changes):
                  owned=frozenset(range(1, 152)),
                  items=tuple((ITEMS[item], 10) for item in ('POKE_BALL', 'OLD_ROD', 'GOOD_ROD', 'SUPER_ROD')),
                  **changes)
+
+
+PIDGEY, PIDGEOTTO, PIDGEOT = 16, 17, 18
+PERFECT = (15,) * 5
+
+
+def trained_species(*party, demand=(), given=(), offered=(), missing=()):
+    """The Pokédex numbers of the training steps drawn for a party led by a level 100 Chansey. A trade would
+    hand over the ``given`` copies, the owner set the ``offered`` ones to Prefer to trade, and the ``missing``
+    numbers are not registered."""
+    snapshot = postgame(party=(individual(100, 1), *party))
+    snapshot = replace(snapshot, owned=snapshot.owned - set(missing))
+    c = Collection()
+    c.trade_preferences = lambda: {identity(asdict(mon)): {'state': 'offered'} for mon in offered}
+    c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
+    c.peer_demand = dict(demand)
+    c.trade_gives = lambda snapshot: frozenset(identity(asdict(mon)) for mon in given)
+    nav = Navigator()
+    nav.visits = {(m, 0, 0): 1 for m in WORLD}
+    nav.distance_lookup = Mock(return_value=lambda targets: 10 if targets else None)
+    c.observe(snapshot)
+    projects = c.offers(snapshot, nav, random.Random(4))[1].values()
+    return [SPECIES[p['parent']]['dex'] for p in projects if p['method'] == 'train']
+
+
+def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare():
+    # A Red run trained each early copy into a stage a better copy already held, let it go and caught the next.
+    pidgey = individual(15, 2, PIDGEY)
+    better = {sid: replace(individual(100, 3, sid), dvs=PERFECT) for sid in (PIDGEOTTO, PIDGEOT)}
+    assert trained_species(pidgey) == [PIDGEY]
+    assert trained_species(pidgey, better[PIDGEOT]) == []
+    # The project ends every ten levels, so a stage on the way counts too.
+    assert trained_species(pidgey, better[PIDGEOTTO]) == []
+    # A linked adventure that lacks the last stage keeps one more copy of it, so the levels are for the trade.
+    assert trained_species(pidgey, better[PIDGEOT], demand={PIDGEOT: 1}) == [PIDGEY]
+    # So are those of a copy a trade will hand over.
+    assert trained_species(pidgey, better[PIDGEOT], given=[pidgey]) == [PIDGEY]
+
+
+def test_a_copy_that_leads_to_a_missing_species_trains_past_a_better_copy_on_the_way():
+    # The stronger Wartortle is offered for trade, so it never evolves and Squirtle is the way to Blastoise.
+    squirtle = individual(14, 2, 7)
+    wartortle = replace(individual(30, 3, 8), dvs=PERFECT)
+    assert trained_species(squirtle, wartortle, offered=[wartortle]) == []
+    assert trained_species(squirtle, wartortle, offered=[wartortle], missing=[9]) == [7]
 
 
 def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
