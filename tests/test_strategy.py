@@ -9,7 +9,7 @@ from pokesim.policies.navigation import Navigator
 from pokesim.planning.losses import Losses
 from pokesim.policies.progression import Goal, boss_training, milestones, story_goal
 from pokesim.policies.strategic import StrategicPolicy
-from pokesim.ram import PartyMon, read_snapshot, W_PARTY_MONS, W_PARTY_COUNT, W_EVENT_FLAGS
+from pokesim.ram import PartyMon, read_snapshot, W_PARTY_MONS, W_PARTY_COUNT, W_PARTY_SPECIES, W_EVENT_FLAGS
 from pokesim.screen import Screen, W_CURRENT_MENU_ITEM, W_TOP_MENU_X, W_TOP_MENU_Y, W_TILEMAP
 from pokesim.strategy_data import EVENTS, ITEMS, MAPS, MOVES, SPECIES, WORLD
 from test_events import snap
@@ -254,7 +254,7 @@ def test_snapshot_reads_moves_stats_and_flags():
     mem = bytearray(65536)
     mem[W_PARTY_COUNT] = 1
     b = W_PARTY_MONS
-    mem[b] = 0x99
+    mem[b] = mem[W_PARTY_SPECIES] = 0x99
     mem[b + 4] = 8
     mem[b + 5:b + 7] = bytes((22, 3))
     mem[b + 8:b + 12] = bytes((33, 22, 45, 0))

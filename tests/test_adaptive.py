@@ -89,6 +89,13 @@ def test_readiness_uses_matchups_and_available_pp():
     assert readiness(s)['opponent'] == 'Misty'
 
 
+def test_readiness_does_not_call_a_pokemon_on_the_naming_screen_fainted():
+    strong = mon(level=25, hp=80, max_hp=80, attack=55, special=65, defense=50)
+    concern = 'Heal fainted partners or status conditions'
+    assert concern not in readiness(snap(party=(strong, mon(species=0, hp=0, level=0)), badges=1))['concerns']
+    assert concern in readiness(snap(party=(strong, replace(strong, hp=0)), badges=1))['concerns']
+
+
 def test_development_requires_safe_encounter_levels_and_deposits_protect_lead_hms():
     s = snap(party=(mon(level=30), mon(level=15), mon(level=3), mon(level=5, moves=(15,))))
     assert development_candidate(s, 14) == 1

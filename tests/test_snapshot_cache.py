@@ -84,7 +84,7 @@ def test_box_cache_is_bounded_during_long_running_training():
 def test_unchanged_party_and_rows_hand_back_the_same_objects():
     memory = populate(Memory(), contents=((1, 148, 30), (7, 41, 41)))
     memory[ram.W_PARTY_COUNT] = 1
-    memory[ram.W_PARTY_MONS] = 148
+    memory[ram.W_PARTY_MONS] = memory[ram.W_PARTY_SPECIES] = 148
     memory[ram.W_PARTY_MONS + 33] = 30
     first = ram.read_snapshot(memory, 10)
     memory[ram.W_X] = 9

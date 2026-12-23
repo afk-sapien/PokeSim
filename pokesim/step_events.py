@@ -103,7 +103,7 @@ def activities(choice='helix', dojo=106):
 def choices(snapshot):
     """Prefer missing families, then the weakest known natural potential."""
     from dataclasses import asdict
-    mons = [asdict(mon) for mon in snapshot.party] + snapshot.storage_entries()
+    mons = [asdict(mon) for mon in snapshot.party if not mon.pending] + snapshot.storage_entries()
     def rank(dexes):
         owned = sum(dex in snapshot.owned for dex in dexes)
         qualities = [sum(mon.get('dvs', ())) for mon in mons if SPECIES[mon['species']]['dex'] in dexes]
@@ -259,7 +259,7 @@ def hold_closed(value, spec, memory):
 
 def population(snapshot, spec):
     dexes = (106, 107) if spec.key == 'dojo' else (spec.dex,)
-    count = sum(SPECIES[p.species]['dex'] in dexes for p in snapshot.party)
+    count = sum(SPECIES[p.species]['dex'] in dexes for p in snapshot.party if not p.pending)
     count += sum(SPECIES[sid]['dex'] in dexes for box, sid, level, nick in snapshot.stored_pokemon)
     if spec.item:
         count += dict(snapshot.items).get(ITEMS[spec.item], 0)

@@ -20,6 +20,7 @@ import pytest
 
 from pokecore.formulas import experience_at, level_at
 from pokesim import ram, yellow
+from pokesim.policies.battle import needs_healing
 from pokesim.strategy_data import SPECIES
 from test_trade_save import ABRA, MACHOKE, Memory, populate
 
@@ -109,6 +110,53 @@ def test_a_catch_into_a_slot_a_deposit_left_reads_the_party_from_before_the_catc
     memory[ram.W_PARTY_SPECIES + 1] = ABRA
     assert ram.read_snapshot(memory, 40).party is whole
     assert memory.torn_party_reads == 1
+
+
+def naming(species, *members):
+    """``members`` and one more slot on the nickname screen, listed as ``species``, that still holds the
+    struct of a level 41 Machoke stored earlier."""
+    memory = game(*members, (MACHOKE, 41))
+    memory[ram.W_PARTY_SPECIES + len(members)] = species
+    return memory
+
+
+def test_a_gift_on_a_long_naming_screen_is_joining_and_not_the_last_occupant():
+    memory = game((ABRA, 30), (MACHOKE, 41))
+    memory[ram.W_PARTY_COUNT] = 1
+    memory[ram.W_PARTY_SPECIES + 1] = 0xFF
+    ram.read_snapshot(memory, 10)
+    memory[ram.W_PARTY_COUNT] = 2
+    memory[ram.W_PARTY_SPECIES + 1] = ABRA
+    party = ram.read_snapshot(memory, 131).party
+    assert party[0].species == ABRA and party[1].pending and party[1].name == 'Joining the team'
+    # The screen closes and the struct is written.
+    put(memory, 1, ABRA, 15)
+    party = ram.read_snapshot(memory, 1900).party
+    assert (party[1].species, party[1].level) == (ABRA, 15)
+
+
+def test_a_load_on_the_naming_screen_reads_the_slot_as_joining():
+    memory = naming(ABRA, (ABRA, 30))
+    party = ram.read_snapshot(memory, 10).party
+    assert party[0].species == ABRA and party[1].pending
+    assert not needs_healing(party), 'a slot with no Pokémon in it yet has not fainted'
+    put(memory, 1, ABRA, 15)
+    assert ram.read_snapshot(memory, 40).party[1].level == 15
+
+
+def test_a_mismatch_in_any_other_slot_reads_as_it_is():
+    memory = game((ABRA, 30), (MACHOKE, 41))
+    memory[ram.W_PARTY_SPECIES] = MACHOKE
+    assert [mon.species for mon in ram.read_snapshot(memory, 10).party] == [ABRA, MACHOKE]
+    memory[ram.W_PARTY_SPECIES + 1] = ABRA
+    assert [mon.species for mon in ram.read_snapshot(memory, 40).party] == [ABRA, MACHOKE]
+
+
+def test_an_evolution_learning_a_move_reads_as_it_is():
+    # The struct is a Machoke and the list still says Machop for as long as the move texts are up.
+    machop = next(sid for sid in SPECIES if MACHOKE in ram._evolutions(sid))
+    party = ram.read_snapshot(naming(machop, (ABRA, 30)), 10).party
+    assert [mon.species for mon in party] == [ABRA, MACHOKE]
 
 
 def test_a_level_up_in_battle_reads_as_it_is():
