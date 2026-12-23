@@ -747,7 +747,8 @@ def floating_tags(arguments):
 # expected names from the workflow files, so adding, renaming or removing a job there fails until this list agrees.
 REQUIRED = {
     'ci.yml': [
-        'changes', 'dependency-audit', 'lint', 'web', 'tests (3.11)', 'tests (3.12)', 'tests (3.14)',
+        'changes', 'dependency-audit', 'lint', 'web', 'tests (3.11, 1/2)', 'tests (3.11, 2/2)',
+        'tests (3.12, 1/2)', 'tests (3.12, 2/2)', 'tests (3.14, 1/2)', 'tests (3.14, 2/2)',
         'pokecore (3.11)', 'pokecore (3.12)', 'pokecore (3.14)',
         'browser (1/4)', 'browser (2/4)', 'browser (3/4)', 'browser (4/4)',
         'container (amd64)', 'container (arm64)', 'ci gate',
