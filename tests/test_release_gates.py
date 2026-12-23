@@ -580,6 +580,62 @@ def swap(workflow, replacement):
     return [replacement if item['name'] == replacement['name'] else item for item in complete(workflow)]
 
 
+MAC, INTEL = 'native tests (macos-15, 1/1)', 'install (macos-15-intel)'
+
+
+def off_linux(item, label='macos-15'):
+    return {**item, 'labels': [label]}
+
+
+def installs(*replaced):
+    """A Python install run with these jobs in place of its own, and the gate job failed as it then does."""
+    named = {item['name']: item for item in (*replaced, ran_and_failed('install gate', 9))}
+    return [named.get(item['name'], item) for item in complete('python-install.yml')]
+
+
+def ordinary(jobs):
+    return release.judge('python-install.yml', jobs, ordinary=True)
+
+
+@pytest.mark.parametrize('label', ['macos-15', 'macos-15-intel', 'windows-latest'])
+def test_an_ordinary_deploy_passes_without_a_macos_or_windows_job_that_got_no_runner(monkeypatch, label):
+    jobs = installs(off_linux(no_runner(MAC), label))
+    state, reason, _ = ordinary(jobs)
+    assert state == 'ok' and reason.endswith(f'no runner for: {MAC}=cancelled')
+    GitHub(monkeypatch, [run_of(7, 'python-install.yml', attempt=3)], {7: jobs})
+    deploy = release.Gate('o/r', SHA, 'unused', ordinary=True).workflow('python-install.yml')
+    assert deploy[0] == 'ok' and MAC in deploy[1]
+    # Every other use of the gate, a public release among them, still needs the job.
+    assert gate().workflow('python-install.yml')[0] == 'stop'
+    assert release.judge('python-install.yml', jobs)[0] == 'fault'
+
+
+def test_an_ordinary_deploy_still_needs_every_linux_job():
+    fault = no_runner('native tests (ubuntu-22.04, 1/1)')
+    assert ordinary(installs(off_linux(fault, 'ubuntu-22.04')))[0] == 'fault'
+    assert ordinary(installs(fault))[0] == 'fault', 'a job with no label is not known to be off Linux'
+    assert ordinary(installs(off_linux(no_runner(MAC)), off_linux(fault, 'ubuntu-22.04')))[0] == 'fault'
+    # A Linux job skipped because the macOS job it waits for never ran has not passed.
+    assert ordinary(installs(off_linux(no_runner(MAC)), job('acceleration', 'skipped')))[0] == 'fail'
+
+
+@pytest.mark.parametrize('name, label', [(MAC, 'macos-15'), ('install (windows-latest)', 'windows-latest'),
+                                         ('install (ubuntu-22.04)', 'ubuntu-22.04')])
+def test_an_ordinary_deploy_still_refuses_a_job_that_ran_and_failed(name, label):
+    failed = off_linux(ran_and_failed(name, 11), label)
+    assert ordinary(installs(failed))[0] == 'fail'
+    state, _, ran = ordinary(installs(off_linux(no_runner(INTEL)), failed))
+    assert (state, ran) == ('fail', [failed])
+    # Cancelled after its runner started.
+    assert ordinary(installs(off_linux(job(name, 'cancelled'), label)))[0] == 'fail'
+
+
+def test_an_ordinary_deploy_still_refuses_a_missing_job_and_a_gate_job_that_failed_alone():
+    jobs = installs(off_linux(no_runner(MAC)))
+    assert ordinary([item for item in jobs if item['name'] != INTEL])[0] == 'fail'
+    assert ordinary(installs())[0] == 'fail'
+
+
 def test_on_main_the_gate_leaves_rerun_failed_main_two_minutes_first(monkeypatch):
     github = GitHub(monkeypatch, [run_of(8, ended=30)], {8: swap('ci.yml', no_runner('container (arm64)'))})
     assert gate(rerun=True).workflow('ci.yml')[0] == 'wait'

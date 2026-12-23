@@ -7,7 +7,7 @@
     python tools/release.py version VERSION | --check
     python tools/release.py floating-tags VERSION [PUBLISHED ...]
     python tools/release.py check-gates --sha SHA [--repo OWNER/NAME] [--tree DIR] [--timeout S] [--interval S]
-                                        [--event push|pull_request] [--rerun] [--release TAG]
+                                        [--event push|pull_request] [--rerun] [--release TAG | --ordinary-deploy]
     python tools/release.py assemble DIR --version V --revision SHA [--without-desktop] [--image I --index-digest D]
     python tools/release.py check-image IMAGE [--tested IMAGE] [--platform P] [--index PLATFORMS | --unchanged]
 
@@ -806,6 +806,12 @@ def runner_fault(job):
     return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
 
 
+def spare(job):
+    """True for a macOS or Windows job that got no runner, which an ordinary deploy of the Linux image can miss."""
+    labels = job.get('labels') or []
+    return runner_fault(job) and any(label.startswith(('macos-', 'windows-')) for label in labels)
+
+
 def own_lists(repo, sha, token):
     """REQUIRED, REQUIRED_STEPS and WEB_SKIPS as a commit's own copy of this file has them, or None.
 
@@ -829,10 +835,11 @@ def own_lists(repo, sha, token):
     return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
 
 
-def judge(workflow, jobs, pull_request=False, lists=None):
+def judge(workflow, jobs, pull_request=False, lists=None, ordinary=False):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    ``lists`` is what own_lists read for the run's commit, by default this file's own.
+    ``lists`` is what own_lists read for the run's commit, by default this file's own. ``ordinary`` is an
+    ordinary deploy, which passes without a job that is spare and names it in the reason.
 
     state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
     failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
@@ -853,8 +860,11 @@ def judge(workflow, jobs, pull_request=False, lists=None):
            and not ((pull_request or web) and job['conclusion'] == 'skipped')]
     # A gate job fails when a job it waits on fails, so it is the cause only when nothing else failed.
     causes = [job for job in bad if not job['name'].endswith(' gate')] or bad
+    listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
+    missed = ''
+    if causes and ordinary and all(spare(job) for job in causes):
+        causes, missed = [], ', no runner for: ' + listed
     if causes:
-        listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
         if all(runner_fault(job) for job in causes):
             return 'fault', 'no runner for: ' + listed, []
         return 'fail', 'not successful: ' + listed, [job for job in causes if not runner_fault(job)]
@@ -863,12 +873,12 @@ def judge(workflow, jobs, pull_request=False, lists=None):
         if required not in names and not (web and kind(required) in skips):
             return 'fail', f'required job missing: {required}', []
     if web:
-        return 'web', f'{len(jobs) - len(skips)} jobs succeeded for a change of only pages', []
+        return 'web', f'{len(jobs) - len(skips) - len(bad)} jobs succeeded for a change of only pages{missed}', []
     for step in [] if pull_request else steps[workflow]:
         ok = any(item['name'] == step and item['conclusion'] == 'success' for job in jobs for item in job.get('steps', []))
         if not ok:
             return 'fail', f'required step did not succeed: {step}', []
-    return 'ok', f'{len(jobs)} jobs succeeded', []
+    return 'ok', f'{len(jobs) - len(bad)} jobs succeeded{missed}', []
 
 
 class Gate:
@@ -878,8 +888,9 @@ class Gate:
     Tag, nightly, manual, Dependabot and other workflows' runs never count.
     """
 
-    def __init__(self, repo, sha, token, pull_request=False, rerun=False):
+    def __init__(self, repo, sha, token, pull_request=False, rerun=False, ordinary=False):
         self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
+        self.ordinary = ordinary
         self.event = 'pull_request' if pull_request else 'push'
         self.reran, self.lists = {}, {}
 
@@ -925,7 +936,8 @@ class Gate:
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue
-            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists)
+            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists,
+                                          self.ordinary)
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
@@ -995,7 +1007,9 @@ def check_release_gates(arguments):
     requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
     pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
     --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
-    requires must pass. Runs still going are awaited. With --release the release must also be published.
+    requires must pass. Runs still going are awaited. With --release the release must also be published. With
+    --ordinary-deploy, which only tools/deploy_host.sh passes, a macOS or Windows job that got no runner is
+    named and does not refuse. Every Linux job must still pass, and a job that ran and failed still refuses.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
@@ -1009,7 +1023,8 @@ def check_release_gates(arguments):
         if problems:
             sys.exit('Release pins are not final, so this commit cannot be published:\n  ' + '\n  '.join(problems))
         print('Release pins are final', flush=True)
-    gate = Gate(arguments.repo, arguments.sha, token, arguments.event == 'pull_request', arguments.rerun)
+    gate = Gate(arguments.repo, arguments.sha, token, arguments.event == 'pull_request', arguments.rerun,
+                arguments.ordinary_deploy)
     if not gate.pull_request:
         try:
             problem = gate.off_main()
@@ -1320,7 +1335,10 @@ def main(argv=None):
                      help="push counts the commit's push runs on main, pull_request its pull request runs")
     sub.add_argument('--rerun', action='store_true',
                      help='rerun the failed jobs of a run once when none of them got a runner (needs actions: write)')
-    sub.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
+    kind = sub.add_mutually_exclusive_group()
+    kind.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
+    kind.add_argument('--ordinary-deploy', action='store_true',
+                      help='pass without a macOS or Windows job that got no runner, and name it')
 
     sub = command('assemble', assemble_release)
     sub.add_argument('directory', type=Path)

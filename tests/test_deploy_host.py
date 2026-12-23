@@ -92,7 +92,7 @@ def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
     assert 'did not pass the release gate' in result.stderr
 
 
-@pytest.mark.parametrize('version, release', [(None, []), ('0.7.14', ['--release', 'v0.7.14'])])
+@pytest.mark.parametrize('version, release', [(None, ['--ordinary-deploy']), ('0.7.14', ['--release', 'v0.7.14'])])
 def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_release(tmp_path, repo, version, release):
     # The same gate as merge, tag and publish. A dev version has no GitHub release to wait for.
     repo, shas = repo
@@ -190,7 +190,7 @@ def test_a_commit_after_its_versions_release_is_an_ordinary_deploy(tmp_path, rep
     result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
                     trial=passing_trial(sha, seconds=600))
     gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
-    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, '--ordinary-deploy']
     assert 'docker reached' in result.stderr
     assert 'UNRELEASED' not in result.stderr
     (tmp_path / 'bin' / 'gate').unlink()
@@ -234,7 +234,7 @@ def test_a_dev_version_is_an_ordinary_deploy_and_needs_no_tag_lookup(tmp_path, r
         result = soaked(tmp_path, repo, revision, sha, {'commit': sha, 'passed': True}, *args,
                         trial=passing_trial(sha, seconds=600))
         gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
-        assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+        assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, '--ordinary-deploy']
         assert 'docker reached' in result.stderr
 
 
