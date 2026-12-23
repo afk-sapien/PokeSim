@@ -117,7 +117,8 @@
    bezel-ink #8E9A6B  on bezel 6.03
    rule vs panel 4.19, rule vs chassis 3.31, focus vs panel 6.54,
    focus vs chassis 5.17, focus vs well 4.51, focus halo vs bezel 16.32,
-   lit vs unlit meter cell 4.33 - 4.54                                       */
+   lit vs unlit meter cell signal 2.44, ok 2.78, warn 2.02, crit 3.00: the
+   first three are still under 3                                             */
 :root,
 [data-theme="light"] {
   color-scheme: light;
