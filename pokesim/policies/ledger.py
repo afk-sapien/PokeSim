@@ -130,16 +130,17 @@ def battle_room(party):
     """The HP and PP the party can spend before a Pokémon Center is due, above the Gen I heal line.
 
     HP is the party's total HP above HEAL_LINE of its total, and none while any Pokémon has fainted or
-    has a status. PP is the fewest uses of attacks left above either floor: the whole party's
-    (``PP_LINE`` of its total, at least ``PP_FLOOR`` but never more than that total, so a heal always
-    clears it and a party with no attack is never sent for PP), and the lead's own ``LEAD_PP`` when it
-    has an attack. Either at zero means the heal walk is due.
+    has a status. One still being named (PartyMon.pending) has not fainted. PP is the fewest uses of
+    attacks left above either floor: the whole party's (``PP_LINE`` of its total, at least ``PP_FLOOR``
+    but never more than that total, so a heal always clears it and a party with no attack is never sent
+    for PP), and the lead's own ``LEAD_PP`` when it has an attack. Either at zero means the heal walk is
+    due.
     """
     def power(move):
         return MOVES.get(move, {}).get('power', 0)
     if not party:
         return {HP: 1, PP: 1}
-    hp = 0 if any(mon.hp == 0 or mon.status for mon in party) else max(
+    hp = 0 if any(mon.hp == 0 and not mon.pending or mon.status for mon in party) else max(
         0, sum(mon.hp for mon in party) - math.ceil(sum(mon.max_hp for mon in party) * HEAL_LINE) + 1)
     available = sum(uses for mon in party if mon.hp for move, uses in zip(mon.moves, mon.pp) if power(move))
     maximum = sum(MOVES.get(move, {}).get('pp', 0) for mon in party if mon.hp for move in mon.moves if power(move))

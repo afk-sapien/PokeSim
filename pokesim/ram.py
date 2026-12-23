@@ -52,6 +52,7 @@ from pokecore.gen1 import (
 from .display_names import place_name
 from .game_data import load
 from dataclasses import dataclass, fields, replace
+from functools import cache
 from pokecore.formulas import day_care_fee, level_at
 from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records, read_daycare
 from pokecore.gen1 import (BIT_TRANSFORMED, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_ENEMY_BATTLE_STATUS3,
@@ -479,14 +480,26 @@ def _checked_party(mem, move_data, raw):
     deposit shifts the species list before the structs, and a catch or a gift lists its species
     before the nickname screen and writes the struct after it. A slot with species 0 is a Pokémon
     on the nickname screen in a slot never used before (PartyMon.pending), whole as it is.
+
+    In a slot used before, the screen shows the last occupant's struct for as long as it is up. So a
+    last slot whose species is not the listed one is given as pending too. An evolution writes the
+    struct before the "learned MOVE!" texts and the species list after them (pret's
+    Evolution_PartyMonLoop), so a slot holding an evolution of the listed species stays as it is.
     """
     from .strategy_data import SPECIES
     party = tuple(PartyMon(**mon) for mon in read_party(mem, move_data))
-    counted = [(slot, mon) for slot, mon in enumerate(party) if not mon.pending]
-    listed = all(raw[W_PARTY_SPECIES - W_PARTY_COUNT + slot] == mon.species for slot, mon in counted)
-    levelled = all(mon.level == level_at(mon.experience, growth) for _, mon in counted
-                   if (growth := SPECIES.get(mon.species, {}).get('growth')))
-    return party, listed, levelled
+    species = raw[W_PARTY_SPECIES - W_PARTY_COUNT:][:len(party)]
+    unlisted = [slot for slot, mon in enumerate(party) if not mon.pending and mon.species != species[slot]]
+    levelled = all(mon.level == level_at(mon.experience, growth) for mon in party
+                   if not mon.pending and (growth := SPECIES.get(mon.species, {}).get('growth')))
+    if unlisted == [len(party) - 1] and party[-1].species not in _evolutions(species[-1]):
+        party = (*party[:-1], PartyMon(species=0, hp=0, max_hp=0, level=0, nick=''))
+    return party, not unlisted, levelled
+
+
+@cache
+def _evolutions(species):
+    return [row['species'] for row in load('collection.json')['evolutions'].get(str(species), ())]
 
 
 def _read_party(mem, move_data, frame, in_battle):

@@ -7,7 +7,7 @@ import pytest
 from pokesim.broker.inventory import normalise
 from pokesim.policies.team import release_target, spare_copies
 from pokesim.ram import (StoredMon, W_BOX_COUNT, W_PARTY_COUNT, W_PARTY_MONS,
-                         read_snapshot)
+                         W_PARTY_SPECIES, read_snapshot)
 from pokesim.trade import boxes
 from pokesim.web.pokedex import live_status
 from test_events import snap
@@ -47,6 +47,7 @@ def test_party_and_both_storage_banks_decode_individual_stats():
     # Active WRAM wins over the stale SRAM copy.
     memory[W_BOX_COUNT + 22 + 27] = 0xFF
     memory[W_PARTY_COUNT] = 1
+    memory[W_PARTY_SPECIES] = 0x99
     memory[W_PARTY_MONS:W_PARTY_MONS + 33] = raw
     memory[W_PARTY_MONS + 33] = 20
     s = read_snapshot(memory, 1)
