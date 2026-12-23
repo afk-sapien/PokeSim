@@ -754,6 +754,111 @@ def test_an_ordinary_deploy_of_a_page_change_judges_the_commit_before_it_the_sam
     assert deploy_gate()[0] == 'stop'
 
 
+def unfinished(name, label, status='queued'):
+    """A job of a run still going: waiting for a runner, or running on one."""
+    return {**job(name, None, status), 'labels': [label], 'runner_name': '' if status == 'queued' else 'GitHub Actions 2'}
+
+
+def installing(*replaced):
+    """A Python install run still going, with these jobs in place of its own. GitHub lists its gate job only
+    once every job it waits for ended."""
+    named = {item['name']: item for item in replaced}
+    return [named.get(item['name'], item) for item in complete('python-install.yml') if item['name'] != 'install gate']
+
+
+def going_run(monkeypatch, *replaced, attempt=1):
+    return GitHub(monkeypatch, [run_of(7, 'python-install.yml', status='in_progress', attempt=attempt)],
+                  {7: installing(*replaced)})
+
+
+@pytest.mark.parametrize('status', ['queued', 'in_progress'])
+@pytest.mark.parametrize('name, label', [(MAC, 'macos-15'), (INTEL, 'macos-15-intel'),
+                                         ('install (windows-latest)', 'windows-latest')])
+def test_an_ordinary_deploy_does_not_wait_for_macos_or_windows_jobs(monkeypatch, name, label, status):
+    github = going_run(monkeypatch, unfinished(name, label, status))
+    state, reason, _ = deploy_gate()
+    assert state == 'ok' and reason.endswith(f'still going: {name}')
+    # The gate job that sums up the others does not bring the wait back when GitHub lists it early.
+    github.jobs[7].append(unfinished('install gate', 'ubuntu-latest'))
+    assert deploy_gate()[0] == 'ok'
+    # Every other use of the gate, a public release among them, waits.
+    assert gate().workflow('python-install.yml')[0] == 'wait'
+
+
+def test_an_ordinary_deploy_waits_for_every_linux_job(monkeypatch):
+    mac, linux = unfinished(MAC, 'macos-15'), 'install (ubuntu-22.04)'
+    github = going_run(monkeypatch, mac, unfinished(linux, 'ubuntu-22.04', 'in_progress'))
+    assert deploy_gate()[0] == 'wait'
+    github.jobs[7] = installing(mac, {**unfinished(linux, ''), 'labels': []})
+    assert deploy_gate()[0] == 'wait', 'a job with no label is not known to be off Linux'
+    github.jobs[7] = [item for item in installing(mac) if item['name'] != linux]
+    assert deploy_gate()[0] == 'wait', 'a job GitHub does not list yet has not passed'
+    github.jobs[7] = installing(mac, ran_and_failed(linux, 9))
+    assert deploy_gate()[0] == 'wait'
+    github.jobs[7] = installing()
+    assert deploy_gate()[0] == 'wait', 'only the gate job is left, so its answer is seconds away'
+
+
+def test_an_ordinary_deploy_does_not_pass_a_macos_job_that_already_failed(monkeypatch):
+    other = unfinished(INTEL, 'macos-15-intel')
+    github = going_run(monkeypatch, other, off_linux(ran_and_failed(MAC, 11)))
+    assert deploy_gate()[0] == 'wait'
+    # Its rerun is still going, so the failure stands until the job passes.
+    github.runs = [run_of(7, 'python-install.yml', status='in_progress', attempt=2)]
+    github.jobs[7], github.earlier[7] = installing(unfinished(MAC, 'macos-15')), [off_linux(ran_and_failed(MAC, 11))]
+    assert deploy_gate()[0] == 'wait'
+    github.jobs[7] = installing(other)
+    assert deploy_gate()[0] == 'ok'
+    # The same holds for a failure in another run of the commit.
+    github.runs.append(run_of(8, 'python-install.yml', 'schedule'))
+    github.jobs[8] = installs(off_linux(ran_and_failed(INTEL, 12), 'macos-15-intel'))
+    assert deploy_gate()[0] == 'wait'
+
+
+def test_a_macos_job_that_got_no_runner_does_not_bring_the_wait_back_while_others_go_on(monkeypatch):
+    going_run(monkeypatch, off_linux(no_runner(MAC)), unfinished(INTEL, 'macos-15-intel'))
+    state, reason, _ = deploy_gate()
+    assert state == 'ok' and MAC in reason and INTEL in reason
+
+
+def test_an_ordinary_deploy_never_passes_a_ci_run_still_going(monkeypatch):
+    jobs = [unfinished(item['name'], 'ubuntu-latest') if item['name'] == 'web' else item for item in complete('ci.yml')]
+    GitHub(monkeypatch, [run_of(6, status='in_progress')], {6: jobs})
+    assert release.Gate('o/r', SHA, 'unused', ordinary=True).workflow('ci.yml')[0] == 'wait'
+
+
+def test_after_an_ordinary_deploy_the_gate_waits_for_the_jobs_it_left_and_reports_a_late_failure(monkeypatch, capsys):
+    github = going_run(monkeypatch, unfinished(MAC, 'macos-15'))
+    github.runs.append(run_of(6))
+    github.jobs[6] = complete('ci.yml')
+    github.logs[11] = ['FAILED tests/test_x.py::test_y']
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+    ends = [installs(off_linux(ran_and_failed(MAC, 11)))]
+
+    def finish(_seconds):
+        github.runs[0] = run_of(7, 'python-install.yml', attempt=2)
+        github.jobs[7] = ends[0]
+
+    monkeypatch.setattr(release.time, 'sleep', finish)
+    command = ['check-gates', '--repo', 'o/r', '--sha', SHA, '--ordinary-deploy', '--wait-all']
+    with pytest.raises(SystemExit):
+        release.main(command)
+    out = capsys.readouterr().out
+    assert 'wait: run 7 attempt 1: ' in out and f'still going: {MAC}' in out
+    assert 'FAILED tests/test_x.py::test_y' in out
+    github.runs[0], github.jobs[7] = run_of(7, 'python-install.yml', status='in_progress'), installing(unfinished(MAC, 'macos-15'))
+    ends[0] = complete('python-install.yml')
+    release.main(command)
+    assert f'All required checks passed for {SHA}' in capsys.readouterr().out
+
+
+def test_waiting_for_all_jobs_is_only_for_the_look_after_an_ordinary_deploy(monkeypatch):
+    monkeypatch.setattr(release, 'request', lambda *_: pytest.fail('the gate asked GitHub'))
+    with pytest.raises(SystemExit) as stopped:
+        release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--wait-all'])
+    assert '--wait-all' in str(stopped.value.code)
+
+
 def test_the_ordinary_deploy_flag_reaches_the_gate_and_the_log_names_the_job(monkeypatch, capsys):
     GitHub(monkeypatch, [run_of(6), run_of(7, 'python-install.yml', attempt=3)],
            {6: complete('ci.yml'), 7: installs(off_linux(no_runner(MAC)))})
