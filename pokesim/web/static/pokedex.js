@@ -160,18 +160,20 @@ function renderDetail(dex, refresh = false) {
     <td>${typeTags([move.type])}</td><td>${move.power || 'N/A'}</td><td>${move.accuracy ?? 'N/A'}%</td><td>${move.pp ?? 'N/A'}</td></tr>`).join('')
   const card = MonGrid.detailCard
   const cell = (label, value) => `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${value}</dd></div>`
-  // Two columns of cards on a wide screen: where it is and comes from, then what it is.
-  const finding = [
+  // Side by side on a wide screen: where it comes from, and its base stats. The rest is full width below.
+  const origin = [
     copies.length ? card('copies', 'With you right now', '', `<ul class="copy-list">${copies.map((copy, index) => copyRow(copy, index, entry)).join('')}</ul>`) : '',
     project?.sources?.length ? card('sources', 'How the sim gets it', '', `<ul class="place-list source-list">${project.sources.map(sourceLine).join('')}</ul>`) : '',
-    card('places', 'Where to look', '', entry.locations.length ? `<ul class="place-list">${entry.locations.map(placeLine).join('')}</ul>`
-      : '<p class="detail-meta pc-card-empty">No encounters in this version. Evolution, a trade, or another cartridge is the way in.</p>'),
-  ]
-  const facts = [
+    entry.evolves_from.length || entry.evolves_to.length ? card('family', 'Family', '', `<div class="dex-card-body evo-row">${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div>`) : '',
+  ].join('')
+  const cards = [
+    origin ? `<div class="dex-column">${origin}</div>` : '',
     card('base', 'Base stats', `<span class="pc-card-note">Total ${entry.total}</span>`, `<div class="dex-card-body">${Object.entries(entry.stats).map(([label, value]) => statRow(label, value)).join('')}
       <p class="detail-meta">${dexTotal === 251 ? 'Separate Special Attack and Special Defense' : 'Generation I shares one Special stat'}</p>
       <p class="detail-meta">Catch rate ${entry.catch_rate} of 255, ${esc(entry.growth)} level curve${entry.hms.length ? `, Field moves: ${entry.hms.map(esc).join(', ')}` : ''}</p></div>`),
-    entry.evolves_from.length || entry.evolves_to.length ? card('family', 'Family', '', `<div class="dex-card-body evo-row">${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div>`) : '',
+    card('places', 'Where to look', '', entry.locations.length ? `<ul class="place-list">${entry.locations.map(placeLine).join('')}</ul>`
+      : '<p class="detail-meta pc-card-empty">No encounters in this version. Evolution, a trade, or another cartridge is the way in.</p>'),
+    card('learns', 'Moves it learns on its own', '', `<div class="move-scroll" tabindex="0" role="region" aria-label="Moves it learns on its own"><table class="move-table"><thead><tr><th>When</th><th>Move</th><th>Type</th><th>Power</th><th>Acc.</th><th>PP</th></tr></thead><tbody>${moves}</tbody></table></div>`),
     Object.keys(entry.links).length ? card('links', 'Read more', '', `<div class="dex-card-body link-row">
       <a class="key" href="${esc(entry.links.bulbapedia)}" target="_blank" rel="noreferrer">Bulbapedia</a>
       <a class="key" href="${esc(entry.links.serebii)}" target="_blank" rel="noreferrer">Serebii</a>
@@ -185,8 +187,7 @@ function renderDetail(dex, refresh = false) {
     <div class="pc-detail-summary"><dl class="pc-readouts">${cell('Catches and gifts', caughtCount(dex) ?? 'Unavailable')}${cell('Held', copies.length)}${cell('Party', partyCount)}${cell('PC', pcCount)}${dayCareCount ? cell('Day Care', dayCareCount) : ''}</dl></div>
     <p class="detail-meta dex-tracking">${esc(trackingNote())}</p>
     ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
-    <div class="pc-detail-grid"><div class="dex-column">${finding.join('')}</div><div class="dex-column">${facts.join('')}</div>
-      ${card('learns', 'Moves it learns on its own', '', `<div class="move-scroll" tabindex="0" role="region" aria-label="Moves it learns on its own"><table class="move-table"><thead><tr><th>When</th><th>Move</th><th>Type</th><th>Power</th><th>Acc.</th><th>PP</th></tr></thead><tbody>${moves}</tbody></table></div>`)}</div>`
+    <div class="pc-detail-grid">${cards.join('')}</div>`
   $('#dex-in-pc').href = `${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc`
   if (!refresh && !dialog.open) dialog.showModal()
   fitSprites($('#detail-body'))

@@ -102,6 +102,31 @@ def test_where_to_look_shows_the_detail_of_a_gift_or_prize(page, game):
         'href', 'https://www.serebii.net/pokedex/002.shtml')
 
 
+def test_the_entry_leaves_no_empty_column(page, game):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    boxes = """() => Object.fromEntries([...document.querySelectorAll('#detail-body .pc-detail-grid > *')].map(card => {
+        const box = card.getBoundingClientRect()
+        return [card.className.split(' ').pop(), {top: box.top, left: box.left, width: box.width}]}))"""
+    page.goto(url + '/pokedex#001')
+    expect(page.locator('#detail-body .copy-open').first).to_be_visible()
+    cards = page.evaluate(boxes)
+    assert list(cards) == ['dex-column', 'pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
+    assert cards['dex-column']['top'] == cards['pc-card-base']['top']
+    assert cards['dex-column']['left'] < cards['pc-card-base']['left']
+    full = cards['pc-card-places']['width']
+    assert cards['pc-card-base']['width'] < full / 2
+    assert cards['pc-card-learns']['width'] == cards['pc-card-links']['width'] == full
+
+    # Tauros has no family, and with no copy and no plan nothing goes beside its stats.
+    page.keyboard.press('Escape')
+    page.locator('.dex-card[data-dex="128"]').click()
+    expect(page.locator('#detail-name')).to_have_text('Tauros')
+    cards = page.evaluate(boxes)
+    assert list(cards) == ['pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
+    assert cards['pc-card-base']['width'] == full
+
+
 def test_pokedex_detail_lists_how_the_sim_gets_a_species(page, game):
     url, _, _, _ = game
     sources = [{'kind': 'npc_trade', 'label': 'Kyle’s trade', 'detail': 'Violet City, for a Bellsprout',

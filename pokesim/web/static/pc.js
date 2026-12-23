@@ -165,8 +165,7 @@ function releasePanel(mon) {
 function dayCarePanel(mon) {
   if (!mon.day_care) return ''
   const fee = Number.isFinite(mon.fee) ? ` Taking it back now costs ₽${mon.fee.toLocaleString('en-US')}.` : ''
-  return `<section class="pc-detail-section" aria-label="Day Care"><h3 class="micro">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p></section>`
-    + `<p class="detail-meta pc-detail-note">Left at the Day Care.${fee}</p>`
+  return `<section class="pc-value" aria-label="Day Care"><h3 class="legend">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p><p class="micro">Left at the Day Care.${fee}</p></section>`
 }
 
 // Ask for one boxed Pokémon to go first at the next PC visit, or cancel that request.

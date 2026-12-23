@@ -217,7 +217,8 @@
 .dex-column { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .dex-card-body { padding: var(--s3); }
 .dex-card-body .detail-meta { margin-top: var(--s2); }
-.pc-card-learns { grid-column: 1 / -1; }
+/* Base stats takes the full width when there is nothing to put beside it. */
+.pc-card-base:first-child, .pc-card-places, .pc-card-learns, .pc-card-links { grid-column: 1 / -1; }
 
 .link-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .link-row .key { font-size: var(--f-legend); }
