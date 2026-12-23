@@ -12,7 +12,6 @@ with its reason covers it.
 import ast
 from collections import Counter
 import inspect
-import os
 import sys
 import textwrap
 from types import SimpleNamespace
@@ -20,24 +19,17 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim.gen2 import collection, quests, tower, training
-
-
-def load(game):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, game)
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    return load(request.param)
+    return gen2_game(request.param)
 
 
 @pytest.fixture(scope='module')
 def crystal():
-    return load('crystal')
+    return gen2_game('crystal')
 
 
 def mon(data, species, trainer, level=50, moves=(1, 0, 0, 0)):

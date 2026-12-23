@@ -1,7 +1,6 @@
 """Backup selection and copy loading through the rendered Settings page."""
 from contextlib import closing
 import hashlib
-from pathlib import Path
 import re
 
 import pytest
@@ -39,9 +38,6 @@ def test_load_backup_file_and_open_copy(page, tmp_path, monkeypatch, width):
         expect(page.get_by_label('Name for restored copy')).to_have_value('Red adventure (restored)')
         page.get_by_label('Name for restored copy').fill('Recovered adventure')
         assert dialog.evaluate('(el) => el.scrollWidth <= el.clientWidth')
-        folder = Path('/tmp/pokesim-nickname-ui')
-        folder.mkdir(exist_ok=True)
-        page.screenshot(path=str(folder / f'backup-{width}.png'), full_page=True)
         page.get_by_role('button', name='Load adventure copy', exact=True).click()
         expect(dialog).not_to_be_visible()
         expect(page.locator('#notice')).to_contain_text('stopped copy')
@@ -55,13 +51,12 @@ def test_load_backup_file_and_open_copy(page, tmp_path, monkeypatch, width):
         dialog.get_by_role('button', name='Close', exact=True).click()
         assert page.locator('#backups .backup-row').count() == 2
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.screenshot(path=str(folder / f'backups-settings-{width}.png'), full_page=True)
 
 
 # The test answers the first delete with a busy refusal.
 @pytest.mark.expected_errors(*refused('/api/v1/backups/', 409))
-@pytest.mark.parametrize('width,theme', [(320, 'light'), (1024, 'light'), (1280, 'light'), (1280, 'dark')])
-def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch, width, theme):
+@pytest.mark.parametrize('width', [320, 1280])
+def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch, width):
     from playwright.sync_api import expect
     import os
     paths = []
@@ -78,7 +73,6 @@ def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch,
         return create_app(manager)
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
-        page.emulate_media(color_scheme=theme)
         page.goto(url + '/settings')
         expect(page.locator('#backups .backup-row')).to_have_count(5)
         expect(page.locator('#backup-summary')).to_contain_text('6 backups')
@@ -94,10 +88,7 @@ def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch,
         expect(dialog).not_to_be_visible()
         assert all(path.exists() for path in paths)
         page.locator('[data-delete-backup]').click()
-        folder = Path('/tmp/pokesim-backup-delete-ui')
-        folder.mkdir(exist_ok=True)
         assert dialog.evaluate('(el) => el.scrollWidth <= el.clientWidth')
-        page.screenshot(path=str(folder / f'confirm-{width}-{theme}.png'), full_page=True)
         page.route('**/api/v1/backups/*', lambda route: route.fulfill(
             status=409, content_type='application/json', body='{"detail":"Backup is busy"}')
             if route.request.method == 'DELETE' else route.continue_())
@@ -113,7 +104,6 @@ def test_delete_backups_confirmation_and_pagination(page, tmp_path, monkeypatch,
         assert not paths[0].exists()
         assert all(path.exists() for path in paths[1:])
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.screenshot(path=str(folder / f'list-{width}-{theme}.png'), full_page=True)
         for _ in range(5):
             page.locator('[data-delete-backup]').first.click()
             dialog.get_by_role('button', name='Delete backup', exact=True).click()

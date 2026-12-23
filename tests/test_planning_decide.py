@@ -1,4 +1,4 @@
-"""The decide pipeline (docs/design/decide-pipeline.md): its rules, its needs table and its shadow counts."""
+"""The decide pipeline (docs/design/decide-pipeline.md): its rules and its needs table."""
 import logging
 import re
 from pathlib import Path
@@ -7,11 +7,9 @@ from pokesim.gen2 import pipeline as gen2_pipeline
 from pokesim.planning import arbiter, decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.decide import Offer
-from pokesim.planning.shadow import Shadow
 from pokesim.policies import pipeline
 from pokesim.policies.progression import Goal
 from pokesim.policies.pipeline import Ballot
-from pokesim.replay.rung import agreement, share
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,7 +62,6 @@ def test_a_parked_offer_never_runs():
     hunt = offer('grass:1', kind='collection')
     decision = decide.decide([story, hunt])
     assert decision.key == 'grass:1' and decision.parked == (story,)
-    assert decide.difference(decision, 'misty') == decide.PARKED
 
 
 def test_the_latest_offer_of_a_goal_is_its_update_and_stays_under_way():
@@ -73,26 +70,6 @@ def test_the_latest_offer_of_a_goal_is_its_update_and_stays_under_way():
     kept = decide.latest([first, offer('misty'), update])
     assert [found.key for found in kept] == ['misty', 'collect_pickup']
     assert kept[1].hold and kept[1].candidate.value == 2.0
-
-
-def test_a_difference_names_the_rule_that_split_the_two():
-    story, hunt = offer('misty', Tier.STORY), offer('grass:1', kind='collection')
-    ranked = decide.decide([story, hunt])
-    assert decide.difference(ranked, 'misty') is None
-    assert decide.difference(ranked, None) == arbiter.IDLE
-    assert decide.difference(decide.decide([]), None) is None
-    assert decide.difference(ranked, 'nowhere') == arbiter.UNLISTED
-    assert decide.difference(ranked, 'grass:1') == arbiter.TIER
-    near, far = offer('near', frames=100), offer('far', frames=1000)
-    assert decide.difference(decide.decide([near, far]), 'far') == arbiter.SCORE
-    healing = decide.decide([offer('misty', Tier.STORY, needs=('healthy',)), offer('heal', serves='healthy')])
-    assert decide.difference(healing, 'misty') == decide.NEED
-    forced = decide.decide([story, offer('lift', forced=True)])
-    assert decide.difference(forced, 'misty') == decide.FORCED
-    held = decide.decide([story, offer('buy_tm', kind='moves', hold=True)])
-    assert decide.difference(held, 'misty') == decide.HOLD
-    wait = Offer('collection', Goal('wait', 'w', 'w'), Candidate('wait', Tier.PROGRESS, 1.0, 10, passive=True))
-    assert decide.difference(decide.decide([story, wait]), 'wait') == arbiter.PASSIVE
 
 
 def test_the_needs_table_reads_the_chain_order():
@@ -126,7 +103,7 @@ def test_a_ballot_records_each_offer_with_its_site():
     assert [(found.source, found.key, found.serves) for found in choice.offers] == [
         ('story', 'misty', ''), ('heal', 'heal', 'healthy')]
     decision = choice.decision
-    assert (decision.key, decision.rule) == ('heal', decide.NEED) and decide.difference(decision, 'heal') is None
+    assert (decision.key, decision.rule) == ('heal', decide.NEED)
 
 
 def test_a_ballot_runs_the_latest_enabler_its_goal_needs_and_only_that_one_writes():
@@ -280,7 +257,7 @@ def test_a_gen2_ballot_picks_what_the_chain_picked():
     ballot.errand(release, 'release')
     assert ballot.errand(heal, 'heal') is heal
     errand = ballot.running
-    assert ballot.decision.key == 'heal' and decide.difference(ballot.decision, 'heal') is None
+    assert ballot.decision.key == 'heal'
     # A heal with no route gives way to the release, which is the journey goal then.
     assert ballot.park(heal) is release
     assert ballot.decision.key == 'collection_release' and ballot.decision.parked[-1].parked == decide.NO_ROUTE
@@ -310,7 +287,7 @@ def test_a_gen2_errand_with_no_route_now_runs_the_partner_trip_it_was_beside():
     ballot.errand(partner, 'partner')
     ballot.errand(heal, 'heal')
     assert ballot.park(heal) is partner
-    assert ballot.decision.key == 'surf' and decide.difference(ballot.decision, 'zephyr') == decide.NEED
+    assert (ballot.decision.key, ballot.decision.rule) == ('surf', decide.NEED)
 
 
 def test_a_gen2_site_writes_only_when_its_goal_is_picked_and_once():
@@ -342,45 +319,3 @@ def test_a_gen2_site_writes_only_when_its_goal_is_picked_and_once():
     assert menu.resume(picked.running) is shop
     menu.commit()
     assert writes == ['shop']
-
-
-def test_the_shadow_counts_pipeline_decisions_by_source_and_frames():
-    shadow = Shadow()
-    story = offer('misty', Tier.STORY, source='story')
-    hunt = offer('grass:1', kind='collection', source='collection')
-    build = lambda: decide.decide([story, hunt])  # noqa: E731
-    assert shadow.weigh('pipeline', build, 'misty', None, 100).key == 'misty'
-    shadow.weigh('pipeline', build, 'misty', None, 160)
-    shadow.weigh('pipeline', build, 'grass:1', None, 200)
-    shadow.weigh('pipeline', build, 'grass:1', None, 260)
-    # A reload goes back in time, which starts the clock again.
-    shadow.weigh('pipeline', build, 'misty', None, 50)
-    point = shadow.point('pipeline')
-    assert (point['decisions'], point['agreed']) == (3, 2)
-    assert (point['frames'], point['frames_agreed']) == (160, 100)
-    assert point['sources'] == {'story': [2, 2], 'collection': [1, 0]}
-    assert point['differences'] == {'tier': 1} and point['top'] == [['collection -> story', 1]]
-    assert shadow.pick == 'misty'
-    assert shadow.summary()['sources'] == {'pipeline story': 2, 'pipeline collection': 1}
-
-
-def test_the_gate_adds_up_agreement_and_names_the_rungs_under_the_bar():
-    def rung(name, decisions, agreed, frames, held):
-        return {'ladder': 'red', 'rung': name, 'pipeline': {'decisions': decisions, 'agreed': agreed,
-                                                            'frames': frames, 'frames_agreed': held}}
-    results = [rung('brock', 10, 10, 1000, 1000), rung('misty', 10, 6, 1000, 940), {'ladder': 'gold', 'rung': 'x'},
-               {'name': 'red-stuck', 'pipeline': {'decisions': 2, 'agreed': 1, 'frames': 0, 'frames_agreed': 0}}]
-    total, low = agreement(results)
-    assert total == {'decisions': 22, 'agreed': 17, 'frames': 2000, 'frames_agreed': 1940}
-    assert low == ['red/misty']
-    assert share(1940, 2000) == 97.0 and share(0, 0) == 100.0
-    assert agreement([]) == ({}, [])
-
-
-def test_a_pipeline_failure_is_logged_once(caplog):
-    shadow = Shadow()
-    with caplog.at_level(logging.ERROR, logger='pokesim.planning.shadow'):
-        assert shadow.weigh('pipeline', lambda: 1 / 0, 'x') is None
-        assert shadow.weigh('pipeline', lambda: 1 / 0, 'x') is None
-    assert len(caplog.records) == 1 and shadow.failed == {'pipeline'}
-    assert Shadow(enabled=False).weigh('pipeline', lambda: 1 / 0, 'x') is None

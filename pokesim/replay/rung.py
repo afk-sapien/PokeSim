@@ -29,7 +29,8 @@ VBLANK = 0x0040  # The VBlank interrupt vector, the same in all six games.
 HUNTS = frozenset({'collection_hunt', 'collection_fish', 'collection_field', 'collect_hunt'})
 TRAINING = frozenset({'collection_train', 'collect_train'})
 # The reason a Red, Blue or Yellow hunt gives for its trip, and the hunt kind it stands for.
-GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'more chances to find high DV partners': 'quality',
+GEN1_PURPOSES = {'a partner another adventure needs': 'partner', 'a partner an in-game trade needs': 'partner',
+                 'more chances to find high DV partners': 'quality',
                  'another partner for the collection': 'repeat', 'a missing Pokédex entry': 'completion'}
 # The gate plays 30 game minutes from every rung on each of three goal seeds and judges the rung on the
 # three runs together: how many stalled, and the mean errors, story milestones and wasted share. One seed
@@ -62,8 +63,6 @@ GATE_PAIRED_RUNGS = 5
 RESTOCK_GOALS = frozenset({'restock', 'buy_balls', 'sell_supplies'})
 PC_GOALS = frozenset({'party_box', 'party_upgrade', 'collection_box', 'collection_release'})
 SUPPORT = ('restock', 'heal', 'pc')
-# The share of decide pipeline decisions a rung agrees on before a switch, from the decide pipeline design.
-PIPELINE_BAR = 0.95
 # Gold, Silver and Crystal also note their last Bug-Catching Contest and Battle Tower visit and the Bicycle
 # loan among the milestones. None of them is story: the first two repeat, and the story borrows the Bicycle
 # at any depth, so a rung that fetched it earned no more story than one that had it.
@@ -419,9 +418,6 @@ def run_one(args, watch=None):
     held = None
     first = {}  # The frame into the run each milestone earned after ``held`` was first held.
     released = []
-    # The shadow arbiter's picks, read only (planner design S3): frames by the kind it would have chosen.
-    shadow = getattr(run.policy, 'shadow', None)
-    would = Counter()
     # Run attempts the battle stance made and the ones that failed, per row (planner design S5).
     flees = defaultdict(Counter)
     counted = Counter(getattr(run.policy, 'flees', None) or {})
@@ -450,6 +446,10 @@ def run_one(args, watch=None):
             for milestone in story_milestones(run.policy):
                 if milestone not in held:
                     first.setdefault(milestone, run.frame - start)
+        # Identical play scores identical. A label the policy holds over the steps between its decisions changes
+        # no play, so the gate files those steps, their goal events and their random numbers under the goal the
+        # label stands over (held_pick), as a tree without the hold shows them. The app shows the label.
+        goal = getattr(run.policy, 'held_pick', None) or goal
         key = goal.key if goal is not None else 'none'
         line, title = row(key, describe(goal))
         titles.setdefault(line, title)
@@ -481,8 +481,6 @@ def run_one(args, watch=None):
         # shows done inside it (docs/design/waste-measure.md, ruling A). The record keeps its events alone
         # as "progressed", so the rule before this one can be read back from the run file.
         span[2] = span[2] or bool(found) or span[3]['done'] is not None
-        if shadow is not None:
-            would[shadow.pick or 'none'] += spent
         now = Counter(getattr(run.policy, 'flees', None) or {})
         if now != counted:
             flees[line].update(now - counted)
@@ -519,12 +517,6 @@ def run_one(args, watch=None):
         'story': [key for key in story if key not in (story if held is None else held)],
         'invariants': invariants.report(),
     }
-    if shadow is not None:
-        result['shadow'] = {**shadow.summary(), 'frames_by_pick': dict(would)}
-        # The decide pipeline's agreement with the chain in either generation, which the gate reports per rung.
-        pipeline = shadow.point('pipeline') if hasattr(shadow, 'point') else None
-        if pipeline is not None:
-            result['pipeline'] = pipeline
     Path(args.out).write_text(json.dumps(result, indent=1), encoding='utf-8')
     return result
 
@@ -623,8 +615,6 @@ def gate_rung(args):
     summary = {'ladder': args.ladder.name, 'rung': args.rung, 'seed': args.seed, 'randomizer': code,
                'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall, **shares(result),
                'story': result['story'], 'invariants': result['invariants']}
-    if result.get('pipeline') is not None:
-        summary['pipeline'] = result['pipeline']
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
     return 0
 
@@ -651,10 +641,6 @@ def mean_result(runs):
               'runs': [{key: run.get(key) for key in ('seed', 'frames', 'errors', 'stall', 'waste', *SUPPORT, 'story',
                                                       'bounded', 'unresolved')}
                        for run in runs]}
-    pipelines = [run['pipeline'] for run in runs if run.get('pipeline')]
-    if len(pipelines) == len(runs):
-        result['pipeline'] = {field: sum(pipeline[field] for pipeline in pipelines)
-                              for field in ('decisions', 'agreed', 'frames', 'frames_agreed')}
     counted = [run for run in runs if 'invariants' in run]   # A tree from before the counters has none.
     if counted:
         # Each counter's worst value over the seeds, as [value, key, seed], and every class a seed tripped.
@@ -789,29 +775,6 @@ def paired_milestones(pairs):
     differences = [head - base for _, base, head in pairs]
     return dict(verdict, gained=sum(difference > 0 for difference in differences),
                 lost=sum(difference < 0 for difference in differences), passed=verdict['mean'] >= -verdict['error'])
-
-
-def agreement(results, bar=PIPELINE_BAR):
-    """The decide pipeline's agreement with the old chain over gate rungs or scenario replays: the totals
-    of decisions, agreed decisions, frames and agreed frames, and the names of the runs whose frames run
-    under a goal both picked less than ``bar`` of the time. A switch PR states these numbers
-    (docs/design/decide-pipeline.md, the switch bar)."""
-    total = Counter()
-    low = []
-    for result in results:
-        pipeline = result.get('pipeline')
-        if not pipeline:
-            continue
-        for field in ('decisions', 'agreed', 'frames', 'frames_agreed'):
-            total[field] += pipeline[field]
-        if pipeline['frames_agreed'] < bar * pipeline['frames']:
-            low.append(result.get('name') or f'{result["ladder"]}/{result["rung"]}')
-    return dict(total), low
-
-
-def share(part, whole):
-    """``part`` as a percentage of ``whole``, or 100 when ``whole`` is zero."""
-    return 100.0 * part / whole if whole else 100.0
 
 
 def past_baseline(results, baseline, further=GATE_FURTHER_POINTS):

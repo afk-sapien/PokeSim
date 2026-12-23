@@ -40,7 +40,7 @@ function pc(pokemon, search = '?scope=all', party = [], base = '', refuse = '', 
     async ready() { await new Promise(resolve => setImmediate(resolve)) },
     // Cards past the first screen are drawn over the next frames.
     settle: () => new Promise(resolve => setTimeout(resolve, 20)),
-    rows: () => JSON.parse(vm.runInContext('JSON.stringify(residents)', context)),
+    rows: () => JSON.parse(vm.runInContext('JSON.stringify([...residents.values()])', context)),
     element, url: () => url, calls, server,
     sort(key, order) {
       element('#pc-sort').value = key

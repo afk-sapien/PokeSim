@@ -28,7 +28,10 @@ def test_readiness_names_a_frozen_monitor_and_a_dead_loop(client):
     assert client.get('/health/ready').status_code == 200
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
-    monitor.heartbeat = monitor.clock() - 200
+    # A clock that stands still, so a slow request cannot make the age read 201 seconds.
+    now = monitor.clock()
+    monitor.clock = lambda: now
+    monitor.heartbeat = now - 200
     try:
         frozen = client.get('/health/ready')
         assert frozen.status_code == 503
@@ -74,8 +77,11 @@ def test_readiness_holds_while_the_monitor_waits_behind_a_long_backup(client):
     monitor = manager.supervisor.monitor
     monitor.thread = SimpleNamespace(is_alive=lambda: True)
     # The monitor's pass waits for the registry's lock. Copying and zipping a library of 5 GB held it
-    # for 146 seconds, and starting its workers again takes about 10 seconds each.
-    monitor.heartbeat = monitor.clock() - 200
+    # for 146 seconds, and starting its workers again takes about 10 seconds each. The monitor's clock stands still,
+    # so the time the requests take never shows in the age (201 seconds on a slow runner, run 50217549847).
+    now = monitor.clock()
+    monitor.clock = lambda: now
+    monitor.heartbeat = now - 200
     try:
         with manager.maintenance, manager.registry.lock:
             manager.suspended = True
@@ -288,7 +294,8 @@ def test_speed_is_independent_and_editable_while_running(client):
     client, manager = client
     headers = login(client, manager)
     from pokesim.nicknames import NICKNAME_FIELDS
-    assert set(client.get('/api/v1/settings').json()) == {'data_dir', 'nickname_catalog', *NICKNAME_FIELDS}
+    assert set(client.get('/api/v1/settings').json()) == {'data_dir', 'app_revision', 'pages_revision',
+                                                          'nickname_catalog', *NICKNAME_FIELDS}
     for data in ({'speed': 4}, {'max_running': 3}):
         assert client.patch('/api/v1/settings', json=data, headers=headers).status_code == 409
     manager.registry.add_rom('fixture-rom', 'sha1', 'red')
@@ -529,7 +536,8 @@ def test_stopped_adventure_pages_come_from_a_read_only_view(client, monkeypatch)
     monkeypatch.setattr(manager.supervisor, 'viewer', lambda aid: opened.append(aid) or child)
     monkeypatch.setattr(manager.supervisor, 'child', lambda aid: pytest.fail('a stopped adventure has no worker'))
     def worker(request):
-        assert request.method == 'GET' and request.headers['authorization'] == 'Bearer viewer-token'
+        assert request.headers['authorization'] == 'Bearer viewer-token'
+        assert (request.method, request.url.path) in {('GET', '/api/state'), ('POST', '/api/export-save')}
         return httpx.Response(200, json={'stopped': True})
     client.app.state.children = httpx.AsyncClient(transport=httpx.MockTransport(worker))
     base = f'/games/{adventure["id"]}'
@@ -537,8 +545,15 @@ def test_stopped_adventure_pages_come_from_a_read_only_view(client, monkeypatch)
     assert opened == [adventure['id']]
     assert client.post(base + '/api/control', json={'action': 'pause'}).status_code in {403, 409}
     assert opened == [adventure['id']]
+    # Downloading the save changes nothing, so the same view serves it.
+    csrf = client.get('/api/v1/session').json()['csrf_token']
+    headers = {'origin': 'http://testserver', 'x-pokesim-csrf': csrf}
+    assert client.post(base + '/api/export-save', headers=headers).status_code == 200
+    assert opened == [adventure['id']] * 2
     monkeypatch.setattr(manager.supervisor, 'viewer', lambda aid: (_ for _ in ()).throw(RuntimeError('no save')))
     assert client.get(base + '/api/state').status_code == 409
+    refused = client.post(base + '/api/export-save', headers=headers)
+    assert refused.status_code == 409 and 'no save to download' in refused.json()['detail']
 
 
 def test_a_starting_adventure_asks_for_a_retry_without_a_traceback(client, monkeypatch, caplog):
@@ -587,19 +602,27 @@ def test_a_stop_ends_open_screens_and_lets_a_download_finish(tmp_path, monkeypat
                                   headers=login(client, manager)).content
             assert body.count(b'--frame') == (1 if path == 'stream' else 6)
             return
-        # A trade's preview comes from its files, so the stop comes from a timer, and only the trade's
+        # A trade's preview comes from its files, so the test sends the stop itself, and only the trade's
         # decision, made by the backstop, would end a preview that ignores the stop.
         manager.registry.create_transaction(tid := identifier(), {'participants': [aid, 'other'],
                                                                   'attempt_id': 'attempt'})
         outputs = tmp_path / 'interactions' / tid / 'attempts' / 'attempt' / 'outputs'
         outputs.mkdir(parents=True)
         (outputs / 'left.jpg').write_bytes(b'jpeg')
-        threading.Timer(0.3, stop.set).start()
+        # The preview reads the trade before each frame, so the stop comes with the first frame. A stop
+        # 0.3 s after the request began came before any frame on a busy machine.
+        read = manager.registry.transaction
+
+        def stop_with_the_first_frame(key):
+            stop.set()
+            return read(key)
+
+        monkeypatch.setattr(manager.registry, 'transaction', stop_with_the_first_frame)
         backstop = threading.Timer(10, manager.registry.update_transaction, (tid,), {'decision': 'ABORT'})
         backstop.start()
         body = client.get(f'/games/{aid}/stream').content
         backstop.cancel()
-        assert body.count(b'--frame') >= 1 and manager.registry.transaction(tid)['decision'] is None
+        assert body.count(b'--frame') == 1 and read(tid)['decision'] is None
 
 
 def test_audio_proxy_preserves_pcm_metadata_and_adventure_boundary(client, monkeypatch):

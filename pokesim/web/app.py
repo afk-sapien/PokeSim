@@ -8,7 +8,6 @@ import hmac
 import json
 import math
 import httpx
-from pathlib import Path
 import re
 import secrets
 import threading
@@ -23,6 +22,7 @@ from typing import Literal
 from .. import config, stall_truth
 from ..capability import CAPABILITY_ERRORS
 from ..planning.catalogue import LIMIT as CATALOGUE_LIMIT
+from . import pages
 from .event_page import render_event
 from .feed import render_feed
 from .journal_art import annotate as species_art, species_index
@@ -30,7 +30,6 @@ from .pages import GEN2_CONTEXT, render_game_page
 from .security import LEASE_HEADER, ROLE_HEADER, ROLES_BELOW_OWNER, VIEWER_HEADER, role_allows, viewer_allows
 from ..trade import preferences
 
-STATIC = Path(__file__).parent / "static"
 BUTTONS = ('up', 'down', 'left', 'right', 'a', 'b', 'start', 'select')
 # The longest an open screen stream stays silent. The library's proxy gives up on a child after 30.
 STREAM_KEEPALIVE_SECONDS = 10
@@ -151,9 +150,9 @@ def without_stored_pokemon(status):
     return {**status, 'game': {**game, 'storage': {key: value for key, value in storage.items() if key != 'pokemon'}}}
 
 
-# The plan fields the live page draws. The rest of the plan, the Red, Blue and Yellow collection
+# The plan fields the Live and Stats pages draw. The rest of the plan, the Red, Blue and Yellow collection
 # list above all, is for the Pokédex, the bots and tools, which read the default view.
-LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin')
+LIVE_PLAN_FIELDS = ('objective', 'goal', 'next', 'reason', 'action', 'visited_tiles', 'pin', 'trainee', 'trainee_goal')
 
 
 def live_view(status):
@@ -258,6 +257,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     app = FastAPI(title="pokesim", docs_url=None, redoc_url=None, openapi_url=None)
     export_lock = threading.Lock()
+    frozen = getattr(emu, 'frozen', False) is True
     if browser_origin is not None:
         from .security import install_browser_boundary
         install_browser_boundary(app, browser_origin)
@@ -274,7 +274,8 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         role = 'viewer' if viewing else role if role in ROLES_BELOW_OWNER else 'owner'
         if not role_allows(role, request.method, request.url.path):
             return JSONResponse({'detail': 'Your role on this adventure does not allow this'}, status_code=403)
-        if getattr(emu, 'frozen', False) is True and request.method not in {'GET', 'HEAD'}:
+        # A save download only reads the stopped adventure's files.
+        if frozen and request.method not in {'GET', 'HEAD'} and request.url.path != '/api/export-save':
             return JSONResponse({'detail': 'This adventure is stopped. Start it to make changes.'}, status_code=409)
         token = VIEWING.set(viewing)
         role_token = ROLE.set(role)
@@ -284,7 +285,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             ROLE.reset(role_token)
             VIEWING.reset(token)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", StaticFiles(directory=pages.STATIC), name="static")
     app.mount("/shots", StaticFiles(directory=store.shots), name="shots")
 
     @app.get("/", response_class=HTMLResponse)
@@ -321,12 +322,14 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     @app.get('/stats/pokemon', response_class=HTMLResponse)
     def pokemon_statistics_page():
-        return page('activity.html', ledger_kind='pokemon', ledger_title='Pokémon statistics',
+        return page('activity.html', ledger_kind='pokemon', ledger_title='Pokémon stats',
+                    ledger_lede='Every species: met, defeated, caught, traded and held.',
                     pokemon_current=' aria-current="page"', items_current='')
 
     @app.get('/stats/items', response_class=HTMLResponse)
     def item_statistics_page():
-        return page('activity.html', ledger_kind='items', ledger_title='Item statistics',
+        return page('activity.html', ledger_kind='items', ledger_title='Item stats',
+                    ledger_lede='Every item: bought, used and in the bag now.',
                     pokemon_current='', items_current=' aria-current="page"')
 
     @app.get('/item-artwork')
@@ -366,9 +369,33 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         with store.reading() as db:
             return log(db, 2 if gen2 else 1, shiny_names(), OLDER_PAGE, before)
 
+    def hunt_species(dex):
+        return shiny_names().get(dex)
+
+    def hunt_places(mid):
+        """The map's display name for the running hunt, or None for a map without one."""
+        if gen2:
+            return emu.data.maps.get(mid, {}).get('name')
+        from ..ram import MAP_NAMES
+        return MAP_NAMES.get(mid)
+
+    def current_hunt():
+        """The running hunt, or None while none runs or a trade has the game."""
+        from ..progress_events import paged
+        from ..statistics import running_hunt
+        return running_hunt(store, hunt_species, hunt_places) if paged(emu, store) else None
+
+    def recent_moments(periods):
+        """The recent windows, each moment with the species the journal draws for it."""
+        for period in periods.values():
+            for row in period['moments']:
+                species_art(row, journal_species)
+        return periods
+
     @app.get('/api/statistics')
-    def statistics():
-        from ..statistics import status, recent, overview, highlights
+    def statistics(since: float | None = Query(None, ge=0)):
+        """``since`` is the reader's last visit, which their browser keeps, for the recent window ``last``."""
+        from ..statistics import status, recent, overview, highlights, type_view
         from ..adventure_records import status as record_status
         from ..adventure_counters import status as tallies
         from ..money_flow import status as money_flow
@@ -377,7 +404,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         if gen2:
             from ..gen2.steps import STEPS, status as mew_status
             from ..gen2 import returns as gen2_returns
-            from pokecore.gen2.battle_power import battle_power as gen2_power
+            from pokecore.gen2.battle_power import battle_power as gen2_power, reference_types, type_outcomes, type_powers
             from ..gen2.tracking import CAPTURES, apply as gen2_goals
             from ..shiny import status as gen2_shiny
             current = emu.status() or {}
@@ -397,11 +424,18 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             catches = store.get(CAPTURES) or {'available': False}
             return {**status(store), 'generation': 2,
                     'overview': summary,
-                    'milestone_records': record_status(store, 2), 'recent': recent(store),
+                    'milestone_records': record_status(store, 2),
+                    'recent': recent_moments(recent(store, since=since, generation=2)),
+                    'hunt': current_hunt(),
                     'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
                     'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                                     lambda mon: None if mon.get('egg') else mon.get('dv_total')),
                                              emu.data.species),
+                    'types': type_view(game, lambda mon: type_outcomes(mon, emu.data),
+                                       lambda mon: type_powers(mon, emu.data),
+                                       lambda: [emu.data.type_names.get(kind, str(kind))
+                                                for kind in reference_types(emu.data)],
+                                       emu.data.species),
                     'collection_records': {'catches': catches,
                                            'rates': catch_rates(store, catches, summary.get('play_clock')),
                                            'perfect_found': goals['perfect_found'],
@@ -411,6 +445,9 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
                     'marathon': ((current.get('strategy') or {}).get('collection') or {}).get('marathon', {}),
                     'money_flow': money_flow(store), 'goal_time': goal_time(store)}
         from ..legendary_returns import status as returns_status
+        from ..battle_power import REFERENCE_TYPES, type_outcomes, type_powers
+        from ..pokemon import TYPES
+        from ..strategy_data import SPECIES
         current = emu.status()
         collection = (current.get('strategy') or {}).get('collection') or {}
         from ..milestones import apply as milestones
@@ -422,8 +459,11 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         summary, catches = overview(current, records, returns), catch_status(store)
         shinies = shiny_records(records['shiny'])
         return {**status(store), 'overview': summary,
-                'milestone_records': record_status(store), 'recent': recent(store),
+                'milestone_records': record_status(store), 'recent': recent_moments(recent(store, since=since)),
+                'hunt': current_hunt(),
                 'highlights': highlights(current.get('game')), 'legendary_returns': returns,
+                'types': type_view(current.get('game'), type_outcomes, type_powers,
+                                   lambda: [TYPES[kind] for kind in REFERENCE_TYPES], SPECIES),
                 'event_returns': step_events.status(store), 'mew_returns': mew_returns.status(store),
                 'collection_records': {'catches': catches,
                                        'rates': catch_rates(store, catches, summary.get('play_clock')),
@@ -651,9 +691,25 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
 
     @app.get("/api/summary")
     def summary():
-        """A small health and playback view for the supervisor, which polls every few seconds."""
-        status = status_summary(emu.status())
-        return {**status, 'viewer_only': view_only(), 'boot': boot} if isinstance(status, dict) else status
+        """A small health and playback view for the supervisor, which polls every few seconds.
+
+        ``collection`` holds the figures the Library and the adventure comparison show (statistics.comparison).
+        """
+        current = emu.status()
+        status = status_summary(current)
+        if not isinstance(status, dict):
+            return status
+        return {**status, 'collection': collection_figures(current), 'viewer_only': view_only(), 'boot': boot}
+
+    def collection_figures(current):
+        from ..state.tracking import PROGRESS_FIELDS, last_progress
+        from ..statistics import comparison
+        figures = comparison(current, gen2)
+        if figures:
+            with store.reading() as db:
+                row = last_progress(db)
+            figures['level100_species'] = row[PROGRESS_FIELDS.index('level100')] if row else None
+        return figures
 
     @app.get("/healthz")
     def health():
@@ -841,13 +897,17 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
         try:
             if gen2:
                 from ..gen2.save import capture, clock_archive, export_with_clock
-                state = emu.call(lambda: capture(emu), timeout=5)
-                save, clock = export_with_clock(emu.rom, state, emu.data)
-                data = clock_archive(save, clock, name)
+                def make(state):
+                    return clock_archive(*export_with_clock(emu.rom, state, emu.data), name)
             else:
                 from ..save_export import capture, export
-                state = emu.call(lambda: capture(emu), timeout=5)
-                data = export(emu.rom, state)
+                def make(state):
+                    return export(emu.rom, state)
+            if frozen:
+                from ..save_export import export_stopped
+                data = export_stopped(emu, make)
+            else:
+                data = make(emu.call(lambda: capture(emu), timeout=5))
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         except CAPABILITY_ERRORS as error:

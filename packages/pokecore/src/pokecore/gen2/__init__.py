@@ -14,7 +14,7 @@ addresses for emulator hooks and :mod:`pokecore.gen2.resets` holds trusted setup
 :mod:`pokecore.gen2.sprites` decodes front portraits from the cartridge.
 """
 from . import cable, clock, hooks, maps, puzzles, resets, save, sprites
-from .battle_power import battle_power, hidden_power
+from .battle_power import battle_power, hidden_power, reference_types, type_outcomes, type_powers
 from .breeding import (DITTO, TYROGUE, ancestors, branch_parents, breeding_stock, descendants_wanted, egg_lines,
                        families, free_slots, level_credit, lines, offspring, retrieval_cost, single_source)
 from .clock import (clock_elapsed, clock_lock_state, export_clock, follow_game_time, host_elapsed, lock_clock,
@@ -52,7 +52,7 @@ __all__ = [
     'npc_trade_flags', 'npc_trade_qualifies', 'npc_trades', 'npc_trades_done', 'offspring', 'passable', 'pokerus',
     'pretty', 'prizes', 'puzzle_button', 'puzzles', 'read_box_counts', 'read_box_structs', 'read_clock', 'read_daycare',
     'read_items', 'read_party_structs', 'read_player', 'read_pokedex', 'read_roamers', 'read_snapshot',
-    'rebase_to_host', 'reset_event', 'resets', 'retrieval_cost', 'save', 'set_gs_ball', 'side_blocked', 'single_source',
-    'slide', 'sprites', 'step_hook', 'stop_with_clock', 'symbols', 'tile_rows', 'travel_collision', 'version_of',
-    'write_byte', 'write_flag',
+    'rebase_to_host', 'reference_types', 'reset_event', 'resets', 'retrieval_cost', 'save', 'set_gs_ball',
+    'side_blocked', 'single_source', 'slide', 'sprites', 'step_hook', 'stop_with_clock', 'symbols', 'tile_rows',
+    'travel_collision', 'type_outcomes', 'type_powers', 'version_of', 'write_byte', 'write_flag',
 ]

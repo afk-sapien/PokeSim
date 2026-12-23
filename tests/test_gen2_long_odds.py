@@ -1,24 +1,12 @@
 """A Gen II catch under 1 in 10 a throw weakens its target first, with a switch when the battler cannot,
 and leaves a target nobody can weaken for later rather than spending its balls on it."""
-import os
 from types import SimpleNamespace
 
-import pytest
-
 from battle_fakes import fight, reading
-from pokesim.gen2.data import GameData
 from pokesim.planning.throws import THROW_BAR, gen2_throw
 
 TANGELA, CHANSEY, SNORLAX, ELECTRODE, KINGLER, GASTLY, LUGIA = 114, 113, 143, 101, 99, 92, 249
 QUICK_ATTACK = 98
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def test_a_throw_follows_the_cartridge_formula():

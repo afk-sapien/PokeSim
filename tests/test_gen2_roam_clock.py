@@ -3,22 +3,18 @@
 Rungs.offer lands a rung's writes even when it offers nothing, so a clock that ran while no beast was
 wanted stood a beast that came back down for up to 18,000 decisions (roam_after).
 """
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
+from tests.game_data import gen2_game
 
 RAIKOU = 243
 
 
 @pytest.fixture(scope='module')
 def data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 # Every gate before the legends' trips is passed (static_gate is None).

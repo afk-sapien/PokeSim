@@ -15,6 +15,8 @@ Each command keeps the options, output and exit codes of the tool it replaced, a
 says what it checks. Only the standard library loads, so the release workflow runs this with a bare Python.
 """
 import argparse
+import ast
+import base64
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
@@ -35,6 +37,9 @@ from urllib.request import Request, urlopen
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from pokesim.downloads import retry  # noqa: E402
 
 # Release pins. The 0.5.0 release candidate pointed its two emulator dependencies (pokecore and pyboy-rs) at
 # copies of their wheels stored in this repository, because the upstream GitHub releases did not exist yet.
@@ -221,8 +226,10 @@ def local_problems(root=ROOT):
 
 
 def fetch(url):
-    with urlopen(url.partition('#')[0], timeout=120) as response:
-        return response.read()
+    def read():
+        with urlopen(url.partition('#')[0], timeout=120) as response:
+            return response.read()
+    return retry(read)
 
 
 def remote_problems(root=ROOT, opener=fetch):
@@ -740,14 +747,15 @@ def floating_tags(arguments):
 # expected names from the workflow files, so adding, renaming or removing a job there fails until this list agrees.
 REQUIRED = {
     'ci.yml': [
-        'dependency-audit', 'lint', 'tests (3.11)', 'tests (3.12)', 'tests (3.14)',
+        'changes', 'dependency-audit', 'lint', 'web', 'tests (3.11, 1/2)', 'tests (3.11, 2/2)',
+        'tests (3.12, 1/2)', 'tests (3.12, 2/2)', 'tests (3.14, 1/2)', 'tests (3.14, 2/2)',
         'pokecore (3.11)', 'pokecore (3.12)', 'pokecore (3.14)',
         'browser (1/4)', 'browser (2/4)', 'browser (3/4)', 'browser (4/4)',
         'container (amd64)', 'container (arm64)', 'ci gate',
     ],
     'python-install.yml': [
-        'native tests (ubuntu-22.04, 1/1)', 'native tests (ubuntu-24.04-arm, 1/1)',
-        'native tests (macos-15, 1/1)', 'native tests (macos-15-intel, 1/1)',
+        'changes', 'native tests (ubuntu-22.04, 1/1)', 'native tests (ubuntu-24.04-arm, 1/1)',
+        'native tests (macos-15, 1/1)', 'native tests (macos-15-intel, 1/2)', 'native tests (macos-15-intel, 2/2)',
         'native tests (windows-latest, 1/4)', 'native tests (windows-latest, 2/4)',
         'native tests (windows-latest, 3/4)', 'native tests (windows-latest, 4/4)',
         'install (ubuntu-22.04)', 'install (ubuntu-24.04-arm)', 'install (windows-latest)',
@@ -761,6 +769,9 @@ REQUIRED_STEPS = {
 }
 # On a pull request the ruleset requires only these jobs, and each fails when a job it waits on fails.
 REQUIRED_PR = {'ci.yml': ['ci gate'], 'python-install.yml': ['install gate']}
+# The jobs a change of only pages skips, by the name before its matrix. GitHub lists a skipped matrix job once.
+WEB_SKIPS = {'ci.yml': ['dependency-audit', 'pokecore', 'tests'],
+             'python-install.yml': ['native tests', 'install', 'acceleration']}
 # Rerun failed main reruns a failed first attempt of a main push run by itself, its first job showing within
 # 20 s at p90, so on main the gate leaves it this long after such a run ends before it stops or reruns anything.
 MAIN_RERUN_GRACE = 120
@@ -824,18 +835,51 @@ def runner_fault(job):
     return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
 
 
-def judge(workflow, jobs, pull_request=False):
+def own_lists(repo, sha, token):
+    """REQUIRED, REQUIRED_STEPS and WEB_SKIPS as a commit's own copy of this file has them, or None.
+
+    A run holds the jobs its commit's workflow files had, so a rollback to a commit from before a job was
+    added is judged by that commit's lists, which its tests kept in step with those files. A commit from
+    before WEB_SKIPS let no job be skipped.
+    """
+    try:
+        text = base64.b64decode(api(f'repos/{repo}/contents/tools/release.py?ref={sha}', token)['content'])
+        lists = {node.targets[0].id: ast.literal_eval(node.value) for node in ast.parse(text).body
+                 if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                 and node.targets[0].id in ('REQUIRED', 'REQUIRED_STEPS', 'WEB_SKIPS')}
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+    except (SyntaxError, ValueError):
+        return None
+    if not all(lists.get(name, {}).get(workflow) for name in ('REQUIRED', 'REQUIRED_STEPS') for workflow in REQUIRED):
+        return None
+    return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
+
+
+def judge(workflow, jobs, pull_request=False, lists=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    state is ok, wait, fault (every failed job never got a runner) or fail. A pull request run needs only the
-    gate job the ruleset requires, and a job its matrix skips there is no failure.
+    ``lists`` is what own_lists read for the run's commit, by default this file's own.
+
+    state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
+    failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
+    and a job skipped there is no failure.
     """
     if not jobs:
         return 'wait', 'no jobs reported yet', []
     if any(job['status'] != 'completed' for job in jobs):
         return 'wait', 'jobs still running', []
+    def kind(name):
+        return name.split(' (')[0]
+
+    needed, steps, skippable = lists or (REQUIRED, REQUIRED_STEPS, WEB_SKIPS)
+    skips = skippable.get(workflow, [])
+    web = bool(skips) and not pull_request and {kind(job['name']) for job in jobs if job['conclusion'] == 'skipped'} == set(skips) and all(
+        job['conclusion'] == 'skipped' for job in jobs if kind(job['name']) in skips)
     bad = [job for job in jobs if job['conclusion'] != 'success'
-           and not (pull_request and job['conclusion'] == 'skipped')]
+           and not ((pull_request or web) and job['conclusion'] == 'skipped')]
     # A gate job fails when a job it waits on fails, so it is the cause only when nothing else failed.
     causes = [job for job in bad if not job['name'].endswith(' gate')] or bad
     if causes:
@@ -844,10 +888,12 @@ def judge(workflow, jobs, pull_request=False):
             return 'fault', 'no runner for: ' + listed, []
         return 'fail', 'not successful: ' + listed, [job for job in causes if not runner_fault(job)]
     names = [job['name'] for job in jobs]
-    for required in (REQUIRED_PR if pull_request else REQUIRED)[workflow]:
-        if required not in names:
+    for required in (REQUIRED_PR if pull_request else needed)[workflow]:
+        if required not in names and not (web and kind(required) in skips):
             return 'fail', f'required job missing: {required}', []
-    for step in [] if pull_request else REQUIRED_STEPS[workflow]:
+    if web:
+        return 'web', f'{len(jobs) - len(skips)} jobs succeeded for a change of only pages', []
+    for step in [] if pull_request else steps[workflow]:
         ok = any(item['name'] == step and item['conclusion'] == 'success' for job in jobs for item in job.get('steps', []))
         if not ok:
             return 'fail', f'required step did not succeed: {step}', []
@@ -864,13 +910,13 @@ class Gate:
     def __init__(self, repo, sha, token, pull_request=False, rerun=False):
         self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
         self.event = 'pull_request' if pull_request else 'push'
-        self.reran = {}
+        self.reran, self.lists = {}, {}
 
-    def runs(self, workflow):
-        """The counted runs of one workflow for the commit, newest first."""
-        query = f'head_sha={self.sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
+    def runs(self, workflow, sha):
+        """The counted runs of one workflow for a commit, newest first."""
+        query = f'head_sha={sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
         runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?{query}', self.token)['workflow_runs']
-        return sorted((run for run in runs if run['head_sha'] == self.sha and run['event'] == self.event
+        return sorted((run for run in runs if run['head_sha'] == sha and run['event'] == self.event
                        and run['path'] == f'.github/workflows/{workflow}'
                        and run['head_repository']['full_name'] == self.repo
                        and (self.pull_request or run['head_branch'] == 'main')),
@@ -886,21 +932,35 @@ class Gate:
             raise
         return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
 
-    def workflow(self, workflow):
-        """Return (state, reason, url): state is ok, wait or stop."""
-        runs = self.runs(workflow)
+    def workflow(self, workflow, sha=None):
+        """Return (state, reason, url): state is ok, wait or stop.
+
+        A main commit of only pages skipped the jobs its code cannot change, so it also needs the commit
+        before it to pass, back to one whose run was full.
+        """
+        sha = sha or self.sha
+        runs = self.runs(workflow, sha)
         if not runs:
             where = '' if self.pull_request else ' on main'
-            return 'wait', f'no {self.event} run of {workflow} for {self.sha[:12]}{where} yet', None
+            return 'wait', f'no {self.event} run of {workflow} for {sha[:12]}{where} yet', None
+        if not self.pull_request and sha not in self.lists:
+            self.lists[sha] = own_lists(self.repo, sha, self.token)
+        lists = self.lists.get(sha)
+        if not self.pull_request and lists is None:
+            return 'stop', f'tools/release.py at {sha[:12]} does not say which jobs its runs need', runs[0]['html_url']
         judged = []
         for run in runs:
             label = f"run {run['id']} attempt {run['run_attempt']}"
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue
-            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request)
+            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists)
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
+            if state == 'web':
+                before = api(f'repos/{self.repo}/commits/{sha}', self.token)['parents'][0]['sha']
+                state, earlier, url = self.workflow(workflow, before)
+                return state, f'{label}: {reason}, and {before[:7]} before it: {earlier}', url or run['html_url']
             judged.append((run, state, f'{label}: {reason}', failed))
         run, state, reason, failed = judged[0]
         url = run['html_url']
@@ -960,7 +1020,9 @@ def check_release_gates(arguments):
 
     Merge, tag, publish and deploy all call this, so none repeats the verification matrix. Push mode counts
     only the commit's push runs on main of this repository's workflow files: every job must have succeeded
-    (a skipped or cancelled job is not a pass), and every required job and step be present. With
+    (a skipped or cancelled job is not a pass), and every job and step the commit's own copy of this file
+    requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
+    pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
     --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
     requires must pass. Runs still going are awaited. With --release the release must also be published.
 

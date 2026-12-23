@@ -108,21 +108,72 @@ def _damage(data, move, species, friendship, stats, dvs, level, target_type, hp,
 
 def battle_power(mon, data):
     """Gen II Battle Power, or None when the snapshot lacks what the rating needs."""
+    key = _key(mon, data)
+    return None if key is None else _power(data, *key)
+
+
+def type_outcomes(mon, data):
+    """The percent of a reference opponent's HP ``mon`` takes per turn, one for each of reference_types(data)
+    in that order, or None when battle_power is None. Battle Power rates their average."""
+    key = _key(mon, data)
+    return None if key is None else _outcomes(data, *key)
+
+
+def type_powers(mon, data):
+    """The Battle Power ``mon`` would have if every opponent were each of reference_types(data) in turn, or
+    None when battle_power is None."""
+    key = _key(mon, data)
+    return None if key is None else _type_powers(data, *key)
+
+
+def reference_types(data):
+    """The reference opponents' types: every type a species of the cartridge has, in id order. Not cached,
+    so ``data`` need not be hashable until a Pokémon is rated."""
+    return tuple(sorted({kind for row in data.species.values() for kind in row['types']}))
+
+
+def _key(mon, data):
     if not _valid(mon, data):
         return None
     friendship = mon.get('friendship')
-    return _power(data, mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']),
-                  tuple(dict.fromkeys(mon['moves'])), friendship if type(friendship) is int else 0)
+    return (mon['species'], mon['level'], tuple(mon['dvs']), tuple(mon['stat_exp']),
+            tuple(dict.fromkeys(mon['moves'])), friendship if type(friendship) is int else 0)
 
 
 @lru_cache(maxsize=8192)
 def _power(data, species, level, dvs, training, moves, friendship):
+    outcomes = _outcomes(data, species, level, dvs, training, moves, friendship)
+    return _rating(sum(outcomes) / len(outcomes), _scale(data, species, level, dvs, training, moves))
+
+
+@lru_cache(maxsize=8192)
+def _type_powers(data, species, level, dvs, training, moves, friendship):
+    scale = _scale(data, species, level, dvs, training, moves)
+    outcomes = _outcomes(data, species, level, dvs, training, moves, friendship)
+    return tuple(_rating(outcome, scale) for outcome in outcomes)
+
+
+def _scale(data, species, level, dvs, training, moves):
+    """What turns a percent of HP per turn into Battle Power: utility, bulk and speed."""
+    max_hp, _, physical_defense, speed, _, special_defense = calculated_stats(
+        data.species[species]['stats'], level, dvs, training)
+    effects = {data.moves[mid]['effect'] for mid in moves if mid in data.moves}
+    utility = min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
+    durability = 2 * physical_defense * special_defense / (physical_defense + special_defense)
+    return 1 + utility, sqrt(max_hp * durability), 1 + speed / 500
+
+
+def _rating(outcome, scale):
+    utility, bulk, pace = scale
+    return int(outcome * utility * bulk * pace / 10)
+
+
+@lru_cache(maxsize=8192)
+def _outcomes(data, species, level, dvs, training, moves, friendship):
     stats = calculated_stats(data.species[species]['stats'], level, dvs, training)
-    max_hp, _, physical_defense, speed, _, special_defense = stats
     hp, defense = 3 * level + 10, 2 * level + 5
-    reference_types = sorted({kind for row in data.species.values() for kind in row['types']})
     outcomes = []
-    for target_type in reference_types:
+    for target_type in reference_types(data):
         scores = []
         for mid in moves:
             move = data.moves.get(mid)
@@ -143,8 +194,4 @@ def _power(data, species, level, dvs, training, moves, friendship):
                 value *= 0.1
             scores.append(value)
         outcomes.append(max(scores, default=0) / hp * 100)
-    effects = {data.moves[mid]['effect'] for mid in moves if mid in data.moves}
-    utility = min(0.2, sum(UTILITY.get(effect, 0) for effect in effects))
-    score = sum(outcomes) / len(outcomes) * (1 + utility)
-    durability = 2 * physical_defense * special_defense / (physical_defense + special_defense)
-    return int(score * sqrt(max_hp * durability) * (1 + speed / 500) / 10)
+    return tuple(outcomes)

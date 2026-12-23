@@ -1,11 +1,13 @@
 """Postgame gifts and legendary encounters driven by cartridge quest flags."""
 from dataclasses import replace
 
+from .flash import dark
 from .ledger import make_room
 from .menus import ChangeBox, FieldMove, ShowPartner, Storage, Teach
 from .release import STONE_SHOW_CLAIM, claim, unclaim
 from .standdown import exhausted, setup_key, stand_down, standing_down
 from . import kinds
+from .field_keep import fetched
 from ..planning.decide import NO_GIFT
 from ..planning.ledger import FIELD_MOVES
 from ..planning.stance import HUNT
@@ -103,12 +105,32 @@ def master_ball(policy, snapshot):
                      'ELMS_LAB', 'ProfElmScript')
 
 
+def flash_gift(policy, snapshot):
+    """The talk with Elder Li for HM05 on a dark trip, once the Zephyr Badge lets Flash light a cave, or None.
+
+    The story takes Flash only while the road is still in Violet City (policy/story.py), so a game that passed
+    Violet before that step existed walked every dark cave dark. It is fetched only for a dark trip: standing in
+    an unlit dark cave, or with the goal under way ending in one. A walk to Li under way goes on outside the
+    cave and after a heal or a shop visit on the way. Anywhere else it waits, so training and other work are
+    never cut into for it. An HM needs no bag or party room."""
+    if not (open_gift(policy, snapshot, 'gift_hm05', 'EVENT_GOT_HM05_FLASH', 'SPROUT_TOWER_3F') and snapshot.badges & 1):
+        return None
+    data, goal = policy.data, getattr(policy, 'goal', None)
+    if not (dark(data, snapshot.map) and not snapshot.flash or getattr(policy, 'ladder_pick', None) == 'gifts:gift_hm05'
+            or goal is not None and (goal.key == 'gift_hm05' or dark(data, data.map_ids.get(goal.map_name)))):
+        return None
+    return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
+
+
 def gifts(policy, snapshot, Goal):
     data = policy.data
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
         goal = master_ball(policy, snapshot)
         if goal:
             return goal
+    goal = flash_gift(policy, snapshot)
+    if goal:
+        return goal
     if no_room(snapshot):
         return None
     if open_gift(policy, snapshot, 'gift_eevee', 'EVENT_GOT_EEVEE', 'BILLS_FAMILYS_HOUSE'):
@@ -490,13 +512,14 @@ def prepare_lead(policy, snapshot, wanted, Goal, trip=lambda: None):
         return train(policy, snapshot, Memory(policy.memory, data), Goal)
     state['roam_lead'] = identity(mon)
     if mon.box is not None:
-        # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only the
-        # sole holder of a field move outranks one, and none outranks an egg brought out to hatch.
-        from .breeding import carried
-        team = list(snapshot.party)
+        # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only a
+        # member that keeps a field move outranks one (put_away_rank). The keep reads the party alone: the
+        # deposit runs before the withdrawal, and a field move only the sleeper brings would be missing
+        # between them, so the HM loop would fetch its user back.
+        from .breeding import put_away_rank
+        team, owned = list(snapshot.party), fetched(snapshot)
         if len(team) >= 6:
-            counts = {move: sum(move in row.moves for row in team) for move in FIELD_MOVES}
-            team.remove(min(team[1:], key=lambda row: (carried(policy, snapshot, row), sum(counts[move] == 1 for move in row.moves if move in FIELD_MOVES), row.egg,
+            team.remove(min(team[1:], key=lambda row: (put_away_rank(policy, snapshot, team, row, owned), row.egg,
                                                        row.held_item == data.items['EXP_SHARE'], row.level)))
         # The setups own the lead as the search does (Goal.lead), and the training above names its own owner.
         return own(assemble(policy, snapshot, [key(row) for row in team] + [key(mon)], Goal,
@@ -660,14 +683,16 @@ def static_lead(policy, snapshot, species, Goal, trip=None):
     swiper = None if any(row.box is None for row in swipers) else max(swipers, key=lambda row: row.level, default=None)
     joining = [row for row in (mon, swiper) if row is not None and row.box is not None]
     if joining:
-        # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only the
-        # sole holder of a field move outranks one, and none outranks an egg brought out to hatch.
-        from .breeding import carried
-        team = list(snapshot.party)
-        counts = {move: sum(move in row.moves for row in team) for move in FIELD_MOVES}
+        # Carried eggs stay in the team when they can, since an egg only hatches in the party. Only a
+        # member that keeps a field move outranks one (put_away_rank). The ranking is read again after each
+        # removal, from the team that would leave. It reads the party alone: the deposits run before the
+        # withdrawals, and a field move only a joining member brings would be missing between them, so the
+        # HM loop would fetch its user back.
+        from .breeding import put_away_rank
+        team, owned = list(snapshot.party), fetched(snapshot)
         while len(team) + len(joining) > 6:
             team.remove(min((row for row in team[1:] if row is not mon), key=lambda row: (
-                carried(policy, snapshot, row), sum(counts[move] == 1 for move in row.moves if move in FIELD_MOVES), row.egg,
+                put_away_rank(policy, snapshot, team, row, owned), row.egg,
                 row.held_item == data.items['EXP_SHARE'], row.level)))
         return assemble(policy, snapshot, [key(row) for row in team + joining], Goal,
                         f'Bring {mon.name} to put {data.species[species]["name"]} to sleep', trip)
@@ -805,11 +830,11 @@ def arrive(policy, snapshot):
     else:
         if len(snapshot.party) < 2:
             return 'b'
-        from .breeding import carried
-        counts = {move: sum(move in mon.moves for mon in snapshot.party) for move in FIELD_MOVES}
-        slot = min(range(1, len(snapshot.party)), key=lambda i: (
-            carried(policy, snapshot, snapshot.party[i]), sum(counts[move] == 1 for move in snapshot.party[i].moves if move in FIELD_MOVES), snapshot.party[i].egg,
-            snapshot.party[i].held_item == policy.data.items['EXP_SHARE'], snapshot.party[i].level))
+        from .breeding import put_away_rank
+        party, owned = snapshot.party, fetched(snapshot)
+        slot = min(range(1, len(party)), key=lambda i: (
+            put_away_rank(policy, snapshot, party, party[i], owned), party[i].egg,
+            party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level))
         task = Storage('DEPOSIT', slot, len(snapshot.party))
     if not policy.allowed(task, snapshot):
         return 'b'  # The game refused this task recently, so the visit waits to try it again.

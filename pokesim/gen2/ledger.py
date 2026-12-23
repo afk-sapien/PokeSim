@@ -81,7 +81,7 @@ def kept_item(data, snapshot, mon, trade=False, group=()):
     with ``mon``, the whole party in a Cable Club session, so a copy on one of them does not stay. Every way
     a Pokémon leaves the save asks this first: a release (release.may_release), an automatic offer
     (trading.offers) and the walk to the Cable Club or the Time Capsule (preparation.Preparation.advance).
-    An NPC trade takes only a Pokémon that holds nothing (npc_trades.candidate).
+    An NPC trade takes the item off first, whatever it is (npc_trades.arrive).
     """
     item = mon.held_item
     if not item or item not in wanted_items(data):
@@ -618,6 +618,8 @@ BREEDING_FUNDS = 3000
 HUNT_BALLS = 5
 BALL_REFILL, BALL_STOCK_REFILL = 20, 40
 BALL_STOCK = 20
+# The shop's ball rows (supplies), which the breeding funds hold money from (buy_reserve).
+BALL_ROWS = ('balls', 'ultras')
 POTIONS = ('FULL_RESTORE', 'MAX_POTION', 'HYPER_POTION')
 POTION_LOW, POTION_FULL = 8, 12
 REVIVE_LOW, REVIVE_FULL = 3, 5
@@ -692,6 +694,25 @@ def held_money(data, snapshot, goal=None):
     if goal == 'balls':
         needs.pop('cash')
     return sum(need.money for need in needs.values())
+
+
+def buy_reserve(policy, snapshot, key):
+    """Money the shop's ``key`` row (supplies) leaves in the purse: the reservations (held_money), and for balls
+    the breeding funds while the purse holds them, no breeding project runs and a Day Care pairing waits on that
+    money to start (breeding.journey). A Gen II run bought 20 Ultra Balls down to 1,799 money with a pairing
+    waiting, then left on a League run for the 3,000 it needed."""
+    reserve = held_money(policy.data, snapshot, key)
+    if key in BALL_ROWS and snapshot.money >= BREEDING_FUNDS and pairing_waits(policy, snapshot):
+        return max(reserve, BREEDING_FUNDS)
+    return reserve
+
+
+def pairing_waits(policy, snapshot):
+    """Whether a Day Care pairing waits on the breeding funds to start (breeding.journey): no breeding project
+    runs, a pairing is worth breeding and it is not standing down."""
+    from . import breeding, standdown
+    return (not policy.collection.get('breeding') and getattr(snapshot, 'daycare', None) is not None
+            and not standdown.standing_down(policy, breeding.BREED_KEY) and bool(breeding.pairings(policy, snapshot)))
 
 
 def money_books(data, snapshot, goal=None, sales=True):

@@ -284,6 +284,7 @@ class Navigator:
         self.live_positions = []
         self._world_indices = {}
         self._graph_signature = None
+        self._story_squares = None
         self._map_signatures = {}
         self._edges_seen = None
         # Counts changes to the searched graph, so a search that found nothing is not repeated
@@ -635,11 +636,13 @@ class Navigator:
         else:
             worlds = tuple((m, self._world_signature(w)) for m, w in WORLD.items())
         signature = (worlds, self.use_world, self.can_surf, self.can_cut,
-                     frozenset(self.cleared_objects), frozenset(self.tile_overrides.items()),
-                     frozenset(self.story_blocks), frozenset(self.closed_passages),
                      frozenset(FORCED.items()), frozenset(OPTIONAL_LIFTS), frozenset(SEAFOAM_HOLES),
                      frozenset(PAIR_COLLISIONS), frozenset(LEDGES), frozenset(MAPS.items()),
                      frozenset(WATER_TILESETS), tuple(DIRS.items()))
+        # What the story changes, square by square. A picked-up item or a League room's door changes
+        # one map, so only the maps whose squares can step into that map (connected_maps) are dropped.
+        story = frozenset((*((s, 'cleared') for s in self.cleared_objects), *self.tile_overrides.items(),
+                           *((s, 'block') for s in self.story_blocks), *((s, 'closed') for s in self.closed_passages)))
         if signature != self._graph_signature:
             self._graph_generation += 1
             self._graph_signature = signature
@@ -647,6 +650,14 @@ class Navigator:
             self._neighbor_cache.clear()
             self._world_indices.clear()
             self._edges_seen = None
+        elif story != self._story_squares:
+            touched = {square[0] for square, _ in story ^ self._story_squares}
+            self._graph_generation += 1
+            for m in self._neighbor_cache.keys() | self._world_indices.keys():
+                if any(self.connected_maps(m, t) for t in touched):
+                    self._neighbor_cache.pop(m, None)
+                    self._world_indices.pop(m, None)
+        self._story_squares = story
         # Edge stamps change on every edit, so only maps with new stamps are compared.
         edges = self._edges
         seen = self._edges_seen

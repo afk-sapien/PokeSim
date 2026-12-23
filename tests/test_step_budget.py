@@ -8,7 +8,6 @@ being the one that builds the caches.
 """
 import gc
 import math
-import os
 import random
 import statistics
 import time
@@ -20,6 +19,7 @@ from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.ram import PartyMon, Snapshot, StoredMon
 from pokesim.strategy_data import EVENTS, ITEMS, MAPS, SPECIES, WORLD
+from tests.game_data import gen2_game
 
 MEDIAN_MS = 5
 MAX_MS = 50
@@ -251,13 +251,9 @@ def gen2_walk(policy, snapshot, memory, button):
 
 @pytest.mark.parametrize('game', ['silver', 'crystal'])
 def test_gen2_step_stays_within_budget_on_a_large_state(game):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
     from pokesim.gen2.policy import Policy
     from pokecore.gen2.ram import Snapshot as Gen2Snapshot
-    data = GameData.load(directory, game)
+    data = gen2_game(game)
     rng = random.Random(7)
     # A finished team that knows every field move, so the walk to the League is all that is left.
     party = tuple(gen2_mon(data, rng, species, 50, moves) for species, moves in (

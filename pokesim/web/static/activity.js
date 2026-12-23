@@ -111,8 +111,9 @@
     if (!selected.length) add(add(fragment, 'tr'), 'td', 'No matching records.').colSpan = columns.length + 1
     $('#ledger-rows').replaceChildren(fragment)
     $('#ledger-status').textContent = `${selected.length} of ${rows.length} ${pokemon ? 'Pokémon' : 'items'}`
-    $('#ledger-order').textContent = descending ? 'Descending' : 'Ascending'
-    $('#ledger-order').setAttribute('aria-label', descending ? 'Sort ascending' : 'Sort descending')
+    // The pressed key names the order shown, and a screen reader hears the same.
+    for (const key of $('#ledger-order').querySelectorAll('[data-order]'))
+      key.setAttribute('aria-pressed', String((key.dataset.order === 'desc') === descending))
   }
   function change() {
     const next = new URLSearchParams()
@@ -129,8 +130,12 @@
     descending = !['id', 'name'].includes($('#ledger-sort').value)
     change()
   })
-  $('#ledger-order').addEventListener('click', () => { descending = !descending
-    change() })
+  $('#ledger-order').addEventListener('click', event => {
+    const key = event.target.closest('[data-order]')
+    if (!key) return
+    descending = key.dataset.order === 'desc'
+    change()
+  })
   async function refresh() {
     if (busy) return
     busy = true
@@ -148,14 +153,23 @@
           itemArtwork = artwork?.active === 'community' ? artwork.revision : null
         } catch (_) { /* Keep the last known artwork setting while reconnecting. */ }
       }
+      // The Champion shop sits under the filters, one row per offer, with the rules after them.
       const shop = data.champion_shop
-      const offers = $('#champion-shop')
-      offers.hidden = pokemon || !shop
+      $('#champion-shop').hidden = pokemon || !shop
       if (!pokemon && shop) {
-        const progress = !shop.available ? 'Walking progress is unavailable for this cartridge.'
-          : !shop.started ? 'Each countdown begins after becoming Champion.'
-            : shop.offers.map(offer => `${offer.quantity} × ${offer.name}: ${offer.remaining ? offer.remaining.toLocaleString() + ' steps remaining' : 'ready to purchase'} (₽${offer.price.toLocaleString()})`).join(', ')
-        offers.textContent = `Champion shop: ${progress} Each offer holds one purchase and renews after another 1,000,000 steps. The automatic player buys when needed, with bag space and a ₽20,000 reserve.${shop.counter ? ` ${shop.counter}.` : ''}`
+        const counting = shop.available && shop.started
+        const list = $('#shop-offers')
+        list.hidden = !counting
+        list.replaceChildren()
+        for (const offer of counting ? shop.offers : []) {
+          const row = add(list, 'li')
+          add(row, 'span', `${offer.quantity} × ${offer.name}`).className = 'shop-name'
+          add(row, 'span', offer.remaining ? `${offer.remaining.toLocaleString()} steps remaining` : 'Ready to purchase')
+          add(row, 'span', `₽${offer.price.toLocaleString()}`)
+        }
+        const lead = !shop.available ? 'Walking progress is unavailable for this cartridge. '
+          : !shop.started ? 'Each countdown begins after becoming Champion. ' : ''
+        $('#shop-note').textContent = `${lead}Each offer holds one purchase and renews after another 1,000,000 steps. The automatic player buys when needed, with bag space and a ₽20,000 reserve.${shop.counter ? ` ${shop.counter}.` : ''}`
       }
       ledger = data
       $('#ledger-help').textContent = help(data.generation)

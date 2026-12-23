@@ -1,22 +1,58 @@
 """Render game pages with adventure-scoped navigation and assets."""
 import hashlib
 import html
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
 from string import Template
 
-from pokesim.build_info import version_label
+from pokesim.build_info import build_info, version_label
 
-STATIC = Path(__file__).parent / 'static'
+PACKAGED = Path(__file__).parent / 'static'
 ASSET = re.compile(r'(/static/)([A-Za-z0-9_./-]+?)(?:\?v=[A-Za-z0-9_.-]*)?"')
 # Page parts that need another person, such as trade offers. An open Library leaves them out.
 ACCOUNTS_ONLY = re.compile(r'<!--accounts-->(.*?)<!--/accounts-->', re.S)
 
 
+def static_folder(revision=None):
+    """The folder this process serves its pages and assets from, chosen once at the start.
+
+    A server can keep pages outside the image, so tools/push_static.sh can change them with no restart.
+    POKESIM_PAGES_DIR holds one folder per app revision, so pages made for one build never sit on another.
+    Without a folder for this build the packaged one serves.
+    """
+    if (root := os.environ.get('POKESIM_PAGES_DIR')) and (revision := revision or build_info()['revision']):
+        folder = Path(root) / revision / 'static'
+        if (folder / 'library.html').is_file():
+            return folder
+    return PACKAGED
+
+
+STATIC = static_folder()
+
+
+def pages_revision():
+    """The commit the served pages come from, which is the app's own until pages are pushed."""
+    if STATIC != PACKAGED:
+        try:
+            return (STATIC.parent / 'commit').read_text(encoding='utf-8').strip() or None
+        except OSError:
+            return None
+    return build_info()['revision']
+
+
 @lru_cache(maxsize=256)
 def _fingerprint(name, modified):
     return hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+
+
+def fingerprint(name):
+    """The stamp of an asset's bytes now, or None when there is no such file."""
+    path = STATIC / name
+    if '..' in path.parts or not path.is_file():
+        return None
+    return _fingerprint(name, path.stat().st_mtime_ns)
 
 
 def stamp(text):
@@ -26,21 +62,21 @@ def stamp(text):
     change its address. Deriving the stamp from the file means no one has to remember.
     """
     def replace(match):
-        path = STATIC / match[2]
         # A font preload must match the stylesheet's plain url() exactly.
-        if not path.is_file() or path.suffix == '.woff2':
+        if match[2].endswith('.woff2') or not (mark := fingerprint(match[2])):
             return match[0]
-        return f'{match[1]}{match[2]}?v={_fingerprint(match[2], path.stat().st_mtime_ns)}"'
+        return f'{match[1]}{match[2]}?v={mark}"'
     return ASSET.sub(replace, text)
 
 
 @lru_cache(maxsize=64)
-def _template(name, modified):
-    return Template(stamp((STATIC / name).read_text(encoding='utf-8')))
+def _text(name, modified):
+    return (STATIC / name).read_text(encoding='utf-8')
 
 
 def template(name):
-    return _template(name, (STATIC / name).stat().st_mtime_ns)
+    # Stamped at every render, because an asset can change while the page that names it does not.
+    return Template(stamp(_text(name, (STATIC / name).stat().st_mtime_ns)))
 
 
 # Red, Blue and Yellow register 151 species across eight badges. Gold and Silver override these.

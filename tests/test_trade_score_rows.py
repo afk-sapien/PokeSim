@@ -6,15 +6,13 @@ the trade settings, and rated a Gen II copy by its DV total, a third rating that
 An inventory from before the rows still scores as it did.
 """
 import json
-import os
 from dataclasses import replace
 from types import SimpleNamespace
-
-import pytest
 
 from pokesim import pcvalue
 from pokesim.store import Store
 from pokesim.trade.worth import POINTS, Gain, gain
+from tests.game_data import gen2_game
 from test_duplicates import mon
 from test_managed_trade_evolutions import runtime_inventory
 from test_preparation import participant  # noqa: F401  (fixture)
@@ -91,14 +89,6 @@ def test_a_gen1_pc_without_its_tables_rates_an_offer_as_it_rates_itself(particip
     held_equal(inventory, lambda extra: pc_rated(extra), [(16, (0, 14, 14, 14, 14)), (19, (0, 9, 9, 9, 9))])
 
 
-def gen2_data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'gold')
-
-
 def boxed(species, position, dvs):
     return SimpleNamespace(species=species, egg=False, box=0, position=position, trainer_id=4321, dvs=dvs, level=20,
                            held_item=0, experience=8000, stat_exp=(0,) * 5)
@@ -144,7 +134,7 @@ GEN2_OFFERS = [(147, (0, 0, 12, 12, 12)), (147, (0, 15, 6, 6, 6)), (129, (0, 0, 
 
 
 def test_a_gen2_offer_gains_what_the_receivers_pc_keeps_it_for(tmp_path, monkeypatch):
-    data = gen2_data()
+    data = gen2_game('gold')
     inventory, pc_rated = gen2_inventory(tmp_path, monkeypatch, data, GEN2_HELD, frozenset(range(1, 252)) - {149},
                                          {66: 2})
     held_equal(inventory, pc_rated, GEN2_OFFERS)
@@ -152,7 +142,7 @@ def test_a_gen2_offer_gains_what_the_receivers_pc_keeps_it_for(tmp_path, monkeyp
 
 def test_an_inventory_from_before_the_rows_scores_as_it_did(tmp_path, monkeypatch):
     # Without the PC's rows a Gen II copy is rated by its DV total, so the high Attack Dratini is rarer.
-    data = gen2_data()
+    data = gen2_game('gold')
     inventory, pc_rated = gen2_inventory(tmp_path, monkeypatch, data, GEN2_HELD, frozenset(range(1, 252)), {})
     old = {key: value for key, value in inventory.items() if key != 'pc'}
     assert gain(old, offer(147, (0, 15, 6, 6, 6))) == Gain(5, 'Rarer')

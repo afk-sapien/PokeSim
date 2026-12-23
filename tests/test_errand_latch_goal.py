@@ -60,6 +60,60 @@ def test_without_an_errand_the_walking_step_keeps_the_pick():
     assert walk(policy).key != 'restock'
 
 
+TRAIN = Goal('train_partner', 'Give a promising partner some experience', 'Train a partner in nearby grass',
+             ((MAPS['ROUTE_8'], 12, 9),))
+
+
+def training():
+    """A policy whose last decision walked a development excursion, as the step leaves it."""
+    policy = StrategicPolicy(7)
+    policy.detour.excursion = (TRAIN, None, 'development')
+    policy.detour.ran = (TRAIN, Goal('story', 'Story', 'Story').to_dict())
+    policy.goal = TRAIN
+    return policy
+
+
+def test_a_walking_step_keeps_the_development_excursion_under_way():
+    # Yellow badges_6 seed 8: one excursion changed goal 96 times in 21,280 frames, between the excursion on
+    # each decision and the pick behind it on each step between, and its battles ran under the pick.
+    assert walk(training()) is TRAIN
+    assert walk(training(), in_battle=1) is TRAIN
+
+
+def test_a_step_that_ends_before_the_pick_keeps_the_excursion_for_the_steps_after_it():
+    # A battle's run away menu steps end before the step picks a goal. The excursion went on, but the steps
+    # after one ran under the pick again.
+    policy = training()
+    policy.settle_until = 2000
+    assert walk(policy) is TRAIN
+    policy.settle_until = 0
+    assert walk(policy) is TRAIN
+
+
+def test_an_ended_excursion_leaves_the_walking_step_to_the_pick():
+    policy = training()
+    policy.detour.excursion = None
+    assert walk(policy).key != 'train_partner'
+
+
+def test_a_held_excursion_names_the_goal_it_stands_over_for_the_gate():
+    # The ladder gate reseeds on the goal a tree without the hold shows (replay/rung.py run_one): the pick on
+    # a held step, and on a step that ends before the pick, the one the held step before stood over.
+    policy = training()
+    assert walk(policy) is TRAIN
+    pick = policy.held_pick
+    assert pick is not None and pick is policy.pick and pick.key != 'train_partner'
+    policy.settle_until = 2000
+    assert walk(policy) is TRAIN and policy.pick is None and policy.held_pick is pick
+    # Without a held label there is none.
+    policy.settle_until = 0
+    policy.detour.excursion = None
+    assert walk(policy).key != 'train_partner' and policy.held_pick is None
+    plain = StrategicPolicy(7)
+    walk(plain)
+    assert plain.held_pick is None
+
+
 def bag(count):
     names = ('POTION ANTIDOTE BURN_HEAL ICE_HEAL AWAKENING PARLYZ_HEAL FULL_HEAL REVIVE ESCAPE_ROPE REPEL '
              'FIRE_STONE THUNDER_STONE WATER_STONE LEAF_STONE RARE_CANDY CALCIUM NUGGET CARBOS HP_UP').split()

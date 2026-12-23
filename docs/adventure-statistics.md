@@ -1,19 +1,84 @@
 # Adventure statistics
 
 Journal contains the event log. Stats has its own main navigation tab with
-Overview, Pokémon, and Items pages. The overview opens with milestone times,
-recent progress, and two collection highlights. Collection details,
-activity totals, existing trend charts, return visits, and Marathon records sit
-in visible sections with clear headings. Journal does not load these charts. Older `/journal/stats` links redirect to `/stats`.
+Overview, Pokémon, and Items pages. The three share one page head: the title, the
+page keys beside it (under it on a phone, in the same place on every page), and a
+line naming the adventure. The overview covers one adventure and reads top to bottom: Right
+now, The long run, Lately, Rare finds, then More detail, one list of closed rows
+that each show a headline and open to a dense table. Collection details,
+activity totals, trend charts, return visits, money and time by goal, and
+Marathon records live there. Journal does not load these charts. Older
+`/journal/stats` links redirect to `/stats`.
+
+## Right now
+
+A dark block opens the page with one health line, the goal Live shows, where the
+adventure is and its last achievement, with the party beside it. The health line
+reads the live state only, in the Live page's words: Healthy, Waiting,
+Recovering, Stuck? with the game minutes since the last progress, Paused, In your
+control, or Stopped. No stall history is kept, so the line never claims a quiet
+stretch. A stopped adventure shows "Not playing right now.", where it was saved
+and its last achievement. While a
+partner trains toward a level, the line under the goal reads "Level X of Y" from
+its current level. A battle step such as "Use TACKLE" stays on Live. The last
+achievement's age reads in hours up to two days, then in days, and past about 60
+days as its date, so a long-stopped adventure does not count hundreds of hours.
+While a goal
+hunts wild Pokémon, `/api/statistics` also sends `hunt`: the target species (or
+none for a shiny search that takes any species), its kind (catch, better or
+shiny), the map and encounter method, the wild encounters counted while the goal
+ran, how many met its target on its map, and the game time since the hunt began.
+The counts come from the encounter counters, which a worker restart keeps. The
+game time counts from a worker restart. `hunt` is null when no hunt runs, and
+while anything else interrupts one, such as a heal, a box errand, a training walk
+or a trade, up to the end of its wait at the Cable Club. It comes back with its
+counts. The page hides it while the adventure is stopped.
+
+## Party
+
+The Party section shows who is travelling, from the same live state as Live and
+with the same cards, cut down to the portrait, name, level and experience to the
+next level. An Egg shows its egg cycles and about 256 steps for each. Moves,
+stats and DVs stay on Live and in the PC. Only the cards the party fills are
+drawn, with a count beside the heading. Each card puts the species beside the
+nickname, or under it when both do not fit. A full party sits two across beside
+the goal on a wide screen, two across under it on a laptop and in one column on
+a tablet or phone.
+
+## The long run
+
+The goals that end come in the order an adventure meets them: gym badges,
+Pokédex registered, then species raised to level 100. The first one still moving
+gets the big number, its meter and its change over the last 7 days. Finished ones
+shrink to a ticked strip with the simulated playtime they were first reached at.
+When every one is finished, League wins take the big number. League wins and
+simulated playtime sit beside it. Playtime and League wins use the same sources
+as Live. The playtime plus sign means the app inherited a cartridge clock that
+had already reached its limit. No pace or finish estimate is shown, since the
+records give no rate the page could stand behind.
+
+## Lately
+
+Lately sets the period's notable moments beside its totals, with one switch for
+the period. The details of both are under [Recent progress and
+highlights](#recent-progress-and-highlights). Each total stands against the
+period before it, as a change or "same", only when the record covers the whole
+period before. A period with no moments says so in one line above the totals.
+
+## Rare finds
+
+Shinies, perfect stats and the strongest Pokémon sit side by side with one shape:
+two or three figures, up to three rows, then a footer. Held means in the party or
+a PC box now. Perfect rows list the perfect Pokémon held, and Strongest lists the
+top three by Battle Power with the count at level 100.
 
 ## Overview and shared totals
 
-The overview shows simulated playtime, League wins, Pokémon held, catches tracked,
-perfect finds, and shiny acquisitions. Playtime and League wins use the same
-sources as Live. The playtime plus sign means the app inherited a cartridge clock
-that had already reached its limit. Pokémon held includes the party and every PC
-box. Activity details show areas explored, current money, battles entered, and
-steps from the same completed-step tracker used for return visits.
+The More detail rows show Pokémon held, catches tracked, perfect finds, and shiny
+acquisitions. Pokémon held includes the party and every PC box, and leaves out one
+at the Day Care, here and in the history. Activity details
+show areas explored, current money, battles entered, and steps from the same
+completed-step tracker used for return visits.
 
 ## Milestone times
 
@@ -36,20 +101,35 @@ invented acquisition time.
 
 ## Recent progress and highlights
 
-The 24-hour and 7-day choices use real-world time windows. They show tracked
-catches, League wins, and net changes in registered and level-100 species. Queries
+The 24-hour, 7-day and 30-day choices use real-world time windows. They show
+tracked catches, League wins, shinies acquired, and net changes in registered and
+level-100 species. Each window but Since last visit also sends `previous`, the
+same totals for the window before it, when the records cover all of that window.
+Up to five moments are named for the period. Queries
 use the original database records rather than the bounded chart response. A
 period starting before tracking began is labeled partial, with the available
 starting dates. Negative collection changes remain visible after a new run.
+
+A third choice, Since last visit, appears once the browser has shown this
+adventure's Stats before. The browser keeps the time of that visit for each
+adventure and sends it only as the `since` query parameter, in seconds. The
+answer's `recent.last` window then counts from that moment, like the other two.
+The server never stores it. Each view the server answers moves the kept time on
+to now.
 
 Catches include verified custom gifts, as in the overview. Gift imports use their
 original journal dates, not import dates. Gifts with missing dates are excluded
 from period totals and explicitly mark the history as incomplete.
 
-Two highlights identify the strongest currently held Pokémon by Battle Power
-and the highest DV score. Links open the corresponding species in the PC, sorted
-by the relevant rating. Ties follow current party and PC order. Unknown ratings
-are excluded and an incomplete comparison is labeled.
+The recent moments under each period leave out League reward gifts, which come
+with every win, so a catch or an evolution is not pushed off by them. The Journal
+keeps every gift. Gold, Silver and Crystal title every custom gift alike, so their
+one mythical gift is left out of the moments too.
+
+Rare finds lists the three strongest currently held Pokémon by Battle Power, with
+the count held at level 100, and the perfect Pokémon held. Its links open the PC
+sorted by the relevant rating. Ties follow current party and PC order. Unknown
+ratings are excluded.
 
 ## Collection activity
 
@@ -66,15 +146,49 @@ encounters cannot be shiny or perfect there. Fishing, gifts and trades can.
 ## Collection strength
 
 All current party members and all PC boxes contribute once to total collection
-power. Strongest-six power sums the six highest individual power scores,
-regardless of their current box or party slot. Average power distinguishes
+power. Strongest-six power sums the six highest individual power scores, regardless of
+their current box or party slot. Average power distinguishes
 individual improvement from simply collecting more Pokémon.
 
-Historical power charts explicitly show Stat Power, the stat-based score also
-available in PC and described in [Pokémon stats](pokemon-stats.md). Their history
-is not reinterpreted as moves-aware Battle Power.
+Two Battle Power gauges follow how strong the collection is in battle: best 30
+sums the 30 highest Battle Power ratings held, and strongest six sums the top six.
+Battle Power is the moves-aware rating in [Pokémon stats](pokemon-stats.md), and a
+Pokémon with no rating is left out of both. So is one at the Day Care. The chart list offers strongest six by
+Battle Power in place of the stat-only strongest six, which stays in the API.
+Both gauges start on the first sample after this release. Earlier
+samples are not filled in, and the chart says on which day the line starts.
+
+The power charts named Stat Power show the stat-based score also available in PC.
+Their history is not reinterpreted as Battle Power.
 It uses permanent species, level, DVs, and stat experience rather than temporary
 battle boosts or current HP. Missing individual data stays unknown.
+
+### Against each type
+
+Each history sample also keeps one Battle Power per opponent type, the most any
+one Pokémon held has against that type. Against each type lists them from the
+Pokémon held now: who answers each type best, with that Battle Power, and the most
+of a target's HP that Pokémon takes in a turn, where 99.6% is a one-hit knockout.
+On equal power the one with the better hit answers the type.
+Its tooltip counts how many Pokémon held reach that cap. The best hit counts each
+move's accuracy, so a hit under the cap can still knock out. The three types with the
+lowest power are named as the weakest, in the row heading and under Strongest. On
+equal power the lower best hit is weaker. When types still tie across third place,
+none of the tied types is named, so fewer than three may be. With none named, the
+row heading and Strongest name no weakest type.
+Only known moves count. Red, Blue and Yellow rate 15 types. Gold, Silver and
+Crystal add Dark and Steel.
+
+### History chart
+
+One chart shows one record at a time. It opens on best 30 Battle Power once that
+line's samples span 7 days, else on total collection Stat Power, then on the
+Pokédex. Until a reader picks a series, the chart moves to Battle Power by itself
+when the line reaches 7 days. A series picked from the list is kept in the browser
+for the next visit. The chart
+shows the last 30 days by default, with 7 days and the whole record beside it, and
+names the change over that period: "+N (+X%) in 30 days". When the record or the
+series begins inside the period, the change counts from that day instead.
 
 Average DV score is the mean of the held Pokémon's DV percentages, including the
 derived HP DV. Three-star or better counts held Pokémon with at least 60 of 75

@@ -67,16 +67,6 @@ def test_shiny_badges_filters_and_counts(page, game):
     page.locator('#status-filter').select_option('shiny')
     expect(page.locator('.dex-card')).to_have_count(1)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    page.screenshot(path='/tmp/pokesim-shiny-mobile.png', full_page=True)
-
-
-def test_shiny_summary_fits_small_phone(page, game):
-    page.set_viewport_size({'width': 320, 'height': 844})
-    page.goto(game[0] + '/pokedex')
-    expect(page.locator('#sum-shiny')).to_have_text('0/151')
-    assert page.locator('.shiny-collection').count() == 0
-    page.screenshot(path='/tmp/pokesim-shiny-320.png', full_page=False)
-    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), page.locator('main *').evaluate_all('''elements => elements.filter(e => e.getBoundingClientRect().right > innerWidth).map(e => [e.tagName, e.className, e.id, e.getBoundingClientRect().right])''')
 
 
 def test_adventure_palette_and_permanent_deletion(page, tmp_path, monkeypatch):
@@ -101,7 +91,11 @@ def test_adventure_palette_and_permanent_deletion(page, tmp_path, monkeypatch):
         page.get_by_role('button', name='Save adventure settings', exact=True).click()
         expect(page.locator('#adventure-settings')).not_to_be_visible()
         assert captured['manager'].registry.adventure(captured['row']['id'])['settings']['palette'] == 'blue'
-        page.locator('.card-more-toggle').click()
+        # Delete waits in the archive: archive first, then delete from the Archived view.
+        expect(page.locator('[data-action="delete"]')).to_have_count(0)
+        page.locator('[data-action="archive"]').click()
+        expect(page.locator('.adventure-card')).to_have_count(0)
+        page.get_by_role('link', name='Archived', exact=True).click()
         page.locator('[data-action="delete"]').click()
         dialog = page.locator('#adventure-delete-dialog')
         expect(dialog).to_be_visible()
@@ -111,7 +105,6 @@ def test_adventure_palette_and_permanent_deletion(page, tmp_path, monkeypatch):
         expect(dialog.locator('.dialog-feedback')).to_contain_text('Type the adventure name')
         assert captured['path'].exists()
         page.locator('#delete-confirmation').fill('Disposable adventure')
-        page.screenshot(path='/tmp/pokesim-delete-mobile.png', full_page=True)
         dialog.locator('button[type="submit"]').click()
         expect(dialog).not_to_be_visible()
         expect(page.locator('.adventure-card')).to_have_count(0)

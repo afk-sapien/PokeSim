@@ -8,11 +8,9 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 
 from pokesim import config
-from pokesim.app import auth as auth_module
 from pokesim.app import lease as lease_module
 from pokesim.app import manager as manager_module
 from pokesim.app import policy
@@ -43,11 +41,9 @@ def settles(condition):
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    """A worker that never answers is given up on sooner, and passwords take a cheap hash, since
-    no test here needs the full wait or a strong hash. Both apply before the library starts."""
+    """A worker that never answers is given up on sooner, since no test here needs the full wait. It
+    applies before the library starts."""
     monkeypatch.setattr(lease_module, 'ANSWER_SECONDS', QUICK_ANSWER_SECONDS)
-    monkeypatch.setattr(auth_module, 'PasswordHasher',
-                        lambda: PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
 
 
 class Clock:
@@ -1307,6 +1303,7 @@ def test_deleting_an_adventure_ends_its_lease_and_tells_its_line(game, people): 
     lease(game.carol, game.red, 'request')
     # Stopped, inside the sweep's window, so the lease is still there.
     manager.registry.transition(game.red, 'stopped', 'test setup', desired_state='stopped')
+    manager.registry.update(game.red, archived=True)
     delete_adventure(manager, game.red, 'Red', manager.actor_for(manager.auth.user(people.alice['id'])))
     assert leases.holder(game.red) is None
     assert leases.dropped[game.red, game.ids.carol] == 'ended'

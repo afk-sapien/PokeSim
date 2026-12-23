@@ -307,7 +307,7 @@ class Tracer:
         self.recent.append((key, *where))
         if not self.recording:
             return
-        # The decide pipeline's shadow pick goes in when this step made one. A pokecore release from
+        # The decide pipeline's pick goes in when this step made one. A pokecore release from
         # before the field has no such argument, so its traces leave it out.
         pipeline = getattr(policy, 'pipeline_pick', None)
         if pipeline is not None and _takes_pipeline(self.recorder):

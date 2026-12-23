@@ -16,8 +16,8 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
-<link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=locks-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/panel-pokedex.css?v=dex-copies-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
@@ -56,7 +56,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <label class="field" for="status-filter"><span class="micro">Records</span><span class="select"><select id="status-filter">
 <option value="all">Everyone</option>
 <option value="caught">Registered</option>
-<option value="seen">Seen, not caught</option>
+<option value="seen">Seen, not registered</option>
 <option value="unseen">Not met yet</option>
 <option value="available">Possible in this run</option>
 <option value="planned">Planned for this run</option>
@@ -82,12 +82,11 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </div>
 </footer>
 
-<div class="detail-backdrop" id="backdrop" hidden></div>
-<div class="detail-panel" id="detail" role="dialog" aria-modal="true" aria-labelledby="detail-name" hidden>
-<div class="detail-nav"><button class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><span class="micro detail-hint">← → to step, Esc to close</span><button id="close-detail" class="key close-detail" aria-label="Close">Close</button></div>
-<div id="detail-body"></div>
-</div>
-<dialog id="mon-detail" class="pc-detail" aria-labelledby="pc-detail-name"><button type="button" id="mon-close" class="key close-detail" aria-label="Close Pokémon details">Close</button><div id="mon-detail-body"></div><div id="mon-detail-action" class="pc-trade-action"></div></dialog>
+<dialog id="detail" class="pc-detail dex-detail" aria-labelledby="detail-name">
+<div class="dex-close"><button type="button" id="close-detail" class="key close-detail" aria-label="Close">Close</button></div>
+<div id="dex-entry"><div id="detail-body"></div><div class="pc-trade-action"><button type="button" class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button type="button" class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><span class="micro detail-hint">← → to step, Esc to close</span><a class="key pc-show-link" id="dex-in-pc">View in PC</a></div></div>
+<div id="dex-copy" hidden><div id="copy-body"></div><div class="pc-trade-action" id="copy-action"><button type="button" class="key" id="copy-back" aria-label="Back to the Pokédex entry">◀ Back</button><span id="copy-links"></span></div></div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="${game_base}/static/mon-grid.js?v=release-1"></script>

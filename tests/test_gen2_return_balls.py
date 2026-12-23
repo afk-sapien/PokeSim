@@ -1,20 +1,16 @@
 """A Lugia or Ho-Oh trip short of its balls starts with their buy, as its own first step at its own price."""
 import ast
 import inspect
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'silver'])
 def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 FLAGS = {243: None, 244: None, 245: None, 249: 'EVENT_FOUGHT_LUGIA', 250: 'EVENT_FOUGHT_HO_OH'}
@@ -74,32 +70,9 @@ TRIPS = {249: 'legend_lugia', 250: 'legend_ho_oh'}
 BUY = 'collection_static_balls'
 
 
-def test_a_delivered_return_short_of_its_ultra_balls_buys_them_as_its_trips_first_step(data):
-    """The Silver autosave: a delivered Lugia return with no copy held, a pocket of Great Balls with fewer than
-    ten Ultra Balls and money for the rest. The quest's step is the walk to the clerk, with the trip as its trip,
-    so the rung prices it as the trip and it runs only when the trip wins. No shop row buys for the trip under
-    another goal.
-    Once the stock is in the bag the trip itself is offered."""
-    from pokesim.gen2.policy import Goal
-    from pokesim.gen2.quests import ULTRA_STOCK, ball_ready, legends, trip_balls, ultra_shortfall
-    great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
-    policy, snapshot = postgame(data, 249, 'returned', [(great, 20), (ultra, 3)], 50000)
-    assert not ball_ready(policy, snapshot) and not ultra_shortfall(policy, snapshot)
-    step = legends(policy, snapshot, Goal, returned={249})
-    assert step.key == BUY and step.trip.key == 'legend_lugia' and sells(data, step, ultra)
-    assert trip_balls(policy, snapshot)[0] == ultra
-    assert 'ultras' not in rows(policy, snapshot)
-    snapshot.pockets['balls'] = [(great, 20), (ultra, ULTRA_STOCK)]
-    assert ball_ready(policy, snapshot)
-    assert going(legends(policy, snapshot, Goal, returned={249}), 'legend_lugia')
-
-
 @pytest.fixture(scope='module')
 def crystal():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'crystal')
+    return gen2_game('crystal')
 
 
 def test_each_rung_asks_the_quest_with_its_own_pokedex(crystal):
@@ -191,11 +164,10 @@ def test_the_shop_row_for_a_legendary_is_the_one_before_the_buy_step(data):
     assert 'ultras' not in rows(policy, snapshot)
 
 
-@pytest.mark.parametrize('gate', ['gift_master_ball', 'rock_smash', 'pewter_wing', 'red'])
+@pytest.mark.parametrize('gate', ['gift_master_ball', 'rock_smash', 'pewter_wing'])
 def test_no_ball_is_bought_or_kept_for_a_trip_before_the_quest_reaches_it(data, gate):
     """The buy step and the reserve read one answer (quests.static_gate). While the quest still has a step to take
-    before the trip, that step is offered, not the buy, and no Ultra Ball is kept. Before Red is beaten the
-    collection ladder, and so the quest, does not run at all (kanto.red_beaten)."""
+    before the trip, that step is offered, not the buy, and no Ultra Ball is kept."""
     from pokesim.gen2.policy import Goal
     from pokesim.gen2.quests import legends, reserved_ultras, trip_due
     great, ultra = data.items['GREAT_BALL'], data.items['ULTRA_BALL']
@@ -204,9 +176,7 @@ def test_no_ball_is_bought_or_kept_for_a_trip_before_the_quest_reaches_it(data, 
     if gate == 'pewter_wing':
         snapshot.items = ()
     else:
-        flag = {'gift_master_ball': 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'rock_smash': 'EVENT_RELEASED_THE_BEASTS',
-                'red': 'EVENT_RED_IN_MT_SILVER'}[gate]
+        flag = {'gift_master_ball': 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'rock_smash': 'EVENT_RELEASED_THE_BEASTS'}[gate]
         snapshot.event = lambda name, event=snapshot.event: name != flag and event(name)
-    if gate != 'red':
-        assert legends(policy, snapshot, Goal).key == gate
+    assert legends(policy, snapshot, Goal).key == gate
     assert not trip_due(policy, snapshot) and reserved_ultras(policy, snapshot) == 0

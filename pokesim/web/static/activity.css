@@ -5,7 +5,9 @@
 .ledger-tools label { display: grid }
 .ledger-tools label { gap: var(--s2) }
 .ledger-tools label { min-width: 0 }
-.ledger-tools label { font: var(--f-label) / 1.4 var(--font-mono) }
+/* Each label is the house field label (.micro), as on the PC and Pokédex. */
+/* The order keys stand as tall as the fields beside them. */
+.ledger-tools .segmented button { min-height: 44px }
 /* The same recessed wells and caret as the Library's form fields. */
 .ledger-tools input, .ledger-tools select { min-height: 44px }
 .ledger-tools input, .ledger-tools select { max-width: 100% }
@@ -25,6 +27,35 @@
 .ledger-tools select { background-repeat: no-repeat }
 .ledger-tools input::placeholder { color: var(--ink-3) }
 #ledger-coverage, #ledger-help, #ledger-status { margin-block: var(--s3) }
+#ledger-status { font: 13px / 20px var(--font-text) }
+#ledger-status { color: var(--ink-2) }
+#ledger-coverage, #ledger-help, .champion-shop .note { font: 13px / 20px var(--font-text) }
+#ledger-coverage, #ledger-help, .champion-shop .note { color: var(--ink-3) }
+#ledger-coverage, #ledger-help, .champion-shop .note { max-width: 80ch }
+/* The Champion shop: one row per offer, its price at the end, and the rules under them. A panel like
+   the overview's, its heading in the overview's in-panel heading type. */
+.champion-shop { margin-block: var(--s4) }
+.champion-shop { padding: var(--s3) var(--s4) }
+.champion-shop { background: var(--panel) }
+.champion-shop { border: var(--hair) solid var(--rule) }
+.champion-shop { box-shadow: var(--key-inset) }
+.champion-shop h2 { margin: 0 }
+.champion-shop h2 { font: 16px / 1 var(--font-panel) }
+.champion-shop h2 { letter-spacing: .04em }
+.champion-shop h2 { text-transform: uppercase }
+.shop-offers { margin: var(--s2) 0 }
+.shop-offers { padding: 0 }
+.shop-offers { list-style: none }
+.shop-offers li { display: flex }
+.shop-offers li { flex-wrap: wrap }
+.shop-offers li { gap: 0 var(--s4) }
+.shop-offers li { padding-block: var(--s2) }
+.shop-offers li { border-bottom: var(--hair) solid var(--rule-faint) }
+.shop-offers li { font: 14px / 1.45 var(--font-text) }
+.shop-offers li { font-variant-numeric: tabular-nums }
+.shop-offers .shop-name { flex: 1 1 12em }
+.shop-offers .shop-name { color: var(--ink) }
+.champion-shop .note { margin: 0 }
 .ledger-scroll { overflow-x: auto }
 .ledger-scroll { border: var(--hair) solid var(--rule) }
 .ledger-table { width: 100% }
@@ -34,7 +65,9 @@
 .ledger-table th, .ledger-table td { padding: var(--s3) }
 .ledger-table th, .ledger-table td { border-bottom: var(--hair) solid var(--rule-faint) }
 .ledger-table thead { background: var(--panel-2) }
-.ledger-table thead th { font: var(--f-label) / 1.5 var(--font-mono) }
+/* Column heads in the overview's table type: 13px text, quieter than the figures. */
+.ledger-table thead th { font: 13px / 1.5 var(--font-text) }
+.ledger-table thead th { color: var(--ink-3) }
 .ledger-table thead th { min-width: 100px }
 .ledger-table th { text-align: left }
 .ledger-table thead th:not(:first-child) { text-align: right }
@@ -52,7 +85,8 @@
 .ledger-identity img { image-rendering: pixelated }
 .ledger-identity small { display: block }
 .ledger-identity small { color: var(--ink-2) }
-.ledger-identity small { font: var(--f-label) / 1.5 var(--font-mono) }
+.ledger-identity small { font: 13px / 1.5 var(--font-text) }
+.ledger-identity small { font-variant-numeric: tabular-nums }
 .ledger-unknown { color: var(--ink-2) }
 .ledger-unknown { font-size: 12px }
 .ledger-since { display: block }
@@ -62,7 +96,7 @@
   .ledger-tools { display: grid }
   .ledger-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
   .ledger-tools label:first-child { grid-column: 1 / -1 }
-  .ledger-tools button { grid-column: 1 / -1 }
+  .ledger-tools .segmented { grid-column: 1 / -1 }
   .ledger-tools select { width: 100% }
   .ledger-tools label:first-child input { width: 100% }
   .ledger-table th, .ledger-table td { padding: var(--s2) }

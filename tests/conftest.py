@@ -1,14 +1,27 @@
-"""Checks every test runs under."""
+"""Checks every test runs under, and the fixtures many files share."""
 from copy import deepcopy
 
 import pytest
 
 from pokesim.app import watchdog
 from pokesim.gen2 import collection
+from tests.game_data import gen2_game
 
 _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 # What the watchdog reads as free on the data folder's disk in every test, well over its 10 GB alert.
 ROOMY_DISK_BYTES = 500e9
+
+
+@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
+def real_data(request):
+    """Each Gen II game's data in turn, loaded once per file."""
+    return gen2_game(request.param)
+
+
+@pytest.fixture(scope='module')
+def data(real_data):
+    """The same data under the short name."""
+    return real_data
 
 
 @pytest.fixture(autouse=True)

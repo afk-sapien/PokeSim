@@ -84,6 +84,8 @@ def planned_status():
             'action': 'walk', 'visited_tiles': 900,
             # Why the pin waits rides inside the pin, so the live view needs no field of its own for it.
             'pin': {'kind': 'catch', 'label': 'Catch Pikachu', 'parked': {'kind': 'no_route', 'detail': 'no route found lately'}},
+            # The party slot in training, which the Stats page marks, and the level it trains to.
+            'trainee': 0, 'trainee_goal': 30,
             'history': [{'title': 'Left Pallet Town', 'frame': 1}] * 20, 'readiness': {'level': 12},
             'collection': {'version': 'yellow', 'phase': 'story', 'entries': entries,
                            'director': {'queue': [{'key': f'catch-{dex}', 'score': 1.5} for dex in range(80)]}}}

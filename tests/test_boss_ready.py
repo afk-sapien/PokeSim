@@ -1,5 +1,4 @@
 """The boss check: heal before a boss when a Pokémon is under half HP or strong PP (planning/boss.py)."""
-import os
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -8,6 +7,7 @@ import pytest
 from pokesim.planning import boss
 from pokesim.policies import ledger as gen1_ledger
 from pokesim.ram import PartyMon
+from tests.game_data import gen2_game
 
 FLAMETHROWER, STRENGTH, CUT, SWIFT = 53, 70, 15, 129
 MOVES = (FLAMETHROWER, STRENGTH, CUT, SWIFT)
@@ -29,11 +29,7 @@ STATES = {
 
 @pytest.fixture(scope='module')
 def gen2():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 def gen1_mon(hp, pp):
@@ -187,6 +183,36 @@ def test_gen1_writes_the_unready_journal_row_when_no_nurse_is_in_reach():
     rows = [row for row in policy.collection.activity_events if row['title'].startswith('Went in unready')]
     assert len(rows) == 1 and rows[0]['title'] == 'Went in unready: Challenge Sabrina'
     assert 'SPARKY' in rows[0]['body']
+
+
+def unready_row(rows):
+    """The one unready row's priority, and whether the feed takes it."""
+    row, = [row for row in rows if row['title'].startswith('Went in unready')]
+    return row['priority'], row.get('notable', True)
+
+
+@pytest.mark.parametrize('wins, room, row', (
+    (3, 'LANCES_ROOM', (1, False)), (0, 'LANCES_ROOM', (2, True)), (3, 'INDIGO_PLATEAU_LOBBY', (2, True))))
+def test_gen1_unready_is_a_low_row_only_between_rooms_of_a_league_rematch(wins, room, row):
+    from pokesim.policies.progression import MAPS
+    from pokesim.policies.strategic import StrategicPolicy
+    from test_events import snap
+    policy = StrategicPolicy(7)
+    s = snap(party=(gen1_mon(60, MAX_PP),), map=MAPS[room], hall_of_fame_count=wins)
+    goal = SimpleNamespace(key='league_lance', title='Challenge Lance')
+    assert policy._boss_check(s, goal, in_league=room == 'LANCES_ROOM') == boss.UNREADY
+    assert unready_row(policy.collection.activity_events) == row
+
+
+@pytest.mark.parametrize('key, wins, room, row', (
+    ('funds_lance', 3, 'LANCES_ROOM', (1, False)), ('league_lance', 0, 'LANCES_ROOM', (2, True)),
+    ('funds_will', 3, 'INDIGO_PLATEAU_POKECENTER_1F', (2, True)), ('red', 3, 'SILVER_CAVE_ROOM_3', (2, True))))
+def test_gen2_unready_is_a_low_row_only_between_rooms_of_a_league_rematch(gen2, monkeypatch, key, wins, room, row):
+    from pokesim.gen2.collection import pin_events
+    policy = gen2_policy(gen2, monkeypatch, None)
+    policy.goal = SimpleNamespace(key=key, label='Challenge Lance')
+    assert policy.boss_ready(league_snapshot(gen2, (gen2_mon(60, MAX_PP),), room=room, wins=wins), False) == boss.UNREADY
+    assert unready_row(pin_events(policy)) == row
 
 
 def test_gen1_latches_the_heal_when_a_nurse_is_in_reach():
@@ -410,9 +436,9 @@ def league_policy(gen2, key='league_will'):
     return policy
 
 
-def league_snapshot(gen2, party, items=(), money=0, room='WILLS_ROOM'):
+def league_snapshot(gen2, party, items=(), money=0, room='WILLS_ROOM', wins=0):
     return SimpleNamespace(map=gen2.map_ids[room], x=5, y=5, frame=0, badges=255, party=party, items=tuple(items),
-                           pockets={'items': tuple(items), 'balls': ()}, money=money, hall_of_fame_count=0,
+                           pockets={'items': tuple(items), 'balls': ()}, money=money, hall_of_fame_count=wins,
                            can_catch=False, in_battle=0, owned=(), stored=(), event=lambda name: True)
 
 

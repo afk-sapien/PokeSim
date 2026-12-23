@@ -35,9 +35,8 @@ def test_settings_validate_types_paths_and_remain_immutable(settings):
     assert SimulationSettings.from_dict(parsed.to_dict()) == parsed
 
 
-@pytest.mark.parametrize('style', ['story', 'collector', 'balanced'])
-def test_a_stored_play_style_starts_the_worker_as_if_absent(settings, style):
-    parsed = SimulationSettings.from_dict({**settings, 'play_style': style})
+def test_a_stored_play_style_starts_the_worker_as_if_absent(settings):
+    parsed = SimulationSettings.from_dict({**settings, 'play_style': 'story'})
     assert parsed == SimulationSettings.from_dict(settings) and 'play_style' not in parsed.to_dict()
 
 

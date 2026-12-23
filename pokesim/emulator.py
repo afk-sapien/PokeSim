@@ -276,11 +276,16 @@ class Emulator(EmulatorBase):
 
     def status(self) -> dict:
         from .investment import rating_problem
+        from .progress_events import paged, trained
         snap = self.snapshot
         strategy = self.policy.details()
         preparation = getattr(self, 'preparation', None)
         if preparation:
             strategy = preparation.details(strategy)
+        # The party slot in training, which the Stats page marks, and the level it trains to, which the page
+        # counts toward, as the last decision recorded them.
+        trainee, goal = trained(paged(self, self.store), snap.party if snap else ())
+        strategy = {**strategy, 'trainee': trainee, 'trainee_goal': goal}
         return {
             **self._shared_status(),
             # Yellow renders its own Game Boy Color palettes, so like Generation II it reports none.
@@ -357,6 +362,8 @@ class Emulator(EmulatorBase):
         with open_state(path) as f:
             raw = f.read()
             self.pb.load_state(io.BytesIO(enable_checkpoint_sound(raw)))
+        if watch := getattr(self, 'goal_watch', None):
+            watch.loaded(getattr(self.policy, 'goal', None))
         if getattr(self, "audio", None) is not None:
             self.audio.clear()
         # A checkpoint can be captured while a direction is held. The next
@@ -1084,8 +1091,6 @@ class Emulator(EmulatorBase):
         self.invariants = invariants.worker(self, 1)
         # The restart emptied the old run's reload streak from the store, so it cannot hold the new one stalled.
         self.supervisor = Supervisor(self.store)
-        if watch := getattr(self, 'goal_watch', None):
-            watch.restart()
         self.goal_time = GoalTime(self.store)
         if hasattr(self, 'milestones'):
             from .milestones import MilestoneTracker

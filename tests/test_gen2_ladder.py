@@ -1,6 +1,5 @@
 """The Gen II collection rungs: each offers its goal to the decide pipeline as its own source."""
 import inspect
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +9,7 @@ from pokesim.gen2.collection import ERRAND_FRAMES, INTERRUPT_FRAMES, MAP_FRAMES,
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.pin import Pin
+from tests.game_data import gen2_game
 
 
 def goal(key, map_name='HERE'):
@@ -50,14 +50,14 @@ def test_the_cheaper_rung_wins_in_a_tier_and_only_the_pick_writes():
     rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, build(owner, 'near', goal('near', 'NEAR'), near=1))
     rungs.offer('later', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES,
                 build(owner, 'later', goal('later', 'FAR'), {'stood_down': {'later': 3}}, later=1))
-    # Each rung builds in a draft, so nothing is written until the decision picks.
-    assert owner.collection == {'target': None} and owner.monitor_tables == {}
+    # Each rung builds in a draft, so nothing but a stand-down is written until the decision picks.
+    assert owner.collection == {'target': None} and owner.monitor_tables == {'stood_down': {'later': 3}}
     pick = rungs.decision().pick
     assert pick.source == 'near' and pick.goal.key == 'near' and pick.candidate.tier == Tier.PROGRESS
     pick.commit()
-    # Only the pick's writes land. A budget a loser spent or a stand-down it wrote never does.
+    # Only the pick's writes land, and every rung's stand-down. A budget a loser spent never does.
     assert owner.collection == {'target': None, 'near': 1}
-    assert owner.monitor_tables == {}
+    assert owner.monitor_tables == {'stood_down': {'later': 3}}
     near = next(candidate for candidate in rungs.candidates if candidate.goal == 'near')
     assert near.expected_frames == ERRAND_FRAMES + MAP_FRAMES
 
@@ -116,6 +116,37 @@ def test_a_rung_that_offers_nothing_keeps_its_stand_down():
     rungs = ladder(owner)
     rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, 0, build(owner, 'hunt', None, {'stood_down': {'hunt:7': 3}}))
     assert picked(rungs) is None and owner.monitor_tables['stood_down'] == {'hunt:7': 3}
+
+
+def test_a_stand_down_lands_when_its_rung_is_passed_over_or_blocked():
+    from pokesim.gen2.collection import REFUSED_HUNTS
+    from pokesim.gen2.standdown import exhausted, stand_down, standing_down
+    from pokesim.planning.monitor import SPENT
+    needs = decide.Failure(decide.NEEDS, 'needs more balls')
+    for blocked in (None, lambda found: needs):
+        owner = policy()
+        owner.monitor_tables[SPENT] = {'hunt:7': 4, 'wait:9': 2}
+        rungs = ladder(owner)
+
+        def hunt():
+            # The rung stands a refused hunt down and offers the next target, as the Pokédex hunt does.
+            stand_down(owner, 'hunt:7')
+            owner.monitor_tables[REFUSED_HUNTS] = {'hunt:7': [10, 'pc']}
+            exhausted(owner, 'wait:9', 10)
+            owner.collection['target'] = {'species': 9}
+            return goal('hunt:9', 'FAR')
+
+        rungs.offer('hunt', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, hunt, blocked=blocked)
+        rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, build(owner, 'near', goal('near', 'NEAR')))
+        pick = rungs.decision().pick
+        assert pick.source == 'near'
+        pick.commit()
+        # The stand-down records what the build saw, so it lands with its row and drops its count. The
+        # decision the passed-over goal counted, and its other writes, land only when it is picked.
+        assert standing_down(owner, 'hunt:7')
+        assert owner.monitor_tables[REFUSED_HUNTS] == {'hunt:7': [10, 'pc']}
+        assert owner.monitor_tables[SPENT] == {'wait:9': 2}
+        assert owner.collection == {'target': None}
 
 
 def test_the_day_care_walk_is_passive_and_runs_only_without_other_work():
@@ -201,11 +232,7 @@ def test_a_hunt_with_no_tile_stands_down_instead_of_timing_a_retry(monkeypatch):
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data):
@@ -258,3 +285,37 @@ def test_a_shop_trip_weighs_its_walk_puzzles_and_what_it_breaks_off(real_data):
     assert errands.exit_cost(owner, warehouse) == errands.SEQUENCE_FRAMES
     owner.goal = SimpleNamespace(map_name='GOLDENROD_CITY')
     assert errands.exit_cost(owner, warehouse) == 0
+
+
+def test_a_pin_on_a_parked_training_pc_step_starts_once_the_step_can_run():
+    """Astra 7, 0.7.16 review. #961 gave training's PC step its walk as its trip (training.journey pc_step), so
+    the step is offered under the walk's key, training:collection_train. Parked, as when its setups stood down
+    (count_setup), it was listed and matched under its own key, training:collection_train_pc, so a pin set from
+    the list was dropped as not available once the stand-down ended. The pin it waited for must start."""
+    from pokesim.gen2.standdown import setup_key, stand_down
+    walk = goal('collection_train', 'FAR')
+    step = SimpleNamespace(**vars(goal('collection_train_pc')), trip=walk)
+    owner = policy(ladder_survey=True)
+    stand_down(owner, setup_key('training:collection_train'))
+    rungs = ladder(owner)
+    rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
+    # The manager pins the parked step under the key the catalogue lists it by.
+    (listed, _, failure), = rungs.skipped
+    assert failure == decide.STOOD_DOWN
+    owner.ladder_survey, owner.pin = False, Pin(listed, 'Prepare the trainee for training')
+
+    def decision():
+        rungs = ladder(owner)
+        rungs.offer('near', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: goal('near', 'NEAR'))
+        rungs.offer('training', Tier.PROGRESS, values.NEW_ENTRY, ERRAND_FRAMES, lambda: step)
+        pick = rungs.decision().pick
+        rungs.settle(pick)
+        return pick
+
+    assert decision().source == 'near'
+    assert owner.pin is not None and owner.pin.parked == decide.STOOD_DOWN
+    # The stand-down ends, so the step can run, and the pin it waited for starts.
+    owner.clock += 10 ** 9
+    pick = decision()
+    assert owner.pin is not None, owner.pin_events
+    assert pick.source == 'training' and owner.pin.started

@@ -1,32 +1,7 @@
 /* Shared Pokémon grid: the cards, filters, badges and detail popup used by
    the PC page and the Trading page. Builds on tokens.css and panel.css. */
 
-/* ---- segmented switch: two keys on one bezel --------------------------- */
-.segmented {
-  display: inline-flex;
-  border: var(--hair) solid var(--rule);
-  background: var(--rule);
-  gap: var(--hair);
-}
-.segmented button {
-  min-height: 32px;
-  padding: 0 var(--s3);
-  background: var(--panel-2);
-  border: 0;
-  box-shadow: var(--key-inset);
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.segmented button:hover { background: var(--panel); }
-.segmented button[aria-pressed="true"] {
-  background: var(--well);
-  box-shadow: var(--well-inset);
-  color: var(--ink);
-}
+/* The segmented switch (.segmented) lives in panel.css, shared with the Stats pages' toggles. */
 
 /* ---- field: a printed label over a recessed control -------------------- */
 .field { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
@@ -163,6 +138,9 @@
 .pc-all-grid .pc-metrics { grid-column: 1 / -1; }
 
 .dex-empty { grid-column: 1 / -1; padding: var(--s6) 0; color: var(--ink-2); }
+/* A box with no match: the message, then the key that searches every Pokémon. */
+.pc-no-match { display: grid; justify-items: start; gap: var(--s3); }
+.pc-no-match p { margin: 0; }
 
 /* ---- badges ------------------------------------------------------------ */
 .dv-badge {
@@ -437,10 +415,6 @@
 }
 
 /* ---- responsive -------------------------------------------------------- */
-@media (max-width: 860px) {
-  .segmented { display: flex; }
-  .segmented button { flex: 1; }
-}
 @media (max-width: 640px) {
   .pc-grid:not(.pc-all-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .pc-toolbar { padding: var(--s3); }
@@ -481,9 +455,6 @@
   .individual-stats th, .individual-stats td { padding-inline: 4px; }
   .individual-stats tbody th, .individual-stats tfoot th { font-size: 13px; white-space: normal; }
   .pc-trade-action, .pc-detail-links { flex-wrap: wrap; }
-}
-@media (forced-colors: active) {
-  .segmented button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 
 /* ---- locks: a locked Pokémon is never traded automatically ---------------

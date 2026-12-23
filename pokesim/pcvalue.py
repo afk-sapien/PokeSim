@@ -26,6 +26,7 @@ import math
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 from pokecore.dvs import is_shiny
 
@@ -255,20 +256,40 @@ class Rating(list):
         """This rating with the ``extra`` rows last, as rate rates them all, for a hunt that asks it of each
         species it weighs. A copy changes only its own group and, through family_need, the copies its earlier
         stages keep, so only those groups are rated again, and with no rarity every row is marked (rate)."""
-        entries = [row.entry for row in self] + list(extra)
-        if self.unrated:
-            return rate(entries, self.inputs)
+        extra = list(extra)
         held = self.held + Counter(entry.dex for entry in extra if not entry.egg)
         needed = copies_needed(held, self.inputs)
-        moved = {dex for dex in held if needed(dex) != self.needed(dex)}
+        moved = {dex for dex in self.earlier_stages({entry.dex for entry in extra}) if needed(dex) != self.needed(dex)}
         groups = {entry.group for entry in extra}
-        again = [entry for entry in entries if entry.group in groups or entry.dex in moved]
+        places = [place for place, row in enumerate(self) if row.entry.group in groups or row.entry.dex in moved]
         try:
-            fresh = dict(zip(again, _rate(again, self.inputs, needed)))
+            if self.unrated:
+                raise RatingUnavailable
+            fresh = _rate([self[place].entry for place in places] + extra, self.inputs, needed)
         except RatingUnavailable:
-            return rate(entries, self.inputs)
-        return Rating([fresh.get(entry, row) for entry, row in zip(entries, [*self, *extra])], self.inputs,
-                      self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+            return rate([row.entry for row in self] + extra, self.inputs)
+        rows = [*self, *fresh[len(places):]]
+        for place, row in zip(places, fresh):
+            rows[place] = row
+        return Rating(rows, self.inputs, self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+
+    @cached_property
+    def before(self):
+        """The species that evolve into each one in a single step."""
+        before = defaultdict(set)
+        for dex, later in self.inputs.evolutions.items():
+            for child in later:
+                before[child].add(dex)
+        return before
+
+    def earlier_stages(self, species):
+        """Every species that evolves into one of ``species``, in any number of steps."""
+        found, todo = set(), list(species)
+        while todo:
+            new = self.before.get(todo.pop(), set()) - found
+            found |= new
+            todo += new
+        return found
 
 
 def rate(entries, inputs=Inputs()):
@@ -297,11 +318,11 @@ def copies_needed(held, inputs=Inputs()):
     The release keeps them (rate), and the hunts for a copy a linked adventure lacks ask this too
     (Rating.short), so a hunt opens only while its battle keeps what it meets."""
     family = family_need(held, inputs)
-    return lambda dex: max(1, family[dex]) + inputs.demand.get(dex, 0)
+    return lambda dex: max(1, family(dex)) + inputs.demand.get(dex, 0)
 
 
 def family_need(held, inputs=Inputs()):
-    """The copies each held species keeps for its evolution family, by dex number.
+    """The copies a held species keeps for its evolution family, as a function of its dex number.
 
     Each later stage the Pokédex still lacks, or a plan asks more copies of, needs one Pokémon of an
     earlier stage to evolve. The copies of a held later stage cover the stages after it first, so the
@@ -309,9 +330,8 @@ def family_need(held, inputs=Inputs()):
     missing, and an Oddish is kept for Bellossom once the only Gloom is spoken for by Vileplume. There
     is no backward step: a baby the Pokédex lacks keeps no copy of its later stages. ``held`` counts the
     held copies by dex number. Without ``inputs.owned`` there is no family demand."""
-    need = Counter()
     if inputs.owned is None or not inputs.evolutions:
-        return need
+        return lambda dex: 0
     above = {}
 
     def from_above(dex, path=()):
@@ -323,11 +343,8 @@ def family_need(held, inputs=Inputs()):
             above[dex] = max(0, asked + later - held.get(dex, 0))
         return above[dex]
 
-    for dex in held:
-        total = sum(from_above(child, (dex,)) for child in inputs.evolutions.get(dex, ()) if child != dex)
-        if total:
-            need[dex] = total
-    return need
+    return lambda dex: sum(from_above(child, (dex,)) for child in inputs.evolutions.get(dex, ())
+                           if child != dex) if dex in held else 0
 
 
 def trained(entry):
@@ -383,8 +400,9 @@ def _rate(entries, inputs, needed):
                 if len(rated) > 1 and group[0] in inputs.focus:
                     # The best candidate of an open hunt stays until the hunt ends.
                     row.reason = HUNT_BEST
-            elif row.entry in roles and not row.entry.trade:
-                # A plan's trainee, partner or stock within ROLE_COPIES. Only an owner's request takes it.
+            elif row.entry.role or (row.entry in roles and not row.entry.trade):
+                # A plan's trainee, partner or stock within ROLE_COPIES. Only an owner's request takes it. A
+                # trade's stock holds no floor, but the one copy the trade will hand over does.
                 row.status, row.reason = 'floor', 'Plan role'
             elif row is rarest and (rated[0].rarity is None or row.rarity < rated[0].rarity):
                 row.status, row.reason = 'floor', 'Rarest copy'
@@ -456,6 +474,34 @@ def gives(row):
     lacks the species, and never a locked one. The only copy of a species is the owner's choice
     (the last copy settings) and is not counted here."""
     return (row.status == 'spare' or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
+
+
+def worth_levels(rated, entry, stages, role, experience):
+    """Whether the PC would keep the held ``entry`` once levels made it each species of ``stages``, the
+    Pokédex numbers of the evolutions ahead in order, or its own with none left. ``rated`` is the PC as the
+    next release rates it (rate). At the last stage the copy counts as level 100, with the ``experience`` its
+    species has there.
+
+    Training asks this before it picks a copy. An only copy of an early stage is a floor, but it evolves into
+    a species with a better copy and is a spare there. The PC let such copies go, the empty early stage was
+    caught again and the levels were spent again. A training project ends every ten levels, so each stage
+    counts, not only the last. A copy kept only as 'Trained' still goes once the spares are gone, so it
+    counts as leaving.
+
+    A training project's own role ends with it. ``role`` says whether another plan relies on the copy."""
+    if rated.unrated:
+        return True
+    for dex in stages:
+        moved = replace(entry, slot=INCOMING, group=group(dex, entry.dvs), role=role)
+        needed = copies_needed(rated.held - Counter([entry.dex]) + Counter([dex]), rated.inputs)
+        peers = [row.entry for row in rated if row.entry is not entry and row.entry.group == moved.group]
+        if dex == stages[-1]:
+            moved = replace(moved, level=100, experience=experience)
+        # Last, so a full tie goes to the copy that is there already.
+        row = _rate([*peers, moved], rated.inputs, needed)[-1]
+        if row.status == 'spare' or row.status == 'kept' and row.reason == 'Trained':
+            return False
+    return True
 
 
 def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, story=False):
@@ -582,7 +628,7 @@ def reserve_allows(rows, room, *, missing=False):
     ``room`` allows every catch."""
     if room is None or room > UPGRADE_RESERVE or upgrade(rows):
         return True
-    return missing and any(row is not rows[-1] for row in releases(rows, 1))
+    return (missing or rows[-1].entry.role) and any(row is not rows[-1] for row in releases(rows, 1))
 
 
 # The help request both gens raise when a missing entry is left uncaught for want of a slot.
@@ -611,7 +657,11 @@ def verdict(rows, *, missing=False, needed=0, active_box=None):
     _, best = held_copies(rows)
     if row.status == 'spare':
         return Worth(False, SPARE, row.rarity, best)
-    if row.reason in BETTER:
+    if row.entry.role:
+        # A ready trade's give, caught because no held copy may go (collection.catch_worth). Its role
+        # ranks it first, but the trade takes any copy, so it need not be rarer than the held ones.
+        found = Worth(True, 'Plan role', row.rarity, best)
+    elif row.reason in BETTER:
         # A held copy without DV data, as in a compact snapshot, is not counted.
         if best is None:
             found = Worth(row.rarity is not None, 'Rarer' if row.rarity is not None else 'DVs not known', row.rarity)
@@ -648,22 +698,25 @@ def added_release(rows, needed, active_box=None):
 
 def pushes_out(rows, needed, active_box=None):
     """Whether the visit ``releases`` would make with the new copy last in ``rows`` takes that copy,
-    or adds a release (added_release) it may not go for (may_go_for)."""
+    or adds a release (added_release) it may not go for (may_go_for). A ready trade's give, a copy with
+    a plan role (collection.catch_worth), is handed over at once, so the release it adds pays for the
+    Pokémon the trade brings and its own rarity is not compared."""
     if needed <= 0:
         return False
     new = rows[-1]
     if any(row is new for row in releases(rows, needed, active_box)):
         return True
     added = added_release(rows, needed, active_box)
-    return added is not None and not may_go_for(added, new.rarity)
+    return added is not None and not may_go_for(added, None if new.entry.role else new.rarity)
 
 
 def release_bar(rows, needed, active_box=None):
     """The rarity a new copy, last in ``rows``, must not be above for the visit it brings to release no
     rarer copy (pushes_out): the rarity of the release the catch adds (added_release), or None when the
-    visit adds none, or adds the new copy, a request or a copy with no DVs to rate."""
+    visit adds none, or adds the new copy, a request or a copy with no DVs to rate, or the new copy is a
+    trade's give."""
     added = added_release(rows, needed, active_box)
-    if added is None or added is rows[-1] or may_go_for(added, math.inf):
+    if added is None or added is rows[-1] or rows[-1].entry.role or may_go_for(added, math.inf):
         return None
     return added.rarity
 

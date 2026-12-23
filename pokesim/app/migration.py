@@ -9,7 +9,7 @@ import shutil
 import tempfile
 
 from ..runtime.simulation import AdventureLock
-from .registry import identifier
+from .registry import BLOCKED_REASON, identifier
 from .backup import extract_archive, refusal
 from .deletion import deleted_if_cut_off
 from ..state import schema
@@ -69,7 +69,7 @@ def import_directory(manager, source, *, rom=None, name=None, stopped=False, own
                     return manager.registry.update(adventure['id'], provenance={
                         'imported_from': source.name, 'legacy_trade_barrier': values.get('trade_barrier'),
                         'trading_blocked': trading_blocked,
-                        'reason': 'Legacy trading peers need coherent migration before new exchanges' if trading_blocked else None})
+                        'reason': BLOCKED_REASON if trading_blocked else None})
         finally:
             manager.suspended = False
 

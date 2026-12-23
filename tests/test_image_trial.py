@@ -1,4 +1,5 @@
 """tools/image_trial.py judges a container trial of the deploy image and gates the deploy on its report."""
+import hashlib
 import io
 import json
 import shutil
@@ -51,7 +52,7 @@ def test_a_clean_trial_passes_even_while_the_boot_starts_nothing():
 
 
 @pytest.mark.parametrize(('probes', 'log', 'seconds', 'problem'), [
-    (trial_probes(), trial_log(), image_trial.MIN_SECONDS - 60, 'ran 29 minutes, under 30'),
+    (trial_probes(), trial_log(), image_trial.MIN_SECONDS - 60, 'ran 9 minutes, under 10'),
     (trial_probes(), trial_log(LINE.format(level='ERROR', name='loops', message='cable-coordinator failed')),
      image_trial.MIN_SECONDS, '1 error lines'),
     (trial_probes(), trial_log('Traceback (most recent call last):'), image_trial.MIN_SECONDS, '1 error lines'),
@@ -62,8 +63,8 @@ def test_a_clean_trial_passes_even_while_the_boot_starts_nothing():
     (trial_probes(), trial_log(gen2=2), image_trial.MIN_SECONDS,
      '2 passes rated Gold, Silver or Crystal offers, under 3'),
     (trial_probes(), trial_log(summary=False), image_trial.MIN_SECONDS, 'no trade summary line'),
-    (trial_probes(running=5), trial_log(), image_trial.MIN_SECONDS, '26 probes saw under 6 adventures running, lowest 5'),
-    (trial_probes(health=1), trial_log(), image_trial.MIN_SECONDS, 'the health check failed at 26 probes'),
+    (trial_probes(running=5), trial_log(), image_trial.MIN_SECONDS, '6 probes saw under 6 adventures running, lowest 5'),
+    (trial_probes(health=1), trial_log(), image_trial.MIN_SECONDS, 'the health check failed at 6 probes'),
     (trial_probes(restarts=1), trial_log(), image_trial.MIN_SECONDS, 'the container restarted 1 times'),
     (trial_probes()[:3] + [{'seconds': 600, 'error': 'the container is gone'}], trial_log(), image_trial.MIN_SECONDS,
      '1 probes failed, first: the container is gone'),
@@ -253,7 +254,7 @@ def checked(reports, **fields):
     report = {'commit': SHA, 'passed': True, 'finished': time.time() - 3600, 'image_id': 'sha256:built',
               'compose_sha256': 'c' * 64, **fields}
     (reports / f'{SHA}.json').write_text(json.dumps(report), encoding='utf-8')
-    return image_trial.check(SimpleNamespace(sha=SHA, tag='pokesim:0.7.0-local-aaaaaaa'))
+    return image_trial.check(SimpleNamespace(sha=SHA, tag='pokesim:0.7.0-local-aaaaaaa', public=False))
 
 
 def test_a_fresh_passing_trial_of_the_same_image_lets_the_deploy_on(reports, capsys):
@@ -272,3 +273,37 @@ def test_a_failed_stale_or_other_trial_stops_the_deploy(reports, capsys, fields,
     captured = capsys.readouterr()
     assert captured.out == ''
     assert message in captured.err
+
+
+@pytest.mark.parametrize(('seconds', 'public', 'code'), [(600, False, 0), (600, True, 1), (1800, True, 0)])
+def test_only_a_public_release_needs_the_long_trial(reports, capsys, seconds, public, code):
+    checked(reports, seconds=seconds)
+    capsys.readouterr()
+    assert image_trial.check(SimpleNamespace(sha=SHA, tag='pokesim:0.7.0-local-aaaaaaa', public=public)) == code
+    assert ('run it again with --minutes 30' in capsys.readouterr().err) is bool(code)
+
+
+def test_a_changed_compose_file_is_the_one_the_trial_runs_and_names(tmp_path, reports, monkeypatch):
+    monkeypatch.setattr(image_trial, '_under_heavy_gate', lambda args: None)
+    monkeypatch.setattr(image_trial, 'git', lambda *args: SHA + '\n')
+    monkeypatch.setattr(image_trial, 'image_tag', lambda sha: ('pokesim:0.7.0-local-aaaaaaa', '0.7.0', '7'))
+    monkeypatch.setattr(image_trial, 'build', lambda *args: 'sha256:built')
+    monkeypatch.setattr(image_trial, 'install_game_data', lambda *args: {'schema': 7, 'copied': [], 'missing': []})
+    work = tmp_path / 'work'
+
+    def extract(tag, backup, folder):
+        (folder / 'compose.yaml').write_text('old', encoding='utf-8')
+        return {'url': 'https://app.example', 'wanted': 7}
+
+    monkeypatch.setattr(image_trial, 'extract', extract)
+    monkeypatch.setattr(image_trial.subprocess, 'run',
+                        lambda command, **kwargs: SimpleNamespace(stdout='', returncode=0))
+    changed = tmp_path / 'changed.yaml'
+    for given, text in ((None, b'old'), (changed, b'with a pages mount')):
+        changed.write_bytes(b'with a pages mount')
+        shutil.rmtree(work, ignore_errors=True)
+        image_trial.run(SimpleNamespace(candidate='main', backup=tmp_path / 'cold.tar.gz', work=work, minutes=0,
+                                        game_data=None, compose=given, argv=[]))
+        assert (work / 'trial' / 'compose.yaml').read_bytes() == text
+        report = json.loads((reports / f'{SHA}.json').read_text(encoding='utf-8'))
+        assert report['compose_sha256'] == hashlib.sha256(text).hexdigest()

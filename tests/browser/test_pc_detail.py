@@ -79,16 +79,14 @@ def shoot(page, name):
     page.set_viewport_size(size)
 
 
-@pytest.mark.parametrize('theme', ['light', 'dark'])
 @pytest.mark.parametrize('width,height', SIZES)
-def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height, theme):
+def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height):
     url, _, emu, _ = game
     s = emu.snapshot
     lead = replace(s.party[0], hp=12, max_hp=30, status=8, moves=(22, 73, 33, 45), pp=(10, 0, 35, 40),
                    max_pp=(10, 10, 35, 40), types=(22, 3), experience=2300, dvs=(15, 15, 13, 13, 9), stat_exp=(4000,) * 5)
     emu.snapshot = replace(s, party=(lead,), stored_details=(replace(s.stored_details[0], moves=(33, 45, 0, 0)),
                                                              s.stored_details[1]))
-    page.emulate_media(color_scheme=theme)
     page.set_viewport_size({'width': width, 'height': height})
     page.goto(url + '/pc?box=party')
     page.locator('.pc-mon').first.click()
@@ -114,7 +112,7 @@ def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height, 
     expect(body.locator('.pc-gauges .value[title="235 to Lv. 16"]')).to_have_count(1)
     expect(body.locator('.individual-stats')).to_be_visible()
     check_fits(page)
-    shoot(page, f'gen1-{"phone" if width < 600 else "desktop"}-{theme}.png')
+    shoot(page, f'gen1-{"phone" if width < 600 else "desktop"}.png')
     page.locator('#pc-close').click()
     page.goto(url + '/pc?box=1')
     page.locator('.pc-mon').first.click()
@@ -125,12 +123,10 @@ def test_gen1_detail_shows_moves_condition_and_power(page, game, width, height, 
     check_fits(page)
 
 
-@pytest.mark.parametrize('theme', ['light', 'dark'])
 @pytest.mark.parametrize('width,height', SIZES)
-def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height, theme):
+def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height):
     url, _, _, _ = game
     page.route(re.compile(r'/api/pokedex/status(\?|$)'), lambda route: route.fulfill(json=gen2_payload()))
-    page.emulate_media(color_scheme=theme)
     page.set_viewport_size({'width': width, 'height': height})
     page.goto(url + '/pc?box=party')
     page.locator('.pc-mon').first.click()
@@ -159,7 +155,7 @@ def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height
         assert page.locator('#pc-detail').evaluate('(node) => node.scrollHeight <= node.clientHeight')
     expect(body.locator('.individual-stats tbody tr')).to_have_count(6)
     check_fits(page)
-    shoot(page, f'gen2-{"phone" if width < 600 else "desktop"}-{theme}.png')
+    shoot(page, f'gen2-{"phone" if width < 600 else "desktop"}.png')
     page.locator('#pc-close').click()
     page.locator('.pc-mon').nth(1).click()
     expect(body).to_contain_text('12 egg cycles')
@@ -167,11 +163,10 @@ def test_gen2_detail_shows_hidden_power_power_and_eggs(page, game, width, height
     expect(body.locator('.pc-move, .individual-stats, .pc-gauges')).to_have_count(0)
     expect(body).not_to_contain_text('Friendship')
     check_fits(page)
-    if theme == 'light':
-        shoot(page, f'gen2-egg-{"phone" if width < 600 else "desktop"}.png')
+    shoot(page, f'gen2-egg-{"phone" if width < 600 else "desktop"}.png')
 
 
-@pytest.mark.parametrize('width', [390, 1280, 1440, 1920])
+@pytest.mark.parametrize('width', [390, 1280])
 def test_view_switch_sits_in_the_filter_bar_without_wrapping(page, game, width):
     url, _, _, _ = game
     page.set_viewport_size({'width': width, 'height': 900})
@@ -191,6 +186,26 @@ def test_view_switch_sits_in_the_filter_bar_without_wrapping(page, game, width):
     expect(page.locator('#pc-boxes-view')).to_have_attribute('aria-pressed', 'true')
     expect(page.locator('#pc-sidebar')).to_be_visible() if width > 860 else None
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+@pytest.mark.parametrize('width', [390, 1280])
+def test_an_empty_box_search_offers_every_pokemon_and_keeps_the_query(page, game, width):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.goto(url + '/pc')
+    expect(page.locator('#pc-grid [data-mon]')).to_have_count(2)
+    if width <= 860:
+        page.locator('#mobile-box').select_option('2')
+    else:
+        page.locator('#box-picker [data-box="2"]').click()
+    page.locator('#pc-search').fill('FERN')
+    expect(page.locator('#pc-grid')).to_contain_text('No partners match these filters here.')
+    page.get_by_role('button', name='Search all Pokémon').click()
+    expect(page.locator('#pc-all-view')).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#pc-search')).to_have_value('FERN')
+    expect(page.locator('#pc-search')).to_be_focused()
+    expect(page.locator('#pc-grid [data-mon]')).to_have_count(1)
+    expect(page.locator('#pc-grid [data-mon]')).to_contain_text('FERN')
 
 
 @pytest.mark.parametrize('width,height', [(1280, 600), (1440, 900), (1920, 1080)])

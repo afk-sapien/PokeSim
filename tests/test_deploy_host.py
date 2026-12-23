@@ -30,6 +30,14 @@ def commit(repo, schema, message, date=None):
     return git(repo, 'rev-parse', 'HEAD')
 
 
+def release_commit(repo, version):
+    """A main commit on top of the main one whose pyproject.toml holds ``version``."""
+    git(repo, 'checkout', '-q', 'main')
+    (repo / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
+    git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qam', f'release {version}')
+    return git(repo, 'rev-parse', 'HEAD')
+
+
 @pytest.fixture
 def repo(tmp_path):
     """A base commit with a main commit and a feature commit on top of it, each its own branch."""
@@ -78,13 +86,6 @@ def test_a_main_commit_is_refused_while_the_host_runs_a_feature_commit(tmp_path,
     assert f'does not contain the deployed commit {shas["feature"][:7]}' in result.stderr
 
 
-def test_a_commit_on_top_of_the_deployed_one_passes_both_guards(tmp_path, repo):
-    repo, shas = repo
-    result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
-    assert result.returncode == 1
-    assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
-
-
 def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
     repo, shas = repo
     result = deploy(tmp_path, repo, shas['main'], 1, '--rollback-to', shas['base'])
@@ -95,9 +96,51 @@ def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
 def test_the_deploy_runs_the_release_gate_on_the_commits_main_runs_and_its_release(tmp_path, repo, version, release):
     # The same gate as merge, tag and publish. A dev version has no GitHub release to wait for.
     repo, shas = repo
-    deploy(tmp_path, repo, shas['base'], 1, shas['main'], version=version)
+    sha = release_commit(repo, version) if version else shas['main']
+    deploy(tmp_path, repo, shas['base'], 1, sha)
     gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
-    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', shas['main'], *release]
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, *release]
+
+
+def test_before_release_drops_only_the_published_release_check_and_says_so(tmp_path, repo):
+    # The owner looks at a release version on the host before its GitHub release is out. The push runs on
+    # main still gate it: the fake gate fails here, and the deploy stops there.
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', sha)
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+    assert (f'deploy: UNRELEASED: {sha[:7]} deploys 0.7.14 before its GitHub release v0.7.14 '
+            '(--before-release); every other gate still holds') in result.stderr
+    assert result.returncode == 1
+    assert 'did not pass the release gate' in result.stderr
+
+
+def test_before_release_is_refused_for_a_dev_version(tmp_path, repo):
+    repo, shas = repo
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'])
+    assert result.returncode == 2
+    assert 'deploy: --before-release is for a release version, and 0.7.0.dev0 has no release to wait for' in result.stderr
+    assert not (tmp_path / 'bin' / 'gate').exists()
+
+
+def test_a_release_commit_waits_for_its_release_whatever_version_the_environment_names(tmp_path, repo):
+    # The commit's own pyproject.toml says it is a release, so a dev VERSION in the environment must not drop
+    # the published-release check or the UNRELEASED mark that only --before-release may drop it with.
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    deploy(tmp_path, repo, shas['base'], 1, sha, version='0.7.14.dev0')
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha, '--release', 'v0.7.14']
+
+
+def test_before_release_is_refused_for_a_dev_commit_whatever_version_the_environment_names(tmp_path, repo):
+    # The main commit's pyproject.toml holds 0.7.0.dev0, so it has no release to deploy before.
+    repo, shas = repo
+    result = deploy(tmp_path, repo, shas['base'], 1, '--before-release', shas['main'], version='0.7.14')
+    assert result.returncode == 2, result.stderr
+    assert 'deploy: --before-release is for a release version' in result.stderr
+    assert not (tmp_path / 'bin' / 'gate').exists()
 
 
 def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
@@ -188,7 +231,9 @@ def test_a_fresh_main_commit_is_listed_but_does_not_block(tmp_path, repo):
     result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
     assert 'lacks 1 commits from main' in result.stderr
     assert f'{shas["main"][:7]} main' in result.stderr
-    assert 'did not pass the release gate' in result.stderr
+    # It passes the ancestry and schema guards, so the failing gate is what stops it.
+    assert result.returncode == 1
+    assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
 
 
 def test_a_main_commit_over_a_day_old_blocks_unless_behind_main(tmp_path, repo):
@@ -222,7 +267,7 @@ def fake_host(tmp_path, shas, running=None):
     until a build of it, runs what the copy helper runs here, runs the rm that removes a work folder here,
     runs the script AT_STOP
     names at the first compose stop, waits in compose stop until the file HOLD names exists, lists one
-    stale pokesim image, and
+    stale pokesim image, gives the folder IMAGE_PAGES names as the pages the app image holds, and
     fails what the environment names: FAIL_BACKUP for the archive, FAIL_UP for every start, FAIL_HEALTH
     for the new image's start, FAIL_SMOKE for the smoke check and FAIL_RMI for removing an image. rsync
     logs each call, runs RSYNC_BEFORE_<n> in the folder before the n-th call, then runs and exits with
@@ -264,6 +309,7 @@ def fake_host(tmp_path, shas, running=None):
         '    echo 2 > app/app.sqlite; for end in journal wal shm; do echo 2 > app/app.sqlite-$end; done\n'
         '    [ -z "${FAIL_HEALTH:-}" ]; exit ;;\nesac\n'
         '[ "$1" = exec ] && [ -n "${FAIL_SMOKE:-}" ] && exit 1\n'
+        'echo " $* " | grep -q " --entrypoint tar pokesim:" && { tar -C "${IMAGE_PAGES:?}" -cf - .; exit; }\n'
         'if [ "$1" = run ] && echo " $* " | grep -q " --entrypoint rm "; then\n'
         '  for last; do :; done\n  mount=$(echo " $* " | sed -n "s/.* -v \\([^ ]*\\):\\/p .*/\\1/p")\n'
         '  exec rm -rf "$mount/${last#/p/}"\nfi\n'
@@ -299,13 +345,98 @@ def deploy_to_host(tmp_path, repo, shas, running=None, **faults):
     return result, host, (tmp_path / 'calls').read_text(encoding='utf-8').splitlines()
 
 
-def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
+@pytest.fixture
+def paged(tmp_path, repo):
+    """A fake host whose app serves pages pushed onto the base commit, and the pages the new image holds."""
     repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas)
+    env, host = fake_host(tmp_path, shas)
+    pushed, image = host / 'pages' / shas['base'], tmp_path / 'image'
+    for folder, text in ((pushed / 'static', 'pushed'), (image, 'image')):
+        folder.mkdir(parents=True)
+        (folder / 'library.html').write_text(text, encoding='utf-8')
+    (pushed / 'commit').write_text(shas['feature'] + '\n', encoding='utf-8')
+    return repo, shas, {**env, 'IMAGE_PAGES': str(image)}, host
+
+
+@pytest.mark.parametrize('rollback', [False, True])
+def test_a_deploy_and_a_rollback_serve_the_pages_of_their_own_image(paged, rollback):
+    repo, shas, env, host = paged
+    # Pages an earlier run of the same build had pushed onto it go too.
+    (host / 'pages' / shas['main'] / 'static').mkdir(parents=True)
+    (host / 'pages' / shas['main'] / 'static' / 'library.html').write_text('pushed', encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), *(['--rollback-to'] if rollback else []), shas['main']], cwd=repo,
+                            env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
-    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
-    assert not (host / 'deploy.lock').exists()
+    assert [folder.name for folder in (host / 'pages').iterdir()] == [shas['main']]
+    pages = host / 'pages' / shas['main']
+    assert sorted(path.name for path in pages.iterdir()) == ['commit', 'static']
+    assert (pages / 'static' / 'library.html').read_text(encoding='utf-8') == 'image'
+    assert (pages / 'commit').read_text(encoding='utf-8').strip() == shas['main']
+
+
+def test_a_failed_deploy_leaves_the_old_image_its_pushed_pages(paged):
+    repo, shas, env, host = paged
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, 'FAIL_HEALTH': '1'},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    pushed = host / 'pages' / shas['base']
+    assert (pushed / 'static' / 'library.html').read_text(encoding='utf-8') == 'pushed'
+    assert (pushed / 'commit').read_text(encoding='utf-8').strip() == shas['feature']
+
+
+@pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
+def test_a_failed_redeploy_of_the_same_commit_puts_its_pushed_pages_and_their_undo_copy_back(paged, fault):
+    repo, shas, env, host = paged
+    own = host / 'pages' / shas['main']
+    for folder in ('static', 'previous/static'):
+        (own / folder).mkdir(parents=True)
+        (own / folder / 'library.html').write_text(folder, encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, fault: '1'},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    for folder in ('static', 'previous/static'):
+        assert (own / folder / 'library.html').read_text(encoding='utf-8') == folder
+    assert sorted(path.name for path in own.parent.iterdir()) == sorted([shas['base'], shas['main']])
+
+
+def test_an_image_whose_pages_cannot_be_read_is_refused_before_the_stop(tmp_path, paged):
+    repo, shas, env, host = paged
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo,
+                            env={**env, 'IMAGE_PAGES': str(tmp_path / 'none')}, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'the app was not stopped' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert 'docker compose stop' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize(('seconds', 'args', 'passes'), [(600, [], False), (1800, [], True),
+                                                         (600, ['--before-release'], True)])
+def test_only_a_public_release_needs_the_30_minute_trial(tmp_path, repo, seconds, args, passes):
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True}, *args,
+                    trial=passing_trial(sha, seconds=seconds))
+    assert ('docker reached' in result.stderr) == passes
+    assert ('a public release needs 30' in result.stderr) != passes
+
+
+def test_a_deploy_before_release_ships_the_trial_image_of_the_exact_commit_and_marks_its_record(tmp_path, repo):
+    repo, shas = repo
+    shas = {**shas, 'main': release_commit(repo, '0.7.14')}
+    env, host = fake_host(tmp_path, shas)
+    result = subprocess.run(['sh', str(SCRIPT), '--before-release', shas['main']], cwd=repo, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    tag = f'pokesim:0.7.14-local-{shas["main"][:7]}'
+    assert f'POKESIM_IMAGE={tag}' in (host / '.env').read_text(encoding='utf-8')
+    calls = (tmp_path / 'calls').read_text(encoding='utf-8')
+    # The image the trial ran ships as it is, so its revision label stays the exact commit.
+    assert f'-e REVISION={shas["main"]} {tag} ' in calls
+    assert '--build-arg' not in calls
+    note = 'deployed UNRELEASED, before the v0.7.14 GitHub release (--before-release), backup backups/pre-local-'
+    record = (host / 'deploy.log').read_text(encoding='utf-8').splitlines()[-1]
+    assert record.split()[1:3] == [shas['main'], tag]
+    assert note in record
+    assert f'deploy: {note}' in result.stdout
 
 
 def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_shipped_with_the_app_image(
@@ -322,6 +453,10 @@ def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_ship
     assert any(call.startswith('docker save ') and shipped <= set(call.split()) for call in here)
     assert [call for call in there if call.split()[1] in ('build', 'pull')] == []
     assert [call for call in there if call.split()[1] == 'run' and ' alpine ' in f' {call} '] == []
+    # Every ssh call fails rather than asks for a password.
+    ssh = [call for call in calls if call.startswith('ssh ')]
+    assert len(ssh) == 3
+    assert all(call.startswith('ssh -o BatchMode=yes ') for call in ssh), ssh
 
 
 def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
@@ -499,7 +634,9 @@ def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image
     assert not [line for line in calls if ' nice ' in f' {line} ' and 'docker run' in line]
     assert copy < stop < up < smoke < archive
     assert not list((host / 'backups').glob('*.copy'))
+    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert not (host / 'deploy.lock').exists()
 
 
 def test_a_database_written_at_the_stop_reaches_the_archive_with_its_size_and_mtime_unchanged(tmp_path, repo):
@@ -718,11 +855,3 @@ def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
     wal_store(host / 'app' / 'adventures' / 'abc' / 'pokesim.sqlite')
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-
-
-def test_every_ssh_call_fails_rather_than_asks_for_a_password(tmp_path, repo):
-    repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas)
-    ssh = [call for call in calls if call.startswith('ssh ')]
-    assert len(ssh) == 3
-    assert all(call.startswith('ssh -o BatchMode=yes ') for call in ssh), ssh

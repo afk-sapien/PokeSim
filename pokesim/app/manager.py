@@ -32,10 +32,12 @@ from starlette.requests import ClientDisconnect
 from starlette.routing import Match, Mount
 
 from .. import config, game_data, stall_truth
+from ..build_info import build_info
 from ..capability import CoreBackendCapabilityError
 from ..checkpoints import CheckpointStore
 from ..desktop_setup import MAX_ROM, user_directory
 from ..platform_io import lock_file
+from ..web import pages
 from ..web.pages import LEASE_META, SPRITE_META, SPRITE_VERSION
 from ..web.security import LEASE_HEADER, ROLE_HEADER, VIEWER_HEADER, protect_response, public_origin, viewer_allows
 from .assets import Assets
@@ -47,7 +49,6 @@ from .registry import LIBRARY_OWNER, Registry, identifier, validate_id
 from .supervisor import AdventureRunning, Supervisor
 
 log = logging.getLogger(__name__)
-STATIC = Path(__file__).parents[1] / 'web' / 'static'
 # Browsers with no login. One address keeps a few tabs, and the whole table stays small.
 ANONYMOUS_PER_ADDRESS = 16
 ANONYMOUS_SESSIONS = 1024
@@ -332,6 +333,7 @@ class Manager:
             if self.closing:
                 return
             if (not adventure['archived'] and adventure['state'] != 'recovering'
+                    and not self.registry.deleting(adventure['id'])
                     and (adventure['desired_state'] == 'running' or adventure['settings'].get('auto_start'))):
                 try:
                     if adventure['desired_state'] != 'running':
@@ -703,7 +705,11 @@ def cache_policy(path, query, content_type):
     game = GAME_ASSET.match(path)
     kind = game[1] if game else ('static' if path.startswith('/static/') else None)
     if kind == 'static':
-        if 'v=' in query:
+        # Only the stamp of the bytes served now. A page from before a push asks for the new file by its
+        # old stamp, and keeping that for a year would show it again after the push is undone. The font's
+        # stamp is a number in tokens.css, changed by hand with the font.
+        mark = parse_qs(query).get('v', [''])[0]
+        if mark and (path.endswith('.woff2') or mark == pages.fingerprint(path.partition('/static/')[2])):
             return 'public, max-age=31536000, immutable'
         if path.endswith('.woff2'):
             return 'public, max-age=604800'
@@ -912,7 +918,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
                        exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, 'multipart/x-mixed-replace'))
 
-    app.mount('/static', StaticFiles(directory=STATIC), name='static')
+    app.mount('/static', StaticFiles(directory=pages.STATIC), name='static')
 
     @app.get('/', response_class=HTMLResponse)
     @app.get('/notifications', response_class=HTMLResponse)
@@ -1139,11 +1145,13 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.post('/api/v1/adventures/{aid}/archive')
     async def archive(aid: str):
+        from .deletion import write_archived
         manager.check_available()
-        adventure = manager.registry.adventure(aid)
-        if adventure['state'] not in {'stopped', 'failed'} or manager.coordinator.reserved(aid):
-            raise Conflict('Stop this adventure and resolve its trades before archiving')
-        return manager.registry.update(aid, archived=True, desired_state='stopped')
+        manager.registry.adventure(aid)
+        refusal = 'Stop this adventure and resolve its trades before archiving'
+        if manager.coordinator.reserved(aid):
+            raise Conflict(refusal)
+        return await asyncio.to_thread(write_archived, manager, aid, {'archived': True, 'desired_state': 'stopped'}, refusal)
 
     @app.patch('/api/v1/adventures/{aid}')
     async def edit(aid: str, request: Request):
@@ -1182,7 +1190,12 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             values['settings'] = manager.validate_adventure_settings({**previous, **changes})
             from .validation import validate_generation_settings
             validate_generation_settings(values['settings'], adventure['version'])
-        result = manager.registry.update(aid, **values) if values else adventure
+        if 'archived' in values:
+            from .deletion import write_archived
+            result = await asyncio.to_thread(write_archived, manager, aid, values,
+                                             'Archive state can only change while stopped')
+        else:
+            result = manager.registry.update(aid, **values) if values else adventure
         if 'speed' in data.get('settings', {}):
             result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         if 'palette' in data.get('settings', {}):
@@ -1224,8 +1237,9 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
     def settings(request: Request):
         from ..nicknames import nickname_defaults, nickname_catalog
         parts = {**nickname_defaults(), **manager.registry.setting('nickname_parts', {})}
-        # Where the library lives on disk is for the person who runs the server.
-        place = {'data_dir': str(manager.root)} if request.state.actor.admin else {}
+        # Where the library lives on disk, and which commits run it, are for the person who runs the server.
+        place = {'data_dir': str(manager.root), 'app_revision': build_info()['revision'],
+                 'pages_revision': pages.pages_revision()} if request.state.actor.admin else {}
         return {**place, **parts, 'nickname_catalog': nickname_catalog(parts)}
 
     @app.patch('/api/v1/settings')
@@ -1951,7 +1965,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
                          'adventure-trading.js', 'trade-progress.js', 'trade-ui.js', 'trade-tabs.js',
                          'fonts/pokesim-panel.woff2', 'mon-grid.js',
                          'mon-grid.css', 'types.js', 'types.css'}:
-                return FileResponse(STATIC / asset)
+                return FileResponse(pages.STATIC / asset)
         sprite = re.fullmatch(r'sprites/(shiny/)?([0-9]{1,3})\.png', path)
         if sprite and request.method in {'GET', 'HEAD'}:
             dex = int(sprite[2])
@@ -1966,9 +1980,10 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             if image is not None:
                 return FileResponse(image, media_type='image/png')
         stopped_view = None
+        download = request.method == 'POST' and path == 'api/export-save'
         if (adventure['state'] in {'stopped', 'failed'} and not adventure['archived']
-                and request.method in {'GET', 'HEAD'}):
-            # A stopped adventure is shown read only from its newest save.
+                and (request.method in {'GET', 'HEAD'} or download)):
+            # A stopped adventure is shown, and its save downloaded, read only from its newest save.
             try:
                 stopped_view = await run_in_threadpool(manager.supervisor.viewer, aid)
             except AdventureRunning:
@@ -1988,6 +2003,8 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             if path in GAME_PAGES:
                 from ..web.library import render_library
                 return HTMLResponse(render_library('stopped', adventure))
+            if download and adventure['state'] in {'stopped', 'failed'}:
+                raise HTTPException(409, 'This adventure has no save to download yet')
             raise HTTPException(409, 'This adventure is stopped or starting')
         if path in {'frame.jpg', 'stream'}:
             active = next((row for row in await run_in_threadpool(manager.registry.transactions, True)

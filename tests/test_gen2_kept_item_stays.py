@@ -4,7 +4,6 @@ The paths are an automatic Cable Club trade (its offer and its walk), a manual t
 session, the Time Capsule and every release. A manual trade the owner chose takes the item off and goes on.
 """
 import ast
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,15 +13,6 @@ from pokesim.gen2 import preparation, release, timecapsule, trading
 from pokesim.gen2.ledger import kept_item, pocket, wanted_items
 from pokesim.gen2.menus import Release, Take
 from pokesim.gen2.policy.storage import StoragePart
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def plain_species(data):
@@ -316,6 +306,8 @@ GUARDS = {
     'preparation': [('gen2/preparation.py', 'Preparation.advance', 'kept_take'),
                     ('gen2/preparation.py', 'Preparation.kept_take', 'kept_item'),
                     ('gen2/trading.py', 'offers', 'kept_item')],
+    # An NPC trade takes any held item off first, from a copy the bag has room for.
+    'npc trade': [('gen2/npc_trades.py', 'candidate', 'fits'), ('gen2/npc_trades.py', 'arrive', 'Take')],
 }
 
 
@@ -362,7 +354,3 @@ def test_every_way_a_pokemon_leaves_is_listed_with_its_check():
     for guard in set(LEAVES.values()) & set(GUARDS):
         for name, function, callee in GUARDS[guard]:
             assert calls(name, function, callee), f'{name} {function} does not call {callee}'
-    # An NPC trade hands over only a Pokémon that holds nothing.
-    source = (ROOT / 'gen2/npc_trades.py').read_text(encoding='utf-8')
-    assert 'or mon.held_item or' in ast.get_source_segment(source, next(
-        node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef) and node.name == 'candidate'))

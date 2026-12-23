@@ -78,16 +78,19 @@ def test_the_game_serves_the_history(tmp_path):
     assert (row['badges'], row['owned'], row['league']) == (0, 2, 0)
 
 
-def test_the_journal_chart_uses_no_id_the_shared_page_script_writes(tmp_path):
+def test_the_stats_page_uses_no_id_the_shared_page_script_writes(tmp_path):
     # app.js runs on every adventure page and fills elements by id. It once wrote the live page's
     # "tiles explored" line into the Journal's chart section, which shared its id, and erased it.
+    # The Stats page now shows the live goal too, so every id on the page is checked.
     import re
     from pathlib import Path
     static = Path(__file__).parents[1] / 'pokesim/web/static'
-    written = set(re.findall(r"set\('#([\w-]+)'", (static / 'app.js').read_text(encoding='utf-8')))
-    chart = re.search(r'<section [^>]*id="road"[^>]*>.*?</section>', (static / 'statistics.html').read_text(encoding='utf-8'),
-                      re.S)[0]
-    assert written.isdisjoint(re.findall(r'id="([\w-]+)"', chart))
+    script = (static / 'app.js').read_text(encoding='utf-8')
+    written = set(re.findall(r"(?:set|put)\('#([\w-]+)'", script)) | set(re.findall(r"\$\('#([\w-]+)'\)", script))
+    page = (static / 'statistics.html').read_text(encoding='utf-8')
+    body = re.search(r'<main[^>]*>.*</main>', page, re.S)[0]
+    assert 'id="stats-now"' in body
+    assert written.isdisjoint(re.findall(r'id="([\w-]+)"', body))
 
 
 def goals(store):

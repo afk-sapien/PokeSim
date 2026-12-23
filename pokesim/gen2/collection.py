@@ -382,7 +382,7 @@ def peer_store_slots(policy, snapshot, *, trainee=True):
 
     Gen II offers only boxed Pokémon, so a stone evolution made for a peer, or a trade-evolved or
     peer-requested arrival, can sit in the party for good and never reach the peer. The lead, the
-    trainee, the Exp. Share holder, plan partners and the only holder of a field move stay (see
+    trainee, the Exp. Share holder, plan partners and a member that keeps a field move stay (see
     hatch_spares). A trained, shiny or perfect partner stays too, since it would not be offered.
     With ``trainee`` False the trainee counts as it would once a hunt is picked over its training.
     """
@@ -894,27 +894,6 @@ def league_loop(policy, snapshot, Goal):
     return None
 
 
-def choice_key(row):
-    return f"{row['species']}:{row['map']}:{row['method']}"
-
-
-def hunt_candidates(choices):
-    """The arbiter's candidates for the hunt pick, for shadow mode only.
-
-    A species the Pokédex lacks, or one a request, prerequisite or carried item asks for, is worth a
-    new entry. Any other is a repeat. Frames are the walk there, MAP_FRAMES for each map crossing on its
-    route, and the wild battles the encounter chance says it takes, at the shared estimates in planning/cost.py.
-    """
-    candidates = []
-    for elsewhere, owned, rank, species, mid, method, row in choices:
-        crossings = rank - 50 / max(1, row['chance'])
-        kind = 'hunt new entry' if not owned else 'hunt repeat' if elsewhere else 'hunt request'
-        frames = crossings * MAP_FRAMES + search_expected(row['chance'], per_battle=FRAMES_PER_BATTLE + 10 * FRAMES_PER_TILE)
-        candidates.append(Candidate(choice_key(row), Tier.PROGRESS, values.SMALL if kind == 'hunt repeat' else values.NEW_ENTRY,
-                                    frames, goal=kind))
-    return candidates
-
-
 # Frames of one map crossed on the way to a rung's goal, about thirty steps.
 MAP_FRAMES = 30 * FRAMES_PER_TILE
 # Frames a rung's work takes once its walk is over. A short errand is a talk, a gift, a pickup or a
@@ -943,6 +922,9 @@ FAR_MAPS = 50
 # Setup steps a trip may start before the trip itself starts (policy/state.py Goal.trip). At this many, the
 # trip's setups stand down, so another trip runs (count_setup). Twice the most a healthy trip takes: three
 # starts when it waits for balls and its sleeper waits in the PC (the ball buy, the withdraw, then the lead).
+# Measured over 41 Gen II replays (batch six raw pr4-setup-limit.txt): 10 trips started after setups, the
+# highest count was 2 and none stood down. A step costs 7,904 to 18,062 frames. Revisit only if a hosted log
+# shows a trip reaching count 4 or more.
 SETUP_LIMIT = 6
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
@@ -1060,13 +1042,29 @@ def write(policy, writes):
         _set(policy, slot, value)
 
 
+def stand_downs(writes):
+    """The writes of a draft's ``writes`` that set a key aside or let one go: every monitor entry of each
+    key whose stand-down the build changed, its count, failure and rows too."""
+    changed = writes.get(('monitor', STOOD_DOWN))
+    if not isinstance(changed, _Entries):
+        return {}
+    found = {}
+    for slot, value in writes.items():
+        if isinstance(slot, tuple) and isinstance(value, _Entries):
+            entries = _Entries({key: entry for key, entry in value.items() if key in changed})
+            if entries:
+                found[slot] = entries
+    return found
+
+
 class Rungs:
     """The rungs of one collection decision, each offered to the decide pipeline as its own source.
 
     Each rung's build runs in a draft, so it writes nothing, and offers its goal with its tier, worth and
     frames and a commit that lands its writes only when it is picked. A rung that offers nothing, as when
     it stands down, lands its writes at once, since they record what it saw. So does a passive goal, such
-    as the Day Care walk, which runs on any walk and only when no rung has active work. A rung whose best
+    as the Day Care walk, which runs on any walk and only when no rung has active work. A stand-down any
+    build writes lands at once too, whether its goal is picked, passed over or blocked. A rung whose best
     tier cannot beat the best offer so far is not asked.
     """
 
@@ -1132,7 +1130,7 @@ class Rungs:
         given the goal, gives its tier, value and frames of work if they differ from ``tier``, ``value``
         and ``work``. ``blocked``, given the goal,
         gives the Failure that keeps it from starting, or None. A blocked goal is not offered, its build
-        writes nothing, and a pin on it waits with the reason."""
+        writes only its stand-downs, and a pin on it waits with the reason."""
         if self.stopped:
             return
         best = self.best()
@@ -1157,6 +1155,9 @@ class Rungs:
                 return None, None, None
             return goal, None if price is None else price(goal), None if blocked is None else blocked(goal)
         (goal, priced, failure), writes = draft(self.policy, built)
+        # A build that stood one source down and offered the next lost the stand-down when its goal was
+        # not picked, and stood the source down again at the next decision.
+        write(self.policy, stand_downs(writes))
         waiting = getattr(self.policy, 'no_route_waiting', None)
         if goal is not None and failure is None and waiting is not None and waiting(goal):
             # The walk to this goal found no route lately (policy.no_route), so another rung runs first.
@@ -1166,10 +1167,13 @@ class Rungs:
             # The trip's setups started SETUP_LIMIT times with no trip (count_setup), so another trip runs.
             failure = decide.STOOD_DOWN
         if failure is not None:
-            if self.pinned(f'{name}:{goal.key}'):
+            # A parked setup step is listed and matched under its trip's key, the key it is offered under once
+            # it can run, so a pin set on it then starts.
+            key = f'{name}:{(trip or goal).key}'
+            if self.pinned(key):
                 self.pin_parked = failure
             if self.survey:
-                self.skipped.append((f'{name}:{goal.key}', goal.label, failure))
+                self.skipped.append((key, goal.label, failure))
             return
         if goal is None:
             # A rung that offers nothing but asks for League prize money, as the Game Corner prize
@@ -1449,7 +1453,10 @@ def journey(policy, snapshot, mem, Goal):
     offer('champion_shop', PROGRESS, new, ERRAND_FRAMES, lambda: champion_shop(policy, snapshot, Goal))
     offer('hatching', PROGRESS, new, ERRAND_FRAMES, lambda: hatching(policy, snapshot, Goal))
     offer('peer_store', PROGRESS, new, ERRAND_FRAMES, lambda: peer_store(policy, snapshot, Goal))
-    offer('training', PROGRESS, new, EVOLVE_FRAMES, lambda: training(policy, snapshot, mem, Goal))
+    # A training plan asks the hatching trip first (training.journey). The hatching rung asked it in this
+    # decision already, so the training rung does not ask again.
+    offer('training', PROGRESS, new, EVOLVE_FRAMES,
+          lambda: training(policy, snapshot, mem, Goal, hatch='hatching' not in rungs.asked))
     offer('legends', PROGRESS, new, LEGEND_FRAMES, lambda: legends(policy, snapshot, Goal))
     offer('hunt', PROGRESS, new, 0, lambda: pokedex_hunt(policy, snapshot, Goal, current_time),
           price=lambda goal: hunt_price(policy, snapshot), blocked=lambda goal: hunt_blocked(policy, snapshot))
@@ -1823,10 +1830,7 @@ def pokedex_hunt(policy, snapshot, Goal, current_time):
         if choices:
             target = dict(min(choices, key=lambda row: row[:-1])[-1], started=policy.decisions)
             target['expected'] = target_expected(policy, snapshot, target, distances.get(target['map'], 0) % 9999)
-            state['target'] = target = kinds.target(target)
-            shadow = getattr(policy, 'shadow', None)
-            if shadow is not None:
-                shadow.compare('hunt', lambda: hunt_candidates(choices), choice_key(target))
+            state['target'] = kinds.target(target)
         else:
             return None
     return hunt(policy, snapshot, Goal)

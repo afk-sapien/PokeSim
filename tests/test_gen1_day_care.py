@@ -195,10 +195,12 @@ def test_the_copy_inside_is_held_so_a_catch_while_it_walks_is_a_rise():
     assert held(snap(inside(100))) == held(snap(box_counts=one_boxed))
 
 
-def test_the_copy_is_counted_and_shown_but_never_offered_from_the_boxes():
+def test_the_copy_is_shown_but_never_offered_from_the_boxes_or_counted_as_held():
     reading = snap(inside(70), daycare_fee=4100)
-    assert statistics.collection(reading)['held'] == 2
     shown = reading.to_dict()
+    # The Stats page sets its own count beside the history's under one name.
+    page = statistics.overview({'game': shown}, {'milestones': {'perfect_held': 0}}, {})
+    assert statistics.collection(reading)['held'] == page['held'] == 1
     assert shown['daycare'] == {**{name: getattr(inside(70), name) for name in (
         'species', 'level', 'nick', 'moves', 'experience', 'dvs', 'stat_exp', 'trainer_id', 'hp', 'status', 'pp',
         'max_pp', 'types')}, 'name': 'Chansey', 'fee': 4100}
@@ -323,6 +325,27 @@ def test_a_copy_set_aside_by_a_release_request_or_a_trade_never_goes_in():
     assert errands(s, release_requests=lambda: {key(COPY): 'release'}) == []
     for state in ('offered', 'locked'):
         assert errands(s, trade_preferences=lambda: {key(COPY): {'state': state}}) == []
+
+
+def test_a_copy_the_pc_would_let_go_once_raised_never_goes_in():
+    s = postgame(party=(STRONG,))
+    better = replace(individual(100, 21), dvs=(15,) * 5)
+    assert errands(boxed(s, COPY)) and errands(boxed(s, COPY, better)) == []
+    # The copy a trade will hand over has a plan role, which is not the trainee's own.
+    held = boxed(s, COPY, better)
+    c = planner(held)
+    c.trade_gives = lambda snapshot: frozenset({key(COPY)})
+    assert c.day_care_offer(held, {}) is not None
+
+
+def test_a_copy_goes_in_when_level_100_puts_it_ahead_of_an_equal_one():
+    # The equal copy is locked at a higher level, so it never goes in, and it is ahead only until this one is raised.
+    s = postgame(party=(STRONG,))
+    twin = replace(individual(COPY.level + 10, 21), species=COPY.species, dvs=COPY.dvs)
+    locked = {key(twin): {'state': 'locked'}}
+    assert [row['trainee_key'] for row in errands(boxed(s, COPY, twin), trade_preferences=lambda: locked)] == [key(COPY)]
+    # One already at level 100 stays the better copy.
+    assert errands(boxed(s, COPY, replace(twin, level=100)), trade_preferences=lambda: locked) == []
 
 
 def test_a_full_party_lends_only_a_level_100_seat():

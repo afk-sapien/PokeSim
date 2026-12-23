@@ -580,7 +580,8 @@ def decided(host, snapshot, memory, preparation=None):
         spare(host, watch, collection)
         tier = 'RACE' if (collection.project or {}).get('method') == 'marathon' else ''
         watch.observe(host.store, collection.project_key, tier, hunt=collection.hunt(),
-                      place=getattr(snapshot, 'map', None), method=hunt_method(collection.project))
+                      place=getattr(snapshot, 'map', None), method=hunt_method(collection.project),
+                      **watch.doing(getattr(host.policy, 'goal', None), ('collect_hunt',)))
     return events
 
 
@@ -602,6 +603,7 @@ def reported(host, snapshot, journal):
     (stalls.raced). Then, as after a Red, Blue or Yellow decision (decided), the search read's charge goes to
     the goal the watch still holds (spare) before the watch takes the goal now running."""
     from .events import Event
+    from .gen2.collection import HUNT_GOALS
     from .gen2.marathon import race, take_events
     from .gen2.standdown import goal_key, hunt, hunt_method
     from .policies.marathon import written
@@ -612,7 +614,7 @@ def reported(host, snapshot, journal):
     if (watch := getattr(host, 'goal_watch', None)) is not None:
         spare(host, watch, policy)
         watch.observe(host.store, *goal_key(policy), hunt=hunt(policy), place=getattr(snapshot, 'map', None),
-                      method=hunt_method(policy))
+                      method=hunt_method(policy), **watch.doing(getattr(policy, 'goal', None), HUNT_GOALS))
 
 
 def spare(host, watch, collection):
@@ -632,14 +634,20 @@ def spare(host, watch, collection):
     the decision left it (live), and its own budget, three times its price, ends it before then (Gold,
     Silver and Crystal's standdown.spend, Red, Blue and Yellow's Kind.budget).
 
+    A charge with no record is the walk between expeditions. It is no hunt, so no cap or budget bounds it, only
+    the steps left to its return (GoalWatch.walking).
+
     Every frame up to this decision is then settled (PlayClock.settled): no decision to come spares one, so
     the quiet thresholds read up to it (progress_events.settled)."""
     charge, collection.charged = getattr(collection, 'charged', None), None
     clock = host.play_clock
     if charge:
         frames, key, pace, record = charge
-        if frames > 0 and key == watch.key and watch.healthy(clock.frames, pace):
-            clock.exempt += allowance(clock, live(collection, record), frames)
+        if frames > 0 and key == watch.key:
+            if record is None:
+                clock.exempt += frames if watch.walking(clock.frames) else 0
+            elif watch.healthy(clock.frames, pace):
+                clock.exempt += allowance(clock, live(collection, record), frames)
     clock.settled = clock.frames
 
 

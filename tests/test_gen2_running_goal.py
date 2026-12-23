@@ -73,7 +73,7 @@ def test_a_suspended_search_is_never_the_goal_watchs_key(kind):
     row, activity = postgame.running_search(owner)
     assert activity is None and row is owner.collection['target']
     assert standdown.goal_key(owner) == (hunt_key(147), '')
-    assert standdown.hunt(owner) == (147, TARGET_MAP, 'hunt')
+    assert standdown.hunt(owner) == (147, TARGET_MAP, 'hunt', 'catch')
 
 
 def test_the_kept_targets_frames_spare_and_its_meetings_count_while_a_search_is_suspended():

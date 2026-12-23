@@ -24,44 +24,13 @@
 }
 
 
-/* ---- segmented filter -------------------------------------------------
-   Three mutually exclusive views, set as one recessed slot of keys. The
-   pressed key is raised and lit, and carries aria-pressed. */
-.filters {
-  display: flex;
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-}
-.filters button {
-  min-height: 40px;
-  padding: 0 var(--s4);
-  background: none;
-  border: 0;
-  border-left: var(--hair) solid var(--rule-faint);
-  font: var(--f-label) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-  cursor: pointer;
-  transition: background var(--t), color var(--t);
-}
-.filters button:first-child { border-left: 0; }
-.filters button:hover { color: var(--ink); }
-.filters button[aria-pressed="true"] {
-  background: var(--panel);
-  color: var(--signal);
-  box-shadow: var(--key-inset), inset 0 -3px 0 var(--signal);
-}
-
+/* The filter keys (.filters) live in panel.css, shared with the Library and Stats page switches. */
 .journal-top { margin-bottom: var(--s3); }
 
 
-/* ---- the road so far --------------------------------------------------
-   The journal's headline numbers as step lines on one shared clock, read
-   like strip-chart pens: a label and the current value, then the trace. */
-.progress { margin-bottom: var(--s6); }
-#road-span { white-space: nowrap; }
+/* ---- adventure history -------------------------------------------------
+   One chosen history as a step line, read like a strip-chart pen: a label
+   and the current value, then the trace. */
 .progress-panel {
   display: grid;
   background: var(--panel);
@@ -235,6 +204,22 @@
 .journal-empty { padding: var(--s6) var(--s5); color: var(--ink-2); }
 .journal-empty h3 { margin: var(--s2) 0; font: var(--f-legend) / 1.3 var(--font-panel); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); }
 
+/* A refresh that failed with entries on screen keeps them, says they may be behind, and offers another try. */
+.journal-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s3);
+  padding: var(--s2) var(--s4);
+  border-left: 3px solid var(--warn-lamp);
+  background: var(--panel);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
 .load-more { width: 100%; height: auto; min-height: 44px; margin-top: var(--s3); padding-block: var(--s2); line-height: 1.3; white-space: normal; }
 
 
@@ -365,8 +350,6 @@
 @media (max-width: 640px) {
   .progress-row { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .journal-top { flex-wrap: wrap; padding-block: var(--s2); }
-  .filters { width: 100%; }
-  .filters button { flex: 1 1 0; min-height: 44px; padding: 0 var(--s2); }
 
   .event-card {
     grid-template-columns: minmax(0, 1fr);
@@ -419,57 +402,24 @@
   .entry-frame:empty { width: 100%; }
 }
 
-@media (max-width: 400px) {
-  .filters button { padding: 0 var(--s1); letter-spacing: 0.04em; white-space: nowrap; }
+@media (forced-colors: active) {
+  .log, .entry-sheet { border: 1px solid CanvasText; box-shadow: none; }
 }
 
-@media (forced-colors: active) {
-  .log, .entry-sheet, .filters { border: 1px solid CanvasText; box-shadow: none; }
-  .filters button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-}
-
-/* Journal subpages use the same panel keys as the main navigation. */
-.journal-pages { display: grid }
-.journal-pages { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-.journal-pages { width: min(100%, 440px) }
-.journal-pages { margin-bottom: var(--s5) }
-.journal-pages { background: var(--panel-2) }
-.journal-pages { border: var(--hair) solid var(--rule) }
-.journal-pages { box-shadow: var(--key-inset) }
-.journal-pages a { display: flex }
-.journal-pages a { align-items: center }
-.journal-pages a { justify-content: center }
-.journal-pages a { min-height: 48px }
-.journal-pages a { padding: var(--s2) var(--s4) }
-.journal-pages a { font: var(--f-legend) / 1 var(--font-panel) }
-.journal-pages a { letter-spacing: var(--track-legend) }
-.journal-pages a { text-transform: uppercase }
-.journal-pages a { color: var(--ink-2) }
-.journal-pages a { text-decoration: none }
-.journal-pages a { transition: background var(--t), color var(--t) }
-.journal-pages a + a { border-left: var(--hair) solid var(--rule) }
-.journal-pages a:hover { background: var(--panel) }
-.journal-pages a:hover { color: var(--ink) }
-.journal-pages a[aria-current="page"] { background: var(--well) }
-.journal-pages a[aria-current="page"] { color: var(--ink) }
-.journal-pages a[aria-current="page"] { box-shadow: var(--well-inset), inset 0 -3px 0 var(--signal) }
-.journal-pages a:focus-visible { outline-offset: -4px }
-@media (forced-colors: active) {
-  .journal-pages { border-color: CanvasText }
-  .journal-pages a[aria-current="page"] { outline: 2px solid Highlight }
-  .journal-pages a[aria-current="page"] { outline-offset: -4px }
-}
 .statistics-section { margin-block: var(--s5) }
 /* A footnote under a panel gets a little air instead of touching its border. */
 .statistics-section > .note { margin-top: var(--s2) }
 .statistics-section > .note:empty { display: none }
 .progress-label { min-width: 0 }
 .progress-label .readout { overflow-wrap: anywhere }
-@media (max-width: 640px) {
-  #road .column-head { flex-wrap: wrap }
-  #road .column-head { gap: var(--s2) }
-  #road-heading { flex-basis: 100% }
-}
+/* The history picker sits under its heading, so a long series name has the full width. */
+.stats-history-pick { display: flex }
+.stats-history-pick { flex-wrap: wrap }
+.stats-history-pick { align-items: center }
+.stats-history-pick { gap: var(--s2) var(--s3) }
+.stats-history-pick { margin-bottom: var(--s2) }
+.stats-history-pick select { min-width: 0 }
+#history-chart:empty { display: none }
 
 .trend { min-width: 0 }
 .trend-scale { display: block }
@@ -495,17 +445,10 @@
   .marathon-records > div + div { border-top: var(--hair) solid var(--rule) }
 }
 
-@media (max-width: 640px) {
-  #marathon-records .column-head { flex-wrap: wrap }
-  #marathon-records .column-head { gap: var(--s2) }
-  #marathon-heading { flex-basis: 100% }
-}
-
 /* Repeat encounters use the same panel language as the adventure records. */
 /* A lifetime purse can run to eight digits, so it may break on a phone. */
 #money-list .readout { white-space: normal }
 #money-list .readout { overflow-wrap: anywhere }
-#tally-details .column-head { flex-wrap: wrap }
 /* Goal labels are sentences, so each row wraps on a phone. */
 .goal-list { list-style: none }
 .goal-list { padding: 0 }
@@ -517,7 +460,6 @@
 .goal-row + .goal-row { border-top: var(--hair) solid var(--rule) }
 .goal-row > span:first-child { flex: 1 1 12rem }
 .goal-row > span:first-child { overflow-wrap: anywhere }
-#tally-details .column-head { gap: var(--s2) }
 #event-returns .column-head { flex-wrap: wrap }
 #event-returns .column-head { gap: var(--s2) }
 .return-grid { display: grid }
@@ -580,13 +522,115 @@
 
 .collection-records .readout { white-space: normal }
 
-/* The overview stays short, while detail groups preserve the complete history. */
-.stats-overview { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-.stats-overview > div:last-child { grid-column: auto }
+/* Progress is two columns beside the recent changes. A half-width cell on a
+   320px phone is too narrow for a playtime like "9,297h 37m", so playtime,
+   the last cell, always takes the full row. */
+.stats-overview { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.stats-overview > div:last-child { grid-column: 1 / -1 }
 .stats-recent, .stats-activity, .stats-highlights { display: grid }
 .stats-recent, .stats-activity { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 .stats-recent, .stats-activity, .stats-highlights { gap: var(--s4) }
-.stats-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.stats-highlights { grid-template-columns: minmax(0, 1fr) }
+/* Recent progress moments: up to three journal entries, each a link drawn with the Pokémon it is about. */
+.stats-moments {
+  margin: var(--s3) 0 0;
+  padding: 0;
+  list-style: none;
+  background: var(--panel);
+  border: var(--hair) solid var(--rule);
+}
+.stats-moments li + li { border-top: var(--hair) solid var(--rule-faint) }
+.stats-moment {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-areas: 'art time' 'art title';
+  column-gap: var(--s3);
+  align-items: center;
+  padding: var(--s2) var(--s3);
+  color: inherit;
+  text-decoration: none;
+}
+.stats-moment:hover .stats-moment-title { text-decoration: underline }
+.stats-moment-art { grid-area: art }
+.stats-moment-art, .stats-moment-art img { width: 40px }
+.stats-moment-art, .stats-moment-art img { height: 40px }
+.stats-moment-art img { object-fit: contain }
+.stats-moment-art img { image-rendering: pixelated }
+.stats-moment time { grid-area: time }
+.stats-moment-title { grid-area: title }
+.stats-moment-title { overflow-wrap: anywhere }
+#collection-details .stats-highlights { margin-top: var(--s3) }
+
+/* Right now: the goal and where the adventure is, read from the live state.
+   Each line keeps its height while empty, so the first answer moves nothing. */
+.stats-now { gap: var(--s1) }
+.stats-now { padding: var(--s4) }
+.stats-now p { margin: 0 }
+.stats-now p { overflow-wrap: anywhere }
+.stats-now .note { font-size: 14px }
+.stats-now .note { line-height: 1.5 }
+.stats-now .note { min-height: 1.5em }
+.stats-goal { font: 600 20px / 1.3 var(--font-text) }
+.stats-goal { min-height: 1.3em }
+.stats-goal { color: var(--ink) }
+/* The running hunt, ruled off from the goal, one line each for its target, place and count. */
+.stats-hunt { display: grid }
+.stats-hunt { gap: 2px }
+.stats-hunt { padding-block: var(--s2) }
+.stats-hunt { border-block: var(--hair) solid var(--rule-faint) }
+.stats-hunt[hidden] { display: none }
+.stats-hunt > * { overflow-wrap: anywhere }
+.stats-hunt strong { font: 600 15px / 1.4 var(--font-text) }
+.stats-hunt strong { color: var(--ink) }
+
+/* The party: one card per Pokémon travelling, as many abreast as fit up to three, so a
+   full party sits 3 by 2 and never 5 and 1. Each card is at least 240px wide and the same
+   height in a row. A card is the Live bay with only its head, species and experience.
+   An Egg has no species row, so its cycles take the rest of the card. */
+.stats-party { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(240px, (100% - 2 * var(--s2)) / 3)), 1fr)) }
+.stats-party .mon--egg .mon-body { grid-template-rows: auto 1fr }
+/* The partner in training: a signal edge and a Training tag after its species. */
+.stats-party .mon--trainee { border-color: var(--signal) }
+.stats-party .tag--trainee { color: var(--signal) }
+.stats-party .tag--trainee { border-color: var(--signal) }
+.mon-egg { display: grid }
+.mon-egg { gap: 2px }
+.mon-egg { align-content: center }
+.mon-egg { margin: 0 }
+.mon-egg { padding: var(--s2) var(--s3) }
+.mon-egg span:first-child { font: var(--f-legend) / 1.2 var(--font-panel) }
+
+/* Progress and recent changes side by side once both fit. */
+.stats-pair .stats-recent { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+@media (min-width: 861px) {
+  .stats-pair { display: grid }
+  .stats-pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .stats-pair { gap: var(--s5) }
+  .stats-pair { align-items: start }
+  .stats-pair { margin-block: var(--s5) }
+  .stats-pair > .statistics-section { margin-block: 0 }
+}
+
+/* The details that stay closed until asked for, one row each. */
+.stats-more-list { margin-block: var(--s5) }
+.stats-more { margin-block: 0 }
+.stats-more > summary { display: flex }
+.stats-more > summary { flex-wrap: wrap }
+.stats-more > summary { align-items: center }
+.stats-more > summary { gap: var(--s2) var(--s3) }
+.stats-more > summary { min-height: 48px }
+.stats-more > summary { padding-inline: var(--s2) }
+.stats-more > summary { border-bottom: var(--hair) solid var(--rule) }
+.stats-more > summary { cursor: pointer }
+.stats-more > summary { list-style: none }
+.stats-more > summary::-webkit-details-marker { display: none }
+.stats-more > summary::before { content: "\25B6" }
+.stats-more > summary::before { font: 8px / 1 var(--font-panel) }
+.stats-more > summary::before { color: var(--ink-3) }
+.stats-more[open] > summary::before { content: "\25BC" }
+.stats-more > summary .micro { margin-left: auto }
+.stats-more[open] > summary { margin-bottom: var(--s3) }
+.stats-more[open] { padding-bottom: var(--s3) }
 .stats-highlights > *, .stats-recent > *, .stats-activity > * { min-width: 0 }
 .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { display: block }
 .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { white-space: normal }
@@ -625,13 +669,15 @@
 .stats-period select { background-size: 4px 4px }
 .stats-period select { background-position: right 18px center, right 14px center }
 .stats-period select { background-repeat: no-repeat }
+/* Three rows of three: what is held, what is rare, and the shinies. Two columns on a phone. */
 #collection-details .collection-records { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+#collection-details .collection-records > div:last-child { grid-column: auto }
 @media (max-width: 640px) {
   .stats-overview, .stats-recent, .stats-activity { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .stats-highlights { grid-template-columns: minmax(0, 1fr) }
   .milestone-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
   .milestone-row .note { grid-column: 1 / -1 }
-  #collection-details .collection-records { grid-template-columns: minmax(0, 1fr) }
+  #collection-details .collection-records { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #collection-details .collection-records > div:last-child { grid-column: 1 / -1 }
   .stats-overview .readout, .stats-recent .readout, .stats-activity .readout { font-size: 22px }
 }
 
@@ -647,11 +693,6 @@
 .stats-overview .readout--missing, .stats-recent .readout--missing, .stats-activity .readout--missing, #collection-details .readout--missing { font: 16px / 1.4 var(--font-text) }
 .stats-overview .readout--missing, .stats-recent .readout--missing, .stats-activity .readout--missing, #collection-details .readout--missing { overflow-wrap: normal }
 
-@media (max-width: 640px) {
-  [aria-label="Stats pages"] a { padding: var(--s3) var(--s2) }
-  [aria-label="Stats pages"] a { font-size: 12px }
-}
-
 /* A wrapped figure such as "2,963h 22m" stacked its lines on top of each
    other. Figures stay on one line and step down a size on a phone instead. */
 .stats-overview .readout, .stats-recent .readout, .stats-activity .readout, #collection-details .readout { line-height: 1.15 }
@@ -659,8 +700,70 @@
 @media (max-width: 640px) {
   .stats-overview .readout:not(.readout--missing), .stats-recent .readout:not(.readout--missing), .stats-activity .readout:not(.readout--missing), #collection-details .readout:not(.readout--missing) { font-size: 16px }
 }
-/* A half-width cell on a 320px phone is too narrow for a playtime like
-   "9,297h 37m", so playtime and the last cell take the full row. */
-@media (max-width: 400px) {
-  .stats-overview > div:first-child, .stats-overview > div:last-child { grid-column: 1 / -1 }
+
+/* Adventures side by side: one row each, every figure against that adventure's own Pokédex.
+   The current adventure has a signal edge and tag. On a phone each row stacks its name over
+   a two by two grid of figures, each labelled. */
+.compare-table { width: 100% }
+.compare-table { border-collapse: separate }
+.compare-table { border-spacing: 0 }
+.compare-table { background: var(--panel) }
+.compare-table { border: var(--hair) solid var(--rule) }
+.compare-table th, .compare-table td { padding: var(--s3) }
+.compare-table th, .compare-table td { text-align: left }
+.compare-table th, .compare-table td { vertical-align: top }
+.compare-table th, .compare-table td { border-bottom: var(--hair) solid var(--rule-faint) }
+.compare-table tbody tr:last-child > * { border-bottom: 0 }
+.compare-table thead { background: var(--panel-2) }
+.compare-table thead th { font: var(--f-label) / 1.5 var(--font-mono) }
+.compare-table thead th { color: var(--ink-2) }
+.compare-figure { font-variant-numeric: tabular-nums }
+.compare-name { font-weight: 400 }
+.compare-name { overflow-wrap: anywhere }
+.compare-name a { font-weight: 600 }
+.compare-current { margin-left: var(--s2) }
+.compare-current { color: var(--signal) }
+.compare-current { border-color: var(--signal) }
+.compare-version, .compare-state { display: block }
+.compare-version { margin-top: var(--s1) }
+.compare-count { font-weight: 600 }
+.compare-share { margin-left: var(--s2) }
+.compare-meter { display: block }
+.compare-meter { width: 100% }
+.compare-meter { max-width: 180px }
+.compare-meter { height: 6px }
+.compare-meter { margin-top: var(--s1) }
+.compare-meter { appearance: none }
+.compare-meter { border: 0 }
+.compare-meter { accent-color: var(--ok) }
+.compare-meter::-webkit-progress-bar { background: var(--cell-off) }
+.compare-meter::-webkit-progress-value { background: var(--ok) }
+.compare-meter::-moz-progress-bar { background: var(--ok) }
+.compare-row--current > * { background: var(--wash) }
+.compare-row--current > th { box-shadow: inset 3px 0 0 var(--signal) }
+/* The wash darkens the panel, so the quiet text on the current row steps up one ink. */
+.compare-row--current .micro, .compare-row--current .note, .compare-row--current .compare-figure::before { color: var(--ink-2) }
+@media (max-width: 640px) {
+  .compare-name a { display: inline-flex }
+  .compare-name a { align-items: center }
+  .compare-name a { min-height: 44px }
+  .compare-table, .compare-table tbody { display: block }
+  .compare-table thead { display: none }
+  .compare-table tr { display: grid }
+  .compare-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .compare-table tr { border-bottom: var(--hair) solid var(--rule-faint) }
+  .compare-table tbody tr:last-child { border-bottom: 0 }
+  .compare-table th, .compare-table td { border-bottom: 0 }
+  .compare-table th, .compare-table td { padding: var(--s2) var(--s3) }
+  .compare-name, .compare-empty { grid-column: 1 / -1 }
+  .compare-row--current { background: var(--wash) }
+  .compare-row--current { box-shadow: inset 3px 0 0 var(--signal) }
+  .compare-row--current > * { background: none }
+  .compare-row--current > th { box-shadow: none }
+  .compare-figure::before { content: attr(data-label) }
+  .compare-figure::before { display: block }
+  .compare-figure::before { font: var(--f-micro) / 1.4 var(--font-mono) }
+  .compare-figure::before { letter-spacing: var(--track-micro) }
+  .compare-figure::before { text-transform: uppercase }
+  .compare-figure::before { color: var(--ink-3) }
 }

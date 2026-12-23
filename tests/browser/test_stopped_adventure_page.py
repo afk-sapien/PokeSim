@@ -1,7 +1,4 @@
 """Stopped, failed and starting adventures open an adventure page, not a second library."""
-import os
-from pathlib import Path
-
 import pytest
 
 from pokesim.app.manager import Manager, create_app
@@ -9,7 +6,6 @@ from pokesim.app.registry import identifier
 from conftest import refused, serve
 
 OFFLINE = '<urlopen error [Errno -5] No address associated with hostname>'
-SHOTS = Path(os.environ.get('POKESIM_SHOT_DIR', '/tmp/pokesim-stopped-ui'))
 
 
 def expect(locator):
@@ -41,7 +37,7 @@ def no_library_chrome(page):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-@pytest.mark.parametrize('width', [320, 390, 1280])
+@pytest.mark.parametrize('width', [320, 1280])
 def test_failed_adventure_page_explains_and_offers_retry(page, tmp_path, monkeypatch, width):
     factory, ids = build(tmp_path, monkeypatch, {'Cozy Escape': ('failed', OFFLINE, 'running')})
     with serve(factory) as url:
@@ -58,8 +54,6 @@ def test_failed_adventure_page_explains_and_offers_retry(page, tmp_path, monkeyp
         expect(page.get_by_role('link', name='Back to the library')).to_be_visible()
         expect(status.get_by_text('Technical details')).to_be_visible()
         no_library_chrome(page)
-        SHOTS.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(SHOTS / f'failed-{width}.png'), full_page=True, animations='disabled')
         started = []
         def fake_start(route):
             started.append(route.request.method)
@@ -83,8 +77,6 @@ def test_stopped_adventure_page_starts_in_one_click(page, tmp_path, monkeypatch,
             expect(page.get_by_role('button', name='Start adventure')).to_be_enabled()
             no_library_chrome(page)
         expect(page.locator('[data-nav="library"]')).to_have_attribute('aria-current', 'page')
-        SHOTS.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(SHOTS / f'stopped-{width}.png'), full_page=True, animations='disabled')
         with (page.expect_response(lambda response: response.url.endswith('/api/trading')),
               page.expect_response(lambda response: response.url.endswith('/api/pokedex/status?view=pc&values=0'))):
             page.get_by_role('link', name='Cable Club trading').click()
@@ -104,19 +96,15 @@ def test_library_cards_show_state_and_start_without_a_detour(page, tmp_path, mon
             expect(stopped.locator('.state-pill')).to_have_text('Stopped')
             expect(failed.locator('.card-error')).to_have_text(
                 "Couldn't download the Pokémon Silver game data (no network). Retry.")
-            expect(failed.get_by_role('button', name='Retry', exact=True)).to_be_enabled()
-            expect(stopped.get_by_role('button', name='Start', exact=True)).to_be_enabled()
-            stopped.get_by_role('button', name='More actions for Quiet Cove').click()
-            expect(stopped.get_by_role('menuitem', name='Details for Quiet Cove')).to_have_attribute(
+            expect(failed.get_by_role('button', name='Retry Cozy Escape', exact=True)).to_be_enabled()
+            expect(stopped.get_by_role('button', name='Start Quiet Cove', exact=True)).to_be_enabled()
+            expect(stopped.get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(
                 'href', f'/games/{ids["Quiet Cove"]}/')
-            page.keyboard.press('Escape')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            SHOTS.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(SHOTS / f'library-{width}.png'), full_page=True, animations='disabled')
         started = []
         page.route('**/api/v1/adventures/*/start', lambda route: (started.append(route.request.url),
                                                                    route.fulfill(json={'state': 'starting'})))
-        stopped.get_by_role('button', name='Start', exact=True).click()
+        stopped.get_by_role('button', name='Start Quiet Cove', exact=True).click()
         page.wait_for_timeout(300)
         assert started and ids['Quiet Cove'] in started[0]
         expect(page).to_have_url(url + '/')

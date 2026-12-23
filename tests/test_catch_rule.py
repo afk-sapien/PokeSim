@@ -1,5 +1,4 @@
 """Every path that throws a ball at an owned species asks the PC's one catch rule (pcvalue.verdict)."""
-import os
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -13,6 +12,7 @@ from pokesim.runtime.participant import Participant
 from pokesim.runtime.supervision import Supervisor
 from pokesim.screen import Screen
 from battle_fakes import fight
+from tests.game_data import gen2_game
 from test_capture_diversity import collection, sid
 from test_level100_priority import individual, postgame
 from test_strategy import menu, mon
@@ -119,11 +119,7 @@ def test_an_incoming_trade_asks_verdict(refuse):
 
 @pytest.fixture(scope='module')
 def real_data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'crystal')
+    return gen2_game('crystal')
 
 
 @pytest.mark.parametrize('reason', ['requested', 'returned'])

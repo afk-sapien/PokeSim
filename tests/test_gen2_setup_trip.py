@@ -5,22 +5,18 @@ step stood on the player's tile, so it was priced with no walk and beat the othe
 party order flipped every decision with no trip started. A setup is now offered under its trip's key and
 priced as that trip, so no setup can outrank the trip it prepares.
 """
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import collection, quests
 from pokesim.gen2.collection import LEGEND_FRAMES, Rungs, return_price
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 ROOMS = {243: 'ROUTE_36', 244: 'ROUTE_37', 245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
@@ -138,11 +134,11 @@ def test_a_roaming_and_a_static_return_start_the_nearer_trip(real_data, monkeypa
     assert returns.run() == (ROOMS[near], 0 if front == near else 1)
 
 
+@pytest.mark.parametrize('real_data', ['crystal'], indirect=True)
 @pytest.mark.parametrize('front', [None, 245, 249, 250])
 @pytest.mark.parametrize('near', [245, 249, 250])
 def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data, monkeypatch, near, front):
-    if real_data.game != 'crystal':
-        pytest.skip('Only Crystal keeps three static legendaries')
+    """Only Crystal keeps three static legendaries."""
     maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
     returns = Returns(real_data, monkeypatch, maps, front)
     assert returns.run() == (ROOMS[near], 0 if front == near else 1)
@@ -459,13 +455,13 @@ def test_a_copy_another_rung_withdrew_stays_when_a_return_makes_room_for_its_lea
     assert (key(copy) in team) == claimed
 
 
-def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data):
+def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data, monkeypatch):
     """The Tower class: the challenge is written only when its rung is picked, and from then on it holds
     ahead of every rung (collection.holds), so a return's setup never cuts into the Tower team's."""
     if real_data.game != 'crystal':
         pytest.skip('Only Crystal has the Battle Tower')
     from pokesim.gen2.teams import key
-    returns = Returns(real_data, pytest.MonkeyPatch(), {249: 3}, front=None)
+    returns = Returns(real_data, monkeypatch, {249: 3}, front=None)
     policy, snapshot = returns.policy, returns.snapshot
     assert quests.legends(policy, snapshot, returns.Goal, returned={249}).key == 'collection_static_lead'
     partner = mon(real_data, 19, 7)
@@ -478,6 +474,37 @@ def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data):
     goal = collection.held(policy, snapshot, None, returns.Goal)
     assert goal.key == 'collection_activity_team' and goal.trip is None
     assert policy.collection['activity_team'] == policy.collection['tower']['team']
+
+
+@pytest.mark.parametrize('near', ['trade', 'gift'])
+def test_a_trade_whose_copy_waits_in_storage_is_priced_as_the_walk_to_its_trader(real_data, monkeypatch, near):
+    """The copy an NPC trade asks for waits in the PC beside the player, and the trader is far away. Priced at
+    the PC alone, the trade cut into the walk for Flash and ran first (silver-deep, Dec 22). The nearer trip runs."""
+    from pokesim.gen2 import npc_trades
+    from pokesim.gen2.collection import ERRAND_FRAMES
+    from pokesim.planning.arbiter import Tier
+    from pokesim.planning.values import NEW_ENTRY
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    data, policy, snapshot = real_data, returns.policy, returns.snapshot
+    trade = npc_trades.trades(data.game)[-1]
+    copy = mon(data, trade.request, 7)
+    copy.box, copy.position, copy.gender = 0, 0, 'Female'
+    snapshot.stored, snapshot.box_counts, snapshot.owned = [copy], [1] + [0] * 13, set(range(1, 252)) - {trade.give}
+    # Every other trade is done.
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: ~(1 << trade.index))
+    monkeypatch.setattr(collection, 'replace', lambda snapshot, **changes: SimpleNamespace(**{**vars(snapshot), **changes}))
+    trader, tower = data.map_ids[trade.map_name], data.map_ids['SPROUT_TOWER_3F']
+    maps = {trader: 4, tower: 30} if near == 'trade' else {trader: 30, tower: 4}
+    policy.nav.walk = lambda snapshot, target: [None] * maps.get(target, 0)
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('gifts', Tier.PROGRESS, NEW_ENTRY, ERRAND_FRAMES,
+                lambda: returns.Goal('gift_hm05', 'Receive Flash', 'SPROUT_TOWER_3F', 1, 1))
+    rungs.offer('npc_trades', Tier.PROGRESS, NEW_ENTRY, 2 * ERRAND_FRAMES,
+                lambda: npc_trades.journey(policy, snapshot, SimpleNamespace(memory=b''), returns.Goal))
+    offered = rungs.candidates[-1]
+    assert offered.key == 'npc_trades:collection_npc_trade'
+    assert offered.expected_frames == 2 * ERRAND_FRAMES + maps[trader] * collection.MAP_FRAMES
+    assert rungs.decision().pick.goal.key == ('collection_npc_trade_pc' if near == 'trade' else 'gift_hm05')
 
 
 def test_a_roaming_lead_is_priced_as_its_search(real_data, monkeypatch):

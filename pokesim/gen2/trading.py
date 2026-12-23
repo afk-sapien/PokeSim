@@ -13,7 +13,7 @@ from ..checkpoints import CheckpointStore
 from pokecore.identity import same
 from ..shiny import shiny_bytes
 from ..runtime import trace
-from ..runtime.participant import Participant as BaseParticipant, BUSY, PREFIX, _records, _save, _artifact, keeps, manual_rows, merge_partners
+from ..runtime.participant import Participant as BaseParticipant, BUSY, PREFIX, _records, _save, _artifact, arrived, keeps, manual_rows, merge_partners
 from ..trade.partners import received
 from ..trade.preferences import answers, apply, base, find, name as setting_name, protected, tagged
 from .cable_verification import available_trade_item, checkpoint_clock, continue_save, evolved_species, individual_key, party, verify_exchange
@@ -381,7 +381,8 @@ class Participant(BaseParticipant):
             return
         incoming = {key: bytes.fromhex(value) for key, value in data['incoming'].items()}
         incoming = convert(incoming, 2, self.emu.data)
-        record['incoming_display'] = display(incoming, self.emu.data)
+        record['incoming_display'] = arrived(display(incoming, self.emu.data), data, lambda species: {
+            'dex': species, 'name': self.emu.data.species[species]['name']})
         record['incoming_trainers'] = [received(incoming['struct'], 2)]
         # The exchange never delivers an Egg. A trade evolution arrives as the evolved species.
         record['incoming_shiny'] = ([evolved_species(incoming['struct'])]

@@ -185,27 +185,37 @@ These savings do not change the configured simulation speed or policy cadence.
 
 ## Library resource readings
 
-Each adventure card shows its worker's CPU usage, resident memory, and actual speed. CPU is
-measured over the interval between samples. 100% means one fully used logical
-core, and a process using several cores can exceed 100%. Memory excludes the
-shared library process and is shown in MiB. These are current readings, not
-cumulative totals or the whole container's usage.
+Each adventure card shows its hours played, from the same play clock as the Stats
+page. A `+` means the true time is at least that much. A stopped adventure keeps the
+last hours its worker sent. Beside them a running card shows its worker's CPU usage and
+resident memory, each with a meter, updated in place. A stopped card shows a dash and
+unlit meters. CPU is measured over the interval between samples. 100% means one fully
+used logical core, and a process using several cores can exceed 100%. The CPU meter is
+full at one core and stays full above it. The memory meter is full at 1 GiB on every
+card, so cards can be compared. Neither is a limit. Memory excludes the shared library
+process and is shown in MiB. These are current readings, not cumulative totals or the
+whole container's usage.
 
-Actual speed measures simulated seconds per real second over the latest worker
+The card no longer shows speed. The resources API still reports it as
+`observed_speed`, which measures simulated seconds per real second over the latest worker
 health-check interval, normally about three seconds. For example, 2.3× means
 2.3 seconds of game time per real second, even if the selected limit is 4×.
 Max has no fixed target. Paused or held workers settle to 0.0×. Cable Club work
 runs separately and is not included in this worker reading. Loading a checkpoint
-does not count restored frames as new work. Readings older than 15 seconds become
-Unavailable, and a restarted worker needs two fresh samples.
+does not count restored frames as new work. A speed reading older than 15 seconds is
+reported as unavailable, and a restarted worker needs two fresh samples.
 
-The first CPU reading says Measuring until a second sample is available.
-Unavailable means the process could not be measured. Stopped adventures say
-Not running. Samples are reused for at least two seconds across browser requests.
+CPU is a dash until a second sample is available, and either reading is a dash when the
+process cannot be measured. Samples are reused for at least two seconds across browser
+requests.
 
-Recent activity shows the last three observed location changes, with local times.
-It is a compact overview, not the full journal or a raw diagnostic log. Every
-managed simulation page links back to the Library through the PokeSim logo.
+Every card that is not archived has the same four keys in the same places: Stop, Start
+or Retry, then Download save, Archive and Settings. They are disabled while the
+adventure starts or stops. Download save also works on a stopped adventure. It reads the
+newest save the cartridge can save from, which is one made while the trainer was
+walking, so it can be a little older than the last moment played.
+
+Every managed simulation page links back to the Library through the PokeSim logo.
 The adventure selector switches between games without returning to the Library.
 
 ## Watchdog
@@ -268,6 +278,34 @@ night without naming a test failure. Install both as systemd user units with
 `POKESIM_WATCH_ALERT_COMMAND` and `POKESIM_WATCH_NTFY`, an ntfy topic URL that hears about a failed watch. The units run
 from the watch's own clone, never a working checkout. Add `--enable` to start the timers.
 
+### Changing only the pages of a hosted app
+
+A commit that changes nothing in the app but `pokesim/web/static`, and no font there, needs no deploy, no
+restart and no backup. Push it to a branch, then run
+
+```sh
+DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/push_static.sh <full commit sha>
+```
+
+It refuses a commit that needs a new image, lints the changed files, copies them to the host and checks
+that the app serves the new bytes. `--undo` in place of the commit puts the copy before the push back.
+CI and the merge follow the push. When CI fails, undo or push a fix.
+
+It needs a one time setup. Make a `pages` folder beside the host's `compose.yaml`, owned by the user that
+deploys, and add this to the `pokesim` service there, which needs one deploy to take effect:
+
+```yaml
+    environment:
+      POKESIM_PAGES_DIR: /pages
+    volumes:
+      - ./pages:/pages:ro
+```
+
+The app then serves `pages/<the commit its image was built from>/static`, and its own packaged pages when
+that folder is missing. Every deploy and rollback fills the folder from its image, so old pages never sit on
+a new app. `GET /api/v1/settings` tells an admin both commits: `app_revision` for the container and
+`pages_revision` for the pages.
+
 ### Deploying a commit to a hosted app
 
 A deploy has four steps, in this order:
@@ -281,8 +319,9 @@ A deploy has four steps, in this order:
 `python3 tools/image_trial.py run --candidate <full commit sha> --backup <cold backup .tar.gz> --work <folder>`
 takes an empty folder, or one a failed trial left (it holds the trial's `commit` file), which it empties
 through the image once no trial container is left. It refuses any other folder that is not empty. It
-builds the image the deploy will ship and runs it for 30 minutes as a container, with the host's
-`compose.yaml` from the backup, on a copy of the backup's `app` folder. The copy keeps every adventure
+builds the image the deploy will ship and runs it for 10 minutes as a container, or for 30 with
+`--minutes 30`, which the deploy of a public release needs. It uses the host's `compose.yaml` from the
+backup, or the file `--compose` names when the deploy goes with a changed one, on a copy of the backup's `app` folder. The copy keeps every adventure
 the backup runs and never takes the backup's `.env`, `auth.sqlite` or tokens. An override puts the
 container on an internal network with no route out, so it reaches no trade partner, notification
 service or public name, and caps it at 12 CPUs and 12 GB as the local sims are capped. It holds the
@@ -304,7 +343,9 @@ the copy beside the games at a low CPU weight, tests the archive with `gzip -t` 
 copy. Nothing else in the app folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
 trial ran. It refuses a commit that fails `tools/release.py check-gates`, the gate merge, tag and
 publish run: its push runs on `main` must pass, and a release version's GitHub release must be
-published. It refuses a commit without a passing `tools/live_soak.py smoke` (see
+published. `--before-release` drops only that last check, so the owner can look at a release version on
+the host before it is public. Every other check still holds, it is refused for a dev version, and it
+prints `UNRELEASED` and writes it in its `deploy.log` line. It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
 not contain the one the host runs, read from the running image's revision label, so a
 deploy never drops work. Use `--rollback-to <full commit sha>` to deploy an older commit

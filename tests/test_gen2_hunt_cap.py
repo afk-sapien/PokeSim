@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_gen2_battle_start import Cartridge, data, policy_on_route  # noqa: F401
+from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokesim.runtime.policy import Action, PolicyContext
 
@@ -31,7 +31,8 @@ def searching(data, monkeypatch, tmp_path):
     # The walk itself is beside the point, so each decision ends in one wait.
     policy.follow = lambda *args: Action(None, 0, 24)
     policy.goal = hunt
-    watch = SimpleNamespace(key='quality', healthy=lambda frames, price: True, observe=lambda *args, **kwargs: None)
+    watch = SimpleNamespace(key='quality', healthy=lambda frames, price: True, doing=lambda *args: {},
+                            observe=lambda *args, **kwargs: None)
     emu = SimpleNamespace(store=Store(tmp_path), policy=policy, play_clock=PlayClock({}), goal_watch=watch)
     return policy, snapshot, emu
 

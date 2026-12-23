@@ -1,19 +1,9 @@
 """Day Care breeding keeps gift and static families coming once their one copy is in hand."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.policy import Goal
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +29,7 @@ def lead():
 def snapshot(stored, *, owned=None, boxes=(5,) * 14):
     return SimpleNamespace(party=(lead(),), stored=tuple(stored), daycare=(None, None), egg_ready=False,
                            owned=set(range(1, 252)) if owned is None else owned, money=50000, box_counts=boxes,
-                           active_box=0, map=1, x=1, y=1, items=(), pockets={})
+                           active_box=0, map=1, x=1, y=1, items=(), pockets={}, event=lambda flag: False)
 
 
 def planner(data, demand):

@@ -503,6 +503,54 @@ def test_limits_and_switch_read_the_environment():
         'less than a minute', '1 minute', '18 minutes', '2 hours', '2 hours and 2 minutes']
 
 
+PROACTOR = 'C:\\Python313\\Lib\\asyncio\\proactor_events.py'
+RESET = 'An existing connection was forcibly closed by the remote host'
+
+
+def raised(kind, filename, function):
+    """An error raised from ``function`` in ``filename``, with a real traceback."""
+    scope = {}
+    exec(compile(f'def {function}():\n    raise {kind}(10054, {RESET!r})\n', filename, 'exec'), scope)
+    try:
+        scope[function]()
+    except OSError as error:
+        return error
+
+
+def test_a_windows_stream_drop_stays_off_the_library_and_nothing_else_does():
+    """Leaving a game page while its picture streams logs WinError 10054 on Windows (#960)."""
+    log = ErrorLog(clock=lambda: 1)
+    handler = watchdog_module._LogHandler(log)
+
+    def logged(error):
+        handler.emit(logging.LogRecord('asyncio', logging.ERROR, __file__, 1, 'Exception in callback '
+            '_ProactorBasePipeTransport._call_connection_lost()', None, (type(error), error, error.__traceback__)))
+    logged(raised('ConnectionResetError', PROACTOR, '_call_connection_lost'))
+    assert log.since(0) == []
+    logged(raised('ConnectionResetError', PROACTOR, '_loop_reading'))
+    logged(raised('ConnectionResetError', PACKAGE + '/app/manager.py', '_call_connection_lost'))
+    logged(raised('BrokenPipeError', PROACTOR, '_call_connection_lost'))
+    assert [row[1] for row in log.since(0)] == [
+        'ConnectionResetError in proactor_events.py line 2 (_loop_reading)',
+        'ConnectionResetError in pokesim/app/manager.py line 2 (_call_connection_lost)',
+        'BrokenPipeError in proactor_events.py line 2 (_call_connection_lost)']
+
+
+@pytest.mark.parametrize('function, shown', [('_call_connection_lost', False), ('_loop_reading', True)])
+def test_a_worker_stream_drop_is_left_out_the_same_way(function, shown):
+    log = ErrorLog(clock=lambda: 1)
+    text = f'''Traceback (most recent call last):
+  File "C:\\Python313\\Lib\\asyncio\\events.py", line 89, in _run
+    self._context.run(self._callback, *self._args)
+  File "{PROACTOR}", line 165, in {function}
+    self._sock.shutdown(socket.SHUT_RDWR)
+ConnectionResetError: [WinError 10054] {RESET}
+'''
+    for line in text.splitlines(keepends=True):
+        log.worker_line(AID, line)
+    assert bool(log.since(0)) is shown
+
+
 def test_error_log_is_thread_safe_and_bounded():
     log = ErrorLog(clock=lambda: 1, keep=3)
     for n in range(5):

@@ -163,7 +163,7 @@
     const offering = Boolean(game?.offer)
     button.textContent = offering ? 'Send offer' : 'Trade'
     const blocked = (pick.mon && mineBlocked(pick.mon)) || (pick.their && theirsBlocked(pick.their)) || ''
-    // The next step is the Trade key's tooltip. Only a real blocker or a wait shows as text.
+    // The next step shows beside the Trade key. A real blocker or a wait shows above it.
     let next = ''
     let reason = ''
     if (!owner) reason = 'Trades are picked from the owner’s page.'
@@ -182,7 +182,7 @@
     const asks = offering && !reason && `${game.owner_name || 'Its owner'} answers this offer${pick.their ? '' : ' and picks the Pokémon you get'}.`
     note('#pick-summary', reason || asks || waits || '')
     button.disabled = !ready
-    button.title = next || reason || ''
+    note('#pick-next', next)
     if ($('#slot-get-game')) $('#slot-get-game').textContent = pick.game ? `In ${gameName(pick.game)}` : ''
   }
   function reset() {

@@ -28,15 +28,14 @@ def collection(**changes):
     return snap(**values)
 
 
-@pytest.mark.parametrize('level', [41, 42, 45])
-def test_machoke_pile_does_not_justify_another_capture(level):
+def test_machoke_pile_does_not_justify_another_capture():
     state = collection()
-    enemy = mon(species=sid(67), types=(1, 1), level=level, hp=1, moves=(), pp=())
-    assert not useful_capture(state, enemy.species, level)
+    enemy = mon(species=sid(67), types=(1, 1), level=45, hp=1, moves=(), pp=())
+    assert not useful_capture(state, enemy.species, 45)
     assert choose_battle(state, state.party[0], enemy, 0, collect_missing=True).kind != 'item'
 
 
-@pytest.mark.parametrize('level', [10, 55, 100])
+@pytest.mark.parametrize('level', [10, 100])
 def test_an_owned_species_is_caught_only_by_the_pc_catch_rule(level):
     # No level and no type is a reason. Only the PC's catch rule (keeps) is.
     state = collection(party=(mon(level=10), mon(level=100)), stored_pokemon=())

@@ -1,4 +1,4 @@
-// The road so far: the journal's headline numbers as step lines on one shared clock.
+// Adventure history: one chosen number as a step line. The Stats page picks the series and draws the row.
 (() => {
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&': '&amp', '<': '&lt', '>': '&gt', '"': '&quot', "'": '&#39'}[char] + String.fromCharCode(59)))
   const WIDTH = 600
@@ -40,58 +40,56 @@
     return path + (active ? `H${WIDTH}` : '')
   }
 
+  // A series with no recorded value keeps first and last as null, so nothing reads it as zero.
   function describe(rows, until, seriesList = series()) {
     const start = rows[0].ts
     return seriesList.map((series) => {
-      const values = rows.map((row) => row[series.key]).filter((value) => value != null)
-      const first = values[0] ?? 0
-      const last = values.at(-1) ?? 0
-      let max = series.max || values.reduce((best, value) => Math.max(best, value), 1)
+      const all = rows.map((row) => row[series.key])
+      const values = all.filter((value) => value != null)
+      // The line starts at its first recorded value, so only a value missing after it leaves a gap.
+      const gaps = all.slice(all.indexOf(values[0])).length > values.length
+      const first = values[0] ?? null
+      const last = values.at(-1) ?? null
+      const low = values.reduce((best, value) => Math.min(best, value), first)
+      const high = values.reduce((best, value) => Math.max(best, value), first)
+      let max = series.max || Math.max(high, 1)
       let min = 0
       if (series.zoom && values.length) {
-        const low = values.reduce((best, value) => Math.min(best, value), values[0])
-        const high = values.reduce((best, value) => Math.max(best, value), values[0])
         const padding = Math.max(1, (high - low) * 0.1)
         min = Math.max(0, low - padding)
         max = Math.min(series.max || Infinity, high + padding)
       }
-      return {...series, min, available: values.length > 0, first, last, max, fixed: Boolean(series.max), path: stepPath(rows, series.key, start, until, max, min)}
+      return {...series, min, available: values.length > 0, gaps, first, last, low, high, max, fixed: Boolean(series.max), path: stepPath(rows, series.key, start, until, max, min)}
     })
   }
 
+  const number = (value) => Number(value).toLocaleString(undefined, {maximumFractionDigits: 1})
   const day = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, {month: 'short', day: 'numeric'})
 
-  function render(rows, now = Date.now() / 1000) {
-    const section = document.querySelector('#road')
-    if (!section) return
-    section.hidden = !rows.length
-    if (!rows.length) return
-    const until = Math.max(now, rows.at(-1).ts)
+  function span(rows, until) {
     const days = Math.max(1, Math.round((until - rows[0].ts) / 86400))
-    document.querySelector('#road-span').textContent = `Since ${day(rows[0].ts)}, ${days} ${days === 1 ? 'day' : 'days'}`
-    document.querySelector('#road-charts').innerHTML = describe(rows, until).map((series) => {
-      const summary = series.first === series.last ? `${series.label}: ${series.last} throughout` : `${series.label}: from ${series.first} to ${series.last}`
-      return `<div class="progress-row progress-${series.key}"><div class="progress-label"><span class="micro">${esc(series.label)}</span><strong class="readout">${Number(series.last).toLocaleString()}${series.fixed ? `<span class="unit">/${series.max}</span>` : ''}</strong></div><svg class="progress-chart" viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(summary)}"><path d="${series.path}" vector-effect="non-scaling-stroke"></path></svg></div>`
-    }).join('')
+    return `Since ${day(rows[0].ts)}, ${days} ${days === 1 ? 'day' : 'days'}`
   }
 
-  let busy = false
-  async function refresh() {
-    if (busy || !document.querySelector('#road')) return
-    busy = true
-    try {
-      const response = await PokeSim.fetch('/api/progress', {cache: 'no-store'})
-      if (response.ok) render(await response.json())
-    } catch (_) {
-      // The chart is a companion to the journal; it tries again with the next refresh.
-    } finally {
-      busy = false
-    }
+  // A chart line in words: where it starts and ends, how far it went when that is further than either, and whether it breaks.
+  function summary({label, available, gaps, first, last, low, high}) {
+    if (!available) return `${label}: not recorded`
+    if (low === high) return `${label}: ${number(last)}${gaps ? ', with gaps' : ' throughout'}`
+    const beyond = low < Math.min(first, last) || high > Math.max(first, last)
+    return `${label}: from ${number(first)} to ${number(last)}${beyond ? `, between ${number(low)} and ${number(high)}` : ''}${gaps ? ', with gaps' : ''}`
   }
 
-  globalThis.Progress = {stepPath, describe, render, refresh, series, WIDTH, HEIGHT}
-  if (document.querySelector('#road')) {
-    refresh()
-    setInterval(() => { if (!document.hidden) refresh() }, 60000)
+  // One chart row: the newest value, its change since the first record, and the line. `current` is
+  // the value right now when the page has one, which can be unknown even when history is not.
+  function row(series, current = series.last) {
+    const known = current != null
+    const unit = series.unit || ''
+    const value = known ? `${number(current)}${series.fixed ? `<span class="unit">/${series.max}</span>` : unit}` : 'Not recorded'
+    const delta = known && series.first != null ? current - series.first : null
+    const change = delta == null ? '' : `<span class="note">${delta > 0 ? '+' : ''}${number(delta)}${series.deltaUnit || unit} since first record</span>`
+    const scale = series.available ? `<span class="trend-scale micro">${number(series.min)} to ${number(series.max)}${unit}</span>` : ''
+    return `<div class="progress-row progress-${esc(series.key)}"><div class="progress-label"><span class="micro">${esc(series.label)}</span><strong class="readout${known ? '' : ' readout--missing'}">${value}</strong>${change}</div><div class="trend">${scale}<svg class="progress-chart" viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${esc(summary(series))}"><path d="${series.path}" vector-effect="non-scaling-stroke"></path></svg></div></div>`
   }
+
+  globalThis.Progress = {stepPath, describe, summary, row, span, series, WIDTH, HEIGHT}
 })()

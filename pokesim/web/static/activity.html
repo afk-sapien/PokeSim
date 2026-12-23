@@ -15,10 +15,11 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
-<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=pass2-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/stats-pages.css?v=switches-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
-<link rel="stylesheet" href="${game_base}/static/activity.css">
+<link rel="stylesheet" href="${game_base}/static/activity.css?v=switches-1">
 </head>
 <body data-page="stats" data-ledger="${ledger_kind}">
 <a class="skip-link" href="#main">Skip to statistics.</a>
@@ -32,23 +33,22 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </header>
 
 <main id="main" class="shell">
-<header class="identity page-head">
-<div class="who"><p class="micro">Adventure records</p><h1>${ledger_title}</h1><p class="lede">A running record of the Pokémon and items in this adventure.</p></div>
+<header class="stats-head">
+<h1>${ledger_title}</h1>
+<nav class="filters" aria-label="Stats pages"><a href="${game_base}/stats">Overview</a><a href="${game_base}/stats/pokemon"${pokemon_current}>Pokémon</a><a href="${game_base}/stats/items"${items_current}>Items</a></nav>
+<p>${adventure_name}. ${ledger_lede}</p>
 </header>
-
-<nav class="journal-pages" aria-label="Stats pages"><a href="${game_base}/stats">Overview</a><a href="${game_base}/stats/pokemon"${pokemon_current}>Pokémon</a><a href="${game_base}/stats/items"${items_current}>Items</a></nav>
-
-<p class="note" id="champion-shop" hidden></p>
 
 <section class="statistics-section" aria-label="Activity records">
 <div class="ledger-tools">
-<label>Search <input id="ledger-search" type="search" placeholder="Name or number" autocomplete="off"></label>
-<label>Show <select id="ledger-filter"><option value="all">All entries</option><option value="recorded">With activity</option></select></label>
-<label>Sort by <select id="ledger-sort"></select></label>
-<button class="key" id="ledger-order" aria-label="Sort descending">Ascending</button>
+<label><span class="micro">Search</span><input id="ledger-search" type="search" placeholder="Name or number" autocomplete="off"></label>
+<label><span class="micro">Show</span><select id="ledger-filter"><option value="all">All entries</option><option value="recorded">With activity</option></select></label>
+<label><span class="micro">Sort by</span><select id="ledger-sort"></select></label>
+<div class="segmented" role="group" aria-label="Order" id="ledger-order"><button type="button" data-order="asc" aria-pressed="true">Ascending</button><button type="button" data-order="desc" aria-pressed="false">Descending</button></div>
 </div>
+<div class="champion-shop" id="champion-shop" hidden><h2 id="shop-heading">Champion shop</h2><ul class="shop-offers" id="shop-offers" aria-labelledby="shop-heading"></ul><p class="note" id="shop-note"></p></div>
 <p class="note" id="ledger-coverage"></p>
-<p class="micro" id="ledger-status" role="status">Loading records…</p>
+<p id="ledger-status" role="status">Loading records…</p>
 <div class="ledger-scroll" tabindex="0" role="region" aria-label="Statistics table, scroll for more columns">
 <table class="ledger-table"><caption class="vh">${ledger_title}</caption><thead id="ledger-head"></thead><tbody id="ledger-rows"></tbody></table>
 </div>
@@ -66,6 +66,6 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="${game_base}/static/app.js?v=pass2-1"></script>
-<script src="${game_base}/static/activity.js?v=per-catch-1"></script>
+<script src="${game_base}/static/activity.js?v=switches-1"></script>
 </body>
 </html>

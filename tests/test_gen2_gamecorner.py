@@ -8,6 +8,7 @@ import pytest
 
 from pokesim.gen2 import gamecorner
 from pokesim.gen2.gamecorner import Coins, Prize, Slots
+from tests.game_data import gen2_game
 
 REELS = {
     # Three reel layouts are drawn in the top twelve rows. They are kana glyphs, never box text.
@@ -100,26 +101,22 @@ def play(machine, menu, limit=400):
     raise AssertionError(f'still in {machine.phase} after {limit} steps')
 
 
-@pytest.mark.parametrize('reels', REELS)
-@pytest.mark.parametrize('phase', ['bet', 'reel1', 'reel2', 'reel3', 'flash', 'result', 'again'])
+PHASES = ['bet', 'reel1', 'reel2', 'reel3', 'flash', 'result', 'again']
+
+
+@pytest.mark.parametrize('phase, reels', [*((phase, 'golem') for phase in PHASES), ('again', 'chansey'), ('again', 'plain')])
 def test_slots_leave_from_every_phase_when_credits_fall_below_the_floor(phase, reels):
+    """The recorded stall was 9899 credits with the reels spinning on Start!, and only B was sent."""
     machine = Machine(9899, phase, reels=reels)
     play(machine, Slots(9999))
     assert machine.phase == 'closed'
 
 
-@pytest.mark.parametrize('phase', ['bet', 'reel1', 'reel2', 'reel3', 'flash', 'result', 'again'])
+@pytest.mark.parametrize('phase', PHASES)
 def test_slots_leave_from_every_phase_once_the_prize_budget_is_reached(phase):
     machine = Machine(9999, phase)
     play(machine, Slots(9999))
     assert machine.phase == 'closed'
-
-
-def test_slots_stop_the_reels_instead_of_pressing_b_on_the_start_box():
-    """The recorded stall: 9899 credits, reels spinning on Start!, and only B was sent."""
-    menu = Slots(9999, exiting=True)
-    for phase in ('reel1', 'reel2', 'reel3'):
-        assert menu.step(Machine(9899, phase).snapshot(), RUNNING) == 'a'
 
 
 @pytest.mark.parametrize('coins,exiting', [(9899, True), (9900, False), (9998, False), (9999, True), (0, True)])
@@ -241,11 +238,7 @@ def test_policy_does_not_cut_a_long_healthy_slot_session_short(real_data):
 
 @pytest.fixture(scope='module')
 def real_data():
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'silver')
+    return gen2_game('silver')
 
 
 def test_real_cartridge_slot_machine_leaves_a_spinning_machine(real_data):

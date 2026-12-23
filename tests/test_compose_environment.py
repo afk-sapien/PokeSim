@@ -33,6 +33,14 @@ def test_documented_account_settings_reach_the_app():
     assert 'under `environment:` yourself' in DOCS
 
 
+def test_documented_container_commands_reach_the_served_library():
+    """Without a data directory the command line looks beside its working directory, not in the image's /data."""
+    commands = [line for path in sorted((ROOT / 'docs').glob('*.md')) for line in path.read_text(encoding='utf-8').splitlines()
+                if re.match(r'docker (compose )?exec pokesim pokesim ', line)]
+    assert len(commands) >= 3
+    assert [line for line in commands if '--data-dir /data' not in line] == []
+
+
 def test_compose_files_pass_only_settings_the_app_reads():
     code = read_by_code() | {'PUBLIC_URL', 'PORT'}
     for name in COMPOSE_FILES:

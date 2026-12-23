@@ -28,8 +28,16 @@ UPDATABLE = frozenset({'name', 'settings', 'desired_state', 'generation', 'archi
 # Adventures from before accounts belong to this placeholder user until setup names the first
 # admin, and so do adventures whose owner no longer exists.
 LIBRARY_OWNER = '0' * 32
+# The settings that mark each adventure's deletion, begun or complete (deletion.py).
+DELETION = 'adventure-deletion:'
 # The setting that holds each adventure's trading switches, read through trade_settings.
 TRADE_SETTINGS = 'trade_auto'
+# Shown on the Library card of an adventure imported alone after it had traded (migration.import_directory).
+BLOCKED_REASON = ('Trading is off: this adventure had traded before it was imported on its own, so a new '
+                  'trade could copy or lose a Pokémon. It still plays. To trade again, import it together with '
+                  'the adventure it traded with (pokesim import-pair).')
+# What imports stored before that wording. decode reads it as BLOCKED_REASON.
+OLD_BLOCKED_REASON = 'Legacy trading peers need coherent migration before new exchanges'
 
 
 def identifier():
@@ -74,8 +82,12 @@ class Registry:
         self._closed = False
         # Users being deleted, or deleted. Nothing new may belong to them.
         self.leaving = set()
+        # New adventures whose import still copies. They hold a deletion's mark in case it is cut off.
+        self.importing = set()
         # Every finished trade's visits, read once and then added to as each trade finishes.
         self._trade_visits = None
+        # Each pair's exchanges as pair_transactions last read them.
+        self._pair_history = {}
         self.db = sqlite3.connect(self.root / 'app.sqlite', timeout=schema.BUSY_SECONDS, check_same_thread=False)
         try:
             # Library settings can hold an ntfy access token.
@@ -113,6 +125,8 @@ class Registry:
             self.db.execute('CREATE INDEX IF NOT EXISTS interactions_created ON interactions (created_at)')
             self.db.execute("CREATE INDEX IF NOT EXISTS interactions_open ON interactions (created_at) "
                             "WHERE phase NOT IN ('completed','aborted')")
+            self.db.execute("CREATE INDEX IF NOT EXISTS interactions_aborted ON interactions (updated_at) "
+                            "WHERE phase='aborted'")
             # Offers one adventure makes to another. An accepted offer links to the manual trade it queued.
             self.db.execute('''CREATE TABLE IF NOT EXISTS trade_offers (
                 id TEXT PRIMARY KEY, from_id TEXT NOT NULL, from_key TEXT NOT NULL,
@@ -235,6 +249,8 @@ class Registry:
         item = dict(row)
         for key in ('settings', 'summary', 'provenance'):
             item[key] = json.loads(item[key])
+        if item['provenance'].get('reason') == OLD_BLOCKED_REASON:
+            item['provenance']['reason'] = BLOCKED_REASON
         from ..runtime.settings import without_retired
         item['settings'] = without_retired(item['settings'])
         item['archived'] = bool(item['archived'])
@@ -311,6 +327,7 @@ class Registry:
             self.db.execute('INSERT INTO operations VALUES (?, ?, ?, ?)',
                             (request_id, 'create', fingerprint, json.dumps({'id': aid})))
         result = self.adventure(aid)
+        (self.root / 'adventures' / aid).mkdir(parents=True, exist_ok=True)
         self.write_manifest(result)
         return result
 
@@ -330,6 +347,7 @@ class Registry:
         with self.lock, self.db:
             if owner in self.leaving:
                 raise Conflict('This account is being deleted')
+            self._refuse_deleting(aid)
             before = self.db.execute('SELECT owner_id FROM adventures WHERE id=?', (aid,)).fetchone()
             self.db.execute('UPDATE adventures SET owner_id=? WHERE id=?', (owner, aid))
             if before is not None and before[0] != owner:
@@ -363,10 +381,22 @@ class Registry:
                 if previous['kind'] != action or previous['digest'] != fingerprint:
                     raise Conflict('This request ID already belongs to another operation')
                 return False
+            self._refuse_deleting(aid)
             self.db.execute('UPDATE adventures SET desired_state=? WHERE id=?', (desired, aid))
             self.db.execute('INSERT INTO operations VALUES (?, ?, ?, ?)',
                             (request_id, action, fingerprint, json.dumps({'id': aid})))
         return True
+
+    def deleting(self, aid):
+        """Whether a deletion of the adventure began and did not finish. The next start of PokeSim, or
+        another Delete, finishes it."""
+        return self.setting(DELETION + aid, {'complete': True}).get('complete') is not True
+
+    def _refuse_deleting(self, aid):
+        """Every write to an adventure passes here, so nothing brings back one whose save the rest of its
+        deletion still removes. The deletion's own steps write the tables directly."""
+        if aid not in self.importing and self.deleting(aid):
+            raise Conflict('This adventure is being deleted. Choose Delete again or restart PokeSim to finish.')
 
     def update(self, aid, **values):
         """Change an adventure's fields other than its state, which only `transition` changes."""
@@ -384,11 +414,16 @@ class Registry:
         return self._write(aid, values, to, reason)
 
     def _write(self, aid, values, to=None, reason=None):
+        """A summary that leaves out ``collection`` keeps the stored one. A setup line or a stop message
+        replaces the summary, and a stopped adventure still shows the last figures its worker read."""
         if not set(values) <= UPDATABLE:
             raise ValueError('Unsupported registry update')
-        self.adventure(aid)
+        kept = (self.adventure(aid).get('summary') or {}).get('collection')
+        if kept is not None and isinstance(values.get('summary'), dict) and 'collection' not in values['summary']:
+            values = {**values, 'summary': {**values['summary'], 'collection': kept}}
         encoded = {key: json.dumps(value) if key in {'settings', 'summary', 'provenance'} else value for key, value in values.items()}
         with self.lock, self.db:
+            self._refuse_deleting(aid)
             if to is not None:
                 self.move(aid, to, reason)
             if encoded:
@@ -419,9 +454,16 @@ class Registry:
         return before
 
     def write_manifest(self, adventure):
+        """Write the adventure's manifest into its folder, which only `create` makes. Without the folder there
+        is nothing to describe. A deletion may have moved it since the change, and a second folder in its
+        place would keep that deletion from ever finishing."""
         root = self.root / 'adventures' / adventure['id']
-        root.mkdir(parents=True, exist_ok=True)
-        CheckpointStore.atomic_write(root / 'adventure.json', json.dumps(adventure, indent=2).encode())
+        try:
+            CheckpointStore.atomic_write(root / 'adventure.json', json.dumps(adventure, indent=2).encode())
+        except FileNotFoundError:
+            if root.exists():
+                raise
+            log.info('Adventure %s has no folder, so its manifest was not written', adventure['id'])
 
     @staticmethod
     def _interaction(row):
@@ -454,6 +496,43 @@ class Registry:
             rows = db.execute(query + ' ORDER BY created_at DESC LIMIT 1000', parameters).fetchall()
         return [self._interaction(row) for row in rows]
 
+    def aborted_since(self, when):
+        """Every exchange that ended without a trade at ``when`` or later."""
+        with self._reading() as db:
+            rows = db.execute("SELECT * FROM interactions WHERE phase='aborted' AND updated_at >= ?", (when,)).fetchall()
+        return [self._interaction(row) for row in rows]
+
+    def pair_transactions(self, left_id, right_id):
+        """Two adventures' exchanges, either way round, from the newest back to their last completed trade.
+
+        The pair's failed sessions since it last traded decide its backoff. Read from the library's newest
+        1,000 exchanges, an older failure dropped out once other pairs traded that many times in between.
+        The search goes through every exchange and the scheduler asks on every pass, so what it found
+        stays until one of the pair's exchanges changes.
+        """
+        validate_id(left_id)
+        validate_id(right_id)
+        pair = frozenset((left_id, right_id))
+        with self.lock:
+            if pair not in self._pair_history:
+                self._pair_history[pair] = self._read_pair(left_id, right_id)
+            return self._pair_history[pair]
+
+    def _forget_pair(self, plan):
+        self._pair_history.pop(frozenset((plan.get('left_id'), plan.get('right_id'))), None)
+
+    def _read_pair(self, left_id, right_id):
+        query = ("SELECT * FROM interactions WHERE instr(plan, ?) AND instr(plan, ?) "
+                 "AND json_extract(plan, '$.left_id') IN (?, ?) AND json_extract(plan, '$.right_id') IN (?, ?) "
+                 "AND json_extract(plan, '$.left_id') != json_extract(plan, '$.right_id') ORDER BY created_at DESC")
+        rows = []
+        with self._reading() as db, contextlib.closing(db.execute(query, (left_id, right_id) * 3)) as cursor:
+            for row in cursor:
+                rows.append(self._interaction(row))
+                if row['phase'] == 'completed' and row['decision'] == 'COMMIT':
+                    break
+        return rows
+
     def _visits(self, only=None):
         """(adventure, campaign, key) for both sides of each finished trade, or of the trade `only`."""
         where = '' if only is None else ' AND interactions.id = ?'
@@ -483,6 +562,7 @@ class Registry:
                 now = time.time()
                 self.db.execute('INSERT INTO interactions VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?)',
                                 (tid, json.dumps(plan), 'preparing', now, now))
+                self._forget_pair(plan)
         return self.transaction(tid)
 
     def update_transaction(self, tid, **values):
@@ -491,6 +571,7 @@ class Registry:
         with self.lock:
             with self.db:
                 previous = self.transaction(tid)
+                self._forget_pair(previous['plan'])
                 if previous['decision'] and 'decision' in values and values['decision'] != previous['decision']:
                     raise Conflict('A durable interaction decision cannot change')
                 encoded = {key: json.dumps(value) if key == 'result' else value for key, value in values.items()}

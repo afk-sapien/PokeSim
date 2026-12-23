@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from conftest import refused
+from conftest import refused, resize
 
 from pokesim import config
 from test_flows import expect
@@ -25,14 +25,22 @@ def live_game(game):
     return url, emu
 
 
-@pytest.mark.parametrize('width', [1600, 1280, 1100, 1000, 900, 800, 640, 390, 320])
-def test_live_columns_and_partner_details(page, live_game, width):
+# The page loads once at a laptop's width and once at a phone's, then the window takes the others.
+@pytest.mark.parametrize('widths', [(1280, 1600, 1100, 1000, 900, 800), (390, 640, 320)])
+def test_live_columns_and_partner_details(page, live_game, widths):
     url, emu = live_game
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': widths[0], 'height': 900})
     page.goto(url)
     expect(page.locator('#party-count')).to_have_text('6 / 6')
     expect(page.locator('#objective')).to_have_text('Train the team')
     assert page.locator('.adventure-workspace, #route-map, #bag-items').count() == 0
+    for index, width in enumerate(widths):
+        resize(page, width, 900)
+        check_columns(page, width)
+        check_partner_details(page, emu, width, hp=12 + index)
+
+
+def check_columns(page, width):
     game_box = page.locator('.game-card').bounding_box()
     team_box = page.locator('.watch-companions').bounding_box()
     trainer_box = page.locator('#journey-progress').bounding_box()
@@ -42,20 +50,32 @@ def test_live_columns_and_partner_details(page, live_game, width):
         # and the stage and the party end on the same line.
         first_bay = page.locator('#party > li').first.bounding_box()
         last_bay = page.locator('#party > li').last.bounding_box()
-        assert abs(page.locator('.bezel').bounding_box()['y'] - first_bay['y']) < 1
-        assert abs(game_box['y'] + game_box['height'] - (last_bay['y'] + last_bay['height'])) < 1
-        assert abs(game_box['x'] + game_box['width'] - team_box['x']) <= 32
+        assert abs(page.locator('.bezel').bounding_box()['y'] - first_bay['y']) < 1, width
+        assert abs(game_box['y'] + game_box['height'] - (last_bay['y'] + last_bay['height'])) < 1, width
+        assert abs(game_box['x'] + game_box['width'] - team_box['x']) <= 32, width
     else:
         # Stacked, the party follows the stage.
-        assert team_box['y'] >= game_box['y'] + game_box['height']
-    # The plan is its own full-width row under both.
-    assert plan_box['y'] >= max(game_box['y'] + game_box['height'], team_box['y'] + team_box['height'])
-    assert abs(plan_box['x'] - min(game_box['x'], team_box['x'])) < 1
-    assert abs(plan_box['x'] + plan_box['width'] - max(game_box['x'] + game_box['width'], team_box['x'] + team_box['width'])) < 1
+        assert team_box['y'] >= game_box['y'] + game_box['height'], width
+    if width <= 640:
+        # A phone reads the current objective right under the screen, before the party.
+        assert game_box['y'] + game_box['height'] <= plan_box['y'] < plan_box['y'] + plan_box['height'] <= team_box['y'], width
+    else:
+        # Wider, the plan is its own full-width row under both.
+        assert plan_box['y'] >= max(game_box['y'] + game_box['height'], team_box['y'] + team_box['height']), width
+    assert abs(plan_box['x'] - min(game_box['x'], team_box['x'])) < 1, width
+    assert abs(plan_box['x'] + plan_box['width'] - max(game_box['x'] + game_box['width'], team_box['x'] + team_box['width'])) < 1, width
     # The trainer, badge and totals summary sits above the game and party panels.
-    assert trainer_box['y'] + trainer_box['height'] <= min(game_box['y'], team_box['y'])
-    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    assert trainer_box['y'] + trainer_box['height'] <= min(game_box['y'], team_box['y']), width
+    # The seen count is in plain sight beside Registered, whole inside its stat.
+    seen = page.locator('#dex-seen')
+    expect(seen).to_have_text(re.compile(r'^\d+ seen$'))
+    seen_box = seen.bounding_box()
+    stat_box = page.locator('.stat', has=seen).bounding_box()
+    assert stat_box['x'] <= seen_box['x'] and seen_box['x'] + seen_box['width'] <= stat_box['x'] + stat_box['width'] + 0.5, width
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), width
 
+
+def check_partner_details(page, emu, width, hp):
     team_height = page.locator('#team').bounding_box()['height']
     partner = page.get_by_role('button', name='View PARTNER 1 details')
     partner.click()
@@ -64,12 +84,12 @@ def test_live_columns_and_partner_details(page, live_game, width):
     page.keyboard.press('ArrowUp')
     page.keyboard.press('z')
     assert emu.commands == []
-    emu.snapshot = replace(emu.snapshot, party=(replace(emu.snapshot.party[0], hp=12), *emu.snapshot.party[1:]))
-    expect(page.locator('#mon-detail .pc-sum-meter').first).to_contain_text('12/30')
+    emu.snapshot = replace(emu.snapshot, party=(replace(emu.snapshot.party[0], hp=hp), *emu.snapshot.party[1:]))
+    expect(page.locator('#mon-detail .pc-sum-meter').first).to_contain_text(f'{hp}/30')
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).to_be_hidden()
     expect(partner).to_be_focused()
-    assert page.locator('#team').bounding_box()['height'] == team_height
+    assert page.locator('#team').bounding_box()['height'] == team_height, width
 
 
 def test_viewer_only_live_page_keeps_the_game_visible(page, live_game, monkeypatch):
@@ -81,6 +101,46 @@ def test_viewer_only_live_page_keeps_the_game_visible(page, live_game, monkeypat
     expect(page.locator('#party-count')).to_have_text('6 / 6')
 
 
+def test_game_keys_play_only_while_the_screen_or_gamepad_has_focus(page, live_game):
+    url, emu = live_game
+    emu.press = lambda button: emu.commands.append(('press', button))
+    page.goto(url)
+    expect(page.locator('#party-count')).to_have_text('6 / 6')
+    presses = lambda: [value for name, value in emu.commands if name == 'press']
+    # Arrows and Shift on the page itself scroll and select, they do not play.
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('Shift')
+    page.keyboard.press('z')
+    # Nor from a text field, even one inside the gamepad.
+    page.locator('#manual-controls').evaluate('(element) => element.open = true')
+    page.locator('.pad-help').evaluate("(element) => element.insertAdjacentHTML('beforeend', '<input id=\"probe\" aria-label=\"Probe\">')")
+    page.locator('#probe').focus()
+    page.keyboard.press('ArrowUp')
+    page.keyboard.press('Shift')
+    page.wait_for_timeout(400)
+    assert presses() == []
+
+    def play(key, button):
+        # Each press lands in the test's emulator, which the page cannot see, so poll it from here.
+        count = len(presses())
+        page.keyboard.press(key)
+        for _ in range(100):
+            if len(presses()) > count:
+                break
+            page.wait_for_timeout(50)
+        assert presses()[count:] == [button]
+    # The focused screen takes the keys.
+    page.locator('#screen').focus()
+    play('ArrowUp', 'up')
+    play('z', 'a')
+    play('Shift', 'select')
+    # So does a focused gamepad button.
+    page.locator('.controller [data-b="left"]').focus()
+    play('ArrowLeft', 'left')
+    expect(page.locator('#screen')).to_have_attribute('tabindex', '0')
+    expect(page.locator('.keymap-note')).to_have_text('Keys play while the screen or this pad has focus. Click the screen first.')
+
+
 @pytest.mark.parametrize('width,height', [(1920, 1080), (900, 700), (390, 844)])
 def test_fullscreen_fills_viewport_without_stretching_picture(page, live_game, width, height):
     url, _ = live_game
@@ -89,7 +149,6 @@ def test_fullscreen_fills_viewport_without_stretching_picture(page, live_game, w
     expect(page.locator('#screen img')).to_have_attribute('src', re.compile(r'.+'))
     page.locator('#fullscreen').click()
     expect(page.locator('#screen:fullscreen')).to_be_visible()
-    page.screenshot(path=f'/tmp/pokesim-fullscreen-{width}.png')
     well = page.locator('#screen').bounding_box()
     assert well['width'] == pytest.approx(width, abs=1)
     assert well['height'] == pytest.approx(height, abs=1)
@@ -97,7 +156,6 @@ def test_fullscreen_fills_viewport_without_stretching_picture(page, live_game, w
     assert picture['width'] <= width
     assert picture['height'] <= height
     assert page.locator('#screen img').evaluate('(image) => getComputedStyle(image).objectFit') == 'contain'
-    page.screenshot(path=f'/tmp/pokesim-fullscreen-{width}.png')
     page.evaluate('document.exitFullscreen()')
     expect(page.locator('#screen:fullscreen')).to_have_count(0)
 
@@ -195,11 +253,3 @@ def test_plan_action_reads_as_words_apart_from_the_tile_count(page, game):
                                                      'action': 'shortcut: choose_move', 'collection': {'version': 'red'}}}
     page.goto(url)
     expect(page.locator('.plan-meta')).to_have_text('Shortcut: choose move, 31,524 tiles explored')
-
-
-def test_the_game_page_has_no_next_activity_picker(page, live_game):
-    url, emu = live_game
-    page.goto(url)
-    expect(page.locator('#objective')).to_have_text('Train the team')
-    assert page.locator('#next-activity').count() == 0
-    assert page.evaluate('typeof globalThis.NextActivity') == 'undefined'

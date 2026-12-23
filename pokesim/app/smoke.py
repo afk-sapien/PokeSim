@@ -244,15 +244,22 @@ class Smoke:
 
     def limiter(self, b):
         """Last, because it slows logins from this address. A right password after the wait clears that again,
-        so the next run, or a person behind the same address, starts from nothing."""
+        so the next run, or a person behind the same address, starts from nothing.
+
+        The fifth failure locks the address for only a second, so a slow client's sixth try can come after it,
+        fail again and double the lockout. Wrong passwords go on until the first 429, at most eight."""
         client, _ = self.browser()
         name, password = f'smoke-nobody-{secrets.token_hex(5)}', secrets.token_urlsafe(18)
-        responses = [client.post('/api/v1/auth/login', json={'username': name, 'password': password})
-                     for _ in range(6)]
-        statuses = [response.status_code for response in responses]
-        self.check('login limiter gives 401 five times, then 429', statuses == [401] * 5 + [429],
-                   'got ' + ' '.join(map(str, statuses)))
-        wait = responses[-1].headers.get('Retry-After', '')
+        statuses = []
+        for _ in range(8):
+            response = client.post('/api/v1/auth/login', json={'username': name, 'password': password})
+            statuses.append(response.status_code)
+            if response.status_code != 401:
+                break
+        wait = response.headers.get('Retry-After', '')
+        self.check('login limiter gives 401 five times, then 429', statuses[:5] == [401] * 5
+                   and statuses[-1] == 429 and wait.isdigit(),
+                   'got ' + ' '.join(map(str, statuses)) + ('' if wait.isdigit() else ', no Retry-After'))
         if statuses[-1] == 429 and wait.isdigit():
             time.sleep(min(int(wait), 30))
         self.expect('after the wait a right password logs in', client.post(
@@ -276,6 +283,8 @@ class Smoke:
             return response
         if self.adventure:
             aid, name = self.adventure
+            # Only an archived adventure can be deleted.
+            step('archiving the adventure', lambda: admin.request('POST', f'/api/v1/adventures/{aid}/archive'), (200, 404))
             step('the adventure', lambda: admin.request('DELETE', f'/api/v1/adventures/{aid}', json={'confirmation': name}),
                  (200, 404))
         if self.cartridge:

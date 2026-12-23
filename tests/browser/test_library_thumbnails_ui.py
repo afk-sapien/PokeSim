@@ -63,7 +63,32 @@ def test_running_cards_show_new_frames_in_place(page, tmp_path, monkeypatch):
         page.wait_for_function('() => window.thumbs.swapped', timeout=10000)
         assert any('?at=' in request for request in asked)
         # A changed summary redraws the card. It keeps the newer picture.
-        built['manager'].registry.update(built['id'], summary={'activity': 'Cerulean Cave'})
-        expect(page.locator('.adventure-card')).to_contain_text('Cerulean Cave')
+        built['manager'].registry.update(built['id'], summary={'collection': {'played_hours': 12}})
+        expect(page.locator('.card-played .readout')).to_have_text('12')
         expect(page.locator('.card-screen img')).to_have_count(1)
         assert page.evaluate('() => window.thumbs') == {'blank': 0, 'reverted': 0, 'swapped': True}
+
+
+def test_card_controls_keep_focus_through_a_redraw_and_stats_opens_from_the_card(page, tmp_path, monkeypatch):
+    built = {}
+
+    def factory(url):
+        manager = Manager(tmp_path / 'library', url)
+        monkeypatch.setattr(manager, 'start', lambda: None)
+        monkeypatch.setattr(manager.supervisor, 'resources', lambda aid: {})
+        manager.registry.add_rom('fixture', 'sha1', 'blue')
+        row = manager.registry.create('Blue', 'fixture', {}, identifier())
+        manager.registry.transition(row['id'], 'running', 'test setup', summary={'activity': 'Route 24'})
+        built.update(manager=manager, id=row['id'])
+        return create_app(manager)
+
+    page.route('**/frame.jpg*', lambda route: route.fulfill(body=frame('#99aa77'), content_type='image/jpeg'))
+    with serve(factory) as url:
+        page.goto(url)
+        card = page.locator('.adventure-card')
+        expect(card.get_by_role('link', name='Stats for Blue')).to_have_count(0)
+        for control, hours in (('.card-link', 12), ('[data-action="archive"]', 13), ('.card-settings', 14)):
+            card.locator(control).focus()
+            built['manager'].registry.update(built['id'], summary={'collection': {'played_hours': hours}})
+            expect(card.locator('.card-played .readout')).to_have_text(str(hours))
+            expect(card.locator(control)).to_be_focused()

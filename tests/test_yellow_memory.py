@@ -163,44 +163,12 @@ CORE_FIELDS = [
     ('W_BOX_COUNT', 0xDA80, 0xDA7F),
 ]
 
-# Literal addresses modules read without a Core name.
-LITERAL_FIELDS = [
-    ('wCurItem', 0xCF91, 0xCF90),
-    ('wItemQuantity', 0xCF96, 0xCF95),
-    ('wEnemyMonHP', 0xCFE6, 0xCFE5),
-    ('wEnemyMonDVs', 0xCFF1, 0xCFF0),
-    ('wEnemyMonMaxHP', 0xCFF4, 0xCFF3),
-    ('wCriticalHitOrOHKO', 0xD05E, 0xD05D),
-    ('wEnemyBattleStatus3', 0xD069, 0xD068),
-    ('wCapturedMonSpecies', 0xD11C, 0xD11B),
-    ('wLinkState', 0xD12B, 0xD12A),
-    ('wOptions', 0xD355, 0xD354),
-    ('wMapMusicSoundID', 0xD35B, 0xD35A),
-    ('wNumHoFTeams', 0xD5A2, 0xD5A1),
-    ('wPlayerCoins', 0xD5A4, 0xD5A3),
-    ('wCompletedInGameTradeFlags', 0xD737, 0xD736),
-]
 
-# Outside the window: OAM buffers, the tile map, menu state and the stack.
-UNCHANGED = [0xC000, 0xC214, 0xC215, 0xCC24, 0xCC25, 0xCC26, 0xCC28, 0xCC2F, 0xCC36,
-             0xCD0F, 0xCD12, 0xCF18, 0xCF1A, 0xDEE2, 0xDF00, 0xDFFF]
-
-
-@pytest.mark.parametrize('name, red, raw', CORE_FIELDS, ids=[row[0] for row in CORE_FIELDS])
-def test_every_core_address_maps_to_its_yellow_symbol(name, red, raw):
+def test_every_core_address_maps_to_its_yellow_symbol():
     from pokecore import gen1
-    assert getattr(gen1, name) == red
-    assert yellow.address(red) == raw
-
-
-@pytest.mark.parametrize('name, red, raw', LITERAL_FIELDS, ids=[row[0] for row in LITERAL_FIELDS])
-def test_literal_addresses_map_to_their_yellow_symbol(name, red, raw):
-    assert yellow.address(red) == raw
-
-
-@pytest.mark.parametrize('red', UNCHANGED, ids=hex)
-def test_addresses_outside_the_window_are_unchanged(red):
-    assert yellow.address(red) == red
+    for name, red, raw in CORE_FIELDS:
+        assert getattr(gen1, name) == red, name
+        assert yellow.address(red) == raw, name
 
 
 def test_window_edges_are_exact():

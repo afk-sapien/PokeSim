@@ -221,7 +221,7 @@ def create_desktop_app(adventure, token, shutdown=lambda: None):
             async for chunk in request.stream():
                 raw.extend(chunk)
                 if len(raw) > MAX_ROM:
-                    raise HTTPException(413, 'Choose the .gb game file, no larger than 1 MB.')
+                    raise HTTPException(413, 'Choose a .gb or .gbc game file, or a ZIP holding one, no larger than 4 MB.')
             try:
                 await asyncio.to_thread(install_rom, adventure.root, bytes(raw), starter)
             except ValueError as error:

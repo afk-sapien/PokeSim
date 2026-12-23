@@ -43,7 +43,9 @@ function tradeArt(event) {
 // The planner passes through a gap between projects, and a decision tick can land on a League map
 // or the ceremony, so the raw objective flickers several times a minute. Hold the last real one:
 // a gap is not a new plan, and a title has to persist to replace the headline.
+// The walk between projects keeps the gap's id, and its steps left tell it apart.
 const PLANNING = 'collect_plan'
+const isGap = objective => objective?.id === PLANNING && objective.steps == null
 let speedBusy = false
 let currentSpeed = 1
 let shownObjective = null
@@ -61,8 +63,13 @@ function objectiveOf(strategy) {
 function steadyObjective(objective) {
   if (!objective) return shownObjective
   if (!shownObjective) { shownObjective = objective; return shownObjective }
-  if (objective.id === PLANNING) return shownObjective
-  if (objective.id === shownObjective.id) { pendingObjective = null; pendingSightings = 0; return shownObjective }
+  if (isGap(objective)) return shownObjective
+  if (objective.id === shownObjective.id) {
+    pendingObjective = null
+    pendingSightings = 0
+    if (objective.id === PLANNING) shownObjective = objective
+    return shownObjective
+  }
   if (pendingObjective && pendingObjective.id === objective.id) {
     pendingSightings += 1
     if (pendingSightings >= 2) {
@@ -278,50 +285,9 @@ function renderParty(party) {
   if (signature === partySignature || $('#party').contains(document.activeElement)) return
   partySignature = signature
   set('#party-count', 'textContent', `${party.length} / 6`)
-  if (!party.length) {
-    set('#party', 'innerHTML', '<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">01</span></div></div><div class="mon-body"><p class="micro">Every team starts somewhere</p><p>The first partner will appear here.</p></div></li>')
-    return
-  }
-  // Same scale as dv_rating() on the server: five DVs out of 75, HP derived from the rest.
-  const dvStars = (dvs) => {
-    if (!Array.isArray(dvs) || dvs.length !== 5) return null
-    if (!dvs.every((value) => Number.isInteger(value) && value >= 0 && value <= 15)) return null
-    const total = dvs.reduce((sum, value) => sum + value, 0)
-    return total === 75 ? 4 : total >= 60 ? 3 : total >= 38 ? 2 : 1
-  }
-  const slotNo = (index) => String(index + 1).padStart(2, '0')
-  const openBay = (index, title, note) =>
-    `<li class="mon mon--empty"><div class="mon-plate"><div class="plate plate--bay"><span class="plate-num">${slotNo(index)}</span></div></div><div class="mon-body">${title ? `<p class="micro">${title}</p>` : ''}<p>${note}</p></div></li>`
-  const emptySlots = (filled) => Array.from({length: Math.max(0, 6 - filled)}, (_, slot) =>
-    openBay(filled + slot, `Slot ${slotNo(filled + slot)}`, 'Room for one more')).join('')
-  // A Pokémon on the naming screen is counted before the cartridge writes its stats,
-  // so show the slot as arriving rather than as a fainted level 0 nobody.
-  const pendingSlot = (index) => openBay(index, `Slot ${slotNo(index)}`, 'Joining the team…')
-  // Sixteen cells, and a cell only lights once it is earned, so a sliver of HP
-  // still shows one lit cell rather than an empty meter.
-  const meter = (percent, level, label) => {
-    const lit = percent > 0 ? Math.max(1, Math.round(percent / 100 * 16)) : 0
-    return `<div class="meter" data-level="${level}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-label="${label}">${Array.from({length: 16}, (_, i) => `<i${i < lit ? ' class="on"' : ''}></i>`).join('')}</div>`
-  }
-  $('#party').innerHTML = party.map((mon, index) => {
-    if (mon.pending) return pendingSlot(index)
-    mon = PokemonTypes.asEgg(mon)
-    const hp = clamp(mon.max_hp ? mon.hp / mon.max_hp * 100 : 0)
-    const health = hp < 20 ? 'crit' : hp < 50 ? 'warn' : 'ok'
-    const xp = mon.experience
-    const name = mon.nick && mon.nick.toUpperCase() !== mon.name.toUpperCase() ? mon.nick : mon.name
-    const types = PokemonTypes.badges(mon.type_names)
-    const dex = mon.dex ? `<span class="micro dexno">No.${String(mon.dex).padStart(3, '0')}</span>` : ''
-    const status = mon.status_label || (mon.hp ? 'Healthy' : 'Fainted')
-    const statusTag = status !== 'Healthy' && !mon.egg ? `<span class="tag ${mon.hp ? 'tag--warn' : 'tag--crit'}">${esc(status)}</span>` : ''
-    const moveRows = (mon.move_details || []).map((move) => `<div class="move" title="${esc(move.name)}, ${esc(move.type || '')}, ${move.pp}/${move.max_pp} PP"><span class="nm">${esc(move.name)}</span><span class="pp${move.pp ? '' : ' empty'}">${move.pp}</span></div>`).join('')
-    const rating = dvStars(mon.dvs)
-    const dvLamps = rating ? `<span class="dv" title="DV rating ${rating} of 4" role="img" aria-label="DV rating ${rating} of 4">${Array.from({length: 4}, (_, i) => `<i class="lamp"${i < rating ? ' data-on="signal"' : ''}></i>`).join('')}</span>` : ''
-    const sprite = mon.egg ? PokemonTypes.eggPlate : mon.dex ? `<img src="${PokeSim.sprite(mon.dex, Boolean(mon.shiny))}" alt="${esc(mon.name)} portrait">` : `<span class="plate-num">?</span>`
-    const xpText = xp ? xp.max_level ? 'MAX' : `${Math.floor(clamp(xp.percent))}%` : '—'
-    return `<li class="mon${mon.hp ? '' : ' mon--fainted'}"><div class="mon-plate"><div class="plate plate--bay ${PokemonTypes.portraitClass(mon.type_names)}">${sprite}</div></div><div class="mon-body"><div class="mon-head"><span class="slotno">${slotNo(index)}</span><h3 class="name">${esc(name)}</h3><span class="spacer"></span>${dvLamps}<span class="lv"><em>LV</em>${mon.level}</span><button class="mon-open" data-partner="${index}" aria-haspopup="dialog" aria-label="View ${esc(name)} details"><span aria-hidden="true">▶</span></button></div><div class="mon-id">${dex}<span class="micro">${esc(mon.name)}</span>${types}${PokemonTypes.shinyBadge(mon)}${statusTag}</div><div class="mon-lower"><div class="mon-meters"><div class="meter-row"><span class="micro">HP</span>${meter(hp, health, `${esc(name)} health: ${mon.hp} of ${mon.max_hp}`)}<span class="value">${fmt(mon.hp)}/${fmt(mon.max_hp)}</span></div><div class="meter-row"><span class="micro">XP</span>${meter(clamp(xp?.percent), 'signal', `${esc(name)} progress to next level`)}<span class="value">${xpText}</span></div></div><div class="mon-moves">${moveRows || '<p class="no-moves">No moves yet.</p>'}</div></div></div></li>`
-  }).join('') + emptySlots(party.length)
-  fitSprites($('#party'))
+  // party.js draws the cards Live and Stats share.
+  $('#party').innerHTML = PartyCards.html(party)
+  if (party.length) fitSprites($('#party'))
 }
 
 // Portrait scaling is shared; see panel.js.
@@ -378,7 +344,8 @@ async function refreshState() {
     $('#connection').classList.remove('is-offline')
     // The live page says what is playing once, under the screen. The rail speaks there only when the connection drops.
     $('#connection').classList.toggle('is-quiet', Boolean($('#control-mode')))
-    set('#status', 'textContent', stopped ? 'Stopped' : manualMode ? 'In control' : paused ? 'Paused' : 'Running')
+    const playback = stopped ? 'Stopped' : manualMode ? 'In control' : paused ? 'Paused' : 'Running'
+    set('#status', 'textContent', playback)
     put($('#connection'), 'title', stopped ? 'Adventure stopped. Start it from the library.' : manualMode ? 'You’re in control' : paused ? 'Game paused' : 'Adventure in progress')
     renderPause()
     const speedSelect = $('#simulation-speed')
@@ -392,30 +359,35 @@ async function refreshState() {
     const progress = state.progress
     const strategy = state.strategy
     const objective = objectiveOf(strategy)
-    const planning = objective?.id === PLANNING
+    const planning = isGap(objective)
     set('#progress-state', 'textContent', paused ? 'Paused' : planning ? 'Choosing what is next' : ({exploring: 'Exploring', making_progress: 'Making progress', recovering: 'Recovering', waiting: 'Waiting', stalled: 'Stuck?'}[progress?.state] || 'Exploring'))
     const achievement = progress?.last_achievement
-    const age = achievement?.age_seconds || 0
-    const since = age < 60 ? 'just now' : age < 3600 ? `${Math.floor(age / 60)}m ago` : `${Math.floor(age / 3600)}h ago`
-    set('#last-achievement', 'textContent', achievement ? `Last achievement: ${achievement.title}, ${since}` : 'Waiting for the first achievement.')
+    set('#last-achievement', 'textContent', achievement ? `Last achievement: ${achievement.title}, ${PokeSim.ago(achievement.age_seconds || 0)}` : 'Waiting for the first achievement.')
     set('#strategy-panel', 'hidden', !objective)
     renderIntent(strategy || {})
     const steady = steadyObjective(objective)
+    // The reason the Live page shows under the goal, or nothing when it only repeats the goal.
+    let shownReason = ''
     if (steady) {
       set('#objective', 'textContent', steady.title)
       // The reason often repeats the objective word for word, which read as a
       // second copy of the heading. Show it only when it adds something.
       if (!planning) {
-        const reason = String(strategy.reason || '').trim()
+        const reason = String(strategy?.reason || '').trim()
         const plain = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
         const repeats = !reason || plain(reason) === plain(steady.title) || plain(reason).startsWith(plain(steady.title)) && plain(reason).length < plain(steady.title).length + 12
-        set('#decision', 'textContent', repeats ? '' : reason)
+        shownReason = repeats ? '' : reason
+        set('#decision', 'textContent', shownReason)
         set('#decision', 'hidden', repeats)
       }
       // Actions are internal names like "shortcut: choose_move", so they read as words, and a comma keeps them apart from the tile count.
-      const action = (strategy.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
+      const action = (strategy?.action || '').replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase())
       set('#action-tag', 'textContent', action)
-      set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy.visited_tiles)} tiles explored`)
+      set('#progress', 'textContent', `${action ? ', ' : ''}${fmt(strategy?.visited_tiles)} tiles explored`)
+    }
+    // Other pages, like Stats, show the same goal from this answer instead of asking again.
+    if (typeof CustomEvent === 'function') {
+      document.dispatchEvent?.(new CustomEvent('pokesim:state', {detail: {state, objective: steady, reason: shownReason, playback, planning}}))
     }
     if (!game) return
     set('#live-heading', 'textContent', game.map_name)
@@ -444,10 +416,11 @@ async function refreshState() {
     }
     set('#trainer-name', 'textContent', game.player_name || 'A new trainer')
     set('#randomizer-code', 'hidden', !state.randomizer)
-    if (state.randomizer && !$('#randomizer-code').dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
+    // Only the Live page has the share code. Other pages skip it rather than stop here.
+    if (state.randomizer && !$('#randomizer-code')?.dataset.copied) set('#randomizer-code', 'textContent', state.randomizer.code)
     set('#trainer-rival', 'textContent', game.rival_name ? `Trainer, rival ${game.rival_name}` : 'Trainer, a new story begins')
     set('#dex-count', 'innerHTML', `${fmt(game.owned)}<span class="unit">/${game.dex_total || 151}</span>`)
-    set('#dex-count', 'title', `${game.seen} Pokémon seen`)
+    set('#dex-seen', 'textContent', `${fmt(game.seen)} seen`)
     set('#league-wins', 'textContent', fmt(state.league_rewards?.wins ?? game.hall_of_fame_count ?? 0))
     set('#money', 'textContent', `₽${fmt(game.money)}`)
     set('#areas', 'textContent', fmt(state.areas_discovered))
@@ -467,7 +440,13 @@ async function refreshState() {
   }
 }
 
-const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+const EVENT_LABELS = {trade: 'Trade', badge: 'Badge', catch: 'Caught', evolve: 'Evolved', obtain: 'New Pokémon', hatch: 'Hatched', map: 'New place', level: 'Level up', day_care: 'Day Care', release: 'Released', blackout: 'Blacked out', champion: 'Hall of Fame', item: 'Item', trainer: 'Trainer battle', seen: 'First sighting', playtime: 'Playtime'}
+// Gold, Silver and Crystal log every new owned entry as a catch titled "… joined the Pokédex",
+// whether a catch, a gift, a trade, a hatch or an evolution brought it, so only a confirmed
+// catch reads as Caught.
+const eventLabel = (event) => event.type === 'catch' && / joined the Pokédex$/.test(event.title) ? 'Pokédex entry' : EVENT_LABELS[event.type] || 'Journal'
+// The team filter: every entry about who travels, joins, grows or leaves.
+const TEAM_TYPES = 'catch,obtain,trade,hatch,evolve,level,day_care,release'
 // Each entry's lamp says what kind of moment it was, so the log can be skimmed by colour
 // as well as read: milestones in signal, the team in green, a blackout in red.
 const EVENT_LAMPS = {badge: 'signal', champion: 'signal', catch: 'ok', obtain: 'ok', trade: 'ok', evolve: 'ok', level: 'ok', day_care: 'ok', blackout: 'crit', trainer: 'warn'}
@@ -485,7 +464,7 @@ function renderEvents() {
     const picture = art || (event.shot
       ? `<img loading="lazy" src="${PokeSim.base}/shots/${encodeURIComponent(event.shot)}" alt="Game screen at ${esc(event.title)}" width="160" height="144">`
       : '<span class="no-frame">No screen kept</span>')
-    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="event-label">${EVENT_LABELS[event.type] || 'Journal'}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
+    return `<a class="event-card event-${esc(event.type)}" href="${PokeSim.base}/events/${event.id}"><div class="event-time"><i class="lamp"${lamp} aria-hidden="true"></i><time datetime="${date.toISOString()}"><span class="day">${date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})}</span><span class="clock">${date.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'})}</span></time></div><div class="event-picture${art || !event.shot ? ' is-art' : ''}">${picture}</div><div class="event-copy"><span class="event-label">${eventLabel(event)}</span><h3>${esc(event.title)}</h3>${event.map && !String(event.title).toLowerCase().includes(String(event.map).toLowerCase()) ? `<span class="event-where">${esc(event.map)}</span>` : ''}</div></a>`
   }).join('') || '<div class="journal-empty"><p class="micro">Nothing logged yet</p><h3>The best pages are still unwritten.</h3><p>New moments will find their way here as the adventure unfolds.</p></div>')
   set('#load-more', 'hidden', !moreAvailable || !eventRows.length)
 }
@@ -498,7 +477,7 @@ async function refreshEvents(append = false) {
   const params = new URLSearchParams({limit: String(EVENT_PAGE)})
   if (eventFilter === 'all') params.set('all', '1')
   if (eventFilter === 'team') {
-    params.set('types', 'catch,evolve,obtain,level,trade')
+    params.set('types', TEAM_TYPES)
     params.set('all', '1')
   }
   if (append && eventRows.length) params.set('before', String(eventRows.at(-1).id))
@@ -523,8 +502,11 @@ async function refreshEvents(append = false) {
       eventWindow = Math.max(EVENT_PAGE, eventRows.length)
     }
     renderEvents()
+    set('#journal-stale', 'hidden', true)
   } catch (_) {
     if (!eventRows.length) $('#events').innerHTML = '<p class="journal-empty">The journal is taking a moment. We’ll try again shortly.</p>'
+    // Entries already on screen stay, with a word that they may be behind and a way to ask again.
+    else if (generation === eventGeneration) set('#journal-stale', 'hidden', false)
   } finally {
     eventBusy = false
     if (generation !== eventGeneration) refreshEvents()
@@ -692,7 +674,10 @@ for (const button of document.querySelectorAll('#take-control, #pause, #restart'
 if ($('#fullscreen')) $('#fullscreen').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
-    else await $('#screen').requestFullscreen()
+    else {
+      await $('#screen').requestFullscreen()
+      $('#screen').focus()
+    }
   } catch (_) { toast('Fullscreen is unavailable in this browser.', true) }
 }
 document.querySelectorAll('[data-filter]').forEach((button) => {
@@ -709,10 +694,12 @@ document.querySelectorAll('[data-filter]').forEach((button) => {
     })
     set('#events', 'innerHTML', '<p class="journal-empty">Turning the page…</p>')
     set('#load-more', 'hidden', true)
+    set('#journal-stale', 'hidden', true)
     refreshEvents()
   }
 })
 if ($('#load-more')) $('#load-more').onclick = () => refreshEvents(true)
+if ($('#journal-retry')) $('#journal-retry').onclick = () => refreshEvents()
 async function manualPress(button) {
   try {
     await post('press', button)
@@ -726,10 +713,13 @@ async function manualPress(button) {
     return false }
 }
 let lastKeyPress = 0
+// Keys play only while the screen or the gamepad has focus, or the screen fills the display,
+// so arrows and Shift still scroll the page and extend a selection everywhere else.
+const keysPlay = (target) => Boolean(target.closest?.('#screen, #manual-controls')) || document.fullscreenElement === $('#screen')
 window.addEventListener('keydown', (event) => {
   if (!canPress() || !$('#screen') || globalThis.PartyPopup?.isOpen()) return
   const map = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', z: 'a', x: 'b', Z: 'a', X: 'b', Enter: 'start', Shift: 'select'}
-  if (map[event.key] && !event.target.closest('input, select, textarea, [contenteditable]') && !(event.key === 'Enter' && event.target.closest('button, summary, a'))) {
+  if (map[event.key] && keysPlay(event.target) && !event.target.closest('input, select, textarea, [contenteditable]') && !(event.key === 'Enter' && event.target.closest('button, summary, a'))) {
     event.preventDefault()
     if (!event.repeat || Date.now() - lastKeyPress > 140) {
       lastKeyPress = Date.now()

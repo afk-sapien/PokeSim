@@ -16,10 +16,10 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
 <link rel="stylesheet" href="${game_base}/static/types.css?v=glow-2">
-<link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=locks-1">
-<link rel="stylesheet" href="${game_base}/static/panel-trading.css?v=offers-2">
+<link rel="stylesheet" href="${game_base}/static/mon-grid.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel-trading.css?v=switches-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="trading">
@@ -43,10 +43,11 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <!--accounts--><button type="button" role="switch" id="offers-switch" class="auto-switch" data-setting="open_to_offers" aria-checked="false" title="People you share this adventure with can see its Pokémon and send it trade offers." hidden><span>Open to offers</span> <b data-switch-state>Off</b><span class="auto-switch-track" aria-hidden="true"></span></button>
 <button type="button" role="switch" id="across-switch" class="auto-switch" data-setting="across_owners" aria-checked="false" title="Automatic trading may pair this adventure with other people’s adventures that also allow it." hidden><span>Auto trading with other people</span> <b data-switch-state>Off</b><span class="auto-switch-track" aria-hidden="true"></span></button><!--/accounts-->
 <p id="auto-note" class="trade-notice" role="status" aria-live="polite" hidden></p>
+<p id="trade-attention" class="trade-notice" hidden></p>
 </section>
 <p id="trade-connection-note" class="trade-notice" role="status" hidden></p>
 
-<div class="trade-tabs" role="tablist" aria-label="Trading">
+<div class="filters trade-tabs" role="tablist" aria-label="Trading">
 <button type="button" role="tab" id="tab-make" aria-controls="panel-make" aria-selected="true" tabindex="0">Make a trade</button>
 <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History <span class="tab-count" id="trade-history-count"></span></button>
 <!--accounts--><button type="button" role="tab" id="tab-offers" aria-controls="panel-offers" aria-selected="false" tabindex="-1">Offers <span class="tab-count" id="offers-count"></span></button><!--/accounts-->
@@ -66,7 +67,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <section class="builder-slot" aria-labelledby="slot-get-label"><div class="section-head"><h2 class="legend legend--ink" id="slot-get-label">You get</h2><span class="micro" id="slot-get-game"></span></div><div id="slot-get" class="slot-body"></div></section>
 </div>
 <p id="pick-summary" class="builder-summary is-reason" hidden></p>
-<div class="builder-actions"><button type="button" class="key key--primary" id="pick-confirm" disabled>Trade</button><button type="button" class="key" id="pick-reset">Clear</button></div>
+<div class="builder-actions"><button type="button" class="key key--primary" id="pick-confirm" aria-describedby="pick-next" disabled>Trade</button><button type="button" class="key" id="pick-reset">Clear</button><p class="builder-next" id="pick-next" hidden></p></div>
 </div>
 </section>
 </div>

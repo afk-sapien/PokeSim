@@ -521,11 +521,11 @@ def test_the_hunt_helpers_name_the_target_map_and_kind():
     policy = SimpleNamespace(collection={'target': None})
     assert hunt(policy) is None
     policy.collection['target'] = {'species': 16}
-    assert hunt(policy) == (16, None, 'hunt')
+    assert hunt(policy) == (16, None, 'hunt', 'catch')
     policy.collection['target'] = {'species': 16, 'map': 3}
-    assert hunt(policy) == (16, 3, 'hunt')
+    assert hunt(policy) == (16, 3, 'hunt', 'catch')
     policy.collection['postgame'] = {'activity': {'kind': 'shiny', 'row': {'map': 5}}}
-    assert hunt(policy) == (None, 5, 'postgame.shiny')
+    assert hunt(policy) == (None, 5, 'postgame.shiny', 'shiny')
     policy.collection['postgame'] = {'activity': {'kind': 'marathon'}}
     assert hunt(policy) is None
     collection = Collection()
@@ -533,9 +533,9 @@ def test_the_hunt_helpers_name_the_target_map_and_kind():
     collection.project = {'method': 'gift', 'species': sid(133)}
     assert collection.hunt() is None
     collection.project = {'method': 'grass', 'species': sid(16)}
-    assert collection.hunt() == (16, None, 'grass')
+    assert collection.hunt() == (16, None, 'grass', 'catch')
     collection.project = {'method': 'grass', 'species': sid(16), 'map': 12, 'dv_hunt': True}
-    assert collection.hunt() == (16, 12, 'grass')
+    assert collection.hunt() == (16, 12, 'grass.quality', 'better')
 
 
 @pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)

@@ -1,6 +1,4 @@
 """Custom intro names are visible, rerollable and persisted from the create form."""
-from pathlib import Path
-
 import pytest
 
 from pokesim.app.manager import Manager, create_app
@@ -37,9 +35,6 @@ def test_create_with_selected_intro_names(page, tmp_path, monkeypatch, width):
         rival.fill('Gary')
         page.get_by_label('Adventure name', exact=True).fill('My adventure')
         page.get_by_label('Start this adventure now', exact=True).uncheck()
-        folder = Path('/tmp/pokesim-intro-names-ui')
-        folder.mkdir(exist_ok=True)
-        page.screenshot(path=str(folder / f'create-{width}.png'))
         dialog = page.get_by_role('dialog', name='New adventure')
         assert dialog.evaluate('node => node.scrollWidth <= node.clientWidth')
         page.get_by_role('button', name='Create adventure', exact=True).click()

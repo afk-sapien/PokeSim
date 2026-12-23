@@ -335,15 +335,6 @@ def test_red_blue_and_yellow_adventures_counted_from_an_earlier_release_show_whe
     assert status(store)['counting_since'] is None
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
-
-
 def test_real_cartridges_take_every_hook_beside_the_others(real_data, tmp_path):
     directory = os.environ.get('GEN2_CARTRIDGE_DIR')
     if not directory:

@@ -120,7 +120,8 @@ class ErrandPart:
         goal = self.goal
         verdict, rows = league.check(
             BOSS_TABLE, self, goal, fighters(self.data, snapshot), lambda: not blocked and self.center(snapshot) is not None,
-            where=snapshot.map, inside=self.in_league(snapshot), center=self.constant(snapshot).endswith('POKECENTER_1F'),
+            where=snapshot.map, inside=self.in_league(snapshot), champion=league.won(BOSS_TABLE.league_row, snapshot),
+            center=self.constant(snapshot).endswith('POKECENTER_1F'),
             treatment=lambda: league_treatment(self.data, snapshot) is not None, title=lambda: goal.label,
             names=lambda: [mon.name for mon in snapshot.party if not mon.egg], quiet=getattr(self, 'ladder_survey', False))
         if rows:

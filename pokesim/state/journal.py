@@ -29,6 +29,30 @@ def champions(db):
     return db.execute("SELECT id,title,state,body FROM events WHERE type='champion' ORDER BY id").fetchall()
 
 
+# The entries the Stats page's recent moments can name: badges, new Pokédex entries, gifts, hatches,
+# evolutions, trades and levels 50 and 100, the levels logged at priority 4. The schema's events_highlights
+# index holds only these. Its WHERE is this text, which a query must repeat for SQLite to use the index, and
+# no other query does, so the milestone prune keeps its own indexes.
+HIGHLIGHT_TYPES = ('badge', 'catch', 'obtain', 'hatch', 'evolve', 'trade', 'level')
+HIGHLIGHTS = f"priority >= 4 AND type IN ({', '.join(repr(kind) for kind in HIGHLIGHT_TYPES)})"
+# League gifts are gifts too, but they arrive by the hundred, so the moments leave them out and the Journal
+# keeps them. Red, Blue and Yellow title them with the reward number (reward_delivery.gift_title). Gold, Silver
+# and Crystal title every custom gift alike (gen2.rewards.gift_title), so their one mythical gift goes too.
+LEAGUE_GIFTS = "(title LIKE '% for League reward #%' OR title LIKE 'Received % from a custom PokeSim gift')"
+
+
+def newest_highlights(db, since):
+    """(id, ts, type, title, priority, species_dex) of the newest entry of each HIGHLIGHT_TYPES type dated
+    ``since`` or later, League gifts aside. ``species_dex`` is the Pokémon a trade's detail says arrived. Each
+    type is one lookup in the events_highlights index, however long the journal, and an older gift of another
+    kind still counts when League gifts came after it."""
+    received = "CASE WHEN json_valid(detail) THEN json_extract(detail, '$.received.dex') END AS species_dex"
+    rows = (db.execute(f'SELECT id, ts, type, title, priority, {received} FROM events WHERE type = ? AND {HIGHLIGHTS} '
+                       f'AND ts >= ? {"AND NOT " + LEAGUE_GIFTS if kind == "obtain" else ""} '
+                       'ORDER BY ts DESC LIMIT 1', (kind, since)).fetchone() for kind in HIGHLIGHT_TYPES)
+    return [row for row in rows if row]
+
+
 # --- the loop guard's scan ---
 def marked(db, kinds):
     """(newest id whose type is in ``kinds`` other than a release, newest id of any of them).
@@ -106,6 +130,14 @@ def add_encounters(db, goal, hour, encounters, target):
                'ON CONFLICT(goal, hour) DO UPDATE SET encounters = encounters + excluded.encounters, '
                'target = target + excluded.target',
                (goal, hour, encounters, target))
+
+
+def goal_encounters(db, goal):
+    """The wild encounters counted under ``goal`` over every game hour, and how many of them met its target.
+    The primary key starts with the goal, so this reads only that goal's rows."""
+    row = db.execute('SELECT COALESCE(SUM(encounters), 0), COALESCE(SUM(target), 0) FROM encounter_counts '
+                     'WHERE goal = ?', (goal,)).fetchone()
+    return row[0], row[1]
 
 
 # --- stall truth ---

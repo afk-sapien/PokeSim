@@ -38,12 +38,17 @@ def undated_gifts(db):
                       f'AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id = {GIFT_ENTRY}) LIMIT 1').fetchone() is not None
 
 
-def captures_between(db, since, until):
-    """Receipts dated from ``since`` to ``until``. A gift carries its journal entry's date, since a
-    gift recovered from an older journal was written later."""
-    return db.execute(f'SELECT COUNT(*) FROM capture_receipts c LEFT JOIN events e ON {GIFT} AND e.id = {GIFT_ENTRY} '
-                      f'WHERE CASE WHEN {GIFT} THEN e.ts ELSE c.recorded_at END BETWEEN ? AND ?',
-                      (since, until)).fetchone()[0]
+def captures_in(db, spans):
+    """Receipts dated from ``since`` to ``until`` for each (since, until) of ``spans``, in order, from one
+    pass. A gift carries its journal entry's date, since a gift recovered from an older journal was written later."""
+    if not spans:
+        return []
+    dated = f'CASE WHEN {GIFT} THEN e.ts ELSE c.recorded_at END'
+    counts = ', '.join(f'SUM(CASE WHEN {dated} BETWEEN ? AND ? THEN 1 ELSE 0 END)' for _ in spans)
+    row = db.execute(f'SELECT {counts} FROM capture_receipts c LEFT JOIN events e ON {GIFT} AND e.id = {GIFT_ENTRY}',
+                     [bound for span in spans for bound in span]).fetchone()
+    # SUM over no receipts at all is NULL.
+    return [count or 0 for count in row]
 
 
 def obtained(db):
@@ -66,6 +71,12 @@ def shiny_receipts(db, generation, limit, before=None):
     older, args = ('WHERE rowid < ? ', (before,)) if before is not None else ('', ())
     return db.execute(f'SELECT rowid, kind, dex, ts FROM {SHINY_RECEIPTS[generation]} {older}'
                       'ORDER BY rowid DESC LIMIT ?', (*args, limit)).fetchall()
+
+
+def shinies_between(db, generation, since, until):
+    """Shinies acquired with a receipt dated from ``since`` to ``until``. Undated receipts count in no window."""
+    return db.execute(f"SELECT COUNT(*) FROM {SHINY_RECEIPTS[generation]} WHERE kind = 'acquired' AND ts BETWEEN ? AND ?",
+                      (since, until)).fetchone()[0]
 
 
 def shiny_species(db, generation):

@@ -126,6 +126,7 @@ def test_deleting_an_adventure_ends_its_offers_and_unlinks_its_inbox_items(quiet
     manager.auth.notify(people.alice['id'], 'share.added', 'Older news about Red.', adventure_id=people.red,
                         link=f'/games/{people.red}/')
     alice = quiet.login('alice')
+    assert alice.post(f'/api/v1/adventures/{people.red}/archive').status_code == 200
     deleted = alice.request('DELETE', f'/api/v1/adventures/{people.red}', json={'confirmation': 'Red'})
     assert deleted.status_code == 200, deleted.text
     assert manager.registry.trade_offer(sent['id'])['status'] == 'declined'

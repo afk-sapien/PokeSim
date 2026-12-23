@@ -1,11 +1,11 @@
 """The PC detail popup reads moves, experience and Gen II extras from /api/pokedex/status."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.ram import PartyMon, Snapshot, StoredMon
 from pokesim.web.pokedex import live_party, live_status
+from tests.game_data import gen2_game
 
 
 def gen1_snapshot():
@@ -79,11 +79,7 @@ def test_crystal_caught_data_names_events_gifts_and_unknown_places():
 
 @pytest.fixture
 def crystal():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'crystal')
+    return gen2_game('crystal')
 
 
 def raw_mon(species, level, *, pokerus=0, caught=0, friendship=70):

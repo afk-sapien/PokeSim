@@ -1,22 +1,12 @@
 """Activity teams are assembled copy for copy at the PC and stand down when they cannot be."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.menus import ChangeBox, Release, Storage
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.standdown import STAND_DOWN, standing_down, team_key
 from pokesim.gen2.teams import BLOCKED_LIMIT, arrive, assemble, assembled, key
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def mon(name, *, box=None, position=0, dvs=(8, 8, 8, 8, 8), trainer_id=None, species=16):

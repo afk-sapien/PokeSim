@@ -131,7 +131,8 @@ def goal_key(policy):
 
 
 def hunt(policy):
-    """The running goal's target species, map and kind for the encounter counters, or None.
+    """The running goal's target species, map, kind and what it looks for (Kind.aim), for the encounter
+    counters and the Stats page, or None.
 
     It follows goal_key, so the counters land under the same goal. A target of None takes any
     species, as a shiny session does. A map of None takes encounters anywhere (progress_events.GoalWatch).
@@ -142,7 +143,7 @@ def hunt(policy):
     from .kinds import running
     rules, record = running(collection)
     counters = rules.counters(record) if rules else None
-    return None if counters is None else (*counters, rules.place(record), rules.kind)
+    return None if counters is None else (*counters, rules.place(record), rules.kind, rules.aim)
 
 
 def hunt_method(policy):

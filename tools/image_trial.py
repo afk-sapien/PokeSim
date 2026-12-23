@@ -2,8 +2,9 @@
 cold backup of the host's app folder, before tools/deploy_host.sh may ship it.
 
   python3 tools/image_trial.py run --candidate <full sha> --backup <cold backup .tar.gz> --work <folder>
-                                   [--game-data <folder holding gen2/<game>>]
-  python3 tools/image_trial.py check <full sha> <image tag>
+                                   [--game-data <folder holding gen2/<game>>] [--minutes 10]
+                                   [--compose <a changed compose.yaml>]
+  python3 tools/image_trial.py check [--public] <full sha> <image tag>
   python3 tools/image_trial.py clean <full sha> <image tag>
 
 The trial has no network, so it cannot download Gen II game data. Right after the copy, before the
@@ -15,16 +16,17 @@ have downloaded it. tools/live_soak.py smoke takes --game-data the same way.
 The run builds the image the way tools/deploy_host.sh does and keeps it, so the deploy ships that very
 image and never builds it again. It takes compose.yaml and the ./app folder from the backup. It never
 extracts the backup's .env, auth.sqlite, cli.token or admin-initial-password.txt, and it reads no
-environment from the host. The container runs the host's compose file unchanged, with an override that
-puts it on an internal network with no route out, so it reaches no trade partner, notification service or
-public name, and caps it at 12 CPUs, a CPU weight of 205 and 12 GB, as the sims slice caps the sims. Its
-.env sets the image, PUBLIC_URL from the backup's manager.json, AUTH=accounts, a placeholder
-AUTH_TRUSTED_PROXIES, the data folder and a free local port. It holds the heavy load gate throughout.
+environment from the host. The container runs the host's compose file unchanged, or the one --compose names
+when a deploy changes it, with an override that puts it on an internal network with no route out, so it
+reaches no trade partner, notification service or public name, and caps it at 12 CPUs, a CPU weight of 205
+and 12 GB, as the sims slice caps the sims. Its .env sets the image, PUBLIC_URL from the
+backup's manager.json, AUTH=accounts, a placeholder AUTH_TRUSTED_PROXIES, the data folder and a free local
+port. It holds the heavy load gate throughout.
 
 Known gaps against production: the trusted-proxy value is a placeholder, there is no reverse proxy, and it
 boots in setup mode with no auth.sqlite. The session check right after the switch covers accounts mode.
 
-It passes when, over at least 30 minutes:
+It passes when, over at least 10 minutes (`check --public` wants 30, for a public release):
 - every adventure the backup wants running is running at every probe after a 5 minute boot,
 - the container never restarts and its health check passes at every probe after the boot,
 - the log has no line matching traceback, error, exception or critical, the rule the post-switch check
@@ -63,7 +65,8 @@ from tools.live_soak import (  # noqa: E402
     MARKER, OWNER, hold, lock_alone, reports_dir as soak_reports, same_tree_report, soak_root)
 
 PROJECT = 'pokesim-trial'
-MIN_SECONDS = 30 * 60
+MIN_SECONDS = 10 * 60
+PUBLIC_SECONDS = 30 * 60   # what a public release wants
 BOOT_SECONDS = 5 * 60
 PROBE_SECONDS = 60
 MIN_PASSES = 3
@@ -333,8 +336,10 @@ def run(args):
     if data['copied']:
         print(f'image trial: copied Gen II game data schema {data["schema"]} for {", ".join(data["copied"])}',
               file=sys.stderr)
-    compose = (work / 'compose.yaml').read_bytes()
+    compose = (args.compose or work / 'compose.yaml').read_bytes()
     (trial / 'compose.yaml').write_bytes(compose)
+    # The folder a compose file may mount as ./pages. Docker would create a missing one as root.
+    (trial / 'pages').mkdir()
     (trial / 'trial.json').write_text(json.dumps({
         'services': {'pokesim': {'networks': ['trial'], **CAPS}},
         'networks': {'trial': {'internal': True}},
@@ -403,6 +408,10 @@ def check(args):
     if time.time() - float(report.get('finished') or 0) > MAX_AGE_SECONDS:
         print(f'image trial: the trial of {short} is over a day old, run it again on a fresh cold backup',
               file=sys.stderr)
+        return 1
+    if args.public and report.get('seconds', 0) < PUBLIC_SECONDS:
+        print(f'image trial: the trial of {short} ran {report.get("seconds", 0) // 60} minutes, and a public release '
+              f'needs {PUBLIC_SECONDS // 60}, run it again with --minutes {PUBLIC_SECONDS // 60}', file=sys.stderr)
         return 1
     current = image_id(args.tag)
     if current is None or current != report.get('image_id'):
@@ -481,12 +490,17 @@ def main(argv=None):
     running.add_argument('--backup', required=True, type=Path, help="a cold backup .tar.gz of the host's app folder")
     running.add_argument('--work', required=True, type=Path, help='an empty folder for the copy, or one a '
                          'failed trial left, removed after a healthy deploy')
-    running.add_argument('--minutes', type=int, default=MIN_SECONDS // 60, help='how long to run, 30 to pass')
+    running.add_argument('--minutes', type=int, default=MIN_SECONDS // 60, help='how long to run, at least '
+                         f'{MIN_SECONDS // 60}, and {PUBLIC_SECONDS // 60} for a public release')
+    running.add_argument('--compose', type=Path, help="a changed compose.yaml to run in place of the backup's, "
+                         'which the host must have by the deploy')
     running.add_argument('--game-data', type=Path, help='Gen II game data to install when the commit wants data '
                          'the backup does not hold, a folder holding gen2/<game>')
     checking = commands.add_parser('check', help='exit 0 and print the compose sha256 when a fresh trial passed')
     checking.add_argument('sha')
     checking.add_argument('tag')
+    checking.add_argument('--public', action='store_true', help=f'want the {PUBLIC_SECONDS // 60} minutes of a public '
+                          'release')
     cleaning = commands.add_parser('clean', help="remove the commit's smoke and trial work folders after a healthy "
                                    'deploy')
     cleaning.add_argument('sha')

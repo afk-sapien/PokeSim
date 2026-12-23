@@ -1,20 +1,10 @@
 """A Gen II run waits for the cartridge clock only when nothing else is useful, and says what it waits for."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.policy import Goal
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture(autouse=True)
@@ -155,6 +145,26 @@ def test_hatching_and_training_come_before_the_patrol(data, monkeypatch):
     goal = journey(policy, state, clock(), Goal)
     assert goal.key == 'collection_idle' and policy.collection['phase'] == 'waiting'
     assert patrols == ['Walk the grass while Lapras waits for Friday']
+
+
+def test_a_decision_asks_the_hatching_trip_once(data, monkeypatch):
+    """The training rung asked the hatching trip again after the hatching rung had asked it in the same
+    decision, so every decision of a Gold profile checked the boxed eggs twice. A training plan asked on its
+    own still asks the trip first."""
+    from pokesim.gen2 import breeding, training
+    from pokesim.gen2.collection import journey
+    from pokesim.gen2.policy import Goal
+    real = training.journey
+    stub_activities(monkeypatch)
+    asked = []
+    monkeypatch.setattr(breeding, 'hatching', lambda *args: asked.append(args[0]) and None)
+    monkeypatch.setattr(training, 'journey', real)
+    policy = expedition(data)
+    journey(policy, snapshot([lead()]), clock(), Goal)
+    assert asked == [policy]
+    asked.clear()
+    real(policy, snapshot([lead()]), clock(), Goal)
+    assert asked == [policy]
 
 
 def test_an_open_clock_window_is_used_while_it_lasts(data, monkeypatch):

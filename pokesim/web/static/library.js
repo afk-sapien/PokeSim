@@ -156,6 +156,8 @@
     const path = `/api/v1/adventures/${encodeURIComponent(id)}`
     let game = await api(path)
     if (action === 'delete' && confirmation !== game.name) throw new Error('Type the adventure name to confirm permanent deletion')
+    // Restored in another tab since the dialog opened: the server refuses, so nothing is stopped first.
+    if (action === 'delete' && !game.archived) throw new Error('Archive this adventure before deleting it')
     if (game.state === 'deleting' && action === 'delete') return
     if (['stopped', 'failed'].includes(game.state) && game.desired_state === 'stopped') return
     const message = `Saving and stopping before ${action === 'archive' ? 'archiving' : 'deleting'}… Waiting for any current trade to finish. Keep this page open.`
@@ -199,130 +201,94 @@
     finally { busy = false
       permissions() }
   }
-  function resourceLabels(game) {
-    const usage = game.resources
-    const off = !running(game) && ['stopped', 'archived', 'failed'].includes(game.state)
-    // A worker held for a trade or a pause runs no frames, so its measured speed is a true 0.0×; say why instead.
-    const paused = liveState(game)
-    return {
-      cpu: Number.isFinite(usage?.cpu_percent) ? `${usage.cpu_percent.toFixed(1)}%` : off ? 'Not running' : usage?.cpu_percent === null ? 'Measuring…' : 'Unavailable',
-      speed: off ? 'Not running' : paused ? (paused === 'Manual control' ? 'Manual' : paused) : Number.isFinite(usage?.observed_speed) ? `${usage.observed_speed.toFixed(1)}×` : usage?.speed_status === 'measuring' ? 'Measuring…' : 'Unavailable',
-      memory: Number.isFinite(usage?.memory_bytes) ? `${Math.round(usage.memory_bytes / 1048576).toLocaleString()} MiB` : off ? 'Not running' : 'Unavailable'
-    }
+  // A meter is full at one processor core or 1 GiB on every card, so cards can be compared.
+  const METER_CELLS = 10
+  const RESOURCES = {
+    cpu: {label: 'CPU', field: 'cpu_percent', full: 100, unit: '%', text: value => value.toFixed(1),
+      title: '100% CPU is one full processor core, where the meter is full.'},
+    memory: {label: 'Memory', field: 'memory_bytes', full: 1024 ** 3, unit: ' MiB', text: value => Math.round(value / 1048576).toLocaleString(),
+      title: "The meter is full at 1 GiB. Memory is this simulation's own, without the shared library process."},
   }
+  // The readings each card on the page shows. A redrawn card is a new element, so it is filled in again.
+  const shownResources = new WeakMap()
+  // Only a worker has a reading. Without one the value is a dash and the meter is unlit.
   function updateResources(container, game) {
     if (!container) return
-    for (const [key, value] of Object.entries(resourceLabels(game))) {
+    const measured = running(game) || transitionalStates.includes(game.state)
+    const values = Object.values(RESOURCES).map(({field}) => measured ? game.resources?.[field] : null)
+    const reading = values.join()
+    if (shownResources.get(container) === reading) return
+    shownResources.set(container, reading)
+    for (const [index, [key, {full, unit, text}]] of Object.entries(RESOURCES).entries()) {
       const node = container.querySelector(`[data-usage="${key}"]`)
-      if (node) {
-        if (node.textContent !== value) node.textContent = value
-        node.classList.toggle('is-pending', ['Measuring…', 'Unavailable', 'Not running', 'Paused', 'Trading', 'Manual'].includes(value))
-      }
+      if (!node) continue
+      const value = values[index]
+      const known = Number.isFinite(value)
+      node.innerHTML = known ? `${text(value)}<span class="unit">${unit}</span>` : '—'
+      // Any use at all lights the first cell.
+      const lit = known && value > 0 ? Math.max(1, Math.round(value / full * METER_CELLS)) : 0
+      container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, place) => cell.classList.toggle('on', place < lit))
     }
   }
-  // The More menu on each card: a button that opens a short list of actions. Arrow keys move
-  // between them, Escape or a click elsewhere closes the list and focus goes back to the button.
-  let openMenu = null
-  function closeMenu(focus = false) {
-    if (!openMenu) return
-    const toggle = document.querySelector(`[aria-controls="${openMenu}"]`)
-    const menu = document.getElementById(openMenu)
-    if (menu) menu.hidden = true
-    toggle?.setAttribute('aria-expanded', 'false')
-    openMenu = null
-    if (focus) toggle?.focus()
+  const resourceCell = ([key, {label, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
+  // The icons on each card's action row, drawn in the text colour.
+  const ICON = {
+    stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+    start: '<path d="M8 5v14l11-7Z"/>',
+    retry: '<path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.5M20 3.5v5h-5"/>',
+    'download-save': '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
+    archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4"/>',
+    settings: '<path d="M9 3h6l1 3 3-1 3 5-2 2 2 2-3 5-3-1-1 3H9l-1-3-3 1-3-5 2-2-2-2 3-5 3 1Z"/><circle cx="12" cy="12" r="3"/>',
   }
-  function showMenu(toggle, focusFirst = false) {
-    closeMenu()
-    const menu = document.getElementById(toggle.getAttribute('aria-controls'))
-    if (!menu) return
-    menu.hidden = false
-    toggle.setAttribute('aria-expanded', 'true')
-    openMenu = menu.id
-    if (focusFirst) menuItems(menu)[0]?.focus()
-  }
-  const menuItems = menu => [...menu.querySelectorAll('[role="menuitem"]')].filter(item => !item.disabled)
-  document.addEventListener('click', event => {
-    const toggle = event.target.closest('.card-more-toggle')
-    if (toggle) {
-      if (toggle.getAttribute('aria-expanded') === 'true') closeMenu()
-      else showMenu(toggle, event.detail === 0)
-      return
-    }
-    if (openMenu && !event.target.closest('.card-menu')) closeMenu()
-  })
-  document.addEventListener('keydown', event => {
-    const toggle = event.target.closest?.('.card-more-toggle')
-    if (toggle && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-      event.preventDefault()
-      showMenu(toggle)
-      const items = menuItems(document.getElementById(openMenu))
-      const target = event.key === 'ArrowUp' ? items.at(-1) : items[0]
-      target?.focus()
-      return
-    }
-    if (!openMenu) return
-    const menu = document.getElementById(openMenu)
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      closeMenu(true)
-      return
-    }
-    if (!menu?.contains(event.target)) return
-    const items = menuItems(menu)
-    const index = items.indexOf(event.target)
-    const step = {ArrowDown: 1, ArrowUp: -1}[event.key]
-    if (step) {
-      event.preventDefault()
-      items[(index + step + items.length) % items.length]?.focus()
-    } else if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault()
-      const target = event.key === 'Home' ? items[0] : items.at(-1)
-      target?.focus()
-    } else if (event.key === 'Tab') closeMenu()
-  })
+  const svg = name => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`
+  // The Library shows either the adventures in play or the archive, picked in the address.
+  const archivedView = () => new URLSearchParams(location.search).get('view') === 'archived'
   function card(game) {
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
-    const activity = summary.message || summary.activity || summary.game?.location || summary.map || (active ? 'Adventure in progress' : 'Your saves are waiting here')
-    const wins = summary.league_rewards?.wins
-    const league = Number.isInteger(wins) ? `<p class="card-stat micro">${wins.toLocaleString()} League ${wins === 1 ? 'win' : 'wins'}</p>` : ''
-    const recent = (summary.recent_activity || []).slice(0, 3)
-    const log = recent.length ? `<section class="card-log" aria-label="Recent activity, ${esc(game.name)}"><h3 class="micro">Recent activity</h3><ol>${recent.map(row => `<li><time datetime="${esc(new Date(row.time * 1000).toISOString())}">${esc(new Date(row.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}))}</time><span>${esc(row.message)}</span></li>`).join('')}</ol></section>` : ''
-    const resources = '<dl class="card-resources" aria-label="Resource usage" aria-live="off"><div><dt title="100% CPU means one fully used processor core">CPU (1 core)</dt><dd data-usage="cpu">Measuring…</dd></div><div><dt title="Resident memory for this simulation, excluding the shared library process">Memory</dt><dd data-usage="memory">Measuring…</dd></div><div><dt title="Simulated seconds per real second, measured over the latest health-check interval">Actual speed</dt><dd data-usage="speed">Measuring…</dd></div></dl>'
+    // The Stats page's play clock in whole hours, then CPU and memory. A stopped adventure keeps its
+    // last hours. The strip has the same cells in every state, so the keys never move. The card list
+    // announces its changes, and a reading that moves every few seconds must not be one of them.
+    const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}
+    const hoursText = Number.isInteger(hours) ? `${hours.toLocaleString()}${atLeast ? '+' : ''}` : '—'
+    const strip = game.archived && hoursText === '—' ? ''
+      : `<dl class="card-strip" aria-live="off"><div class="card-played"><dt class="micro"><span title="Hours played">Hours<span class="vh"> played</span></span></dt><dd class="readout">${hoursText}</dd></div>${game.archived ? '' : Object.entries(RESOURCES).map(resourceCell).join('')}</dl>`
+    // A running card's one message says that a stop is waiting for a trade.
+    const waiting = active && summary.message ? `<p class="card-note">${esc(summary.message)}</p>` : ''
     const provenance = game.provenance?.trading_blocked ? `<p class="card-error">${esc(game.provenance.reason || 'Legacy trade history needs reconciliation before trading.')}</p>` : ''
     const failure = game.error ? `<p class="card-error">${esc(explainError(game))}</p>` : ''
     const lamp = game.archived ? '' : failure || game.state === 'error' ? 'crit' : transitional || (active && summary.stalled) || liveState(game) ? 'warn' : active ? 'ok' : ''
     const name = esc(game.name)
     const id = esc(game.id)
+    // A message that comes and goes lies over the foot of the picture, so the card keeps its height.
+    const message = !game.archived && (failure || waiting) ? `<div class="card-message">${failure}${waiting}</div>` : ''
     const screen = active
-      ? `<div class="card-screen"><img src="${gameUrl(game.id)}frame.jpg" alt="${name} game screen" loading="lazy" width="160" height="144"></div>`
-      : `<div class="card-screen card-screen--off"><span class="micro">${game.archived ? 'Archived' : game.state === 'failed' ? 'Failed to start. Saves kept' : transitional ? esc(stateLabel(game)) + '…' : 'Stopped. Saves kept'}</span></div>`
+      ? `<div class="card-screen"><img src="${gameUrl(game.id)}frame.jpg" alt="${name} game screen" loading="lazy" width="160" height="144">${message}</div>`
+      : `<div class="card-screen card-screen--off"><span class="micro">${game.archived ? 'Archived' : game.state === 'failed' ? 'Failed to start. Saves kept' : transitional ? esc(stateLabel(game)) + '…' : 'Stopped. Saves kept'}</span>${message}</div>`
     const blocked = transitional ? 'disabled data-blocked' : ''
-    const settings = `<button class="key card-settings" data-action="settings" data-id="${id}" data-owner ${blocked} aria-label="Settings for ${name}" title="Adventure settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 3h6l1 3 3-1 3 5-2 2 2 2-3 5-3-1-1 3H9l-1-3-3 1-3-5 2-2-2-2 3-5 3 1Z"/><circle cx="12" cy="12" r="3"/></svg></button>`
-    // One main key per card. A stopped adventure has no live view, so its key starts it right here.
-    const startable = !active && !transitional && !game.archived
-    const main = game.archived
-      ? `<button class="key key--primary" data-action="restore" data-id="${id}" data-owner ${blocked} aria-describedby="card-name-${id}">Restore</button>`
-      : startable
-        ? `<button class="key key--primary" data-action="start" data-id="${id}" data-owner aria-describedby="card-name-${id}">${game.state === 'failed' ? 'Retry' : 'Start'}</button>`
-        : `<a class="key key--primary" href="${gameUrl(game.id)}" aria-describedby="card-name-${id}">${active ? 'Open adventure' : 'View adventure'}</a>`
-    // Everything else, including the two that cannot be undone, waits behind More.
-    const item = (action, label, extra = '') => `<button type="button" role="menuitem" class="menu-item${action === 'delete' ? ' menu-item--danger' : ''}" data-action="${action}" data-id="${id}" data-owner aria-label="${label} ${action === 'download-save' ? 'for ' : ''}${name}" ${extra}>${label}</button>`
-    const items = [
-      startable ? '' : active ? item('stop', 'Stop', `${blocked} title="Save progress and stop this adventure"`) : '',
-      startable ? `<a role="menuitem" class="menu-item" href="${gameUrl(game.id)}" aria-label="Details for ${name}">Details</a>` : '',
-      item('download-save', 'Download save', !active ? 'disabled data-blocked title="Start this adventure to download its save"' : 'title="Download a .sav file for another emulator"'),
-      game.archived ? '' : item('archive', 'Archive', `${blocked} title="Save, stop, and archive this adventure"`),
-      item('delete', game.state === 'deleting' ? 'Retry deletion' : 'Delete', transitional && game.state !== 'deleting' ? blocked : ''),
-    ].join('')
-    const menuId = `card-menu-${id}`
-    const more = `<div class="card-more"><button type="button" class="key card-more-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="More actions for ${name}">More</button><div class="card-menu" id="${menuId}" role="menu" aria-label="More actions for ${name}" hidden>${items}</div></div>`
-    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}">${name}</h2><p class="card-activity">${esc(activity)}</p>${league}${resources}${log}${failure}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}</div><div class="card-actions"><div class="card-open">${main}${settings}${more}</div></div></article>`
+    const icon = (action, label, title, drawing = action) => `<button type="button" class="key card-icon card-${action}" data-action="${action}" data-id="${id}" data-owner ${blocked} aria-label="${label} ${name}" title="${title}">${svg(drawing)}</button>`
+    // Archived cards restore or delete, and nothing else. Delete lives only here.
+    // A deletion that did not finish stays archived, so its retry is here too.
+    const actions = game.archived
+      ? `<button type="button" class="key key--primary" data-action="restore" data-id="${id}" data-owner ${blocked} aria-describedby="card-name-${id}">Restore</button>`
+        + (game.state === 'deleting'
+          ? `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner aria-label="Retry deletion of ${name}" title="Finish removing this adventure">Retry deletion</button>`
+          : `<button type="button" class="key key--danger card-delete" data-action="delete" data-id="${id}" data-owner ${blocked} aria-label="Delete ${name}" title="Delete this adventure and its saves for good">Delete</button>`)
+      // Every other card has the same four keys in the same places. Only the first one changes. While the
+      // adventure starts or stops they all stay, disabled.
+      : (active || transitional ? icon('stop', 'Stop', 'Save progress and stop this adventure')
+        : game.state === 'failed' ? icon('start', 'Retry', 'Try to start this adventure again', 'retry')
+          : icon('start', 'Start', 'Start this adventure'))
+        + icon('download-save', 'Download save for', 'Download a .sav file for another emulator')
+        + icon('archive', 'Archive', 'Save, stop, and archive this adventure')
+        + icon('settings', 'Settings for', 'Adventure settings')
+    // The name is the card's one link. It covers the whole card, and the action row sits above it.
+    return `<article class="adventure-card ${esc(game.version)}" data-adventure-id="${id}"><header class="card-banner"><span class="micro">${esc(gameName(game))}</span><span class="tag state-pill"><i class="lamp"${lamp ? ` data-on="${lamp}"` : ''} aria-hidden="true"></i>${esc(stateLabel(game))}</span></header>${screen}<div class="card-body"><h2 id="card-name-${id}"><a class="card-link" href="${gameUrl(game.id)}"><span class="card-name" title="${name}">${name}</span></a></h2>${game.archived ? failure : ''}${provenance}${game.state === 'deleting' ? '<p class="card-note">Deletion is incomplete. Retry to finish removing this adventure.</p>' : game.archived ? '<p class="card-note">Archived adventures keep all their saves.</p>' : ''}${strip}</div><div class="card-actions"><div class="card-open${game.archived ? ' card-open--archived' : ''}">${actions}</div></div></article>`
   }
   function stoppedLede(game) {
-    if (game.archived) return 'Archived adventures keep all their saves. Restore it from the library to play again.'
+    if (game.state === 'deleting') return 'Deletion is incomplete. Retry to finish removing this adventure.'
+    if (game.archived) return 'Archived adventures keep all their saves. Restore it to play again, or delete it from the Archived view.'
     if (game.state === 'failed') return 'It could not start. Your saves are untouched.'
     if (transitionalStates.includes(game.state)) return 'Getting ready. This page opens the live view when it is running.'
     return 'Stopped. Your saves are kept. Start it to return to the live view, PC, and journal.'
@@ -339,7 +305,9 @@
     const raw = typeof game.error === 'string' ? game.error : ''
     const technical = reason && raw && raw !== reason ? `<details class="status-technical"><summary>Technical details</summary><p>${esc(raw)}</p></details>` : ''
     const again = failed ? retryNote(game) : ''
-    const action = game.archived ? `<button class="key key--primary key--large" data-action="restore" data-id="${esc(game.id)}" data-owner>Restore adventure</button>`
+    // A deletion that did not finish offers its retry here too, so it is never out of reach.
+    const action = game.state === 'deleting' ? `<button class="key key--danger key--large" data-action="delete" data-id="${esc(game.id)}" data-owner>Retry deletion</button>`
+      : game.archived ? `<button class="key key--primary key--large" data-action="restore" data-id="${esc(game.id)}" data-owner>Restore adventure</button>`
       : busyState ? `<button class="key key--primary key--large" disabled>${esc(stateLabel(game))}…</button>`
       : `<button class="key key--primary key--large" data-action="start" data-id="${esc(game.id)}" data-owner>${failed ? 'Retry' : 'Start adventure'}</button>`
     const links = `<a class="key" href="${gameUrl(game.id)}trading">Cable Club trading</a><a class="key" href="/">Back to the library</a>`
@@ -355,7 +323,12 @@
     $('#attention').hidden = !problems.length
   }
   function renderAdventures() {
-    const visible = adventures.filter(game => $('#show-archived').checked || !game.archived)
+    const archive = archivedView()
+    const visible = adventures.filter(game => Boolean(game.archived) === archive)
+    document.querySelectorAll('[data-library-view]').forEach(key => {
+      if ((key.dataset.libraryView === 'archived') === archive) key.setAttribute('aria-current', 'page')
+      else key.removeAttribute('aria-current')
+    })
     const container = $('#adventure-list')
     const ids = new Set(visible.map(game => game.id))
     container.querySelectorAll('[data-adventure-id]').forEach(element => {
@@ -369,30 +342,32 @@
         continue
       }
       const previous = container.querySelector(`[data-adventure-id="${game.id}"]`)
-      // A refresh redraws a card whose summary changed. Keep its More menu open through that.
-      const reopen = openMenu && previous?.querySelector(`#${CSS.escape(openMenu)}`) ? openMenu : null
-      const focused = reopen && previous.contains(document.activeElement) ? document.activeElement.dataset.action || 'toggle' : null
+      // A refresh redraws a card whose summary changed. A card control with focus gets it back on its redrawn copy.
+      const focused = previous?.contains?.(document.activeElement) ? document.activeElement : null
+      const control = focused?.dataset?.action ? `[data-action="${focused.dataset.action}"]` : focused?.matches?.('.card-link') ? '.card-link' : null
       // A redraw keeps the picture already on the card. A new one would show the frame the page
       // first loaded, since the browser reuses an image it already has for the same address.
       const picture = previous?.querySelector('.card-screen img')
       if (previous) previous.outerHTML = markup
       else container.insertAdjacentHTML('beforeend', markup)
       if (picture) container.querySelector(`[data-adventure-id="${game.id}"] .card-screen img`)?.replaceWith(picture)
-      if (reopen) {
-        openMenu = null
-        const toggle = container.querySelector(`[aria-controls="${CSS.escape(reopen)}"]`)
-        if (toggle) {
-          showMenu(toggle)
-          const target = focused === 'toggle' ? toggle : document.getElementById(reopen)?.querySelector(`[data-action="${focused}"]`)
-          target?.focus()
-        }
+      if (control) {
+        // A Start key that went away once running, or a key now disabled, hands focus to the main key or the name.
+        const redrawn = container.querySelector(`[data-adventure-id="${game.id}"]`)
+        const target = redrawn?.querySelector(control)
+        const usable = target && !target.disabled ? target : redrawn?.querySelector('.key--primary:not(:disabled)') || redrawn?.querySelector('.card-link')
+        usable?.focus({preventScroll: true})
       }
       cardSignatures.set(game.id, markup)
       updateResources(container.querySelector(`[data-adventure-id="${game.id}"]`), game)
     }
-    $('#empty').hidden = Boolean(visible.length)
+    // The first-adventure welcome belongs to Adventures. An empty archive says so in one line.
+    $('#empty').hidden = Boolean(visible.length) || archive
+    $('#empty-archived').hidden = !archive || Boolean(visible.length)
+    // The count line counts what the view shows.
     const kept = adventures.filter(game => !game.archived).length
-    $('#running-summary').textContent = `${adventures.filter(running).length} running, ${kept} ${kept === 1 ? 'adventure' : 'adventures'}`
+    $('#running-summary').textContent = archive ? `${visible.length} archived`
+      : `${adventures.filter(running).length} running, ${kept} ${kept === 1 ? 'adventure' : 'adventures'}`
     if (page === 'stopped') {
       const game = adventures.find(item => item.id === currentId)
       $('#stopped-title').textContent = game?.name || 'Adventure unavailable'
@@ -878,7 +853,16 @@
   }
   $('#new-adventure').onclick = openCreate
   $('#empty-create').onclick = openCreate
-  $('#show-archived').onchange = renderAdventures
+  // Adventures or Archived: the pick goes in the address, so reload and back keep it.
+  document.addEventListener('click', event => {
+    const key = event.target.closest?.('[data-library-view]')
+    if (!key || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    const next = key.dataset.libraryView === 'archived' ? '/?view=archived' : '/'
+    if (location.pathname + location.search !== next) history.pushState(null, '', next)
+    renderAdventures()
+  })
+  addEventListener('popstate', renderAdventures)
   $('#adventure-delete-form').onsubmit = event => {
     event.preventDefault()
     act(async () => {
@@ -897,7 +881,6 @@
     if (!button || button.disabled) return
     const game = adventures.find(item => item.id === button.dataset.id)
     if (!game) return
-    if (button.closest?.('.card-menu')) closeMenu(true)
     if (button.dataset.action === 'delete') {
       $('#delete-id').value = game.id
       $('#delete-name').textContent = game.name

@@ -166,10 +166,21 @@ class Shop(Errand):
     ``location`` is the shop chosen for a purchase, (map, clerk script, item), kept while its trip is
     worth it so the trip does not switch halfway. Both are saved, and both are written only when the
     trip is picked (rule A). The trip is done when nothing is worth buying, and a talk at the clerk
-    that changes nothing drops it."""
+    that changes nothing drops it.
+
+    ``held`` says the breeding funds a waiting Day Care pairing holds (ledger.buy_reserve) cut a ball
+    trip's buy short. The trip still buys at its chosen shop, and until that pairing stops waiting no
+    other ball buy the funds cut short is offered: the cut buy ends the ball trips, and the floor waits for
+    the pairing. A Gold run with a pairing waiting bought two Great Balls at Olivine Mart, walked to
+    Ecruteak Mart for the Poké Balls the money past the funds still bought, and once a cure took the purse
+    under the funds, which then held nothing, bought more balls with them. A pairing found in the story
+    waits until Red, as no breeding project starts before, so a buy the money past the funds pays for in
+    full is still offered, and ends the hold. It is saved, and written when a ball trip is picked or once
+    no pairing waits."""
     key: ClassVar[str] = 'shop'
     purchase: tuple | None = None
     location: tuple | None = None
+    held: bool = False
 
     def offer(self, policy, snapshot):
         """A supply errand worth breaking off for and the commit that writes its purchase and its shop, or
@@ -214,6 +225,8 @@ class Shop(Errand):
                 return min(choices, key=lambda row: row[:2])[-1], sell
             return None, None
         requests = ledger.supplies(policy, snapshot)
+        if self.held and not ledger.pairing_waits(policy, snapshot):
+            self.held = False
         if not requests:
             self.location = None
             return None, None
@@ -225,7 +238,7 @@ class Shop(Errand):
             return policy.person(snapshot, 'buy_balls', 'Restock adventure supplies', data.maps[mid]['constant'], script), None
         choices = []
         for priority, (key, names, amount) in enumerate(requests):
-            reserve = ledger.held_money(data, snapshot, key)
+            reserve = ledger.buy_reserve(policy, snapshot, key)
             for mid, entry in data.maps.items():
                 if entry['region'] != policy.travel_region(snapshot) or not entry['shops']:
                     continue
@@ -248,6 +261,11 @@ class Shop(Errand):
                                  if data.items[name] in shop['items']
                                  and data.item_attributes[data.items[name]]['price'] <= snapshot.money - reserve
                                  and ledger.fits(data, snapshot, data.items[name])), None)
+                    if (item and self.held and key in ledger.BALL_ROWS and self.location != (mid, shop['script'], item)
+                            and (snapshot.money - max(reserve, ledger.BREEDING_FUNDS))
+                            // data.item_attributes[item]['price'] < amount):
+                        # The cut trip still buys at its shop. No other ball trip the funds cut short is offered.
+                        continue
                     if item:
                         goal = policy.person(snapshot, 'buy_balls', 'Restock adventure supplies', entry['constant'], shop['script'])
                         walk = nav.regions.route(snapshot, mid, [(goal.x, goal.y)], cut=cut, surf=surf)
@@ -259,16 +277,21 @@ class Shop(Errand):
                                 current=current, exit_frames=exit_frames):
                             continue
                         choices.append((priority, 0 if self.location == (mid, shop['script'], item) else 1,
-                                        len(walk), mid, item, shop['script'], amount, reserve))
+                                        len(walk), mid, item, shop['script'], amount, reserve, key))
         if not choices:
             self.location = None
             return None, None
-        _, _, _, mid, item, script, amount, reserve = min(choices)
+        _, _, _, mid, item, script, amount, reserve, key = min(choices)
         price = data.item_attributes[item]['price']
 
         def buy():
+            count = (snapshot.money - reserve) // price
             self.location = (mid, script, item)
-            self.purchase = (item, min(amount, (snapshot.money - reserve) // price))
+            self.purchase = (item, min(amount, count))
+            # Only the breeding funds hold more than the reservations (ledger.held_money). A ball buy they do
+            # not cut ends the hold.
+            if key in ledger.BALL_ROWS:
+                self.held = count < amount and (snapshot.money - ledger.held_money(data, snapshot, key)) // price > count
         return policy.person(snapshot, 'buy_balls', 'Restock adventure supplies', data.maps[mid]['constant'], script), buy
 
     def act(self, policy, snapshot):
@@ -298,8 +321,9 @@ class Shop(Errand):
         self.purchase = self.location = None
 
     def state_dict(self):
-        return {'purchase': self.purchase, 'location': self.location}
+        return {'purchase': self.purchase, 'location': self.location, 'held': self.held}
 
     def load_state_dict(self, state):
         self.purchase = tuple(state['purchase']) if state.get('purchase') else None
         self.location = tuple(state['location']) if state.get('location') else None
+        self.held = bool(state.get('held'))

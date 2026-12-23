@@ -8,18 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pokesim import adventure_records, shiny
-from pokesim.gen2.data import GameData
 from pokesim.store import Store
+from tests.game_data import gen2_game
 
 SHINY, PLAIN = b'\x2a\xaa', b'\xff\xff'
 
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
 def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    """As in conftest.py, kept here because tests/test_trade_journal.py imports it."""
+    return gen2_game(request.param)
 
 
 class Ram:

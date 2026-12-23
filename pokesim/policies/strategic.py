@@ -196,12 +196,6 @@ class StrategicPolicy(Policy):
     # The emulator's progress_events.GoalWatch, where a catch kept for an improve reason is noted.
     goal_watch = None
 
-    @property
-    def shadow(self):
-        """The shadow arbiter, which the collection holds so that it outlives a reload."""
-        collection = getattr(self, 'collection', None)
-        return getattr(collection, 'shadow', None)
-
     def __init__(self, seed=None, starter=None):
         self.seed = seed
         self.rng = random.Random(seed)
@@ -249,6 +243,8 @@ class StrategicPolicy(Policy):
         self.failures = {}
         self.readiness = {}
         self.next_goal = None
+        # The goal a held development excursion label stands over on this step, else None (StrategicPolicy.step).
+        self.held_pick = None
         self.shop_offers = set()
         self.map_view = None
         self.escape_attempted = False
@@ -530,7 +526,8 @@ class StrategicPolicy(Policy):
 
     def step(self, ctx):
         self.pick, self.decided, self.pipeline_pick, self.committing = None, False, None, None
-        self.detour.ran = None
+        held, self.detour.ran = self.detour.ran, None
+        held_pick, self.held_pick = self.held_pick, None
         actions = self._step(ctx)
         if ctx.snapshot.in_battle:
             # The one owner of a battle that is not advancing (runtime/battle_still.py).
@@ -538,6 +535,17 @@ class StrategicPolicy(Policy):
         else:
             self.battle_still.left()
         ballot, self.committing = self.committing, None
+        if (self.detour.ran is None and not self.decided and self.detour.excursion
+                and (self.pick is None or self.goal is self.pick)):
+            # The detour the last decision walked stays the goal on the walking, text, menu and battle steps
+            # until the next decision ends it, as an errand under way does. A Yellow partner excursion changed
+            # goal 96 times, and the battles that trained the partner ran under the goal behind it.
+            self.detour.ran = held
+            if held is not None:
+                # The goal the label stands over, which a tree without the hold shows on this step: the pick,
+                # or on a step that ends before the pick, the one the held step before stood over. The ladder
+                # gate reseeds on it, so the hold alone moves no random numbers (replay/rung.py run_one).
+                self.held_pick = self.goal if self.pick is not None else (held_pick or self.goal)
         if self.detour.ran is not None:
             # A detour the walk ran is the goal, with the goal behind it next. The step's commit can still
             # name another goal behind its pick.
@@ -656,8 +664,7 @@ class StrategicPolicy(Policy):
             bike = None if self.collection.project else bicycle_goal(s, room) or fly_goal(s, room)
             if bike and self.north_of_victory_road(s):
                 bike = None
-            base = bike or Goal('collect_plan', 'Plan the next adventure project',
-                                'Choose a collecting, evolution, training, or exploration objective')
+            base = bike or self.collection.plan_goal()
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if bike else 'plan')
         else:
             base = story_goal(s, self.starter, self.fossil, room) if s.started else self.goal
@@ -1030,8 +1037,9 @@ class StrategicPolicy(Policy):
             return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(targets) is not None
         verdict, rows = league.check(
             BOSS_TABLE, self, goal, fighters(s.party), reachable, where=s.map, inside=in_league,
-            center=s.map in CENTER_MAPS, treatment=lambda: league_treatment(s.party, s.items) is not None,
-            title=lambda: goal.title, names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
+            champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
+            treatment=lambda: league_treatment(s.party, s.items) is not None, title=lambda: goal.title,
+            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
         self.heal.before_boss = verdict == boss.HEAL
         self.collection.activity_events.extend(rows)
         return verdict
@@ -1231,13 +1239,8 @@ class StrategicPolicy(Policy):
         self.decided = True
         choice.commit()
         self.committing = None
-        shadow = self.shadow
-        if shadow is not None:
-            # The decision is the pipeline's, and the shadow keeps its record for the gate and the replays.
-            # It reads the project after the commit, so a project this step starts is one decision, not two.
-            decision = shadow.weigh('pipeline', lambda: choice.decision, goal.key,
-                                    (self.collection.project or {}).get('key'), s.frame)
-            self.pipeline_pick = decision.record() if decision is not None else None
+        # The trace's decide record names the pick, its source and the rule that made it.
+        self.pipeline_pick = choice.decision.record()
         if self.next_goal and self.next_goal['id'] == goal.key:
             next_badge = next((row['title'] for row in self.journey if not row['done']), 'Celebrate the Champion victory')
             self.next_goal = {'id': 'milestone', 'title': next_badge}

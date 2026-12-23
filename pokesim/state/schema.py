@@ -23,6 +23,7 @@ import tempfile
 import time
 
 from ..app.errors import Conflict
+from . import journal
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +118,8 @@ INDEXES = (
     "CREATE INDEX IF NOT EXISTS events_attachments ON events(id) WHERE shot IS NOT NULL OR state IS NOT NULL",
     'CREATE INDEX IF NOT EXISTS events_shots ON events(id) WHERE shot IS NOT NULL',
     'CREATE INDEX IF NOT EXISTS events_states ON events(id) WHERE state IS NOT NULL',
+    # The Stats page's recent moments (journal.newest_highlights), which repeat its WHERE.
+    f'CREATE INDEX IF NOT EXISTS events_highlights ON events(type, ts) WHERE {journal.HIGHLIGHTS}',
 )
 
 

@@ -6,7 +6,6 @@ generation fills and the other leaves out, None or empty fails the test unless t
 below names it with a reason.
 """
 from dataclasses import replace
-import os
 import time
 from types import SimpleNamespace
 
@@ -16,6 +15,7 @@ from fastapi.testclient import TestClient
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from pokesim.web.app import create_app
+from tests.game_data import gen2_game
 
 ROUTES = {'state': '/api/state', 'statistics': '/api/statistics', 'activity': '/api/statistics/activity'}
 
@@ -48,6 +48,10 @@ ALLOWED = {
     'state.game.start_menu': 'Gen 1 only. The Gen 1 planner reads these screen flags from its snapshot.',
     'state.game.party[].stats': 'Gen 1 has one Special stat. Gen 2 splits it into Special Attack and Defense.',
     'state.game.party[].calculated_stats': 'Gen 1 has one Special stat. Gen 2 splits it into Special Attack and Defense.',
+    'statistics.current.type_power.Dark': 'Gen 2 only. The Dark and Steel types start in Gold, Silver and Crystal.',
+    'statistics.current.type_power.Steel': 'Gen 2 only. The Dark and Steel types start in Gold, Silver and Crystal.',
+    'statistics.history[].type_power.Dark': 'Gen 2 only, as statistics.current.type_power.Dark.',
+    'statistics.history[].type_power.Steel': 'Gen 2 only, as statistics.current.type_power.Steel.',
     'state.game.party[].egg': 'Gen 2 only. Eggs start in Gold, Silver and Crystal.',
     'state.game.party[].friendship': 'Gen 2 only. Friendship starts in Gold, Silver and Crystal.',
     'state.game.party[].gender': 'Gen 2 only. Gender starts in Gold, Silver and Crystal.',
@@ -137,11 +141,7 @@ def test_gaps_name_the_key_path_and_the_generation_that_lacks_it():
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def gen2_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def common(emu, store):
@@ -271,6 +271,22 @@ def test_both_generations_fill_the_same_user_visible_fields(tmp_path, gen2_data)
     assert gen1['statistics']['marathon']['name'] == 'Kanto Marathon'
     assert gen2['statistics']['marathon']['name'] == 'Johto Marathon'
     assert gen2['statistics']['marathon']['total_checkpoints'] == 10
+
+
+def test_both_generations_send_the_figures_the_library_compares(tmp_path, gen2_data):
+    # The supervisor stores these from /api/summary for the Library cards and the Statistics comparison.
+    red, red_store = gen1_adventure(tmp_path)
+    gold, gold_store = gen2_adventure(tmp_path, gen2_data)
+    try:
+        gen1, gen2 = (TestClient(create_app(emu, store)).get('/api/summary').json()['collection']
+                      for emu, store in ((red, red_store), (gold, gold_store)))
+    finally:
+        red_store.close()
+        gold_store.close()
+    for figures in (gen1, gen2):
+        assert set(figures) == {'registered', 'dex_total', 'shinies_held', 'league_wins', 'level100_species'}
+        assert all(isinstance(value, int) for value in figures.values()), figures
+    assert (gen1['dex_total'], gen2['dex_total']) == (151, 251)
 
 
 def test_gen2_sales_contest_catches_and_session_trades_reach_the_pages(tmp_path, gen2_data):

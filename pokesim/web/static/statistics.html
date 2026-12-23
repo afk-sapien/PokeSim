@@ -7,6 +7,7 @@
 <meta name="pokesim-sprites" content="${sprite_version}">
 <meta name="pokesim-dex-total" content="${dex_total}">
 <script src="${game_base}/static/routes.js"></script>
+<script src="${game_base}/static/types.js?v=glow-1"></script>
 <script src="${game_base}/static/panel.js?v=panel-4"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#DDDAD0" media="(prefers-color-scheme: light)">
@@ -16,8 +17,9 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
-<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=goals-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/stats-pages.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/stats-overview.css?v=switches-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="stats">
@@ -31,90 +33,155 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </div>
 </header>
 
-<main id="main" class="shell">
-<header class="identity page-head">
-<div class="who"><p class="micro">Adventure records</p><h1>Adventure stats</h1><p class="lede">Your collection, your travels, and the strength built along the way.</p></div>
+<main id="main" class="shell ov" data-dex-total="${dex_total}" data-badge-total="${badge_total}">
+<header class="stats-head">
+<h1>Adventure stats</h1>
+<nav class="filters" aria-label="Stats pages"><a href="${game_base}/stats" aria-current="page">Overview</a><a href="${game_base}/stats/pokemon">Pokémon</a><a href="${game_base}/stats/items">Items</a></nav>
+<p><span id="ov-subline">${adventure_name}</span><span class="stats-status" id="statistics-status" role="status">Opening adventure stats…</span></p>
 </header>
 
-<nav class="journal-pages" aria-label="Stats pages"><a href="${game_base}/stats" aria-current="page">Overview</a><a href="${game_base}/stats/pokemon">Pokémon</a><a href="${game_base}/stats/items">Items</a></nav>
-
-<section class="statistics-section" aria-labelledby="collection-records-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="collection-records-heading">Overview</h2></div>
-<div class="collection-records stats-overview progress-panel">
-<div><span class="micro">Playtime</span><strong class="readout" id="stats-playtime">—</strong><span class="note">Simulated hours, excluding pauses</span></div>
-<div><span class="micro">League wins</span><strong class="readout" id="stats-league">—</strong><span class="note">Elite Four and Champion runs</span></div>
-<div><span class="micro">Pokémon held</span><strong class="readout" id="stats-held">—</strong><span class="note">Party and every PC box</span></div>
-<div><span class="micro" id="stats-caught-label">Catches tracked</span><strong class="readout" id="stats-caught">—</strong><span class="note" id="stats-caught-note"></span></div>
-<div><span class="micro">Perfect finds</span><strong class="readout" id="stats-perfect">—</strong><span class="note" id="stats-perfect-note"></span></div>
-<div><span class="micro" id="stats-shiny-label">Shinies acquired</span><strong class="readout" id="stats-shiny-acquired">—</strong><span class="note" id="stats-shiny-note">Tracked catches and custom gifts</span></div>
+<section class="ov-sec" id="stats-now" aria-labelledby="stats-now-heading">
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="stats-now-heading">Right now</h2><span class="ov-label" id="stats-playback">Connecting</span></div>
+<div class="ov-panel ov-now">
+<div class="ov-goal">
+<p class="ov-health" id="stats-health" data-health="off"><i class="ov-lamp" aria-hidden="true"></i><span id="stats-health-text">Connecting to the adventure.</span></p>
+<h3 class="ov-px ov-px32" id="stats-goal">—</h3>
+<div class="ov-meter-row" id="stats-goal-meter-row" hidden><div class="ov-meter" id="stats-goal-meter" role="meter" aria-valuemin="0"><i></i></div><span class="ov-px ov-px16 ov-num" id="stats-goal-meter-value"></span></div>
+<p class="ov-goal-note" id="stats-goal-detail"></p>
+<dl>
+<div id="stats-place-row"><dt id="stats-place-label">Where</dt><dd id="stats-place">Not known yet</dd></div>
+<div id="stats-hunt" hidden><dt>Hunting</dt><dd id="stats-hunt-title"></dd></div>
+<div id="stats-hunt-where-row" hidden><dt>Where</dt><dd id="stats-hunt-where"></dd></div>
+<div id="stats-hunt-count-row" hidden><dt>Search</dt><dd id="stats-hunt-count"></dd></div>
+<div id="stats-achievement-row" hidden><dt>Last achievement</dt><dd id="stats-achievement"></dd></div>
+</dl>
 </div>
-<p class="note" id="stats-wild-dv-note" hidden>Wild grass and cave encounters cannot be shiny or perfect in Red, Blue and Yellow. Fishing, gifts and trades can.</p>
+<div class="ov-party-wrap" id="stats-party-section">
+<div class="ov-party-head"><h3 class="ov-px ov-px16">Party</h3><span class="ov-label" id="stats-party-count">—</span></div>
+<ul class="ov-party" id="stats-party"><li class="ov-party-empty">The first partner will appear here.</li></ul>
+</div>
+</div>
 </section>
 
-<section class="statistics-section" aria-labelledby="milestone-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="milestone-heading">Milestones</h2><span class="micro">Simulated playtime</span></div>
-<div class="progress-panel" id="milestone-list"><div class="milestone-row"><span>First badge</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>All badges</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>First Champion victory</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>All ${dex_total} registered</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>First level 100</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>First shiny acquired</span><strong>—</strong><span class="note"></span></div><div class="milestone-row"><span>First perfect acquired</span><strong>—</strong><span class="note"></span></div></div>
-<p class="note">First recorded dates are the earliest evidence available. Unknown times are never estimated.</p>
-</section>
-<section class="statistics-section" aria-labelledby="recent-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="recent-heading">Recent progress</h2><label class="stats-period"><span class="vh">Recent progress period</span><select id="recent-period"><option value="day">Last 24 hours</option><option value="week">Last 7 days</option></select></label></div>
-<div class="progress-panel stats-recent" id="recent-list"></div><p class="note" id="recent-note"></p>
-</section>
-<section class="statistics-section" aria-labelledby="highlights-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="highlights-heading">Collection highlights</h2><span class="micro">Currently held</span></div>
-<div class="stats-highlights" id="stats-highlights"></div>
-</section>
-<section class="statistics-section" id="collection-details" aria-labelledby="collection-details-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="collection-details-heading">Collection details</h2></div>
-<div class="collection-records progress-panel">
-<div><span class="micro">Shinies seen</span><strong class="readout" id="stats-shiny-seen">—</strong><span class="note">Wild encounters tracked</span></div>
-<div id="stats-shiny-held-cell"><span class="micro">Shinies held</span><strong class="readout" id="stats-shiny-held">—</strong><span class="note">Currently in the party and PC</span></div>
-<div><span class="micro">Perfect Pokémon held</span><strong class="readout" id="stats-perfect-held">—</strong><span class="note">Currently in the party and PC</span></div>
-<div><span class="micro">Catches per hour</span><strong class="readout" id="stats-catch-pace">—</strong><span class="note" id="stats-catch-pace-note"></span></div>
-<div><span class="micro">Wild encounters per catch</span><strong class="readout" id="stats-per-catch">—</strong><span class="note">Since encounter counting began</span></div>
-</div></section>
-<section class="statistics-section" id="shiny-log" aria-labelledby="shiny-log-heading" hidden>
-<div class="column-head"><h2 class="legend legend--ink" id="shiny-log-heading">Shiny log</h2><span class="micro" id="shiny-log-count">Newest first</span></div>
-<ul class="shiny-species" id="shiny-species" aria-label="Shinies by species"></ul>
-<ol class="progress-panel" id="shiny-log-list"></ol>
-<button type="button" id="shiny-log-more" class="key load-more" hidden>Older shinies ↓</button>
-</section>
-<section class="statistics-section" id="activity-details" aria-labelledby="activity-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="activity-heading">Activity</h2></div>
-<div class="progress-panel stats-activity" id="activity-list"></div><p class="note" id="activity-note"></p>
-</section>
-<section class="statistics-section" id="tally-details" aria-labelledby="tally-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="tally-heading">Battles and moments</h2><span class="micro">Whole adventure</span></div>
-<div class="progress-panel stats-activity" id="tally-list"></div><p class="note" id="tally-note"></p>
-</section>
-<section class="statistics-section" id="money-details" aria-labelledby="money-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="money-heading">Money earned and spent</h2></div>
-<div class="progress-panel stats-activity" id="money-list"></div><p class="note" id="money-note"></p>
-</section>
-<section class="statistics-section" id="goal-details" aria-labelledby="goal-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="goal-heading">What the bot is working on</h2></div>
-<p id="goal-current"></p>
-<h3 class="micro">Share of play by goal</h3>
-<ol class="goal-list" id="goal-shares"></ol>
-<h3 class="micro">Recent stand-downs</h3>
-<ol class="goal-list" id="goal-stand-downs"></ol>
-<p class="note" id="goal-note"></p>
-</section>
-<section class="statistics-section progress" id="road" aria-labelledby="road-heading" hidden>
-<div class="column-head"><h2 class="legend legend--ink" id="road-heading">Collection and League history</h2><span class="micro" id="road-span"></span></div>
-<div class="progress-panel" id="road-charts"></div>
+<section class="ov-sec" id="stats-progress" aria-labelledby="stats-progress-heading">
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="stats-progress-heading">The long run</h2><span class="ov-label">Goals still moving first, finished ones below</span></div>
+<div class="ov-panel ov-long" id="stats-long">
+<div id="stats-long-lead"><span class="ov-label">Gym badges</span><div class="ov-fig"><span class="ov-px ov-px40 ov-num">—</span><span class="ov-label">&nbsp;</span></div><div class="ov-meter" aria-hidden="true"><i></i></div><p>&nbsp;</p></div>
+<div id="stats-long-a"><span class="ov-label">League wins</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num" id="stats-league">—</span></div></div>
+<div id="stats-long-b"><span class="ov-label">Simulated playtime</span><div class="ov-fig"><span class="ov-px ov-px24 ov-num" id="stats-playtime">—</span></div><p>Pauses excluded.</p></div>
+<p class="ov-done" id="stats-done"></p>
+</div>
 </section>
 
-<p class="note" id="statistics-status" role="status">Opening adventure stats…</p>
-<p class="micro" id="statistics-window"></p>
-<div id="statistics-charts"></div>
-<section class="statistics-section" id="event-returns" hidden aria-labelledby="event-returns-heading"><div class="column-head"><h2 class="legend legend--ink" id="event-returns-heading">Return visits &amp; gifts</h2><span class="micro" id="event-return-summary"></span></div><div class="return-grid" id="event-return-list"></div></section>
-<section class="statistics-section" id="marathon-records" aria-labelledby="marathon-heading">
-<div class="column-head"><h2 class="legend legend--ink" id="marathon-heading">${marathon_name}</h2><span class="micro">Game time</span></div>
-<div class="progress-panel marathon-records">
-<div><span class="micro">Personal best</span><strong class="readout" id="marathon-best">No finish yet</strong></div>
-<div><span class="micro">Current attempt</span><strong class="readout" id="marathon-current">Not racing</strong><span class="note" id="marathon-checkpoints"></span></div>
-<div><span class="micro">Last attempt</span><strong class="readout" id="marathon-last">No attempts yet</strong><span class="note" id="marathon-result"></span></div>
+<section class="ov-sec" id="stats-recent" aria-labelledby="recent-heading">
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="recent-heading">Lately</h2>
+<div class="segmented" role="group" aria-label="Period" id="recent-period"><button type="button" data-period="day" aria-pressed="false">24 hours</button><button type="button" data-period="week" aria-pressed="true">7 days</button><button type="button" data-period="month" aria-pressed="false">30 days</button><button type="button" data-period="last" aria-pressed="false" hidden>Since last visit</button></div>
+</div>
+<div class="ov-panel ov-recent">
+<div class="ov-feed">
+<div class="ov-sub-head"><span>Notable moments</span><a href="${game_base}/journal">Open the journal</a></div>
+<ol id="recent-moments" aria-label="Moments from this period"></ol>
+<p class="ov-empty" id="recent-moments-empty" hidden></p>
+</div>
+<div>
+<div class="ov-sub-head"><span id="recent-title">Totals for the last 7 days</span><span id="recent-against">against the 7 days before</span></div>
+<ul id="recent-list"></ul>
+</div>
+</div>
+<p class="ov-note" id="recent-note"></p>
+</section>
+
+<section class="ov-sec" id="collection-details" aria-labelledby="collection-details-heading">
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="collection-details-heading">Rare finds</h2><span class="ov-label">Held means in the party or a PC box now</span></div>
+<div class="ov-panel ov-rare">
+<section aria-labelledby="rare-shiny-heading" id="rare-shiny">
+<h3 class="ov-px ov-px16" id="rare-shiny-heading">Shinies</h3>
+<div class="ov-figs">
+<div id="stats-shiny-seen-cell"><span class="ov-px ov-px24 ov-num" id="stats-shiny-seen">—</span><span class="ov-label">seen</span></div>
+<div id="stats-shiny-acquired-cell"><span class="ov-px ov-px24 ov-num" id="stats-shiny-acquired">—</span><span class="ov-label" id="stats-shiny-label">acquired</span></div>
+<div class="is-lead" id="stats-shiny-held-cell"><span class="ov-px ov-px24 ov-num" id="stats-shiny-held">—</span><span class="ov-label">held</span></div>
+</div>
+<ul id="rare-shiny-list"></ul>
+<p class="ov-foot"><span id="stats-wild-dv-note" hidden>In Red, Blue and Yellow only fishing, gifts and trades can be shiny or perfect. </span><span id="rare-shiny-foot"></span></p>
+</section>
+<section aria-labelledby="rare-perfect-heading" id="rare-perfect">
+<h3 class="ov-px ov-px16" id="rare-perfect-heading">Perfect stats</h3>
+<div class="ov-figs">
+<div><span class="ov-px ov-px24 ov-num" id="stats-perfect">—</span><span class="ov-label">found</span></div>
+<div class="is-lead"><span class="ov-px ov-px24 ov-num" id="stats-perfect-held">—</span><span class="ov-label">held</span></div>
+</div>
+<ul id="rare-perfect-list"></ul>
+<p class="ov-foot" id="rare-perfect-foot"></p>
+</section>
+<section aria-labelledby="rare-strong-heading" id="stats-highlights">
+<h3 class="ov-px ov-px16" id="rare-strong-heading">Strongest</h3>
+<div class="ov-figs">
+<div class="is-lead"><span class="ov-px ov-px24 ov-num" id="stats-top-power">—</span><span class="ov-label">top Battle Power</span></div>
+<div><span class="ov-px ov-px24 ov-num" id="stats-at-100">—</span><span class="ov-label">at level 100</span></div>
+</div>
+<ul id="rare-strong-list"></ul>
+<p class="ov-foot" id="rare-strong-foot">Battle Power is level, stats and moves combined.</p>
+</section>
+</div>
+</section>
+
+<section class="ov-sec" id="stats-more" aria-labelledby="more-heading">
+<div class="ov-sec-head"><h2 class="ov-px ov-px16" id="more-heading">More detail</h2><span class="ov-label">Closed until you want it. Each line shows its headline.</span></div>
+<div class="ov-panel ov-more">
+<details id="event-returns" hidden>
+<summary><h3 class="ov-px ov-px16">Return visits and gifts</h3><span class="ov-label" id="event-return-summary"></span></summary>
+<div class="ov-body"><table class="ov-table ov-visits"><thead><tr><th scope="col">Visit</th><th scope="col">Status</th><th scope="col">Steps walked</th><th scope="col" class="ov-r">Remaining</th></tr></thead><tbody id="event-return-list"></tbody></table><p id="event-return-note"></p></div>
+</details>
+<details id="history">
+<summary><h3 class="ov-px ov-px16">History</h3><span class="ov-label" id="history-span"></span></summary>
+<div class="ov-body">
+<div class="ov-chart-bar"><label id="history-picker" hidden><span class="micro">Show</span><select id="history-metric"></select></label><div class="segmented" role="group" aria-label="Chart period" id="history-period"><button type="button" data-range="30" aria-pressed="true">30 days</button><button type="button" data-range="7" aria-pressed="false">7 days</button><button type="button" data-range="all" aria-pressed="false">All</button></div><span class="ov-label ov-dim" id="statistics-window"></span></div>
+<div class="ov-chart" id="history-chart"></div>
+<p id="history-note"></p>
+</div>
+</details>
+<details id="type-details" hidden>
+<summary><h3 class="ov-px ov-px16">Against each type</h3><span class="ov-label" id="type-summary"></span></summary>
+<div class="ov-body"><table class="ov-table ov-types"><thead><tr><th scope="col">Opponent type</th><th scope="col">Best answer held</th><th scope="col" class="ov-r">Power</th><th scope="col" class="ov-r">Best hit</th></tr></thead><tbody id="type-list"></tbody></table><p id="type-note"></p></div>
+</details>
+<details id="shiny-log" hidden>
+<summary><h3 class="ov-px ov-px16">Shiny log</h3><span class="ov-label" id="shiny-log-count"></span></summary>
+<div class="ov-body ov-split">
+<div><h4>By species</h4><table class="ov-table"><thead><tr><th scope="col">Species</th><th scope="col" class="ov-r">Seen</th><th scope="col" class="ov-r">Acquired</th></tr></thead><tbody id="shiny-species"></tbody></table></div>
+<div><h4>Newest first</h4><table class="ov-table"><thead><tr><th scope="col">Species</th><th scope="col">Outcome</th><th scope="col" class="ov-r">Date</th></tr></thead><tbody id="shiny-log-list"></tbody></table>
+<button type="button" id="shiny-log-more" class="key ov-more-button" hidden>Older shinies</button></div>
+</div>
+</details>
+<details id="milestone-details">
+<summary><h3 class="ov-px ov-px16">Milestones</h3><span class="ov-label" id="milestone-summary"></span></summary>
+<div class="ov-body"><table class="ov-table"><thead><tr><th scope="col">Milestone</th><th scope="col" class="ov-r">Playtime</th><th scope="col" class="ov-r">Date</th></tr></thead><tbody id="milestone-list"></tbody></table>
+<p>Simulated playtime. First recorded dates are the earliest evidence available. Unknown times are never estimated.</p></div>
+</details>
+<details id="catch-details">
+<summary><h3 class="ov-px ov-px16">Collection and catching</h3><span class="ov-label" id="catch-summary"></span></summary>
+<div class="ov-body"><dl class="ov-kv" id="catch-list"></dl><p id="catch-note"></p></div>
+</details>
+<details id="tally-details">
+<summary><h3 class="ov-px ov-px16">Battles and travel</h3><span class="ov-label" id="tally-summary"></span></summary>
+<div class="ov-body"><dl class="ov-kv" id="tally-list"></dl><p id="tally-note"></p></div>
+</details>
+<details id="money-details">
+<summary><h3 class="ov-px ov-px16">Money and time by goal</h3><span class="ov-label" id="money-summary"></span></summary>
+<div class="ov-body ov-split">
+<div><h4>Money</h4><dl class="ov-kv ov-kv--one" id="money-list"></dl><p class="ov-body-note" id="money-note"></p></div>
+<div><h4 id="goal-current">Share of play by goal</h4><table class="ov-table"><tbody id="goal-shares"></tbody></table>
+<h4 class="ov-more-button">Goals paused for later</h4><table class="ov-table"><tbody id="goal-stand-downs"></tbody></table><p class="ov-body-note" id="goal-note"></p></div>
+</div>
+</details>
+<details id="marathon-records">
+<summary><h3 class="ov-px ov-px16">${marathon_name}</h3><span class="ov-label" id="marathon-summary"></span></summary>
+<div class="ov-body"><dl class="ov-kv">
+<div><dt>Personal best</dt><dd id="marathon-best">No finish yet</dd></div>
+<div><dt>Current attempt</dt><dd id="marathon-current">Not racing</dd></div>
+<div><dt>Checkpoints</dt><dd id="marathon-checkpoints">—</dd></div>
+<div><dt>Last attempt</dt><dd id="marathon-last">No attempts yet</dd></div>
+</dl><p>Game time. <span id="marathon-result"></span></p></div>
+</details>
 </div>
 </section>
 </main>
@@ -129,7 +196,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="${game_base}/static/app.js?v=pass2-1"></script>
-<script src="${game_base}/static/progress.js?v=badges-1"></script>
-<script src="${game_base}/static/statistics.js?v=goals-1"></script>
+<script src="${game_base}/static/progress.js?v=r0716b-1"></script>
+<script src="${game_base}/static/statistics.js?v=r0716b-1"></script>
 </body>
 </html>

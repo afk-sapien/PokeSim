@@ -1,5 +1,4 @@
 """The "Extra store items" setting: Goldenrod sells spent one-time evolution items."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -8,15 +7,6 @@ from pokesim import config
 from pokesim.gen2 import store_stock
 from pokesim.gen2.item_sources import PHONE_GIFTS, phone_key
 from pokesim.gen2.standdown import stand_down, standing_down
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture

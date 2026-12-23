@@ -15,8 +15,8 @@
 <link rel="icon" href="${game_base}/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${game_base}/static/fonts/pokesim-panel.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${game_base}/static/tokens.css?v=panel-1">
-<link rel="stylesheet" href="${game_base}/static/panel.css?v=pass2-1">
-<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=pass2-1">
+<link rel="stylesheet" href="${game_base}/static/panel.css?v=switches-1">
+<link rel="stylesheet" href="${game_base}/static/panel-journal.css?v=switches-1">
 <link rel="alternate" type="application/atom+xml" title="pokesim events" href="${game_base}/feed.xml">
 </head>
 <body data-page="journal">
@@ -38,6 +38,7 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 
 <section class="journal" id="journal" aria-labelledby="journal-heading">
 <div class="column-head journal-top"><h2 class="legend legend--ink" id="journal-heading">Adventure history</h2><div class="filters journal-filters" role="group" aria-label="Filter the journal"><button data-filter="highlights" class="active" aria-pressed="true">Highlights</button><button data-filter="team" aria-pressed="false">The team</button><button data-filter="all" aria-pressed="false">Everything</button></div></div>
+<p class="journal-stale" id="journal-stale" role="status" hidden><span>The journal could not refresh, so these entries may be behind.</span><button class="key" id="journal-retry" type="button">Try again</button></p>
 <div class="events log" id="events"><p class="journal-empty">Opening the journal…</p></div>
 <button id="load-more" class="key load-more" hidden>Earlier in the adventure ↓</button>
 </section>

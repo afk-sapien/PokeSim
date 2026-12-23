@@ -4,7 +4,7 @@ Gold, badges_8 rung: on Victory Road the heal spans alternated with 44-frame lea
 each conversation step set the journey goal and returned before the heal could replace it. The nurse
 talk ran under league_will, so the restore never landed in a heal span (#261).
 """
-from tests.test_gen2_battle_start import Cartridge, data, policy_on_route  # noqa: F401
+from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokesim.gen2.policy import Goal
 from pokesim.runtime.policy import PolicyContext

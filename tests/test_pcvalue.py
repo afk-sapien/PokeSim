@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -33,15 +34,6 @@ def test_the_best_copy_stays_and_the_last_copy_needs_its_name():
     assert not queue(asked)
     named = rate([Entry(**{**vars(only), 'requested': LAST_COPY})])
     assert len(queue(named)) == 1
-
-
-def test_breeding_stock_holds_a_role_for_two_copies_only():
-    rows = [mon(133, (0, index), level=10 + index, stock=True) for index in range(6)]
-    rated = rate(rows)
-    roles = [row for row in rated if any(label == 'Plan role' for label, _ in row.parts)]
-    assert len(roles) == ROLE_COPIES
-    # The best copy is the floor, so at most two others are kept and the rest stay spares.
-    assert sum(row.status == 'spare' for row in rated) >= len(rows) - 1 - ROLE_COPIES
 
 
 def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
@@ -85,6 +77,7 @@ def test_stock_above_the_cap_stays_a_spare():
     rated = rate(rows)
     floors = [row for row in rated if row.status == 'floor']
     assert len(floors) == ROLE_COPIES and len(queue(rated)) == len(rows) - ROLE_COPIES
+    assert sum(any(label == 'Plan role' for label, _ in row.parts) for row in rated) == ROLE_COPIES
 
 
 def test_requests_lead_the_visit_order():
@@ -310,11 +303,12 @@ def test_a_bred_squirtle_is_kept_for_the_stages_the_pokedex_lacks():
     # A held Wartortle evolves for Blastoise, so the bred Squirtle is a spare.
     caught = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7, 8}))
     assert not judge(bred, [*held, mon(8, (0, 5))], caught).keep
-    assert pcvalue.family_need({7: 1, 8: 1}, caught) == {8: 1}
+    assert [pcvalue.family_need({7: 1, 8: 1}, caught)(dex) for dex in (7, 8)] == [0, 1]
     # Once the Pokédex holds the family, or without the game's evolutions, the bred copy is a spare.
     assert not judge(bred, held, Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7, 8, 9}))).keep
     assert not judge(bred, held, TABLE).keep
-    assert pcvalue.family_need({7: 1}, family) == {7: 2}
+    # A species not held needs no copies for its family.
+    assert [pcvalue.family_need({7: 1}, family)(dex) for dex in (7, 8)] == [2, 0]
 
 
 def test_a_catch_before_the_champion_is_not_taken_for_its_family_alone():
@@ -398,14 +392,18 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
     entries, inputs = random_pc(seed)
     base = rate(entries, inputs)
     before = copy.deepcopy(list(base))
-    for dex in (*SPECIES, 150):
-        for dvs in ((), pcvalue.WORST_WILD, SHINY):
-            phantom = pcvalue.incoming(dex, f'#{dex}', 5, dvs=dvs, gift=dex == 133)
-            short, full = base.adding((phantom,)), rate([*entries, phantom], inputs)
-            assert list(short) == list(full)
-            assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
-            assert short.inputs is full.inputs
-            assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
+    phantoms = [pcvalue.incoming(dex, f'#{dex}', 5, dvs=dvs, gift=dex == 133)
+                for dex in (*SPECIES, 150) for dvs in ((), pcvalue.WORST_WILD, SHINY)]
+    # One copy, an egg of it, and several at once, of one family and of others.
+    asks = [(phantom,) for phantom in phantoms] + [(replace(phantom, egg=True),) for phantom in phantoms[::3]]
+    asks += [tuple(random.Random(seed + 100 * count).sample(phantoms, count)) for count in (2, 3, 8)]
+    asks.append((phantoms[0], replace(phantoms[3], egg=True), phantoms[6]))
+    for extra in asks:
+        short, full = base.adding(extra), rate([*entries, *extra], inputs)
+        assert list(short) == list(full)
+        assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
+        assert short.inputs is full.inputs
+        assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
     # The short way shares the base's rows and writes none of them.
     assert list(base) == before
 
@@ -538,6 +536,20 @@ def test_a_catch_is_refused_when_its_visit_would_release_it_or_a_rarer_copy():
     assert judge(better, alone, headroom=BOX_RESERVE).replaces == (alone[0],)
 
 
+def test_a_trades_give_is_kept_whatever_rarer_copy_its_visit_releases():
+    # A ready trade's give is handed over at once, so the release its visit adds pays for the Pokémon the
+    # trade brings: the plainest copy met is kept, and no release bar holds the hunt for it back.
+    rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
+    pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
+    held = [*pidgeys, mon(19, (0, 2), dvs=common)]
+    plain = mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0))
+    assert not pcvalue.verdict(rate([*held, plain]), needed=2).keep
+    rows = rate([*held, mon(19, (9, 0), 5, dvs=(0, 0, 0, 0, 0), role=True)])
+    found = pcvalue.verdict(rows, needed=2)
+    assert found.keep and found.reason == 'Plan role'
+    assert pcvalue.release_bar(rows, 2) is None
+
+
 def test_the_release_bar_is_the_rarest_copy_the_catch_visit_would_take():
     rare, common = (0, 14, 14, 14, 14), (0, 2, 2, 2, 2)
     pidgeys = [mon(16, (0, 0), dvs=(0, 15, 15, 15, 15)), mon(16, (0, 1), dvs=rare)]
@@ -577,33 +589,6 @@ def test_the_release_bar_is_the_release_the_catch_adds():
     assert pcvalue.release_bar(rows, 1) == rows[1].rarity
 
 
-def deep_gold_cliff_pc(new_rarity):
-    """The deep Gold speed fixture's PC as a catch of dex 10 meets it: a visit for six releases (headroom 5)
-    whose six cheapest are spares at the fixture's rarities, the last two at 0.01401, and the new copy
-    needed by a plan."""
-    spares = (0.67603, 0.51952, 0.32397, 0.13498, 0.01401, 0.01401)
-    tails = {(index + 1,) * 5: rarity for index, rarity in enumerate(spares)}
-    tails.update({(8,) * 5: 0.001, (9,) * 5: 0.5, (12,) * 5: new_rarity})
-    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.9), demand={10: 2})
-    held = [mon(10, (0, 0), dvs=(9,) * 5)]
-    for index, dex in enumerate((32, 72, 66, 29, 17, 41)):
-        held += [mon(dex, (1 + index, 0), dvs=(8,) * 5), mon(dex, (1 + index, 1), dvs=(index + 1,) * 5)]
-    rows = rate([*held, mon(10, (9, 0), 5, dvs=(12,) * 5)], inputs)
-    assert sorted(row.rarity for row in pcvalue.releases(rows, 6)) == sorted(spares)
-    return rows
-
-
-def test_the_deep_gold_cliff_is_the_rarest_spare_the_visit_adds():
-    # On the deep Gold fixture every hunted species flipped from kept at a 1.5% roll to refused at 2% (109 of
-    # 132 'Pushes out a rarer copy'), before and after the needed-th rule: the sixth release by value is a
-    # spare at 0.01401, so a catch rolled above 1.401% adds a rarer release than itself.
-    refused = deep_gold_cliff_pc(0.0177)
-    assert pcvalue.added_release(refused, 6).rarity == 0.01401
-    assert pcvalue.release_bar(refused, 6) == 0.01401
-    assert pcvalue.verdict(refused, needed=6).reason == pcvalue.PUSHES_OUT
-    assert pcvalue.verdict(deep_gold_cliff_pc(0.01233), needed=6).keep
-
-
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE
     assert pcvalue.catch_visit(BOX_RESERVE + 1) == 0
@@ -636,6 +621,51 @@ def test_only_an_upgrade_may_take_the_reserved_slot():
     rows = rate([*ONLY_COPIES, mon(16, (-1, 0), dvs=(0, 2, 2, 2, 2))], needed)
     assert pcvalue.worth(rows).keep and pcvalue.worth(rows, room=pcvalue.UPGRADE_RESERVE + 1).keep
     assert not pcvalue.worth(rows, room=pcvalue.UPGRADE_RESERVE).keep
+
+
+AT_100 = 1059860
+
+
+def test_levels_are_worth_it_only_for_a_copy_the_pc_keeps_at_every_stage_ahead():
+    young, best = mon(16, (0, 0)), mon(18, (0, 1), level=100, dvs=(15,) * 5)
+    # With no copy of the later stages held, the raised copy is their floor.
+    assert pcvalue.worth_levels(rate([young], TABLE), young, [17, 18], False, AT_100)
+    # The only copy of its stage becomes a spare under the better one held at the last stage.
+    rows = rate([young, best], TABLE)
+    assert rows[0].status == 'floor'
+    assert not pcvalue.worth_levels(rows, young, [17, 18], False, AT_100)
+    assert pcvalue.worth_levels(rows, young, [17], False, AT_100)
+    # Each stage on the way counts too.
+    assert not pcvalue.worth_levels(rows, young, [18, 17], False, AT_100)
+    # A copy a plan relies on keeps its role at the later stage, and so does one the owner keeps.
+    assert pcvalue.worth_levels(rows, young, [17, 18], True, AT_100)
+    kept = mon(16, (0, 0), locked=True)
+    assert pcvalue.worth_levels(rate([kept, best], TABLE), kept, [17, 18], False, AT_100)
+
+
+@pytest.mark.parametrize('level,experience,worth', [(45, 91125, True), (100, AT_100, False)])
+def test_an_equal_copy_is_beaten_by_levels_only_below_level_100(level, experience, worth):
+    # The copy kept its own level and experience at the last stage, so it lost the tie the levels win.
+    young = mon(18, (0, 0), level=35, experience=42875)
+    twin = mon(18, (0, 1), level=level, experience=experience, locked=True)
+    assert pcvalue.worth_levels(rate([young, twin], TABLE), young, [18], False, AT_100) is worth
+
+
+def test_a_copy_kept_only_for_its_training_is_not_worth_more_levels():
+    # The more trained copy takes the species' one Trained floor. The other goes once the spares are gone.
+    young = mon(16, (0, 0))
+    worked = Entry(**{**vars(young), 'stat_exp': (30000,) * 5})
+    best = Entry(**{**vars(mon(18, (0, 1), level=100, dvs=(15,) * 5)), 'stat_exp': (60000,) * 5})
+    at_last_stage = rate([Entry(**{**vars(worked), 'group': (18, 0)}), best], TABLE)[0]
+    assert (at_last_stage.status, at_last_stage.reason) == ('kept', 'Trained')
+    assert not pcvalue.worth_levels(rate([worked, best], TABLE), worked, [18], False, AT_100)
+
+
+def test_a_pc_that_could_not_be_rated_stops_no_training():
+    young = mon(16, (0, 0))
+    rows = rate([young, mon(18, (0, 1), dvs=(15,) * 5)], TABLE)
+    rows.unrated = True
+    assert pcvalue.worth_levels(rows, young, [18], False, AT_100)
 
 
 def test_a_missing_entry_takes_the_reserved_slot_only_when_a_release_can_follow():

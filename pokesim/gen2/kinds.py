@@ -22,6 +22,8 @@ class Kind(Rules):
     """A Gen II goal kind's rules."""
     # The tier progress_events files the goal's rows under.
     tier = ''
+    # What a hunt of the kind looks for: 'catch', a 'better' copy or a 'shiny' (standdown.hunt).
+    aim = 'catch'
     # A Gen II record names no kind of its own, and a hunt target's ``method`` is its encounter method,
     # a param like any other.
     spec_fields = frozenset()
@@ -147,6 +149,7 @@ class Activity(Kind):
 class Quality(Activity):
     """A better-DV hunt, which ends at its first better copy of its species."""
     kind = 'postgame.quality'
+    aim = 'better'
     # The chance and F its price wrote when it was picked (postgame.choose) are run fields too.
     run = Activity.run | {'seen', 'caught', 'better', 'counted', 'tail', 'hunt_chance', 'hunt_F'}
 
@@ -195,6 +198,7 @@ class Quality(Activity):
 class Shiny(Activity):
     """A shiny session on one grass map, which runs until it meets a shiny or stalls."""
     kind = 'postgame.shiny'
+    aim = 'shiny'
     run = Activity.run | {'encounters', 'in_battle', 'asked', 'counted'}
 
     def search_row(self, activity):

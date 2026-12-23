@@ -75,14 +75,13 @@ def test_view_only_live_popup_shows_the_lock_state_without_the_toggle(page, game
     expect(dialog.locator('.lock-toggle')).to_have_count(0)
 
 
-@pytest.mark.parametrize('width,height', [(1280, 900), (390, 844)])
-def test_gen2_party_member_shows_hidden_power_and_held_item(page, game, width, height):
+def test_gen2_party_member_shows_hidden_power_and_held_item(page, game):
     url, *_ = game
     live = page.request.get(url + '/api/state').json()['game']['party'][0]
     payload = gen2_payload()
     payload['party'][0].update(species=live['species'], nick=live['nick'])
     page.route(re.compile(r'/api/pokedex/status\?view=party$'), lambda route: route.fulfill(json=payload))
-    page.set_viewport_size({'width': width, 'height': height})
+    page.set_viewport_size({'width': 1280, 'height': 900})
     page.goto(url)
     page.get_by_role('button', name='View LEAF details').click()
     dialog = page.locator('#mon-detail')
@@ -102,13 +101,12 @@ def test_popup_closes_when_the_partner_leaves_the_slot(page, game):
     expect(page.locator('#mon-detail')).to_be_hidden()
 
 
-@pytest.mark.parametrize('width,height', [(1280, 900), (390, 844)])
-def test_live_party_popup_shows_stats_and_potential_power_from_the_live_record(page, game, width, height):
+def test_live_party_popup_shows_stats_and_potential_power_from_the_live_record(page, game):
     url, _, emu, _ = game
     emu.snapshot = replace(emu.snapshot, party=(replace(emu.snapshot.party[0], moves=(33, 45), pp=(35, 40), max_pp=(35, 40)),))
     # The PC's party record never arrives, so the popup draws from the Live state alone.
     page.route(re.compile(r'/api/pokedex/status\?view=party$'), lambda route: None)
-    page.set_viewport_size({'width': width, 'height': height})
+    page.set_viewport_size({'width': 1280, 'height': 900})
     page.goto(url)
     page.get_by_role('button', name='View LEAF details').click()
     dialog = page.get_by_role('dialog', name='LEAF')

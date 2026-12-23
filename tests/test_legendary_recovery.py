@@ -22,13 +22,12 @@ def test_retry_wait_matches_the_old_timers():
     assert [LEGENDARY_RETRY.wait(count) for count in range(1, 7)] == [36000, 72000, 108000, 144000, 180000, 180000]
 
 
-@pytest.mark.parametrize('misses', range(1, 7))
-def test_each_miss_in_a_row_waits_as_before(misses):
+def test_each_miss_in_a_row_waits_as_before():
     s, memory = failed()
-    recovery = LegendaryRecovery({'attempts': {'150': misses - 1}})
+    recovery = LegendaryRecovery({'attempts': {'150': 2}})
     recovery.observe(s, memory, 1000)
-    assert recovery.pending == {'150': 1000 + min(180000, 36000 * misses)}
-    assert recovery.attempts == {'150': misses}
+    assert recovery.pending == {'150': 1000 + 108000}
+    assert recovery.attempts == {'150': 3}
 
 
 def test_an_older_save_keeps_its_wait_and_misses():

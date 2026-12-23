@@ -65,7 +65,7 @@ def started(supervisor, gate):
     return aid, supervisor.child(aid)
 
 
-def answering(child, location='Pallet Town'):
+def answering(child):
     """Make the fake worker answer like a live game whose frame count keeps going up."""
     frames = iter(range(100, 100000, 60))
 
@@ -73,10 +73,12 @@ def answering(child, location='Pallet Town'):
         if path == '/api/summary':
             frame = next(frames)
             return {'speed': 1, 'frame': frame, 'performance': {'frames': frame},
-                    'game': {'map_name': child.location, 'playtime': frame // 60}}
+                    'game': {'map_name': 'Pallet Town', 'playtime': frame // 60}, 'manual_mode': child.manual,
+                    'play_clock': {'seconds': child.played + frame // 60, 'lower_bound': True},
+                    **({'collection': child.figures} if child.figures else {})}
         return {'ok': True}
 
-    child.location = location
+    child.manual, child.played, child.figures = False, 7200, None
     child.request = request
     child.pace = SimpleNamespace(observe=lambda value: None)
 
@@ -96,7 +98,7 @@ def in_thread(target, *args):
 
 def test_a_stuck_check_does_not_hold_up_another_workers_check(supervisor, gate):
     (stuck_id, stuck), (live_id, live) = started(supervisor, gate), started(supervisor, gate)
-    answering(live, 'Viridian City')
+    answering(live)
     hung, asked = threading.Event(), []
 
     def hangs(method, path, data=None, timeout=None):
@@ -109,15 +111,15 @@ def test_a_stuck_check_does_not_hold_up_another_workers_check(supervisor, gate):
     stuck.request = hangs
     try:
         supervisor.check_all(list(supervisor.children.items()))
-        assert supervisor.registry.adventure(live_id)['summary']['activity'] == 'Viridian City'
+        assert supervisor.registry.adventure(live_id)['summary']['manual_mode'] is False
         # The stuck check is held until this test lets it go, so a pass that waited for it would
         # find it done. How long the pass took is not judged, since a slow runner takes longer.
         assert not supervisor.checks[stuck_id].done()
         # The next pass leaves the stuck check alone and checks the live worker again.
-        live.location = 'Route 2'
+        live.manual = True
         supervisor.check_all(list(supervisor.children.items()))
         assert asked == ['/healthz']
-        assert supervisor.registry.adventure(live_id)['summary']['activity'] == 'Route 2'
+        assert supervisor.registry.adventure(live_id)['summary']['manual_mode'] is True
     finally:
         hung.set()
     supervisor.checks[stuck_id].result(timeout=5)
@@ -136,15 +138,68 @@ def test_the_summary_is_written_only_when_what_the_library_shows_changes(supervi
     monkeypatch.setattr(supervisor.registry, 'update', counted)
     for _ in range(3):
         supervisor.check(aid, child)
-    assert len(writes) == 1 and writes[0]['activity'] == 'Pallet Town'
-    assert 'frame' not in writes[0] and 'playtime' not in writes[0]
-    child.location = 'Route 1'
+    assert len(writes) == 1
+    # The place changes all the time and no page reads it from here, so it writes nothing.
+    assert set(writes[0]) == {'paused', 'manual_mode', 'trading', 'stalled', 'settings_errors'}
+    child.manual = True
     supervisor.check(aid, child)
     supervisor.check(aid, child)
-    assert len(writes) == 2
-    assert [row['message'] for row in writes[1]['recent_activity']] == ['Route 1', 'Pallet Town']
+    assert len(writes) == 2 and writes[1]['manual_mode'] is True
     # The monitor still saw every frame, it only kept them out of the registry.
     assert child.watch[1]['frame'] == 100 + 60 * 4
+
+
+def test_the_collection_figures_are_stored_by_the_hour_and_outlast_a_stop(supervisor, gate, monkeypatch):
+    aid, child = started(supervisor, gate)
+    answering(child)
+    child.figures = {'registered': 40, 'dex_total': 151, 'shinies_held': 1, 'league_wins': 2, 'level100_species': 3}
+    # The play clock is stored in whole hours beside them, with whether it is only a lower bound.
+    figures = {**child.figures, 'played_hours': 2, 'played_at_least': True}
+    clock = [7 * 3600 + 1200.0]
+    monkeypatch.setattr(supervisor_module.time, 'time', lambda: clock[0])
+    supervisor.check(aid, child)
+    stored = supervisor.registry.adventure(aid)['summary']['collection']
+    assert stored == {**figures, 'as_of': 7 * 3600}
+    writes = []
+    update = supervisor.registry.update
+    monkeypatch.setattr(supervisor.registry, 'update', lambda adventure_id, **values: writes.append(values) or update(adventure_id, **values))
+    # The same figures later in the hour write nothing, and the next hour moves the date once.
+    clock[0] += 1800
+    supervisor.check(aid, child)
+    assert not writes
+    clock[0] += 3600
+    supervisor.check(aid, child)
+    assert [values['summary']['collection']['as_of'] for values in writes] == [8 * 3600]
+    # An hour of play writes once too.
+    child.played += 3600
+    supervisor.check(aid, child)
+    supervisor.check(aid, child)
+    assert [values['summary']['collection']['played_hours'] for values in writes] == [2, 3]
+    figures['played_hours'] = 3
+    # A worker that has not read its game yet sends no figures, and its clock may not be the save's
+    # yet, so the last ones stay.
+    child.figures, child.played = None, 0
+    supervisor.check(aid, child)
+    assert supervisor.registry.adventure(aid)['summary']['collection'] == {**figures, 'as_of': 8 * 3600}
+    # A stop message replaces the summary and keeps them, so a stopped adventure still shows them.
+    supervisor.registry.update(aid, summary={'message': 'Stopped'})
+    assert supervisor.registry.adventure(aid)['summary'] == {'message': 'Stopped', 'collection': {**figures, 'as_of': 8 * 3600}}
+
+
+def test_a_stopped_adventures_hours_are_there_after_the_database_is_reopened(supervisor, gate, tmp_path):
+    aid, child = started(supervisor, gate)
+    answering(child)
+    child.figures = {'registered': 40}
+    supervisor.check(aid, child)
+    supervisor.stop(aid)
+    supervisor.registry.close()
+    reopened = Registry(tmp_path)
+    try:
+        row = reopened.adventure(aid)
+    finally:
+        reopened.close()
+    figures = row['summary']['collection']
+    assert row['state'] == 'stopped' and (figures['played_hours'], figures['played_at_least']) == (2, True)
 
 
 def test_a_starts_download_leaves_the_admission_lock_free(supervisor, gate):

@@ -11,6 +11,12 @@ from .state import kv
 KEY = 'mew-returns-v1'
 
 
+def eligible(store, snapshot):
+    """Whether this game has had its first Mew and a League win, so walking brings the next one."""
+    from .policies.collection import champion
+    return bool(store.get('pokesim-mew-v1') or 151 in snapshot.owned) and champion(snapshot)
+
+
 def observe(store, snapshot):
     walking = store.get(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not walking.get('available'):
@@ -19,16 +25,14 @@ def observe(store, snapshot):
     every = getattr(config, 'MEW_RETURN_STEPS', 1000000) if getattr(config, 'MEW_EVENT', False) else 0
     stored = store.get(KEY)
     value = stored
-    initial = bool(store.get('pokesim-mew-v1') or 151 in snapshot.owned)
-    from .policies.collection import champion
-    eligible = initial and champion(snapshot)
+    earned = eligible(store, snapshot)
     if value is None:
-        if not eligible:
+        if not earned:
             return
         value = {'interval': every, 'next_at': total + every, 'armed_after_win': None}
     elif value['interval'] != every:
         value = {**value, 'interval': every, 'next_at': total + every, 'armed_after_win': None}
-    if (every and eligible and value['armed_after_win'] is None and value['next_at'] is not None
+    if (every and earned and value['armed_after_win'] is None and value['next_at'] is not None
             and total >= value['next_at']):
         with store.reading() as db:
             value = {**value, 'armed_after_win': rewards.championship_count(rewards.ledger(db))}

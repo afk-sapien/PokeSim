@@ -147,6 +147,68 @@
     return `<button type="button" class="${classes}" data-${attr}="${esc(id)}"${state} aria-label="${label}"><span class="pc-slot">${esc(options.slot || place(mon, Number(id) || 0))}</span>${locked ? `<span class="pc-lock" title="Locked: never traded automatically">${lockIcon(true)}</span>` : ''}<span class="plate pc-plate ${types().portraitClass(mon.type_names)}">${sprite(mon, options.sprite)}</span><span class="pc-mon-body"><strong class="pc-name">${esc(mon.nick || mon.name)}</strong><small class="pc-sub">${esc(mon.name)}${level === null ? '' : `, Lv. ${level}`}</small><span class="type-tags">${types().badges(mon.type_names)}</span><span class="pc-tags">${types().shinyBadge(mon)}${ratingBadge(mon)}${options.tags || ''}</span>${reason}</span>${metrics}</button>`
   }
 
+  // Draw a grid from [key, markup] pairs, one element each. While `view` stays the same only the
+  // cards that changed are touched: every other card stays the same node, moved if its place did.
+  // A new view, such as a first visit or another sort, draws the first cards now and the rest over
+  // the next frames, so a full PC does not hold up the paint.
+  const FIRST_CARDS = 40
+  const LATER_CARDS = 80
+  const nextFrame = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0))
+  const painted = new WeakMap()
+  const node = markup => {
+    const template = document.createElement('template')
+    template.innerHTML = markup
+    return template.content.firstElementChild
+  }
+  function paint(grid, cards, view) {
+    const before = painted.get(grid)
+    const now = {view, cards, drawn: cards.length}
+    painted.set(grid, now)
+    grid.removeAttribute?.('aria-busy')
+    if (before?.view === view && grid.children?.length === before.drawn) update(grid, before, cards)
+    else start(grid, now)
+    globalThis.Panel?.fitSprites?.(grid)
+  }
+  function start(grid, now) {
+    const markup = (from, to) => now.cards.slice(from, to).map(card => card[1]).join('')
+    now.drawn = Math.min(FIRST_CARDS, now.cards.length)
+    grid.innerHTML = markup(0, now.drawn)
+    const more = () => {
+      if (painted.get(grid) !== now || now.drawn >= now.cards.length) return
+      const from = now.drawn
+      now.drawn = Math.min(from + LATER_CARDS, now.cards.length)
+      grid.insertAdjacentHTML('beforeend', markup(from, now.drawn))
+      globalThis.Panel?.fitSprites?.(grid)
+      nextFrame(more)
+    }
+    if (now.drawn < now.cards.length) nextFrame(more)
+  }
+  function update(grid, before, cards) {
+    const old = new Map([...grid.children].map((element, index) => [before.cards[index][0], {element, markup: before.cards[index][1]}]))
+    const active = document.activeElement
+    let focused = null
+    const next = cards.map(([key, markup]) => {
+      const was = old.get(key)
+      old.delete(key)
+      const element = was?.markup === markup ? was.element : node(markup)
+      if (was?.element.contains(active)) focused = element
+      if (was && was.element !== element) was.element.replaceWith(element)
+      return element
+    })
+    for (const {element} of old.values()) element.remove()
+    let at = grid.firstElementChild
+    for (const element of next) {
+      // One card that moved down the list is lifted out, not every card after it moved up.
+      if (at && element === at.nextElementSibling) {
+        at.remove()
+        at = element
+      }
+      if (element === at) at = at.nextElementSibling
+      else grid.insertBefore(element, at)
+    }
+    if (focused && document.activeElement !== active) focused.focus({preventScroll: true})
+  }
+
   // Gen I and II split physical and special by type. A move with no power is a status move.
   const SPECIAL_TYPES = new Set(['Fire', 'Water', 'Grass', 'Electric', 'Psychic', 'Ice', 'Dragon', 'Dark'])
   const moveCategory = move => !move.power ? 'Status' : SPECIAL_TYPES.has(move.type) ? 'Special' : 'Physical'
@@ -247,6 +309,9 @@
     return `<a class="dex-open key" aria-label="Stats guide" href="https://github.com/afk-sapien/PokeSim/blob/main/docs/pokemon-stats.md" target="_blank" rel="noopener noreferrer"><span class="key-long">Stats guide</span><span class="key-short">Guide</span></a>${mon.dex && options.dex !== false ? `<a class="dex-open key" href="${base()}/pokedex#${String(mon.dex).padStart(3, '0')}">Pokédex</a>` : ''}`
   }
 
+  // One card of a popup: a header band with an optional note, over its body.
+  const detailCard = (name, title, note, body) => `<section class="pc-card pc-card-${name}"><header class="pc-card-head"><h3 class="micro">${title}</h3>${note}</header>${body}</section>`
+
   // The popup body. Options: sprite (a portrait address from another game), trade (replaces the
   // trade stamp, or false to leave it out), top (HTML shown under the head, such as a pick button)
   // and links (false hides the guide and Pokédex links).
@@ -267,7 +332,6 @@
       + `<div class="pc-detail-id"><p class="micro">${where}${mon.dex ? `, No.${String(mon.dex).padStart(3, '0')}` : ''}</p><h2 id="pc-detail-name">${esc(mon.nick || mon.name)}</h2>`
       + `<p class="pc-detail-line">${line}</p></div><div class="pc-tags pc-detail-tags"><span class="type-tags">${types().badges(mon.type_names)}</span>${tags}</div></div>`
     const section = (title, body, extra = '') => `<section class="pc-detail-section${extra}"><h3 class="micro">${title}</h3>${body}</section>`
-    const card = (name, title, note, body) => `<section class="pc-card pc-card-${name}"><header class="pc-card-head"><h3 class="micro">${title}</h3>${note}</header>${body}</section>`
     const links = options.links === false ? '' : `<div class="pc-detail-links">${detailLinks(mon)}</div>`
     const top = options.top || ''
     if (mon.egg) return head + top + section('Egg', eggFacts(mon)) + '<p class="detail-meta pc-detail-note">Its species, moves and stats appear once it hatches.</p>'
@@ -277,7 +341,7 @@
     const stats = known ? `<table class="individual-stats"><caption class="vh">Stats</caption><thead><tr><th scope="col">Stat</th><th scope="col">Value</th><th scope="col">DV</th><th scope="col">Stat exp.</th></tr></thead><tbody>${labels.map((label, i) => `<tr><th scope="row">${label}</th><td>${mon.calculated_stats?.[label] ?? 'Unavailable'}</td><td>${mon.dvs[Math.min(i, 4)]}</td><td>${mon.stat_exp[Math.min(i, 4)].toLocaleString()}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">Total</th><td>${Number.isFinite(mon.stat_total) ? mon.stat_total.toLocaleString() : 'Unavailable'}</td><td>${formatTotal(mon, 'dvs')}</td><td>${formatTotal(mon, 'stat_exp')}</td></tr></tfoot></table>` : '<p class="detail-meta pc-card-empty">Individual stats are unavailable in this snapshot.</p>'
     return head + top
       + `<div class="pc-detail-summary">${condition ? `<div class="pc-gauges">${condition}</div>` : ''}${readouts(mon)}</div>`
-      + `<div class="pc-detail-grid">${card('moves', 'Moves', count, moveList(mon))}${card('stats', 'Stats', quality, stats)}</div>`
+      + `<div class="pc-detail-grid">${detailCard('moves', 'Moves', count, moveList(mon))}${detailCard('stats', 'Stats', quality, stats)}</div>`
       + links
   }
 
@@ -340,6 +404,6 @@
   })
 
   globalThis.MonGrid = {esc, SORTS, RATINGS, SETTINGS, SETTING_LABELS, sortDefaults, statTotal, sortValue, compare,
-    formatTotal, ratingLabel, ratingBadge, settingBadge, isLocked, lockIcon, lockControl, saveLock, tradeLink, matches, card, detail, detailLinks, tradeState, statPower, toolbar, generation,
+    formatTotal, ratingLabel, ratingBadge, settingBadge, isLocked, lockIcon, lockControl, saveLock, tradeLink, matches, card, paint, detail, detailCard, detailLinks, tradeState, statPower, toolbar, generation,
     orderLabels, bind, apply, filtered}
 })()

@@ -1,21 +1,9 @@
 """A trade that leaves the PC sealed, or older saves behind its barrier, never wedges a Gen II run."""
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.supervision import Supervisor
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def member(species, level, *, box=None, position=0):

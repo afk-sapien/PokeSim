@@ -75,9 +75,13 @@ def test_stats_page_shows_the_marathon_before_any_race(page, game):
         'started_at': None, 'updated_at': None, 'current': {}, 'history': [], 'marathon': {},
         'collection_records': {'shiny': {'available': False, 'seen': None, 'acquired': None, 'held': 2}}}))
     page.goto(url + '/stats')
-    # Arrivals were not counted, so the overview shows the two shinies held rather than "Not tracked".
-    expect(page.locator('#stats-shiny-label')).to_have_text('Shinies held')
-    expect(page.locator('#stats-shiny-acquired')).to_have_text('2')
-    expect(page.locator('#stats-shiny-held-cell')).to_be_hidden()
-    expect(page.locator('#marathon-records')).to_be_visible()
+    # Arrivals were not counted, so Rare finds shows the two shinies held and no "Not tracked" beside them.
+    expect(page.locator('#stats-shiny-held')).to_have_text('2')
+    expect(page.locator('#stats-shiny-acquired-cell')).to_be_hidden()
+    expect(page.locator('#rare-shiny-list')).to_have_text('Arrivals were not counted on this adventure.')
+    # The marathon waits in a closed disclosure that opens on request.
+    marathon = page.locator('#marathon-records')
+    expect(marathon).not_to_have_attribute('hidden', '')
+    marathon.locator('summary').click()
+    expect(page.locator('#marathon-last')).to_be_visible()
     expect(page.locator('#marathon-last')).to_have_text('No attempts yet')

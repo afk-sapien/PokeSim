@@ -86,7 +86,30 @@
       await new Promise(resolve => { write.oncomplete = write.onerror = write.onabort = resolve })
     } catch (_) {}
   }
-  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed}
+  // The adventures this person may open, the same list the switcher shows, for any page that names
+  // them. Null without the switcher: a view link, a standalone install or a page outside an adventure.
+  // Readers within a few seconds of each other share one answer.
+  let listed = null
+  function adventures() {
+    if (!base || !adventureId || !document.querySelector('#adventure-switcher')) return Promise.resolve(null)
+    if (!listed || Date.now() - listed.at > 5000) {
+      const answer = fetch('/api/v1/adventures', {cache: 'no-store'}).then(response => response.ok ? response.json() : null)
+      answer.catch(() => { if (listed?.answer === answer) listed = null })
+      listed = {at: Date.now(), answer}
+    }
+    return listed.answer
+  }
+  // How long ago something happened, from its age in seconds: hours up to two days, then days, and past
+  // about two months the date, so a long-stopped adventure never reads as hundreds of hours.
+  function ago(seconds) {
+    if (seconds < 60) return 'just now'
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
+    if (seconds < 48 * 3600) return `${Math.floor(seconds / 3600)}h ago`
+    if (seconds < 60 * 86400) return `${Math.floor(seconds / 86400)} days ago`
+    const day = new Date(Date.now() - seconds * 1000)
+    return `on ${day.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'})}`
+  }
+  globalThis.PokeSim = {base, adventureId, spriteVersion, sprite, recall, remember, url, fetch: gameFetch, api: request, session, setSpeed, adventures, ago}
   if (!base || !adventureId) return
   document.addEventListener('DOMContentLoaded', async () => {
     const switcher = document.querySelector('#adventure-switcher')
@@ -97,10 +120,10 @@
       location.href = `/games/${encodeURIComponent(switcher.value)}${next}`
     }
     try {
-      const response = await fetch('/api/v1/adventures', {cache: 'no-store'})
-      if (!response.ok) return
-      const {adventures} = await response.json()
-      switcher.replaceChildren(...adventures.filter(game => !game.archived || game.id === adventureId).map(game => {
+      const listing = await adventures()
+      if (!listing) return
+      const {adventures: rows} = listing
+      switcher.replaceChildren(...rows.filter(game => !game.archived || game.id === adventureId).map(game => {
         const option = document.createElement('option')
         option.value = game.id
         option.textContent = `${game.name} (${game.version})`

@@ -247,7 +247,7 @@ def challenges(table, goal):
                                  and (table.challenge is None or goal.title.startswith(table.challenge)))
 
 
-def check(table, owner, goal, fighters, reachable, *, where, inside, center, treatment, title, names,
+def check(table, owner, goal, fighters, reachable, *, where, inside, champion, center, treatment, title, names,
           quiet=False):
     """The boss check before ``goal`` (boss.py): READY, HEAL or UNREADY, and the journal rows it writes.
 
@@ -255,8 +255,10 @@ def check(table, owner, goal, fighters, reachable, *, where, inside, center, tre
     be reached (``reachable``), or, between League rooms (``inside``), when ``treatment`` says the bag
     holds an item that treats it. Otherwise it goes in as it stands, and the journal says so once per
     leg. Each Pokémon Center the party steps into (``center``, at ``where``) starts a leg with fresh
-    trips. ``title`` and ``names`` give the goal's title and the party's names for the journal. A
-    ``quiet`` check writes nothing and leaves a finished heal trip to be written by the next."""
+    trips. Between the rooms of a rematch, with the League won before (``champion``), every lap can go in
+    unready, so its row is low and kept off the feed. ``title`` and ``names`` give the goal's title and
+    the party's names for the journal. A ``quiet`` check writes nothing and leaves a finished heal trip
+    to be written by the next."""
     gate = getattr(owner, 'boss_gate', None)
     if gate is None:
         gate = owner.boss_gate = Gate()
@@ -270,7 +272,8 @@ def check(table, owner, goal, fighters, reachable, *, where, inside, center, tre
     verdict = gate.decide(key, fighters, reachable, where=where, center=center, supply=supply, full=full)
     rows = []
     if verdict == UNREADY and not quiet and gate.note():
-        rows.append(unready_event(title(), fighters, names()))
+        low = {'priority': 1, 'notable': False} if inside and champion else {}
+        rows.append(unready_event(title(), fighters, names()) | low)
     if not quiet and gate.healed():
         rows.append(healed_event(title(), full))
     return verdict, rows

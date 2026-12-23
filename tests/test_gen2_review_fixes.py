@@ -175,16 +175,6 @@ def test_contest_entry_that_never_reaches_the_gate_stands_down(monkeypatch):
     assert 'contest' not in policy.collection and standing_down(policy, contest.CONTEST_KEY)
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    import os
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
-
-
 def rock_case(data, party, items=()):
     flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_TM08_ROCK_SMASH'}
     policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, returned=set(), decisions=1000, clock=1000,
@@ -252,7 +242,7 @@ def test_a_quest_arrival_never_sets_a_task_the_game_refuses(key):
     run = menu_run(goal=SimpleNamespace(key=key), data=SimpleNamespace(items={'EXP_SHARE': 57}))
     run.collection['stone_show'] = [108, 'EVENT_GOT_EVERSTONE_FROM_BILLS_GRANDPA']
     snapshot = SimpleNamespace(party=[mon(74, (249, 0, 0, 0)), mon(16)], stored=[mon(108, box=0, position=3)],
-                               active_box=0, box_counts=(5,) * 14)
+                               active_box=0, box_counts=(5,) * 14, event=lambda flag: False)
     if key == 'collection_release_rock':
         task, waits = FieldMove(0, 'ROCK SMASH'), quests.RELEASE_ROCK_KEY
         run.blocked[task.key()] = run.clock + 100
@@ -345,6 +335,61 @@ def test_flash_never_takes_a_battle_slot_from_the_ace(teaching_policy, real_data
     assert policy.menu == Teach(148, 1)
 
 
+def test_hm05_is_taught_before_the_walk_into_a_dark_cave(teaching_policy, real_data):
+    from pokesim.gen2.menus import FieldMove, Teach
+    policy = teaching_policy
+    policy.journey = lambda snapshot, mem: Goal('legend_trip', 'Walk into Silver Cave', 'SILVER_CAVE_ROOM_1', 1, 1)
+    ace = SimpleNamespace(species=181, egg=False, level=70, moves=(85, 87, 9, 86))
+    natu = SimpleNamespace(species=177, egg=False, level=30, moves=(64, 43, 101, 0))
+    # Both can learn Flash, and the ace keeps its battle moves.
+    assert all(148 in real_data.species[mon.species]['machines'] for mon in (ace, natu))
+    snapshot = teaching_snapshot(real_data, ace, events={'EVENT_GOT_HM05_FLASH'}, badges=255)
+    snapshot.party, snapshot.hall_of_fame_count = (ace, natu), 1
+    snapshot.map = real_data.map_ids['SILVER_CAVE_OUTSIDE']
+    policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
+    assert policy.menu == Teach(148, 1)
+    # Once it knows Flash, it lights the cave on the way in.
+    policy.menu = None
+    natu.moves = (64, 43, 101, 148)
+    snapshot.map, snapshot.flash = real_data.map_ids['SILVER_CAVE_ROOM_1'], False
+    policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
+    assert policy.menu == FieldMove(1, 'FLASH')
+
+
+def test_hm05_never_takes_the_place_of_a_field_move(teaching_policy, real_data):
+    from pokesim.gen2.menus import Teach
+    policy = teaching_policy
+    ace = SimpleNamespace(species=157, egg=False, level=70, moves=(53, 172, 89, 33))
+    mew = SimpleNamespace(species=151, egg=False, level=40, moves=(15, 57, 70, 127))
+    snapshot = teaching_snapshot(real_data, ace, events={'EVENT_GOT_HM05_FLASH'}, badges=255)
+    snapshot.party = (ace, mew)
+    assert 148 in real_data.species[151]['machines']
+    # Every move Mew knows is a field move, so no one has a slot Flash may take.
+    with pytest.raises(Onward):
+        policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
+    assert policy.menu is None
+    # With one battle move among them, that move is the one forgotten.
+    mew.moves = (15, 57, 94, 70)
+    policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
+    assert policy.menu == Teach(148, 1)
+    assert policy.menu.build(SimpleNamespace(data=real_data, party=snapshot.party)).forget_move == 2
+
+
+def test_hm05_with_no_member_that_can_learn_it_leaves_the_cave_dark(teaching_policy, real_data):
+    policy = teaching_policy
+    # The Move Deleter is open, and still nothing is deleted or fetched for Flash.
+    policy.completed['ice_path'] = 1
+    ace = SimpleNamespace(species=157, egg=False, level=70, moves=(53, 172, 57, 70))
+    gyarados = SimpleNamespace(species=130, egg=False, level=40, moves=(44, 82, 43, 0))
+    assert 148 not in real_data.species[130]['machines']
+    snapshot = teaching_snapshot(real_data, ace, events={'EVENT_GOT_HM05_FLASH'}, badges=255)
+    snapshot.party = (ace, gyarados)
+    for _ in range(3):
+        with pytest.raises(Onward):
+            policy.step(PolicyContext(snapshot, policy.clock, ZEROS))
+        assert policy.menu is None and policy.goal.key == 'explore'
+
+
 def test_a_refused_iron_tail_lesson_is_not_asked_for_again_at_once(teaching_policy, real_data):
     from pokesim.gen2.menus import Teach
     policy = teaching_policy
@@ -414,7 +459,8 @@ def test_npc_trade_waits_while_the_party_and_every_box_are_full(monkeypatch):
              for _ in range(6)]
     boxed = SimpleNamespace(species=69, level=5, box=0, position=0, held_item=0, moves=[33], gender='Male', egg=False,
                             trainer_id=1, dvs=(5, 6, 7, 8, 9))
-    snapshot = SimpleNamespace(party=party, stored=[boxed], owned=set(), box_counts=(20,) * 14)
+    snapshot = SimpleNamespace(party=party, stored=[boxed], owned=set(), box_counts=(20,) * 14,
+                               event=lambda flag: False)
     goal = lambda key, *args: SimpleNamespace(key=key)
     mem = SimpleNamespace(memory=object())
     assert npc_trades.journey(policy, snapshot, mem, goal) is None

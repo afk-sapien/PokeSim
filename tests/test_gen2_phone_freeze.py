@@ -1,5 +1,4 @@
 """A phone call that rings while the player walks holds the pad, so the presses it ignores mark no walls."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +6,7 @@ from pokecore.gen2.memory_map import symbols
 from pokecore.gen2.state import script_running
 
 from pokesim.gen2.navigation import Navigator
+from tests.game_data import gen2_game
 
 ROOM = 1
 
@@ -54,11 +54,7 @@ class Banked:
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
 def game(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 # Each state in which the overworld reads no D-pad, by the byte that sets it. A script that waits on a trainer's
