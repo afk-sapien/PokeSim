@@ -625,6 +625,21 @@ class Release(CoreTask):
         return ReleasePokemon(self.position, allow_release=True, **self.options(snapshot))
 
 
+def gives_up(menu):
+    """Whether ``menu`` is a task that ends in a Pokémon given up for good, a release or an in-game trade."""
+    from .npc_trades import Trade
+    return isinstance(menu, (Release, Trade))
+
+
+def drop_menu(policy):
+    """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
+    and any other press at its open question could answer YES."""
+    if gives_up(getattr(policy, 'menu', None)):
+        policy.menu.back_out()
+    else:
+        policy.menu = None
+
+
 @dataclass
 class Forget(CoreTask):
     """Have the Move Deleter remove ``move`` from the party member in ``slot``. Start at its greeting."""

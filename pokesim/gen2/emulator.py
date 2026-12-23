@@ -37,7 +37,8 @@ from .collection import named_on_ladder
 from . import journal
 from ..runtime import same_battle
 from .ledger import balls
-from .policy import Policy, back_out, drop_menu
+from .menus import drop_menu
+from .policy import Policy, back_out
 from .release import headroom
 from pokecore.gen2.ram import BADGES, read_snapshot
 from .store_stock import StoreStock

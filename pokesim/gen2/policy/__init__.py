@@ -19,12 +19,12 @@ from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
                      Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose,
-                     close_pc, restore)
+                     close_pc, drop_menu, gives_up, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
 from .items import ItemPart
-from .menus import MenuPart, drop_menu, gives_up
+from .menus import MenuPart
 from .navigation import NavigationPart
 from .pins import PinPart
 from .reads import Reads

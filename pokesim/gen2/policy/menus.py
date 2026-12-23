@@ -2,22 +2,7 @@
 from __future__ import annotations
 
 from ...runtime.supervision import REFUSED_SHORTCUT
-from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage, block_key
-
-
-def gives_up(menu):
-    """Whether ``menu`` is a task that ends in a Pokémon given up for good, a release or an in-game trade."""
-    from ..npc_trades import Trade
-    return isinstance(menu, (Release, Trade))
-
-
-def drop_menu(policy):
-    """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
-    and any other press at its open question could answer YES."""
-    if gives_up(getattr(policy, 'menu', None)):
-        policy.menu.back_out()
-    else:
-        policy.menu = None
+from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage, block_key, drop_menu
 
 
 class MenuPart:

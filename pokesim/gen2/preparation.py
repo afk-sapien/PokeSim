@@ -4,8 +4,7 @@ from ..trade.preferences import TWIN, answers, apply, stamped, tagged
 from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
-from .menus import ChangeBox, Give, Release, Storage, Take
-from .policy.menus import drop_menu, gives_up
+from .menus import ChangeBox, Give, Release, Storage, Take, drop_menu, gives_up
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
