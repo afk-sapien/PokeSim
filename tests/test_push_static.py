@@ -108,7 +108,8 @@ class Server:
                                    'DEPLOY_HOST': 'host', 'DEPLOY_DIR': str(self.host), **env})
 
     def serves(self):
-        return (self.static / 'library.js').read_text(encoding='utf-8'), (self.pages / 'commit').read_text().strip()
+        return tuple((folder / name).read_text(encoding='utf-8').strip()
+                     for folder, name in ((self.static, 'library.js'), (self.pages, 'commit')))
 
 
 @pytest.fixture

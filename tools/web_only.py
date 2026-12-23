@@ -17,8 +17,9 @@ import sys
 
 STATIC = 'pokesim/web/static/'
 IMAGE = ('pokesim/', 'packages/', 'licenses/')
-IMAGE_FILES = re.compile(r'Dockerfile|\.dockerignore|(docker-)?compose[^/]*\.ya?ml|uv\.lock|pyproject\.toml|setup\.py|'
-                         r'LICENSE|THIRD_PARTY_NOTICES\.md|tools/bundle_dependency_sources\.py')
+IMAGE_FILES = {'Dockerfile', '.dockerignore', 'uv.lock', 'pyproject.toml', 'setup.py', 'LICENSE',
+               'THIRD_PARTY_NOTICES.md', 'tools/bundle_dependency_sources.py'}
+COMPOSE = re.compile(r'(docker-)?compose[^/]*\.ya?ml')
 WEB_CHECKED = re.compile(r'docs/.*|[^/]+\.md|tests/browser/.*|tests/[^/]+\.test\.cjs')
 
 
@@ -28,7 +29,8 @@ def is_page(path):
 
 def app_changes(paths):
     """The changed paths that need a new image."""
-    return [path for path in paths if not is_page(path) and (path.startswith(IMAGE) or IMAGE_FILES.fullmatch(path))]
+    return [path for path in paths if not is_page(path)
+            and (path.startswith(IMAGE) or path in IMAGE_FILES or COMPOSE.fullmatch(path))]
 
 
 def ci_changes(paths):
