@@ -344,8 +344,19 @@ copy. Nothing else in the app folder goes into the backup or is changed. It refu
 trial ran. It refuses a commit that fails `tools/release.py check-gates`, the gate merge, tag and
 publish run: its push runs on `main` must pass, and a release version's GitHub release must be
 published. `--before-release` drops only that last check, so the owner can look at a release version on
-the host before it is public. Every other check still holds, it is refused for a dev version, and it
-prints `UNRELEASED` and writes it in its `deploy.log` line. It refuses a commit without a passing `tools/live_soak.py smoke` (see
+the host before it is public. Every other check still holds, and it prints `UNRELEASED` and writes it in
+its `deploy.log` line. `main` keeps the released version until the next release, so the script reads the
+tag `v<version>` from GitHub to tell a release from a later commit:
+
+| Tag on GitHub | Deploy | GitHub release | Trial | `--before-release` |
+| --- | --- | --- | --- | --- |
+| names this commit | public release | must be published | 30 minutes | refused |
+| names another commit | ordinary | not checked | 10 minutes | refused |
+| does not exist | release version that waits | must be published | 30 minutes, 10 with `--before-release` | allowed |
+| dev version, not looked up | ordinary | not checked | 10 minutes | refused |
+| cannot be read | refused | | | |
+
+It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
 not contain the one the host runs, read from the running image's revision label, so a
 deploy never drops work. Use `--rollback-to <full commit sha>` to deploy an older commit

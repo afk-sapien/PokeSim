@@ -143,6 +143,113 @@ def test_before_release_is_refused_for_a_dev_commit_whatever_version_the_environ
     assert not (tmp_path / 'bin' / 'gate').exists()
 
 
+def hosted(tmp_path, repo):
+    """Gives the clone an origin of its own, so a tag can be on one of the two only."""
+    origin = tmp_path / 'origin.git'
+    git(repo, 'clone', '-q', '--bare', str(repo), str(origin))
+    git(repo, 'remote', 'set-url', 'origin', str(origin))
+    return origin
+
+
+def tagged(repo, tag, sha, annotated):
+    args = ['-a', '-m', tag] if annotated else []
+    git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'tag', *args, tag, sha)
+
+
+@pytest.mark.parametrize('annotated', [True, False])
+def test_the_commit_its_versions_tag_names_is_a_public_release(tmp_path, repo, annotated):
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    # The tag is only on the origin.
+    tagged(hosted(tmp_path, repo), 'v0.7.14', sha, annotated)
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
+                    trial=passing_trial(sha, seconds=600))
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate[-2:] == ['--release', 'v0.7.14']
+    assert 'a public release needs 30' in result.stderr
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
+                    trial=passing_trial(sha, seconds=1800))
+    assert 'docker reached' in result.stderr
+    # The version is out, so there is no release to deploy before.
+    result = soaked(tmp_path, repo, shas['base'], sha, None, '--before-release')
+    assert result.returncode == 2
+    assert 'deploy: --before-release is refused, v0.7.14 is already public' in result.stderr
+
+
+@pytest.mark.parametrize('annotated', [True, False])
+def test_a_commit_after_its_versions_release_is_an_ordinary_deploy(tmp_path, repo, annotated):
+    repo, shas = repo
+    released = release_commit(repo, '0.7.14')
+    sha = git(repo, 'commit-tree', '-p', released, '-m', 'after', f'{released}^{{tree}}',
+              env={**os.environ, **{f'GIT_{who}_{key}': value for who in ('AUTHOR', 'COMMITTER')
+                                    for key, value in (('NAME', 'test'), ('EMAIL', 'test@example.com'))}})
+    git(repo, 'branch', '-f', 'after', sha)
+    tagged(hosted(tmp_path, repo), 'v0.7.14', released, annotated)
+    # A stale local tag that names this commit does not make it the release.
+    tagged(repo, 'v0.7.14', sha, annotated)
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
+                    trial=passing_trial(sha, seconds=600))
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+    assert 'docker reached' in result.stderr
+    assert 'UNRELEASED' not in result.stderr
+    (tmp_path / 'bin' / 'gate').unlink()
+    result = soaked(tmp_path, repo, shas['base'], sha, None, '--before-release')
+    assert result.returncode == 2
+    assert 'deploy: --before-release is refused, v0.7.14 is already public' in result.stderr
+    assert not (tmp_path / 'bin' / 'gate').exists()
+
+
+def test_a_release_version_without_a_tag_on_the_origin_waits_for_its_release(tmp_path, repo):
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    hosted(tmp_path, repo)
+    # A tag that is only in this clone is not a release, whatever commit it names.
+    tagged(repo, 'v0.7.14', shas['base'], annotated=False)
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True},
+                    trial=passing_trial(sha, seconds=600))
+    gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+    assert gate[-2:] == ['--release', 'v0.7.14']
+    assert 'a public release needs 30' in result.stderr
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True}, '--before-release',
+                    trial=passing_trial(sha, seconds=600))
+    assert f'deploy: UNRELEASED: {sha[:7]} deploys 0.7.14' in result.stderr
+    assert 'docker reached' in result.stderr
+
+
+def without_tag_lookup(tmp_path):
+    """A git on PATH whose ls-remote fails, as without a network, and that runs the real git otherwise."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / 'git').write_text('#!/bin/sh\ncase " $* " in *" ls-remote "*) exit 128 ;; esac\n'
+                                 f'exec "{shutil.which("git")}" "$@"\n', encoding='utf-8')
+    (bin_dir / 'git').chmod(0o755)
+
+
+def test_a_dev_version_is_an_ordinary_deploy_and_needs_no_tag_lookup(tmp_path, repo):
+    repo, shas = repo
+    without_tag_lookup(tmp_path)
+    for revision, sha, args in ((shas['base'], shas['main'], []), (shas['main'], shas['base'], ['--rollback-to'])):
+        (tmp_path / 'bin' / 'gate').unlink(missing_ok=True)
+        result = soaked(tmp_path, repo, revision, sha, {'commit': sha, 'passed': True}, *args,
+                        trial=passing_trial(sha, seconds=600))
+        gate = (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').split()
+        assert gate == ['check-gates', '--repo', 'afk-sapien/PokeSim', '--sha', sha]
+        assert 'docker reached' in result.stderr
+
+
+@pytest.mark.parametrize('args', [[], ['--before-release'], ['--rollback-to']])
+def test_a_failed_tag_lookup_refuses_the_deploy(tmp_path, repo, args):
+    repo, shas = repo
+    sha = release_commit(repo, '0.7.14')
+    without_tag_lookup(tmp_path)
+    result = soaked(tmp_path, repo, shas['base'], sha, {'commit': sha, 'passed': True}, *args,
+                    trial=passing_trial(sha, seconds=1800))
+    assert result.returncode == 1
+    assert result.stderr == 'deploy: could not read the tag v0.7.14 from GitHub, refusing\n'
+    assert not (tmp_path / 'bin' / 'gate').exists()
+
+
 def test_an_older_schema_is_refused_even_as_a_rollback(tmp_path, repo):
     repo, shas = repo
     for args in ([shas['main']], ['--rollback-to', shas['main']]):
