@@ -4,21 +4,9 @@ A live Crystal run reset during a Battle Tower challenge. The main menu had read
 party and the Battle Tower 1F place looked like a started run, but no map was loaded. The policy
 found no route out of the blank map, failed every few seconds for hours, and was never reloaded.
 """
-import os
 from types import SimpleNamespace
 
-import pytest
-
-from pokesim.gen2.data import GameData
 from pokesim.runtime.policy import PolicyContext
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 class Cartridge:

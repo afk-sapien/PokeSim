@@ -1,6 +1,5 @@
 """The readings on a Library card: one strip of the same height in every state, level across a row."""
 import re
-from pathlib import Path
 
 import pytest
 
@@ -163,14 +162,6 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         }).filter(({text, over, room}) => text === '1,024 MiB' ? room < 2 : over > 0)''')
         assert spill == []
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-
-        folder = Path('/tmp/pokesim-library-ui')
-        folder.mkdir(exist_ok=True)
-        for theme in ('Light', 'Dark'):
-            page.get_by_role('button', name=theme, exact=True).click()
-            page.evaluate('window.scrollTo(0, 0)')
-            page.screenshot(path=str(folder / f'readout-{theme.lower()}-{width}-{card_width or "auto"}.png'),
-                            full_page=True, animations='disabled')
 
 
 # Zoomed out, a hairline is a whole device pixel and so wider than 1px, which leaves less room inside the card.

@@ -5,24 +5,13 @@ trainee by depositing Goldeen, the party's only Waterfall user, since it ranked 
 they knew and Goldeen tied Meganium on one. With Waterfall owned and no one left who knew or could learn it, the
 policy's HM loop (policy.partner_goal) withdrew Goldeen again, and training deposited it again.
 """
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
-
 SURF, WHIRLPOOL, WATERFALL, CUT, FLY, STRENGTH, FLASH = 57, 250, 127, 15, 19, 70, 148
 WATER = {SURF, WHIRLPOOL, WATERFALL}
 NOCTOWL, FARFETCHD, GOLDEEN, TENTACOOL, CHARMANDER, MEGANIUM, JYNX = 164, 83, 118, 72, 4, 154, 124
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture(autouse=True)

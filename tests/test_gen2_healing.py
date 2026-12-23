@@ -1,18 +1,7 @@
 """Choosing a Pokémon Center to heal at."""
-import os
 from types import SimpleNamespace
 
 import pytest
-
-from pokesim.gen2.data import GameData
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def policy_at(data, monkeypatch, walks):

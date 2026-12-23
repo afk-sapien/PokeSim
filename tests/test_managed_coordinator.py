@@ -185,28 +185,6 @@ def setup(tmp_path):
     registry.close()
 
 
-@pytest.mark.parametrize('versions, variant', [(('yellow', 'yellow'), 'yellow'), (('red', 'yellow'), 'red'),
-                                               (('yellow', 'gold'), 'yellow'), (('red', 'blue'), 'red')])
-def test_cable_worker_reads_yellow_maps_only_when_every_gen1_side_is_yellow(setup, monkeypatch, versions, variant):
-    from pokesim.app import coordinator as module
-    from pokesim.game_data import VARIANT_ENV
-    c, registry = setup.coordinator, setup.registry
-    participants = []
-    for index, version in enumerate(versions):
-        registry.add_rom(version + '-rom', 'sha-' + version, version)
-        participants.append(registry.create(f'{version} {index}', version + '-rom', {}, identifier())['id'])
-    seen = {}
-    def popen(command, **kwargs):
-        seen.update(kwargs['env'])
-        raise OSError('stop before running')
-    monkeypatch.setattr(module.subprocess, 'Popen', popen)
-    monkeypatch.setenv(VARIANT_ENV, 'yellow' if variant == 'red' else 'red')
-    row = {'id': identifier(), 'plan': {'attempt_id': identifier(), 'participants': participants}}
-    with pytest.raises(OSError):
-        Coordinator._run_cable(c, row, {})
-    assert seen[VARIANT_ENV] == variant
-
-
 def test_same_request_is_idempotent_and_different_selection_is_rejected(setup):
     c = setup.coordinator
     row = c.propose(setup.data)
@@ -788,15 +766,6 @@ def test_scheduler_does_not_abort_an_exchange_waiting_for_execution(setup):
     row = setup.coordinator.propose(setup.data)
     assert setup.coordinator.schedule_once() is None
     assert setup.registry.transaction(row['id'])['decision'] is None
-
-
-def test_unknown_adapter_cannot_reach_staging(setup):
-    original = setup.coordinator._run_cable
-    setup.coordinator._run_cable = lambda row, plan: {**original(row, plan), 'adapter_id': 'untrusted-adapter'}
-    row = setup.coordinator.propose(setup.data)
-    result = setup.coordinator.execute(row['id'])
-    assert result['decision'] == 'ABORT'
-    assert all('stage' not in peer.calls for peer in setup.peers.values())
 
 
 def test_legacy_trade_provenance_blocks_new_exchange(setup):

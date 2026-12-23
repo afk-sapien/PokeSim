@@ -5,22 +5,18 @@ step stood on the player's tile, so it was priced with no walk and beat the othe
 party order flipped every decision with no trip started. A setup is now offered under its trip's key and
 priced as that trip, so no setup can outrank the trip it prepares.
 """
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import collection, quests
 from pokesim.gen2.collection import LEGEND_FRAMES, Rungs, return_price
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 ROOMS = {243: 'ROUTE_36', 244: 'ROUTE_37', 245: 'TIN_TOWER_1F', 249: 'WHIRL_ISLAND_LUGIA_CHAMBER', 250: 'TIN_TOWER_ROOF'}
@@ -138,11 +134,11 @@ def test_a_roaming_and_a_static_return_start_the_nearer_trip(real_data, monkeypa
     assert returns.run() == (ROOMS[near], 0 if front == near else 1)
 
 
+@pytest.mark.parametrize('real_data', ['crystal'], indirect=True)
 @pytest.mark.parametrize('front', [None, 245, 249, 250])
 @pytest.mark.parametrize('near', [245, 249, 250])
 def test_three_returns_with_their_own_sleepers_start_the_nearest_trip(real_data, monkeypatch, near, front):
-    if real_data.game != 'crystal':
-        pytest.skip('Only Crystal keeps three static legendaries')
+    """Only Crystal keeps three static legendaries."""
     maps = {dex: 3 if dex == near else 5 + dex % 3 for dex in (245, 249, 250)}
     returns = Returns(real_data, monkeypatch, maps, front)
     assert returns.run() == (ROOMS[near], 0 if front == near else 1)

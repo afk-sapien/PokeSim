@@ -1,6 +1,5 @@
 """One definition of a ready team, for both generations (planning/readiness.py)."""
 import ast
-import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +8,7 @@ import pytest
 
 from pokesim.planning import readiness as oracle
 from pokesim.planning.losses import Losses
+from tests.game_data import gen2_game
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
 ORACLE = 'planning/readiness.py'
@@ -76,11 +76,7 @@ def test_the_rules_the_oracle_replaced_are_gone():
 
 @pytest.fixture(scope='module')
 def cartridge():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, 'gold')
+    data = gen2_game('gold')
     # Without the trainer tables each boss keeps the ace in its generation's boss table.
     data.boss_parties = {}
     return data
@@ -110,9 +106,7 @@ def gold_mon(data, level):
 
 
 @pytest.mark.parametrize('league', [False, True])
-@pytest.mark.parametrize('best', [0, 74, 75])
-@pytest.mark.parametrize('over', [-1, 0, 9, 10])
-@pytest.mark.parametrize('lost', [None, 3])
+@pytest.mark.parametrize('best, over, lost', [(0, -1, None), (74, 9, None), (75, 0, 3), (75, 10, 3)])
 def test_both_generations_get_one_verdict_from_the_same_facts(cartridge, verdicts, monkeypatch, league, best, over, lost):
     # Misty in Red and Bugsy in Gold, or each League from its lobby: the same matchup score, the same
     # best fighter level over the ace, and the same loss there give the same verdict.

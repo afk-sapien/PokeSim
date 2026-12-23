@@ -86,13 +86,6 @@ def test_a_main_commit_is_refused_while_the_host_runs_a_feature_commit(tmp_path,
     assert f'does not contain the deployed commit {shas["feature"][:7]}' in result.stderr
 
 
-def test_a_commit_on_top_of_the_deployed_one_passes_both_guards(tmp_path, repo):
-    repo, shas = repo
-    result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
-    assert result.returncode == 1
-    assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
-
-
 def test_rollback_to_skips_the_ancestry_guard(tmp_path, repo):
     repo, shas = repo
     result = deploy(tmp_path, repo, shas['main'], 1, '--rollback-to', shas['base'])
@@ -238,7 +231,9 @@ def test_a_fresh_main_commit_is_listed_but_does_not_block(tmp_path, repo):
     result = deploy(tmp_path, repo, shas['base'], 1, shas['feature'])
     assert 'lacks 1 commits from main' in result.stderr
     assert f'{shas["main"][:7]} main' in result.stderr
-    assert 'did not pass the release gate' in result.stderr
+    # It passes the ancestry and schema guards, so the failing gate is what stops it.
+    assert result.returncode == 1
+    assert f"deploy: {shas['feature'][:7]} did not pass the release gate, refusing" in result.stderr
 
 
 def test_a_main_commit_over_a_day_old_blocks_unless_behind_main(tmp_path, repo):
@@ -350,15 +345,6 @@ def deploy_to_host(tmp_path, repo, shas, running=None, **faults):
     return result, host, (tmp_path / 'calls').read_text(encoding='utf-8').splitlines()
 
 
-def test_a_clean_deploy_switches_the_image_and_logs_it(tmp_path, repo):
-    repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas)
-    assert result.returncode == 0, result.stderr
-    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
-    assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
-    assert not (host / 'deploy.lock').exists()
-
-
 @pytest.fixture
 def paged(tmp_path, repo):
     """A fake host whose app serves pages pushed onto the base commit, and the pages the new image holds."""
@@ -467,6 +453,10 @@ def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_ship
     assert any(call.startswith('docker save ') and shipped <= set(call.split()) for call in here)
     assert [call for call in there if call.split()[1] in ('build', 'pull')] == []
     assert [call for call in there if call.split()[1] == 'run' and ' alpine ' in f' {call} '] == []
+    # Every ssh call fails rather than asks for a password.
+    ssh = [call for call in calls if call.startswith('ssh ')]
+    assert len(ssh) == 3
+    assert all(call.startswith('ssh -o BatchMode=yes ') for call in ssh), ssh
 
 
 def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
@@ -644,7 +634,9 @@ def test_the_folder_is_copied_while_the_app_runs_and_archived_once_the_new_image
     assert not [line for line in calls if ' nice ' in f' {line} ' and 'docker run' in line]
     assert copy < stop < up < smoke < archive
     assert not list((host / 'backups').glob('*.copy'))
+    assert f'POKESIM_IMAGE=pokesim:0.7.0.dev0-local-{shas["main"][:7]}' in (host / '.env').read_text(encoding='utf-8')
     assert 'deployed, backup backups/pre-local-' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert not (host / 'deploy.lock').exists()
 
 
 def test_a_database_written_at_the_stop_reaches_the_archive_with_its_size_and_mtime_unchanged(tmp_path, repo):
@@ -863,11 +855,3 @@ def test_the_wal_safe_commit_deploys_on_wal_stores(tmp_path, repo):
     wal_store(host / 'app' / 'adventures' / 'abc' / 'pokesim.sqlite')
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-
-
-def test_every_ssh_call_fails_rather_than_asks_for_a_password(tmp_path, repo):
-    repo, shas = repo
-    result, host, calls = deploy_to_host(tmp_path, repo, shas)
-    ssh = [call for call in calls if call.startswith('ssh ')]
-    assert len(ssh) == 3
-    assert all(call.startswith('ssh -o BatchMode=yes ') for call in ssh), ssh

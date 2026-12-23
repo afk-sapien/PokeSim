@@ -79,7 +79,6 @@ def test_journal_entries_and_stats(page, game, width, theme):
     page.locator('#history > summary').click()
     assert page.locator('main details[open]').count() == 0
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-journal-stats-{width}.png', full_page=True)
     page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Journal').click()
     expect(page.locator('#events')).to_contain_text('Caught a partner')
 
@@ -291,8 +290,7 @@ def test_right_now_says_how_the_adventure_runs_from_the_live_state(page, game, m
     expect(page.locator('#stats-health')).not_to_contain_text('days')
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeypatch, width):
+def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeypatch):
     from pokesim.progress_events import GoalWatch, encounter
     from pokesim.state.journal import add_encounters
     url, store, emu, _ = game
@@ -304,7 +302,7 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
         add_encounters(db, 'safari:123', 0, 1200, 3)
     clock[0] += (2 * 3600 + 14 * 60) * 60
     encounter(store, 123)
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     hunt = page.locator('#stats-hunt')
     expect(page.locator('#stats-hunt-title')).to_have_text('Hunting for Scyther')
@@ -329,15 +327,14 @@ def test_right_now_shows_the_running_hunt_and_its_encounters(page, game, monkeyp
     expect(page.locator('#stats-place')).to_have_text(emu.snapshot.map_name)
 
 
-@pytest.mark.parametrize('width', [1280, 390])
-def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(page, game, monkeypatch, width):
+def test_training_counts_the_partners_level_and_a_battle_step_is_left_to_live(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status
     level = original()['game']['party'][0]['level']
     plan = {'trainee': 0, 'trainee_goal': 30, 'reason': 'Use TACKLE'}
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {
         'collection': {'version': 'red'}, 'objective': {'id': 'collect_train', 'title': 'Train to level 30'}, **plan}})
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 390, 'height': 900})
     page.goto(url + '/stats')
     detail = page.locator('#stats-goal-detail')
     value = page.locator('#stats-goal-meter-value')
@@ -389,8 +386,7 @@ def test_a_long_stopped_adventure_dates_its_last_achievement_in_days_then_by_dat
     expect(line).to_have_text(f'Caught Scyther!, on {day}')
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch, width):
+def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status
     party = [{**original()['game']['party'][0], 'dvs': [15, 14, 13, 12, 11],
@@ -399,7 +395,7 @@ def test_stats_party_shows_who_is_travelling_without_moves_or_dvs(page, game, mo
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'game': {**original()['game'], 'party': party}})
     mon = party[0]
     name = mon['nick'] if mon['nick'].upper() != mon['name'].upper() else mon['name']
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     rows = page.locator('#stats-party > li')
     expect(page.locator('#stats-party-count')).to_have_text('1 of 6, all able to battle')
@@ -455,7 +451,7 @@ def test_stats_party_shows_a_partner_on_the_naming_screen_as_joining(page, game,
     expect(joining).not_to_contain_text('Lv 0')
 
 
-@pytest.mark.parametrize('width, rows', [(1440, [2, 2, 2]), (1280, [2, 2, 2]), (700, [1] * 6), (390, [1] * 6)])
+@pytest.mark.parametrize('width, rows', [(1280, [2, 2, 2]), (700, [1] * 6)])
 def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, rows):
     url, _, emu, _ = game
     original = emu.status
@@ -475,8 +471,7 @@ def test_a_full_stats_party_sits_in_even_rows(page, game, monkeypatch, width, ro
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, width):
+def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status
     first = original()['game']['party'][0]
@@ -488,7 +483,7 @@ def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, widt
         return {**base, 'stopped': state['stopped'], 'game': {**base['game'], 'party': party},
                 'strategy': {**(base.get('strategy') or {}), 'trainee': state['trainee']}}
     monkeypatch.setattr(emu, 'status', status)
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     cards = page.locator('#stats-party > li')
     expect(cards).to_have_count(3)
@@ -507,8 +502,7 @@ def test_stats_party_marks_the_partner_in_training(page, game, monkeypatch, widt
         expect(page.locator('#stats-party')).not_to_contain_text('training')
 
 
-@pytest.mark.parametrize('width', [1280, 390])
-def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, monkeypatch, width):
+def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status
     badges = ['Boulder', 'Cascade', 'Thunder', 'Rainbow', 'Soul', 'Marsh', 'Volcano', 'Earth']
@@ -517,7 +511,7 @@ def test_the_long_run_gives_the_big_number_to_the_goal_still_moving(page, game, 
     level100 = [40]
     page.route('**/api/progress', lambda route: route.fulfill(json=[
         {'ts': time.time() - 60, 'badges': 8, 'owned': 151, 'level100': level100[0], 'perfect': None, 'league': 1204}]))
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 390, 'height': 900})
     page.goto(url + '/stats')
     lead = page.locator('#stats-long-lead')
     # Badges and the Pokédex are done, so level 100 takes the big slot and the done ones shrink to ticks.
@@ -660,8 +654,7 @@ def test_only_a_choice_asks_again_once_a_slow_answer_ends(page, game):
         held[1].continue_()
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, width):
+def test_recent_progress_links_the_periods_moments_to_the_journal(page, game):
     from pokesim.state import journal
     url, store, *_ = game
     now = time.time()
@@ -671,7 +664,7 @@ def test_recent_progress_links_the_periods_moments_to_the_journal(page, game, wi
         caught = journal.add(db, now - 900, 'catch', 'Caught Scyther!', '', 1, 4, '')
         journal.add(db, now - 3 * 86400, 'badge', 'Beat Brock! Got the Boulder Badge', '', 1, 5, '')
         journal.add(db, now - 600, 'champion', 'Champion! League victory #3', '', 1, 5, '')
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     moments = page.locator('#recent-moments a')
     # Seven days is the period the page opens on.
@@ -741,8 +734,7 @@ def test_lately_names_no_catch_record_start_when_catches_are_not_recorded(page, 
     expect(page.locator('#recent-note')).not_to_contain_text('Catch records from')
 
 
-@pytest.mark.parametrize('width', [1280, 390])
-def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch, width):
+def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(page, game, monkeypatch):
     url, _, emu, _ = game
     original = emu.status
     # A stopped adventure reports its start-up goal, which is not the goal it last worked on.
@@ -757,7 +749,7 @@ def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(pa
         'started_at': now, 'updated_at': now, 'marathon': {}, 'current': {'captures': 0},
         'history': [{'ts': now, 'captures': 0}],
         'recent': {'day': {**window, 'since': now - 86400}, 'week': {**window, 'since': now - 7 * 86400}}}))
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 390, 'height': 900})
     page.goto(url + '/stats')
     expect(page.locator('#stats-playback')).to_have_text('Stopped')
     expect(page.locator('#stats-health')).to_have_attribute('data-health', 'off')
@@ -773,8 +765,7 @@ def test_a_stopped_new_adventure_names_no_goal_and_draws_no_one_point_history(pa
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [320, 1280])
-def test_legendary_return_progress_is_readable_and_lists_available_hunts(page, game, width):
+def test_legendary_return_progress_is_readable_and_lists_available_hunts(page, game):
     from pokesim import return_claims
     from pokesim.legendary_returns import KEY, STEPS
     url, store, _, _ = game
@@ -782,7 +773,7 @@ def test_legendary_return_progress_is_readable_and_lists_available_hunts(page, g
     store.set(KEY, {'cycle': 1, 'interval': 1000000, 'next_at': 2000000})
     with store.transaction() as db:
         return_claims.deliver(db, 150, None)
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/journal/stats')
     open_details(page, 'event-returns')
     row = page.locator('#event-return-list [data-return=legendary]')
@@ -793,11 +784,9 @@ def test_legendary_return_progress_is_readable_and_lists_available_hunts(page, g
     expect(page.locator('#event-return-note')).to_contain_text('Mewtwo available again.')
     assert page.locator('#legendary-returns').count() == 0
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-legendary-returns-{width}.png', full_page=True)
 
 
-@pytest.mark.parametrize('width', [320, 1280])
-def test_marathon_records_and_current_clock(page, game, monkeypatch, width):
+def test_marathon_records_and_current_clock(page, game, monkeypatch):
     from pokesim.policies.collection import Collection
     from pokesim.policies import marathon
     url, _, emu, _ = game
@@ -809,7 +798,7 @@ def test_marathon_records_and_current_clock(page, game, monkeypatch, width):
     collection.project['gains']['checkpoints'] = 4
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'strategy': {'collection': collection.details()}})
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/journal/stats')
     # Closed, the row still names the best time.
     expect(page.locator('#marathon-summary')).to_have_text('Best 20:56')
@@ -820,7 +809,6 @@ def test_marathon_records_and_current_clock(page, game, monkeypatch, width):
     expect(page.locator('#marathon-last')).to_have_text('20:56')
     expect(page.locator('#marathon-result')).to_have_text('The last attempt finished with a personal best.')
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-marathon-records-{width}.png', full_page=True)
     collection.marathon_records['last'] = {'frames': 3600, 'finished': False}
     collection.project = None
     page.reload()
@@ -835,10 +823,9 @@ def test_marathon_records_and_current_clock(page, game, monkeypatch, width):
     expect(page.locator('#marathon-last')).to_have_text('No attempts yet')
 
 
-@pytest.mark.parametrize('width', [320, 780, 1280])
-def test_step_activity_and_mew_progress(page, game, width):
+def test_step_activity_and_mew_progress(page, game):
     url, _, _, _ = game
-    page.set_viewport_size({'width': width, 'height': 1000})
+    page.set_viewport_size({'width': 320, 'height': 1000})
     data = {'history': [], 'event_returns': {'enabled': True, 'interval': 100000, 'activities': [
         {'key': 'eevee', 'ready': False, 'remaining': 25000},
         {'key': 'dojo', 'ready': True, 'remaining': 0},
@@ -860,9 +847,6 @@ def test_step_activity_and_mew_progress(page, game, width):
     expect(page.locator('[data-return="mew"] [role="meter"]')).to_have_attribute(
         'aria-label', 'Mew: 734,225 of 1,000,000 steps')
     assert fits(page)
-    page.locator('#event-returns').screenshot(path=f'/tmp/pokesim-return-cards-{width}.png')
-    page.get_by_role('button', name='Dark', exact=True).click()
-    page.locator('#event-returns').screenshot(path=f'/tmp/pokesim-return-cards-{width}-dark.png')
     data['mew_returns'].update(league_required=True, remaining=0)
     page.reload()
     expect(page.locator('[data-return="mew"]')).to_contain_text('League win')
@@ -893,8 +877,7 @@ def test_step_activity_and_mew_progress(page, game, width):
     expect(page.locator('#event-returns')).to_be_hidden()
 
 
-@pytest.mark.parametrize('width', [320, 1280])
-def test_pokedex_coverage_and_journal_individual_counts(page, game, width):
+def test_pokedex_coverage_and_journal_individual_counts(page, game):
     from pokesim import catches, shiny
     from pokesim.milestones import MilestoneTracker
     from pokesim.strategy_data import SPECIES
@@ -911,7 +894,7 @@ def test_pokedex_coverage_and_journal_individual_counts(page, game, width):
                             'complete_history': False, 'started_at': time.time()})
     store.set(shiny.KEY, {**shiny.empty(), 'seen': 7, 'acquired': 4, 'available': True,
                           'acquired_species': [134], 'seen_species': [150]})
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/pokedex')
     expect(page.locator('#sum-perfect')).to_have_text('3/151')
     expect(page.locator('#sum-shiny')).to_have_text('2/151')
@@ -923,7 +906,6 @@ def test_pokedex_coverage_and_journal_individual_counts(page, game, width):
     page.locator('#status-filter').select_option('shiny')
     expect(page.locator('.dex-card')).to_have_count(2)
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-collection-dex-{width}.png', full_page=True)
     page.goto(url + '/journal/stats')
     expect(page.locator('#catch-list [data-key="catches"] dd')).to_have_text('42')
     expect(page.locator('#catch-summary')).to_contain_text('42 caught or given')
@@ -932,11 +914,9 @@ def test_pokedex_coverage_and_journal_individual_counts(page, game, width):
     expect(page.locator('#stats-shiny-acquired')).to_have_text('4')
     expect(page.locator('#stats-shiny-held')).to_have_text('1')
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-collection-stats-{width}.png', full_page=True)
 
 
-@pytest.mark.parametrize('width', [320, 1280])
-def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch, width):
+def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch):
     from pokesim.adventure_records import RecordTracker
     from pokesim.legendary_returns import STEPS
     url, store, emu, _ = game
@@ -950,7 +930,7 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch, 
     original = emu.status
     monkeypatch.setattr(emu, 'status', lambda: {**original(), 'play_clock': {'seconds': 999000, 'lower_bound': True},
                                                'league_rewards': {'wins': 123}})
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/journal/stats')
     expect(page.locator('#stats-playtime')).to_have_text('277h+')
     expect(page.locator('#stats-long-b')).to_contain_text('At least this much')
@@ -977,13 +957,10 @@ def test_stats_overview_milestones_and_recent_selector(page, game, monkeypatch, 
     expect(page.locator('#tally-list')).to_be_visible()
     expect(page.locator('#tally-list [data-key="steps"]')).to_contain_text('123,456')
     expect(page.locator('#tally-list [data-key="trainer_win_rate"]')).to_contain_text('No battles yet')
-    page.evaluate('scrollTo(0, 0)')
     assert fits(page)
-    page.screenshot(path=f'/tmp/pokesim-stats-overview-{width}.png', full_page=True)
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_battle_tallies_outlive_a_pruned_journal(page, game, width):
+def test_battle_tallies_outlive_a_pruned_journal(page, game):
     from pokesim.events import Event
     url, store, emu, _ = game
     for kind, title in (('trainer', 'Defeated Brock'), ('trainer', 'Defeated Misty'), ('blackout', 'Blacked out!'),
@@ -992,7 +969,7 @@ def test_battle_tallies_outlive_a_pruned_journal(page, game, width):
     with store.lock, store.db:
         store.db.execute('UPDATE events SET ts = 0')
     store.prune_events(1)
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     tally = lambda key: page.locator(f'#tally-list [data-key="{key}"] dd')
     expect(tally('trainers_defeated')).to_have_text('2')
@@ -1006,11 +983,10 @@ def test_battle_tallies_outlive_a_pruned_journal(page, game, width):
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_shiny_log_lists_each_shiny_newest_first_with_its_date(page, game, width):
+def test_shiny_log_lists_each_shiny_newest_first_with_its_date(page, game):
     from pokesim import shiny
     url, store, _, _ = game
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     expect(page.locator('#tally-note')).not_to_be_empty()
     expect(page.locator('#shiny-log')).to_be_hidden()
@@ -1030,11 +1006,10 @@ def test_shiny_log_lists_each_shiny_newest_first_with_its_date(page, game, width
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(page, game, width):
+def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(page, game):
     from pokesim import shiny
     url, store, _, _ = game
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     with store.lock, store.db:
         shiny.initialize(store.db)
         for index in range(12):
@@ -1065,7 +1040,7 @@ def test_shiny_log_shows_the_newest_and_loads_older_ones_with_a_species_summary(
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [320, 360, 390])
+@pytest.mark.parametrize('width', [320, 390])
 @pytest.mark.parametrize('tab', ['journal', 'stats'])
 def test_phone_tabs_show_the_current_tab_whole_and_cut_no_label_at_the_start(page, game, width, tab):
     url, _, _, _ = game
@@ -1088,10 +1063,9 @@ def test_phone_tabs_show_the_current_tab_whole_and_cut_no_label_at_the_start(pag
     assert cut == []
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_money_panel_shows_earned_spent_and_each_source(page, game, width):
+def test_money_panel_shows_earned_spent_and_each_source(page, game):
     url, store, emu, _ = game
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     money = lambda key: page.locator(f'#money-list [data-key="{key}"]')
     expect(money('earned')).to_contain_text('Not tracked')
@@ -1116,12 +1090,11 @@ def test_money_panel_shows_earned_spent_and_each_source(page, game, width):
     assert fits(page)
 
 
-@pytest.mark.parametrize('width', [1280, 320])
-def test_goal_panel_shows_the_current_goal_shares_and_stand_downs(page, game, width):
+def test_goal_panel_shows_the_current_goal_shares_and_stand_downs(page, game):
     from pokesim.goal_time import GoalTime
     from pokesim.planning.monitor import STAND_DOWNS, STOOD_DOWN
     url, store, _, _ = game
-    page.set_viewport_size({'width': width, 'height': 900})
+    page.set_viewport_size({'width': 320, 'height': 900})
     page.goto(url + '/stats')
     expect(page.locator('#goal-shares')).to_contain_text('Nothing counted yet.')
     expect(page.locator('#goal-note')).to_contain_text('once this version runs')

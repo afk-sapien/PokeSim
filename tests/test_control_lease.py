@@ -8,11 +8,9 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 
 from pokesim import config
-from pokesim.app import auth as auth_module
 from pokesim.app import lease as lease_module
 from pokesim.app import manager as manager_module
 from pokesim.app import policy
@@ -43,11 +41,9 @@ def settles(condition):
 
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
-    """A worker that never answers is given up on sooner, and passwords take a cheap hash, since
-    no test here needs the full wait or a strong hash. Both apply before the library starts."""
+    """A worker that never answers is given up on sooner, since no test here needs the full wait. It
+    applies before the library starts."""
     monkeypatch.setattr(lease_module, 'ANSWER_SECONDS', QUICK_ANSWER_SECONDS)
-    monkeypatch.setattr(auth_module, 'PasswordHasher',
-                        lambda: PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
 
 
 class Clock:

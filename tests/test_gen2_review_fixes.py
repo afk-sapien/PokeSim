@@ -175,16 +175,6 @@ def test_contest_entry_that_never_reaches_the_gate_stands_down(monkeypatch):
     assert 'contest' not in policy.collection and standing_down(policy, contest.CONTEST_KEY)
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    import os
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
-
-
 def rock_case(data, party, items=()):
     flags = {'EVENT_GOT_MASTER_BALL_FROM_ELM', 'EVENT_GOT_TM08_ROCK_SMASH'}
     policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, returned=set(), decisions=1000, clock=1000,

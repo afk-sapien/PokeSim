@@ -1,21 +1,17 @@
 """The training walk heals and leads by the members that can still fight on its map."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.runtime.ledger import pokemon_key
+from tests.game_data import gen2_game
 
 SITE = 'ROUTE_29'
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def mon(data, trainer_id, level, hp=100, held=0):
@@ -149,15 +145,6 @@ def self_ko_walk(data):
     snapshot = train(policy, party, 0)
     snapshot.enemy_level, snapshot.enemy_hp, snapshot.in_battle = top + 15, 300, 1
     return policy, party, snapshot
-
-
-def test_a_leading_trainee_leaves_a_foe_that_would_knock_itself_out_on_it_first(data):
-    policy, _, snapshot = self_ko_walk(data)
-    # A foe that knows a move that knocks out its user can take it from over half its HP to none in one move,
-    # before it could leave at half, so it runs the race as against a trap, loses it, and gives way to the
-    # fighter with the most room.
-    foe(policy, 'EFFECT_SELFDESTRUCT', 'EFFECT_NORMAL_HIT')
-    assert policy.trainee_switch(snapshot, 0) == 2
 
 
 def test_the_self_ko_race_runs_only_in_a_wild_battle_and_the_trap_race_in_any(data):

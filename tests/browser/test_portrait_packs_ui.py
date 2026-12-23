@@ -3,7 +3,6 @@ import io
 import threading
 
 from PIL import Image
-import pytest
 
 from conftest import serve
 from pokesim.app.manager import Manager, create_app
@@ -12,8 +11,7 @@ from pokesim.app import portrait_packs
 IMAGES = 151 + 151 + 3 * 251
 
 
-@pytest.mark.parametrize('width,theme', [(320, 'light'), (1280, 'light'), (1280, 'dark')])
-def test_optional_pack_download_progress_preview_and_restore(page, tmp_path, monkeypatch, width, theme):
+def test_optional_pack_download_progress_preview_and_restore(page, tmp_path, monkeypatch):
     from playwright.sync_api import expect
     calls = []
     gate = threading.Event()
@@ -36,9 +34,8 @@ def test_optional_pack_download_progress_preview_and_restore(page, tmp_path, mon
         return create_app(manager)
     with serve(factory) as url:
         try:
-            page.set_viewport_size({'width': width, 'height': 1000})
+            page.set_viewport_size({'width': 320, 'height': 1000})
             page.goto(url + '/settings')
-            page.evaluate('(theme) => document.documentElement.dataset.theme = theme', theme)
             install = page.get_by_role('button', name='Install community sprite pack', exact=True)
             expect(install).to_be_enabled()
             expect(page.locator('#portrait-preview')).not_to_be_visible()
@@ -59,7 +56,6 @@ def test_optional_pack_download_progress_preview_and_restore(page, tmp_path, mon
             page.wait_for_function("() => Array.from(document.querySelectorAll('#portrait-preview img')).every(image => image.complete && image.naturalWidth === 96)")
             assert len(calls) == IMAGES + 1
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.screenshot(path=f'/tmp/pokesim-community-settings-{width}-{theme}.png', full_page=True)
             page.get_by_role('button', name='Restore default sprites').click()
             expect(page.locator('#portrait-state')).to_have_text('Default sprites active')
             page.get_by_role('button', name='Use community sprites', exact=True).click()

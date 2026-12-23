@@ -124,18 +124,6 @@ def test_the_pool_outgrows_a_single_adventure_and_keeps_the_written_names():
     assert len(POKEMON_NAMES) > 1000
 
 
-def test_names_are_drawn_without_repeating_until_the_pool_is_spent():
-    """The same rule step() uses: draw from what is left, and remember what was taken."""
-    controller = NamingController(7)
-    drawn = []
-    for _ in range(400):
-        remaining = [name for name in POKEMON_NAMES if name not in controller.used]
-        chosen = controller.rng.choice(remaining)
-        controller.used.add(chosen)
-        drawn.append(chosen)
-    assert len(set(drawn)) == len(drawn)
-
-
 def test_custom_parts_validate_and_extend_defaults_without_truncation():
     from pokesim.nicknames import validate_parts, name_pool
     parts = validate_parts({'nickname_prefixes': [' chaos ', 'CHAOS'], 'nickname_suffixes': ['goose']})

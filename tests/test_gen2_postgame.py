@@ -1,21 +1,10 @@
 """A finished Gen II run keeps playing the way Red, Blue and Yellow do, with a shiny search as filler."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
-
 ORDINARY = (0, 8, 8, 8, 8)
 PERFECT = (15,) * 5
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def mon(species, *, box=0, position=0, level=30, dvs=ORDINARY, **extra):

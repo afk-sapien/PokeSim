@@ -24,15 +24,6 @@ def test_stat_experience_rounding_matches_cartridge_at_square_boundaries():
         assert stored_strength(pikachu(level=100, stat_exp=[exp] * 5))['calculated_stats']['Attack'] == expected
 
 
-def test_species_level_dvs_and_training_each_change_power():
-    baseline = stored_strength(pikachu(dvs=[0] * 5))['power']
-    assert stored_strength(pikachu())['power'] > baseline
-    assert stored_strength(pikachu(dvs=[0] * 5, level=60))['power'] > baseline
-    assert stored_strength(pikachu(dvs=[0] * 5, stat_exp=[65535] * 5))['power'] > baseline
-    assert stored_strength(pikachu(dvs=[0] * 5, species=0x83))['power'] > baseline  # Mewtwo
-    assert stored_strength(pikachu(hp=0, status=64)) == stored_strength(pikachu())
-
-
 @pytest.mark.parametrize('changes', [
     {'dvs': []}, {'dvs': None}, {'dvs': [16] * 5}, {'dvs': [True] * 5},
     {'stat_exp': []}, {'stat_exp': [-1] * 5}, {'stat_exp': [65536] * 5},

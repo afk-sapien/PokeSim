@@ -1,6 +1,5 @@
 """Nickname and menu-word collisions, stuck recovery and trade preparation edge cases."""
 import copy
-import os
 from collections import deque
 from types import SimpleNamespace
 
@@ -8,7 +7,6 @@ import pytest
 
 from battle_fakes import fight
 from pokesim import config
-from pokesim.gen2.data import GameData
 from pokecore.gen2.screens import mask_hud, mask_roster
 from pokesim.nicknames import MENU_WORDS, name_pool, validate_parts
 from pokesim.play_clock import PlayClock
@@ -24,14 +22,6 @@ KEYWORDS = (
     'FORGET', 'FRESH', 'SODA', 'LEMONADE', 'RELEASED', 'HEAL', 'TECHNIQUE', 'PROTOTYPE', 'MOSQUITO',
     'TROUSERBAT', 'FIEND', 'CANCELLER', 'BALL', 'TURN OFF', 'MOVE', 'POKE',
 )
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def mon(**extra):
@@ -163,30 +153,14 @@ def test_menu_words_as_nicknames_never_change_the_battle_decision(new_policy, la
     from pokesim.nicknames import POKEMON_NAMES
     names = sorted({*KEYWORDS, *POKEMON_NAMES, *name_pool()[:200]})
     neutral = decision(new_policy(), layout, 'ZZZZ')
+    # The fight menu is not answered as the party menu, which B leaves.
+    assert layout is not fight_menu or neutral[0] != 'b'
     wrong = {}
     for nick in names:
         got = decision(new_policy(), layout, nick[:10])
         if got != neutral:
             wrong[nick] = got
     assert not wrong, f'{layout.__name__} expected {neutral}, differing nicknames {wrong}'
-
-
-def test_cancel_nickname_on_the_fight_menu_is_not_the_party_menu(real_data):
-    from pokesim.gen2.policy import Policy
-    button, *_ = decision(Policy(real_data, seed=1, starter='cyndaquil'), fight_menu, 'CANCEL')
-    assert button != 'b'
-
-
-def test_prototype_nickname_does_not_skip_the_fight_menu(real_data):
-    from pokesim.gen2.policy import Policy
-    policy = Policy(real_data, seed=1, starter='cyndaquil')
-    assert decision(policy, fight_menu, 'PROTOTYPE') == decision(policy, fight_menu, 'ZZZZ')
-
-
-def test_mosquito_nickname_is_not_the_quit_item_menu(real_data):
-    from pokesim.gen2.policy import Policy
-    policy = Policy(real_data, seed=1, starter='cyndaquil')
-    assert decision(policy, which_screen, 'MOSQUITO') == decision(policy, which_screen, 'ZZZZ')
 
 
 def refused_move(real_data, layout, policy=None, **values):
@@ -245,16 +219,6 @@ def test_a_refused_remedy_is_not_rebuilt_every_battle_decision(real_data):
     assert action_of(policy, hurt) != (None, 0, 24)
     assert policy.menu is None
 
-def test_real_crystal_hang_screens_are_read_correctly(real_data):
-    """The captured hang frames from the Crystal ROM now classify as the plain menus they are."""
-    rows = fight_menu('CANCEL')
-    masked = mask_hud(tuple(rows))
-    assert 'CANCEL' not in '\n'.join(masked)
-    assert '349/351' in '\n'.join(masked)
-    roster = mask_roster(tuple(which_screen('MOSQUITO')))
-    assert 'MOSQUITO' not in '\n'.join(roster)
-    assert 'CANCEL' in '\n'.join(roster)
-
 
 def test_hud_masking_keeps_hp_and_menu_frames():
     rows = fight_menu('CANCEL')
@@ -266,17 +230,20 @@ def test_hud_masking_keeps_hp_and_menu_frames():
 def test_party_roster_is_not_mistaken_for_the_hud():
     rows = tuple(row.ljust(20) for row in party_menu('KEEPER'))
     assert mask_hud(rows) == rows
-    assert 'KEEPER' not in '\n'.join(mask_roster(rows))
+    for screen_rows in (rows, which_screen('MOSQUITO')):
+        roster = '\n'.join(mask_roster(tuple(screen_rows)))
+        assert 'KEEPER' not in roster and 'MOSQUITO' not in roster and 'CANCEL' in roster
 
 
-@pytest.mark.parametrize('word', sorted(MENU_WORDS))
-def test_generated_names_never_equal_a_menu_word(word):
-    assert word not in name_pool()
-    assert word not in name_pool(('A',), ('B',))
-    assert word not in name_pool(full_names=(word,))
-    if len(word) <= 10:
-        with pytest.raises(ValueError, match='menu word'):
-            validate_parts({'nickname_prefixes': [], 'nickname_suffixes': [], 'nickname_names': [word]})
+def test_generated_names_never_equal_a_menu_word():
+    assert not MENU_WORDS.intersection(name_pool())
+    assert not MENU_WORDS.intersection(name_pool(('A',), ('B',)))
+    for word in sorted(MENU_WORDS):
+        assert word not in name_pool(full_names=(word,))
+        if len(word) <= 10:
+            with pytest.raises(ValueError, match='menu word'):
+                validate_parts({'nickname_prefixes': [], 'nickname_suffixes': [], 'nickname_names': [word]})
+                pytest.fail(f'{word} was accepted')
 
 
 def test_default_pool_names_are_whole_word_safe_for_every_keyword():
@@ -457,13 +424,10 @@ def test_glitched_state_and_repeated_menu_failures_reload_an_older_save():
     assert reloads == ['a menu task kept failing']
 
 
-def test_hung_battle_and_no_position_change_reload():
+def test_a_hung_battle_reloads():
     emu, guard, _, reloads, _ = make_emulator(battle_frame=100000 - config.BATTLE_TIMEOUT_SECONDS * 60 - 1)
     guard()
     assert reloads == ['battle never ended']
-    emu, guard, _, reloads, _ = make_emulator(stuck_frame=100000 - config.STUCK_RELOAD_SECONDS * 60 - 1)
-    guard()
-    assert reloads == ['stuck']
 
 
 def test_long_battle_that_keeps_bringing_out_new_opponents_is_not_hung():

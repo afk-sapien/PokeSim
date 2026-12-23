@@ -1,10 +1,10 @@
-"""Full axe-core accessibility scan of every page and dialog the layout audit covers.
+"""The axe-core accessibility scan. test_layout_audit.py runs it on every page and dialog it opens.
 
 Each page is scanned at a phone, a tablet and a desktop width, in the light and the dark theme,
 with the WCAG 2.1 A and AA rules plus axe's best-practice rules. Serious and critical findings
-fail the test. Moderate and minor ones never fail, but set AXE_REPORT to a folder to collect
-them in report.json and summary.md, with the checks axe could not decide (outcome "review"),
-such as text over a gradient.
+fail the test. Moderate and minor ones never fail, but set AXE_REPORT to a folder and run
+test_layout_audit.py to collect them in report.json and summary.md, with the checks axe could
+not decide (outcome "review"), such as text over a gradient.
 
 axe-core is vendored under vendor/axe-core at a pinned version, so the scan never fetches anything.
 """
@@ -12,17 +12,13 @@ import json
 import os
 from pathlib import Path
 
-import pytest
-
-from test_flows import expect
-from test_layout_audit import (DIALOGS, FROM, GAME_PAGES, LIBRARY_PAGES, adventure, library, managed,  # noqa: F401
-                               settle, visit)
+from conftest import settle
 
 HERE = Path(__file__).parent
 AXE = (HERE / 'vendor' / 'axe-core' / 'axe.min.js').read_text(encoding='utf-8')
 AXE_VERSION = '4.10.3'
 REPORT = os.environ.get('AXE_REPORT')
-WIDTHS = [(390, 844), (1024, 768), (1440, 900)]
+WIDTHS = {390, 1024, 1440}
 THEMES = ['light', 'dark']
 TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']
 FAIL = {'serious', 'critical'}
@@ -62,32 +58,39 @@ def scan(page, name, width, theme, root=None):
                                  'allow': [{'rules': entry['rules'], 'selector': entry['selector']} for entry in ALLOW]})
     for row in found:
         row.update(page=name, width=width, theme=theme)
-    if REPORT:
-        with open(Path(REPORT) / 'findings.jsonl', 'a', encoding='utf-8') as log:
-            for row in found:
-                log.write(json.dumps(row) + '\n')
-            log.write(json.dumps({'rule': 'checked', 'page': name, 'width': width, 'theme': theme}) + '\n')
     return found
 
 
-def check(found):
+def scan_themes(page, name, width, root=None):
+    """Both themes of the page as it stands, at the widths the scan covers."""
+    found = []
+    for theme in THEMES if width in WIDTHS else []:
+        rows = scan(page, name, width, theme, root)
+        found += rows
+        if REPORT:
+            with open(Path(REPORT) / 'findings.jsonl', 'a', encoding='utf-8') as log:
+                for row in rows:
+                    log.write(json.dumps(row) + '\n')
+                log.write(json.dumps({'rule': 'checked', 'page': name, 'width': width, 'theme': theme}) + '\n')
+    return found
+
+
+def failures(found):
+    """The findings that fail a test, as text. Empty when there are none."""
     serious = [row for row in found if row['outcome'] == 'violation' and (row['impact'] in FAIL or row['rule'] in FAIL_RULES)]
+    if not serious:
+        return ''
     lines = [f'{len(serious)} serious, critical or held accessibility findings:']
     for row in serious:
         lines.append(f'{row["impact"]:<9} {row["rule"]:<24} {row["page"]} {row["width"]} {row["theme"]}  {row["target"]}')
         lines.append(f'{"":<10}{row["summary"][:300]}')
-    assert not serious, '\n'.join(lines)
+    return '\n'.join(lines)
 
 
-@pytest.fixture(scope='module', autouse=True)
-def summary():
-    if REPORT:
-        folder = Path(REPORT)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'findings.jsonl').write_text('', encoding='utf-8')
-    yield
-    if REPORT:
-        write_summary(Path(REPORT))
+def start_report():
+    folder = Path(REPORT)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'findings.jsonl').write_text('', encoding='utf-8')
 
 
 def write_summary(folder):
@@ -120,56 +123,4 @@ def test_scan_catches_known_contrast_and_label_failures(page):
     assert ('color-contrast', '#faint', 'serious') in kinds, found
     assert ('label', '#unlabelled', 'critical') in kinds, found
     assert not [row for row in found if row['target'] in ('#fine', '#labelled')], found
-
-
-@pytest.mark.parametrize('name,path,ready', GAME_PAGES, ids=[row[0] for row in GAME_PAGES])
-def test_adventure_pages_are_accessible(page, adventure, name, path, ready):  # noqa: F811
-    url, _ = adventure
-    managed(page, url)
-    found = []
-    for width, height in WIDTHS:
-        visit(page, width, height, f'{url}/games/{FROM}{path}', ready)
-        for theme in THEMES:
-            found += scan(page, name, width, theme)
-    check(found)
-
-
-def test_event_page_is_accessible(page, adventure):  # noqa: F811
-    url, eid = adventure
-    managed(page, url)
-    found = []
-    for width, height in WIDTHS:
-        visit(page, width, height, f'{url}/games/{FROM}/events/{eid}', '#rewind')
-        for theme in THEMES:
-            found += scan(page, 'event', width, theme)
-    check(found)
-
-
-@pytest.mark.parametrize('name,path,opener,dialog', DIALOGS, ids=[row[0] for row in DIALOGS])
-def test_adventure_dialogs_are_accessible(page, adventure, name, path, opener, dialog):  # noqa: F811
-    url, _ = adventure
-    managed(page, url)
-    found = []
-    for width, height in WIDTHS:
-        visit(page, width, height, f'{url}/games/{FROM}{path}', opener)
-        page.locator(opener).first.click()
-        expect(page.locator(dialog)).to_be_visible()
-        for theme in THEMES:
-            found += scan(page, name, width, theme, root=dialog)
-    check(found)
-
-
-@pytest.mark.parametrize('name,path,ready,opener,dialog', LIBRARY_PAGES, ids=[row[0] for row in LIBRARY_PAGES])
-def test_library_pages_are_accessible(page, library, name, path, ready, opener, dialog):  # noqa: F811
-    url, frame = library
-    page.route('**/frame.jpg*', lambda route: route.fulfill(body=frame, content_type='image/jpeg'))
-    found = []
-    for width, height in WIDTHS:
-        visit(page, width, height, url + path, ready)
-        if opener:
-            page.locator(opener).first.click()
-            if dialog:
-                expect(page.locator(dialog)).to_be_visible()
-        for theme in THEMES:
-            found += scan(page, name, width, theme, root=dialog)
-    check(found)
+    assert failures(found).startswith('2 serious'), failures(found)

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_gen2_battle_start import Cartridge, data, policy_on_route  # noqa: F401
+from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokecore.gen2.ram import Mon
 from pokesim.gen2.policy import Goal

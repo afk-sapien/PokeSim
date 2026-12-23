@@ -142,13 +142,6 @@ def test_red_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(mo
     assert saves == [True] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
 
 
-def test_red_outside_the_league_has_one_save_and_ends_at_the_second_reload(monkeypatch):
-    emu, saves, bundles = red(monkeypatch, TOWER_4F)
-    for _ in range(3):
-        Emulator._unstick(emu, 0, NEVER_ENDED)
-    assert saves == [False] and bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
-
-
 def test_red_in_the_league_tries_a_recent_save_then_the_entry_save_once_each(monkeypatch):
     emu, saves, bundles = red(monkeypatch, LORELEI)
     for _ in range(4):
@@ -229,23 +222,6 @@ def test_a_league_attempt_given_up_for_the_same_battle_starts_the_restart_count_
         steps, _, abandoned = red_league(same=True, supervisor=supervisor)
         assert steps == ['reload', 'restart', 'give up'] and len(abandoned) == 1
         assert supervisor.league == (1, 0)
-
-
-def test_gold_reloads_a_battle_nobody_can_end_once_then_holds_with_one_capture(monkeypatch):
-    from test_gen2_park import SAVE as GEN2_SAVE
-    from test_gen2_park import hunting
-    bundles = kept(monkeypatch)
-    snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
-                               enemy_species=92, hall_of_fame_count=0)
-    emu, loaded, _ = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
-    emu.policy.hopeless_battle = lambda snapshot: True
-    Gen2Emulator._check_guards(emu)
-    assert loaded == [GEN2_SAVE] and emu.supervisor.reloads == 1
-    for _ in range(3):
-        emu.frame += 3600
-        emu.stuck_frame = emu.battle_frame = emu.frame
-        Gen2Emulator._check_guards(emu)
-    assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled
 
 
 def holding(supervisor, at=None, place='Route 22', played=None):
@@ -541,10 +517,12 @@ def test_red_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
 
 
 def test_red_reloads_once_more_when_the_hold_has_waited_one_game_hour(monkeypatch):
+    # Outside the League there is one save, so the battle holds from the second guard trip on.
     emu, saves, bundles = red(monkeypatch, TOWER_4F)
-    for _ in range(2):
+    for _ in range(3):
         Emulator._unstick(emu, 0, NEVER_ENDED)
     assert saves == [False] and emu.supervisor.until == GRACE_FRAMES
+    assert bundles == [('repeat', NEVER_ENDED)] and emu.supervisor.stalled
     emu.play_clock.frames = GRACE_FRAMES
     Emulator._unstick(emu, 0, NEVER_ENDED)
     # The same reload path to the same save, with the ladder's count unchanged and no second capture.
@@ -555,17 +533,19 @@ def test_red_reloads_once_more_when_the_hold_has_waited_one_game_hour(monkeypatc
 def test_gold_writes_one_journal_row_for_the_battle_it_holds(monkeypatch):
     from test_gen2_park import SAVE as GEN2_SAVE
     from test_gen2_park import hunting
-    kept(monkeypatch)
+    bundles = kept(monkeypatch)
     snapshot = SimpleNamespace(valid=True, started=True, map_name='Route 32', map=0x1A01, in_battle=2, trainer_class=27,
                                enemy_species=92, hall_of_fame_count=0)
     emu, loaded, events = hunting(snapshot=snapshot, stuck_frame=100000, battle_frame=99000)
     emu._event = lambda event, snapshot: events.append(event) or wrote([event])
     emu.policy.hopeless_battle = lambda snapshot: True
     Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and emu.supervisor.reloads == 1
     for _ in range(3):
         emu.frame += 3600
         emu.stuck_frame = emu.battle_frame = emu.frame
         Gen2Emulator._check_guards(emu)
+    assert loaded == [GEN2_SAVE] and bundles == [('repeat', CANNOT_END)] and emu.supervisor.stalled
     assert [(event.title, event.body) for event in events if event.type == 'stall'] == [
         (HOLD_TITLE, 'Reloading again would only replay the trainer battle at Route 32, so the run stays in it '
                      'and tries again after one game hour.')]

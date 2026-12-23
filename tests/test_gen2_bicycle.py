@@ -1,6 +1,5 @@
 """Gen II Bicycle: the Goldenrod bike shop after Cut, when the walk gets on, how a ride is pressed, and the
 SELECT register that makes each mount one press."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -105,15 +104,6 @@ def test_a_rider_turning_presses_a_full_step():
     walk took the tile ahead for a wall and turned again elsewhere."""
     host, action = walk(1, PACE, facing='up')
     assert action == Action('left', 16, 16) and host.menu is None
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def owner_of(data):

@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 from urllib.parse import urlsplit
+from weakref import WeakKeyDictionary
 
 import pytest
 from PIL import Image
@@ -140,6 +141,56 @@ def expected_errors(request):
 
 
 ERRORS = pytest.StashKey()
+# The data requests each page is still waiting for.
+LOADING = WeakKeyDictionary()
+
+
+def watch_loading(page):
+    loading = LOADING[page] = set()
+
+    def started(request):
+        # The live screen streams or fetches frames for as long as the page is open.
+        if request.resource_type in ('fetch', 'xhr') and not urlsplit(request.url).path.endswith(('/frame.jpg', '/stream')):
+            loading.add(request)
+
+    def ended(request):
+        loading.discard(request)
+
+    page.on('request', started)
+    page.on('requestfinished', ended)
+    page.on('requestfailed', ended)
+    # A navigation drops whatever the old page was loading.
+    page.on('framenavigated', lambda frame: loading.clear() if frame.parent_frame is None else None)
+
+
+def frames(page):
+    """Wait until the page has drawn what changed so far."""
+    page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+
+
+def resize(page, width, height):
+    page.set_viewport_size({'width': width, 'height': height})
+    frames(page)
+
+
+def settle(page):
+    """Wait until the page has its data, fonts and pictures and nothing on it is moving."""
+    deadline = time.monotonic() + 20
+    while True:
+        page.wait_for_timeout(10)
+        if not LOADING[page]:
+            page.evaluate('() => document.fonts.ready')
+            page.wait_for_function('() => [...document.images].every(image => image.complete || image.loading === "lazy")')
+            frames(page)
+            # Data that just arrived can ask for more.
+            if not LOADING[page]:
+                break
+        assert time.monotonic() < deadline, 'Still loading ' + ', '.join(request.url for request in LOADING[page])
+    page.wait_for_function('''() => !document.getAnimations().some(animation =>
+      animation.playState === 'running' && Number.isFinite(animation.effect.getComputedTiming().endTime))''')
+    # What is left never ends by itself, such as a pulsing lamp.
+    page.evaluate('''() => document.getAnimations().forEach(animation => {
+      try { animation.finish() } catch (_) { animation.cancel() } })''')
 
 
 @pytest.fixture
@@ -147,6 +198,7 @@ def page(browser, tmp_path, request):
     context = browser.new_context()
     context.tracing.start(screenshots=True, snapshots=True, sources=True)
     page = context.new_page()
+    watch_loading(page)
     errors = request.node.stash[ERRORS] = BrowserErrors(page)
     for marker in request.node.iter_markers('expected_errors'):
         errors.expect(*marker.args)
@@ -170,7 +222,7 @@ def serve(factory):
         listener.listen()
         url = f'http://127.0.0.1:{listener.getsockname()[1]}'
         app = factory(url)
-        server = uvicorn.Server(uvicorn.Config(app, log_level='error', timeout_graceful_shutdown=2))
+        server = uvicorn.Server(uvicorn.Config(app, log_level='error', timeout_graceful_shutdown=0))
         thread = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
         thread.start()
         try:

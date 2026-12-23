@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
+from argon2 import DEFAULT_MEMORY_COST, DEFAULT_PARALLELISM, DEFAULT_TIME_COST, PasswordHasher, extract_parameters
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 import httpx
@@ -20,6 +21,7 @@ from pokesim.app.providers import OIDC, ProxyAuth, forwarded_client, proxy_netwo
 from pokesim.app.registry import identifier
 
 PASSWORD = 'correct horse battery'
+FULL_COST_HASH = 'full cost hash'
 
 
 class Library:
@@ -49,9 +51,13 @@ class Library:
 
 
 @pytest.fixture
-def library(tmp_path, monkeypatch):
+def library(request, tmp_path, monkeypatch):
+    """A Library with accounts on. Passwords take a cheap hash, unless a test passes FULL_COST_HASH."""
     for name in ('AUTH', 'OIDC_ISSUER', 'AUTH_PROXY_HEADER', 'DISABLE_PASSWORD_LOGIN'):
         monkeypatch.delenv(name, raising=False)
+    if getattr(request, 'param', None) != FULL_COST_HASH:
+        monkeypatch.setattr('pokesim.app.auth.PasswordHasher',
+                            lambda: PasswordHasher(time_cost=1, memory_cost=8, parallelism=1))
     manager = Manager(tmp_path, 'http://testserver', auth='accounts')
     monkeypatch.setattr(manager, 'start', lambda: None)
     manager.registry.add_rom('fixture', 'sha1', 'red')
@@ -225,6 +231,19 @@ def test_only_a_few_password_checks_run_at_once(library, people, monkeypatch):
     assert client.post('/api/v1/auth/login', json={'username': 'alice', 'password': PASSWORD}).status_code == 200
     for _ in held[1:]:
         auth.checks.release()
+
+
+@pytest.mark.parametrize('library', [FULL_COST_HASH], indirect=True)
+def test_a_password_is_stored_at_the_default_hash_cost_and_logs_in(library):
+    alice = library.user('alice')
+    auth = library.manager.auth
+    stored = auth.db.execute('SELECT password_hash FROM users WHERE id=?', (alice['id'],)).fetchone()[0]
+    cost = extract_parameters(stored)
+    assert (cost.time_cost, cost.memory_cost, cost.parallelism) == (
+        DEFAULT_TIME_COST, DEFAULT_MEMORY_COST, DEFAULT_PARALLELISM)
+    library.login('alice')
+    refused = library.browser().post('/api/v1/auth/login', json={'username': 'alice', 'password': 'wrong password'})
+    assert refused.status_code == 401
 
 
 def test_login_refuses_wrong_passwords_and_then_slows_down(library, people, clock):

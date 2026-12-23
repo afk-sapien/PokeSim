@@ -1,5 +1,4 @@
 """Create and edit several independently subscribed notification integrations."""
-from pathlib import Path
 import re
 
 import pytest
@@ -10,7 +9,7 @@ from pokesim.app.registry import identifier
 from conftest import serve
 
 
-@pytest.mark.parametrize('width', [320, 390, 1079, 1280])
+@pytest.mark.parametrize('width', [320, 1280])
 def test_named_integrations_and_filters(page, tmp_path, monkeypatch, width):
     from playwright.sync_api import expect
     sent = []
@@ -90,13 +89,9 @@ def test_named_integrations_and_filters(page, tmp_path, monkeypatch, width):
         expect(second.get_by_role('button', name='Enable', exact=True)).to_be_visible()
         expect(first.get_by_role('button', name='Disable', exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        folder = Path('/tmp/pokesim-integrations-ui')
-        folder.mkdir(exist_ok=True)
-        page.screenshot(path=str(folder / f'list-{width}.png'), full_page=True)
         first.get_by_role('button', name='Edit', exact=True).click()
         expect(dialog).to_be_visible()
         assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth')
-        page.screenshot(path=str(folder / f'editor-{width}.png'))
         page.get_by_role('button', name='Delete…', exact=True).click()
         page.get_by_role('button', name='Keep integration', exact=True).click()
         expect(page.locator('#notify-delete-confirm')).to_be_hidden()

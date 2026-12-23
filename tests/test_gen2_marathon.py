@@ -1,20 +1,8 @@
 """Gold, Silver and Crystal run the Johto Marathon on the Kanto Marathon's engine."""
-import os
 from types import SimpleNamespace
 
-import pytest
-
 from pokesim.gen2 import marathon, postgame
-from pokesim.gen2.data import GameData
 from pokesim.policies import marathon as engine
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def journal(rows):

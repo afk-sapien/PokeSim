@@ -4,7 +4,6 @@ The paths are an automatic Cable Club trade (its offer and its walk), a manual t
 session, the Time Capsule and every release. A manual trade the owner chose takes the item off and goes on.
 """
 import ast
-import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,15 +13,6 @@ from pokesim.gen2 import preparation, release, timecapsule, trading
 from pokesim.gen2.ledger import kept_item, pocket, wanted_items
 from pokesim.gen2.menus import Release, Take
 from pokesim.gen2.policy.storage import StoragePart
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def plain_species(data):

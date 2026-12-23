@@ -1,6 +1,5 @@
 """Resource cards, save downloads, and logo navigation on real rendered pages."""
 import io
-from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -8,7 +7,7 @@ from PIL import Image
 from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import identifier
 from pokesim.web.pages import render_game_page
-from conftest import refused, serve, serve_screens
+from conftest import refused, resize, serve, serve_screens
 
 
 def expect(locator):
@@ -16,8 +15,63 @@ def expect(locator):
     return assertion(locator)
 
 
-@pytest.mark.parametrize('width', [320, 390, 640, 800, 1000, 1100, 1280, 1600])
-def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypatch, width):
+SIZE = '(value) => parseFloat(getComputedStyle(value).fontSize)'
+
+
+def check_card(page, card, buttons, width):
+    """The card's readings, link and keys sit where a hand can reach them, and the card fits the page."""
+    page.evaluate('window.scrollTo(0, 0)')
+    assert card.locator('.card-played .readout').evaluate(SIZE) == card.locator('.card-usage .readout').first.evaluate(SIZE), width
+    # The name is the one link, and it covers the card: a click anywhere off the buttons opens the adventure.
+    for spot in ('.card-played', '.card-screen', '.card-banner'):
+        box = card.locator(spot).bounding_box()
+        assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
+                             [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', (width, spot)
+    # The CPU and memory labels each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
+    for label, scale in zip(card.locator('.card-usage dt span').all(), ('one full processor core', '1 GiB'), strict=True):
+        assert scale in label.get_attribute('title')
+        label.scroll_into_view_if_needed()
+        box = label.bounding_box()
+        assert box['width'] < 80, width
+        assert label.evaluate('(label, [x, y]) => document.elementFromPoint(x, y) === label',
+                              [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]), (width, scale)
+    # Each action is an icon button on one row, above the link.
+    boxes = []
+    for button in buttons:
+        # elementFromPoint sees only the viewport, and the row can sit below it on a narrow page.
+        button.scroll_into_view_if_needed()
+        box = button.bounding_box()
+        assert box['height'] >= 44 and box['width'] >= 44, (width, box)
+        assert button.evaluate('(button, [x, y]) => document.elementFromPoint(x, y)?.closest("button") === button',
+                               [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]), width
+        boxes.append(box)
+    assert len({round(box['y']) for box in boxes}) == 1, width
+    assert all(left['x'] + left['width'] <= right['x'] for left, right in zip(boxes, boxes[1:])), width
+    # Four equal columns fill the row from edge to edge.
+    assert max(box['width'] for box in boxes) - min(box['width'] for box in boxes) < 1, width
+    row = card.locator('.card-open').bounding_box()
+    assert abs(boxes[0]['x'] - row['x']) < 1, width
+    assert abs(boxes[-1]['x'] + boxes[-1]['width'] - row['x'] - row['width']) < 1, width
+    if card.evaluate('(card) => card.clientWidth') >= 320:
+        assert page.locator('.card-screen img').bounding_box()['width'] == 320, width
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+    assert page.locator('.card-screen').bounding_box()['width'] <= card.bounding_box()['width'], width
+
+
+def check_settings_dialog(page, width):
+    page.get_by_role('button', name='Settings for Blue', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Adventure settings')
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_label('Custom Mew event', exact=True)).to_be_disabled()
+    overflow = dialog.evaluate('node => [...node.querySelectorAll("*")].filter(el => el.getBoundingClientRect().right > node.getBoundingClientRect().right).map(el => ({tag: el.tagName, id: el.id, cls: el.className, text: el.textContent.slice(0, 40)}))')
+    assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth'), (width, overflow)
+    page.keyboard.press('Escape')
+    expect(dialog).not_to_be_visible()
+
+
+# The page loads once on the smallest phone and once on a laptop, then the window takes the widths between.
+@pytest.mark.parametrize('widths', [(320, 390, 640, 800), (1280, 1000, 1100, 1600)])
+def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypatch, widths):
     usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
     managers = []
     def factory(url):
@@ -35,7 +89,7 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
     Image.new('RGB', (160, 144), '#99aa77').save(image, 'JPEG')
     page.route('**/frame.jpg*', lambda route: route.fulfill(body=image.getvalue(), content_type='image/jpeg'))
     with serve(factory) as url:
-        page.set_viewport_size({'width': width, 'height': 1000})
+        page.set_viewport_size({'width': widths[0], 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
         # Hours played, CPU and memory are one size, always in view.
@@ -43,58 +97,27 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(played).to_have_text('9,412')
         readings = card.locator('.card-usage .readout')
         expect(readings).to_have_text(['83.4%', '244 MiB'])
-        size = '(value) => parseFloat(getComputedStyle(value).fontSize)'
-        assert played.evaluate(size) == readings.first.evaluate(size)
         expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more, .card-log')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)
         expect(page.get_by_role('link', name='Open adventure')).to_have_count(0)
         expect(card.locator('[data-action="delete"]')).to_have_count(0)
         page.evaluate('window.originalCard = document.querySelector(".adventure-card")')
-        # The name is the one link, and it covers the card: a click anywhere off the buttons opens the adventure.
         name = card.get_by_role('link', name='Blue', exact=True)
         expect(name).to_have_attribute('href', f"/games/{managers[0].registry.adventures()[0]['id']}/")
-        for spot in ('.card-played', '.card-screen', '.card-banner'):
-            box = card.locator(spot).bounding_box()
-            assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
-                                 [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', spot
-        # The CPU and memory labels each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
-        for label, scale in zip(card.locator('.card-usage dt span').all(), ('one full processor core', '1 GiB'), strict=True):
-            assert scale in label.get_attribute('title')
-            label.scroll_into_view_if_needed()
-            box = label.bounding_box()
-            assert box['width'] < 80
-            assert label.evaluate('(label, [x, y]) => document.elementFromPoint(x, y) === label',
-                                  [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
-        # Each action is an icon button with a name and a tooltip, on one row, above the link.
+        # Each action has a name and a tooltip.
         labels = ['Stop Blue', 'Download save for Blue', 'Archive Blue', 'Settings for Blue']
         buttons = [card.get_by_role('button', name=label, exact=True) for label in labels]
-        boxes = []
         for button in buttons:
             expect(button).to_be_enabled()
             assert button.get_attribute('title')
             expect(button.locator('svg')).to_have_count(1)
-            # elementFromPoint sees only the viewport, and the row can sit below it on a narrow page.
-            button.scroll_into_view_if_needed()
-            box = button.bounding_box()
-            assert box['height'] >= 44 and box['width'] >= 44
-            assert button.evaluate('(button, [x, y]) => document.elementFromPoint(x, y)?.closest("button") === button',
-                                   [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
-            boxes.append(box)
-        assert len({round(box['y']) for box in boxes}) == 1
-        assert all(left['x'] + left['width'] <= right['x'] for left, right in zip(boxes, boxes[1:]))
-        # Four equal columns fill the row from edge to edge.
-        assert max(box['width'] for box in boxes) - min(box['width'] for box in boxes) < 1
-        row = card.locator('.card-open').bounding_box()
-        assert abs(boxes[0]['x'] - row['x']) < 1
-        assert abs(boxes[-1]['x'] + boxes[-1]['width'] - row['x'] - row['width']) < 1
+        check_card(page, card, buttons, widths[0])
         # By keyboard: the name, then each action in order.
         name.focus()
         for button in buttons:
             page.keyboard.press('Tab')
             expect(button).to_be_focused()
-        if card.evaluate('(card) => card.clientWidth') >= 320:
-            assert page.locator('.card-screen img').bounding_box()['width'] == 320
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(8)
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(2)
         usage.update(cpu_percent=47.1, memory_bytes=410 * 1048576, observed_speed=18.7)
@@ -113,22 +136,10 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         # The new copy gets the unchanged reading too.
         expect(readings).to_have_text(['47.1%', '410 MiB'])
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        assert page.locator('.card-screen').bounding_box()['width'] <= page.locator('.adventure-card').bounding_box()['width']
-        folder = Path('/tmp/pokesim-library-ui')
-        folder.mkdir(exist_ok=True)
-        page.evaluate('window.scrollTo(0, 0)')
-        page.screenshot(path=str(folder / f'library-{width}.png'), full_page=True, animations='disabled')
-        page.get_by_role('button', name='Dark', exact=True).click()
-        page.evaluate('window.scrollTo(0, 0)')
-        page.screenshot(path=str(folder / f'library-dark-{width}.png'), full_page=True, animations='disabled')
-        page.get_by_role('button', name='Settings for Blue', exact=True).click()
-        dialog = page.get_by_role('dialog', name='Adventure settings')
-        expect(dialog).to_be_visible()
-        expect(dialog.get_by_label('Custom Mew event', exact=True)).to_be_disabled()
-        page.screenshot(path=str(folder / f'settings-{width}.png'), animations='disabled')
-        overflow = dialog.evaluate('node => [...node.querySelectorAll("*")].filter(el => el.getBoundingClientRect().right > node.getBoundingClientRect().right).map(el => ({tag: el.tagName, id: el.id, cls: el.className, text: el.textContent.slice(0, 40)}))')
-        assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth'), overflow
+        for width in widths:
+            resize(page, width, 1000)
+            check_card(page, card, buttons, width)
+            check_settings_dialog(page, width)
 
 
 def test_a_failed_cards_reason_can_be_selected_and_copied(page, tmp_path, monkeypatch):
@@ -172,9 +183,6 @@ def test_logo_returns_to_library_without_a_separate_button(page, game, width):
     box = button.bounding_box()
     assert box['height'] >= 44 and box['width'] >= 120
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    folder = Path('/tmp/pokesim-library-ui')
-    folder.mkdir(exist_ok=True)
-    page.screenshot(path=str(folder / f'return-{width}.png'))
     button.click()
     expect(page).to_have_url(url + '/')
 
@@ -260,7 +268,6 @@ def test_adventure_speed_changes_independently_and_global_controls_are_removed(p
         expect(speed).to_have_value('0.75' if width == 320 else '4')
         speed.select_option('0')
         assert dialog.evaluate('node => node.scrollWidth <= node.clientWidth')
-        page.screenshot(path=f'/tmp/pokesim-per-speed-{width}.png', full_page=True)
         dialog.get_by_role('button', name='Save adventure settings').click()
         expect(dialog).not_to_be_visible()
         assert managers[0].registry.adventure(games[0]['id'])['settings']['speed'] == 0
@@ -273,7 +280,6 @@ def test_adventure_speed_changes_independently_and_global_controls_are_removed(p
         expect(page.locator('#create-backup')).to_be_visible()
         assert page.locator('#simulation-speed, #max-running, #settings-form').count() == 0
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.screenshot(path=f'/tmp/pokesim-global-settings-{width}.png', full_page=True)
 
 
 def test_running_adventure_archive_saves_and_stops_first_and_delete_waits_in_the_archive(page, tmp_path, monkeypatch):
@@ -379,8 +385,8 @@ def test_a_card_keeps_its_height_and_its_keys_in_every_state(page, tmp_path, mon
     assert len({str(place) for place in places.values()}) == 1, places
 
 
-@pytest.mark.parametrize('width,theme', [(390, 'Dark'), (390, 'Light'), (1440, 'Dark'), (1440, 'Light')])
-def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, monkeypatch, width, theme):
+@pytest.mark.parametrize('width', [390, 1440])
+def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, monkeypatch, width):
     usage = {'cpu_percent': 83.4, 'memory_bytes': 244 * 1048576, 'observed_speed': 2.3, 'speed_status': 'ready'}
     ids = {}
     def factory(url):
@@ -399,12 +405,9 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
             ids[name] = row['id']
         return create_app(manager)
     serve_screens(page)
-    folder = Path('/tmp/pokesim-library-ui')
-    folder.mkdir(exist_ok=True)
     with serve(factory) as url:
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
-        page.get_by_role('button', name=theme, exact=True).click()
         selector = page.get_by_role('navigation', name='Library view')
         expect(selector.get_by_role('link')).to_have_text(['Adventures', 'Archived'])
         expect(selector.get_by_role('link', name='Adventures', exact=True)).to_have_attribute('aria-current', 'page')
@@ -432,8 +435,6 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(cards.nth(1).get_by_role('link', name='Quiet Cove', exact=True)).to_have_attribute(
             'href', f'/games/{ids["Quiet Cove"]}/')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.evaluate('window.scrollTo(0, 0)')
-        page.screenshot(path=str(folder / f'cards-{width}-{theme.lower()}.png'), full_page=True, animations='disabled')
         # Archived: only archived cards, with Restore and Delete. The pick is in the address, so reload and back keep it.
         selector.get_by_role('link', name='Archived', exact=True).click()
         expect(page).to_have_url(url + '/?view=archived')
@@ -445,7 +446,6 @@ def test_card_actions_line_up_and_the_archive_is_its_own_view(page, tmp_path, mo
         expect(shelved.get_by_role('link', name='Shelved Red', exact=True)).to_have_attribute('href', f'/games/{ids["Shelved Red"]}/')
         expect(page.locator('#running-summary')).to_have_text('1 archived')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.screenshot(path=str(folder / f'archived-{width}-{theme.lower()}.png'), full_page=True, animations='disabled')
         page.reload()
         expect(cards).to_have_count(1)
         expect(selector.get_by_role('link', name='Archived', exact=True)).to_have_attribute('aria-current', 'page')

@@ -14,6 +14,7 @@ from pokesim.policies.team import held_requests, request_slots, requested_slots
 from pokesim.store import Store
 from pokesim.trade import preferences
 from pokesim.trade.preferences import identity
+from tests.game_data import gen2_game
 from test_gen2_storage_ledger import BEST, PARTY, Policy, mon, no_breeding_stock, snapshot  # noqa: F401  (fixture)
 from test_release_origins import best_and, stored
 from test_release_origins import snapshot as gen1_snapshot
@@ -307,12 +308,8 @@ def test_the_pc_api_refuses_a_kept_pokemon_and_watchers(game, monkeypatch):
 
 
 def test_gen2_pc_values_are_rated_once_until_an_input_changes():
-    import os
-    from pokesim.gen2.data import GameData
     from pokesim.gen2.policy import Policy as Gen2Policy
-    if not os.environ.get('GEN2_DATA_DIR'):
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    policy = Gen2Policy(GameData.load(os.environ['GEN2_DATA_DIR'], 'crystal'), seed=1, starter='cyndaquil')
+    policy = Gen2Policy(gen2_game('crystal'), seed=1, starter='cyndaquil')
     weak = mon(1)
     view = snapshot([BEST, weak], PARTY)
     asked = {}

@@ -7,7 +7,6 @@ from dataclasses import asdict, replace
 import hashlib
 from itertools import product
 import json
-import os
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -32,6 +31,11 @@ GEN1 = ('red', 'blue', 'yellow')
 GEN2 = ('gold', 'silver', 'crystal')
 PAIRS = list(product(VERSIONS, repeat=2))
 MIXED = [pair for pair in PAIRS if by_version(pair[0]).generation != by_version(pair[1]).generation]
+# A trade that aborts depends on the games only through the cable session kind, which Gen I maps its
+# worker reads, and the game named to the player. These pairs reach each of those, every game on
+# either side, and mixed pairs in both orders.
+ABORT_PAIRS = [('blue', 'yellow'), ('yellow', 'red'), ('yellow', 'yellow'), ('red', 'blue'), ('silver', 'crystal'),
+               ('red', 'gold'), ('gold', 'red'), ('yellow', 'crystal'), ('crystal', 'yellow')]
 
 
 def generation(version):
@@ -144,14 +148,6 @@ def matrix(tmp_path):
 
 # Admission and compatibility.
 
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
-def test_every_pair_of_supported_games_can_propose_a_trade(matrix, pair):
-    request, left, right = matrix.pair(*pair)
-    row = matrix.coordinator.propose(request)
-    assert row['plan']['participants'] == [left.aid, right.aid]
-    assert row['phase'] not in {'aborted', 'completed'}
-
-
 @pytest.mark.parametrize('pair', MIXED, ids=label)
 def test_a_mixed_pair_needs_an_unlocked_time_capsule(matrix, pair):
     request, left, right = matrix.pair(*pair)
@@ -259,21 +255,12 @@ def test_a_blocked_gen2_pokemon_explains_why(member, reason):
     assert reason in capsule_reason(member, data)
 
 
-@pytest.fixture(scope='module', params=GEN2)
-def gen2_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
-
-
-def test_the_mail_explanation_names_the_same_items_the_time_capsule_refuses(gen2_data):
+def test_the_mail_explanation_names_the_same_items_the_time_capsule_refuses(real_data):
     from pokesim.gen2.trading import capsule_reason
     for item in range(1, 256):
         member = capsule_mon(held_item=item)
-        explained = 'holds Mail' in capsule_reason(member, gen2_data)
-        assert explained is core.is_mail(item), (item, gen2_data.item_names.get(item))
+        explained = 'holds Mail' in capsule_reason(member, real_data)
+        assert explained is core.is_mail(item), (item, real_data.item_names.get(item))
 
 
 def gen1_struct(species, catch_rate, level=30):
@@ -284,57 +271,46 @@ def gen1_struct(species, catch_rate, level=30):
     return bytes(raw)
 
 
-def test_a_gen1_catch_rate_becomes_the_held_item_the_cartridge_gives(gen2_data):
+def test_a_gen1_catch_rate_becomes_the_held_item_the_cartridge_gives(real_data):
     from pokesim.gen2.timecapsule_conversion import to_gen2
     from pokesim.strategy_data import SPECIES
     pikachu = next(sid for sid, entry in SPECIES.items() if entry['dex'] == 25)
     for rate in range(256):
         row = {'struct': gen1_struct(pikachu, rate), 'nickname': b'', 'trainer': b''}
-        arrived = to_gen2(row, gen2_data)['struct']
+        arrived = to_gen2(row, real_data)['struct']
         assert arrived[0] == 25
         assert arrived[1] == core.held_item_from_catch_rate(rate), rate
 
 
-def test_pokesim_and_core_convert_a_pokemon_the_same_way_both_directions(gen2_data):
+def test_pokesim_and_core_convert_a_pokemon_the_same_way_both_directions(real_data):
     from pokesim.gen2.timecapsule_conversion import to_gen1, to_gen2
     from pokesim.strategy_data import SPECIES
     gen1_species = {sid: {'dex': entry['dex'], 'stats': entry['stats']} for sid, entry in SPECIES.items()}
     gen2_species = {dex: {'types': entry['types'], 'stats': entry['stats']}
-                    for dex, entry in gen2_data.species.items() if 1 <= dex <= 151}
+                    for dex, entry in real_data.species.items() if 1 <= dex <= 151}
     for sid in sorted(SPECIES):
         if not 1 <= SPECIES[sid]['dex'] <= 151:
             continue
         row = {'struct': gen1_struct(sid, core.BERRY if sid % 2 else 0x19)}
-        modern = to_gen2(row, gen2_data)
+        modern = to_gen2(row, real_data)
         assert modern == core.to_gen2(row, gen1_species, gen2_species), SPECIES[sid]['dex']
-        assert to_gen1(modern, gen2_data) == core.to_gen1(modern, gen1_species, gen2_species), SPECIES[sid]['dex']
+        assert to_gen1(modern, real_data) == core.to_gen1(modern, gen1_species, gen2_species), SPECIES[sid]['dex']
 
 
-def test_a_gen2_held_item_crosses_to_gen1_as_its_catch_rate(gen2_data):
+def test_a_gen2_held_item_crosses_to_gen1_as_its_catch_rate(real_data):
     from pokesim.gen2.timecapsule_conversion import to_gen1, to_gen2
     from pokesim.strategy_data import SPECIES
     pikachu = next(sid for sid, entry in SPECIES.items() if entry['dex'] == 25)
-    modern = to_gen2({'struct': gen1_struct(pikachu, 0)}, gen2_data)
+    modern = to_gen2({'struct': gen1_struct(pikachu, 0)}, real_data)
     for item in (core.LEFTOVERS, core.KINGS_ROCK, core.EVERSTONE, core.METAL_COAT):
         held = {'struct': modern['struct'][:1] + bytes([item]) + modern['struct'][2:]}
-        classic = to_gen1(held, gen2_data)['struct']
+        classic = to_gen1(held, real_data)['struct']
         assert classic[7] == item
         # Back home, the catch rate becomes the item again unless the cartridge maps it to another.
-        assert to_gen2({'struct': classic}, gen2_data)['struct'][1] == core.held_item_from_catch_rate(item)
+        assert to_gen2({'struct': classic}, real_data)['struct'][1] == core.held_item_from_catch_rate(item)
 
 
-# Preparation requests.
-
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
-def test_both_sides_are_told_whether_the_trade_uses_the_time_capsule(matrix, pair):
-    request, left, right = matrix.pair(*pair)
-    matrix.coordinator.execute(matrix.coordinator.propose(request)['id'])
-    for peer, key in ((left, request['left_key']), (right, request['right_key'])):
-        assert [sent['time_capsule'] for sent in peer.prepared] == [mixed(pair)]
-        assert peer.prepared[0]['selected_key'] == key
-
-
-# The recorded result.
+# The preparation requests and the recorded result.
 
 @pytest.mark.parametrize('pair', PAIRS, ids=label)
 def test_a_completed_trade_is_recorded_on_both_sides(matrix, pair):
@@ -350,9 +326,15 @@ def test_a_completed_trade_is_recorded_on_both_sides(matrix, pair):
                 staged[peer.aid] = data
             return original(method, path, data, timeout)
         peer.request = request_with_record
-    row = matrix.coordinator.execute(matrix.coordinator.propose(request)['id'])
+    proposed = matrix.coordinator.propose(request)
+    assert proposed['plan']['participants'] == [left.aid, right.aid]
+    assert proposed['phase'] not in {'aborted', 'completed'}
+    row = matrix.coordinator.execute(proposed['id'])
     assert (row['phase'], row['decision']) == ('completed', 'COMMIT')
     assert row['result']['adapter_id'] == worker_adapter(pair)
+    for peer, key in ((left, request['left_key']), (right, request['right_key'])):
+        assert [sent['time_capsule'] for sent in peer.prepared] == [mixed(pair)]
+        assert peer.prepared[0]['selected_key'] == key
     for peer, other in ((left, right), (right, left)):
         record = peer.records[row['id']]
         assert (record['phase'], record['decision']) == ('released', 'COMMIT')
@@ -365,12 +347,12 @@ def test_a_completed_trade_is_recorded_on_both_sides(matrix, pair):
     assert set(row['result']['display']) == {left.aid, right.aid}
 
 
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
+@pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_manifest_from_another_kind_of_cable_session_cannot_commit(matrix, pair):
     adapters = {worker_adapter(other) for other in PAIRS} - {worker_adapter(pair)}
     assert len(adapters) == 2
     original = matrix.coordinator._run_cable
-    for adapter in sorted(adapters):
+    for adapter in [*sorted(adapters), 'untrusted-adapter']:
         request, left, right = matrix.pair(*pair)
         matrix.coordinator._run_cable = lambda row, plan: {**original(row, plan), 'adapter_id': adapter}
         row = matrix.coordinator.execute(matrix.coordinator.propose(request)['id'])
@@ -393,7 +375,7 @@ def assert_both_aborted(matrix, row, left, right):
 
 
 @pytest.mark.parametrize('stalled', ['left', 'right'])
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
+@pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_side_that_never_finishes_preparing_aborts_both(matrix, pair, stalled):
     """Regression: a Crystal and Red trade timed out with Red paused, and the banner could not say which
     game never got ready or that it took too long."""
@@ -433,7 +415,7 @@ def test_the_gen2_preparation_deadline_reads_as_taking_too_long(matrix, version)
 
 
 @pytest.mark.parametrize('paused', ['left', 'right'])
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
+@pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_paused_side_aborts_both_and_is_named(matrix, pair, paused):
     request, left, right = matrix.pair(*pair)
     held = left if paused == 'left' else right
@@ -447,7 +429,7 @@ def test_a_paused_side_aborts_both_and_is_named(matrix, pair, paused):
         f'{name} ({held.version.title()}) was paused or under manual control, so it could not prepare its Pokémon.')
 
 
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
+@pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_cable_session_past_its_deadline_aborts_both(matrix, pair):
     request, left, right = matrix.pair(*pair)
 
@@ -482,7 +464,7 @@ class Silent:
         return self.returncode
 
 
-@pytest.mark.parametrize('pair', PAIRS, ids=label)
+@pytest.mark.parametrize('pair', ABORT_PAIRS, ids=label)
 def test_a_silent_cable_worker_is_stopped_at_the_session_deadline(matrix, pair, monkeypatch):
     from pokesim.app import coordinator as module
     from pokesim.game_data import VARIANT_ENV
@@ -493,6 +475,10 @@ def test_a_silent_cable_worker_is_stopped_at_the_session_deadline(matrix, pair, 
         started.append(Silent(command, **kwargs))
         return started[-1]
     monkeypatch.setattr(module.subprocess, 'Popen', popen)
+    # The worker reads Yellow's maps only when every Gen I side is Yellow, whatever this process reads.
+    gen1_sides = [version for version in pair if version in GEN1]
+    maps = 'yellow' if gen1_sides and set(gen1_sides) == {'yellow'} else 'red'
+    monkeypatch.setenv(VARIANT_ENV, 'red' if maps == 'yellow' else 'yellow')
     c = matrix.coordinator
     c.session_timeout = 0
     c._run_cable = Coordinator._run_cable.__get__(c)
@@ -500,8 +486,7 @@ def test_a_silent_cable_worker_is_stopped_at_the_session_deadline(matrix, pair, 
     assert_both_aborted(matrix, row, left, right)
     assert row['error'] == 'Cable Club session exceeded its deadline'
     assert len(started) == 1 and started[0].terminated
-    yellow = all(version == 'yellow' for version in pair if version in GEN1) and any(v in GEN1 for v in pair)
-    assert started[0].env[VARIANT_ENV] == ('yellow' if yellow else 'red')
+    assert started[0].env[VARIANT_ENV] == maps
 
 
 # Gen I preparation: PC boxes, making room and the HM reserve.

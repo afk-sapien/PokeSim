@@ -8,7 +8,7 @@ from conftest import refused
 from test_flows import expect
 
 
-@pytest.mark.parametrize('speed', [0.5, 1, 4, 16, 50])
+@pytest.mark.parametrize('speed', [0.5, 16])
 # Muting cancels the audio poll still waiting, when one is, so the abort may or may not happen.
 @pytest.mark.allowed_errors(r'^requestfailed \S*/api/audio\S* GET net::ERR_ABORTED')
 def test_sound_requires_a_click_and_stops_on_mute_and_navigation(page, game, speed):

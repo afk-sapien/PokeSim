@@ -1,5 +1,4 @@
 """Gen 2 NPC trades and the data-driven Pokédex status table."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -7,15 +6,6 @@ import pytest
 from pokesim.gen2 import npc_trades
 from pokesim.gen2.policy import Goal
 from pokesim.gen2.npc_trades import TRADES, Trade, candidate, completed, worth_trading
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 # pret data/events/npc_trades.asm, in wTradeFlags bit order.

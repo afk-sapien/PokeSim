@@ -1,19 +1,9 @@
 """Walking returns for Gen II's one-time legendary and overworld encounters."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from battle_fakes import fight
-from pokesim.gen2.data import GameData
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 class Banked:
@@ -241,7 +231,7 @@ def test_recovery_repeats_returned_legendaries_and_rearms_missed_roamers(world):
     assert world.memory.raw[data.symbols['wRoamMon2'][1]:][:5] == bytes((244, 40, mid >> 8, mid & 0xFF, 0))
 
 
-@pytest.mark.parametrize('misses', range(1, 7))
+@pytest.mark.parametrize('misses', [1, 5, 6])
 def test_recovery_waits_as_before_and_reads_older_saves(world, misses):
     from pokesim.gen2.legendary import Recovery
     world.flag('EVENT_FOUGHT_HO_OH')

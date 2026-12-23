@@ -1,24 +1,14 @@
 """A give is the whole of its goal, so the waste measure credits it (planning/progress.py events). The measure
 moves, the play does not: only the replay reads these events. A give the game refuses stays dry, and a give
 that hands back the item it just took still trips task_repeat."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.menus import Give, Take
 from pokesim.invariants import LIMITS, MINUTE, Invariants
 from pokesim.planning.progress import events
 from pokesim.replay.rung import _goal_events
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def mon(species, held_item=0, **extra):

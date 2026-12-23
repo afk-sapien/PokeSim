@@ -7,7 +7,7 @@ from pokesim.milestones import MilestoneTracker
 from test_flows import expect
 
 
-@pytest.mark.parametrize('width', [1280, 390, 320])
+@pytest.mark.parametrize('width', [1280, 320])
 def test_dv_appraisals_across_pc_and_pokedex(page, game, width):
     url, store, emu, _ = game
     s = emu.snapshot
@@ -41,7 +41,6 @@ def test_dv_appraisals_across_pc_and_pokedex(page, game, width):
     expect(page.locator('#pc-detail-body')).not_to_contain_text('Potential Stat Power')
     expect(page.locator('#pc-detail-body')).not_to_contain_text('Level and training do not affect this rating.')
     assert page.locator('#pc-detail').evaluate('(dialog) => dialog.scrollWidth <= dialog.clientWidth')
-    page.screenshot(path=f'/tmp/pokesim-stats-detail-{width}.png', full_page=True)
     page.locator('#pc-close').click()
     page.reload()
     expect(page.locator('#pc-rating')).to_have_value('3')
@@ -50,11 +49,9 @@ def test_dv_appraisals_across_pc_and_pokedex(page, game, width):
     page.locator('#pc-boxes-view').click()
     expect(page.locator('.pc-mon')).to_have_count(2)
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    page.screenshot(path=f'/tmp/pokesim-stars-pc-{width}.png', full_page=True)
     page.goto(url + '/pokedex')
     expect(page.locator('#sum-perfect')).to_have_text('1/151')
     page.locator('#status-filter').select_option('quality')
     expect(page.locator('.dex-card')).to_have_count(1)
     expect(page.locator('.perfect-badge')).to_contain_text('Perfect DV')
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    page.screenshot(path=f'/tmp/pokesim-stars-dex-{width}.png', full_page=True)

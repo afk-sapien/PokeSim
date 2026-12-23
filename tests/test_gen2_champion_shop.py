@@ -1,5 +1,4 @@
 """Gen II TM shop and Champion shop, open to every Champion as in Gen I."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -9,15 +8,6 @@ from pokesim.gen2 import champion_shop as shop
 from pokesim.gen2 import store_stock
 from pokesim.gen2.standdown import standing_down
 from tests.test_gen2_store_stock import Emulator, open_list
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture

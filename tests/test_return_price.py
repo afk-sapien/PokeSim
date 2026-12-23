@@ -4,7 +4,6 @@ SMALL a week while it waits. Its age comes from the claim's delivered_at (state/
 from contextlib import closing
 from dataclasses import replace
 import json
-import os
 import random
 from types import SimpleNamespace
 
@@ -14,6 +13,7 @@ from pokesim.planning import values
 from pokesim.planning.arbiter import Tier, rank
 from pokesim.state import claims as ledger, schema
 from pokesim.store import Store
+from tests.game_data import gen2_game
 
 DAY = 86400
 NOW = 1_800_000_000.0
@@ -23,11 +23,7 @@ DELIVERED = NOW - 17 * DAY - 3600
 
 @pytest.fixture
 def gold():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 @pytest.fixture

@@ -1,20 +1,16 @@
 """The Tower team's chosen lead is not swapped back by the general reorder that leads with the highest level."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.menus import Lead
 from pokesim.gen2.teams import key
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module')
 def crystal():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'crystal')
+    return gen2_game('crystal')
 
 
 def mon(trainer_id, level, stats):

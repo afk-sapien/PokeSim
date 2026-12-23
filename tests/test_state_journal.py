@@ -4,35 +4,14 @@ The activity ledgers, the League history recovery, the loop guard, the progress 
 the goal time and Mew step counts and the shiny log on the status page decide what to read and write.
 They pass the handle ``Store.transaction()`` or ``Store.reading()`` yields to pokesim/state/kv.py,
 pokesim/state/journal.py and pokesim/state/tracking.py, which hold every statement.
+test_state_remaining.py checks that.
 """
-import ast
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 
 from pokesim.state import journal, tracking
 from pokesim.store import Store
-
-PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-MODULES = ('activity_ledger.py', 'league_history.py', 'gen2/activity.py', 'stalls.py', 'progress_events.py',
-           'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
-# A module that reaches past pokesim.state names one of these. ``self.lock`` is a class's own thread lock.
-RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
-
-
-def own_lock(node):
-    return node.attr == 'lock' and isinstance(node.value, ast.Name) and node.value.id == 'self'
-
-
-@pytest.mark.parametrize('name', MODULES)
-def test_a_module_reaches_the_database_only_through_pokesim_state(name):
-    tree = ast.parse((PACKAGE / name).read_text(encoding='utf-8'))
-    raw = [f'{name}:{node.lineno} .{node.attr}' for node in ast.walk(tree)
-           if isinstance(node, ast.Attribute) and node.attr in RAW and not own_lock(node)]
-    raw += [f'{name}:{node.lineno} import sqlite3' for node in ast.walk(tree)
-            if isinstance(node, ast.Import) and any(alias.name == 'sqlite3' for alias in node.names)]
-    assert raw == [], 'Put the statement in pokesim/state/journal.py, or use pokesim/state/kv.py for a kv value.'
 
 
 @pytest.fixture

@@ -6,14 +6,12 @@ can be pushed from asks for no push, or for the floor reset where the policy has
 every push sequence found no flag that a pocket entry can set.
 """
 import itertools
-import os
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import quests, ruins
-from pokesim.gen2.data import GameData
 from pokesim.gen2.navigation import DIRS as GEN2_DIRS
 from pokesim.gen2.policy.state import Goal
 from pokesim.gen2.policy.story import BLACKTHORN_GYM_HOLES, CIANWOOD_GYM_PUSHES, ICE_PATH_HOLES, StoryPart
@@ -152,14 +150,6 @@ def test_each_switch_floor_sets_every_switch_its_entry_reaches(name):
             if done != start | reach or ended != 'no push':
                 wrong.append((entry, sorted(start), sorted(done), ended))
     assert wrong == []
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def blockers(data, entry, done):

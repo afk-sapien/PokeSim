@@ -4,24 +4,12 @@ Any status leaves the walk no HP budget (ledger.battle_room), so a poison at 140
 to a Pokémon Center. Outside the League the run used no cure in the field, and the shop never stocked
 one. Red, Blue and Yellow had the same gap in their own code (tests/test_field_cure.py).
 """
-import os
 import random
 from dataclasses import replace
 
-import pytest
-
-from pokesim.gen2.data import GameData
 from tests.test_step_budget import gen2_mon
 
 POISON, PARALYSIS = 8, 64
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def snapshot(data, place, items, status=POISON, entries=0):
