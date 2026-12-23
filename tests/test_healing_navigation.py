@@ -192,6 +192,14 @@ def test_a_started_heal_keeps_its_center_while_it_stays_reachable():
             assert heal_step(policy, state) == center
 
 
+def test_a_heal_on_its_path_asks_for_no_second_search():
+    policy, state = StrategicPolicy(7), hurt(MAPS['ROUTE_3'], 25, 6)
+    assert heal_step(policy, state) == MAPS['PEWTER_POKECENTER']
+    policy.nav._opened = Mock(side_effect=AssertionError('The path already leads to the Center'))
+    goal, _ = policy.heal.offer(policy, state)
+    assert goal.targets == (policy.nav.path[-1][2],)
+
+
 def test_a_started_heal_takes_another_center_once_the_way_to_its_own_is_shut():
     silph = MAPS['SILPH_CO_9F']
     policy = StrategicPolicy(7)
