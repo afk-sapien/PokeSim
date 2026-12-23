@@ -2071,6 +2071,7 @@ class StrategicPolicy(Policy):
             if result.completed:
                 self.flights += 1
                 self.flown = name
+                self.heal.center = None  # Another Center may be nearer the landing.
         return self._start_shortcut(s, FieldMove('FLY', flight.flyer(s), name), ('field', 'FLY', name, (s.map, s.x, s.y)),
                                     f'Fly to {name.replace("_", " ").title()}, nearer the goal', done)
 
@@ -2185,6 +2186,9 @@ class StrategicPolicy(Policy):
                 # One ordinary item attempt per healing episode survives checkpoints
                 # and trades. A failed attempt must not spend additional ropes.
                 self.escape_attempted = True
+                # The rope lands by a Center of its own, so the walk to the first one ends here.
+                self.heal.center = None
+                self.nav.path.clear()
                 self.mode = 'escaping to heal'
                 self.reason = 'Use an Escape Rope after the route to healing stalled'
                 return action
