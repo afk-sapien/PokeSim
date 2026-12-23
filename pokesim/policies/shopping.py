@@ -299,6 +299,10 @@ class ShoppingController(Errand):
             return SupplyPlan(Goal('collect_plan', 'Plan another expedition',
                                    'Earn supplies before another legendary attempt'), True,
                               'Need money or bag space for legendary capture supplies')
+        if project and not legendary and not balls and held is None and kinds.rules(project['method']).own_balls:
+            # A hunt with no ball goes on only as a trip to buy some, and no shop in reach sells one it can pay
+            # for. A trip that just ended here looks for another shop first.
+            return SupplyPlan(goal, abandon='No shop in reach sells the balls this hunt needs')
         return SupplyPlan(goal, bool(legendary))
 
     def step(self, snapshot, goal_key, project):

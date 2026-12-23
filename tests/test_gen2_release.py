@@ -499,6 +499,7 @@ def test_a_prerequisite_hunt_is_refused_while_its_battle_keeps_under_one_copy_in
     from pokesim.gen2.release import keeps_another
     from pokesim.planning import decide, values
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
     monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
     policy, view, hunted = prerequisite_hunt(case)
     # The last slot refuses whatever the roll, and the other cases keep a perfect copy.
@@ -522,6 +523,7 @@ def test_a_repeat_hunt_is_priced_at_the_largest_share_of_copies_its_battle_keeps
     # hunt stands down after three times that, so it meets three, and none is held, so the best tail is 1.
     from pokesim.gen2 import collection
     monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    monkeypatch.setattr('pokesim.gen2.ledger.no_ball', lambda policy, snapshot, species: False)
     monkeypatch.setattr('pokesim.gen2.ledger.spare_throw', lambda data, snapshot, species: True)
     monkeypatch.setattr('pokesim.gen2.release.keeps_share',
                         lambda policy, snapshot, dex, share=0.01: share <= kept_up_to)

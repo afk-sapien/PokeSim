@@ -8,7 +8,7 @@ restocking later, on the next walk past a shop. These are weighed on the utility
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pokecore.gen2.maps import has_ice
@@ -19,6 +19,7 @@ from ..planning.errand import Errand
 from ..runtime.policy import Action
 from .collection import ERRAND_FRAMES, MAP_FRAMES
 from .menus import Buy, Sell
+from .standdown import exhausted, stand_down, standing_down
 
 # Frames a puzzle map or a League run takes to do again, about an hour of play.
 SEQUENCE_FRAMES = 200000
@@ -28,6 +29,11 @@ NEARBY_MAPS = 5
 LATE_FRAMES = 60000
 # With no ball in the bag, no catch can happen, so a restock is worth a longer trip.
 EMPTY_FRAMES = 120000
+BALLS = ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL')
+# Ball purchases in a row that may bring nothing before the ball trip stands down, with the hunts that wait on
+# it, so a run never swings between a hunt and a clerk that does not sell.
+BUY_KEY = 'buy_balls'
+BUY_TRIES = 3
 _PUZZLES = {}
 
 
@@ -45,11 +51,28 @@ def puzzle_maps(data):
     return _PUZZLES[key][1]
 
 
-def exit_cost(policy, snapshot):
-    """Frames lost by breaking off the current work for an errand."""
+def puzzle_here(data, mid):
+    """The puzzle maps joined by warps to map ``mid``, itself among them, or none when it is no puzzle."""
+    puzzles = puzzle_maps(data)
+    found, queue = set(), [mid]
+    while queue:
+        mid = queue.pop()
+        if mid in puzzles and mid not in found:
+            found.add(mid)
+            queue += [warp['map'] for warp in data.maps[mid]['warps']]
+    return found
+
+
+def exit_cost(policy, snapshot, empty=False):
+    """Frames lost by breaking off the current work for an errand. An ``empty`` hunt, one with no ball it may
+    throw, has no progress through a puzzle or a cave to lose."""
     data = policy.data
     entry = data.maps.get(snapshot.map, {})
-    if policy.in_league(snapshot) or policy.in_transmitter_room(snapshot) or snapshot.map in puzzle_maps(data):
+    if policy.in_league(snapshot) or policy.in_transmitter_room(snapshot):
+        return SEQUENCE_FRAMES
+    if empty:
+        return 0.0
+    if snapshot.map in puzzle_maps(data):
         return SEQUENCE_FRAMES
     goal = getattr(policy, 'goal', None)
     if (entry.get('environment') in {'CAVE', 'DUNGEON'} and 'champion' not in policy.completed
@@ -60,9 +83,9 @@ def exit_cost(policy, snapshot):
     return 0.0
 
 
-def worth(policy, snapshot):
+def worth(policy, snapshot, empty=False):
     """Frames a restock is worth now, the price of restocking later instead."""
-    if not snapshot.pockets['balls']:
+    if empty or not snapshot.pockets['balls']:
         return EMPTY_FRAMES
     if 'red' in policy.completed:
         return LATE_FRAMES
@@ -81,18 +104,22 @@ def trip_frames(policy, snapshot, hops, crossing=(), *, current=False):
     return ERRAND_FRAMES + walk + crossed * SEQUENCE_FRAMES
 
 
-def pick(policy, snapshot, key, hops, crossing=(), *, current=False, exit_frames=None):
+def pick(policy, snapshot, key, hops, crossing=(), *, current=False, exit_frames=None, empty=False):
     """The arbiter's pick between a shop trip and restocking later, as a candidate."""
-    exit_frames = exit_cost(policy, snapshot) if exit_frames is None else exit_frames
-    later = Candidate('restock_later', Tier.UPKEEP, values.SMALL, worth(policy, snapshot))
+    exit_frames = exit_cost(policy, snapshot, empty) if exit_frames is None else exit_frames
+    if empty:
+        # The way out of the puzzle the run stands in is no price either (exit_cost).
+        inside = puzzle_here(policy.data, snapshot.map)
+        crossing = [mid for mid in crossing if mid not in inside]
+    later = Candidate('restock_later', Tier.UPKEEP, values.SMALL, worth(policy, snapshot, empty))
     trip = Candidate(key, Tier.UPKEEP, values.SMALL, trip_frames(policy, snapshot, hops, crossing, current=current),
                      interrupt_frames=exit_frames)
     return arbiter.choose([trip, later])
 
 
-def worth_trip(policy, snapshot, key, hops, crossing=(), *, current=False, exit_frames=None):
+def worth_trip(policy, snapshot, key, hops, crossing=(), *, current=False, exit_frames=None, empty=False):
     """Whether a shop trip ``hops`` maps away through ``crossing`` beats restocking later."""
-    return pick(policy, snapshot, key, hops, crossing, current=current, exit_frames=exit_frames).key == key
+    return pick(policy, snapshot, key, hops, crossing, current=current, exit_frames=exit_frames, empty=empty).key == key
 
 
 @dataclass
@@ -182,9 +209,16 @@ class Shop(Errand):
     location: tuple | None = None
     held: bool = False
 
-    def offer(self, policy, snapshot):
+    def restocks(self, policy, snapshot):
+        """Whether a hunt with no ball it may throw can have a buy trip from here. This is the one answer the
+        hunt and the shop share: the offer itself, asked on a copy, so asking writes nothing."""
+        goal, _ = replace(self).offer(policy, snapshot, empty=True)
+        return goal is not None and not policy.no_route_waiting(goal)
+
+    def offer(self, policy, snapshot, empty=False):
         """A supply errand worth breaking off for and the commit that writes its purchase and its shop, or
-        ``(None, None)``.
+        ``(None, None)``. With ``empty`` the work is a hunt with no ball it may throw (ledger.no_ball), so
+        only a trip that buys balls is offered, and it leaves a puzzle map at once.
 
         Each trip is weighed against restocking later on the arbiter (worth_trip): the walk there and
         back, the puzzle maps on the way and what leaving the current work loses. That keeps the run
@@ -196,15 +230,15 @@ class Shop(Errand):
             return None, None
         from . import ledger
         data, nav = policy.data, policy.nav
-        exit_frames = exit_cost(policy, snapshot)
-        if exit_frames >= worth(policy, snapshot):
+        exit_frames = exit_cost(policy, snapshot, empty)
+        if exit_frames >= worth(policy, snapshot, empty):
             # No trip can beat restocking later from here. The chosen shop stays chosen for after.
             return None, None
         cut, surf = bool(snapshot.badges & 2), bool(snapshot.badges & 8)
         if snapshot.money < ledger.price(data, 'POKE_BALL'):
             self.location = None
             # With no ball and no money for one, the ledger sells what is worth least for money.
-            sale = None if snapshot.pockets['balls'] else ledger.ball_sale(data, snapshot)
+            sale = None if empty or snapshot.pockets['balls'] else ledger.ball_sale(data, snapshot)
             if sale is None:
                 return None, None
             choices = []
@@ -225,6 +259,12 @@ class Shop(Errand):
                 return min(choices, key=lambda row: row[:2])[-1], sell
             return None, None
         requests = ledger.supplies(policy, snapshot)
+        if empty:
+            requests = [row for row in requests if row[0] in ledger.BALL_ROWS]
+            if not requests and snapshot.can_catch:
+                requests = [('balls', ledger.ball_names(snapshot), ledger.BALL_REFILL)]
+        if standing_down(policy, BUY_KEY):
+            requests = [row for row in requests if row[0] not in ledger.BALL_ROWS]
         if self.held and not ledger.pairing_waits(policy, snapshot):
             self.held = False
         if not requests:
@@ -251,7 +291,7 @@ class Shop(Errand):
                 current = bool(self.location) and mid == self.location[0]
                 crossing = [dest for _, dest, _, _ in route]
                 if not worth_trip(policy, snapshot, 'buy_balls', len(route), crossing,
-                                  current=current, exit_frames=exit_frames):
+                                  current=current, exit_frames=exit_frames, empty=empty):
                     continue
                 for shop in entry['shops']:
                     if not policy.clerk_present(snapshot, entry, shop):
@@ -274,7 +314,7 @@ class Shop(Errand):
                         # is chosen again.
                         if walk is None or not worth_trip(
                                 policy, snapshot, 'buy_balls', len(route), crossing + [node[0] for _, node, _, _ in walk],
-                                current=current, exit_frames=exit_frames):
+                                current=current, exit_frames=exit_frames, empty=empty):
                             continue
                         choices.append((priority, 0 if self.location == (mid, shop['script'], item) else 1,
                                         len(walk), mid, item, shop['script'], amount, reserve, key))
@@ -308,7 +348,16 @@ class Shop(Errand):
                 self.drop()
                 policy.interaction = None
                 return Action('b', 8, 36)
-            policy.menu = Buy(item, min(amount, affordable), dict(snapshot.items).get(item, 0))
+            buy = Buy(item, min(amount, affordable), dict(snapshot.items).get(item, 0))
+            # A press the refusal block holds back is no new try, and a purchase that completes clears the
+            # count (MenuPart.menu_step).
+            if (item in {policy.data.items[name] for name in BALLS} and policy.allowed(buy, snapshot)
+                    and exhausted(policy, BUY_KEY, BUY_TRIES + 1)):
+                stand_down(policy, BUY_KEY)
+                self.drop()
+                policy.interaction = None
+                return Action('b', 8, 36)
+            policy.menu = buy
             return Action('a', 8, 36)
         if key == 'sell_supplies':
             item, count = self.purchase

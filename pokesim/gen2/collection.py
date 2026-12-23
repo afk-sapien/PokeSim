@@ -1710,11 +1710,13 @@ def hunt_price(policy, snapshot):
 def hunt_blocked(policy, snapshot):
     """Why the Pokédex hunt cannot start, or None. A hunt whose catch the battle would refuse to throw at,
     by the spare ball rule (planning/throws.py), waits for balls or money, so a run whose last balls are
-    kept does other work instead of fleeing every target it finds. So does a hunt whose battle would
-    refuse nearly every copy it meets (hunt_refused)."""
-    from .ledger import spare_throw
+    kept does other work instead of fleeing every target it finds. A hunt with no ball it may throw goes on
+    only while the shop errand offers a trip that buys balls (errands.Shop.restocks). So does a hunt whose
+    battle would refuse nearly every copy it meets wait (hunt_refused)."""
+    from .ledger import no_ball, spare_throw
     target = policy.collection.get('target')
-    if target and not spare_throw(policy, snapshot, target['species']):
+    if target and not (policy.shop.restocks(policy, snapshot) if no_ball(policy, snapshot, target['species'])
+                       else spare_throw(policy, snapshot, target['species'])):
         return NO_SPARE_BALL
     if target and hunt_refused(policy, snapshot, target['species']):
         return CATCH_REFUSED

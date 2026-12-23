@@ -413,6 +413,30 @@ def test_a_hunt_does_not_start_a_mart_trip_its_purse_cannot_fund():
     assert plan(500, 3, project=None).goal.key == 'restock'
 
 
+@pytest.mark.parametrize('repeat', [True, False])
+@pytest.mark.parametrize('money, reached', [(11099, False), (700, False), (450, True), (100, True)])
+def test_a_hunt_with_no_ball_and_no_shop_that_sells_one_ends(repeat, money, reached):
+    from pokesim.policies.shopping import ShoppingController
+    hunt = {'method': 'grass', 'species': sid(58), 'map': MAPS['ROUTE_1'], 'repeat': repeat, 'key': 'hunt'}
+    goal = Goal('collect_hunt', 'Hunt', 'Hunt')
+
+    def plan(balls=0, money=money, reached=reached, project=hunt, healing=False):
+        items = ((ITEMS['POTION'], 3),) + (((ITEMS['POKE_BALL'], balls),) if balls else ())
+        s = state(map=MAPS['ROUTE_1'], money=money, items=items)
+        return ShoppingController().plan(s, goal, project, requested_goal=goal.key, healing=healing, in_league=False,
+                                         has_pokedex=True, completed_champion=True,
+                                         reach=lambda targets: targets[0] if reached else None)
+    ended = plan()
+    assert ended.goal is goal and ended.abandon
+    # A shop in reach that sells a ball the purse can pay for is a trip, and a ball in hand or a heal on the
+    # way leaves the hunt alone. So does the Safari Zone, which gives its own balls.
+    assert plan(money=11099, reached=True).goal.key == 'restock'
+    assert plan(balls=12).abandon is None
+    assert plan(project={**hunt, 'method': 'safari', 'repeat': False}).abandon is None
+    if not repeat:
+        assert plan(healing=True).abandon is None
+
+
 @pytest.mark.parametrize('requests', [{'0': 1}, {'152': 1}, {'69': -1}, {'69': True}, []])
 def test_invalid_peer_demand_is_rejected(requests):
     participant = object.__new__(Participant)

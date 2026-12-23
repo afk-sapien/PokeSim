@@ -242,7 +242,7 @@ def test_one_spare_ball_rule_keeps_three_balls_in_gen2_and_none_in_gen1():
     assert throws.spare_words(2) == 'more than 3 Poké Balls or the money to buy more'
 
 
-def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible():
+def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible(monkeypatch):
     from pokesim.gen2 import collection
     policy, snapshot = money_policy(balls=[('ULTRA_BALL', 1), ('POKE_BALL', 2)], money=1399)
     # Every target is a missing entry, which the battle keeps whatever its roll (collection.hunt_refused).
@@ -261,10 +261,15 @@ def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible():
     assert collection.hunt_blocked(policy, snapshot) is None
     policy.collection = {'target': None}
     assert collection.hunt_blocked(policy, snapshot) is None
-    # With no ball at all, even a species met once waits for the money to buy some.
-    policy, snapshot = money_policy(money=1399)
+    # With no ball at all, even a species met once waits until the shop errand offers a trip that buys some,
+    # and money alone does not start the hunt.
+    policy, snapshot = money_policy(money=99999)
     policy.collection = {'target': {'species': 243}}
+    policy.shop = SimpleNamespace(restocks=lambda policy, snapshot: False)
     assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
+    policy.shop = SimpleNamespace(restocks=lambda policy, snapshot: True)
+    monkeypatch.setattr(collection, 'hunt_refused', lambda *args: False)
+    assert collection.hunt_blocked(policy, snapshot) is None
 
 
 def test_gen2_league_funding_covers_the_day_care_fees_or_a_ball_floor(monkeypatch):

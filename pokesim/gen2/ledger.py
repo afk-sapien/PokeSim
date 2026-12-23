@@ -671,6 +671,12 @@ def hunt_balls(policy, snapshot, every=False):
     return balls if every else balls - reserved_ultras(policy, snapshot)
 
 
+def no_ball(policy, snapshot, species):
+    """Whether the bag holds no ball a hunt for ``species`` may throw. Such a hunt goes on only as a trip to
+    buy balls (errands.Shop.restocks)."""
+    return hunt_balls(policy, snapshot, keeps_every_ball(policy, snapshot, species)) < 1
+
+
 def ball_affordable(data, snapshot):
     """Whether the shop's ball errand can buy a ball: a Poké Ball, the cheapest it looks for, costs no
     more than the money past what the reservations hold, as ball_sale counts it."""
