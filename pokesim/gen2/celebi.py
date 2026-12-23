@@ -86,7 +86,8 @@ def journey(policy, snapshot, Goal, returned=frozenset()):
                 return None
             goal = policy.storage_goal(snapshot)
             return replace(goal, key='collection_box', label='Make room for Celebi')
-        return Goal('legend_celebi', 'Bring the GS Ball to the Ilex Forest shrine', 'ILEX_FOREST', 8, 23, 'up')
+        return Goal('legend_celebi', 'Bring the GS Ball to the Ilex Forest shrine', 'ILEX_FOREST', 8, 23, 'up',
+                    species=251)
     if snapshot.event('EVENT_CAN_GIVE_GS_BALL_TO_KURT'):
         if snapshot.event('EVENT_GAVE_GS_BALL_TO_KURT') and mem.byte('wDailyFlags1') & 1:
             return None

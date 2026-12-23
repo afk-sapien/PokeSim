@@ -16,6 +16,7 @@ import math
 from ..planning import boss, throws
 from ..planning.decide import BAG_FULL
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
+from ..planning.stance import HUNT
 from ..runtime.ledger import pokemon_key
 from . import champion_shop
 from .champion_shop import SUPPLIES
@@ -671,10 +672,37 @@ def hunt_balls(policy, snapshot, every=False):
     return balls if every else balls - reserved_ultras(policy, snapshot)
 
 
+def master_target(policy, snapshot, species):
+    """Whether the battle gives the Master Ball to a catch of legendary ``species``. A static one waits for its
+    own room, so it leaves the ball to a roaming beast still wanted."""
+    from .quests import beasts_roaming, static_legend
+    return species in {243, 244, 245, 249, 250, 251} and not (
+        static_legend(policy.data, species) and beasts_roaming(policy, snapshot))
+
+
 def no_ball(policy, snapshot, species):
-    """Whether the bag holds no ball a hunt for ``species`` may throw. Such a hunt goes on only as a trip to
-    buy balls (errands.Shop.restocks)."""
-    return hunt_balls(policy, snapshot, keeps_every_ball(policy, snapshot, species)) < 1
+    """Whether the bag holds no ball a hunt for ``species`` may throw, the spare throw floor counted too. None
+    is a shiny session, whose catch has no floor. Such a hunt goes on only as a trip to buy balls
+    (errands.Shop.restocks)."""
+    if species is not None and holds_master(policy, snapshot) and master_target(policy, snapshot, species):
+        return False
+    return (hunt_balls(policy, snapshot, keeps_every_ball(policy, snapshot, species)) < 1
+            or species is not None and not spare_throw(policy, snapshot, species))
+
+
+def holds_master(policy, snapshot):
+    return bool(dict(snapshot.pockets['balls']).get(policy.data.items['MASTER_BALL']))
+
+
+def empty_hunt(policy, snapshot, goal):
+    """Whether ``goal`` goes out to catch, or prepares a trip that does, with no ball it may throw. The walk to
+    buy a trip's balls is what such a trip needs, so it is none."""
+    from .quests import BALL_BUY
+    trip = getattr(goal, 'trip', None) or goal
+    species = getattr(trip, 'species', None)
+    if getattr(goal, 'key', None) == BALL_BUY or species is None and getattr(trip, 'kind', None) is not HUNT:
+        return False
+    return no_ball(policy, snapshot, species)
 
 
 def ball_affordable(data, snapshot):
@@ -825,8 +853,10 @@ def supplies(policy, snapshot):
 def spare_throw(policy, snapshot, species):
     """Whether an ordinary catch may throw a ball, by the rule in planning/throws.py: a one-time
     encounter with a ball in the bag, more than the last few balls, or money past the reservations to
-    buy the floor back."""
+    buy the floor back. A legendary the Master Ball goes to may always throw that one."""
     data = policy.data
+    if holds_master(policy, snapshot) and master_target(policy, snapshot, species):
+        return True
     def restock():
         books = money_books(data, snapshot, sales=False)
         return books.reserve('throw', Need(money=price(data, 'POKE_BALL') * HUNT_BALLS)).ok

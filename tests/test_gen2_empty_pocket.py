@@ -131,8 +131,8 @@ def test_a_search_that_may_not_throw_its_last_balls_buys_more_or_gives_way(run, 
     assert run.decide() == 'collection_wait'
     row = {'species': PIDGEY, 'time': 'any', 'map': run.snapshot.map, 'method': 'grass', 'chance': 30}
     run.policy.no_room = lambda snapshot: False
-    search = kinds.activity({'kind': 'quality', 'species': PIDGEY, 'row': row})
-    assert search.done(run.policy, run.snapshot, {}, 'day')
+    record = {'kind': 'quality', 'species': PIDGEY, 'row': row, 'shinies': 0}
+    assert kinds.activity(record).done(run.policy, run.snapshot, record, 'day')
     # A species met once takes the last ball, and so does a shiny session.
     for kind in ('beast', 'static', 'shiny'):
         run.policy.phase, run.policy.work = hunts(data)[kind]
@@ -214,7 +214,8 @@ def test_a_hunt_the_shop_turns_away_after_all_stands_aside_until_that_changes(ru
     assert run.decide() == 'collection_hunt'
     policy.nav.toward = lambda *args, **kwargs: []
     assert [run.decide() for _ in range(3)] == ['collection_wait'] * 3
-    assert not any(policy.monitor_tables.get(name) for name in ('stood_down', 'stand_downs', 'progress_frames'))
+    tables = {name: policy.monitor_tables.get(name) for name in ('stood_down', 'stand_downs', 'progress_frames')}
+    assert not any(tables.values()), tables
     give(data, run.snapshot, 5)
     assert run.decide() == 'collection_hunt'
     give(data, run.snapshot, 0)
@@ -222,6 +223,20 @@ def test_a_hunt_the_shop_turns_away_after_all_stands_aside_until_that_changes(ru
     policy.shop.offer = offer
     run.snapshot.money += 1000
     assert run.decide() == 'buy_balls'
+
+
+def test_ball_purchases_that_may_be_tried_again_let_the_hunt_back_in(run):
+    policy = run.policy
+    hunt = policy.work
+    standdown.stand_down(policy, errands.BUY_KEY)
+    collection.note_empty(policy, run.snapshot, hunt)
+    assert collection.noted_empty(policy, run.snapshot, hunt) and run.decide() == 'collection_wait'
+    standdown.monitor(policy).rows('stood_down').pop(errands.BUY_KEY)
+    assert run.decide() == 'buy_balls'
+    # The note also runs out by itself.
+    collection.note_empty(policy, run.snapshot, hunt)
+    policy.clock += collection.EMPTY_HUNT_FRAMES
+    assert not collection.noted_empty(policy, run.snapshot, hunt)
 
 
 def test_no_clerk_is_chosen_for_a_trip_while_its_purchases_stand_down(data):
@@ -296,7 +311,8 @@ def test_a_hunt_with_no_ball_outside_buys_with_only_hunts_to_do(run, data):
 @pytest.mark.parametrize('balls, kind', [(0, STORY), (4, HUNT)])
 def test_a_story_goal_and_a_hunt_with_a_ball_stay_inside_the_puzzle_map(run, data, balls, kind):
     give(data, run.snapshot, balls)
-    goal = Goal('work', 'Work', data.maps[run.snapshot.map]['constant'], 5, 19, kind=kind, species=PIDGEY)
+    goal = Goal('work', 'Work', data.maps[run.snapshot.map]['constant'], 5, 19, kind=kind,
+                species=PIDGEY if kind is HUNT else None)
     run.policy.journey = lambda view, mem: goal
     assert run.decide() == 'work'
 

@@ -261,13 +261,13 @@ def static_quest(policy, snapshot, Goal, owned, returned):
     if gate == 'release_beasts':
         return Goal('release_beasts', 'Awaken the legendary beasts in the Burned Tower', 'BURNED_TOWER_B1F', 9, 5)
     if gate == 'legend_suicune':
-        trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT)
+        trip = Goal('legend_suicune', 'Meet Suicune at the Tin Tower', 'TIN_TOWER_1F', 9, 12, kind=HUNT, species=245)
         return static_lead(policy, snapshot, 245, Goal, trip) or trip
     items = dict(snapshot.items)
     due = static_due(policy, snapshot, owned)
     if 249 in due:
         goal = static_trip(policy, snapshot, 249, Goal, hunt(policy.person(
-            snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia')))
+            snapshot, 'legend_lugia', 'Seek Lugia in the Whirl Islands', 'WHIRL_ISLAND_LUGIA_CHAMBER', 'Lugia'), 249))
         if goal:
             return goal
     if (data.game == 'crystal' and 250 not in snapshot.owned and data.items['RAINBOW_WING'] not in items
@@ -276,7 +276,7 @@ def static_quest(policy, snapshot, Goal, owned, returned):
                              'TIN_TOWER_1F', 'TinTower1FSage5Script')
     if 250 in due:
         goal = static_trip(policy, snapshot, 250, Goal, hunt(policy.person(
-            snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh')))
+            snapshot, 'legend_ho_oh', 'Seek Ho-Oh above the Tin Tower', 'TIN_TOWER_ROOF', 'TinTowerHoOh'), 250))
         if goal:
             return goal
     return roamers(policy, snapshot, Goal, returned)
@@ -312,7 +312,12 @@ def ball_buy(policy, snapshot, trip):
     it can use (trip_balls). The step carries the trip, so the rung offers it under the trip's key at the trip's
     price, with the walk to the shop and on to the trip (collection.Rungs.offer). Its pick names the trip's phase,
     which opens the shop's rows for the meeting (ledger.supplies), so the shop errand buys the balls in its place,
-    on the way or at the clerk (planning/decide.serve). None when no clerk can be reached."""
+    on the way or at the clerk (planning/decide.serve). None when no clerk can be reached, or while ball
+    purchases stand down (errands.BUY_KEY), since the clerk would then sell nothing."""
+    from .errands import BUY_KEY
+    from .standdown import standing_down
+    if standing_down(policy, BUY_KEY):
+        return None
     data = policy.data
     for item in trip_balls(policy, snapshot):
         shops = []
@@ -400,14 +405,14 @@ def holds_the_beasts(policy, snapshot):
     return {243, 244, 245} <= {mon.species for mon in snapshot.party + snapshot.stored if mon.trainer_id == player}
 
 
-def hunt(goal):
-    """A trip to a static legendary as a hunt, which runs from every other wild battle on the way.
+def hunt(goal, species):
+    """A trip to static legendary ``species`` as a hunt, which runs from every other wild battle on the way.
 
     As a story goal it fought each one with the sleeper lead, so the lead's strong attacks ran out
     on Route 41 or in the Whirl Islands and the trip turned back to a Pokémon Center before it met
     the legendary, again and again. Gen I's legendary expeditions are hunts for the same reason.
     """
-    return None if goal is None else replace(goal, kind=HUNT)
+    return None if goal is None else replace(goal, kind=HUNT, species=species)
 
 
 # Where a roaming beast may go next from each route (pret data/wild/roammon_maps.asm, the same in all three games).
@@ -593,6 +598,11 @@ def beasts_roaming(policy, snapshot):
     return any(row['species'] not in owned and row['map'] in policy.data.maps for row in snapshot.roamers)
 
 
+def static_legend(data, species):
+    """Lugia, Ho-Oh and Crystal's Tin Tower Suicune: catch rate 3, met once at a fixed spot."""
+    return species in {249, 250} or species == 245 and data.game == 'crystal'
+
+
 def static_level(data, species):
     """The level a static legendary is met at: the version mascot at 40, the other one at 70, Crystal's at 60."""
     if data.game == 'crystal':
@@ -758,7 +768,7 @@ def roam_search(policy, snapshot, wanted, Goal):
                       and policy.nav.local(snapshot, [p[:2]], policy.memory, surf=True)), None)
         if point is not None:
             return Goal('collection_roam_hunt', f'Track {data.species[species]["name"]} through Johto',
-                        data.maps[mid]['constant'], *point[:2])
+                        data.maps[mid]['constant'], *point[:2], species=species)
     excluded = {snapshot.map}
     if policy.memory is not None and 'wRoamMons_LastMapGroup' in data.symbols:
         mem = Memory(policy.memory, data)
@@ -786,7 +796,7 @@ def roam_search(policy, snapshot, wanted, Goal):
         return None
     _, mid, species, (x, y, _) = min(choices, key=lambda row: row[:2])
     return Goal('collection_roam_shift', f'Head where {data.species[species]["name"]} may roam next',
-                data.maps[mid]['constant'], x, y)
+                data.maps[mid]['constant'], x, y, species=species)
 
 
 def arrive(policy, snapshot):

@@ -410,8 +410,8 @@ class BattlePart:
 
     def static_legend(self, snapshot):
         """Lugia, Ho-Oh and Crystal's Tin Tower Suicune: catch rate 3, met once at a fixed spot."""
-        species = self.wild_species(snapshot)
-        return species in {249, 250} or species == 245 and self.data.game == 'crystal'
+        from ..quests import static_legend
+        return static_legend(self.data, self.wild_species(snapshot))
 
     def static_capture_move(self, snapshot, mon, pp):
         """Sleep first, then chip a sleeping legendary to half HP without the risk of a KO.
@@ -706,12 +706,10 @@ class BattlePart:
 
     def ball_labels(self, snapshot):
         from ..quests import beasts_roaming, static_wanted
+        from ..ledger import master_target
         master = ()
         if self.wild_species(snapshot) in {243, 244, 245, 249, 250, 251}:
-            master = ('MASTER BALL',)
-            # A static legend waits for its own room, so the roaming beasts keep the Master Ball.
-            if self.static_legend(snapshot) and beasts_roaming(self, snapshot):
-                master = ()
+            master = ('MASTER BALL',) if master_target(self, snapshot, self.wild_species(snapshot)) else ()
         elif self.wild_shiny(snapshot) and not beasts_roaming(self, snapshot) and not static_wanted(self, snapshot):
             # A shiny may have the Master Ball once every other ball is spent, as it may never be seen
             # again, but not while a legend still to catch needs it.

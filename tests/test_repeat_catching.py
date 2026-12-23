@@ -437,6 +437,28 @@ def test_a_hunt_with_no_ball_and_no_shop_that_sells_one_ends(repeat, money, reac
         assert plan(healing=True).abandon is None
 
 
+@pytest.mark.parametrize('dex, project', [
+    (58, {'method': 'grass', 'map': MAPS['ROUTE_1']}), (58, {'method': 'grass', 'map': MAPS['ROUTE_1'], 'repeat': True}),
+    (72, {'method': 'surf', 'map': MAPS['ROUTE_1']}), (129, {'method': 'fish', 'map': MAPS['ROUTE_1'], 'rod': 'OLD_ROD'}),
+    (143, {'method': 'static', 'map': MAPS['ROUTE_12'], 'fragment': 'SNORLAX'}),
+    (150, {'method': 'static', 'map': MAPS['CERULEAN_CAVE_B1F'], 'fragment': 'MEWTWO'})],
+    ids=['grass', 'repeat', 'surf', 'fish', 'snorlax', 'legendary'])
+def test_every_kind_of_hunt_with_no_ball_and_no_money_gives_way(dex, project):
+    from pokesim.policies.shopping import ShoppingController
+    goal = Goal('collect_hunt' if project['method'] != 'static' else 'collect_static', 'Hunt', 'Hunt')
+
+    def plan(money, balls=()):
+        s = state(map=MAPS['ROUTE_1'], money=money, items=((ITEMS['POTION'], 3), *balls))
+        return ShoppingController().plan(s, goal, {**project, 'species': sid(dex), 'key': 'hunt'},
+                                         requested_goal=goal.key, healing=False, in_league=False, has_pokedex=True,
+                                         completed_champion=True, reach=lambda targets: targets[0])
+    assert plan(100).abandon
+    assert plan(100000).goal.key == 'restock'
+    # The Master Ball is a ball the hunt may throw at a legendary.
+    if dex == 150:
+        assert plan(100, ((ITEMS['MASTER_BALL'], 1),)).goal is goal
+
+
 @pytest.mark.parametrize('requests', [{'0': 1}, {'152': 1}, {'69': -1}, {'69': True}, []])
 def test_invalid_peer_demand_is_rejected(requests):
     participant = object.__new__(Participant)

@@ -247,29 +247,25 @@ def test_gen2_a_hunt_whose_catch_keeps_the_last_balls_is_not_feasible(monkeypatc
     policy, snapshot = money_policy(balls=[('ULTRA_BALL', 1), ('POKE_BALL', 2)], money=1399)
     # Every target is a missing entry, which the battle keeps whatever its roll (collection.hunt_refused).
     snapshot.owned = frozenset()
-    policy.collection = {'target': {'species': 177}}
-    assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
+    monkeypatch.setattr(collection, 'noted_empty', lambda *args: False)
+
+    def unarmed(species, trip=False):
+        policy.shop, policy.goal, policy.collection = SimpleNamespace(restocks=lambda *args: trip), None, {}
+        rungs = SimpleNamespace(policy=policy, snapshot=snapshot, restocks={})
+        return collection.Rungs.unarmed(rungs, 'hunt', SimpleNamespace(key='collection_hunt', species=species))
+    assert unarmed(177) is collection.NO_SPARE_BALL
     assert str(collection.NO_SPARE_BALL) == 'needs more than 3 Poké Balls or the money to buy more'
     # A species met only once still gets the hunt, and so does a run with money for the floor. A wild
     # Gyarados is met again, so its hunt keeps the last balls like any other.
-    policy.collection = {'target': {'species': 143}}
-    assert collection.hunt_blocked(policy, snapshot) is None
-    policy.collection = {'target': {'species': 130}}
-    assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
-    policy.collection = {'target': {'species': 177}}
+    assert unarmed(143) is None
+    assert unarmed(130) is collection.NO_SPARE_BALL
     snapshot.money = 1400
-    assert collection.hunt_blocked(policy, snapshot) is None
-    policy.collection = {'target': None}
-    assert collection.hunt_blocked(policy, snapshot) is None
+    assert unarmed(177) is None
     # With no ball at all, even a species met once waits until the shop errand offers a trip that buys some,
     # and money alone does not start the hunt.
     policy, snapshot = money_policy(money=99999)
-    policy.collection = {'target': {'species': 243}}
-    policy.shop = SimpleNamespace(restocks=lambda policy, snapshot: False)
-    assert collection.hunt_blocked(policy, snapshot) is collection.NO_SPARE_BALL
-    policy.shop = SimpleNamespace(restocks=lambda policy, snapshot: True)
-    monkeypatch.setattr(collection, 'hunt_refused', lambda *args: False)
-    assert collection.hunt_blocked(policy, snapshot) is None
+    assert unarmed(243) is collection.NO_SPARE_BALL
+    assert unarmed(243, trip=True) is None
 
 
 def test_gen2_league_funding_covers_the_day_care_fees_or_a_ball_floor(monkeypatch):
