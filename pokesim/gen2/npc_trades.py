@@ -164,11 +164,13 @@ def journey(policy, snapshot, mem, Goal):
         if policy.collection.get('npc_trade') != trade.index:
             unclaim(policy.collection, CLAIM)
         policy.collection['npc_trade'] = trade.index
-        if mon.box is not None:
-            goal = policy.storage_goal(snapshot)
-            return replace(goal, key='collection_npc_trade_pc', label=f'Bring {request} from storage for {trade.npc}’s trade')
-        return policy.person(snapshot, 'collection_npc_trade', f'Trade {request} to {trade.npc} for {give}',
+        trip = policy.person(snapshot, 'collection_npc_trade', f'Trade {request} to {trade.npc} for {give}',
                              trade.map_name, trade.script)
+        if mon.box is None:
+            return trip
+        # The PC step is a setup of the walk to the trader, so it is priced as that trip (policy/state.py Goal.trip).
+        return replace(policy.storage_goal(snapshot), key='collection_npc_trade_pc',
+                       label=f'Bring {request} from storage for {trade.npc}’s trade', trip=trip)
     policy.collection.pop('npc_trade', None)
     unclaim(policy.collection, CLAIM)
     return None

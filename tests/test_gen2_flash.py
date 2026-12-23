@@ -121,6 +121,17 @@ def test_the_walk_to_elder_li_goes_on_outside_the_cave():
     assert gifts(run, champion(map=LIT), Goal).key == 'gift_hm05'
 
 
+def test_the_walk_to_elder_li_goes_on_after_a_heal_on_the_way():
+    # The heal is the goal while it runs, and the collection's last pick still names the walk it cut into.
+    from pokesim.gen2.policy import Goal
+    from pokesim.gen2.quests import gifts
+    run = gift_policy(Goal('heal', 'Heal', 'ROUTE_27', 0, 0))
+    run.ladder_pick = 'gifts:gift_hm05'
+    assert gifts(run, champion(map=LIT), Goal).key == 'gift_hm05'
+    run.ladder_pick = 'training:collection_train'
+    assert gifts(run, champion(map=LIT), Goal) is None
+
+
 def test_away_from_a_dark_trip_the_flash_gift_waits():
     # Training, gifts and the PC are never cut into for Flash: outside a dark trip the rung offers nothing for it.
     from pokesim.gen2.policy import Goal
