@@ -15,6 +15,8 @@ Each command keeps the options, output and exit codes of the tool it replaced, a
 says what it checks. Only the standard library loads, so the release workflow runs this with a bare Python.
 """
 import argparse
+import ast
+import base64
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
@@ -832,8 +834,33 @@ def runner_fault(job):
     return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
 
 
-def judge(workflow, jobs, pull_request=False):
+def own_lists(repo, sha, token):
+    """REQUIRED, REQUIRED_STEPS and WEB_SKIPS as a commit's own copy of this file has them, or None.
+
+    A run holds the jobs its commit's workflow files had, so a rollback to a commit from before a job was
+    added is judged by that commit's lists, which its tests kept in step with those files. A commit from
+    before WEB_SKIPS let no job be skipped.
+    """
+    try:
+        text = base64.b64decode(api(f'repos/{repo}/contents/tools/release.py?ref={sha}', token)['content'])
+        lists = {node.targets[0].id: ast.literal_eval(node.value) for node in ast.parse(text).body
+                 if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                 and node.targets[0].id in ('REQUIRED', 'REQUIRED_STEPS', 'WEB_SKIPS')}
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+    except (SyntaxError, ValueError):
+        return None
+    if not all(lists.get(name, {}).get(workflow) for name in ('REQUIRED', 'REQUIRED_STEPS') for workflow in REQUIRED):
+        return None
+    return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
+
+
+def judge(workflow, jobs, pull_request=False, lists=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
+
+    ``lists`` is what own_lists read for the run's commit, by default this file's own.
 
     state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
     failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
@@ -846,8 +873,9 @@ def judge(workflow, jobs, pull_request=False):
     def kind(name):
         return name.split(' (')[0]
 
-    skips = WEB_SKIPS[workflow]
-    web = not pull_request and {kind(job['name']) for job in jobs if job['conclusion'] == 'skipped'} == set(skips) and all(
+    needed, steps, skippable = lists or (REQUIRED, REQUIRED_STEPS, WEB_SKIPS)
+    skips = skippable.get(workflow, [])
+    web = bool(skips) and not pull_request and {kind(job['name']) for job in jobs if job['conclusion'] == 'skipped'} == set(skips) and all(
         job['conclusion'] == 'skipped' for job in jobs if kind(job['name']) in skips)
     bad = [job for job in jobs if job['conclusion'] != 'success'
            and not ((pull_request or web) and job['conclusion'] == 'skipped')]
@@ -859,12 +887,12 @@ def judge(workflow, jobs, pull_request=False):
             return 'fault', 'no runner for: ' + listed, []
         return 'fail', 'not successful: ' + listed, [job for job in causes if not runner_fault(job)]
     names = [job['name'] for job in jobs]
-    for required in (REQUIRED_PR if pull_request else REQUIRED)[workflow]:
+    for required in (REQUIRED_PR if pull_request else needed)[workflow]:
         if required not in names and not (web and kind(required) in skips):
             return 'fail', f'required job missing: {required}', []
     if web:
         return 'web', f'{len(jobs) - len(skips)} jobs succeeded for a change of only pages', []
-    for step in [] if pull_request else REQUIRED_STEPS[workflow]:
+    for step in [] if pull_request else steps[workflow]:
         ok = any(item['name'] == step and item['conclusion'] == 'success' for job in jobs for item in job.get('steps', []))
         if not ok:
             return 'fail', f'required step did not succeed: {step}', []
@@ -881,7 +909,7 @@ class Gate:
     def __init__(self, repo, sha, token, pull_request=False, rerun=False):
         self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
         self.event = 'pull_request' if pull_request else 'push'
-        self.reran = {}
+        self.reran, self.lists = {}, {}
 
     def runs(self, workflow, sha):
         """The counted runs of one workflow for a commit, newest first."""
@@ -914,13 +942,18 @@ class Gate:
         if not runs:
             where = '' if self.pull_request else ' on main'
             return 'wait', f'no {self.event} run of {workflow} for {sha[:12]}{where} yet', None
+        if not self.pull_request and sha not in self.lists:
+            self.lists[sha] = own_lists(self.repo, sha, self.token)
+        lists = self.lists.get(sha)
+        if not self.pull_request and lists is None:
+            return 'stop', f'tools/release.py at {sha[:12]} does not say which jobs its runs need', runs[0]['html_url']
         judged = []
         for run in runs:
             label = f"run {run['id']} attempt {run['run_attempt']}"
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue
-            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request)
+            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists)
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
@@ -986,7 +1019,8 @@ def check_release_gates(arguments):
 
     Merge, tag, publish and deploy all call this, so none repeats the verification matrix. Push mode counts
     only the commit's push runs on main of this repository's workflow files: every job must have succeeded
-    (a skipped or cancelled job is not a pass), and every required job and step be present. A commit of only
+    (a skipped or cancelled job is not a pass), and every job and step the commit's own copy of this file
+    requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
     pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
     --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
     requires must pass. Runs still going are awaited. With --release the release must also be published.

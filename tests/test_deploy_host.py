@@ -398,6 +398,21 @@ def test_a_failed_deploy_leaves_the_old_image_its_pushed_pages(paged):
     assert (pushed / 'commit').read_text(encoding='utf-8').strip() == shas['feature']
 
 
+@pytest.mark.parametrize('fault', ['FAIL_HEALTH', 'FAIL_SMOKE'])
+def test_a_failed_redeploy_of_the_same_commit_puts_its_pushed_pages_and_their_undo_copy_back(paged, fault):
+    repo, shas, env, host = paged
+    own = host / 'pages' / shas['main']
+    for folder in ('static', 'previous/static'):
+        (own / folder).mkdir(parents=True)
+        (own / folder / 'library.html').write_text(folder, encoding='utf-8')
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env={**env, fault: '1'},
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    for folder in ('static', 'previous/static'):
+        assert (own / folder / 'library.html').read_text(encoding='utf-8') == folder
+    assert sorted(path.name for path in own.parent.iterdir()) == sorted([shas['base'], shas['main']])
+
+
 def test_an_image_whose_pages_cannot_be_read_is_refused_before_the_stop(tmp_path, paged):
     repo, shas, env, host = paged
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo,

@@ -280,8 +280,8 @@ from the watch's own clone, never a working checkout. Add `--enable` to start th
 
 ### Changing only the pages of a hosted app
 
-A commit that changes nothing in the app but `pokesim/web/static` needs no deploy, no restart and no
-backup. Push it to a branch, then run
+A commit that changes nothing in the app but `pokesim/web/static`, and no font there, needs no deploy, no
+restart and no backup. Push it to a branch, then run
 
 ```sh
 DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/push_static.sh <full commit sha>

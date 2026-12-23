@@ -4,9 +4,9 @@
   python3 tools/web_only.py ci <base commit> <commit>
 
 `app` asks whether a running container needs nothing but new pages: nothing the image is built from changed
-outside pokesim/web/static. Tests, docs and tools are not in the app, so they do not count.
+outside pokesim/web/static, and no font did. Tests, docs and tools are not in the app, so they do not count.
 `ci` asks whether a change needs only the web checks: it touches pokesim/web/static, and otherwise only
-docs, the browser tests and the Node tests.
+Markdown and pictures in docs, the browser tests and the Node tests.
 Both exit 0 for yes, and 1 for no with the paths that say so.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ IMAGE = ('pokesim/', 'packages/', 'licenses/')
 IMAGE_FILES = {'Dockerfile', '.dockerignore', 'uv.lock', 'pyproject.toml', 'setup.py', 'LICENSE',
                'THIRD_PARTY_NOTICES.md', 'tools/bundle_dependency_sources.py'}
 COMPOSE = re.compile(r'(docker-)?compose[^/]*\.ya?ml')
-WEB_CHECKED = re.compile(r'docs/.*|[^/]+\.md|tests/browser/.*|tests/[^/]+\.test\.cjs')
+WEB_CHECKED = re.compile(r'docs/.*\.(md|png|jpg|gif)|[^/]+\.md|tests/browser/.*|tests/[^/]+\.test\.cjs')
 
 
 def is_page(path):
@@ -28,8 +28,9 @@ def is_page(path):
 
 
 def app_changes(paths):
-    """The changed paths that need a new image."""
-    return [path for path in paths if not is_page(path)
+    """The changed paths that need a new image. A font does: browsers keep it for a year at an address that
+    does not change with its bytes."""
+    return [path for path in paths if path.endswith('.woff2') or not is_page(path)
             and (path.startswith(IMAGE) or path in IMAGE_FILES or COMPOSE.fullmatch(path))]
 
 

@@ -1,4 +1,5 @@
 """The publish gate must accept only complete, successful runs and stay in step with the workflows."""
+import base64
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -387,13 +388,17 @@ def ran_and_failed(name, job_id):
                       {'name': 'Post', 'conclusion': 'skipped'}]}
 
 
+CURRENT = (ROOT / 'tools/release.py').read_text(encoding='utf-8')
+
+
 class GitHub:
     """A fake GitHub: every workflow run of the commit whatever the query asks, their jobs, the compare status,
-    one release and job logs. It records the reruns asked for."""
+    one release, job logs and each commit's tools/release.py, by default this one. It records the reruns
+    asked for."""
 
     def __init__(self, monkeypatch, runs, jobs, compare='identical', logs=None):
         self.runs, self.jobs, self.compare, self.logs = runs, jobs, compare, logs or {}
-        self.published, self.reruns, self.paths = None, [], []
+        self.published, self.reruns, self.paths, self.tools = None, [], [], {}
         monkeypatch.setattr(release, 'request', self.request)
         monkeypatch.setattr(release, 'utcnow', lambda: NOW)
 
@@ -410,6 +415,10 @@ class GitHub:
             body = {'jobs': self.jobs[int(found[1])]}
         elif found := re.fullmatch(r'repos/o/r/commits/(\w{40})', path):
             body = {'parents': [{'sha': self.parents[found[1]]}]}
+        elif found := re.fullmatch(r'repos/o/r/contents/tools/release\.py\?ref=(\w{40})', path):
+            if (text := self.tools.get(found[1], CURRENT)) is None:
+                raise HTTPError(path, 404, 'Not Found', {}, None)
+            body = {'content': base64.encodebytes(text.encode()).decode()}
         elif path.startswith('repos/o/r/compare/main...'):
             body = {'status': self.compare}
         elif path.startswith('repos/o/r/releases/tags/'):
@@ -433,6 +442,32 @@ def test_push_mode_counts_only_the_commits_push_runs_on_main(monkeypatch):
     assert gate().workflow('ci.yml')[0] == 'wait'
     github.runs.append(run_of(4))
     assert gate().workflow('ci.yml')[:2] == ('ok', f'run 4 attempt 1: {len(complete("ci.yml"))} jobs succeeded')
+
+
+def test_an_older_commit_is_judged_by_the_jobs_its_own_workflow_files_had(monkeypatch):
+    """A rollback goes to a commit from before a job was added, so its run can never hold that job. The
+    commit's own list says which jobs it had, and its tests kept that list in step with its workflow files."""
+    older = [item for item in complete('ci.yml') if item['name'] not in ('changes', 'web')]
+    older[0]['steps'] = complete('ci.yml')[0]['steps']
+    github = GitHub(monkeypatch, [run_of(4)], {4: older})
+    assert gate().workflow('ci.yml')[0] == 'stop'
+    lists = {**release.REQUIRED, 'ci.yml': [item['name'] for item in older]}
+    github.tools[SHA] = f"import x\nREQUIRED = {lists}\nREQUIRED_STEPS = {release.REQUIRED_STEPS}\n"
+    assert gate().workflow('ci.yml')[0] == 'ok'
+    # A job it had still counts, and it had no web-only runs, so a skipped job is a failure.
+    own = release.own_lists('o/r', SHA, 'unused')
+    assert release.judge('ci.yml', older[:-1], lists=own)[0] == 'fail'
+    skipped = [{**item, 'conclusion': 'skipped'} if item['name'].startswith(('dep', 'pokecore', 'tests')) else item
+               for item in older]
+    assert release.judge('ci.yml', skipped, lists=own)[0] == 'fail'
+
+
+@pytest.mark.parametrize('text', [None, '', 'REQUIRED = {}\nREQUIRED_STEPS = {}\n', 'REQUIRED = jobs()\n'])
+def test_a_commit_whose_own_job_list_cannot_be_read_does_not_pass(monkeypatch, text):
+    github = GitHub(monkeypatch, [run_of(4)], {4: complete('ci.yml')})
+    github.tools[SHA] = text
+    state, reason, _ = gate().workflow('ci.yml')
+    assert state == 'stop' and 'which jobs' in reason
 
 
 def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monkeypatch):

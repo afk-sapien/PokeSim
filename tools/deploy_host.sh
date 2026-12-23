@@ -292,6 +292,8 @@ fi
 
 # With a pages folder the app serves pages/<its commit>, which tools/push_static.sh changes. The new image's
 # own pages wait here and move in after the stop, so what was pushed onto an older build never sits on it.
+# On a redeploy of the same commit its folder, with the copy --undo needs, waits in pages/<commit>.old until
+# the new image plays, and a failed deploy puts it back.
 if [ -d pages ]; then
   rm -rf "pages/$SHA.new"
   if ! { mkdir -p "pages/$SHA.new/static" \
@@ -322,6 +324,8 @@ drop_copy() { docker run --rm -v "$DIR":/w -w /w "$RSYNC" rm -rf "$COPY"; }
 restore() {
   cp ".env.bak-$TS-pre-local-$SHORT" .env
   [ -n "${2:-}" ] || drop_copy || kept=", and $COPY could not be removed"
+  [ ! -d "pages/$SHA.old" ] || { rm -rf "pages/$SHA" && mv "pages/$SHA.old" "pages/$SHA"; } \
+    || kept="${kept:-}, and pages/$SHA.old could not be put back"
   if [ -n "${2:-}" ] && ! { docker compose stop -t 120 \
       && docker run --rm -v "$DIR":/w -w /w "$RSYNC" sh -c 'rsync -a --delete --modify-window=-1 --exclude=/backups \
         "$1/app/" app/ && rsync -a --ignore-times --include="*/" --include="*.sqlite" --include="*.sqlite-*" \
@@ -360,7 +364,8 @@ printf '{\n  "archive": "%s",\n  "writer_image": "%s",\n  "writer_revision": "%s
   || restore "the json beside backup $BACKUP was not written"
 sed -i "s|^POKESIM_IMAGE=.*|POKESIM_IMAGE=$TAG|" .env || restore "$TAG could not be set in .env"
 if [ -d pages ]; then
-  { rm -rf "pages/$SHA" && mv "pages/$SHA.new" "pages/$SHA"; } || restore "the pages of $TAG could not be put in place"
+  { rm -rf "pages/$SHA.old" && { [ ! -d "pages/$SHA" ] || mv "pages/$SHA" "pages/$SHA.old"; } \
+    && mv "pages/$SHA.new" "pages/$SHA"; } || restore "the pages of $TAG could not be put in place"
 fi
 docker compose up -d --wait || restore "the new image did not become healthy, copy $COPY" "$COPY"
 docker exec "$(docker compose ps -q pokesim)" pokesim smoke --data-dir /data \
