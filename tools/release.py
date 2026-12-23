@@ -755,7 +755,7 @@ REQUIRED = {
     ],
     'python-install.yml': [
         'changes', 'native tests (ubuntu-22.04, 1/1)', 'native tests (ubuntu-24.04-arm, 1/1)',
-        'native tests (macos-15, 1/1)', 'native tests (macos-15-intel, 1/1)',
+        'native tests (macos-15, 1/1)', 'native tests (macos-15-intel, 1/2)', 'native tests (macos-15-intel, 2/2)',
         'native tests (windows-latest, 1/4)', 'native tests (windows-latest, 2/4)',
         'native tests (windows-latest, 3/4)', 'native tests (windows-latest, 4/4)',
         'install (ubuntu-22.04)', 'install (ubuntu-24.04-arm)', 'install (windows-latest)',
