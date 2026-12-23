@@ -31,7 +31,7 @@ from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
-from .shopping import ShoppingController
+from .shopping import ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
@@ -1456,7 +1456,8 @@ class StrategicPolicy(Policy):
                     self.trash_pending = self.trash_target
                 return tap("a")
             if goal.key.startswith(("train_", "catch_", "collect_hunt", "collect_train")):
-                self.mode = "training"
+                self.mode = ("hunting a field-move partner with no ball and no way to buy one"
+                             if no_ball_for_partner(s, goal) else "training")
                 options = [(dr, q) for dr, q in self.nav.neighbors(pos, s.frame) if q in goal.targets]
                 direction = (self.rng.choice(options)[0] if options
                              else self.nav.explore(pos, s.frame, self.rng, goal.targets))

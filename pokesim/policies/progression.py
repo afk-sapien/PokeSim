@@ -344,9 +344,10 @@ def gym_goal(s, bit):
     _, key, trainer, gym, obj, *_ = next(g for g in GYMS if g[0] == bit)
     # Each locked door opens after beating the quiz trainer whose text follows the one before, and
     # gen1.json names the trainer for each door, so the first locked door names the trainer to face.
+    # Yellow's trainers fight only after a wrong answer, so its rows name the quiz machine (test_cinnabar_gym_gates).
     door = open_row(s, key) if key == "volcano" else None
     if door is not None:
-        return step(key, "Open Blaine's gym doors", "Beat the quiz trainer guarding the next locked door", GYM_HELP[key], row=door)
+        return step(key, "Open Blaine's gym doors", "Get past the quiz guarding the next locked door", GYM_HELP[key], row=door)
     return replace(object_goal(key, f"Challenge {trainer}", f"Use the team's best available matchup against {trainer}", gym, obj),
                    help=GYM_HELP.get(key, "Approach the gym leader and start the battle."))
 

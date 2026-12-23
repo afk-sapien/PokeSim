@@ -15,6 +15,7 @@ from pokesim.policies.strategic import StrategicPolicy
 from pokesim.strategy_data import ITEMS
 from test_collection import state
 from test_events import snap
+from test_yellow_start import run_yellow
 
 TOWER = MAPS['POKEMON_TOWER_6F']
 # The 6F Rare Candy ball sits in a one-tile corridor, the only way from the stairs up to the stairs on.
@@ -51,6 +52,53 @@ def test_an_object_blocks_while_shown_and_not_once_hidden(name, sprite):
                           if o[2] == sprite and o[3] == 'STAY' and [m, i] in DATA['toggle_objects'])
     assert steps_onto(story(m, bytes(32)), (m, x, y)) == set()
     assert steps_onto(story(m, hidden((m, obj_id))), (m, x, y))
+
+
+ON_DOORS = '''
+from pokesim.policies.navigation import MAPS, WORLD
+names = {m: name for name, m in MAPS.items()}
+found = sorted((names[m], o[0], o[1], o[2]) for m, world in WORLD.items() for o in world['objects']
+               if (o[0], o[1]) in {(w[0], w[1]) for w in world['warps']})
+# The rival walks down to the player from (36, 8) or (37, 8), the test below. Oak is only shown in the scene
+# after the Champion falls, which walks the player on to the Hall of Fame and hides him. A new one needs the
+# same look before Navigator may walk into its door.
+assert found == [('CHAMPIONS_ROOM', 3, 7, 'SPRITE_OAK'), ('SS_ANNE_2F', 36, 4, 'SPRITE_BLUE')], found
+'''
+
+
+def test_the_people_who_stand_on_doors_are_the_two_a_script_moves():
+    exec(ON_DOORS, {})
+
+
+def test_the_people_who_stand_on_doors_are_the_same_in_yellow():
+    run_yellow(ON_DOORS)
+
+
+def test_a_person_standing_on_a_door_does_not_wall_it():
+    # The S.S. Anne rival stays on the captain's door after he wins the fight there, and walks down for another
+    # one when the player comes back. Counting him as a wall left no way to the captain, and Cut was never had.
+    ship, captain = MAPS['SS_ANNE_2F'], MAPS['SS_ANNE_CAPTAINS_ROOM']
+    nav = story(ship, bytes(32))
+    inside = next(nav._warp(ship, w) for w in WORLD[ship]['warps'] if w[2] == captain)
+    assert nav.route((ship, 36, 8), [inside], 0) == 'up'
+    # His script starts on these two tiles, and there is no way to the door round them.
+    doorstep, script = (ship, 36, 5), {(ship, 36, 8), (ship, 37, 8)}
+    ways_in = [(ship, w[0], w[1]) for w in WORLD[ship]['warps'] if w[2] != captain]
+    assert doorstep in reach(nav, ship, ways_in)
+    assert doorstep not in reach(nav, ship, ways_in, script)
+
+
+@pytest.mark.parametrize('moved, walled', [(True, True), (False, False)])
+def test_a_boulder_pushed_onto_a_ladder_is_a_wall(moved, walled):
+    m = MAPS['SEAFOAM_ISLANDS_1F']
+    ladder = (25, 3)
+    assert ladder in {tuple(w[:2]) for w in WORLD[m]['warps']}
+    places = [tuple(o[:2]) for o in WORLD[m]['objects']]
+    assert ladder not in places
+    nav = story(m, bytes(32))
+    nav.live_map, nav.live_positions = m, [ladder, *places[1:]] if moved else places
+    steps = {direction for direction, *_ in nav.neighbors((m, 26, 3), 0)}
+    assert ('left' not in steps) is walled
 
 
 def test_a_route_walks_round_a_shown_ball_where_it_can():
@@ -141,13 +189,13 @@ def test_the_guided_walk_picks_up_the_ball_where_it_had_no_route():
     assert policy.mode == 'picking up a ball in the way' and action == tap('a')
 
 
-def reach(nav, m, starts):
+def reach(nav, m, starts, shut=()):
     seen = set(starts)
     queue = deque(starts)
     while queue:
         p = queue.popleft()
         for _, q in nav.neighbors(p, 0):
-            if q[0] == m and q not in seen:
+            if q[0] == m and q not in seen and q not in shut:
                 seen.add(q)
                 queue.append(q)
     return seen

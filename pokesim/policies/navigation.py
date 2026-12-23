@@ -622,9 +622,12 @@ class Navigator:
             warps.setdefault(tuple(warp[:2]), warp)
         positions = self.live_positions if self.live_map == m else []
         # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
-        objects = {positions[i] if i < len(positions) else (o[0], o[1])
-                   for i, o in enumerate(world['objects'])
-                   if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects}
+        # One whose own place is a door is no wall there. The S.S. Anne rival, back on the captain's after he won,
+        # walks down by script. A boulder pushed onto a ladder is a wall.
+        stood = [((o[0], o[1]), positions[i] if i < len(positions) else (o[0], o[1]))
+                 for i, o in enumerate(world['objects'])
+                 if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects]
+        objects = {here for home, here in stood if here != home or home not in warps}
         return warps, objects, frozenset(world['passable'])
 
     def _search_neighbors(self, frame):

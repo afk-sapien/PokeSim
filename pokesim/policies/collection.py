@@ -639,13 +639,18 @@ def storage_exchange_possible(s):
 CATCH_MODES = ('grass', 'surf', 'fish', 'safari', 'static')
 BALL_ITEMS = tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL'))
 # A ball the battle would throw, by the spare ball rule both generations share (planning/throws.py). Red,
-# Blue and Yellow keep no last balls, so any ball in the bag is a spare one.
+# Blue and Yellow keep no last balls, so any ball in the bag is a spare one. The battle keeps the Master Ball
+# for a legendary (battle.master_allowed), so it counts for no other catch. A Champion with nothing else
+# woke Snorlax, could throw nothing at it and lost it until its next return.
+# The story wakes Snorlax with or without a ball, since the road past it must open.
 SPARE_BALL = Can('throw')
+LEGENDARY_BALL = Can('throw at a legendary')
 # A repeat hunt for an owned species throws more than one ball, and the Master Ball is never one of them.
 HUNT_BALLS = Count(tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL')), 5)
 SAFARI_ENTRY = Need(money=800)
 # Plain words for each condition source_requires asks, for the goal catalogue's why_not.
-NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_words(1), Can('surf'): 'a Pokémon that can use Surf',
+NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_words(1),
+              LEGENDARY_BALL: throws.spare_words(1), Can('surf'): 'a Pokémon that can use Surf',
               Can('take'): 'room to take it', HUNT_BALLS: 'five Poké Balls',
               **{Item(ITEMS[rod]): 'the ' + rod.replace('_', ' ').title() for rod in RODS}}
 # Why the catalogue lists a source the offers draw left out, beside the failures in planning/decide.py.
@@ -703,8 +708,9 @@ class CollectionWorld:
     def can(self, action):
         if action == 'catch':
             return self.snapshot.can_catch
-        if action == 'throw':
-            return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS))
+        if action in ('throw', 'throw at a legendary'):
+            return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS
+                                             if action != 'throw' or item != ITEMS['MASTER_BALL']))
         if action == 'surf':
             return self.nav.can_surf
         if action == 'take':
@@ -719,7 +725,8 @@ def source_requires(source, owned):
     mode = source['method']
     conditions = ()
     if mode in CATCH_MODES:
-        conditions += (Can('catch'), SPARE_BALL)
+        # The Safari Zone gives its own balls, so any ball in the bag still opens it.
+        conditions += (Can('catch'), LEGENDARY_BALL if legendary_project(source) or mode == 'safari' else SPARE_BALL)
     if mode == 'surf':
         conditions += (Can('surf'),)
     if mode == 'fish':

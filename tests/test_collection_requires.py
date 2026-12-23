@@ -17,8 +17,11 @@ def former_candidate(s, source, owned, can_surf):
     """The checks choose() made by hand before sources declared their requirements."""
     bag = dict(s.items)
     mode = source['method']
+    # The Master Ball is kept for a legendary, and the Safari Zone gives its own balls.
+    legendary = source.get('fragment') in ('ARTICUNO', 'ZAPDOS', 'MOLTRES', 'MEWTWO')
+    balls = ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL') + (('MASTER_BALL',) if mode == 'safari' or legendary else ())
     if mode in ('grass', 'surf', 'fish', 'safari', 'static') and (
-            not s.can_catch or not any(bag.get(ITEMS[n]) for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL'))):
+            not s.can_catch or not any(bag.get(ITEMS[n]) for n in balls)):
         return False
     if mode == 'surf' and not can_surf:
         return False
@@ -46,6 +49,7 @@ def candidate(s, source, owned, can_surf):
 def test_sources_are_candidates_exactly_when_the_former_checks_passed():
     sources = [dict(method=mode, rod='GOOD_ROD') for mode in ('grass', 'surf', 'fish', 'safari', 'static', 'gift',
                                                              'fossil', 'trade', 'evolve')]
+    sources += [dict(method='static', fragment=name) for name in ('MEWTWO', 'SNORLAX')]
     bags = [(), ((ITEMS['MASTER_BALL'], 1),), ((ITEMS['POKE_BALL'], 4),), ((ITEMS['POKE_BALL'], 3), (ITEMS['ULTRA_BALL'], 2)),
             ((ITEMS['GREAT_BALL'], 0), (ITEMS['GOOD_ROD'], 1)), ((ITEMS['GREAT_BALL'], 9), (ITEMS['OLD_ROD'], 1))]
     rooms = [dict(party=(mon(),)),

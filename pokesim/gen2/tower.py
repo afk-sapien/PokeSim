@@ -18,6 +18,8 @@ from . import kinds
 from .teams import assemble, assembled, key, keys, no_room
 
 MACHINES = ((70, 'HM04'), (57, 'HM03'), (19, 'HM02'), (94, 'TM29'), (89, 'TM26'), (188, 'TM36'), (247, 'TM30'))
+# Taught beside Recover for foes that withstand direct attacks.
+TOXIC = (92, 'TM06')
 log = logging.getLogger(__name__)
 
 
@@ -337,13 +339,14 @@ def challenge(policy, snapshot, Goal):
         return journey(policy, snapshot, Goal)
     options = []
     # Recover and Toxic stay too, since they are what this swap is for.
-    protected = FIELD_MOVES | {105, 92}
+    toxic, machine = TOXIC
+    protected = FIELD_MOVES | {105, toxic}
     for slot, mon in enumerate(snapshot.party):
-        if (105 in mon.moves and 92 not in mon.moves and 92 in policy.data.species[mon.species]['machines']
-                and dict(snapshot.items).get(policy.data.items['TM06'])):
+        if (105 in mon.moves and toxic not in mon.moves and toxic in policy.data.species[mon.species]['machines']
+                and dict(snapshot.items).get(policy.data.items[machine])):
             weakest = min((move for move in mon.moves if move not in protected),
                           key=lambda move: attack_value(policy.data, mon, move), default=None)
-            goal = weakest is not None and prepare(policy, snapshot, Teach(92, slot, replace_move=weakest), Goal, name,
+            goal = weakest is not None and prepare(policy, snapshot, Teach(toxic, slot, replace_move=weakest), Goal, name,
                                                    'tower_toxic', 'Prepare Toxic for opponents that withstand direct attacks')
             if goal:
                 return goal
