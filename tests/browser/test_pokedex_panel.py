@@ -1,5 +1,5 @@
 """The Pokédex on the Bench Instrument panel: no sideways scroll, whole-pixel
-portraits, discrete stat meters, and a detail sheet that fits the screen."""
+portraits, discrete stat meters, and an entry popup that fits the screen."""
 import re
 
 from PIL import Image
@@ -39,10 +39,11 @@ def test_pokedex_panel_fits_and_scales_portraits(page, game, width):
     expect(rows.first.locator('.meter i')).to_have_count(19)
     starts = page.evaluate("[...document.querySelectorAll('#detail-body .stat-row .meter')].map(m => Math.round(m.getBoundingClientRect().left))")
     assert len(set(starts)) == 1
-    hero = page.evaluate("(() => { const i = document.querySelector('.plate--hero img'); return parseFloat(i.style.width) / i.naturalWidth })()")
-    assert hero == 3
+    portrait = page.evaluate("(() => { const i = document.querySelector('#detail .plate--bay img'); return parseFloat(i.style.width) / i.naturalWidth })()")
+    assert portrait == 2
     box = page.locator('#detail').bounding_box()
-    assert box['x'] >= 0 and box['x'] + box['width'] <= width
+    # A centered popup, with the same space left and right beside the page's 15 pixel scrollbar.
+    assert box['x'] >= 0 and abs(width - box['width'] - 2 * box['x']) <= 16
     assert page.evaluate("document.querySelector('#detail').scrollWidth <= document.querySelector('#detail').clientWidth")
     page.keyboard.press('ArrowRight')
     expect(page.locator('#detail-name')).to_have_text('Ivysaur')
@@ -101,6 +102,31 @@ def test_where_to_look_shows_the_detail_of_a_gift_or_prize(page, game):
         'href', 'https://www.serebii.net/pokedex/002.shtml')
 
 
+def test_the_entry_leaves_no_empty_column(page, game):
+    url, _, _, _ = game
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    boxes = """() => Object.fromEntries([...document.querySelectorAll('#detail-body .pc-detail-grid > *')].map(card => {
+        const box = card.getBoundingClientRect()
+        return [card.className.split(' ').pop(), {top: box.top, left: box.left, width: box.width}]}))"""
+    page.goto(url + '/pokedex#001')
+    expect(page.locator('#detail-body .copy-open').first).to_be_visible()
+    cards = page.evaluate(boxes)
+    assert list(cards) == ['dex-column', 'pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
+    assert cards['dex-column']['top'] == cards['pc-card-base']['top']
+    assert cards['dex-column']['left'] < cards['pc-card-base']['left']
+    full = cards['pc-card-places']['width']
+    assert cards['pc-card-base']['width'] < full / 2
+    assert cards['pc-card-learns']['width'] == cards['pc-card-links']['width'] == full
+
+    # Tauros has no family, and with no copy and no plan nothing goes beside its stats.
+    page.keyboard.press('Escape')
+    page.locator('.dex-card[data-dex="128"]').click()
+    expect(page.locator('#detail-name')).to_have_text('Tauros')
+    cards = page.evaluate(boxes)
+    assert list(cards) == ['pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
+    assert cards['pc-card-base']['width'] == full
+
+
 def test_pokedex_detail_lists_how_the_sim_gets_a_species(page, game):
     url, _, _, _ = game
     sources = [{'kind': 'npc_trade', 'label': 'Kyle’s trade', 'detail': 'Violet City, for a Bellsprout',
@@ -120,7 +146,7 @@ def test_pokedex_detail_lists_how_the_sim_gets_a_species(page, game):
     page.locator('#status-filter').select_option('planned')
     expect(page.locator('.dex-card')).to_have_count(1)
     page.locator('.dex-card[data-dex="2"]').click()
-    section = page.get_by_role('region', name='How the sim gets it')
+    section = page.locator('.pc-card-sources')
     expect(section.locator('li')).to_have_count(2)
     expect(section).to_contain_text('Kyle’s trade')
     expect(section.locator('li').nth(1).locator('.tag--signal')).to_have_text('Planned')

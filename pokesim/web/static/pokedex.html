@@ -82,12 +82,11 @@ ${library_nav}<nav aria-label="Main navigation"><a href="${game_base}/">Live</a>
 </div>
 </footer>
 
-<div class="detail-backdrop" id="backdrop" hidden></div>
-<div class="detail-panel" id="detail" role="dialog" aria-modal="true" aria-labelledby="detail-name" hidden>
-<div class="detail-nav"><button class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><span class="micro detail-hint">← → to step, Esc to close</span><button id="close-detail" class="key close-detail" aria-label="Close">Close</button></div>
-<div id="detail-body"></div>
-</div>
-<dialog id="mon-detail" class="pc-detail" aria-labelledby="pc-detail-name"><button type="button" id="mon-close" class="key close-detail" aria-label="Close Pokémon details">Close</button><div id="mon-detail-body"></div><div id="mon-detail-action" class="pc-trade-action"></div></dialog>
+<dialog id="detail" class="pc-detail dex-detail" aria-labelledby="detail-name">
+<div class="dex-close"><button type="button" id="close-detail" class="key close-detail" aria-label="Close">Close</button></div>
+<div id="dex-entry"><div id="detail-body"></div><div class="pc-trade-action"><button type="button" class="key" id="prev-mon" title="Previous Pokémon" aria-label="Previous Pokémon">◀</button><button type="button" class="key" id="next-mon" title="Next Pokémon" aria-label="Next Pokémon">▶</button><span class="micro detail-hint">← → to step, Esc to close</span><a class="key pc-show-link" id="dex-in-pc">View in PC</a></div></div>
+<div id="dex-copy" hidden><div id="copy-body"></div><div class="pc-trade-action" id="copy-action"><button type="button" class="key" id="copy-back" aria-label="Back to the Pokédex entry">◀ Back</button><span id="copy-links"></span></div></div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="${game_base}/static/mon-grid.js?v=release-1"></script>

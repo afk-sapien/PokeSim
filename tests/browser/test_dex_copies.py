@@ -1,4 +1,4 @@
-"""Each Pokémon listed under "With you right now" opens the PC's own popup, and that popup links to its PC slot."""
+"""Each Pokémon listed under "With you right now" shows the PC's own record in the same popup, and links to its PC slot."""
 import os
 import re
 
@@ -25,7 +25,7 @@ def shoot(page, name):
 
 
 @pytest.mark.parametrize('width,height', SIZES)
-def test_copy_opens_the_pc_popup_and_closes_back_to_the_entry(page, game, width, height):
+def test_copy_shows_the_pc_record_in_the_same_popup_and_goes_back_to_the_entry(page, game, width, height):
     url, _, _, _ = game
     page.set_viewport_size({'width': width, 'height': height})
     rows = open_entry(page, url, 1)
@@ -35,8 +35,11 @@ def test_copy_opens_the_pc_popup_and_closes_back_to_the_entry(page, game, width,
     fern.scroll_into_view_if_needed()
     scrolled = page.locator('#detail').evaluate('node => node.scrollTop')
     fern.click()
-    popup = page.locator('#mon-detail')
+    popup = page.locator('#dex-copy')
     expect(popup).to_be_visible()
+    expect(page.locator('#dex-entry')).to_be_hidden()
+    assert page.locator('dialog[open]').count() == 1
+    expect(page.locator('#copy-back')).to_be_focused()
     expect(popup.locator('#pc-detail-name')).to_have_text('FERN')
     expect(popup.locator('.pc-detail-line')).to_contain_text('Level 20')
     expect(popup.locator('.pc-detail-id .micro')).to_contain_text('Box 1, slot 2')
@@ -47,8 +50,8 @@ def test_copy_opens_the_pc_popup_and_closes_back_to_the_entry(page, game, width,
     expect(popup.locator('.pc-trade-action a[href*="/pokedex"]')).to_have_count(0)
     show = popup.locator('.pc-show-link')
     expect(show).to_have_attribute('href', re.compile(r'/pc\?box=1&slot=2$'))
-    check_fits(page, '#mon-detail', '#mon-detail-action')
-    box = popup.bounding_box()
+    check_fits(page, '#detail', '#copy-action')
+    box = page.locator('#detail').bounding_box()
     assert box['x'] >= 0 and box['x'] + box['width'] <= width
     shoot(page, f'after-{width}.png')
 
@@ -59,11 +62,23 @@ def test_copy_opens_the_pc_popup_and_closes_back_to_the_entry(page, game, width,
     expect(fern).to_be_focused()
     assert page.locator('#detail').evaluate('node => node.scrollTop') == scrolled
 
-    # The Close key closes it too, and Show in PC lands on that box with the card marked and open.
+    # Back does the same, Close ends the whole popup, and Escape on the entry closes it.
     fern.click()
-    popup.locator('#mon-close').click()
+    page.locator('#copy-back').click()
     expect(popup).to_be_hidden()
     expect(fern).to_be_focused()
+    fern.click()
+    page.locator('#close-detail').click()
+    expect(page.locator('#detail')).to_be_hidden()
+    expect(page.locator('.dex-card[data-dex="1"]')).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(page.locator('#detail-name')).to_be_visible()
+    expect(popup).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(page.locator('#detail')).to_be_hidden()
+
+    # Show in PC lands on that box with the card marked and open.
+    page.locator('.dex-card[data-dex="1"]').click()
     fern.click()
     show.click()
     expect(page).to_have_url(re.compile(r'/pc\?box=1'))
@@ -81,11 +96,11 @@ def test_keyboard_enter_opens_a_party_copy_and_its_link_opens_the_party(page, ga
     rows = open_entry(page, url, 1)
     rows.first.focus()
     page.keyboard.press('Enter')
-    popup = page.locator('#mon-detail')
+    popup = page.locator('#dex-copy')
     expect(popup.locator('#pc-detail-name')).to_have_text('LEAF')
     expect(popup.locator('.pc-detail-id .micro')).to_contain_text('Party, slot 1')
     expect(popup.locator('.pc-show-link')).to_have_attribute('href', re.compile(r'/pc\?box=party&slot=1$'))
-    # Arrow keys belong to the popup now and do not step the Pokédex entry behind it.
+    # Arrow keys do not step the Pokédex entry while one of its copies shows.
     page.keyboard.press('ArrowRight')
     expect(page.locator('#detail-name')).to_have_text('Bulbasaur')
     popup.locator('.pc-show-link').focus()
@@ -110,14 +125,14 @@ def test_gen2_copies_open_their_own_records(page, game, width, height):
     rows = open_entry(page, url, 121)
     expect(rows).to_have_count(2)
     rows.nth(1).click()
-    popup = page.locator('#mon-detail')
+    popup = page.locator('#dex-copy')
     expect(popup.locator('#pc-detail-name')).to_have_text('TIDEPOOL')
     expect(popup.locator('.pc-detail-line')).to_contain_text('Level 33')
     expect(popup.locator('.pc-detail-line')).to_contain_text('Holding Leftovers')
     expect(popup.locator('.pc-detail-id .micro')).to_contain_text('Box 3, slot 7')
     expect(popup.locator('.individual-stats tbody tr')).to_have_count(6)
     expect(popup.locator('.pc-show-link')).to_have_attribute('href', re.compile(r'/pc\?box=3&slot=7$'))
-    check_fits(page, '#mon-detail', '#mon-detail-action')
+    check_fits(page, '#detail', '#copy-action')
     popup.locator('.pc-show-link').click()
     expect(page.locator('#pc-heading')).to_have_text('Box 3')
     expect(page.locator('#pc-detail-name')).to_have_text('TIDEPOOL')
@@ -136,7 +151,7 @@ def test_a_copy_that_moved_says_so_and_still_links_to_the_pc(page, game):
     page.set_viewport_size({'width': 390, 'height': 844})
     rows = open_entry(page, url, 121)
     rows.nth(1).click()
-    popup = page.locator('#mon-detail')
+    popup = page.locator('#dex-copy')
     expect(popup.locator('.pc-detail-line')).to_contain_text('It has moved')
     expect(popup.locator('#pc-detail-name')).to_have_text('TIDEPOOL')
     expect(popup.locator('.pc-show-link')).to_be_visible()
@@ -167,7 +182,7 @@ def test_gen2_pokedex_marks_shiny_species_from_the_receipts(page, game, tmp_path
     expect(staryu.locator('.shiny-badge')).to_have_count(0)
     expect(page.locator('#sum-shiny')).to_have_text('1/151')
     goldeen.click()
-    expect(page.locator('#detail-body .detail-head .shiny-badge')).to_have_text('★ Shiny seen')
+    expect(page.locator('#detail-body .pc-detail-head .shiny-badge')).to_have_text('★ Shiny seen')
     page.keyboard.press('Escape')
     page.locator('#status-filter').select_option('shiny')
     expect(page.locator('.dex-card')).to_have_count(1)
