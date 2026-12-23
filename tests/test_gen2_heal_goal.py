@@ -4,9 +4,13 @@ Gold, badges_8 rung: on Victory Road the heal spans alternated with 44-frame lea
 each conversation step set the journey goal and returned before the heal could replace it. The nurse
 talk ran under league_will, so the restore never landed in a heal span (#261).
 """
+from collections import deque
+
+import pytest
 from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokesim.gen2.policy import Goal
+from pokesim.gen2.routes import Regions
 from pokesim.runtime.policy import PolicyContext
 
 HEAL = Goal('heal', 'Restore the team at a Pokémon Center', 'VIOLET_POKECENTER_1F', 3, 3, 'up')
@@ -36,6 +40,64 @@ def test_healing_stands_down_behind_the_shutters_and_not_in_the_street_lobbies(d
     for (x, y), blocked in {(21, 28): False, (5, 28): False, (23, 4): True, (2, 2): True, (20, 12): True}.items():
         snapshot.x, snapshot.y = x, y
         assert policy.heal_blocked(snapshot) is blocked, (x, y)
+
+
+@pytest.mark.parametrize('cut, surf', [(False, False), (True, False), (True, True)])
+def test_no_place_where_healing_stands_down_turns_a_hurt_run_round_for_good(data, monkeypatch, cut, surf):
+    """Outside such a place a hurt run steps toward the nurse, inside one toward its goal. For every start and
+    every goal, the walk has to end at one of the two and never come back to where it was."""
+    policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
+    # The transmitter room stands down between these two events, Burned Tower before the beasts run.
+    snapshot.event = lambda name: name == 'EVENT_BEAT_ROCKET_EXECUTIVEF_2'
+    regions = Regions(data)
+    names = {mid: entry['constant'] for mid, entry in data.maps.items()}
+    out = {(mid, r): None for mid, entry in data.maps.items() for w in entry['warps']
+           for r in regions.memberships(mid, (w['x'], w['y']), cut, surf, arrive=True)}
+    for node in out:
+        out[node] = {target for target, _, _ in regions.edges(node, cut, surf)}
+    back, shut = {}, set()
+    for node, targets in out.items():
+        for target in targets & out.keys():
+            back.setdefault(target, []).append(node)
+        for (x, y), label in regions.regions(node[0], cut, surf).items():
+            if label == node[1]:
+                snapshot.map, snapshot.x, snapshot.y = node[0], x, y
+                if policy.heal_blocked(snapshot):
+                    shut.add(node)
+                    break
+
+    def toward(*ends):
+        """The next region on the shortest way to one of ``ends``, for each region that has one."""
+        following, queue = dict.fromkeys(ends), deque(ends)
+        while queue:
+            node = queue.popleft()
+            for source in back.get(node, ()):
+                if source not in following:
+                    following[source] = node
+                    queue.append(source)
+        return following
+
+    nurse = toward(*(node for node in out if names[node[0]].endswith('POKECENTER_1F')))
+    turned = set()
+    for goal in out:
+        way = toward(goal)
+        for start in out.keys() - shut:
+            node, seen = start, set()
+            while node is not None and node != goal and node not in seen:
+                seen.add(node)
+                node = (way if node in shut else nurse).get(node)
+            if node in seen:
+                turned.add((names[start[0]], goal))
+    # Only the far side of the Rocket hideout does, for goals on that same side: the lower floor and the two
+    # parts of the floor above that only it leads to. The story has left it by then for the transmitter.
+    lower, upper = data.map_ids['TEAM_ROCKET_BASE_B3F'], data.map_ids['TEAM_ROCKET_BASE_B2F']
+    far_side = {node for node in out if node[0] == lower}
+    far_side |= {(upper, r) for tile in ((3, 2), (3, 6)) for r in regions.memberships(upper, tile, cut, surf, arrive=True)}
+    assert {start for start, _ in turned} == {'TEAM_ROCKET_BASE_B3F'}
+    assert {goal for _, goal in turned} <= far_side
+    # The transmitter's door is not on it.
+    door = {(upper, r) for r in regions.memberships(upper, (14, 13), cut, surf)}
+    assert door and not door & far_side
 
 
 def test_a_starting_battle_keeps_its_goal_through_the_script(data, monkeypatch):

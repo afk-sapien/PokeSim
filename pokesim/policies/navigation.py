@@ -622,7 +622,7 @@ class Navigator:
             warps.setdefault(tuple(warp[:2]), warp)
         positions = self.live_positions if self.live_map == m else []
         # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
-        # One on a door, as the S.S. Anne rival waits on the captain's, moves off by script before the player gets there.
+        # One on a door is no wall. The S.S. Anne rival, back on the captain's after he won, walks down by script.
         objects = {positions[i] if i < len(positions) else (o[0], o[1])
                    for i, o in enumerate(world['objects'])
                    if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects}
