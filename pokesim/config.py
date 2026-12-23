@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pokecore.rom import KNOWN_ROM_SHA1 as KNOWN_ROM_SHA1
 
-from .nicknames import SPECIAL_WORDS
+from .nicknames import NICKNAME_FIELDS, SPECIAL_WORDS, validate_words
 from .yellow import YELLOW_NAME, YELLOW_SHA1
 
 # Gen 1 cartridges whose verified layout PokeSim reads. Yellow uses translated Red addresses.
@@ -105,6 +105,12 @@ def validate():
         raise ValueError("POLICY must be strategic, smart_random, or guided_random")
     if STARTER not in {"random", "bulbasaur", "charmander", "squirtle"}:
         raise ValueError("STARTER must be random, bulbasaur, charmander, or squirtle")
+    # Kept as checked, so a word written in lower case can be typed.
+    for field in NICKNAME_FIELDS:
+        try:
+            globals()[field.upper()] = tuple(validate_words(field, globals()[field.upper()]))
+        except ValueError as error:
+            raise ValueError(f"{field.upper()}: {error}") from error
     for name in ("FAST_TEXT", "BATTLE_ANIMATIONS", "VIEWER_ONLY"):
         if _env(name, "0") not in {"0", "1"}:
             raise ValueError(f"{name} must be 0 or 1")

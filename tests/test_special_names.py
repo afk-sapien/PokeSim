@@ -89,6 +89,19 @@ def test_saved_libraries_get_the_default_words_and_can_empty_them():
         validate_parts({**defaults, 'nickname_shiny_prefixes': ['SPARKLING']})
 
 
+@pytest.mark.parametrize('field', NICKNAME_FIELDS)
+def test_words_from_the_environment_follow_the_dialogs_rules(monkeypatch, tmp_path, field):
+    rom = tmp_path / 'game.gb'
+    rom.write_bytes(b'rom')
+    monkeypatch.setattr(config, 'ROM_PATH', rom)
+    monkeypatch.setattr(config, field.upper(), ('star', ' Glow '))
+    config.validate()
+    assert getattr(config, field.upper()) == ('STAR', 'GLOW')
+    monkeypatch.setattr(config, field.upper(), ('ST4R',))
+    with pytest.raises(ValueError, match=f'^{field.upper()}: .*letters A to Z'):
+        config.validate()
+
+
 # Gen I: the battle's enemy DVs are the caught Pokémon's, and nothing else identifies one.
 
 def gen1_name(controller, dvs, in_battle=1):

@@ -116,27 +116,29 @@ def validate_parts(values):
     if (not isinstance(values, dict) or not {'nickname_prefixes', 'nickname_suffixes'} <= set(values)
             or set(values) - set(NICKNAME_FIELDS)):
         raise ValueError('Provide nickname_prefixes and nickname_suffixes with supported nickname settings')
-    result = {}
-    for field, parts in values.items():
-        full_names = field.endswith('_names')
-        maximum = 500 if full_names else 100
-        limit = NAME_LIMIT if full_names else 7
-        if not isinstance(parts, (list, tuple)) or len(parts) > maximum:
-            raise ValueError(f'Use at most {maximum} entries per nickname list')
-        cleaned = []
-        for part in parts:
-            if not isinstance(part, str):
-                raise ValueError('Nickname entries must be text')
-            part = part.strip().upper()
-            if not 1 <= len(part) <= limit or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' for c in part):
-                raise ValueError(f'Each nickname entry must contain 1 to {limit} letters A to Z')
-            if full_names and part in MENU_WORDS:
-                raise ValueError(f'{part} is a game menu word and would confuse the bot, pick another nickname')
-            if part not in cleaned:
-                cleaned.append(part)
-        result[field] = cleaned
     # A pool that leaves no names is allowed. It means the bot keeps every species name.
-    return result
+    return {field: validate_words(field, parts) for field, parts in values.items()}
+
+
+def validate_words(field, parts):
+    """The words of one nickname list in upper case, each once, or a ValueError for one the bot cannot type."""
+    full_names = field.endswith('_names')
+    maximum = 500 if full_names else 100
+    limit = NAME_LIMIT if full_names else 7
+    if not isinstance(parts, (list, tuple)) or len(parts) > maximum:
+        raise ValueError(f'Use at most {maximum} entries per nickname list')
+    cleaned = []
+    for part in parts:
+        if not isinstance(part, str):
+            raise ValueError('Nickname entries must be text')
+        part = part.strip().upper()
+        if not 1 <= len(part) <= limit or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' for c in part):
+            raise ValueError(f'Each nickname entry must contain 1 to {limit} letters A to Z')
+        if full_names and part in MENU_WORDS:
+            raise ValueError(f'{part} is a game menu word and would confuse the bot, pick another nickname')
+        if part not in cleaned:
+            cleaned.append(part)
+    return cleaned
 
 
 @lru_cache(maxsize=16)
