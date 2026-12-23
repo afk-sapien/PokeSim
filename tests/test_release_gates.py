@@ -672,14 +672,21 @@ def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_a_nightl
 
 
 def test_an_ordinary_deploy_waits_for_the_first_rerun_and_for_a_run_still_going(monkeypatch):
-    jobs = {8: installs(off_linux(no_runner(MAC)))}
-    github = GitHub(monkeypatch, [run_of(8, 'python-install.yml', ended=30)], jobs)
-    assert deploy_gate()[0] == 'wait'
-    github.runs = [run_of(8, 'python-install.yml', ended=130)]
+    github = GitHub(monkeypatch, [], {8: installs(off_linux(no_runner(MAC))), 9: []})
+    # Rerun failed main reruns a job with no runner after each of the first three attempts.
+    for attempt in (1, 2, 3):
+        github.runs = [run_of(8, 'python-install.yml', attempt=attempt, ended=30)]
+        assert deploy_gate()[0] == 'wait'
+        github.runs = [run_of(8, 'python-install.yml', attempt=attempt, ended=130)]
+        assert deploy_gate()[0] == 'ok'
+    github.runs = [run_of(8, 'python-install.yml', attempt=4, ended=30)]
     assert deploy_gate()[0] == 'ok'
-    github.runs = [run_of(8, 'python-install.yml', attempt=2), run_of(9, 'python-install.yml', status='in_progress')]
-    jobs[9] = installs(off_linux({**job(MAC), 'conclusion': None}))
-    assert deploy_gate()[0] == 'wait'
+    # A run of the commit that is still going may not list the job yet, whatever started it.
+    for event in ('push', 'schedule', 'workflow_dispatch'):
+        github.runs = [run_of(8, 'python-install.yml', attempt=2),
+                       run_of(9, 'python-install.yml', event, status='in_progress')]
+        state, reason, _ = deploy_gate()
+        assert state == 'wait' and 'run 9' in reason
 
 
 def test_an_ordinary_deploy_of_a_page_change_judges_the_commit_before_it_the_same_way(monkeypatch):

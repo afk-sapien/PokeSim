@@ -746,6 +746,8 @@ WEB_SKIPS = {'ci.yml': ['dependency-audit', 'pokecore', 'tests'],
 # Rerun failed main reruns a failed first attempt of a main push run by itself, its first job showing within
 # 20 s at p90, so on main the gate leaves it this long after such a run ends before it stops or reruns anything.
 MAIN_RERUN_GRACE = 120
+# It reruns a run whose failed jobs all got no runner after each attempt up to this one.
+RUNNER_RERUNS = 3
 LOG_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ')
 
 
@@ -916,17 +918,26 @@ class Gate:
             raise
         return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
 
-    def ran_and_failed(self, workflow, sha):
-        """The names of the jobs that got a runner and did not pass, or have not ended yet, in any attempt of
-        any of the commit's runs. Nightly and manual runs count here, though they are no evidence of a pass."""
-        runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100', self.token)
-        return {job['name'] for run in runs['workflow_runs'] if run['head_sha'] == sha
-                for job in jobs_of(self.repo, run['id'], self.token, 'all')
-                if job['conclusion'] not in ('success', 'skipped') and not runner_fault(job)}
+    def spared(self, workflow, sha, run, jobs, lists):
+        """judge for an ordinary deploy of a run whose failed jobs all got no runner.
 
-    def grace(self, run):
-        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request or a later attempt."""
-        if self.pull_request or run['run_attempt'] > 1:
+        Every run of the commit counts here, nightly and manual ones too: a job that ran and failed in any of
+        them is not spared, and one still going, or about to be rerun, is awaited.
+        """
+        if left := self.grace(run, RUNNER_RERUNS):
+            return 'wait', f'a job got no runner; leaving Rerun failed main {left:.0f} s more', []
+        found = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100', self.token)
+        runs = [run for run in found['workflow_runs'] if run['head_sha'] == sha]
+        if going := next((run for run in runs if run['status'] != 'completed'), None):
+            return 'wait', f"a job got no runner; run {going['id']} of the same commit is still going", []
+        failed = {job['name'] for run in runs for job in jobs_of(self.repo, run['id'], self.token, 'all')
+                  if job['conclusion'] not in ('success', 'skipped') and not runner_fault(job)}
+        return judge(workflow, jobs, lists=lists, failed=failed)
+
+    def grace(self, run, attempts=1):
+        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request or once the run is
+        past the attempts it reruns."""
+        if self.pull_request or run['run_attempt'] > attempts:
             return 0
         ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
         return max(0, MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds())
@@ -955,9 +966,8 @@ class Gate:
                 continue
             jobs = jobs_of(self.repo, run['id'], self.token)
             state, reason, failed = judge(workflow, jobs, self.pull_request, lists)
-            if state == 'fault' and self.ordinary and not self.grace(run):
-                state, reason, failed = judge(workflow, jobs, self.pull_request, lists,
-                                              self.ran_and_failed(workflow, sha))
+            if state == 'fault' and self.ordinary:
+                state, reason, failed = self.spared(workflow, sha, run, jobs, lists)
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
