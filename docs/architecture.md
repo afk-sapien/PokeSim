@@ -99,7 +99,7 @@ The protocol is `Policy` (`runtime/policy.py:72`). `step` returns one or more ac
 
 Each generation fills a `Ballot` from its sites (`policies/pipeline.py:27-48`, `gen2/pipeline.py:25-39`). `Ballot.decision` calls `decide.decide` (`policies/pipeline.py:88-92`, `gen2/pipeline.py:81-85`). The running goal is the decision's pick (`policies/pipeline.py:94-97`, `gen2/pipeline.py:87-90`).
 
-`decide` (`planning/decide.py:147`) keeps the latest offer of each goal, parks the offers that cannot run, then picks in order: a move the game forces, a goal under way, the arbiter's rank, then the enabler of the best goal's first unmet need (`:3-5`). It is live in both generations (`policies/pipeline.py:1-8`, `gen2/pipeline.py:1-9`). The Gen II collection rungs run an inner `decide.decide` at their site (`gen2/collection.py:905-906`). The `pipeline` shadow point only records the pick (`policies/strategic.py:1090-1094`, `gen2/policy/__init__.py:250-254`).
+`decide` (`planning/decide.py:147`) keeps the latest offer of each goal, parks the offers that cannot run, then picks in order: a move the game forces, a goal under way, the arbiter's rank, then the enabler of the best goal's first unmet need (`:3-5`). It is live in both generations (`policies/pipeline.py:1-8`, `gen2/pipeline.py:1-9`). The Gen II collection rungs run an inner `decide.decide` at their site (`gen2/collection.py:905-906`). Each step keeps the pick, its source and its rule in `pipeline_pick`, which only the trace reads (`runtime/trace.py`).
 
 Gen I step order, in `policies/strategic.py`: observers (`:479-487`), Hall of Fame (`:490-496`), naming (`:498-505`), shortcut (`:509-517`), map transition (`:522-536`), ballot sites (`:546-580`), release and box (`:600-620`), boss and heal latch (`:621-628`), the retry when nothing on screen changes (`:644-691`), then `_dispatch` (`:692`, defined at `:705`). The overworld goes to `_overworld` (`:875`, defined at `:907`), which makes the offers (`:907-1094`).
 
@@ -133,7 +133,7 @@ Shared by both generations, in `planning/`. Each module's first line says what i
 | `errand` | Errands as task objects (`planning/errand.py:41`). |
 | `conditions`, `boss`, `readiness`, `league`, `losses` | Preconditions and boss readiness. |
 | `ledger`, `monitor`, `unreachable` | Resources, progress backoff per goal, walk targets with no route. |
-| `progress`, `shadow` | Progress events from two snapshots, and shadow records: the decide pipeline's record, and the arbiter beside the old order at the two Gen II points that still use it (`planning/shadow.py:1-8`). |
+| `progress` | Progress events from two snapshots. |
 | `stance`, `throws` | Fight, flee or catch, and catch odds. |
 
 There is no goal queue. The manager's pin holds one goal.

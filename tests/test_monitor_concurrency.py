@@ -186,6 +186,22 @@ def test_the_collection_figures_are_stored_by_the_hour_and_outlast_a_stop(superv
     assert supervisor.registry.adventure(aid)['summary'] == {'message': 'Stopped', 'collection': {**figures, 'as_of': 8 * 3600}}
 
 
+def test_a_stopped_adventures_hours_are_there_after_the_database_is_reopened(supervisor, gate, tmp_path):
+    aid, child = started(supervisor, gate)
+    answering(child)
+    child.figures = {'registered': 40}
+    supervisor.check(aid, child)
+    supervisor.stop(aid)
+    supervisor.registry.close()
+    reopened = Registry(tmp_path)
+    try:
+        row = reopened.adventure(aid)
+    finally:
+        reopened.close()
+    figures = row['summary']['collection']
+    assert row['state'] == 'stopped' and (figures['played_hours'], figures['played_at_least']) == (2, True)
+
+
 def test_a_starts_download_leaves_the_admission_lock_free(supervisor, gate):
     aid = adventure(supervisor.registry)
     thread, outcome = in_thread(supervisor.start, aid)

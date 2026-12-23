@@ -133,6 +133,8 @@ PR 7 slice 5 (typed-goals section 5) ranks it across sources. The source that of
 
 ## 4. Shadow mode
 
+Shadow mode and its numbers in the audit and the gate are gone, since every goal in both generations is the pipeline's pick. The trace's `decide` record still names the pick. This section stays as the record of how the switch was measured.
+
 ### How it runs
 
 On each decision, after the chain sets the goal, `decide` runs on the same state. No commit runs, so shadow changes no state and draws no random number. In slice 1 each chain site records its offer, named by its source, when it calls `offer` or `replace` or sets the goal. At the end of the decision the pipeline ranks those offers. So it weighs what the chain weighed, nothing runs twice and no source draws again. Guards that read the chain's pick at that moment, such as `not choice.errand`, stay at their sites in slice 1. Each switch slice turns its sites into source functions, moves those guards into the hold rule, and measures again in shadow before it switches. Gen II's ladder stays one source in shadow and reuses the pick and the candidates the ladder already built, so no rung is asked twice.

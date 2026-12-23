@@ -28,7 +28,6 @@ from ..planning import arbiter, catalogue, decide, pin, throws
 from ..planning.arbiter import Candidate, Tier
 from ..planning import cost
 from ..planning.cost import FRAMES_PER_TILE
-from ..planning.shadow import Shadow
 from ..planning.conditions import Can, Count, Item, Requirements, feasible
 from ..planning.ledger import MONEY, Need
 from ..planning.monitor import CONTINUE, ProgressEvent
@@ -154,8 +153,8 @@ def hunt_terms(project, travel, tails, bars=None, wild=None, bound=None):
             values.full_chance(chance, tries))
 
 
-def shadow_kind(project):
-    """The kind of a project for the audit's share by chosen kind."""
+def project_kind(project):
+    """The kind of a project as an offer, which decides what may replace it while it is under way (planning/decide.py)."""
     kind = category(project)
     if kind == 'collection':
         return 'collection quality' if project.get('dv_hunt') else 'collection repeat' if (
@@ -340,7 +339,7 @@ def candidate(project, travel, tails, short, owned, wild=None, bars=None, bound=
     else:
         frames = kind_frames(project, wild)
     frames += (travel or 0) * FRAMES_PER_TILE
-    return Candidate(project.get('key', method), tier, value, frames, goal=shadow_kind(project))
+    return Candidate(project.get('key', method), tier, value, frames, goal=project_kind(project))
 
 
 def boxed_trainee(project):
@@ -918,8 +917,6 @@ class Collection:
         self.marathon_records = {}
         self.activity_events = []
         self.marathon_previous = None
-        # The arbiter's picks beside the director's, for the log and the replay audit. Never saved.
-        self.shadow = Shadow()
         # The key of the project the pick last started, its arbiter candidate and the candidates it was
         # weighed with, by key, which the overworld decision weighs the project under way by. Never saved.
         self.weighed = None

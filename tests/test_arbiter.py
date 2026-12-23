@@ -1,7 +1,6 @@
 import pytest
 
-from pokesim.planning.arbiter import (IDLE, KEY, PASSIVE, SCORE, TIER, UNLISTED, Candidate, Tier, ahead, choose,
-                                      compare, rank)
+from pokesim.planning.arbiter import Candidate, Tier, ahead, choose, rank
 
 
 def candidate(key, tier=Tier.PROGRESS, value=1.0, frames=1000.0, **extra):
@@ -78,24 +77,6 @@ def test_the_yellow_dojo_gift_outranks_a_long_hunt():
     gift = candidate('43:gift:177:HITMONLEE', value=1.0, frames=6000, interrupt_frames=3000)
     hunt = candidate('hunt:CHANSEY', value=1.5, frames=36000 + 40 / 0.04 * 600)
     assert choose([hunt, gift]) is gift
-    shadow = compare([hunt, gift], None, 'hunt:CHANSEY')
-    assert not shadow.agrees and shadow.pick is gift and shadow.difference == SCORE
-
-
-def test_compare_agrees_with_the_same_pick():
-    shadow = compare([candidate('a'), candidate('b', frames=2000)], None, 'a')
-    assert shadow.agrees and shadow.chosen == 'a' and shadow.pick.key == 'a'
-    assert compare([], None, None).agrees
-
-
-def test_compare_names_the_difference():
-    story, hunt = candidate('story', Tier.STORY), candidate('hunt', value=9.0)
-    assert compare([story, hunt], None, 'hunt').difference == TIER
-    assert compare([candidate('a'), candidate('b')], None, 'b').difference == KEY
-    assert compare([story], None, 'gone').difference == UNLISTED
-    assert compare([], None, 'gone').pick is None
-    assert compare([story, candidate('clock', passive=True)], None, 'clock').difference == PASSIVE
-    assert compare([story], None, None).difference == IDLE
 
 
 def mixed():

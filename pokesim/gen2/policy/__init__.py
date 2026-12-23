@@ -9,7 +9,6 @@ from ...planning.ledger import FIELD_MOVES
 from ..flash import FLASH, task as flash_task
 from ..field_keep import FETCHED, fetched, field_keep
 from ...planning.losses import ace_slot
-from ...planning.shadow import Shadow
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from ..navigation import Navigator
@@ -165,9 +164,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # The dark map Flash was last offered on (gen2/flash.py). Never saved.
         self.flash_map = None
         self.unreachable_waits = 0
-        # The arbiter's and the decide pipeline's picks beside the chain's, for the log and the replay
-        # audit. Never saved.
-        self.shadow = Shadow()
         # The step's decide pipeline offers (gen2/pipeline.py) and the pipeline's pick for the trace.
         # Never saved.
         self.ballot = None
@@ -308,13 +304,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             ballot.commit()
             running = self.goal_offer = ballot.running
             self.picked = None if running is None else (running.source, running.key)
-        shadow = getattr(self, 'shadow', None)
-        if ballot is not None and shadow is not None and self.goal is not None:
-            # The decision is the pipeline's, and the shadow keeps its record for the gate and the replays.
-            # A goal no site offered shows there as unlisted.
-            decision = shadow.weigh('pipeline', lambda: ballot.decision, self.goal.key, None,
-                                    getattr(snapshot, 'frame', None))
-            self.pipeline_pick = decision.record() if decision is not None else None
+            if self.goal is not None:
+                # The trace's decide record names the pick, its source and the rule that made it.
+                self.pipeline_pick = ballot.decision.record()
         # A journey asked for outside a step weighs on a ballot of its own.
         self.ballot = None
         return [action]

@@ -6,8 +6,7 @@ arbiter's rank, and then the enabler of the best goal's first unmet need.
 
 Every overworld goal of both generations is picked here, through each generation's ``Ballot``
 (policies/pipeline.py and gen2/pipeline.py). Nothing here writes state, draws a random number or steps
-the emulator. An offer's ``commit`` holds the writes that run only when it is picked, and a shadow
-record never runs one.
+the emulator. An offer's ``commit`` holds the writes that run only when it is picked.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from . import arbiter
 from .arbiter import Candidate
 
-# The rule that picked. A difference between the pipeline and the old chain reuses the first three names.
+# The rule that picked.
 FORCED = 'forced'   # A move the game forces now, by map or event.
 HOLD = 'hold'       # A goal under way, weighed only against its own steps.
 NEED = 'need'       # The enabler of the best goal's first unmet need.
@@ -49,9 +48,6 @@ FAILURES = {failure.kind: failure for failure in (STOOD_DOWN, NO_ROUTE, CLAIM_HE
 # Failure of these kinds names what it waits for in its own detail.
 NEEDS = 'needs'       # Something it cannot start without, such as a ball or a rod.
 NOT_NOW = 'not_now'   # A rule of its source holds it back for now, such as a party too weak for the grass.
-
-# The chain chose a goal the filter parked.
-PARKED = 'parked'
 
 
 @dataclass(frozen=True)
@@ -168,30 +164,3 @@ def decide(offers, pinned=None):
         return Decision(enabler, None if enabler is None else NEED, offers, parked)
     pick, serving = serve(best, enablers)
     return Decision(pick, rule if serving is None else NEED, offers, parked, serving)
-
-
-def difference(decision, chosen):
-    """How ``decision`` differs from ``chosen``, the goal key the old chain chose, or None when they agree.
-
-    The names are ``arbiter.compare``'s, plus ``parked`` when the chain's goal was filtered, ``need`` when
-    either side is an enabler, and ``forced`` or ``hold`` when either side won by that rule.
-    """
-    pick = decision.pick
-    if chosen is None:
-        return None if pick is None else arbiter.IDLE
-    if pick is not None and pick.key == chosen:
-        return None
-    mine = next((offer for offer in decision.offers if offer.key == chosen), None)
-    if mine is None:
-        return arbiter.UNLISTED
-    if mine.parked:
-        return PARKED
-    if pick is None or mine.candidate.passive:
-        return arbiter.PASSIVE
-    if mine.serves or pick.serves or decision.rule == NEED:
-        return NEED
-    if mine.forced or pick.forced:
-        return FORCED
-    if mine.hold or pick.hold:
-        return HOLD
-    return arbiter.compare([pick.candidate, mine.candidate], None, mine.candidate.key).difference or arbiter.KEY
