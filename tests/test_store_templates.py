@@ -5,12 +5,11 @@ import xml.etree.ElementTree as ElementTree
 
 import pytest
 
-from tools.release import installed_version
+from tools.release import package_version
 
 ROOT = Path(__file__).resolve().parents[1]
 STORES = ROOT / 'deploy' / 'stores'
-# The published release the templates install. On a development version of main it is the last release.
-VERSION = installed_version(ROOT)
+VERSION = package_version(ROOT)
 QUICKSTART = (ROOT / 'compose.quickstart.yaml').read_text(encoding='utf-8')
 # Store apps keep their settings for good, so they leave out the one-time admin pair and the
 # proxy list that only a Compose setup behind a proxy needs.
