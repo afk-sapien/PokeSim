@@ -775,7 +775,8 @@ class Participant:
         record.update(decision='ABORT', phase='aborting')
         _save(self.store, record)
         if getattr(self.emu, 'generation', 1) == 2:
-            cancel = lambda emu, tid: None
+            # A release this preparation has open goes back to the policy, which backs it out.
+            cancel = lambda emu, tid: emu.preparation and emu.preparation.hand_back()
         else:
             from .preparation import cancel
         hold = self.store.get('trade_hold')

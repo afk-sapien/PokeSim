@@ -799,7 +799,7 @@ def test_an_abort_hands_a_paused_game_back_to_autonomous_play(tmp_path, version,
     store = Store(tmp_path)
     try:
         loads = []
-        emu = SimpleNamespace(store=store, paused=True, manual_mode=False, preparation=object(), input_epoch=0,
+        emu = SimpleNamespace(store=store, paused=True, manual_mode=False, preparation=Mock(), input_epoch=0,
                               policy=SimpleNamespace(on_restore=Mock(), collection={}),
                               _load_state_file=loads.append, _autosave=Mock())
         if generation(version) == 2:

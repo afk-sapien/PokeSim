@@ -259,8 +259,9 @@ class Trade:
         if mem.byte('wTradeFlags') >> self.index & 1 or tracked(self, snapshot) is None:
             return None
         if self.exit_steps or self.steps > 300:
+            # B until the talk is closed. Left at the question, the talk would go on and answer YES.
             self.exit_steps += 1
-            return 'b' if self.exit_steps < 8 else None
+            return 'b' if self.exit_steps < 8 or snapshot.script_running and self.exit_steps <= 40 else None
         # The trade party menu shows each gender where other menus show HP, so it has no slash.
         if 'CANCEL' in snapshot.text and ('/' in snapshot.text or 'Choose a' in snapshot.text):
             cursor = mem.byte('wMenuCursorY') - 1

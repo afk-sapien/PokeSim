@@ -400,7 +400,7 @@ def test_gen2_a_survey_lists_the_rungs_and_changes_nothing(monkeypatch):
     assert reason is None
     assert goals == [entry('hunt:hunt', 'Label hunt', 'progress'), entry('league:league', 'Label league', 'filler')]
     assert owner.collection == {'target': None} and owner.rng.getstate() == before
-    assert owner.pin_events == [] and not hasattr(owner, 'ladder_offers')
+    assert not hasattr(owner, 'pin_events') and not hasattr(owner, 'ladder_offers')
 
 
 def gen2_offer(key, passive=False):

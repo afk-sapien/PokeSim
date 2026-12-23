@@ -5,6 +5,21 @@ from ...runtime.supervision import REFUSED_SHORTCUT
 from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage, block_key
 
 
+def gives_up(menu):
+    """Whether ``menu`` is a task that ends in a Pokémon given up for good, a release or an in-game trade."""
+    from ..npc_trades import Trade
+    return isinstance(menu, (Release, Trade))
+
+
+def drop_menu(policy):
+    """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
+    and any other press at its open question could answer YES."""
+    if gives_up(getattr(policy, 'menu', None)):
+        policy.menu.back_out()
+    else:
+        policy.menu = None
+
+
 class MenuPart:
     """Menu tasks and refused shortcuts."""
 
@@ -21,8 +36,11 @@ class MenuPart:
             if (hasattr(menu, 'key') and getattr(menu, 'phase', None) != 'exit'
                     and self.blocked.get(block_key(menu, box), -1) > self.clock):
                 # The game refused this shortcut recently, so it is not tried again yet. One a save caught on its
-                # way out still leaves its menus.
-                return self.refused(f'The game keeps refusing the {name} shortcut')
+                # way out still leaves its menus, and a release caught at its question backs out.
+                self.refused(f'The game keeps refusing the {name} shortcut')
+                drop_menu(self)
+                if self.menu is not menu:
+                    return None
         # What gives a Pokémon up for good is asked again before every press, the confirming one included,
         # against the plan this step just asked for (_step).
         from ..release import may_release
@@ -32,8 +50,6 @@ class MenuPart:
             self.block(menu, getattr(snapshot, 'active_box', None))
             menu.back_out()
             self.refused('A release chose a Pokémon the PC values keep')
-            if self.menu is not menu:
-                return None
         from ..npc_trades import Trade, kept_back
         if isinstance(menu, Trade) and kept_back(self, snapshot, menu):
             menu.back_out()
@@ -41,7 +57,9 @@ class MenuPart:
         limit = self.MENU_STEP_LIMITS.get(name, self.MENU_STEP_LIMIT)
         if self.menu_steps > limit:
             self.fail(f'The {name} menu task made no progress after {limit} steps')
-            return None
+            if self.menu is not menu:
+                return None
+            self.menu_steps = 0
         button = menu.step(snapshot, mem)
         failure = getattr(menu, 'failure', '')
         if failure:

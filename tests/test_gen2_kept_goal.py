@@ -181,6 +181,221 @@ def test_a_menu_that_never_closes_still_trips_its_guard(data, monkeypatch):
     assert 'made no progress' in policy.failure
 
 
+def hunting_rung(policy, goal):
+    """A plan whose hunt rung offers ``goal``, as the collection does."""
+    from pokesim.planning.arbiter import Candidate, Tier
+    from pokesim.planning.decide import Offer
+
+    def journey(snapshot, mem):
+        return policy.ballot.extend([Offer('hunt', goal, Candidate(goal.key, Tier.PROGRESS, 1.0, 3000, goal='hunt'))])
+    policy.journey = journey
+
+
+def test_a_hunt_kept_through_a_talk_is_still_the_hunts_and_parks(data, monkeypatch):
+    from pokesim.gen2.emulator import Emulator
+    from tests.test_gen2_park import ZUBAT, hunting
+    policy, snapshot, _, memory = talking(data, monkeypatch)
+    hunt = policy.goal
+    hunting_rung(policy, hunt)
+    policy.on_restore()
+    policy.nav.observe = lambda snapshot, interrupted=False: None
+    # The talk plans once, then keeps the hunt it planned.
+    for _ in range(3):
+        step(policy, snapshot, memory)
+        assert policy.goal is hunt
+        assert policy.picked == ('hunt', hunt.key)
+        assert (policy.goal_record()['kind'], policy.goal_record()['tier']) == ('hunt', 'progress')
+    policy.collection['target'] = {'species': ZUBAT}
+    emu, loaded, _ = hunting(policy=policy)
+    policy.in_league = policy.idle = policy.waiting = policy.hopeless_battle = lambda snapshot: False
+    Emulator._check_guards(emu)
+    assert not loaded and emu.reloads == 0
+    assert policy.goal is None
+
+
+def test_a_hunt_kept_into_its_battle_is_still_the_hunts(data, monkeypatch):
+    policy, snapshot, _, memory = talking(data, monkeypatch)
+    hunting_rung(policy, policy.goal)
+    policy.on_restore()
+    policy.nav.observe = lambda snapshot, interrupted=False: None
+    step(policy, snapshot, memory)
+    snapshot.wild_pending = 55
+    step(policy, snapshot, memory)
+    assert policy.picked == ('hunt', 'collection_hunt')
+
+
+# Crystal draws the release question over the text, with YES on row 12, below the rows the talk code reads.
+LOW_QUESTION = [*[' ' * 20] * 11, '              ┌────┐', '│Release it?  │▶YES│', '│             │    │',
+                '│             │ NO │', '│             └────┘', '│                  │', '└──────────────────┘']
+
+
+def open_release(data, monkeypatch, protected=True):
+    """A policy with a release open on Crystal's question, for a Pokémon the plan now keeps or not."""
+    from pokesim.gen2.navigation import Navigator
+    # A back-out rebuilds the navigator, so the class is stubbed.
+    monkeypatch.setattr(Navigator, 'observe', lambda *args, **kwargs: None)
+    policy, snapshot, _ = releasing(data, monkeypatch, protect_at=0 if protected else 1000)
+    policy.heal.offer = lambda policy, snapshot: (None, None)
+    snapshot.script_running, snapshot.map_name = 255, 'Pokémon Center'
+    show(snapshot, LOW_QUESTION)
+    return policy, snapshot, screen_memory(LOW_QUESTION, data.game)
+
+
+def closes(policy, snapshot, data):
+    """The map shows again, and the release ends with nothing let go."""
+    show(snapshot, MAP)
+    snapshot.script_running = 0
+    for _ in range(3):
+        if policy.menu is not None:
+            assert step(policy, snapshot, screen_memory(MAP, data.game)).button in (None, 'b')
+    assert policy.menu is None
+
+
+def test_a_release_restored_at_its_question_while_blocked_is_backed_out(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch)
+    # The veto before the reload blocked the key, and the live policy keeps its blocks.
+    policy.blocked[policy.task_key(Release(2, 7))] = policy.clock + 3600
+    assert [step(policy, snapshot, question).button for _ in range(6)] == ['b'] * 6
+    closes(policy, snapshot, data)
+
+
+def test_a_release_that_reaches_the_refusal_limit_is_backed_out(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch)
+    policy.refused_in_row = policy.REFUSAL_LIMIT
+    assert [step(policy, snapshot, question).button for _ in range(8)] == ['b'] * 8
+    assert 'values keep' in policy.take_failure()
+    closes(policy, snapshot, data)
+
+
+def test_a_release_that_reaches_the_step_limit_is_backed_out(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    assert step(policy, snapshot, question).button == 'a'
+    policy.menu_steps = policy.MENU_STEP_LIMIT
+    assert [step(policy, snapshot, question).button for _ in range(8)] == ['b'] * 8
+    assert 'made no progress' in policy.take_failure()
+    closes(policy, snapshot, data)
+
+
+@pytest.mark.parametrize('level', [1, 2, 3])
+def test_a_rescue_presses_only_b_while_a_release_is_open(data, monkeypatch, level):
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    step(policy, snapshot, question)
+    policy.recover(level)
+    assert [step(policy, snapshot, question).button for _ in range(26)] == ['b'] * 26
+    closes(policy, snapshot, data)
+
+
+def test_a_plan_asked_at_the_question_cannot_replace_the_release(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch)
+    release, plan = policy.menu, policy.journey
+
+    def journey(snapshot, mem):
+        policy.menu = object()
+        return plan(snapshot, mem)
+    policy.journey = journey
+    assert step(policy, snapshot, question).button == 'b'
+    assert policy.menu is release
+
+
+def test_a_trade_backs_out_until_its_talk_is_closed(data, monkeypatch):
+    from pokesim.gen2.npc_trades import Trade
+    from tests.test_gen2_npc_trades import KYLE, mon
+    policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
+    policy.heal.offer = lambda policy, snapshot: (None, None)
+    snapshot.party, snapshot.stored, snapshot.active_box = (mon(155), mon(69)), (), 0
+    snapshot.script_running, snapshot.map_name = 255, 'Violet City'
+    show(snapshot, LOW_QUESTION)
+    question = screen_memory(LOW_QUESTION, data.game)
+    policy.menu = Trade(1, KYLE.index)
+    policy.menu.back_out()
+    assert [step(policy, snapshot, question).button for _ in range(20)] == ['b'] * 20
+    closes(policy, snapshot, data)
+
+
+def preparing(data, monkeypatch, policy, snapshot, question):
+    """A Cable Club preparation that has not taken its first step."""
+    from pokesim.gen2 import preparation
+    from pokesim.play_clock import PlayClock
+    monkeypatch.setattr(preparation, 'update_world', lambda regions, snapshot: None)
+    monkeypatch.setattr(preparation, 'stack_pointer', lambda pb: 0xDFF0)
+    policy.in_league = lambda snapshot: False
+    policy.nav.collision = lambda *args: None
+    policy.nav.regions.observe = lambda *args: None
+    snapshot.box_counts = (20,) * 14
+    emu = SimpleNamespace(policy=policy, data=data, pb=SimpleNamespace(memory=question), frame=10, play_clock=PlayClock(),
+                          store=SimpleNamespace(set=lambda *args: None, trade_preferences=dict), input_epoch=0)
+    emu.preparation = preparation.Preparation(emu, {'started_frame': 0, 'protect': [], 'wished': []})
+    return emu
+
+
+def test_a_trade_preparation_backs_a_leftover_release_out_first(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    policy.menu.machine = Presser()
+    emu = preparing(data, monkeypatch, policy, snapshot, question)
+    assert [emu.preparation.step(snapshot).button for _ in range(6)] == ['b'] * 6
+    assert 'released' not in emu.preparation.state
+
+
+def test_a_trade_preparation_that_fails_hands_its_open_release_back_closing(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    emu = preparing(data, monkeypatch, policy, snapshot, question)
+    preparation, preparation.claimed = emu.preparation, True
+    preparation.menu, policy.menu = policy.menu, None
+    # Past its deadline, a preparation gives the adventure back.
+    emu.frame = 10 ** 9
+    assert preparation.step(snapshot).button is None and emu.preparation is None
+    assert [step(policy, snapshot, question).button for _ in range(6)] == ['b'] * 6
+    closes(policy, snapshot, data)
+
+
+def test_the_plan_a_preparation_asks_leaves_no_trace(data, monkeypatch):
+    from pokesim.gen2 import item_sources
+    from pokesim.gen2.standdown import monitor
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    emu = preparing(data, monkeypatch, policy, snapshot, question)
+    emu.preparation.menu, emu.preparation.claimed, policy.menu = policy.menu, True, None
+    policy.story_stood_down = policy.storage_pick = None
+
+    def journey(snapshot, mem):
+        # One more ask than the wait allows stands it down, as the phone rung does.
+        if item_sources._waited(policy, 'FIRE_STONE'):
+            monitor(policy).stand_down('phone:FIRE_STONE', policy.clock)
+        policy.completed['seen'] = 1
+        policy.heal.map = policy.storage_pick = 7
+        policy.visit_team.errand((1, (1, 2, 3, 4)))
+        policy.story_stood_down = policy.goal
+        policy.rng.random()
+    policy.journey = journey
+
+    def traces():
+        return (policy.collection.get('phone_waits'), {name: dict(table) for name, table in policy.monitor_tables.items() if table},
+                dict(policy.completed), policy.heal.map, policy.storage_pick, policy.story_stood_down, policy.rng.getstate(),
+                policy.menu, policy.visit_team.errands)
+    before = traces()
+    monkeypatch.setattr(item_sources, 'WAIT_DECISIONS', 2)
+    for _ in range(5):
+        assert emu.preparation.step(snapshot).button == 'a'
+    assert traces() == before
+
+
+def test_a_load_into_a_starting_battle_forgets_the_goal_from_before_it(data, monkeypatch):
+    policy, snapshot, planned, memory = talking(data, monkeypatch)
+    step(policy, snapshot, memory)
+    policy.on_restore()
+    assert (policy.goal, policy.goal_offer, policy.picked, policy.under, policy.trip.goal) == (None,) * 5
+    policy.nav.observe = lambda snapshot, interrupted=False: None
+    snapshot.wild_pending = 55
+    step(policy, snapshot, memory)
+    assert planned == [10] and policy.goal.key == 'collection_wait'
+
+
+def test_backing_out_in_place_keeps_the_goal(data, monkeypatch):
+    policy, snapshot, _, memory = talking(data, monkeypatch)
+    began = policy.goal
+    policy.recover()
+    assert policy.goal is began
+
+
 def test_a_reload_into_a_menu_plans_afresh(data, monkeypatch):
     policy, snapshot, planned, memory = talking(data, monkeypatch)
     policy.on_restore()

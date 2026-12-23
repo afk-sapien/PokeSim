@@ -5,6 +5,7 @@ from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
 from .menus import ChangeBox, Give, Release, Storage, Take
+from .policy.menus import drop_menu, gives_up
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
@@ -153,7 +154,10 @@ class Preparation:
         if not self.claimed:
             # Preparation owns the screen and the party until it hands the adventure back. A
             # policy menu left half finished here would resume later with stale party slots.
-            self.emu.policy.menu = None
+            # A release or an in-game trade backs out here first, since the talk presses below could answer YES.
+            policy = self.emu.policy
+            drop_menu(policy)
+            self.menu, policy.menu = policy.menu, None
             self.claimed = True
         try:
             return self.advance(snapshot)
@@ -162,10 +166,17 @@ class Preparation:
             # preparation never leaves the run paused with nothing to resume it.
             self.state.update(phase='failed', error=str(error) or 'No safe PC storage operation is available')
             self.emu.store.set(KEY, self.state)
-            self.emu.preparation = None
-            self.menu = None
+            self.hand_back()
             self.emu.policy.on_restore()
             return Action(None, 0, 1)
+
+    def hand_back(self):
+        """End the preparation. The policy takes over a release that is still open and backs it out."""
+        menu, self.menu = self.menu, None
+        if gives_up(menu):
+            self.emu.policy.menu = menu
+            drop_menu(self.emu.policy)
+        self.emu.preparation = None
 
     def make_room(self, snapshot):
         """A menu that opens a box with a free slot, or releases one safe spare when every box is full."""
@@ -290,12 +301,14 @@ class Preparation:
         if self.menu:
             if isinstance(self.menu, Release) and self.menu.giving_up(snapshot):
                 # The policy does not plan during a preparation, so the plan is asked here before every press
-                # that could let the spare go. A menu the plan asks for is not wanted now.
+                # that could let the spare go. No decision follows from it, so nothing it writes stays.
+                from .collection import undone
                 from .release import may_release
-                policy.memory, policy.clock, policy.ballot = emu.pb.memory, emu.play_clock.frames, None
-                policy.journey(snapshot, mem)
-                policy.menu = None
-                if not may_release(policy, snapshot, self.menu.box, self.menu.position):
+                with undone(policy):
+                    policy.memory, policy.clock, policy.ballot = emu.pb.memory, emu.play_clock.frames, None
+                    policy.journey(snapshot, mem)
+                    allowed = may_release(policy, snapshot, self.menu.box, self.menu.position)
+                if not allowed:
                     self.menu.back_out()
             button = self.menu.step(snapshot, mem)
             if button:

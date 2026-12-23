@@ -18,13 +18,13 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Release, Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose,
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose,
                      close_pc, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
 from .items import ItemPart
-from .menus import MenuPart
+from .menus import MenuPart, drop_menu, gives_up
 from .navigation import NavigationPart
 from .pins import PinPart
 from .reads import Reads
@@ -171,6 +171,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.pipeline_pick = None
         # The offer the goal ran under when a ballot last chose it, which the goal record reads. Never saved.
         self.goal_offer = None
+        # The offer ``pick`` ran under, so a kept goal is offered again as it was picked. Never saved.
+        self.pick_offer = None
         # The source and goal key of the last decision's pick, which tells the stuck guard whether the
         # goal that stopped is the collection's and can be set aside. Never saved.
         self.picked = None
@@ -245,11 +247,15 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         screen that B cannot leave still gets explored, and the same trouble gives the same buttons.
         """
         self.recoveries += 1
-        self.menu = self.interaction = None
+        drop_menu(self)
+        self.interaction = self.pick = None
         self.learning = False
         self.refusals.clear()
-        self.on_restore()
-        if level <= 1:
+        self.new_navigator()
+        if self.menu is not None:
+            # A release or an in-game trade leaves its own menus with B.
+            self.rescue.clear()
+        elif level <= 1:
             self.rescue = deque(['b', 'b', 'b'])
         else:
             rng = random.Random(self.recoveries)
@@ -276,11 +282,17 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         from ..kinds import runs
         return runs(self.collection)
 
-    def on_restore(self):
+    def new_navigator(self):
         objects = self.nav.objects
         self.nav = Navigator(self.data)
         self.nav.objects = objects
-        self.pick = None
+
+    def on_restore(self):
+        """Forget what belongs to the play before a load: the goal, how it was picked and a rescue under way."""
+        self.new_navigator()
+        self.goal = self.under = self.pick = self.goal_offer = self.pick_offer = self.picked = None
+        self.trip.end()
+        self.rescue.clear()
 
     def step(self, ctx):
         """The one action of a decision. ``ctx.sp`` is the CPU stack pointer, which Core's PC lists read
@@ -402,21 +414,27 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         starting = self.goal is not None and self.battle_starting(snapshot)
         # Each site that sets the goal from here on offers it on the step's ballot, and the goal is the
         # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
-        from ..npc_trades import Trade
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
         # An open menu or a talk runs to its end under the journey goal it began with. A release or an in-game
         # trade cannot be undone, so until it is done the plan is asked on every step and menu_step reads it fresh.
-        giving_up = isinstance(self.menu, (Release, Trade)) and self.menu.giving_up(snapshot)
+        held = self.menu if gives_up(self.menu) else None
+        giving_up = held is not None and held.giving_up(snapshot)
         kept = self.goal if starting else self.under if (self.menu or talking) and not giving_up else None
-        if kept is not None:
-            self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
-        else:
+        offered = self.goal_offer if starting else self.pick_offer
+        if kept is None:
             self.goal = journey_goal = self.journey(snapshot, mem)
+        elif offered is not None and offered.goal is kept:
+            self.goal = journey_goal = ballot.resume(offered)
+        else:
+            self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
         release = self.release_goal(snapshot, mem, releasing)
         if release:
             self.goal = journey_goal = ballot.errand(release, 'release')
-        self.pick = self.goal
+        if held is not None:
+            # The plan never replaces a release or trade that is open. It ends or backs out first.
+            self.menu = held
+        self.pick, self.pick_offer = self.goal, ballot.running
         if isinstance(self.menu, Storage) and (self.menu.box_full or 'BOX is full' in snapshot.text):
             box = next((box for box, count in enumerate(snapshot.box_counts) if count < 20), None)
             if box is not None:

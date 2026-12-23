@@ -1,5 +1,6 @@
 """Persistent postgame expeditions using version and time specific encounters."""
 from collections import Counter
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from functools import cache, partial
@@ -1536,36 +1537,46 @@ def pin_events(policy):
     return policy.pin_events
 
 
+@contextmanager
+def undone(policy):
+    """Undo everything the block writes on ``policy`` and its errands, so asking the plan a question outside
+    a decision spends no budget, stands nothing down and leaves no choice behind."""
+    saved = _save(policy)
+    rng = policy.rng.getstate() if hasattr(policy, 'rng') else None
+    parts = (getattr(policy, name, None) for name in ('heal', 'shop', 'visit_team'))
+    owners = [vars(owner) for owner in (policy, *parts) if owner is not None]
+    # Plain containers are edited in place, so their entries are kept as well as the attribute.
+    kept = [(attributes, dict(attributes), [(value, value.copy()) for value in attributes.values()
+                                            if type(value) in (dict, list, set)]) for attributes in owners]
+    try:
+        yield
+    finally:
+        for attributes, before, containers in kept:
+            # Never emptied first, since a page may read the policy from another thread.
+            attributes.update(before)
+            for name in attributes.keys() - before.keys():
+                del attributes[name]
+            for value, entries in containers:
+                if value != entries:
+                    value.clear()
+                    (value.extend if type(value) is list else value.update)(entries)
+        _restore(policy, saved)
+        if rng is not None:
+            policy.rng.setstate(rng)
+
+
 def survey(policy, snapshot, mem, Goal):
     """Every rung's candidate for this moment, best first, with labels, the activity that holds the
     ladder if one does, and the goals the rungs left out for now, each (key, title, Failure). Each rung is
     asked as a decision would ask it and then everything is undone."""
-    saved = _save(policy)
-    names = ('ladder_rung', 'ladder_record', 'ladder_offers', 'ladder_pick', 'ladder_decision', 'ladder_labels', 'ladder_hold',
-             'ladder_skipped', 'collection_decision', 'collection_offers', 'collection_pinned', 'collection_goal')
-    kept = {name: getattr(policy, name, _MISSING) for name in names}
-    rng = policy.rng.getstate() if hasattr(policy, 'rng') else None
-    events = list(pin_events(policy))
-    policy.ladder_survey = True
-    policy.ladder_skipped = []
-    try:
+    with undone(policy):
+        policy.ladder_survey = True
+        policy.ladder_skipped = []
         journey(policy, snapshot, mem, Goal)
         offers = arbiter.rank(getattr(policy, 'ladder_offers', None) or [])
         labels = dict(getattr(policy, 'ladder_labels', None) or {})
         hold = getattr(policy, 'ladder_hold', None)
         skipped = list(policy.ladder_skipped)
-    finally:
-        policy.ladder_survey = False
-        _restore(policy, saved)
-        for name, value in kept.items():
-            if value is _MISSING:
-                if hasattr(policy, name):
-                    delattr(policy, name)
-            else:
-                setattr(policy, name, value)
-        if rng is not None:
-            policy.rng.setstate(rng)
-        policy.pin_events = events
     return offers, labels, hold, skipped
 
 

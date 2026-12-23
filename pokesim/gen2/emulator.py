@@ -37,7 +37,7 @@ from .collection import named_on_ladder
 from . import journal
 from ..runtime import same_battle
 from .ledger import balls
-from .policy import Policy, back_out
+from .policy import Policy, back_out, drop_menu
 from .release import headroom
 from pokecore.gen2.ram import BADGES, read_snapshot
 from .store_stock import StoreStock
@@ -792,7 +792,8 @@ class Emulator(EmulatorBase):
         self._event(Event('stall', f'Gave up on “{label}” for now',
                           f'{why.capitalize()} at {snapshot.map_name} and {reloads} reloads did not '
                           'help, so it waits while other goals run.', priority=HIGH), snapshot)
-        policy.goal, policy.menu, policy.ladder_rung, policy.ladder_record = None, None, None, None
+        policy.goal, policy.ladder_rung, policy.ladder_record = None, None, None
+        drop_menu(policy)
         self._reset_watch()
         return until
 
@@ -837,7 +838,8 @@ class Emulator(EmulatorBase):
         self._event(Event('stall', f'Set aside: {label}',
                           f'{failure.detail.capitalize()} at {snapshot.map_name}, so it waits while other goals '
                           'run and comes back later.', priority=LOW), snapshot)
-        policy.goal = policy.menu = None
+        policy.goal = None
+        drop_menu(policy)
         self.failure_streak = 0
         self._reset_watch()
         return True
@@ -995,7 +997,7 @@ class Emulator(EmulatorBase):
             self.audio.clear()
             self.policy.on_restore()
             self.statistics.previous = None
-        self.policy.menu = None
+        drop_menu(self.policy)
         self.reloads += 1
         self.last_reload = time.time()
         if restored:
@@ -1068,7 +1070,7 @@ class Emulator(EmulatorBase):
         self._check_stall()
 
     def _take_control(self, name):
-        self.policy.menu = None
+        drop_menu(self.policy)
         self.policy.on_restore()
 
     def _resume(self):
