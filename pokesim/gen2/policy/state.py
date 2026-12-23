@@ -31,9 +31,9 @@ class Goal:
     trip: Goal | None = None
     # Who chooses the party's lead while the goal runs (battle.level_lead): 'roam' (a roaming beast's search
     # and its setups), 'static' (a static legendary's trip and its steps), 'tower' (the Bell Tower or Lugia
-    # trip), 'train' (a training walk, the trainee or its partner) or 'keep' (a PC errand that moves the
-    # party and keeps the lead it found). None is the default rule: the shareless trainee, then the
-    # strongest member by level.
+    # trip), 'train' (a training walk, the trainee or its partner), 'best' (training that waits on the best
+    # fighter's level) or 'keep' (a PC errand that moves the party and keeps the lead it found). None is
+    # the default rule: the shareless trainee, then the strongest member by level.
     lead: str | None = None
     # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
     # two goals that differ only here are equal.

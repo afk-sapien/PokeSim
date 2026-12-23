@@ -1,6 +1,6 @@
 """Story prerequisites and concrete short-term destinations."""
 from dataclasses import asdict, dataclass, field, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from .battle import replacement_slot
 from ..battle_power import battler, moveset_score
@@ -36,6 +36,8 @@ class Goal:
     # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
     # two goals that differ only here are equal.
     choice: object = field(default=None, compare=False, repr=False)
+    # Whether the training waits on the best fighter's level, so that fighter leads (planning/losses.lead_slot).
+    best_leads: bool = False
     # The steps left to the return a walk between expeditions waits for, for the page. None for any other goal.
     steps: int | None = None
 
@@ -219,9 +221,9 @@ GYM_HELP = {
 GRASS_TILES = {'OVERWORLD': 0x52, 'FOREST': 0x20, 'PLATEAU': 0x45}
 
 
-def training_goal(key, title, reason, map_name, choice=None):
+def training_goal(key, title, reason, map_name, choice=None, best_leads=False):
     """Training on the grass of ``map_name``, one map name or a tuple of them. ``choice`` names the Pokémon it
-    raises (progress_events.Choice) when it picks one."""
+    raises (progress_events.Choice) when it picks one. ``best_leads`` puts the best fighter in front."""
     targets = []
     for name in (map_name,) if isinstance(map_name, str) else map_name:
         m = MAPS[name]
@@ -232,7 +234,7 @@ def training_goal(key, title, reason, map_name, choice=None):
         grass = GRASS_TILES.get(w["tileset"])
         targets.extend((m, x, y) for y, row in enumerate(w["tiles"]) for x, tile in enumerate(row)
                        if tile == grass or (name == "POKEMON_MANSION_1F" and tile in w["passable"]))
-    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN, choice=choice)
+    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN, choice=choice, best_leads=best_leads)
 
 
 LEAGUE_TRAINERS = (("league_lorelei", "Lorelei"), ("league_bruno", "Bruno"), ("league_agatha", "Agatha"),
@@ -313,20 +315,23 @@ def boss_training(s, goal, losses):
     ground of the last boss won, and the walk takes the nearer ground it reaches. The next boss's ground can
     lie past the story goal: Koga's Route 15 is behind the Snorlax the Poké Flute wakes, which needs the
     Silph Scope from Giovanni. A Red run that lost to him in the Rocket Hideout found no route to Route 15
-    and stood down until the stall watch fired."""
+    and stood down until the stall watch fired.
+
+    All of it but the League partner's waits on the best fighter's level, so that fighter leads."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
     plan = league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
     if plan is None:
         return None
     row, level = plan.row, plan.verdict.target
+    best_training = partial(training_goal, best_leads=True)
     if row is None:
         last = next((r for r in reversed(BOSS_TABLE.rows) if league.won(r, s)), None)
         grounds = (plan.where, *((last.training,) if last else ()))
         names = dict.fromkeys(name for where in grounds for name in ((where,) if isinstance(where, str) else where))
-        return training_goal(key, "Train before another try",
+        return best_training(key, "Train before another try",
                              f"Train the best fighter to level {level} after a loss on the way to: {goal.title}", tuple(names))
     if plan.verdict.reason == LOSS:
-        return training_goal(row.key, f"Prepare for {row.name}",
+        return best_training(row.key, f"Prepare for {row.name}",
                              f"Train the best fighter to level {level} after a loss to {row.name}", plan.where)
     if plan.verdict.reason == PARTNER:
         slot = league.partner(s.party, BOSS_TABLE.partner)
@@ -334,9 +339,9 @@ def boss_training(s, goal, losses):
                              'Build coverage for the League matchups that remain difficult', 'POKEMON_MANSION_1F',
                              choice=Choice(s.party[slot], slot, level))
     if row.league:
-        return training_goal(row.key, 'Prepare for the Pokémon League',
+        return best_training(row.key, 'Prepare for the Pokémon League',
                              'Improve damage and survival across the final matchups', plan.where)
-    return training_goal(row.key, f"Prepare for {row.name}",
+    return best_training(row.key, f"Prepare for {row.name}",
                          f"Build usable damage and survival against {row.name}, then reassess the team", plan.where)
 
 

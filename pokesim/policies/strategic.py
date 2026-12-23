@@ -23,7 +23,7 @@ from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
                           boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
                           story_goal)
-from ..planning.losses import Losses, ace_slot
+from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
 from . import training
@@ -1327,10 +1327,8 @@ class StrategicPolicy(Policy):
                 if actions:
                     return actions
         if legendary_project(self.collection.project) and goal.key == 'collect_static':
-            target = max((i for i, mon in enumerate(s.party) if mon.hp and any(
-                MOVES.get(mid, {}).get('power') and pp for mid, pp in zip(mon.moves, mon.pp))),
-                key=lambda i: s.party[i].level, default=0)
-            if target != 0:
+            target = lead_slot(s.party, power)
+            if target:
                 actions = self._reorder(s, target, 'Lead the legendary expedition with a strong partner')
                 if actions:
                     return actions
@@ -1343,7 +1341,13 @@ class StrategicPolicy(Policy):
                 action = self._use_item(s, repel)
                 if action:
                     return action
-        if not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
+        if goal.best_leads:
+            target = lead_slot(s.party, power)
+            if target:
+                actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
+                if actions:
+                    return actions
+        elif not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
             target = league.partner(s.party, BOSS_TABLE.partner) if goal.key == 'train_league_partner' else self.detour.development_index
             if target is not None and target != 0:
                 actions = self._reorder(s, target, "Give the partner the lead position while training")

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 from ...planning.ledger import LEARN_KEPT
+from ...planning.losses import lead_slot
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
@@ -890,6 +891,7 @@ class BattlePart:
         they chose, and a PC errand keeps whoever leads, so none of them is reordered here. Chaotic Escape
         swapped a sleeper and its level 100 lead back and forth for half an hour at a PC. The training walk
         leads with a trainee that has no Exp. Share, then with the member its map calls for (training_lead).
+        Training before a boss leads with the best fighter, whose level it waits on (losses.lead_slot).
         Every other goal falls to one rule: a trainee with no Exp. Share leads so it joins every battle, then
         the highest-level Pokémon moves to the front once the lead lags well behind it.
         """
@@ -897,7 +899,9 @@ class BattlePart:
         owner = self.goal.lead if self.goal is not None else None
         if owner in {'roam', 'static', 'tower', 'keep'}:
             return None
-        slot = trainee_slot(self, snapshot)
+        slot = lead_slot(snapshot.party, self.move_power) if owner == 'best' else None
+        if slot is None:
+            slot = trainee_slot(self, snapshot)
         if slot is None and owner == 'train':
             slot = training_lead(self, snapshot)
         if slot is None:

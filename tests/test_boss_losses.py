@@ -2,18 +2,78 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+from pokesim.planning import league
 from pokesim.planning.losses import Losses, best_level
 from pokesim.planning.readiness import Boss, loss_bar
 from pokesim.play_clock import PlayClock
-from pokesim.policies.progression import boss_training
+from pokesim.policies import strategic
+from pokesim.policies.errands import Heal
+from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training, power, training_goal
 from pokesim.policies.strategic import StrategicPolicy
+from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
+from shortcut_fakes import Recorder
 from test_events import snap
 from test_strategy import flags, mon
 
 TACKLE, HARDEN = 33, 106
+
+
+def step_after_loss(monkeypatch, party, trained=None):
+    """One overworld step before Giovanni's gym after a loss there at Lv 48, as (goal key, slot moved to the lead)."""
+    policy = StrategicPolicy(1)
+    policy.losses.note('earth', 48)
+    story = Goal('earth', 'Challenge Giovanni', 'Win the last badge')
+    monkeypatch.setattr(strategic, 'story_goal', lambda *args: story)
+    if trained is not None:
+        monkeypatch.setattr(strategic, 'boss_training', lambda *args: trained)
+    shortcuts = Recorder.on(policy)
+    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=127, party=party)
+    policy.observed_map = s.map
+    policy.step(PolicyContext(s, 0, policy.mem))
+    moved = [machine.first for machine in shortcuts.started if machine.kind == 'reorder_party']
+    return policy.goal.key, moved[0] if moved else 0
+
+
+def test_the_fighter_the_loss_bar_measures_leads_the_training(monkeypatch):
+    # A Yellow run waited for its Lv 58 fighter to reach Lv 60 while a Lv 31 member led 449,603 training frames.
+    low, best, idle = mon(level=31), mon(level=48), mon(level=70, moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0))
+    key, slot = step_after_loss(monkeypatch, party := (low, best, idle))
+    assert (key, slot) == ('train_earth', 1)
+    assert party[slot].level == best_level(party, power)
+    # Once it leads, and with an equal beside it, the order stays.
+    assert step_after_loss(monkeypatch, (best, low)) == ('train_earth', 0)
+    assert step_after_loss(monkeypatch, (best, low, best)) == ('train_earth', 0)
+
+
+def test_a_best_fighter_that_cannot_fight_steps_back(monkeypatch):
+    # With no attack PP left it gives the lead to the best member that can fight.
+    low, next_best = mon(level=31), mon(level=40)
+    spent = mon(level=48, moves=(TACKLE, HARDEN, 0, 0), pp=(0, 30, 0, 0))
+    monkeypatch.setattr(StrategicPolicy, '_boss_check', lambda *args: None)
+    monkeypatch.setattr(Heal, 'offer', lambda *args: (None, None))
+    assert step_after_loss(monkeypatch, (spent, low, next_best)) == ('train_earth', 2)
+    assert step_after_loss(monkeypatch, (mon(level=48, hp=0), low, next_best)) == ('train_earth', 2)
+    # With nobody able to fight the order stays.
+    assert step_after_loss(monkeypatch, (spent, spent)) == ('train_earth', 0)
+
+
+def test_healing_goes_before_the_training_lead(monkeypatch):
+    assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48, hp=0))) == ('heal', 0)
+    assert step_after_loss(monkeypatch, (mon(level=31, hp=1), mon(level=48))) == ('heal', 0)
+
+
+def test_other_training_keeps_its_own_lead(monkeypatch):
+    # The League's second battler is the member that needs the levels, not the best fighter.
+    partner = training_goal('league_partner', 'Prepare', 'Prepare', 'POKEMON_MANSION_1F')
+    party = (mon(level=48), mon(species=19, level=31))
+    assert league.partner(party, BOSS_TABLE.partner) == 1
+    assert step_after_loss(monkeypatch, party, partner) == ('train_league_partner', 1)
+    # The walk that only waits for a full bag to empty keeps its lead.
+    waiting = training_goal('bag_full_thunder', 'Train', 'Train', 'ROUTE_1')
+    assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48)), waiting) == ('train_bag_full_thunder', 0)
 
 
 def test_only_a_pokemon_with_a_damaging_move_is_a_fighter():

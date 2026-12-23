@@ -87,7 +87,7 @@ class ErrandPart:
         else:
             label = f'Prepare for {row.name}: train until the team matches up or reaches level {level}'
         from ..training import walk_goal
-        return walk_goal(self, snapshot, Goal, lambda: label, map_name=plan.where)
+        return walk_goal(self, snapshot, Goal, lambda: label, map_name=plan.where, lead='best')
 
     def note_boss_loss(self, snapshot, battle=None):
         """Remember the best fighter level that lost to the boss the goal names (planning/league.note_loss).

@@ -94,6 +94,49 @@ def test_a_poor_matchup_goes_in_ten_levels_over_the_ace(real_data, walks):
     assert policy.boss_training(at(real_data, 'AZALEA_TOWN', (mon(real_data, 10, 26, (TACKLE, 0, 0, 0)),)), goal) is None
 
 
+def loss_walk(data, party):
+    """A policy on the walk that trains for Bugsy after a loss at Lv 17, and the town snapshot of ``party``."""
+    from pokesim.gen2.policy import Goal, Policy
+    policy = Policy(data)
+    policy.losses.note('hive', 17)
+    for slot, member in enumerate(party):
+        member.trainer_id, member.dvs, member.held_item = slot, (slot, 0, 0, 0), 0
+        member.pp = tuple(data.moves[move]['pp'] if move else 0 for move in member.moves)
+    snapshot = at(data, 'AZALEA_TOWN', tuple(party))
+    snapshot.items = snapshot.stored = ()
+    policy.goal = policy.boss_training(snapshot, Goal('hive', 'Challenge Bugsy', 'AZALEA_GYM', 5, 8, 'up'))
+    assert 'level 19' in policy.goal.label
+    return policy, snapshot
+
+
+def lead(policy, snapshot):
+    found = policy.level_lead(snapshot)
+    return found.slot if found else 0
+
+
+def test_the_fighter_the_loss_bar_measures_leads_the_training(real_data, walks):
+    # A lead within five levels of the best fighter used to keep its place, and so did a member with no attack.
+    low, best = mon(real_data, 155, 13, (TACKLE, 0, 0, 0)), mon(real_data, 155, 17, (TACKLE, 0, 0, 0))
+    metapod = mon(real_data, 11, 30, (HARDEN, 0, 0, 0))
+    assert lead(*loss_walk(real_data, [low, best])) == 1
+    assert lead(*loss_walk(real_data, [low, metapod, best])) == 2
+    assert lead(*loss_walk(real_data, [best, low, metapod])) == 0
+    # A trainee without an Exp. Share leads its own walk, not the one that waits on the best fighter.
+    from pokesim.gen2.training import identity
+    policy, snapshot = loss_walk(real_data, [best, low])
+    policy.collection['training'] = {'identity': identity(low), 'species': low.species}
+    assert lead(policy, snapshot) == 0
+
+
+def test_a_best_fighter_that_cannot_fight_steps_back(real_data, walks):
+    low, best = mon(real_data, 155, 13, (TACKLE, 0, 0, 0)), mon(real_data, 155, 17, (TACKLE, 0, 0, 0))
+    policy, snapshot = loss_walk(real_data, [best, low])
+    best.pp = (0, 0, 0, 0)
+    assert lead(policy, snapshot) == 1
+    best.pp, best.hp = low.pp, 0
+    assert lead(policy, snapshot) == 1
+
+
 def test_without_the_cartridge_tables_the_gyms_keep_their_level_rules(real_data, walks):
     from pokesim.gen2.policy import Goal, Policy
     real_data.boss_parties = {}

@@ -775,14 +775,14 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
     return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target}', choice=choice, **spot)
 
 
-def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE, choice=None):
+def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE, choice=None, lead='train'):
     """Walk encounter tiles, which trains the party and counts carried eggs down.
 
     ``choice`` is the Pokémon the walk trains (progress_events.Choice), or None for a walk that only hatches an egg.
 
     ``label`` names the walk once the grass is known. None when no encounter tile of the map can be reached.
     The walk owns the lead (Goal.lead), so the trainee or a member that can fight the map leads it
-    (Policy.level_lead).
+    (Policy.level_lead). ``lead`` 'best' puts the best fighter in front instead.
     """
     data = policy.data
     mid = data.map_ids[map_name]
@@ -791,7 +791,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE, choice=None):
         return None
     if not points:
         return Goal('collection_train', 'Wait for the training map to finish loading',
-                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, lead='train', choice=choice)
+                    data.maps[snapshot.map]['constant'], snapshot.x, snapshot.y, lead=lead, choice=choice)
     if snapshot.map == mid:
         candidates = [(policy.nav.local(snapshot, [point[:2]], policy.memory), point) for point in points
                       if 0 < abs(point[0] - snapshot.x) + abs(point[1] - snapshot.y) <= 3]
@@ -803,7 +803,7 @@ def walk_goal(policy, snapshot, Goal, label, *, map_name=SITE, choice=None):
             x, y, _ = points[0]
     else:
         x, y = (9, 31) if map_name == 'SILVER_CAVE_ROOM_1' else points[0][:2]
-    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN, lead='train', choice=choice)
+    return Goal('collection_train', label(), map_name, x, y, kind=TRAIN, lead=lead, choice=choice)
 
 
 def tidy_tasks(state, snapshot, item, count):
