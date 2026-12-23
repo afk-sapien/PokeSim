@@ -1036,10 +1036,10 @@ def check_release_gates(arguments):
     requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
     pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
     --event pull_request only the newest pull request run of each workflow counts, and only the gate jobs the
-    ruleset requires must pass. Runs still going are awaited. With --release the release must also be published. With
-    --ordinary-deploy, which only tools/deploy_host.sh passes, a macOS or Windows job that got no runner is
-    named and does not refuse. Every Linux job must still pass, and so must that job have never run and failed
-    in another attempt or run of the commit.
+    ruleset requires must pass, all of them in the same round of asking. Runs still going are awaited. With
+    --release the release must also be published. With --ordinary-deploy, which only tools/deploy_host.sh
+    passes, a macOS or Windows job that got no runner is named and does not refuse. Every Linux job must still
+    pass, and so must that job have never run and failed in another attempt or run of the commit.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
@@ -1065,10 +1065,12 @@ def check_release_gates(arguments):
         else:
             if problem:
                 sys.exit(f'Gate failed: {problem}, so no main push run will come.')
-    pending = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
+    pending = required = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
     shown = {}
     while True:
-        for item in list(pending):
+        # A pull request that leaves draft starts new runs, so there every workflow must pass in the same round.
+        asked, pending = required if gate.pull_request else pending, []
+        for item in asked:
             try:
                 state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
             except URLError as error:
@@ -1080,8 +1082,8 @@ def check_release_gates(arguments):
                 shown[item] = line
             if state == 'stop':
                 sys.exit(f'Gate failed for {item} at {arguments.sha}.')
-            if state == 'ok':
-                pending.remove(item)
+            if state != 'ok':
+                pending.append(item)
         if not pending:
             print(f'All required checks passed for {arguments.sha}')
             return
