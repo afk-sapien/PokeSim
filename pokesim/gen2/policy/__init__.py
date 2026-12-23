@@ -9,7 +9,7 @@ from ...planning.ledger import FIELD_MOVES
 from ..flash import FLASH, task as flash_task
 from ..field_keep import FETCHED, fetched
 from ...planning.losses import ace_slot
-from ..ledger import empty_hunt
+from ..ledger import empty_hunt, no_ball
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from ..navigation import Navigator
@@ -532,7 +532,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if self.in_league(snapshot) and (self.league_items(snapshot) or self.remedy(snapshot, cures=True)):
             return Action(None, 0, 24)
         # A hunt with no ball it may throw goes on only as a trip to buy balls (collection.Rungs.unarmed).
-        empty = {'empty': True} if empty_hunt(self, snapshot, self.goal) else {}
+        hunt = empty_hunt(self, snapshot, self.goal)
+        # A trip for a field-move partner may sell a spare for them too, and one the story needs fishes on.
+        fishing = self.goal.key == 'fish_surf' and no_ball(self, snapshot, None)
+        empty = {'empty': True, 'sell': True} if fishing else {'empty': True} if hunt else {}
         if self.errand_allowed(snapshot, mem):
             prize_errand = self.goal.key in {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}
             heal, _ = self.heal.offer(self, snapshot)
@@ -564,7 +567,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 path = self.nav.explore(snapshot, memory, surf=surf)
                 return self.walk(snapshot, memory, path) if path else Action(None, 0, 24)
         self.decided = True
-        if empty and empty_hunt(self, snapshot, self.goal):
+        if hunt and empty_hunt(self, snapshot, self.goal):
             # No trip buys balls after all, so the hunt does not walk. The next decision reads the note and
             # runs other work with that work's own writes.
             from ..collection import note_empty
@@ -589,7 +592,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             # what the ballot picks without it, and so on down to the journey goal.
             fallback = self.nav.toward(snapshot, self.data.map_ids[journey_goal.map_name],
                                        [(journey_goal.x, journey_goal.y)], memory, surf=surf)
-            if empty and fallback is not None:
+            if (hunt or fishing and self.goal is self.trip.goal) and fallback is not None:
                 # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
                 # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
                 return self.no_route(snapshot)
@@ -603,7 +606,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             path, waypoint = self.detour(snapshot, mem, memory, target, surf)
         # The goal's arrival reads what its site wrote, so the pick writes now (rule A).
         ballot.commit()
-        self.mode = self.goal.label
+        self.mode = ('Fishing for a field-move partner with no ball and no way to buy one'
+                     if fishing and self.goal.key == 'fish_surf' else self.goal.label)
         action = self.follow(snapshot, memory, path, waypoint, surf)
         if action:
             return action
