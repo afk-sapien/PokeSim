@@ -7,7 +7,8 @@ from dataclasses import asdict, replace
 from ..duplicates import quality
 from pokecore.identity import same
 from ..pokemon import experience_at_level
-from ..investment import automatic_trade_protected, training_investment, potential_power, rarity, SEARCH_BUDGET
+from ..investment import (automatic_trade_protected, training_investment, potential_power, rarity, rating_problem,
+                          SEARCH_BUDGET)
 from ..pcvalue import RARITY_STEP
 from ..stalls import FRAMES_PER_GAME_MINUTE, GATE_QUIET
 from functools import cache, lru_cache, partial
@@ -439,7 +440,8 @@ def comeback_turn(options, projects, dry, clock, after_dry, pinned=None):
     ``pinned`` key, would be the FILLER lap, the comebacks are the draw, less those whose last run was
     dry under a marathon INTERVAL before ``clock``. Right after a dry comeback (``after_dry``) the lap
     or training keeps the turn. ``dry`` is invariants.Repeats.dry, or None for a run with no pick_repeat
-    count, and ``projects`` maps each option's key to its project.
+    count, and ``projects`` maps each option's key to its project. A draw this leaves empty goes to
+    Collection.last_resort.
     """
     rest = [option for option in options if not projects[option.key].get('comeback')]
     back = [option for option in options if projects[option.key].get('comeback')]
@@ -672,6 +674,9 @@ PARTNER_WAITS = decide.Failure(decide.NOT_NOW, 'a partner catch waits while trai
 WAITED_FOR = frozenset({'rematch', 'train', 'day_care'})
 UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
 UNRATED = decide.Failure(decide.NOT_NOW, 'the copies held cannot be rated, so a better copy has no price')
+# Why a draw came to a hunt it otherwise leaves out (Collection.last_resort), as the pick logs it.
+ALONE = 'nothing else was on offer'
+UNDER_FLOOR = 'nothing else was on offer, not even a hunt likely to find a better copy'
 
 
 def needs(found):
@@ -1017,8 +1022,9 @@ class Collection:
         gives it, and its comeback is left out (hunt_refusal).
 
         A comeback also stays only while its value per frame is above ``gain``, the lap's measured gain
-        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept. ``projects``
-        and ``travel`` are the draw's, by key.
+        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept, and a draw left
+        with nothing at all judges them on their own (last_resort). ``projects`` and ``travel`` are the draw's,
+        by key.
         """
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
@@ -1057,6 +1063,47 @@ class Collection:
             return UNRATED if project.get('comeback') else None
         terms = terms or hunt_terms(project, travel, tails, bars, self.wild, bound)
         return UNLIKELY if terms[3] <= PASS_FLOOR else None
+
+    def last_resort(self, s, priced, projects, travel, tails, bars, dry, refused):
+        """What an empty draw offers in place of nothing: the comebacks of ``priced`` judged on their own, with
+        the budget and the price of a DV hunt instead of a League lap's.
+
+        The ones above PASS_FLOOR are all offered. With none, the hunt at or under the floor with the best F is
+        offered alone, an ordinary DV hunt included. A hunt whose last run was dry sits out a marathon INTERVAL,
+        so the hunts rotate. A species with no tail is hunted only when no copy is held and the rating tables can
+        be read, since its first copy is then sure to be a better one. ``refused`` ends with why each hunt was
+        left out, and each project offered keeps why the draw came to it as ``last_resort``, which its pick logs.
+        """
+        kept, low = [], []
+        for option in priced:
+            project = projects[option.key]
+            comeback = project.get('comeback')
+            if not comeback and refused.get(option.key) is not UNLIKELY:
+                continue
+            if dry is not None and self.clock < dry.get(option.key, -math.inf) + marathon.INTERVAL:
+                refused[option.key] = COOLING
+                continue
+            if comeback:
+                species, walk = project['species'], travel.get(option.key)
+                if tails.get(species) is None and (rating_problem() or returned(s, species, None)['held']):
+                    refused[option.key] = UNRATED
+                    continue
+                bound = hunt_bound(project, walk, self.wild)
+                value, frames, chance, full = hunt_terms(project, walk, tails, bars, self.wild, bound)
+                project.update(hunt_chance=chance, hunt_F=full, comeback_budget=bound)
+                option = replace(option, value=value, expected_frames=frames + (walk or 0) * FRAMES_PER_TILE)
+            (kept if project['hunt_F'] > PASS_FLOOR else low).append(option)
+            refused[option.key] = UNLIKELY
+        why = ALONE
+        if not kept:
+            why = UNDER_FLOOR
+            best = max(low, key=lambda option: projects[option.key]['hunt_F'], default=None)
+            kept = [best] if best is not None and projects[best.key]['hunt_F'] > 0 else []
+        for option in kept:
+            projects[option.key]['last_resort'] = why
+            # Two projects of a draw can share a key.
+            refused.pop(option.key, None)
+        return kept
 
     def day_care_offer(self, s, preferences):
         """The Day Care errand the draw offers after the Champion, or None.
@@ -1970,13 +2017,18 @@ class Collection:
             project = self.director.select(options, projects)
         else:
             project = self.director.select(options, projects, pinned=pinned)
-        self.floor_check(options, skipped, pinned)
+        if project is None or 'last_resort' not in project:
+            # The floor held nothing back from a last resort, which the draw offers for want of anything else.
+            self.floor_check(options, skipped, pinned)
         if project is None:
             # Nothing to do until the game changes, so the plan is not drawn again until then. A blocked move
             # cuts every route through it until the block ends, so a draw made while one stood is drawn again
-            # when the first ends. A block made later only cuts routes, so it cannot turn up a project.
-            self.idle_token = token
-            self.idle_until = min((until for until in nav.blocked.values() if until > s.frame), default=math.inf)
+            # when the first ends. A block made later only cuts routes, so it cannot turn up a project. A hunt
+            # that sits out its cooldown can run again when the cooldown ends.
+            waits = [until for until in nav.blocked.values() if until > s.frame]
+            waits += [s.frame + self.repeats.dry[key] + marathon.INTERVAL - self.clock
+                      for key, (_, why, _) in skipped.items() if why is COOLING]
+            self.idle_token, self.idle_until = token, min(waits, default=math.inf)
             return None
         # The offers draw builds a new dict for each project, so these fields are written on it only.
         project['expected_frames'] = pick_frames(project, travel.get(project['key']), self.wild)
@@ -2028,6 +2080,8 @@ class Collection:
             log.info(values.PICK_LINE.format(kind='comeback' if project.get('comeback') else 'dv_hunt',
                                              species=name(project['species']), method=hunt_method(project),
                                              p=project['hunt_chance'], F=project['hunt_F']))
+        if 'last_resort' in project:
+            log.info('The hunt was picked because %s', project['last_resort'])
         if project.get('comeback'):
             # The walk in counts against a comeback's bound, so its clock starts with the project.
             self.project['comeback_start'] = self.clock
@@ -2428,6 +2482,7 @@ class Collection:
             options = [option for option in options if option.key not in waits]
         options = comeback_turn(options, projects, dry, self.clock, self.dry_comeback,
                                 None if self.pin is None else self.pin.key)
+        options = options or self.last_resort(s, priced, projects, travel, best_tails, bars, dry, refused)
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
         # reads the draw without them.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
