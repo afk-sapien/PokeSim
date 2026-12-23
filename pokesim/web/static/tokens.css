@@ -117,8 +117,8 @@
    bezel-ink #8E9A6B  on bezel 6.03
    rule vs panel 4.19, rule vs chassis 3.31, focus vs panel 6.54,
    focus vs chassis 5.17, focus vs well 4.51, focus halo vs bezel 16.32,
-   lit vs unlit meter cell signal 2.44, ok 2.78, warn 2.02, crit 3.00: the
-   first three are still under 3                                             */
+   lit vs unlit meter cell signal 3.65, ok 4.16, warn 3.02, crit 4.49. An
+   unlit cell is the panel color, so a meter needs its rule outline.         */
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -147,6 +147,7 @@
   --rule: #6E6B63;
   --rule-faint: #B6B3A9;
   --cell-off: #BFBCB1;
+  --meter-off: var(--panel);
 
   --bevel-hi: rgba(255, 255, 255, 0.60);
   --bevel-lo: rgba(28, 26, 20, 0.16);
@@ -207,6 +208,7 @@
   --rule: #6C7169;
   --rule-faint: #31352F;
   --cell-off: #2B2F2A;
+  --meter-off: var(--cell-off);
 
   --bevel-hi: rgba(224, 232, 216, 0.07);
   --bevel-lo: rgba(0, 0, 0, 0.75);
@@ -245,6 +247,7 @@
     --rule: #6C7169;
     --rule-faint: #31352F;
     --cell-off: #2B2F2A;
+    --meter-off: var(--cell-off);
     --bevel-hi: rgba(224, 232, 216, 0.07);
     --bevel-lo: rgba(0, 0, 0, 0.75);
     --wash: rgba(240, 145, 63, 0.14);
