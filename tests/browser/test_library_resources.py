@@ -38,13 +38,13 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.set_viewport_size({'width': width, 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
-        # The hours played are the largest reading. CPU and memory stand beside them, always in view.
+        # Hours played, CPU and memory are one size, always in view.
         played = page.locator('.card-played .readout')
         expect(played).to_have_text('9,412')
         readings = card.locator('.card-usage .readout')
         expect(readings).to_have_text(['83.4%', '244 MiB'])
         size = '(value) => parseFloat(getComputedStyle(value).fontSize)'
-        assert played.evaluate(size) > readings.first.evaluate(size)
+        assert played.evaluate(size) == readings.first.evaluate(size)
         expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more, .card-log')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)

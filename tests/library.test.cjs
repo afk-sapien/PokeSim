@@ -111,7 +111,7 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
   const cards = []
   view.element('#adventure-list').insertAdjacentHTML = (_, html) => { cards.push(html) }
   await settle()
-  const hours = html => html.match(/<div class="card-played"><dt class="micro">Hours played<\/dt><dd class="readout">([^<]*)<\/dd>/)?.[1]
+  const hours = html => html.match(/<div class="card-played"><dt class="micro"><span title="Hours played">Hours<span class="vh"> played<\/span><\/span><\/dt><dd class="readout">([^<]*)<\/dd>/)?.[1]
   assert.deepEqual(cards.map(hours), ['9,412', '1,234+', '1', '—'])
   // A message covers part of the picture, so the readings below it stay where they are.
   assert.match(cards[3], new RegExp(`<div class="card-message"><p class="card-note">${waiting}</p></div></div><div class="card-body">`))
@@ -137,7 +137,7 @@ test('a card opens by its name and shows its actions as labelled icon buttons, w
   const all = cards.join('')
   // One link, on the name, opens the adventure: the live view or the status page of a stopped one.
   for (const [index, game] of games.entries()) {
-    assert.match(cards[index], new RegExp(`<h2 id="card-name-${game.id}"><a class="card-link" href="/games/${game.id}/">${game.name}</a></h2>`))
+    assert.match(cards[index], new RegExp(`<h2 id="card-name-${game.id}"><a class="card-link" href="/games/${game.id}/"><span class="card-name" title="${game.name}">${game.name}</span></a></h2>`))
     assert.equal(cards[index].match(/<a /g).length, 1)
   }
   assert.doesNotMatch(all, /card-stats|>Stats<|card-more|role="menu|More actions|Open adventure|View adventure|data-action="delete"/)
@@ -176,7 +176,7 @@ test('the Archived view, chosen in the address, lists only archived adventures w
   assert.match(cards[0], /data-adventure-id="b{32}"/)
   assert.match(cards[0], /class="key key--primary" data-action="restore"[^>]*>Restore</)
   assert.match(cards[0], /data-action="delete"[^>]*aria-label="Delete Shelved"[^>]*>Delete</)
-  assert.match(cards[0], /<a class="card-link" href="\/games\/b{32}\/">Shelved<\/a>/)
+  assert.match(cards[0], /<a class="card-link" href="\/games\/b{32}\/"><span class="card-name" title="Shelved">Shelved<\/span><\/a>/)
   assert.doesNotMatch(cards[0], /data-action="(stop|archive|download-save)"/)
   assert.match(cards[1], /data-action="delete"[^>]*aria-label="Retry deletion of Halfway"[^>]*>Retry deletion</)
   assert.equal(archived.element('#empty').hidden, true)

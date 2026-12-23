@@ -152,23 +152,35 @@
   font: var(--f-read) / 1.1 var(--font-panel);
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  overflow-wrap: anywhere;
 }
-/* Hours over CPU and memory in one strip, because the three do not fit side by side in a 340px card.
-   It sits at the foot of the body and is as high in every state, so strips and keys line up across
-   a row when one name wraps. */
+/* The largest text on the card, always one line. Its tooltip has the whole name, so it sits above the
+   link's cover, and a click on it still opens the adventure. The cut is sideways only, since accents and the
+   hover underline reach past the line's height. */
+.card-name { position: relative; z-index: 1; display: block; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+/* Hours, CPU and memory side by side. The columns are shares of the card, so no cell moves with its value
+   or the adventure's state. At 340px they hold 100,000+, 143.2% and 999 MiB, rules and padding included.
+   1,024 MiB is rare and runs into the card's right padding there, still inside the card. The strip stands at
+   the foot of the body, level with its row when another card has a note. */
 .card-strip {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
   margin-top: auto;
+  grid-template-columns: minmax(0, 107.3fr) minmax(0, 91.6fr) minmax(0, 107.1fr);
+  border-top: var(--hair) solid var(--rule-faint);
+  padding-top: var(--s3);
 }
-.card-strip > div { display: grid; gap: var(--s2); min-width: 0; padding-block: var(--s3); border-top: var(--hair) solid var(--rule-faint); }
+.card-strip > div { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s2); min-width: 0; padding-inline: var(--s2); }
+.card-strip > div:first-child { padding-left: 0; }
+.card-strip > div:last-child { padding-right: 0; }
+.card-strip > div + div { border-left: var(--hair) solid var(--rule-faint); }
 .card-strip .micro { white-space: nowrap; }
-.card-strip .card-played { grid-column: 1 / -1; }
-.card-played .readout { font-size: var(--f-hero); }
-.card-strip .card-usage { padding: var(--s3) var(--s3) 0 0; }
-.card-strip .card-usage + .card-usage { padding: var(--s3) 0 0 var(--s3); border-left: var(--hair) solid var(--rule-faint); }
-.card-usage .readout { font-size: var(--f-legend); }
+.card-strip .readout { font-size: var(--f-legend); }
+/* On a narrower card the three do not fit, so hours stand over CPU and memory. The width is inside the borders,
+   which are 1px each and up to 2px when zoomed out, so a 340px card always keeps its three columns. */
+@container card (width < 336px) {
+  .card-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); row-gap: var(--s3); }
+  .card-played:not(:only-child) { grid-column: 1 / -1; padding: 0 0 var(--s3); border-bottom: var(--hair) solid var(--rule-faint); }
+  .card-played + .card-usage { padding-left: 0; border-left: 0; }
+}
 /* The name is the card's one link, stretched over the whole card. The action row sits above it,
    so a click on a key reaches the key and a click anywhere else opens the adventure. */
 .adventure-card { position: relative; }
@@ -177,9 +189,9 @@
 .card-link:hover { text-decoration: underline; }
 .card-link:focus-visible { outline: 0; box-shadow: none; }
 .card-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
-/* The reason can be selected and the CPU and memory labels have tooltips, so they sit above the link too.
+/* The reason can be selected and the strip's labels have tooltips, so they sit above the link too.
    The values and meters stay under it, so a click on them opens the adventure. */
-.adventure-card .card-error, .card-usage dt span { position: relative; z-index: 1; }
+.adventure-card .card-error, .card-strip dt [title] { position: relative; z-index: 1; }
 .card-note { font-size: 13px; color: var(--ink-3); }
 .card-error {
   padding: var(--s2) var(--s3);
