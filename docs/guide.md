@@ -320,9 +320,8 @@ Existing names are kept when resuming a game. Player and rival names are chosen 
 
 A new Pokémon with a shiny or perfect badge gets a name that shows it, such as SHINYFROG or
 FROGPRIME. The name joins a marker word to a word from the pool. The Library's Nickname pool
-holds four editable lists of marker words. When both could apply, shiny wins. Rewards placed
-in a box follow the same rule. Starters and gifts from people in Red, Blue and Yellow keep normal names,
-because the bot cannot be sure of their DVs at the naming screen. If both lists for a kind are
+holds four editable lists of marker words. Rewards placed in a box follow
+the same rule. Starters and gifts from people in Red, Blue and Yellow keep normal names, because the bot cannot be sure of their DVs at the naming screen. If both lists for a kind are
 empty, those Pokémon get normal names too.
 
 Each adventure has a Nicknames switch in its settings, on by default. Off, the bot answers
