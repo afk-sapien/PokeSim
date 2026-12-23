@@ -15,7 +15,11 @@ let daycare = []
 let busy = false
 let refreshAgain = false
 let signature = ''
-let residents = []
+// The drawn Pokémon by card number. A place keeps its number while the same view is open, so a
+// poll that changes the order leaves the other cards as they are.
+let residents = new Map()
+let numbers = new Map()
+let drawnView = ''
 // True once the server has answered. Until then the page may show the last saved PC,
 // which is for looking only: nothing that acts is offered from it.
 let fresh = false
@@ -38,25 +42,6 @@ function fillMeter(count, size) {
 // Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
-// Draw the first cards now and the rest over the next frames, so a full PC of about 280
-// cards does not hold up the first paint. A newer render cancels the rest of an older one.
-const FIRST_CARDS = 40
-const LATER_CARDS = 80
-const nextFrame = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0))
-let painting = 0
-function paintCards(grid, cards, empty) {
-  const run = ++painting
-  grid.innerHTML = cards.slice(0, FIRST_CARDS).join('') || empty
-  grid.removeAttribute?.('aria-busy')
-  const more = start => {
-    if (run !== painting || start >= cards.length) return
-    grid.insertAdjacentHTML('beforeend', cards.slice(start, start + LATER_CARDS).join(''))
-    fitSprites(grid)
-    nextFrame(() => more(start + LATER_CARDS))
-  }
-  if (cards.length > FIRST_CARDS) nextFrame(() => more(FIRST_CARDS))
-}
-
 function render() {
   const counts = storage?.box_counts || Array(12).fill(0)
   const pokemon = [...party, ...(storage?.pokemon || []), ...daycare].map(PokemonTypes.asEgg)
@@ -69,7 +54,14 @@ function render() {
   MonGrid.orderLabels($('#pc-order'), sort)
   const rows = pokemon.filter((mon) => MonGrid.matches(mon, search, rating) && (all || mon.box === selectedBox))
   rows.sort((a, b) => comparePartners(a, b, all ? sort : 'box', all ? order : 'asc'))
-  residents = rows
+  const view = JSON.stringify([all, selectedBox, query, rating, sort, order])
+  if (view !== drawnView) numbers = new Map()
+  drawnView = view
+  residents = new Map(rows.map(mon => {
+    const place = `${mon.box}-${mon.position}`
+    if (!numbers.has(place)) numbers.set(place, String(numbers.size))
+    return [numbers.get(place), mon]
+  }))
   const url = new URLSearchParams({box: selectedBox === 0 ? 'party' : selectedBox === DAY_CARE ? 'daycare' : String(selectedBox)})
   if (query) url.set('q', $('#pc-search').value)
   if (all) url.set('scope', 'all')
@@ -112,29 +104,23 @@ function render() {
   $('#box-picker').innerHTML = `<button data-box="0" aria-pressed="${selectedBox === 0}" class="${selectedBox === 0 ? 'selected' : ''}"><span class="bp-name">Party</span><small>${party.length} / 6</small>${fillMeter(party.length, 6)}</button>` + counts.map((count, index) => `<button data-box="${index + 1}" aria-pressed="${index + 1 === selectedBox}" class="${index + 1 === selectedBox ? 'selected' : ''}"><span class="bp-name">Box ${index + 1}${index + 1 === storage?.active_box ? '<i class="lamp" data-on="ok" title="Receiving new catches"></i><span class="vh">, receiving catches</span>' : ''}</span><small>${count} / 20</small>${fillMeter(count, 20)}</button>`).join('')
     + (dayCare ? `<button data-box="${DAY_CARE}" aria-pressed="${selectedBox === DAY_CARE}" class="${selectedBox === DAY_CARE ? 'selected' : ''}"><span class="bp-name">Day Care</span><small>${daycare.length} / 1</small></button>` : '')
   if (focusedBox) $(`[data-box="${focusedBox}"]`)?.focus()
-  const focusedMon = document.activeElement?.dataset.mon
-  const card = (mon, index) => monCard(mon, index, {all, ...releaseMark(mon)})
-  if (all) {
-    paintCards($('#pc-grid'), residents.map(card), '<p class="dex-empty">No Pokémon match these filters.</p>')
-  } else {
-    painting++
-    $('#pc-grid').removeAttribute?.('aria-busy')
-    $('#pc-grid').innerHTML = Array.from({length: selectedBox === 0 ? 6 : selectedBox === DAY_CARE ? 1 : 20}, (_, slot) => {
-      const index = residents.findIndex(mon => mon.position === slot + 1)
-      return index >= 0 ? card(residents[index], index) : `<div class="pc-empty-slot"><span class="pc-slot">${selectedBox === DAY_CARE ? 'Empty' : `Slot ${slot + 1}`}</span></div>`
-    }).join('')
+  let cards = [...residents].map(([number, mon]) => [number, monCard(mon, number, {all, ...releaseMark(mon)})])
+  if (!cards.length && all) {
+    cards = [['none', '<p class="dex-empty">No Pokémon match these filters.</p>']]
+  } else if (!cards.length && (query || rating !== 'all')) {
     // A box with no match offers the same search over every Pokémon, keeping what was typed.
-    if ((query || rating !== 'all') && !residents.length) {
-      $('#pc-grid').innerHTML = '<div class="dex-empty pc-no-match"><p>No partners match these filters here.</p><button class="key" id="pc-search-all" type="button">Search all Pokémon</button></div>'
-      $('#pc-search-all').onclick = searchAll
-    }
+    cards = [['none', '<div class="dex-empty pc-no-match"><p>No partners match these filters here.</p><button class="key" id="pc-search-all" type="button">Search all Pokémon</button></div>']]
+  } else if (!all) {
+    const filled = new Map(rows.map((mon, index) => [mon.position, cards[index][1]]))
+    cards = Array.from({length: selectedBox === 0 ? 6 : selectedBox === DAY_CARE ? 1 : 20}, (_, slot) => [`slot-${slot + 1}`, filled.get(slot + 1)
+      || `<div class="pc-empty-slot"><span class="pc-slot">${selectedBox === DAY_CARE ? 'Empty' : `Slot ${slot + 1}`}</span></div>`])
   }
-  if (focusedMon) $(`[data-mon="${focusedMon}"]`)?.focus()
-  fitSprites($('#pc-grid'))
+  MonGrid.paint($('#pc-grid'), cards, view)
 }
 
 // The open popup's Pokémon, by trade key so a refresh can redraw it with fresh data.
 let shown = null
+let shownMarkup = ''
 // A lock change in flight, and the message to show under the toggle.
 let locking = {key: '', note: ''}
 const viewer = () => String(PokeSim.base || '').startsWith('/view/') || latest?.viewer_only === true
@@ -179,8 +165,7 @@ function releasePanel(mon) {
 function dayCarePanel(mon) {
   if (!mon.day_care) return ''
   const fee = Number.isFinite(mon.fee) ? ` Taking it back now costs ₽${mon.fee.toLocaleString('en-US')}.` : ''
-  return `<section class="pc-detail-section" aria-label="Day Care"><h3 class="micro">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p></section>`
-    + `<p class="detail-meta pc-detail-note">Left at the Day Care.${fee}</p>`
+  return `<section class="pc-value" aria-label="Day Care"><h3 class="legend">Day Care</h3><p class="pc-value-text">Growing as the party walks. It is taken back at level 100, and is never traded or released while it is here.</p><p class="micro">Left at the Day Care.${fee}</p></section>`
 }
 
 // Ask for one boxed Pokémon to go first at the next PC visit, or cancel that request.
@@ -228,9 +213,13 @@ function detail(mon) {
   // The lock sits under the head. The guide and Pokédex links share the footer with Trade…
   const top = MonGrid.lockControl(mon, {viewer: viewer(), stale: !fresh, busy: locking.key && locking.key === mon.trade_key,
     note: locking.note && locking.key === `done:${mon.trade_key}` ? locking.note : ''})
-  $('#pc-detail-body').innerHTML = MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon) + dayCarePanel(mon)
-  $('#pc-trade-action').innerHTML = `${MonGrid.detailLinks(mon)}${tradeLink(mon)}`
-  if (!$('#pc-detail').open) $('#pc-detail').showModal()
+  const markup = [MonGrid.detail(mon, {links: false, top, trade: false}) + releasePanel(mon) + dayCarePanel(mon), `${MonGrid.detailLinks(mon)}${tradeLink(mon)}`]
+  const open = $('#pc-detail').open
+  // A poll that changed nothing here leaves the open popup as it is.
+  if (open && markup.join() === shownMarkup) return
+  shownMarkup = markup.join();
+  [$('#pc-detail-body').innerHTML, $('#pc-trade-action').innerHTML] = markup
+  if (!open) $('#pc-detail').showModal()
   fitSprites($('#pc-detail-body'))
 }
 
@@ -239,10 +228,14 @@ function current(key) {
   return key && [...party, ...(storage?.pokemon || [])].find(mon => mon.trade_key === key)
 }
 
-// Draw the open popup again, keeping focus on the lock when it had it.
+// Draw the open popup again, keeping its scroll, the typed name and focus on the lock.
 function redraw(mon) {
   const focused = document.activeElement?.classList?.contains('lock-toggle')
+  const typed = $('#pc-detail-body #pc-release-name')?.value
+  const top = $('#pc-detail').scrollTop
   detail(mon)
+  if (typed && $('#pc-detail-body #pc-release-name')) $('#pc-detail-body #pc-release-name').value = typed
+  $('#pc-detail').scrollTop = top
   if (focused) $('#pc-detail-body .lock-toggle')?.focus()
 }
 
@@ -288,13 +281,13 @@ function openRequested() {
   const slot = openSlot
   openSlot = 0
   if (!slot || $('#pc-scope').value === 'all') return
-  const index = residents.findIndex(mon => mon.position === slot)
-  if (index < 0) return
-  const target = $(`[data-mon="${index}"]`)
+  const number = numbers.get(`${selectedBox}-${slot}`)
+  if (!residents.has(number)) return
+  const target = $(`[data-mon="${number}"]`)
   target?.classList.add('is-target')
   target?.scrollIntoView?.({block: 'center'})
   target?.focus?.()
-  detail(residents[index])
+  detail(residents.get(number))
 }
 
 // Everything about trading lives on the Trading page. The detail only links there.
@@ -391,7 +384,8 @@ $('#mobile-box').onchange = (event) => {
 }
 $('#pc-grid').onclick = (event) => {
   const button = event.target.closest('[data-mon]')
-  if (button) detail(residents[Number(button.dataset.mon)])
+  if (button) return detail(residents.get(button.dataset.mon))
+  if (event.target.closest('#pc-search-all')) searchAll()
 }
 if ($('#pc-strongest')) $('#pc-strongest').onclick = () => {
   switchView('all')
