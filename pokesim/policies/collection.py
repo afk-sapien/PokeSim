@@ -642,6 +642,7 @@ BALL_ITEMS = tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', '
 # Blue and Yellow keep no last balls, so any ball in the bag is a spare one. The battle keeps the Master Ball
 # for a legendary (battle.master_allowed), so it counts for no other catch. A Champion with nothing else
 # woke Snorlax, could throw nothing at it and lost it until its next return.
+# The story wakes Snorlax with or without a ball, since the road past it must open.
 SPARE_BALL = Can('throw')
 LEGENDARY_BALL = Can('throw at a legendary')
 # A repeat hunt for an owned species throws more than one ball, and the Master Ball is never one of them.

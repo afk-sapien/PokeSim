@@ -376,8 +376,10 @@ def test_a_partner_trip_with_no_ball_and_no_money_sells_a_spare(partner, data, m
 
 def test_a_partner_trip_sells_no_ball_and_no_stone(partner, data):
     partner.snapshot.money = 0
-    partner.snapshot.items = ((data.items['FIRE_STONE'], 1), (data.items['POTION'], 5))
-    partner.snapshot.pockets = {'items': partner.snapshot.items, 'balls': ((data.items['MASTER_BALL'], 1),)}
+    balls = ((data.items['MASTER_BALL'], 1),)
+    rest = ((data.items['FIRE_STONE'], 1), (data.items['POTION'], 5))
+    partner.snapshot.items = rest + balls
+    partner.snapshot.pockets = {'items': rest, 'balls': balls}
     assert partner.decide() == 'collection_wait'
 
 
@@ -414,6 +416,27 @@ def test_a_hunt_with_no_ball_outside_buys_with_only_hunts_to_do(run, data):
     run.snapshot.map = data.map_ids['ROUTE_44']
     run.snapshot.x, run.snapshot.y = 56, 8
     assert run.decide() == 'buy_balls'
+
+
+@pytest.mark.parametrize('machine, released', [('TM08', False), ('TM08', True), ('TM06', True)])
+def test_a_ball_sale_keeps_the_machine_a_quest_still_asks_for(run, data, machine, released):
+    from pokesim.gen2.quests import rock_smash_task
+    geodude = SimpleNamespace(species=74, moves=(33,), egg=False)
+    run.snapshot.map = data.map_ids['ROUTE_44']
+    run.snapshot.x, run.snapshot.y, run.snapshot.money = 56, 8, 0
+    run.snapshot.event = lambda name: name != 'EVENT_RELEASED_THE_BEASTS' or released
+    item = data.items[machine]
+    run.snapshot.items = ((item, 1),)
+    run.policy.goal = Goal('fish_surf', 'Fish', 'ROUTE_44', 56, 8)
+    goal, commit = run.policy.shop.offer(run.policy, run.snapshot)
+    # Crystal's beasts wake without the rock, and the Battle Tower prepares Toxic.
+    if machine == 'TM08' and (released or data.game == 'crystal'):
+        commit()
+        assert goal.key == 'sell_supplies' and run.policy.shop.purchase == (item, 1)
+    else:
+        assert goal is None
+    if machine == 'TM08':
+        assert rock_smash_task(run.policy, SimpleNamespace(party=(geodude,), items=run.snapshot.items)).move == 249
 
 
 @pytest.mark.parametrize('balls, kind', [(0, STORY), (4, HUNT)])

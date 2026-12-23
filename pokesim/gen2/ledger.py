@@ -758,12 +758,12 @@ def money_books(data, snapshot, goal=None, sales=True):
 
 
 def fund_units(data, snapshot):
-    """Bag entries that sell for money: valuables first, then TMs no plan teaches, cheapest to buy again."""
+    """Bag entries that sell for money: valuables first, then TMs no quest asks for, cheapest to buy again."""
     from .champion_shop import RENEWABLE, tm_price
-    from .tower import MACHINES
+    from .quests import asked_machines
     valuables = [data.items[name] for name in VALUABLES if name in data.items]
     machines = {data.items[f'TM{number:02d}']: number for number in range(1, 51) if f'TM{number:02d}' in data.items}
-    taught = {data.items[name] for _, name in MACHINES if name in data.items}
+    asked = asked_machines(data, snapshot)
     rows = []
     for item, count in snapshot.items:
         sale = data.item_attributes.get(item, {}).get('price', 0) // 2 * count
@@ -771,7 +771,7 @@ def fund_units(data, snapshot):
             continue
         if item in valuables:
             value, order = 0, (valuables.index(item),)
-        elif item in machines and item not in taught:
+        elif item in machines and item not in asked:
             tier = 1 if machines[item] in RENEWABLE else 2
             value, order = (tier * TIER + tm_price(data, item)) * sale, (item,)
         else:

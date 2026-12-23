@@ -144,7 +144,7 @@ MONEY_PRICES = {'POKE_BALL': 200, 'GREAT_BALL': 600, 'ULTRA_BALL': 1200, 'HYPER_
 
 
 def money_policy(items=(), balls=(), money=0, badges=65535):
-    data = SimpleNamespace(items=MONEY_ITEMS, item_attributes={
+    data = SimpleNamespace(game='gold', items=MONEY_ITEMS, item_attributes={
         item: {'price': MONEY_PRICES.get(name, 3000)} for name, item in MONEY_ITEMS.items()})
     pockets = {'items': tuple((MONEY_ITEMS[name], count) for name, count in items),
                'balls': tuple((MONEY_ITEMS[name], count) for name, count in balls)}

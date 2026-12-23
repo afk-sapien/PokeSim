@@ -26,6 +26,19 @@ GIFT_PRESSES = 24
 LEGEND_TRIPS = frozenset({'legend_suicune', 'legend_lugia', 'legend_ho_oh'})
 
 
+def beasts_wait(data, snapshot):
+    """Whether Gold's and Silver's beasts still wait behind the Burned Tower rock, which Rock Smash clears."""
+    return data.game != 'crystal' and not snapshot.event('EVENT_RELEASED_THE_BEASTS')
+
+
+def asked_machines(data, snapshot):
+    """The machines a quest still asks for, which no sale takes: the Battle Tower's, and Rock Smash while
+    the beasts wait."""
+    from .tower import MACHINES, TOXIC
+    names = [name for _, name in (*MACHINES, TOXIC)] + ['TM08'] * beasts_wait(data, snapshot)
+    return {data.items[name] for name in names if name in data.items}
+
+
 def rock_smash_task(policy, snapshot):
     """Using Rock Smash, or teaching it from TM08 in the bag, or None when no party member can."""
     slot = next((i for i, mon in enumerate(snapshot.party) if 249 in mon.moves and not mon.egg), None)
@@ -193,8 +206,7 @@ def static_gate(policy, snapshot, owned, past_rock=False):
         return 'collection_box'
     if open_gift(policy, snapshot, 'gift_master_ball', 'EVENT_GOT_MASTER_BALL_FROM_ELM', 'ELMS_LAB'):
         return 'gift_master_ball'
-    if (data.game != 'crystal' and not snapshot.event('EVENT_RELEASED_THE_BEASTS')
-            and not standing_down(policy, RELEASE_ROCK_KEY)):
+    if beasts_wait(data, snapshot) and not standing_down(policy, RELEASE_ROCK_KEY):
         tower = data.map_ids['BURNED_TOWER_1F']
         if snapshot.map == data.map_ids['BURNED_TOWER_B1F'] or 3 in policy.nav.regions.cleared_rocks.get(tower, set()):
             return 'release_beasts'
