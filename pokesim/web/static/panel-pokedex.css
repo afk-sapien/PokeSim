@@ -1,6 +1,6 @@
 /* Pokédex page, on top of tokens.css and panel.css.
    A register of 151 slots: a bank of readouts, one filter strip, a tray of
-   portrait cards, and a side sheet for the entry you pick. */
+   portrait cards, and a popup for the entry you pick. */
 
 /* ---- identity ----------------------------------------------------------- */
 .dex-identity { align-items: flex-end; }
@@ -204,111 +204,26 @@
 .dex-card.unseen .plate img { filter: grayscale(1) brightness(0) opacity(0.18); }
 .dex-card.perfect-entry { border-color: var(--signal); box-shadow: var(--key-inset), inset 0 0 0 1px var(--signal); }
 
-/* ---- detail sheet ------------------------------------------------------
-   A panel that slides over the right edge. The backdrop is flat chassis at
-   part strength: no blur, just the tray dimmed behind a hard edge. */
-.detail-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 29;
-  background: var(--chassis);
-  opacity: 0.72;
-}
-.detail-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  width: min(600px, 100%);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
-  background: var(--panel);
-  border-left: var(--hair) solid var(--rule);
-  box-shadow: -3px 0 0 var(--chassis), -4px 0 0 var(--rule);
-}
-.detail-backdrop[hidden], .detail-panel[hidden] { display: none; }
-.detail-nav {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s2) var(--s5);
-  background: var(--panel-2);
-  border-bottom: var(--hair) solid var(--rule);
-}
-.detail-nav .key { min-width: 44px; min-height: 44px; padding: 0 var(--s3); }
-.detail-hint { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The shared popup styles pin its own Close key to a corner; this one sits in the nav. */
-.detail-nav .close-detail { position: static; margin-left: auto; }
+/* ---- detail popup ------------------------------------------------------
+   The shared popup of mon-grid.css. An entry is longer than one Pokémon's
+   record, so Close and the footer keys stay in reach while it scrolls. */
+.dex-detail { scroll-padding-block: var(--s7); }
+.dex-close { position: sticky; top: 0; z-index: 2; height: 0; }
+.dex-detail .pc-trade-action { position: sticky; bottom: 0; z-index: 1; }
+.dex-detail #prev-mon, .dex-detail #next-mon { min-width: 44px; }
+#copy-links { display: contents; }
+.detail-hint { color: var(--ink-3); }
+.dex-tracking { margin: var(--s2) var(--pad) 0; }
+.dex-column { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.dex-card-body { padding: var(--s3); }
+.dex-card-body .detail-meta { margin-top: var(--s2); }
+.pc-card-learns { grid-column: 1 / -1; }
 
-#detail-body { padding: 0 var(--s5) var(--s6); container: sheet / inline-size; }
-
-.detail-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--s5);
-  align-items: center;
-  padding: var(--s5) 0;
-}
-/* 192px inside: a cartridge portrait at 3x, a 96px pack at 2x. */
-.plate--hero { width: 194px; height: 194px; }
-.detail-id { display: grid; gap: var(--s3); justify-items: start; min-width: 0; }
-.detail-id h2 {
-  font: var(--f-hero) / 1 var(--font-panel);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-.detail-types { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.record-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  font: var(--f-micro) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-
-.detail-section { padding: var(--s5) 0 0; }
-.detail-section h3 {
-  margin-bottom: var(--s3);
-  padding-bottom: var(--s2);
-  border-bottom: var(--hair) solid var(--rule-faint);
-  font: var(--f-legend) / 1 var(--font-panel);
-  letter-spacing: var(--track-legend);
-  text-transform: uppercase;
-  color: var(--ink);
-}
-.detail-meta { margin-top: var(--s2); color: var(--ink-2); font-size: var(--f-label); line-height: 1.5; }
-
-.collection-counts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--well);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--well-inset);
-}
-.collection-counts > div { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); }
-.collection-counts > div + div { border-left: var(--hair) solid var(--rule-faint); }
-.collection-counts dt {
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-.collection-counts dd { font: var(--f-read) / 1 var(--font-panel); font-variant-numeric: tabular-nums; }
-.collection-counts dd.count-unavailable { font: var(--f-body) / 1.6 var(--font-text); color: var(--ink-2); }
-
-.link-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.link-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .link-row .key { font-size: var(--f-legend); }
 
 .plan-note {
-  margin-top: var(--s5);
+  margin: var(--s3) var(--pad) 0;
   padding: var(--s3) var(--s4);
   background: var(--wash);
   border-left: 3px solid var(--signal);
@@ -316,7 +231,7 @@
 }
 .plan-note b { display: block; margin-bottom: var(--s1); font: var(--f-micro) / 1.4 var(--font-mono); letter-spacing: var(--track-micro); text-transform: uppercase; }
 
-.copy-list, .place-list { display: grid; list-style: none; border: var(--hair) solid var(--rule-faint); }
+.copy-list, .place-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .copy-list li, .place-list li {
   display: grid;
   gap: 2px var(--s3);
@@ -345,7 +260,7 @@
 .copy-text { display: grid; gap: 2px; min-width: 0; }
 .copy-text strong { overflow-wrap: anywhere; }
 .copy-go { font: var(--f-read) / 1 var(--font-panel); color: var(--ink-3); }
-.copy-open:hover { background: var(--panel); }
+.copy-open:hover { background: var(--panel-2); }
 .copy-open:hover .copy-go, .copy-open:focus-visible .copy-go { color: var(--ink); }
 .copy-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .copy-open:active { box-shadow: var(--well-inset); }
@@ -355,7 +270,7 @@
 
 /* Base stats: label, nineteen cells of ten, reading. One grid for all rows so
    the meters start and end on the same pixel. */
-.detail-section .stat-row {
+.stat-row {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr) 40px;
   align-items: center;
@@ -385,7 +300,7 @@
 .evo-chip strong { font: var(--f-legend) / 1.2 var(--font-panel); letter-spacing: 0.05em; text-transform: uppercase; overflow-wrap: anywhere; }
 .evo-chip small { color: var(--ink-2); font-size: var(--f-label); }
 
-.move-scroll { overflow-x: auto; border: var(--hair) solid var(--rule-faint); }
+.move-scroll { overflow-x: auto; }
 /* The move table keeps its columns readable and scrolls inside .move-scroll on phones. */
 /* stylelint-disable-next-line pokesim/fits-narrowest-phone -- deliberate inner scroller */
 .move-table { width: 100%; min-width: 440px; border-collapse: collapse; font-size: var(--f-label); }
@@ -404,11 +319,6 @@
 .move-table td { padding: var(--s2) var(--s3); border-top: var(--hair) solid var(--rule-faint); white-space: nowrap; }
 .move-table td:first-child, .move-table td:nth-child(n + 4) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .move-table td:nth-child(2) { color: var(--ink); font-weight: 600; }
-
-@container sheet (max-width: 440px) {
-  .detail-head { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-  .plate--hero { width: 100%; }
-}
 
 /* ---- responsive -------------------------------------------------------- */
 @media (max-width: 1100px) {
@@ -444,11 +354,7 @@
   .dex-body { padding: var(--s2); }
   .card-counts { padding: var(--s2); }
 
-  .detail-panel { width: 100%; border-left: 0; box-shadow: none; }
-  .detail-nav { padding: var(--s2) var(--s3); }
-  .detail-hint { visibility: hidden; }
-  #detail-body { padding: 0 var(--s3) var(--s6); }
-  .detail-id h2 { font-size: var(--f-read); }
+  .detail-hint { display: none; }
 }
 
 /* Two cards side by side on a 320px phone leave about 75px for the note, so
@@ -463,5 +369,4 @@
 
 @media (forced-colors: active) {
   .dex-card.unseen .plate img { filter: none; opacity: 0.4; }
-  .detail-backdrop { opacity: 0.5; }
 }

@@ -79,10 +79,13 @@ function sorted(rows) {
   return copy
 }
 
+// The view a visitor picked. A change of it draws the grid afresh, and a poll does not.
+const gridView = () => JSON.stringify(['#search', '#type-filter', '#status-filter', '#sort'].map(id => $(id).value))
+
 function milestoneBadges(dex) {
   const seenOnly = !shinySpecies.has(dex) && shinySeen.has(dex)
     ? '<span class="tag shiny-badge shiny-seen-badge" title="A shiny one was seen in the wild, but none has been acquired.">★ Shiny seen</span>' : ''
-  return `<span class="milestone-badges">${PokemonTypes.shinyBadge({shiny: shinySpecies.has(dex)})}${seenOnly}${maxed.has(dex) ? '<span class="tag tag--warn mastery-badge"><span aria-hidden="true">⚑</span> Lv. 100</span>' : ''}${perfectSpecies.has(dex) ? '<span class="tag tag--signal perfect-badge"><span aria-hidden="true">★★★★</span> Perfect DV</span>' : highQualitySpecies.has(dex) ? '<span class="tag tag--ok dv-badge dv-stars-3" aria-label="3-star or better DVs found"><span aria-hidden="true">★★★</span> DV found</span>' : ''}</span>`
+  return `${PokemonTypes.shinyBadge({shiny: shinySpecies.has(dex)})}${seenOnly}${maxed.has(dex) ? '<span class="tag tag--warn mastery-badge"><span aria-hidden="true">⚑</span> Lv. 100</span>' : ''}${perfectSpecies.has(dex) ? '<span class="tag tag--signal perfect-badge"><span aria-hidden="true">★★★★</span> Perfect DV</span>' : highQualitySpecies.has(dex) ? '<span class="tag tag--ok dv-badge dv-stars-3" aria-label="3-star or better DVs found"><span aria-hidden="true">★★★</span> DV found</span>' : ''}`
 }
 
 function renderGrid() {
@@ -92,53 +95,24 @@ function renderGrid() {
   const signature = JSON.stringify([rows, [...owned], [...seen], [...held], [...plan], hunting, catches, [...maxed], [...perfectSpecies], [...highQualitySpecies], [...shinySpecies], [...shinySeen]])
   if (signature === gridSignature) return
   gridSignature = signature
-  // Keep keyboard focus on the same Pokémon when a live update redraws the cards.
-  const focused = document.activeElement?.closest?.('#grid .dex-card')?.dataset.dex
-  paintCards($('#grid'), rows.map((entry) => {
+  const cards = rows.map((entry) => {
     const state = record(entry.dex)
     const copies = held.get(entry.dex)
     const note = RECORD_LABELS[state]
     const caught = caughtCount(entry.dex)
     const counts = `${caught === null ? 'Catches and gifts unavailable' : `Catches and gifts ${caught}`}, Held ${copies?.length || 0}`
-    return `<button class="dex-card ${state}${perfectSpecies.has(entry.dex) ? ' perfect-entry' : ''}" data-dex="${entry.dex}" aria-label="${esc(entry.name)}, number ${num(entry.dex)}, ${RECORD_LABELS[state]}${shinySpecies.has(entry.dex) ? ', shiny species found' : shinySeen.has(entry.dex) ? ', shiny seen' : ''}${maxed.has(entry.dex) ? ', level 100 reached' : ''}${perfectSpecies.has(entry.dex) ? ', perfect DV species found' : highQualitySpecies.has(entry.dex) ? ', 3-star or better DV species found' : ''}, ${counts}" aria-describedby="catch-tracking-note">
+    return [entry.dex, `<button class="dex-card ${state}${perfectSpecies.has(entry.dex) ? ' perfect-entry' : ''}" data-dex="${entry.dex}" aria-label="${esc(entry.name)}, number ${num(entry.dex)}, ${RECORD_LABELS[state]}${shinySpecies.has(entry.dex) ? ', shiny species found' : shinySeen.has(entry.dex) ? ', shiny seen' : ''}${maxed.has(entry.dex) ? ', level 100 reached' : ''}${perfectSpecies.has(entry.dex) ? ', perfect DV species found' : highQualitySpecies.has(entry.dex) ? ', 3-star or better DV species found' : ''}, ${counts}" aria-describedby="catch-tracking-note">
       <span class="dex-top"><span class="dex-num">${num(entry.dex)}</span>${entry.dex === hunting
         // The hunt flag takes the note's place, so the head stays one line.
         ? '<span class="tag tag--crit hunt-flag" title="The current expedition">Hunting</span>'
         : `<span class="card-note"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i>${esc(note)}</span>`}</span>
       <span class="plate plate--card ${PokemonTypes.portraitClass(entry.types)}"><img loading="lazy" src="${PokeSim.sprite(entry.dex)}" alt="" width="56" height="56"></span>
-      <span class="dex-body"><strong class="dex-name">${esc(entry.name)}</strong><span class="card-types">${typeTags(entry.types)}</span>${milestoneBadges(entry.dex)}</span>
+      <span class="dex-body"><strong class="dex-name">${esc(entry.name)}</strong><span class="card-types">${typeTags(entry.types)}</span><span class="milestone-badges">${milestoneBadges(entry.dex)}</span></span>
       <span class="card-counts">${counts}</span>
-    </button>`
-  }), '<p class="dex-empty">Nobody matches that search. Try another name, type, or filter.</p>', focused)
-  fitSprites($('#grid'))
-}
-
-// Draw the first cards now and the rest over the next frames, so 251 cards do not hold up
-// the first paint. A newer render cancels the rest of an older one.
-const FIRST_CARDS = 40
-const LATER_CARDS = 80
-const nextFrame = globalThis.requestAnimationFrame || (callback => setTimeout(callback, 0))
-let painting = 0
-function paintCards(grid, cards, empty, focusDex) {
-  const run = ++painting
-  grid.innerHTML = cards.slice(0, FIRST_CARDS).join('') || empty
-  grid.removeAttribute?.('aria-busy')
-  // The card comes back in whichever batch holds it, unless focus has moved on by then.
-  const refocus = () => {
-    const card = focusDex && grid.querySelector?.(`[data-dex="${focusDex}"]`)
-    if (!card) return
-    focusDex = null
-    if (!document.activeElement || document.activeElement === document.body) card.focus({preventScroll: true})
-  }
-  refocus()
-  const more = start => {
-    if (run !== painting || start >= cards.length) return
-    grid.insertAdjacentHTML('beforeend', cards.slice(start, start + LATER_CARDS).join(''))
-    fitSprites(grid)
-    refocus()
-    nextFrame(() => more(start + LATER_CARDS))
-  }
-  if (cards.length > FIRST_CARDS) nextFrame(() => more(FIRST_CARDS))
+    </button>`]
+  })
+  if (!cards.length) cards.push(['none', '<p class="dex-empty">Nobody matches that search. Try another name, type, or filter.</p>'])
+  MonGrid.paint($('#grid'), cards, gridView())
 }
 
 function statRow(label, value) {
@@ -170,7 +144,8 @@ function renderDetail(dex, refresh = false) {
   const entry = byDex.get(dex)
   if (!entry) return
   if (openDex === null) detailTrigger = document.activeElement
-  const previousScroll = $('#detail').scrollTop
+  const dialog = $('#detail')
+  const previousScroll = dialog.scrollTop
   openDex = dex
   const state = record(dex)
   const project = plan.get(dex)
@@ -183,53 +158,45 @@ function renderDetail(dex, refresh = false) {
   const dayCareCount = copies.filter(copy => copy.box === 'daycare').length
   const moves = entry.moves.map((move) => `<tr><td>${move.level ? `Lv. ${move.level}` : 'Start'}</td><td>${esc(move.name)}</td>
     <td>${typeTags([move.type])}</td><td>${move.power || 'N/A'}</td><td>${move.accuracy ?? 'N/A'}%</td><td>${move.pp ?? 'N/A'}</td></tr>`).join('')
-  $('#detail-body').innerHTML = `
-    <div class="detail-head">
-      <span class="plate plate--hero ${PokemonTypes.portraitClass(entry.types)}"><img src="${PokeSim.sprite(dex)}" alt="${esc(entry.name)}" width="56" height="56"></span>
-      <div class="detail-id"><span class="micro eyebrow">No. ${num(dex)}${entry.dex === hunting ? ', current expedition' : ''}</span>
-        <h2 id="detail-name">${esc(entry.name)}</h2>
-        <div class="detail-types">${typeTags(entry.types)}</div>
-        <span class="record-pill ${state}"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i>${RECORD_LABELS[state]}</span>${milestoneBadges(entry.dex)}</div>
-    </div>
-    <section class="detail-section" aria-label="Collection counts">
-      <dl class="collection-counts"><div><dt>Catches and gifts</dt><dd${catchesAvailable() ? '' : ' class="count-unavailable"'}>${caughtCount(dex) ?? 'Unavailable'}</dd></div><div><dt>Held</dt><dd>${copies.length}</dd></div></dl>
-      <p class="detail-meta">Party ${partyCount}, PC ${pcCount}${dayCareCount ? `, Day Care ${dayCareCount}` : ''}</p>
-      <p class="detail-meta">${esc(trackingNote())}</p>
-      <div class="link-row"><a class="key" href="${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc">View in PC</a></div>
-    </section>
-    ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
-    ${project?.sources?.length ? `<section class="detail-section" aria-label="How the sim gets it"><h3>How the sim gets it</h3>
-      <ul class="place-list source-list">${project.sources.map(sourceLine).join('')}</ul></section>` : ''}
-    ${copies.length ? `<section class="detail-section"><h3>With you right now</h3><ul class="copy-list">${copies.map((copy, index) => copyRow(copy, index, entry)).join('')}</ul></section>` : ''}
-    <section class="detail-section"><h3>Base stats</h3>
-      ${Object.entries(entry.stats).map(([label, value]) => statRow(label, value)).join('')}
-      <p class="detail-meta">Total ${entry.total}, ${dexTotal === 251 ? 'Separate Special Attack and Special Defense' : 'Generation I shares one Special stat'}</p>
-      <p class="detail-meta">Catch rate ${entry.catch_rate} of 255, ${esc(entry.growth)} level curve${entry.hms.length ? `, Field moves: ${entry.hms.map(esc).join(', ')}` : ''}</p>
-    </section>
-    ${entry.evolves_from.length || entry.evolves_to.length ? `<section class="detail-section"><h3>Family</h3><div class="evo-row">
-      ${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}
-      ${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div></section>` : ''}
-    <section class="detail-section"><h3>Where to look</h3>
-      ${entry.locations.length ? `<ul class="place-list">${entry.locations.map(placeLine).join('')}</ul>`
-        : '<p class="detail-meta">No encounters in this version. Evolution, a trade, or another cartridge is the way in.</p>'}
-    </section>
-    <section class="detail-section"><h3>Moves it learns on its own</h3>
-      <div class="move-scroll" tabindex="0" role="region" aria-label="Moves it learns on its own"><table class="move-table"><thead><tr><th>When</th><th>Move</th><th>Type</th><th>Power</th><th>Acc.</th><th>PP</th></tr></thead><tbody>${moves}</tbody></table></div>
-    </section>
-    ${Object.keys(entry.links).length ? `<section class="detail-section"><h3>Read more</h3><div class="link-row">
+  const card = MonGrid.detailCard
+  const cell = (label, value) => `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${value}</dd></div>`
+  // Two columns of cards on a wide screen: where it is and comes from, then what it is.
+  const finding = [
+    copies.length ? card('copies', 'With you right now', '', `<ul class="copy-list">${copies.map((copy, index) => copyRow(copy, index, entry)).join('')}</ul>`) : '',
+    project?.sources?.length ? card('sources', 'How the sim gets it', '', `<ul class="place-list source-list">${project.sources.map(sourceLine).join('')}</ul>`) : '',
+    card('places', 'Where to look', '', entry.locations.length ? `<ul class="place-list">${entry.locations.map(placeLine).join('')}</ul>`
+      : '<p class="detail-meta pc-card-empty">No encounters in this version. Evolution, a trade, or another cartridge is the way in.</p>'),
+  ]
+  const facts = [
+    card('base', 'Base stats', `<span class="pc-card-note">Total ${entry.total}</span>`, `<div class="dex-card-body">${Object.entries(entry.stats).map(([label, value]) => statRow(label, value)).join('')}
+      <p class="detail-meta">${dexTotal === 251 ? 'Separate Special Attack and Special Defense' : 'Generation I shares one Special stat'}</p>
+      <p class="detail-meta">Catch rate ${entry.catch_rate} of 255, ${esc(entry.growth)} level curve${entry.hms.length ? `, Field moves: ${entry.hms.map(esc).join(', ')}` : ''}</p></div>`),
+    entry.evolves_from.length || entry.evolves_to.length ? card('family', 'Family', '', `<div class="dex-card-body evo-row">${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div>`) : '',
+    Object.keys(entry.links).length ? card('links', 'Read more', '', `<div class="dex-card-body link-row">
       <a class="key" href="${esc(entry.links.bulbapedia)}" target="_blank" rel="noreferrer">Bulbapedia</a>
       <a class="key" href="${esc(entry.links.serebii)}" target="_blank" rel="noreferrer">Serebii</a>
-      <a class="key" href="${esc(entry.links.wikipedia)}" target="_blank" rel="noreferrer">Wikipedia</a>
-    </div></section>` : ''}`
+      <a class="key" href="${esc(entry.links.wikipedia)}" target="_blank" rel="noreferrer">Wikipedia</a></div>`) : '',
+  ]
+  $('#detail-body').innerHTML = `
+    <div class="pc-detail-head"><div class="plate plate--bay ${PokemonTypes.portraitClass(entry.types)}"><img src="${PokeSim.sprite(dex)}" alt="${esc(entry.name)}" width="56" height="56"></div>
+      <div class="pc-detail-id"><p class="micro">No. ${num(dex)}</p><h2 id="detail-name">${esc(entry.name)}</h2>
+        <p class="pc-detail-line"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i> ${RECORD_LABELS[state]}${entry.dex === hunting ? ', current expedition' : ''}</p></div>
+      <div class="pc-tags pc-detail-tags"><span class="type-tags">${typeTags(entry.types)}</span>${milestoneBadges(dex)}</div></div>
+    <div class="pc-detail-summary"><dl class="pc-readouts">${cell('Catches and gifts', caughtCount(dex) ?? 'Unavailable')}${cell('Held', copies.length)}${cell('Party', partyCount)}${cell('PC', pcCount)}${dayCareCount ? cell('Day Care', dayCareCount) : ''}</dl></div>
+    <p class="detail-meta dex-tracking">${esc(trackingNote())}</p>
+    ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
+    <div class="pc-detail-grid"><div class="dex-column">${finding.join('')}</div><div class="dex-column">${facts.join('')}</div>
+      ${card('learns', 'Moves it learns on its own', '', `<div class="move-scroll" tabindex="0" role="region" aria-label="Moves it learns on its own"><table class="move-table"><thead><tr><th>When</th><th>Move</th><th>Type</th><th>Power</th><th>Acc.</th><th>PP</th></tr></thead><tbody>${moves}</tbody></table></div>`)}</div>`
+  $('#dex-in-pc').href = `${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc`
+  if (!refresh && !dialog.open) dialog.showModal()
   fitSprites($('#detail-body'))
-  $('#detail').hidden = false
-  $('#backdrop').hidden = false
-  $('#detail').scrollTop = refresh ? previousScroll : 0
-  if (!refresh) $('#close-detail').focus()
+  dialog.scrollTop = refresh ? previousScroll : 0
+  // Drawing again can take away the key that had focus, such as a family member's.
+  if (document.activeElement === document.body) $('#close-detail').focus({preventScroll: true})
   history.replaceState(null, '', `#${num(dex)}`)
 }
 
-// One Pokémon with you, as a key that opens its full record in the PC's popup.
+// One Pokémon with you, as a key that shows its full record in place of the entry.
 function copyRow(copy, index, entry) {
   const name = copy.nick || entry.name
   const rating = copy.stars ? `${copy.stars}★ DVs` : 'DVs unknown'
@@ -258,10 +225,17 @@ function findPartner(full, copy, dex) {
 
 function showPartner(partner, copy, note = '') {
   const where = copy.box === 'daycare' ? 'At the Day Care' : copy.box === 0 ? `Party, slot ${copy.slot}` : `Box ${copy.box}, slot ${copy.slot}`
-  $('#mon-detail-body').innerHTML = partner ? MonGrid.detail(partner, {links: false})
+  $('#copy-body').innerHTML = partner ? MonGrid.detail(partner, {links: false})
     : `<div class="pc-detail-head"><div class="pc-detail-id"><p class="micro">${where}</p><h2 id="pc-detail-name">${esc(copy.nick || byDex.get(openDex)?.name || '')}</h2><p class="pc-detail-line">${esc(note)}</p></div></div>`
-  $('#mon-detail-action').innerHTML = `${partner ? MonGrid.detailLinks(partner, {dex: false}) : ''}<a class="key pc-show-link" href="${pcLink(copy)}">Show in PC</a>`
-  fitSprites($('#mon-detail-body'))
+  $('#copy-links').innerHTML = `${partner ? MonGrid.detailLinks(partner, {dex: false}) : ''}<a class="key pc-show-link" aria-label="Show in PC" href="${pcLink(copy)}"><span class="key-long">Show in PC</span><span class="key-short">In PC</span></a>`
+  fitSprites($('#copy-body'))
+}
+
+// The popup shows either the entry or one copy, never two boxes.
+function swapView(copy) {
+  $('#dex-entry').hidden = copy
+  $('#dex-copy').hidden = !copy
+  $('#detail').setAttribute('aria-labelledby', copy ? 'pc-detail-name' : 'detail-name')
 }
 
 async function openCopy(index) {
@@ -269,11 +243,12 @@ async function openCopy(index) {
   const copy = (held.get(dex) || [])[index]
   if (!copy) return
   const run = ++copyRun
-  const dialog = $('#mon-detail')
-  const current = () => run === copyRun && dialog.open
-  copyOpen = {dex, index}
+  const current = () => run === copyRun
+  copyOpen = {index, scroll: $('#detail').scrollTop}
   showPartner(null, copy, 'Loading…')
-  if (!dialog.open) dialog.showModal()
+  swapView(true)
+  $('#detail').scrollTop = 0
+  $('#copy-back').focus()
   let shown = false
   try {
     const saved = findPartner(await PokeSim.recall?.('pc'), copy, dex)
@@ -294,29 +269,29 @@ async function openCopy(index) {
   }
 }
 
+// Back shows the entry where it was scrolled to, with focus on the row that opened the copy.
 function closeCopy() {
-  if ($('#mon-detail').open) $('#mon-detail').close()
-}
-
-// Closing returns to the Pokédex entry as it was, with focus on the row that opened it.
-function copyClosed() {
-  const opened = copyOpen
+  if (!copyOpen) return
+  const {index, scroll} = copyOpen
   copyOpen = null
   copyRun++
-  if (opened && opened.dex === openDex) $(`#detail-body [data-copy="${opened.index}"]`)?.focus()
+  swapView(false)
+  $('#detail').scrollTop = scroll;
+  ($(`#detail-body [data-copy="${index}"]`) || $('#close-detail')).focus({preventScroll: true})
 }
 
 // Portrait scaling is shared; see panel.js.
 const fitSprites = (root) => globalThis.Panel?.fitSprites?.(root)
 
-// A live repaint may have replaced the card that opened the sheet, so find its new copy by number.
-function closeDetail() {
+// A live repaint may have replaced the card that opened the popup, so find its new copy by number.
+function detailClosed() {
+  closeCopy()
+  // An address with a number opens an entry that no card did.
+  const dex = detailTrigger?.closest?.('.dex-card')?.dataset.dex || openDex
   openDex = null
-  const dex = detailTrigger?.closest?.('.dex-card')?.dataset.dex
-  const trigger = detailTrigger?.isConnected || !dex ? detailTrigger : $(`#grid [data-dex="${dex}"]`)
+  const kept = detailTrigger?.isConnected && detailTrigger !== document.body
+  const trigger = kept ? detailTrigger : $(`#grid [data-dex="${dex}"]`)
   trigger?.focus()
-  $('#detail').hidden = true
-  $('#backdrop').hidden = true
   history.replaceState(null, '', location.pathname)
 }
 
@@ -428,33 +403,27 @@ document.addEventListener('click', (event) => {
   const card = event.target.closest('[data-dex]')
   if (card && card.dataset.dex) renderDetail(Number(card.dataset.dex))
 })
-$('#backdrop').onclick = closeDetail
-$('#close-detail').onclick = closeDetail
+$('#close-detail').onclick = () => $('#detail').close()
 $('#prev-mon').onclick = () => step(-1)
 $('#next-mon').onclick = () => step(1)
-$('#mon-close').onclick = closeCopy
-$('#mon-detail').onclose = copyClosed
-$('#mon-detail').onclick = (event) => {
-  if (event.target !== $('#mon-detail')) return
+$('#copy-back').onclick = closeCopy
+$('#detail').onclose = detailClosed
+// Escape steps back from a copy to the entry first.
+$('#detail').oncancel = (event) => {
+  if (!copyOpen) return
+  event.preventDefault()
+  closeCopy()
+}
+$('#detail').onclick = (event) => {
+  if (event.target !== $('#detail')) return
   const rect = event.target.getBoundingClientRect()
-  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeCopy()
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) $('#detail').close()
 }
 for (const control of ['#search', '#type-filter', '#status-filter', '#sort']) {
   $(control).oninput = renderGrid
 }
 window.addEventListener('keydown', (event) => {
-  // The partner popup is a modal dialog of its own: it handles Tab and Escape itself.
-  if (openDex === null || $('#mon-detail').open) return
-  if (event.key === 'Tab') {
-    const focusable = [...$('#detail').querySelectorAll('button, a[href]')]
-    const first = focusable[0]
-    const last = focusable.at(-1)
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault()
-      last.focus() }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault()
-      first.focus() }
-  }
-  if (event.key === 'Escape') closeDetail()
+  if (openDex === null || copyOpen) return
   if (event.key === 'ArrowLeft') step(-1)
   if (event.key === 'ArrowRight') step(1)
 })

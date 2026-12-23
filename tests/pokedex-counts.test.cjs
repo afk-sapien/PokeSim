@@ -2,7 +2,9 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const test = require('node:test')
 const vm = require('node:vm')
-const source = fs.readFileSync('pokesim/web/static/types.js', 'utf8') + '\n{}\n' + fs.readFileSync('pokesim/web/static/pokedex.js', 'utf8')
+const source = ['types', 'mon-grid', 'pokedex'].map(name => fs.readFileSync(`pokesim/web/static/${name}.js`, 'utf8')).join('\n{}\n')
+// The readings under a popup's head, by label.
+const readings = html => Object.fromEntries([...html.matchAll(/<dt class="micro">([^<]+)<\/dt><dd>([^<]*)<\/dd>/g)].map(match => [match[1], match[2]]))
 
 const entry = (dex, name) => ({dex, name, types: ['Electric'], stats: {HP: 35}, total: 320,
   catch_rate: 190, growth: 'Medium', moves: [], evolves_from: [], evolves_to: [], locations: [],
@@ -17,7 +19,7 @@ function page(status) {
   const element = selector => {
     if (!elements.has(selector)) elements.set(selector, {
       value: ['#type-filter', '#status-filter'].includes(selector) ? 'all' : '',
-      innerHTML: '', textContent: '', hidden: false, scrollTop: 0, focus() {},
+      innerHTML: '', textContent: '', hidden: false, scrollTop: 0, focus() {}, showModal() { this.open = true },
       classList: {add() {}, remove() {}}, querySelectorAll: () => [],
     })
     return elements.get(selector)
@@ -57,17 +59,13 @@ test('details show counts, party and PC split, locations, and the same partial-h
   await settle()
   view.context.renderDetail(25)
   const detail = view.element('#detail-body').innerHTML
-  assert.match(detail, /<dt>Catches and gifts<\/dt><dd>12<\/dd>/)
-  assert.match(detail, /<dt>Held<\/dt><dd>3<\/dd>/)
-  assert.match(detail, /Party 1, PC 2/)
+  assert.deepEqual(readings(detail), {'Catches and gifts': '12', Held: '3', Party: '1', PC: '2'})
   assert.ok(detail.includes(view.element('#catch-tracking-note').textContent))
   assert.match(detail, /Party slot 1/)
   assert.match(detail, /Box 1/)
   assert.match(detail, /Box 2/)
   view.context.renderDetail(150)
-  assert.match(view.element('#detail-body').innerHTML, /<dt>Catches and gifts<\/dt><dd>0<\/dd>/)
-  assert.match(view.element('#detail-body').innerHTML, /<dt>Held<\/dt><dd>0<\/dd>/)
-  assert.match(view.element('#detail-body').innerHTML, /Party 0, PC 0/)
+  assert.deepEqual(readings(view.element('#detail-body').innerHTML), {'Catches and gifts': '0', Held: '0', Party: '0', PC: '0'})
 })
 
 test('catch-only updates refresh open details and cards without losing scroll position', async () => {
@@ -79,12 +77,12 @@ test('catch-only updates refresh open details and cards without losing scroll po
   current.catches = {...current.catches, counts: {'25': 13}, total: 43}
   await view.context.refreshStatus()
   assert.match(view.element('#grid').innerHTML, /Catches and gifts 13, Held 3/)
-  assert.match(view.element('#detail-body').innerHTML, /<dt>Catches and gifts<\/dt><dd>13<\/dd>/)
+  assert.equal(readings(view.element('#detail-body').innerHTML)['Catches and gifts'], '13')
   assert.equal(view.element('#detail').scrollTop, 480)
   current.storage.pokemon.pop()
   await view.context.refreshStatus()
   assert.match(view.element('#grid').innerHTML, /Catches and gifts 13, Held 2/)
-  assert.match(view.element('#detail-body').innerHTML, /Party 1, PC 1/)
+  assert.equal(readings(view.element('#detail-body').innerHTML).PC, '1')
 })
 
 test('new adventures with complete history identify the total as tracked from the start', async () => {
@@ -116,9 +114,7 @@ test('unsupported games display unavailable catch counts while retaining current
   assert.doesNotMatch(view.element('#grid').innerHTML, /Catches and gifts 0/)
   assert.equal(view.element('#catch-tracking-note').textContent, 'Catch tracking is unavailable for this game.')
   view.context.renderDetail(25)
-  assert.match(view.element('#detail-body').innerHTML, /<dt>Catches and gifts<\/dt><dd class="count-unavailable">Unavailable<\/dd>/)
-  assert.match(view.element('#detail-body').innerHTML, /<dt>Held<\/dt><dd>3<\/dd>/)
-  assert.match(view.element('#detail-body').innerHTML, /Party 1, PC 2/)
+  assert.deepEqual(readings(view.element('#detail-body').innerHTML), {'Catches and gifts': 'Unavailable', Held: '3', Party: '1', PC: '2'})
 })
 
 test('a Gen II Pokédex never paints counts against the Gen I total while its reference loads', async () => {
@@ -189,7 +185,7 @@ test('a copy at the Day Care counts as held and opens its record from the Day Ca
   assert.match(view.element('#grid').innerHTML, /Catches and gifts 12, Held 4/)
   view.context.renderDetail(25)
   const detail = view.element('#detail-body').innerHTML
-  assert.match(detail, /Party 1, PC 2, Day Care 1/)
+  assert.deepEqual(readings(detail), {'Catches and gifts': '12', Held: '4', Party: '1', PC: '2', 'Day Care': '1'})
   assert.match(detail, /Lv\. 62, At the Day Care/)
   const run = code => vm.runInContext(code, view.context)
   const copy = JSON.parse(run('JSON.stringify(held.get(25)[3])'))
