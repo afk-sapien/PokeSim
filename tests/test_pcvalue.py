@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -302,11 +303,12 @@ def test_a_bred_squirtle_is_kept_for_the_stages_the_pokedex_lacks():
     # A held Wartortle evolves for Blastoise, so the bred Squirtle is a spare.
     caught = Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7, 8}))
     assert not judge(bred, [*held, mon(8, (0, 5))], caught).keep
-    assert pcvalue.family_need({7: 1, 8: 1}, caught) == {8: 1}
+    assert [pcvalue.family_need({7: 1, 8: 1}, caught)(dex) for dex in (7, 8)] == [0, 1]
     # Once the Pokédex holds the family, or without the game's evolutions, the bred copy is a spare.
     assert not judge(bred, held, Inputs(rarity=TABLE.rarity, evolutions=SQUIRTLE, owned=frozenset({7, 8, 9}))).keep
     assert not judge(bred, held, TABLE).keep
-    assert pcvalue.family_need({7: 1}, family) == {7: 2}
+    # A species not held needs no copies for its family.
+    assert [pcvalue.family_need({7: 1}, family)(dex) for dex in (7, 8)] == [2, 0]
 
 
 def test_a_catch_before_the_champion_is_not_taken_for_its_family_alone():
@@ -390,14 +392,18 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
     entries, inputs = random_pc(seed)
     base = rate(entries, inputs)
     before = copy.deepcopy(list(base))
-    for dex in (*SPECIES, 150):
-        for dvs in ((), pcvalue.WORST_WILD, SHINY):
-            phantom = pcvalue.incoming(dex, f'#{dex}', 5, dvs=dvs, gift=dex == 133)
-            short, full = base.adding((phantom,)), rate([*entries, phantom], inputs)
-            assert list(short) == list(full)
-            assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
-            assert short.inputs is full.inputs
-            assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
+    phantoms = [pcvalue.incoming(dex, f'#{dex}', 5, dvs=dvs, gift=dex == 133)
+                for dex in (*SPECIES, 150) for dvs in ((), pcvalue.WORST_WILD, SHINY)]
+    # One copy, an egg of it, and several at once, of one family and of others.
+    asks = [(phantom,) for phantom in phantoms] + [(replace(phantom, egg=True),) for phantom in phantoms[::3]]
+    asks += [tuple(random.Random(seed + 100 * count).sample(phantoms, count)) for count in (2, 3, 8)]
+    asks.append((phantoms[0], replace(phantoms[3], egg=True), phantoms[6]))
+    for extra in asks:
+        short, full = base.adding(extra), rate([*entries, *extra], inputs)
+        assert list(short) == list(full)
+        assert (short.copies, short.held, short.fullest, short.unrated) == (full.copies, full.held, full.fullest, full.unrated)
+        assert short.inputs is full.inputs
+        assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
     # The short way shares the base's rows and writes none of them.
     assert list(base) == before
 

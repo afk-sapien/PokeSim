@@ -26,6 +26,7 @@ import math
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 from pokecore.dvs import is_shiny
 
@@ -255,20 +256,40 @@ class Rating(list):
         """This rating with the ``extra`` rows last, as rate rates them all, for a hunt that asks it of each
         species it weighs. A copy changes only its own group and, through family_need, the copies its earlier
         stages keep, so only those groups are rated again, and with no rarity every row is marked (rate)."""
-        entries = [row.entry for row in self] + list(extra)
-        if self.unrated:
-            return rate(entries, self.inputs)
+        extra = list(extra)
         held = self.held + Counter(entry.dex for entry in extra if not entry.egg)
         needed = copies_needed(held, self.inputs)
-        moved = {dex for dex in held if needed(dex) != self.needed(dex)}
+        moved = {dex for dex in self.earlier_stages({entry.dex for entry in extra}) if needed(dex) != self.needed(dex)}
         groups = {entry.group for entry in extra}
-        again = [entry for entry in entries if entry.group in groups or entry.dex in moved]
+        places = [place for place, row in enumerate(self) if row.entry.group in groups or row.entry.dex in moved]
         try:
-            fresh = dict(zip(again, _rate(again, self.inputs, needed)))
+            if self.unrated:
+                raise RatingUnavailable
+            fresh = _rate([self[place].entry for place in places] + extra, self.inputs, needed)
         except RatingUnavailable:
-            return rate(entries, self.inputs)
-        return Rating([fresh.get(entry, row) for entry, row in zip(entries, [*self, *extra])], self.inputs,
-                      self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+            return rate([row.entry for row in self] + extra, self.inputs)
+        rows = [*self, *fresh[len(places):]]
+        for place, row in zip(places, fresh):
+            rows[place] = row
+        return Rating(rows, self.inputs, self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+
+    @cached_property
+    def before(self):
+        """The species that evolve into each one in a single step."""
+        before = defaultdict(set)
+        for dex, later in self.inputs.evolutions.items():
+            for child in later:
+                before[child].add(dex)
+        return before
+
+    def earlier_stages(self, species):
+        """Every species that evolves into one of ``species``, in any number of steps."""
+        found, todo = set(), list(species)
+        while todo:
+            new = self.before.get(todo.pop(), set()) - found
+            found |= new
+            todo += new
+        return found
 
 
 def rate(entries, inputs=Inputs()):
@@ -297,11 +318,11 @@ def copies_needed(held, inputs=Inputs()):
     The release keeps them (rate), and the hunts for a copy a linked adventure lacks ask this too
     (Rating.short), so a hunt opens only while its battle keeps what it meets."""
     family = family_need(held, inputs)
-    return lambda dex: max(1, family[dex]) + inputs.demand.get(dex, 0)
+    return lambda dex: max(1, family(dex)) + inputs.demand.get(dex, 0)
 
 
 def family_need(held, inputs=Inputs()):
-    """The copies each held species keeps for its evolution family, by dex number.
+    """The copies a held species keeps for its evolution family, as a function of its dex number.
 
     Each later stage the Pokédex still lacks, or a plan asks more copies of, needs one Pokémon of an
     earlier stage to evolve. The copies of a held later stage cover the stages after it first, so the
@@ -309,9 +330,8 @@ def family_need(held, inputs=Inputs()):
     missing, and an Oddish is kept for Bellossom once the only Gloom is spoken for by Vileplume. There
     is no backward step: a baby the Pokédex lacks keeps no copy of its later stages. ``held`` counts the
     held copies by dex number. Without ``inputs.owned`` there is no family demand."""
-    need = Counter()
     if inputs.owned is None or not inputs.evolutions:
-        return need
+        return lambda dex: 0
     above = {}
 
     def from_above(dex, path=()):
@@ -323,11 +343,8 @@ def family_need(held, inputs=Inputs()):
             above[dex] = max(0, asked + later - held.get(dex, 0))
         return above[dex]
 
-    for dex in held:
-        total = sum(from_above(child, (dex,)) for child in inputs.evolutions.get(dex, ()) if child != dex)
-        if total:
-            need[dex] = total
-    return need
+    return lambda dex: sum(from_above(child, (dex,)) for child in inputs.evolutions.get(dex, ())
+                           if child != dex) if dex in held else 0
 
 
 def trained(entry):
