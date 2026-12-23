@@ -105,9 +105,10 @@ def test_ditto_learns_no_machine():
     assert tm_shop.teach_first(ditto, bag, MOVES_TABLE, ALL) is None
 
 
-def drawn(snapshot, machines):
+def drawn(snapshot, machines, demand=()):
     """The arbiter's options and the projects by key that the collection draws for ``snapshot``."""
     c = Collection()
+    c.peer_demand = dict(demand)
     c.tm_moves, c.tm_compatible = machines
     c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     nav = Navigator()
@@ -119,9 +120,9 @@ def drawn(snapshot, machines):
     return c.director.select.call_args.args
 
 
-def offered(snapshot, machines=(MOVES_TABLE, ALL)):
+def offered(snapshot, machines=(MOVES_TABLE, ALL), demand=()):
     """The train projects the collection offers for ``snapshot`` with these TM tables."""
-    options, projects = drawn(snapshot, machines)
+    options, projects = drawn(snapshot, machines, demand)
     return [projects[option.key] for option in options if projects[option.key]['method'] == 'train']
 
 
@@ -145,15 +146,17 @@ def test_the_collection_trains_a_blocked_copy_only_when_a_machine_lets_it():
 def test_a_stronger_copy_that_cannot_train_does_not_shut_out_a_weaker_one():
     strong = chansey(trainer=2, dvs=(15, 15, 15, 15, 15))
     weak = replace(chansey(), moves=(34, 3), pp=(15, 10))
-    trained = offered(postgame(party=(strong, weak)), ({}, {}))
+    # A linked adventure lacks a Chansey, so the weaker copy is worth its levels too.
+    lacks = {113: 1}
+    trained = offered(postgame(party=(strong, weak)), ({}, {}), lacks)
     assert [p['trainee_key'] for p in trained] == [identity(asdict(weak))]
     # A copy waiting for the purse still counts, since it trains once the purse covers its TM.
     waiting = offered(replace(postgame(party=(strong, weak)), money=29999),
-                      ({210: 38}, {strong.species: frozenset({210})}))
+                      ({210: 38}, {strong.species: frozenset({210})}), lacks)
     assert not waiting
     # A full bag is not sure to empty, so a copy that needs a TM bought does not wait on it.
     full = offered(replace(postgame(party=(strong, weak)), items=full_bag()),
-                   ({210: 38}, {strong.species: frozenset({210})}))
+                   ({210: 38}, {strong.species: frozenset({210})}), lacks)
     assert [p['trainee_key'] for p in full] == [identity(asdict(weak))]
 
 

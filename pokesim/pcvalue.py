@@ -476,6 +476,31 @@ def gives(row):
     return (row.status == 'spare' or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
 
 
+def worth_levels(rated, entry, stages, role):
+    """Whether the PC would keep the held ``entry`` once levels made it each species of ``stages``, the
+    Pokédex numbers of the evolutions ahead, or its own with none left. ``rated`` is the PC as the next
+    release rates it (rate).
+
+    Training asks this before it picks a copy. An only copy of an early stage is a floor, but it evolves into
+    a species with a better copy and is a spare there. The PC let such copies go, the empty early stage was
+    caught again and the levels were spent again. A training project ends every ten levels, so each stage
+    counts, not only the last. A copy kept only as 'Trained' still goes once the spares are gone, so it
+    counts as leaving.
+
+    A training project's own role ends with it. ``role`` says whether another plan relies on the copy."""
+    if rated.unrated:
+        return True
+    for dex in stages:
+        moved = replace(entry, slot=INCOMING, group=group(dex, entry.dvs), role=role)
+        needed = copies_needed(rated.held - Counter([entry.dex]) + Counter([dex]), rated.inputs)
+        peers = [row.entry for row in rated if row.entry is not entry and row.entry.group == moved.group]
+        # First, as the levels put it ahead of an equal copy.
+        row = _rate([moved, *peers], rated.inputs, needed)[0]
+        if row.status == 'spare' or row.status == 'kept' and row.reason == 'Trained':
+            return False
+    return True
+
+
 def worth(rows, *, missing=False, headroom=None, active_box=None, room=None, story=False):
     """The one worth call for a new copy, the last of ``rows``: the PC rated as the next release rates
     it. The copy may be a phantom whose DVs are not rolled yet, as a return or a gift is before it

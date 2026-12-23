@@ -623,6 +623,39 @@ def test_only_an_upgrade_may_take_the_reserved_slot():
     assert not pcvalue.worth(rows, room=pcvalue.UPGRADE_RESERVE).keep
 
 
+def test_levels_are_worth_it_only_for_a_copy_the_pc_keeps_at_every_stage_ahead():
+    young, best = mon(16, (0, 0)), mon(18, (0, 1), level=100, dvs=(15,) * 5)
+    # With no copy of the later stages held, the raised copy is their floor.
+    assert pcvalue.worth_levels(rate([young], TABLE), young, [17, 18], False)
+    # The only copy of its stage becomes a spare under the better one held at the last stage.
+    rows = rate([young, best], TABLE)
+    assert rows[0].status == 'floor'
+    assert not pcvalue.worth_levels(rows, young, [17, 18], False)
+    assert pcvalue.worth_levels(rows, young, [17], False)
+    assert not pcvalue.worth_levels(rows, young, [18, 17], False)
+    # A copy a plan relies on keeps its role at the later stage, and so does one the owner keeps.
+    assert pcvalue.worth_levels(rows, young, [17, 18], True)
+    kept = mon(16, (0, 0), locked=True)
+    assert pcvalue.worth_levels(rate([kept, best], TABLE), kept, [17, 18], False)
+
+
+def test_a_copy_kept_only_for_its_training_is_not_worth_more_levels():
+    # The more trained copy takes the species' one Trained floor. The other goes once the spares are gone.
+    young = mon(16, (0, 0))
+    worked = Entry(**{**vars(young), 'stat_exp': (30000,) * 5})
+    best = Entry(**{**vars(mon(18, (0, 1), level=100, dvs=(15,) * 5)), 'stat_exp': (60000,) * 5})
+    at_last_stage = rate([Entry(**{**vars(worked), 'group': (18, 0)}), best], TABLE)[0]
+    assert (at_last_stage.status, at_last_stage.reason) == ('kept', 'Trained')
+    assert not pcvalue.worth_levels(rate([worked, best], TABLE), worked, [18], False)
+
+
+def test_a_pc_that_could_not_be_rated_stops_no_training():
+    young = mon(16, (0, 0))
+    rows = rate([young, mon(18, (0, 1), dvs=(15,) * 5)], TABLE)
+    rows.unrated = True
+    assert pcvalue.worth_levels(rows, young, [18], False)
+
+
 def test_a_missing_entry_takes_the_reserved_slot_only_when_a_release_can_follow():
     reserve = pcvalue.UPGRADE_RESERVE
     rows = rate([*ONLY_COPIES, mon(99, (-1, 0))], TABLE)
