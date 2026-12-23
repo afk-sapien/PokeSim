@@ -207,9 +207,9 @@ def run_replays(env, junit):
     """Replays every private scenario in one pytest run under the heavy load gate and returns its exit code."""
     env = {'POKESIM_LOAD_GATE_MEMORY': REPLAY_MEMORY, **env, 'POKESIM_SCENARIO_TESTS': '1',
            'POKESIM_SCENARIOS': str(scenarios_dir())}
-    # One fixture plays every replay before the first test ends, about 11 minutes and longer with each replay
-    # added, so the run's stall limit sits 5 minutes under the timeout in place of its 15 minute default. A hang
-    # then prints its stacks before the timeout ends the run.
+    # The replay pool ends a hung replay after 20 minutes and names it, so the run's stall limit sits above that
+    # in place of its 15 minute default, and 5 minutes under the timeout. A hang of the pool itself then prints
+    # its stacks before the timeout ends the run.
     command = ['timeout', f'{REPLAY_MINUTES}m', 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable,
                '-m', 'pytest', '-q', '-rfs', '-n', '0', '-p', 'no:cacheprovider', '--stall-minutes',
                str(REPLAY_MINUTES - 5), f'--junitxml={junit}', f'tests/test_scenarios.py::{REPLAY}']

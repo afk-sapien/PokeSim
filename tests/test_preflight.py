@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from pokesim.scenarios import HANDOFF_SECONDS
 from tools import preflight
 
 pytestmark = pytest.mark.linux_host
@@ -156,15 +157,15 @@ def test_prepared_gen2_data_always_goes_through_its_helper(tmp_path, monkeypatch
     assert calls == [[preflight.sys.executable, str(tmp_path / 'tools' / 'prepare_gen2_test_data.py'), str(prepared)]]
 
 
-def test_the_replay_run_stalls_out_after_the_default_and_before_its_timeout(tmp_path, monkeypatch):
-    # One fixture plays every replay before any test ends, for longer than the run's 15 minute stall default.
+def test_the_replay_run_stalls_out_after_a_hung_replays_limit_and_before_its_timeout(tmp_path, monkeypatch):
+    # The replay pool names a replay that hangs for 20 minutes, which the run's 15 minute stall default would cut off.
     calls = []
     monkeypatch.setattr(preflight.subprocess, 'run', lambda command, **_: calls.append(command) or
                         subprocess.CompletedProcess(command, 0))
     assert preflight.run_replays({}, tmp_path / 'junit.xml') == 0
     command, = calls
     stall = float(command[command.index('--stall-minutes') + 1])
-    assert 15 < stall < float(command[1].removesuffix('m'))
+    assert 2 * HANDOFF_SECONDS / 60 < stall < float(command[1].removesuffix('m'))
 
 
 def test_the_ladder_gate_and_the_replays_wait_for_the_memory_they_need(tmp_path, monkeypatch):

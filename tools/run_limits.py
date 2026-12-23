@@ -1,7 +1,7 @@
 """Ends a test run that stops making progress or runs too long, so a hang cannot sit for hours unseen.
 
-No test finishing for --stall-minutes (default 15) after collection ends, or the whole run passing
---wall-minutes (default 60), ends the run. It prints each test still running with its worker and how long it
+No test or private replay finishing for --stall-minutes (default 15) after collection ends, or the whole run
+passing --wall-minutes (default 60), ends the run. It prints each test still running with its worker and how long it
 has run, and the Python stacks of every thread in the main process and in each xdist worker, then interrupts
 the run as Ctrl-C would. 0 turns a limit off.
 
@@ -10,7 +10,7 @@ only the test it was running.
 
 A crashed worker is not replaced (--max-worker-restart=0 in pyproject), so a segfault ends the run with its
 crash text. One test has no time limit of its own: the private replays play in one fixture setup of about 11
-minutes, so a run of only the replays, as preflight's, passes its own --stall-minutes.
+minutes, which calls progress() for each replay that ends.
 """
 from collections import deque
 import contextlib
@@ -18,6 +18,7 @@ import faulthandler
 import os
 import signal
 import sys
+import tempfile
 import threading
 # Taken once here, since a test may replace the time module's clock and sleep with fakes for the whole process.
 from time import monotonic, sleep
@@ -28,12 +29,21 @@ import pytest
 RECENT = 20
 # A worker writes its stacks when the main process sends it this signal. Windows has no such signal.
 DUMP = getattr(signal, 'SIGUSR1', None)
+# Names the file progress() adds a byte to, which the xdist workers get from the main process.
+PROGRESS = 'POKESIM_RUN_PROGRESS'
+
+
+def progress():
+    """Counts as a finished test for the stall limit, for a fixture that does many tests' work in one setup."""
+    if path := os.environ.get(PROGRESS):
+        with contextlib.suppress(OSError), open(path, 'ab') as file:
+            file.write(b'.')
 
 
 def pytest_addoption(parser):
     group = parser.getgroup('run limits')
     group.addoption('--stall-minutes', type=float, default=15.0,
-                    help='end the run when no test finishes for this many minutes, 0 for no limit')
+                    help='end the run when no test or replay finishes for this many minutes, 0 for no limit')
     group.addoption('--wall-minutes', type=float, default=60.0,
                     help='end the run after this many minutes, 0 for no limit')
 
@@ -57,6 +67,9 @@ class Limits:
         self.start = monotonic()
         # The stall clock starts when collection ends, so a slow collection cannot end the run before any test.
         self.progress = None
+        self.folder = tempfile.TemporaryDirectory(prefix='run-limits-')
+        self.replays = os.environ[PROGRESS] = os.path.join(self.folder.name, 'progress')
+        self.replayed = 0
         self.running = {}
         self.recent = {}
         self.workers = False
@@ -108,8 +121,11 @@ class Limits:
         while True:
             sleep(1)
             now = monotonic()
+            with contextlib.suppress(OSError):
+                if (replayed := os.stat(self.replays).st_size) != self.replayed:
+                    self.replayed, self.progress = replayed, now
             if self.stall and self.progress is not None and now - self.progress > self.stall:
-                return self.stop(f'no test finished in {self.stall / 60:g} minutes')
+                return self.stop(f'no test or replay finished in {self.stall / 60:g} minutes')
             if self.wall and now - self.start > self.wall:
                 return self.stop(f'the run passed its {self.wall / 60:g} minute limit')
 
