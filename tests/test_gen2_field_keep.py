@@ -135,6 +135,33 @@ def test_a_deposit_stores_an_egg_brought_to_hatch_before_the_only_waterfall_memb
     assert stored.egg, f'stored species {stored.species}'
 
 
+def test_a_trade_stores_an_egg_while_its_partner_keeps_the_hatching_trip_waiting(data):
+    """Two brought eggs, a trip that still fills the party, and a copy the Stone show claimed. The trip waits for
+    the trade's boxed partner, so it cannot fetch the egg back, but the egg stayed and Kingler went in its place."""
+    from pokesim.gen2 import npc_trades
+    from pokesim.gen2.breeding import egg_key
+    from pokesim.gen2.policy import Goal, Policy
+    from pokesim.gen2.release import STONE_SHOW_CLAIM, claim
+    policy = Policy(data, seed=1, starter='cyndaquil')
+    party = [member(CHARIZARD, 100, (52, 10, 45, 7), 1), member(KINGLER, 40, (SURF, WHIRLPOOL, 11, 12), 2),
+             member(SEAKING, 30, (WATERFALL, 64, 48, 30), 3), member(PIDGEOT, 40, (33,), 4),
+             *(member(PIDGEY, 5, (33,), 10 + i) for i in range(2))]
+    for row in party[4:]:
+        row.egg, row.friendship = True, 20
+    snapshot = SimpleNamespace(party=tuple(party), stored=(member(BELLSPROUT, 12, (22,), 20, box=0, position=0),),
+                               items=(), pockets={'items': [], 'balls': []}, daycare=(None, None), egg_ready=False,
+                               owned=set(range(1, 252)) - {95, PIDGEY}, money=50000, box_counts=(1,) + (5,) * 13,
+                               active_box=0, badges=65535, map=data.map_ids['ECRUTEAK_POKECENTER_1F'], x=1, y=1,
+                               can_catch=True, hall_of_fame_count=3, event=owns(SURF, WHIRLPOOL, WATERFALL))
+    policy.collection.update(hatching=[egg_key(row) for row in party[4:]], hatch_fill=True, npc_trade=1)
+    claim(policy.collection, STONE_SHOW_CLAIM, party[3])
+    policy.goal = Goal('collection_npc_trade_pc', 'PC', 'ECRUTEAK_POKECENTER_1F', 1, 1, 'up')
+    assert npc_trades.arrive(policy, snapshot) == 'a'
+    assert policy.menu.operation == 'DEPOSIT'
+    stored = snapshot.party[policy.menu.slot]
+    assert stored.egg, f'stored species {stored.species}'
+
+
 @pytest.mark.parametrize('eggs,filling,egg_goes', [(2, True, False), (2, False, True), (3, True, True)],
                          ids=['the trip would fetch it back', 'the trip is over', 'the party has all its eggs'])
 def test_an_egg_stays_past_an_hm_member_only_while_the_hatching_trip_fills_the_party(data, eggs, filling, egg_goes):

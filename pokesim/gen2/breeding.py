@@ -300,10 +300,13 @@ def put_away_rank(policy, snapshot, team, mon, owned):
     then an egg brought out to hatch, then a member by the field moves only it knows (field_keep). The egg goes
     before the HM member because it makes one round trip, while that member would be swapped without end. While
     the hatching trip still fills the party it would fetch the egg back too, so the egg stays most until then.
+    A trade's boxed partner keeps that trip waiting (hatching), so the egg may go meanwhile.
     """
+    from .npc_trades import partner_waits
     refetched, sole = field_keep(policy.data, team, mon, owned)
     stays = carried(policy, snapshot, mon)
-    filling = policy.collection.get('hatch_fill') and sum(row.egg for row in team) < HATCH_BATCH
+    filling = (policy.collection.get('hatch_fill') and sum(row.egg for row in team) < HATCH_BATCH
+               and not partner_waits(policy, snapshot))
     return stays and (not mon.egg or bool(filling)), refetched, stays, sole
 
 
