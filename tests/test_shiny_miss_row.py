@@ -8,7 +8,6 @@ see the battle begin, such as one started by a worker restart inside the battle,
 Ball goes to a shiny last, and only once no legendary is still missing.
 """
 from dataclasses import replace
-import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -260,22 +259,13 @@ def test_no_left_row_when_the_battle_ended_another_way(case):
     assert len(rows(emu)) == (case == 'notice')
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def gen2_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
-
-
-def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(gen2_data, monkeypatch):
+def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(real_data, monkeypatch):
     from battle_fakes import fight
     from test_shiny_ends_battle import gen2_memory
 
     from pokesim.gen2 import release
     from pokesim.gen2.policy import Policy
-    data = gen2_data
+    data = real_data
     monkeypatch.setattr(release, 'reserve_allows', lambda *args: False)
     policy = Policy(data)
     policy.battle_task = lambda task, snapshot, mem: SimpleNamespace(button=task.key())
@@ -322,8 +312,8 @@ def gen2_rows(emu):
     return [call[0][0] for call in emu._event.call_args_list]
 
 
-def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(gen2_data):
-    emu, met = gen2_met(gen2_data)
+def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data):
+    emu, met = gen2_met(real_data)
     over = later(met, 600, in_battle=0, enemy_shiny=False)
     assert not emu._report_missed_shiny(over)
     assert gen2_rows(emu) == []
@@ -333,13 +323,13 @@ def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(gen2_data):
     assert 'Bag when met: 3 balls and 0 Master Balls.' in event.body and 'Battle id 7000.' in event.body
 
 
-def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(gen2_data):
+def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(real_data):
     # The battle mode clears first, then the party's hit points show the blackout under the whited-out text,
     # then the party is healed and warped (planning.losses.LastBattle).
-    emu, met = gen2_met(gen2_data)
+    emu, met = gen2_met(real_data)
     cleared = later(met, 600, in_battle=0, enemy_shiny=False)
     fainted = later(cleared, 60, all_fainted=True)
-    healed = later(fainted, 300, all_fainted=False, map=gen2_data.map_ids['ROUTE_34'] + 1)
+    healed = later(fainted, 300, all_fainted=False, map=real_data.map_ids['ROUTE_34'] + 1)
     for snapshot in (cleared, fainted, healed, later(healed, 60, x=6)):
         emu._report_missed_shiny(snapshot)
     assert gen2_rows(emu) == []

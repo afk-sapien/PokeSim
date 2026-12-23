@@ -1,14 +1,13 @@
 """The collection's phase names the rung the ladder picked, whatever a rung that offered nothing wrote."""
 import json
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from pokesim.gen2 import collection, ledger, npc_trades
 from pokesim.gen2.collection import Rungs, journey
-from pokesim.gen2.data import GameData
 from pokesim.gen2.policy import Goal
+from tests.game_data import gen2_game
 
 OFFER = Rungs.offer
 # No clock bytes, so the decision has no clock wait to weigh.
@@ -17,10 +16,7 @@ MEM = SimpleNamespace(memory=None)
 
 @pytest.fixture(scope='module')
 def data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 @pytest.fixture(autouse=True)

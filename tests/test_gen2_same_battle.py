@@ -5,7 +5,6 @@ battle's start inside the battle, so the next reload's save from before the trou
 through it, and the saves from before it rotated out.
 """
 import logging
-import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -13,10 +12,10 @@ from unittest.mock import Mock
 import pytest
 
 from pokesim import config
-from pokesim.gen2.data import GameData
 from pokesim.play_clock import PlayClock
 from pokesim.runtime.reload import FRAMES_PER_SECOND
 from pokesim.runtime.supervision import HOLD, MAX_RELOADS, NEVER_ENDED, RELOAD, Rung, Supervisor
+from tests.game_data import gen2_game
 
 LIMIT = config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
 START = 2_034_258_000
@@ -25,10 +24,7 @@ TACKLE = 33
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def wild(real_data, **extra):

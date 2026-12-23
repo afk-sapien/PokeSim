@@ -1,4 +1,3 @@
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -21,13 +20,7 @@ def hm_party(last):
             member(173, SURF, 34, STRENGTH), member(56, WHIRLPOOL, WATERFALL, 156), last)
 
 
-@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
-def test_the_protected_field_moves_are_the_seven_hms_in_every_version(version):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, version)
+def test_the_protected_field_moves_are_the_seven_hms_in_every_version(data):
     hms = {'CUT', 'FLY', 'SURF', 'STRENGTH', 'FLASH', 'WHIRLPOOL', 'WATERFALL'}
     assert all('HM_' + name in data.items for name in hms)
     moves = {CUT, FLY, SURF, STRENGTH, FLASH, WHIRLPOOL, WATERFALL}

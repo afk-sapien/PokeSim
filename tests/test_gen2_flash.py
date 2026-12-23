@@ -1,7 +1,4 @@
-import os
 from types import SimpleNamespace
-
-import pytest
 
 from pokesim.gen2 import flash
 from pokesim.gen2.menus import FieldMove
@@ -43,15 +40,6 @@ def test_flash_is_not_used_where_it_is_lit_or_cannot_be_used():
 def test_a_party_without_flash_walks_the_cave_dark():
     assert flash.task(policy(), snapshot(party=(mon(33, 45),))) is None
     assert flash.task(policy(), snapshot(party=(mon(33), mon(flash.FLASH, egg=True)))) is None
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def test_dark_maps_come_from_the_map_palette(real_data):

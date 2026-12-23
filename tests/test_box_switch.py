@@ -5,7 +5,6 @@ four free slots across its boxes: the active box was full, the switch waited for
 to the first box with one slot, which the next catch filled. The box layout below is that run's.
 Gen I has the same box rule, so both generations switch early and to the roomiest box.
 """
-import os
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -13,13 +12,13 @@ import pytest
 
 from battle_fakes import fight
 from pokesim.gen2 import collection
-from pokesim.gen2.data import GameData
 from pokesim.gen2.menus import ChangeBox
 from pokesim.gen2.policy import Goal
 from pokesim.policies.battle import choose_battle
 from pokesim.runtime.policy import PolicyContext
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.strategy_data import ITEMS
+from tests.game_data import gen2_game
 from test_box_capacity import full_box
 from test_strategy import menu, mon
 
@@ -81,10 +80,7 @@ def test_gen2_a_full_party_switches_boxes_before_the_last_slot_fills(monkeypatch
 
 @pytest.fixture(scope='module')
 def gold():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 def _lead():

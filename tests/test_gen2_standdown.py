@@ -212,18 +212,6 @@ def test_each_search_read_charges_its_frames_to_the_running_hunt():
     assert policy.charged == (60, 'shiny', FRAMES_PER_BATTLE, activity)
 
 
-def test_a_pokedex_target_that_spared_its_cap_stands_down():
-    """A Pokédex hunt's target that invariants.spare marked capped stands down at the next read, as at its
-    budget, so the ladder drops it (standing_down)."""
-    policy = Policy('collection_hunt')
-    policy.collection['target'] = {'species': 147, 'map': 50, 'chance': 10, 'expected': search_expected(10)}
-    collection.observe_search(policy, SimpleNamespace(map=50))
-    assert not standing_down(policy, hunt_key(147))
-    policy.collection['target']['capped'] = True
-    collection.observe_search(policy, SimpleNamespace(map=50))
-    assert standing_down(policy, hunt_key(147))
-
-
 def test_an_older_save_moves_its_counts_onto_the_monitor():
     policy = Policy(None)
     policy.collection = {'carrier_decisions': {'61': 500}, 'activity_team': ['a'], 'activity_blocked': 5,

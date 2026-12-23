@@ -6,9 +6,9 @@ import pytest
 
 from pokecore.gen2 import maps as ice
 from pokecore.gen2 import memory_map as ice_memory
-from pokesim.gen2.data import GameData
 from pokesim.gen2.navigation import Navigator
 from pokesim.gen2.policy import Policy
+from tests.game_data import gen2_game
 from tools.check_gen2_ice import reachable
 
 ICE, DOOR, WALL, FLOOR = 0x23, 0x72, 0x07, 0x00
@@ -141,10 +141,9 @@ def test_a_walk_waits_out_a_slide(tile, turning, button):
 
 @pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
 def real(request):
-    cartridges, directory = os.environ.get('GEN2_CARTRIDGE_DIR'), os.environ.get('GEN2_DATA_DIR')
-    if not cartridges or not directory:
+    if not os.environ.get('GEN2_CARTRIDGE_DIR'):
         pytest.skip('Set GEN2_CARTRIDGE_DIR and GEN2_DATA_DIR to local Gen II files')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def test_every_ice_map_can_be_crossed_once_its_puzzle_is_solved(real):

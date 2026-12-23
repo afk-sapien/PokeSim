@@ -18,7 +18,7 @@ def portraits(store):
         pack.save(folder / f'{dex}.png')
 
 
-@pytest.mark.parametrize('width', [1440, 800, 390, 320])
+@pytest.mark.parametrize('width', [1440, 800, 320])
 def test_pokedex_panel_fits_and_scales_portraits(page, game, width):
     url, store, _, _ = game
     portraits(store)

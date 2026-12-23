@@ -1,6 +1,5 @@
 """The Gen II collection rungs: each offers its goal to the decide pipeline as its own source."""
 import inspect
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +9,7 @@ from pokesim.gen2.collection import ERRAND_FRAMES, INTERRUPT_FRAMES, MAP_FRAMES,
 from pokesim.planning import decide, values
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.planning.pin import Pin
+from tests.game_data import gen2_game
 
 
 def goal(key, map_name='HERE'):
@@ -232,11 +232,7 @@ def test_a_hunt_with_no_tile_stands_down_instead_of_timing_a_retry(monkeypatch):
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def test_a_checkpoint_keeps_the_running_rung_so_cutting_in_still_pays(real_data):

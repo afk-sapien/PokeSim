@@ -1,19 +1,9 @@
 """Day Care breeding keeps gift and static families coming once their one copy is in hand."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.gen2.policy import Goal
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture(autouse=True)

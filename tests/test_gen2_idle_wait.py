@@ -1,17 +1,7 @@
 """A Gen II run waiting on the cartridge clock keeps busy, and filler work cannot repeat a failure forever."""
-import os
 from types import SimpleNamespace
 
 import pytest
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def guard(*, waiting, still=False, stuck_frame=None, spared=0, kept=0):

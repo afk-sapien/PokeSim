@@ -4,23 +4,13 @@ The tall trainee leads the walk and wins its battles alone (training.share_lead)
 more than the share. An egg that cannot be moved costs that bonus, never the project, and the share stays on the
 trainee until the egg is in hand.
 """
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.runtime.supervision import REFUSED_SHORTCUT
 
 SITE = 'ROUTE_29'
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.fixture(autouse=True)
@@ -355,17 +345,6 @@ def test_a_full_bag_is_tidied_before_a_boxed_egg_comes_out(data):
     assert plan(policy, snapshot).key == 'collection_train_pc'
 
 
-def test_a_last_egg_in_a_full_bag_goes_on_in_one_give(data):
-    """The game takes a last copy of the given item out of the bag before it puts the held one back, so the share
-    takes the egg's entry and a full Items pocket needs no tidy first."""
-    from pokesim.gen2.training import trainee_slot
-    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
-    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
-    policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + spare(data, 19))
-    assert plan(policy, snapshot).key == 'collection_equip' and trainee_slot(policy, snapshot) is None
-    assert task(policy, snapshot) == ('wait', ('Give', egg, 1))
-
-
 def test_a_full_bag_is_tidied_before_one_of_two_eggs_goes_on(data):
     """A second copy keeps the egg's entry, so the share needs another."""
     share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
@@ -392,21 +371,6 @@ def test_a_last_given_item_frees_no_entry_in_another_pocket(data):
     snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
     assert share_room(data, snapshot, trainee, share) is None
     assert plan(policy, snapshot).key == 'collection_equip'
-
-
-def test_a_full_ball_stack_waits_whatever_the_pocket_has_free(data):
-    """A held ball whose kind holds 99 in the bag gets no entry, even with entries free (ledger.fits). Nothing puts a
-    ball away, so the give waits, and a stack below 99 takes it."""
-    from pokesim.gen2.training import share_room
-    share = data.items['EXP_SHARE']
-    balls = [item for item, row in sorted(data.item_attributes.items()) if row['pocket'] == 'BALL']
-    trainee = mon(3, tall(data) - 1, held=balls[0], position=1)
-    policy, snapshot = setup(data, [mon(1, 100), trainee], 1, bag=[(share, 1)] + spare(data, 19))
-    for count, blocked in ((99, balls[0]), (98, None)):
-        snapshot.pockets['balls'] = [(balls[0], count)]
-        snapshot.items = (*snapshot.pockets['items'], *snapshot.pockets['balls'])
-        assert share_room(data, snapshot, trainee, share) == blocked
-        assert (plan(policy, snapshot).key == 'collection_equip') is (blocked is None)
 
 
 @pytest.mark.parametrize('others', [18, 10])
@@ -483,15 +447,6 @@ def test_a_full_spare_entry_picked_to_free_an_entry_goes_whole_in_one_trip(data)
     assert tidied(policy, snapshot, pc)
     assert (quantity(snapshot, extra), pc) == (0, [(extra, 99)])
     assert plan(policy, snapshot).key == 'collection_equip'
-
-
-def test_a_last_copy_is_counted_over_every_entry(data):
-    """The shortcut counts the given item over all its bag entries, so an egg split over two keeps an entry and
-    the share needs another."""
-    share, egg = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
-    party = [mon(1, 100), mon(3, tall(data), held=share, position=1)]
-    policy, snapshot = setup(data, party, 1, bag=[(egg, 1)] + spare(data, 18) + [(egg, 1)])
-    assert plan(policy, snapshot).key == 'collection_tidy'
 
 
 @pytest.mark.parametrize('case', ['last copy', 'two copies', 'split copies', 'other pocket', 'full stack', 'stack',

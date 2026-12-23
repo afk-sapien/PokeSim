@@ -5,7 +5,6 @@ to prepare its Pokémon for this trade". Gold held six in the party and 280 in t
 the cartridge refuses to release, one copy of nearly every species and five Snorlax holding Leftovers.
 Releasing never let a held item go, so nothing was spare and Gen II preparation gave up.
 """
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -66,18 +65,9 @@ def test_a_shiny_and_the_rarest_copy_stay_while_a_plain_one_goes():
     assert spares(full([shiny, perfect, egg])) == []
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def gen2_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
-
-
-def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(gen2_data):
+def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     from pokesim.gen2.policy import Policy
-    policy = Policy(gen2_data, seed=1, starter='chikorita')
+    policy = Policy(real_data, seed=1, starter='chikorita')
     snapshot = gold_like()
     weakest, middle, best = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
     # Six in the party and every box full, so the Leftovers can never come off. The spares may go with

@@ -6,7 +6,6 @@ generation fills and the other leaves out, None or empty fails the test unless t
 below names it with a reason.
 """
 from dataclasses import replace
-import os
 import time
 from types import SimpleNamespace
 
@@ -16,6 +15,7 @@ from fastapi.testclient import TestClient
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from pokesim.web.app import create_app
+from tests.game_data import gen2_game
 
 ROUTES = {'state': '/api/state', 'statistics': '/api/statistics', 'activity': '/api/statistics/activity'}
 
@@ -141,11 +141,7 @@ def test_gaps_name_the_key_path_and_the_generation_that_lacks_it():
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def gen2_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def common(emu, store):

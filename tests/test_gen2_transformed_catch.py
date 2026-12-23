@@ -1,22 +1,10 @@
 """A wild Ditto that used Transform shows the copied species and DVs, and a throw still catches a Ditto
 with its own DVs, so every catch rule judges the Ditto."""
-import os
 from types import SimpleNamespace
 
-import pytest
-
 from battle_fakes import reading
-from pokesim.gen2.data import GameData
 
 RAIKOU, ENTEI, DITTO = 243, 244, 132
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def policy_for(data):

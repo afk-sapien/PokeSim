@@ -1,18 +1,8 @@
 """Fly still reaches a visited town when no walking route to it exists."""
 from dataclasses import dataclass
-import os
 from types import SimpleNamespace
 
 import pytest
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 @dataclass(frozen=True)

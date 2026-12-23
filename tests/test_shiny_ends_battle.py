@@ -61,15 +61,6 @@ def test_gen1_a_catch_target_that_can_end_the_battle_gets_a_ball_first(target, e
     assert snapshot.items[choice.index][0] in balls, choice
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def gen2_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
-
-
 def gen2_memory(enemy):
     """A fake memory that answers the wild foe's moves, PP and stats by symbol name."""
     words = {'wEnemyMonHP': enemy['hp'], 'wEnemyMonMaxHP': enemy['hp'],
@@ -83,13 +74,12 @@ def gen2_memory(enemy):
 
 @pytest.mark.parametrize('effects', (('EFFECT_FORCE_SWITCH', 'EFFECT_TELEPORT'), ('EFFECT_SELFDESTRUCT',)))
 @pytest.mark.parametrize('target', (*TARGETS, 'returned'))
-def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(gen2_data, target, effects,
+def test_gen2_a_catch_target_that_can_end_the_battle_gets_the_best_ball_first(data, target, effects,
                                                                               monkeypatch):
     from battle_fakes import fight
 
     from pokesim.gen2 import release
     from pokesim.gen2.policy import Policy
-    data = gen2_data
     policy = Policy(data)
     if target == 'returned':
         # A returned species comes back for a better copy, which the PC would keep.

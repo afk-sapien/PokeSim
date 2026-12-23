@@ -2,6 +2,8 @@
 
 layout_audit.js walks the visible DOM and reports sideways page scroll, boxes that spill or are
 clipped, text that does not fit, overlapping siblings, uneven cards in one row and small tap targets.
+The same page load is scanned for accessibility at three of the sizes, as test_accessibility.py describes.
+One failure lists both kinds of finding.
 
 Set LAYOUT_AUDIT_REPORT to a folder to collect the whole backlog instead of failing on the first
 page. Each test then writes its violations and screenshots there, and report.json plus summary.md
@@ -18,7 +20,7 @@ import time
 from PIL import Image
 import pytest
 
-from conftest import SyntheticEmulator, serve
+from conftest import SyntheticEmulator, serve, settle
 from pokesim import config
 from pokesim.activity_ledger import KEY as LEDGER, increment
 from pokesim.app.manager import Manager, create_app as create_library
@@ -29,6 +31,7 @@ from pokesim.statistics import StatisticsTracker
 from pokesim.store import Store
 from pokesim.web import trading
 from pokesim.web.app import create_app
+import test_accessibility as accessibility
 from test_flows import expect
 from test_trading_tabs import FROM, Library
 
@@ -203,15 +206,6 @@ def managed(page, url):
     return shelf
 
 
-def settle(page):
-    # Live pages poll and stream, so the network never goes quiet. Wait for fonts and pictures instead.
-    page.evaluate('() => document.fonts.ready')
-    page.wait_for_function('() => [...document.images].every(image => image.complete || image.loading === "lazy")')
-    page.wait_for_timeout(300)
-    page.evaluate('''() => document.getAnimations().forEach(animation => {
-      try { animation.finish() } catch (_) { animation.cancel() } })''')
-
-
 def audit(page, name, width, root=None):
     settle(page)
     found = page.evaluate(AUDIT, {'allow': [{'types': entry['types'], 'selector': entry['selector']} for entry in ALLOW],
@@ -238,10 +232,9 @@ def table(found):
     return '\n'.join(lines)
 
 
-def check(found):
-    if REPORT:
-        return
-    assert not found, table(found)
+def check(found, scanned):
+    problems = [table(found) if found and not REPORT else '', accessibility.failures(scanned)]
+    assert not any(problems), '\n\n'.join(filter(None, problems))
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -250,9 +243,13 @@ def summary():
         log = Path(REPORT) / 'violations.jsonl'
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text('', encoding='utf-8')
+    if accessibility.REPORT:
+        accessibility.start_report()
     yield
     if REPORT:
         write_summary(Path(REPORT))
+    if accessibility.REPORT:
+        accessibility.write_summary(Path(accessibility.REPORT))
 
 
 def write_summary(folder):
@@ -316,24 +313,26 @@ GAME_PAGES = [
 
 
 @pytest.mark.parametrize('name,path,ready', GAME_PAGES, ids=[row[0] for row in GAME_PAGES])
-def test_adventure_pages_have_clean_layout(page, adventure, name, path, ready):
+def test_adventure_pages_have_clean_accessible_layout(page, adventure, name, path, ready):
     url, _ = adventure
     managed(page, url)
-    found = []
+    found, scanned = [], []
     for width, height in WIDTHS:
         visit(page, width, height, f'{url}/games/{FROM}{path}', ready)
         found += audit(page, name, width)
-    check(found)
+        scanned += accessibility.scan_themes(page, name, width)
+    check(found, scanned)
 
 
-def test_event_page_has_clean_layout(page, adventure):
+def test_event_page_has_clean_accessible_layout(page, adventure):
     url, eid = adventure
     managed(page, url)
-    found = []
+    found, scanned = [], []
     for width, height in WIDTHS:
         visit(page, width, height, f'{url}/games/{FROM}/events/{eid}', '#rewind')
         found += audit(page, 'event', width)
-    check(found)
+        scanned += accessibility.scan_themes(page, 'event', width)
+    check(found, scanned)
 
 
 DIALOGS = [
@@ -344,16 +343,17 @@ DIALOGS = [
 
 
 @pytest.mark.parametrize('name,path,opener,dialog', DIALOGS, ids=[row[0] for row in DIALOGS])
-def test_adventure_dialogs_have_clean_layout(page, adventure, name, path, opener, dialog):
+def test_adventure_dialogs_have_clean_accessible_layout(page, adventure, name, path, opener, dialog):
     url, _ = adventure
     managed(page, url)
-    found = []
+    found, scanned = [], []
     for width, height in WIDTHS:
         visit(page, width, height, f'{url}/games/{FROM}{path}', opener)
         page.locator(opener).first.click()
         expect(page.locator(dialog)).to_be_visible()
         found += audit(page, name, width, root=dialog)
-    check(found)
+        scanned += accessibility.scan_themes(page, name, width, root=dialog)
+    check(found, scanned)
 
 
 LIBRARY_PAGES = [
@@ -369,10 +369,10 @@ LIBRARY_PAGES = [
 
 
 @pytest.mark.parametrize('name,path,ready,opener,dialog', LIBRARY_PAGES, ids=[row[0] for row in LIBRARY_PAGES])
-def test_library_pages_have_clean_layout(page, library, name, path, ready, opener, dialog):
+def test_library_pages_have_clean_accessible_layout(page, library, name, path, ready, opener, dialog):
     url, frame = library
     page.route('**/frame.jpg*', lambda route: route.fulfill(body=frame, content_type='image/jpeg'))
-    found = []
+    found, scanned = [], []
     for width, height in WIDTHS:
         visit(page, width, height, url + path, ready)
         if opener:
@@ -380,4 +380,5 @@ def test_library_pages_have_clean_layout(page, library, name, path, ready, opene
             if dialog:
                 expect(page.locator(dialog)).to_be_visible()
         found += audit(page, name, width, root=dialog)
-    check(found)
+        scanned += accessibility.scan_themes(page, name, width, root=dialog)
+    check(found, scanned)

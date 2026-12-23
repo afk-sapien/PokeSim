@@ -77,13 +77,13 @@ Every browser test fails at teardown on a console error, an uncaught page error,
 of 400 or above, or a failed request. A test that causes one on purpose declares it with
 `@pytest.mark.expected_errors(...)` or the `expected_errors` fixture, and each pattern must match.
 
-An axe-core scan in `tests/browser/test_accessibility.py` checks the same pages and dialogs at
-390, 1024 and 1440px in light and dark against WCAG 2.1 A and AA plus best practice. Serious and
-critical findings fail. Set `AXE_REPORT` to a folder to collect moderate, minor and undecided
-findings in `summary.md` and `report.json` without failing.
+The layout audit also runs the axe-core scan from `tests/browser/test_accessibility.py` on each
+page and dialog at 390, 1024 and 1440px, in light and dark, against WCAG 2.1 A and AA plus best
+practice. Serious and critical findings fail. Set `AXE_REPORT` to a folder to collect moderate,
+minor and undecided findings in `summary.md` and `report.json` without failing.
 
-CI splits the browser tests into four parallel jobs. Set `POKESIM_TEST_SHARD=2/4` to run one
-shard locally. Whole test modules are assigned to shards, and the shards together cover every
+CI splits the browser tests into four parallel jobs and the other tests into two. Set
+`POKESIM_TEST_SHARD=2/4` to run one shard locally. Whole test modules are assigned to shards, and the shards together cover every
 test exactly once. The same variable splits the native test suite across parallel jobs on the
 slower operating systems in the Python install workflow.
 
@@ -309,7 +309,7 @@ uv run --locked --extra dev python tools/preflight.py merge <pull request>
 
 It squash-merges the pull request's head, pinned so a later push is refused, with its title and
 number as the subject and its description as the body. It refuses a head without a passing report
-and a passing slow set. It first runs `tools/release.py check-gates --event pull_request --rerun` on
+and a passing slow set, except for a change of only pages, which needs no preflight. It also runs `tools/release.py check-gates --event pull_request --rerun` on
 the head's own CI runs, the gate that tag, publish and deploy also run. A job that got no runner is
 rerun once, and a job that ran and failed refuses the merge at once with its first FAILED line.
 

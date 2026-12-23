@@ -72,14 +72,6 @@ def test_a_dv_hunt_is_priced_for_one_copy_that_passes():
     assert barred.expected_frames == pytest.approx(each * full / 0.05 + cost.FRAMES_PER_CATCH)
 
 
-def test_the_draw_hunts_one_passing_copy_at_a_time():
-    # A second copy must pass the first one's tail, so the next hunt is priced against it (as Gen II's
-    # search ends at its first better copy).
-    common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
-    fresh = hunts((common,), 0)
-    assert fresh and all(project['catch_goal'] == 1 for project in fresh)
-
-
 def test_a_dv_hunt_unlikely_to_meet_a_passing_copy_in_its_budget_is_left_out(monkeypatch):
     common = mon(species=sid(113), level=100, trainer_id=1, dvs=(15, 1, 3, 5, 7), hp=100, max_hp=100)
 

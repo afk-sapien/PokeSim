@@ -1,21 +1,17 @@
 """The battle backstop: one input repeated with no turn passing escalates B, A, run (wild only), then switch."""
 import logging
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from battle_fakes import symbol_reads
-from pokesim.gen2.data import GameData
 from pokesim.runtime.policy import Action
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def member(**extra):

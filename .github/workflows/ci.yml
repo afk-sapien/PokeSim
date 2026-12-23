@@ -135,8 +135,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         python: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '["3.11", "3.12", "3.14"]' || '["3.12"]') }}
+        # Each half runs its own test modules. The checks after the tests run once, in the first half.
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -192,18 +195,22 @@ jobs:
       - run: uv run --locked pytest --ignore=tests/test_rom.py --ignore=tests/browser -q
         env:
           GEN2_DATA_DIR: ${{ runner.temp }}/gen2-data
+          POKESIM_TEST_SHARD: ${{ matrix.shard }}
       - name: Rollback check, a Rust-written Gen 1 state loads into PyBoy 2.7.0
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.12' && matrix.shard == '1/2'
         run: uv run --locked --with pyboy==2.7.0 pytest -q tests/test_pyboy_state_compat.py -rs
       - name: Live API smoke check against a server started here, with and without accounts
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.12' && matrix.shard == '1/2'
         run: |
           uv run --locked sh tools/smoke_server.sh accounts
           uv run --locked sh tools/smoke_server.sh none
-      - run: uv build
-      - run: python tools/check_install.py package
+      - name: Build the package and check its contents
+        if: matrix.shard == '1/2'
+        run: |
+          uv build
+          python tools/check_install.py package
       - name: Verify installation outside the source checkout
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.12' && matrix.shard == '1/2'
         # The release workflow checks the pinned pokecore release instead.
         run: python tools/check_install.py python-install --workspace-pokecore
   browser:

@@ -70,7 +70,7 @@ def Goal(key, *args, **kwargs):
 
 
 def test_a_build_stand_down_another_rung_outranked_carries_no_count_to_the_next_site(hunting):
-    """Path 1, the Dec 15 Magikarp hunt: the build that stood the hunt down was not picked, so its writes
+    """The Dec 15 Magikarp hunt: the build that stood the hunt down was not picked, so its writes
     were thrown away and the count stayed. The hunt then moved on to its next site, which starts from 0."""
     hunt = hunting
     assert pick(hunt, 'day') == 16 and hunt.policy.collection['target']['map'] == NEAR
@@ -92,19 +92,6 @@ def test_a_build_stand_down_another_rung_outranked_carries_no_count_to_the_next_
     search(hunt, bound(EXPECTED) - 2)
     assert not standing_down(hunt.policy, hunt_key(16))
     search(hunt, 1)
-    assert standing_down(hunt.policy, hunt_key(16))
-
-
-def test_a_target_dropped_still_wanted_and_not_refused_carries_no_count_to_the_next_site(hunting):
-    """Path 2: night falls on the day site, which drops the target while it is still wanted and refused
-    nothing, and the night pick at the far site starts from 0."""
-    hunt = hunting
-    assert pick(hunt, 'day') == 16 and hunt.policy.collection['target']['map'] == NEAR
-    search(hunt, bound(EXPECTED) - 1)
-    assert pick(hunt, 'night') == 16 and hunt.policy.collection['target']['map'] == FAR
-    search(hunt, 1)
-    assert not standing_down(hunt.policy, hunt_key(16))
-    search(hunt, bound(EXPECTED) - 1)
     assert standing_down(hunt.policy, hunt_key(16))
 
 

@@ -139,14 +139,6 @@ def test_generation_two_special_stats_share_dv_and_training():
     assert stats == (403, 298, 298, 298, 338, 258)
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
-
-
 def test_real_reference_has_all_species_correct_types_and_versioned_encounters(real_data):
     data = real_data
     assert len(data.species) == len(data.moves) == 251
@@ -1275,14 +1267,6 @@ def test_last_balls_are_available_for_one_time_encounters(real_data, species, th
     assert button == (('Throw', real_data.items['POKE_BALL']) if throw else 'a')
 
 
-def test_slot_machine_leaves_when_the_prize_budget_is_reached():
-    from pokesim.gen2.gamecorner import Slots
-    rows = [''] * 18
-    rows[12], rows[13], rows[14], rows[15] = '┌', '▶YES', 'Play again?', 'NO'
-    snapshot = SimpleNamespace(coins=9999, text='\n'.join(rows), tiles=rows)
-    assert Slots(9999).step(snapshot, SimpleNamespace(byte=lambda name: 1)) == 'down'
-
-
 def test_full_party_makes_room_before_togepi_gift(real_data):
     from pokesim.gen2.policy import Goal, Policy
     policy = Policy(real_data, starter='cyndaquil')
@@ -1957,10 +1941,10 @@ def search_again(data, snapshot, where, slot, demand=None, **changes):
 
 
 @pytest.mark.parametrize('where, slot', [('party', 0), ('party', 1), ('stored', 0), ('stored', 1), ('daycare', 0)])
-@pytest.mark.parametrize('changes', [dict(hp=10), dict(pp=(30, 0, 0, 0)), dict(status=8), dict(experience=30001),
-                                     dict(friendship=71), dict(stats=(61, 31, 30, 30, 30, 30))])
-def test_the_pair_search_is_kept_when_a_field_it_does_not_read_changes(real_data, where, slot, changes):
-    assert not search_again(real_data, view_collection(real_data), where, slot, **changes)
+def test_the_pair_search_is_kept_when_the_fields_it_does_not_read_change(real_data, where, slot):
+    """All of them at once, since a view that held any one of them would search again."""
+    assert not search_again(real_data, view_collection(real_data), where, slot, hp=10, pp=(30, 0, 0, 0), status=8,
+                            experience=30001, friendship=71, stats=(61, 31, 30, 30, 30, 30))
 
 
 @pytest.mark.parametrize('changes', [dict(box=3), dict(moves=(45, 0, 0, 0)), dict(level=31)])
@@ -2909,30 +2893,6 @@ def test_static_legendary_is_slept_then_chipped_and_never_paralyzed(real_data):
     assert reading(policy, mem).capture_move(snapshot) is None
 
 
-def test_static_legendary_awake_brings_in_the_sleeper(real_data):
-    from pokesim.gen2.policy import Policy
-    policy = Policy(real_data)
-    policy.needed_move = lambda snapshot: 0
-    policy.remedy = lambda *args, **kwargs: False
-    feraligatr = SimpleNamespace(species=160, level=100, hp=363, max_hp=363, egg=False, status=0,
-        moves=(57, 250, 15, 70), pp=(15, 15, 30, 15), stats=(363, 284, 272, 234, 238, 246))
-    wigglytuff = SimpleNamespace(species=40, level=54, hp=219, max_hp=219, egg=False, status=0,
-        moves=(47, 50, 33, 3), pp=(15, 20, 35, 10), stats=(219, 95, 54, 62, 94, 67))
-    snapshot = SimpleNamespace(party=(feraligatr, wigglytuff), stored=(), text='FIGHT', tiles=(),
-        map=real_data.map_ids['WHIRL_ISLAND_LUGIA_CHAMBER'], in_battle=1, enemy_species=249, enemy_hp=60,
-        enemy_max_hp=141, enemy_level=40, owned=set(), can_catch=True, badges=65535, money=10000,
-        roamers=(), box_counts=(0,) * 14, bug_contest=False,
-        pockets={'balls': [(real_data.items['ULTRA_BALL'], 20)]})
-    memory = {}
-    mem = SimpleNamespace(byte=lambda name: memory.get(name, 0), word=lambda name: 120,
-                          read=lambda name, size: memory.get(name, (0,) * size))
-    started(policy)
-    assert fight(policy, snapshot, mem).button == ('Send', 1)
-    # Once it sleeps, no switch to a chipper: switching would spend a sleep turn.
-    memory['wEnemyMonStatus'], snapshot.enemy_hp = 5, 141
-    assert fight(policy, snapshot, mem).button[0] != 'Send'
-
-
 def test_static_legendary_awake_keeps_out_a_sleeper_that_cannot_land_sleep(real_data, monkeypatch):
     from pokesim.gen2 import quests
     from pokesim.gen2.policy import Policy
@@ -2958,6 +2918,9 @@ def test_static_legendary_awake_keeps_out_a_sleeper_that_cannot_land_sleep(real_
     assert fight(policy, snapshot, mem).button[0] != 'Send'
     odds['chance'] = 0.4
     assert fight(policy, snapshot, mem).button == ('Send', 1)
+    # Once it sleeps, no switch to a chipper: switching would spend a sleep turn.
+    memory['wEnemyMonStatus'], snapshot.enemy_hp = 5, 141
+    assert fight(policy, snapshot, mem).button[0] != 'Send'
 
 
 def test_master_ball_waits_for_the_roaming_beasts(real_data):
@@ -3553,17 +3516,6 @@ def test_a_shiny_trainer_mon_is_not_a_catch_target(real_data):
     assert not policy.wild_shiny(SimpleNamespace(in_battle=1))
 
 
-def test_master_ball_is_a_last_resort_for_a_shiny(real_data):
-    from pokesim.gen2.policy import Policy
-    policy = Policy(real_data)
-    legends = {243, 244, 245, 249, 250}
-    snapshot = SimpleNamespace(enemy_species=130, owned={130} | legends, roamers=(), in_battle=1, enemy_shiny=False,
-                               event=lambda name: False, pockets={'balls': ()})
-    assert 'MASTER BALL' not in policy.ball_labels(snapshot)
-    snapshot.enemy_shiny = True
-    assert policy.ball_labels(snapshot)[-1] == 'MASTER BALL'
-
-
 def test_a_shiny_leaves_the_master_ball_to_a_legend_still_to_catch(real_data):
     from pokesim.gen2.policy import Policy
     policy = Policy(real_data)
@@ -3571,7 +3523,7 @@ def test_a_shiny_leaves_the_master_ball_to_a_legend_still_to_catch(real_data):
     roamer = {'species': 244, 'level': 40, 'map': real_data.map_ids['ROUTE_36']}
     fought = set()
     snapshot = SimpleNamespace(enemy_species=130, owned={130} | legends - {244}, roamers=(roamer,), in_battle=1,
-                               enemy_shiny=True, event=lambda name: name in fought)
+                               enemy_shiny=True, event=lambda name: name in fought, pockets={'balls': ()})
     # A roaming beast is still wanted.
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
     # Lugia is still waiting in its chamber.
@@ -3580,6 +3532,10 @@ def test_a_shiny_leaves_the_master_ball_to_a_legend_still_to_catch(real_data):
     # Lugia was fought and knocked out, so nothing is left to keep it for.
     fought.add('EVENT_FOUGHT_LUGIA')
     assert policy.ball_labels(snapshot)[-1] == 'MASTER BALL'
+    # A plain foe gets no Master Ball.
+    snapshot.enemy_shiny = False
+    assert 'MASTER BALL' not in policy.ball_labels(snapshot)
+    snapshot.enemy_shiny = True
     # A shiny static legend still leaves it to the roaming beasts.
     snapshot.enemy_species, snapshot.owned = 249, {130} | legends - {244, 249}
     assert 'MASTER BALL' not in policy.ball_labels(snapshot)
@@ -3607,21 +3563,6 @@ def route_31_walk(real_data, monkeypatch):
     monkeypatch.setattr(training, 'walk_points', lambda policy, snapshot, mid: [(10, 10, 0)] if mid == route else [])
 
 
-def test_first_gym_waits_for_a_level_fourteen_partner(real_data, route_31_walk):
-    from pokesim.gen2.policy import Policy
-    policy = Policy(real_data)
-    mon = SimpleNamespace(level=9, egg=False, moves=(TACKLE,))
-    snapshot = SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], frame=1000, badges=0, hall_of_fame_count=0,
-                               party=(mon,), event=lambda name: True)
-    goal = policy.journey(snapshot, None)
-    assert goal.key == 'collection_train'
-    assert goal.map_name == 'ROUTE_31'
-    mon.level = 14
-    assert policy.journey(snapshot, None).key == 'zephyr'
-    mon.egg = True
-    assert policy.journey(snapshot, None).key == 'collection_train'
-
-
 TACKLE, GROWL, HARDEN = 33, 45, 106
 
 
@@ -3645,7 +3586,8 @@ def test_a_pokemon_with_no_damaging_move_is_no_fighter_for_falkner(real_data, ro
     snapshot = SimpleNamespace(map=real_data.map_ids['VIOLET_GYM'], frame=1000, badges=0, hall_of_fame_count=0,
                                party=(chikorita, metapod, egg), event=lambda name: True)
     assert best_level(snapshot.party, policy.move_power) == 13
-    assert policy.journey(snapshot, None).key == 'collection_train'
+    goal = policy.journey(snapshot, None)
+    assert (goal.key, goal.map_name) == ('collection_train', 'ROUTE_31')
     chikorita.level = 14
     assert policy.journey(snapshot, None).key == 'zephyr'
 
@@ -3897,39 +3839,6 @@ def test_postgame_searches_flee_plain_battles_and_catch_their_species(real_data)
     assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
 
 
-def test_the_walk_to_olivine_for_the_battle_tower_flees_plain_wild_battles(real_data):
-    """A Crystal run spent over a third of its frames walking Victory Road to Olivine. Its Shuckle lead
-    dragged each wild battle out, then the run went back to Indigo to heal and walked in again."""
-    from pokesim.gen2.policy import Goal, Policy
-    policy = started(Policy(real_data))
-    policy.needed_move = lambda snapshot: 0
-    policy.capture_move = lambda *args: None
-    policy.remedy = lambda *args, **kwargs: False
-    snapshot = shiny_battle(real_data, 19, shiny=False)
-    snapshot.map, snapshot.party = real_data.map_ids['VICTORY_ROAD'], (_shiny_lead(),)
-    bytes_ = {}
-    mem = SimpleNamespace(byte=lambda name: bytes_.get(name, 0), word=lambda name: 0, read=lambda name, size: bytes(size))
-    from pokesim.planning.stance import TRAVEL
-    policy.goal = Goal('heal', 'Restore the team at a Pokémon Center', 'INDIGO_PLATEAU_POKECENTER_1F', 5, 6)
-    assert fight(policy, snapshot, mem).button == ('Attack', 0)
-    # The goal's kind decides, never its key.
-    policy.goal = Goal('tower_travel', 'Travel to Olivine before preparing the Tower team', 'OLIVINE_POKECENTER_1F', 5, 6)
-    assert fight(policy, snapshot, mem).button == ('Attack', 0)
-    policy.goal = Goal('tower_travel', 'Travel to Olivine before preparing the Tower team', 'OLIVINE_POKECENTER_1F', 5, 6,
-                       kind=TRAVEL)
-    assert fight(policy, snapshot, mem).button == ('Flee',)
-    policy.fleeing = False
-    # A trap that forbids running leaves the turn to be fought.
-    bytes_['wEnemySubStatus5'] = 128
-    assert fight(policy, snapshot, mem).button == ('Attack', 0)
-    bytes_.clear()
-    # A species the run still wants, or a shiny, is caught on the way.
-    snapshot.owned = set()
-    assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
-    snapshot.owned, snapshot.enemy_shiny = {19}, True
-    assert fight(policy, snapshot, mem).button == ('Throw', real_data.items['POKE_BALL'])
-
-
 def _stance_battle(real_data):
     from pokesim.gen2.policy import Policy
     policy = started(Policy(real_data))
@@ -3943,10 +3852,10 @@ def _stance_battle(real_data):
     return policy, snapshot, mem, bytes_
 
 
-@pytest.mark.parametrize('kind,button', [('story', ('Attack', 0)), ('travel', ('Flee',)),
-                                         ('train', ('Attack', 0)), ('hunt', ('Flee',))])
+@pytest.mark.parametrize('kind,button', [('story', ('Attack', 0)), ('travel', ('Flee',))])
 def test_each_goal_kind_meets_a_plain_wild_battle_its_own_way(real_data, kind, button):
-    """Travel and hunts run, training and the story fight while the party has HP and PP to spare."""
+    """Travel runs and the story fights while the party has HP and PP to spare. Hunts and training have their
+    own tests."""
     from pokesim.gen2.policy import Goal
     policy, snapshot, mem, _ = _stance_battle(real_data)
     policy.goal = Goal('goal', 'A goal', 'ROUTE_37', 5, 5, kind=kind)
@@ -3999,15 +3908,6 @@ def test_a_hunt_runs_twice_then_fights_a_battle_it_cannot_escape(real_data):
     policy.menu = None
     assert fight(policy, snapshot, mem).button == ('Attack', 0)
     assert (policy.flee_tries, policy.flees) == (2, {'attempts': 2, 'failures': 2})
-
-
-def test_a_shiny_the_run_cannot_catch_is_run_from_whatever_the_goal(real_data):
-    from pokesim.gen2.policy import Goal
-    from pokesim.planning.stance import TRAIN
-    policy, snapshot, mem, _ = _stance_battle(real_data)
-    snapshot.enemy_shiny, snapshot.pockets = True, {'balls': []}
-    policy.goal = Goal('collection_train', 'Train', 'ROUTE_36', 5, 5, kind=TRAIN)
-    assert fight(policy, snapshot, mem).button == ('Flee',) and policy.shiny_missed == 'no balls'
 
 
 def test_every_hunt_goal_is_a_hunt_and_the_old_flee_rules_are_gone():

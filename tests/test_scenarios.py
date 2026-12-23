@@ -17,6 +17,7 @@ from pokesim.scenarios import (MINUTE, W_BATTLE_MON_HP, W_BATTLE_MON_STATUS, W_P
 from pokesim.scenarios import cartridge as checkpoint_cartridge, gen1_variant
 from pokesim.strategy_data import ITEMS
 from replay_fakes import hangs
+from tests.game_data import gen2_game
 
 ROOT = Path(__file__).resolve().parents[1]
 # Private scenarios live under the data folder, which a worktree finds through DATA_DIR.
@@ -863,13 +864,9 @@ def test_each_generations_policy_counts_a_battle_its_hunt_met(tmp_path, monkeypa
         policy, target = StrategicPolicy(1), 46
         hunt = Goal('catch_paras', 'Catch Paras', 'Hunt it', kind=HUNT)
     else:
-        directory = os.environ.get('GEN2_DATA_DIR')
-        if not directory:
-            pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-        from pokesim.gen2.data import GameData
         from pokesim.gen2.policy import Policy
         from pokesim.gen2.policy.state import Goal
-        policy, target = Policy(GameData.load(directory, 'gold'), seed=1, starter='cyndaquil'), 179
+        policy, target = Policy(gen2_game('gold'), seed=1, starter='cyndaquil'), 179
         hunt = Goal('collection_hunt', 'Hunt Mareep', 'Route 42', 0, 0, kind=HUNT)
     # A fresh policy holds no hunt yet.
     assert getattr(policy.goal, 'kind', STORY) == STORY

@@ -9,7 +9,7 @@ import pytest
 from pokesim.planning.goals import GoalRun, ParamWrite
 from pokesim.planning.monitor import SPENT, STAND_DOWNS, STOOD_DOWN, Backoff, Monitor
 from pokesim.policies import kinds
-from pokesim.policies.collection import Collection, legendary_project
+from pokesim.policies.collection import Collection
 from pokesim.policies.director import category
 from test_collection import sid
 
@@ -50,40 +50,28 @@ PROJECTS = [
     {'method': 'day_care', 'parent': sid(132), 'family': [sid(132)], 'trainee_key': 'ditto:7', 'trainee_nick': 'DITTO',
      'scoped_partner': True, 'seat_key': None, 'mastery_needed': False, 'key': 'day_care:ditto:7'},
 ]
-# The kinds that came after the old switches have no old key or category to match.
-OLD_SWITCH_PROJECTS = [project for project in PROJECTS if project['method'] != 'day_care']
-
-
-def old_key(project):
-    """The key builder the offers draw had before the kinds, kept here as the reference."""
-    key = str(project.get('species', 0)) + ':' + project['method'] + ':' + str(project.get('map', 0)) + ':' + str(project.get('fragment', ''))
-    if legendary_project(project):
-        key = f'legendary:{project["species"]}:{project["map"]}'
-    if project['method'] == 'evolve' and project.get('trainee_key'):
-        key += ':' + project['trainee_key']
-    if project['method'] == 'train':
-        key = f'train:{project.get("trainee_key") or project["parent"]}:{project["target_level"]}'
-        if project.get('scoped_partner'):
-            key += ':' + str(project['parent']) + ':' + project.get('trainee_nick', '')
-    return key
-
-
-def old_category(project):
-    """The category the director gave before the kinds, kept here as the reference."""
-    if project.get('legendary'):
-        return 'legendary'
-    method = project['method']
-    if method == 'marathon':
-        return 'recreation'
-    if method == 'evolve':
-        return 'evolution'
-    if method == 'train':
-        return 'training'
-    if method in ('trainer', 'explore'):
-        return 'exploration'
-    if method in ('rematch', 'rod'):
-        return 'supplies'
-    return 'collection'
+# The key a save holds and the category of each project above, in the same order.
+SAVED = [
+    (f'{sid(16)}:grass:12:', 'collection'),
+    (f'{sid(72)}:surf:33:', 'collection'),
+    (f'{sid(129)}:fish:0:', 'collection'),
+    (f'{sid(128)}:safari:220:', 'collection'),
+    (f'legendary:{sid(144)}:159', 'legendary'),
+    (f'{sid(133)}:gift:128:EEVEE_POKEBALL', 'collection'),
+    (f'{sid(122)}:trade:30:None', 'collection'),
+    (f'{sid(138)}:fossil:166:SCIENTIST2', 'collection'),
+    ('0:return_fossil:166:', 'collection'),
+    ('0:marathon:0:', 'recreation'),
+    ('0:rematch:0:', 'supplies'),
+    ('0:trainer:40:', 'exploration'),
+    ('0:explore:1:', 'exploration'),
+    ('0:prize:0:', 'collection'),
+    ('0:rod:140:', 'supplies'),
+    ('0:amber:104:', 'collection'),
+    (f'{sid(26)}:evolve:0:', 'evolution'),
+    (f'train:{sid(113)}:70', 'training'),
+    ('day_care:ditto:7', 'training'),
+]
 
 
 def test_every_gen1_method_has_rules_and_any_other_takes_the_plain_kind():
@@ -134,23 +122,19 @@ def test_a_started_goal_writes_its_run_fields_and_refuses_its_params(project):
     assert run['key'] == project['key'] and 'a_new_param' not in run
 
 
-@pytest.mark.parametrize('project', OLD_SWITCH_PROJECTS + [
-    {'method': 'static', 'species': sid(143), 'map': 60, 'fragment': 'SNORLAX'},
-    {'method': 'evolve', 'species': sid(26), 'parent': sid(25), 'trainee_key': 'pikachu:7'},
-    {'method': 'train', 'parent': sid(113), 'target_level': 70, 'trainee_key': 'chansey:9'},
-    {'method': 'train', 'parent': sid(113), 'target_level': 70, 'trainee_key': 'chansey:9',
-     'scoped_partner': True, 'trainee_nick': 'MOCHI'},
-    {'method': 'wild', 'species': sid(16)},
-], ids=lambda project: project['method'])
-def test_keys_and_categories_are_the_ones_the_old_switches_gave(project):
-    assert kinds.rules(project['method']).key(project) == old_key(project)
-    assert category(project) == old_category(project)
-
-
-def test_a_day_care_errand_is_keyed_by_its_copy_and_counts_as_training():
-    project = PROJECTS[-1]
-    assert kinds.rules('day_care').key(project) == 'day_care:ditto:7' == project['key']
-    assert category(project) == 'training'
+def test_keys_and_categories_are_the_ones_saves_hold():
+    chansey = {'method': 'train', 'parent': sid(113), 'target_level': 70, 'trainee_key': 'chansey:9'}
+    cases = [*zip(PROJECTS, SAVED, strict=True),
+             ({'method': 'static', 'species': sid(143), 'map': 60, 'fragment': 'SNORLAX'},
+              (f'{sid(143)}:static:60:SNORLAX', 'collection')),
+             ({'method': 'evolve', 'species': sid(26), 'parent': sid(25), 'trainee_key': 'pikachu:7'},
+              (f'{sid(26)}:evolve:0::pikachu:7', 'evolution')),
+             (chansey, ('train:chansey:9:70', 'training')),
+             ({**chansey, 'scoped_partner': True, 'trainee_nick': 'MOCHI'},
+              (f'train:chansey:9:70:{sid(113)}:MOCHI', 'training')),
+             ({'method': 'wild', 'species': sid(16)}, (f'{sid(16)}:wild:0:', 'collection'))]
+    for project, saved in cases:
+        assert (kinds.rules(project['method']).key(project), category(project)) == saved
 
 
 def test_only_marathon_and_training_keep_their_own_clock_and_only_hunts_bring_balls():

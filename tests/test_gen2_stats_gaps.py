@@ -1,6 +1,5 @@
 """Gold, Silver and Crystal stats count what Red, Blue and Yellow count."""
 import json
-import os
 import time
 from types import SimpleNamespace
 
@@ -10,15 +9,12 @@ from pokesim import progress
 from pokesim.gen2.tracking import CAPTURES, Tracker, record_gift
 from pokesim.statistics import recent
 from pokesim.store import Store
+from tests.game_data import gen2_game
 
 
 @pytest.fixture(scope='module', params=['gold', 'crystal'])
 def real_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def journal(store):

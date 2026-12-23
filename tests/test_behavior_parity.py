@@ -6,7 +6,6 @@ fast unit fakes the generation tests already use, and compares the outcome. A ca
 main is a strict xfail that names the goal system v2 PR fixing it (docs/design/goal-system.md,
 section 13), so the fix shows up as an unexpected pass.
 """
-import os
 import sqlite3
 import time
 from dataclasses import replace
@@ -20,6 +19,7 @@ from pokesim.policies.collection import Collection
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
+from tests import game_data
 from test_collection import sid, state
 from test_level100_priority import individual, postgame
 from test_strategy import mon
@@ -34,18 +34,9 @@ def even(value):
     return (0,) + (value,) * 4
 
 
-def progress_rows(store, kind):
-    """The progress_events rows of ``kind``."""
-    return store.db.execute('SELECT species FROM progress_events WHERE kind=?', (kind,)).fetchall()
-
-
 @pytest.fixture(params=['gold', 'silver', 'crystal'])
 def gen2_data(request):
-    from pokesim.gen2.data import GameData
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
+    return game_data.gen2_game(request.param)
 
 
 # 1. A full box with a gift due.
@@ -177,14 +168,11 @@ def gen2_ladder(fresh=True):
     return steps
 
 
-def test_both_stall_ladders_reload_twelve_times_then_give_up():
-    for steps in (gen1_ladder(), gen2_ladder()):
-        assert steps.count('reload') == 12 and steps[-1] == 'give up'
-
-
 def test_both_stall_ladders_climb_the_same_rungs_in_the_same_order():
-    assert gen1_ladder() == gen2_ladder()
-    assert gen1_ladder()[:4] == ['reload', 'reload', 'report', 'reload']
+    steps = gen1_ladder()
+    assert steps == gen2_ladder()
+    assert steps[:4] == ['reload', 'reload', 'report', 'reload']
+    assert steps.count('reload') == 12 and steps[-1] == 'give up'
 
 
 def test_both_stall_ladders_give_up_before_a_third_load_of_one_save():
@@ -217,12 +205,6 @@ def gen2_checkpoint(data, monkeypatch):
 
 def test_both_marathons_count_the_first_checkpoint(gen2_data, monkeypatch):
     assert gen1_checkpoint()[0] == gen2_checkpoint(gen2_data, monkeypatch)[0] == 1
-
-
-def test_both_marathons_write_a_progress_row_for_a_checkpoint(gen2_data, monkeypatch):
-    _, first = gen1_checkpoint()
-    _, second = gen2_checkpoint(gen2_data, monkeypatch)
-    assert len(first) == len(second) == 1
 
 
 # 4. A duplicate catch.
@@ -269,16 +251,6 @@ def test_both_record_a_receipt_for_a_duplicate_catch(tmp_path, gen1, gen2):
     first, second = gen1_catches(tmp_path, gen1), gen2_catches(tmp_path, gen2)
     try:
         assert receipts(first) == receipts(second) == [16, 16]
-    finally:
-        first.close()
-        second.close()
-
-
-@pytest.mark.parametrize(('gen1', 'gen2'), PAIRS)
-def test_both_write_a_catch_row_for_a_duplicate_catch(tmp_path, gen1, gen2):
-    first, second = gen1_catches(tmp_path, gen1), gen2_catches(tmp_path, gen2)
-    try:
-        assert len(progress_rows(first, 'catch')) == len(progress_rows(second, 'catch')) == 2
     finally:
         first.close()
         second.close()

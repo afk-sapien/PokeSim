@@ -1,6 +1,5 @@
 """Item artwork uses the bounded optional downloader without changing portraits."""
 import json
-import os
 import threading
 
 from fastapi.testclient import TestClient
@@ -39,11 +38,7 @@ def test_generation_two_mapping_uses_only_shared_upstream_names():
     assert set(VERSION_SETS.values()) == set(SETS)
 
 
-@pytest.mark.skipif(not os.environ.get('GEN2_DATA_DIR'), reason='Set GEN2_DATA_DIR to generated local game data')
-@pytest.mark.parametrize('game', ['gold', 'silver', 'crystal'])
-def test_generation_two_discs_follow_the_cartridge_move_types(game):
-    from pokesim.gen2.data import GameData
-    data = GameData.load(os.environ['GEN2_DATA_DIR'], game)
+def test_generation_two_discs_follow_the_cartridge_move_types(data):
     moves = {move['constant']: move for move in data.moves.values()}
     discs = {item: constant for constant, item in data.items.items() if constant.startswith(('TM_', 'HM_'))}
     for item, filename in GEN2_IMAGES.items():

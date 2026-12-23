@@ -2,25 +2,15 @@
 gentle hit that weakens it. Never the strongest attack. A refused Throw waits out its block and asks again, and only
 a second refusal in the same battle runs from an ordinary foe."""
 import logging
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from battle_fakes import fight
-from pokesim.gen2.data import GameData
 from pokesim.runtime.policy import Action
 
 TANGELA, SNORLAX = 114, 143
 QUICK_ATTACK, TACKLE = 98, 33
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def member(species, level, moves, stats, hp):

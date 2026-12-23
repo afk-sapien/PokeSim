@@ -1,5 +1,4 @@
 """Gen II readiness: a matchup score against each boss's ace and the gates that train before a boss."""
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -8,6 +7,7 @@ from pokecore.gen2.ram import calculated_stats
 from pokesim.gen2.readiness import BOSS_TABLE, aces
 from pokesim.planning.losses import ace_slot
 from pokesim.planning.readiness import MATCHUP, Boss, Team, Train, judge, score
+from tests.game_data import gen2_game
 
 TACKLE, EMBER, LEER, HARDEN, CUT, STRENGTH, FLAMETHROWER = 33, 52, 43, 106, 15, 70, 53
 
@@ -25,11 +25,7 @@ LEAGUE = {
 
 @pytest.fixture
 def real_data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, 'gold')
+    data = gen2_game('gold')
     data.boss_parties = {3: BUGSY, **LEAGUE}
     return data
 
