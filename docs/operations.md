@@ -278,6 +278,34 @@ night without naming a test failure. Install both as systemd user units with
 `POKESIM_WATCH_ALERT_COMMAND` and `POKESIM_WATCH_NTFY`, an ntfy topic URL that hears about a failed watch. The units run
 from the watch's own clone, never a working checkout. Add `--enable` to start the timers.
 
+### Changing only the pages of a hosted app
+
+A commit that changes nothing in the app but `pokesim/web/static`, and no font there, needs no deploy, no
+restart and no backup. Push it to a branch, then run
+
+```sh
+DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/push_static.sh <full commit sha>
+```
+
+It refuses a commit that needs a new image, lints the changed files, copies them to the host and checks
+that the app serves the new bytes. `--undo` in place of the commit puts the copy before the push back.
+CI and the merge follow the push. When CI fails, undo or push a fix.
+
+It needs a one time setup. Make a `pages` folder beside the host's `compose.yaml`, owned by the user that
+deploys, and add this to the `pokesim` service there, which needs one deploy to take effect:
+
+```yaml
+    environment:
+      POKESIM_PAGES_DIR: /pages
+    volumes:
+      - ./pages:/pages:ro
+```
+
+The app then serves `pages/<the commit its image was built from>/static`, and its own packaged pages when
+that folder is missing. Every deploy and rollback fills the folder from its image, so old pages never sit on
+a new app. `GET /api/v1/settings` tells an admin both commits: `app_revision` for the container and
+`pages_revision` for the pages.
+
 ### Deploying a commit to a hosted app
 
 A deploy has four steps, in this order:
@@ -291,8 +319,9 @@ A deploy has four steps, in this order:
 `python3 tools/image_trial.py run --candidate <full commit sha> --backup <cold backup .tar.gz> --work <folder>`
 takes an empty folder, or one a failed trial left (it holds the trial's `commit` file), which it empties
 through the image once no trial container is left. It refuses any other folder that is not empty. It
-builds the image the deploy will ship and runs it for 30 minutes as a container, with the host's
-`compose.yaml` from the backup, on a copy of the backup's `app` folder. The copy keeps every adventure
+builds the image the deploy will ship and runs it for 10 minutes as a container, or for 30 with
+`--minutes 30`, which the deploy of a public release needs. It uses the host's `compose.yaml` from the
+backup, or the file `--compose` names when the deploy goes with a changed one, on a copy of the backup's `app` folder. The copy keeps every adventure
 the backup runs and never takes the backup's `.env`, `auth.sqlite` or tokens. An override puts the
 container on an internal network with no route out, so it reaches no trade partner, notification
 service or public name, and caps it at 12 CPUs and 12 GB as the local sims are capped. It holds the

@@ -8,11 +8,12 @@ import pytest
 
 from pokesim.activity_ledger import ITEMS, MACHINE_MOVES
 from pokesim.app.item_artwork import GEN2_IMAGES, IMAGES, SETS, VERSION_SETS
-from pokesim.app.manager import STATIC, create_app
+from pokesim.app.manager import create_app
 from pokesim.app.portrait_packs import REVISION, PortraitPacks
 from pokesim.app.registry import identifier
 from pokesim.pokemon import TYPES
 from pokesim.strategy_data import MOVES
+from pokesim.web.pages import STATIC
 from test_portrait_packs import manager, upstream, png
 
 

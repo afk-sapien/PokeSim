@@ -294,7 +294,8 @@ def test_speed_is_independent_and_editable_while_running(client):
     client, manager = client
     headers = login(client, manager)
     from pokesim.nicknames import NICKNAME_FIELDS
-    assert set(client.get('/api/v1/settings').json()) == {'data_dir', 'nickname_catalog', *NICKNAME_FIELDS}
+    assert set(client.get('/api/v1/settings').json()) == {'data_dir', 'app_revision', 'pages_revision',
+                                                          'nickname_catalog', *NICKNAME_FIELDS}
     for data in ({'speed': 4}, {'max_running': 3}):
         assert client.patch('/api/v1/settings', json=data, headers=headers).status_code == 409
     manager.registry.add_rom('fixture-rom', 'sha1', 'red')

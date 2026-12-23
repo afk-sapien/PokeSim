@@ -5,7 +5,8 @@ on:
   # commit. A tag names a main commit that already has one, so a tag push runs nothing.
   # Pull requests and feature branch pushes test Python 3.12 on Linux x86 only. A push to main, the nightly
   # run and a manual run test the full matrix, so a failure shows on the main commit that caused it and not
-  # first on release day. The release gate requires that full run for the tagged commit.
+  # first on release day. The release gate requires that full run for the tagged commit. A pull request or a
+  # main push that changed only pages skips the jobs that wait on `changes`.
   push:
     branches: [main, 'feature/**']
   pull_request:
@@ -20,7 +21,30 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    # Says whether a pull request or a main commit changed only pages, their docs and their browser and Node
+    # tests. Then the jobs below that no such change can fail are skipped. The rule is the parent commit's,
+    # so a change cannot loosen it for itself, and anything it cannot tell gets the full run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web_only: ${{ steps.compare.outputs.web_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare with the parent commit
+        id: compare
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          if git show HEAD^1:tools/web_only.py > "$RUNNER_TEMP/web_only.py" \
+              && python3 "$RUNNER_TEMP/web_only.py" ci "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD)"; then
+            echo "web_only=true" >> "$GITHUB_OUTPUT"
+          fi
   dependency-audit:
+    needs: changes
+    if: needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -51,9 +75,25 @@ jobs:
           version: '0.12.18'
       # packages/pokecore keeps its own ruff settings in its pyproject.toml, at this same ruff version.
       - run: uvx ruff==0.16.9 check pokesim tests tools conftest.py packages/pokecore
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Lint stylesheets
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint:css
+      - run: python3 tools/check_web.py
+      - run: python3 tools/check_docs.py
   pokecore:
     # pokecore's own suite from packages/pokecore, with the locked emulator and no silent skips. Then its
     # wheel alone in a clean environment, the surface other projects import without an emulator.
+    needs: changes
+    if: needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -90,6 +130,8 @@ jobs:
           "$RUNNER_TEMP/clean/bin/python" tools/check_legacy_surface.py
           "$RUNNER_TEMP/clean/bin/python" -m pytest -q -p no:cacheprovider
   tests:
+    needs: changes
+    if: needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -111,11 +153,9 @@ jobs:
         with:
           args: --extra dev
       # Stylelint is a development tool only. tests/test_stylelint.py runs it once it is installed.
-      - name: Lint stylesheets
+      - name: Install Stylelint
         if: matrix.python == '3.12'
-        run: |
-          npm ci --no-audit --no-fund
-          npm run lint:css
+        run: npm ci --no-audit --no-fund
       - name: Read user-content reference for tests only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -160,8 +200,6 @@ jobs:
         run: |
           uv run --locked sh tools/smoke_server.sh accounts
           uv run --locked sh tools/smoke_server.sh none
-      - run: python tools/check_web.py
-      - run: python tools/check_docs.py
       - run: uv build
       - run: python tools/check_install.py package
       - name: Verify installation outside the source checkout
@@ -282,18 +320,21 @@ jobs:
     # The one check the branch ruleset requires, so a new or renamed job above cannot be skipped by accident.
     name: ci gate
     if: always()
-    needs: [dependency-audit, lint, pokecore, tests, browser, container]
+    needs: [changes, dependency-audit, lint, web, pokecore, tests, browser, container]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
-      - name: Every job passed
+      - name: Every job passed, or was skipped for a change of only pages
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          WEB_ONLY: ${{ needs.changes.outputs.web_only }}
         run: |
           echo "$RESULTS"
-          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          for result in $RESULTS; do
+            case "$result:$WEB_ONLY" in success:*|skipped:true) ;; *) exit 1 ;; esac
+          done
       - name: Ask for a rerun of the failed jobs
         # A failed push run on main starts Rerun failed main. A green run skips this step, so it starts no
         # other run and takes no runner time.

@@ -506,8 +506,9 @@ def test_admin_only_routes_refuse_members(library, people):
     for method, path in [('GET', '/api/v1/users'), ('GET', '/api/v1/backups'), ('POST', '/api/v1/backups'),
                          ('GET', '/api/v1/notifications'), ('POST', '/api/v1/invites'), ('PATCH', '/api/v1/settings')]:
         assert alice.request(method, path, json={}).status_code == 403, path
-    assert 'data_dir' not in alice.get('/api/v1/settings').json()
-    assert 'data_dir' in library.login('admin').get('/api/v1/settings').json()
+    private = {'data_dir', 'app_revision', 'pages_revision'}
+    assert not private & set(alice.get('/api/v1/settings').json())
+    assert private <= set(library.login('admin').get('/api/v1/settings').json())
 
 
 def test_a_new_adventure_belongs_to_whoever_made_it(library, people, monkeypatch):

@@ -8,7 +8,6 @@ import hmac
 import json
 import math
 import httpx
-from pathlib import Path
 import re
 import secrets
 import threading
@@ -23,6 +22,7 @@ from typing import Literal
 from .. import config, stall_truth
 from ..capability import CAPABILITY_ERRORS
 from ..planning.catalogue import LIMIT as CATALOGUE_LIMIT
+from . import pages
 from .event_page import render_event
 from .feed import render_feed
 from .journal_art import annotate as species_art, species_index
@@ -30,7 +30,6 @@ from .pages import GEN2_CONTEXT, render_game_page
 from .security import LEASE_HEADER, ROLE_HEADER, ROLES_BELOW_OWNER, VIEWER_HEADER, role_allows, viewer_allows
 from ..trade import preferences
 
-STATIC = Path(__file__).parent / "static"
 BUTTONS = ('up', 'down', 'left', 'right', 'a', 'b', 'start', 'select')
 # The longest an open screen stream stays silent. The library's proxy gives up on a child after 30.
 STREAM_KEEPALIVE_SECONDS = 10
@@ -286,7 +285,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
             ROLE.reset(role_token)
             VIEWING.reset(token)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", StaticFiles(directory=pages.STATIC), name="static")
     app.mount("/shots", StaticFiles(directory=store.shots), name="shots")
 
     @app.get("/", response_class=HTMLResponse)
