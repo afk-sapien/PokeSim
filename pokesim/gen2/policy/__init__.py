@@ -9,6 +9,7 @@ from ...planning.ledger import FIELD_MOVES
 from ..flash import FLASH, task as flash_task
 from ..field_keep import FETCHED, fetched
 from ...planning.losses import ace_slot
+from ..ledger import empty_hunt
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
 from ..navigation import Navigator
@@ -530,13 +531,21 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 return Action(None, 0, 24)
         if self.in_league(snapshot) and (self.league_items(snapshot) or self.remedy(snapshot, cures=True)):
             return Action(None, 0, 24)
+        # A hunt with no ball it may throw goes on only as a trip to buy balls (collection.Rungs.unarmed).
+        empty = {'empty': True} if empty_hunt(self, snapshot, self.goal) else {}
         if self.errand_allowed(snapshot, mem):
             prize_errand = self.goal.key in {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}
             heal, _ = self.heal.offer(self, snapshot)
-            errand, commit = (heal, None) if heal or prize_errand else self.shop.offer(self, snapshot)
+            # A heal that waits for a route does not hide the shop from an empty hunt. With no trip to be had
+            # it parks below, as it does for any other goal.
+            waits = bool(empty and heal) and self.no_route_waiting(heal)
+            errand, commit = ((heal, None) if heal and not waits or prize_errand
+                              else self.shop.offer(self, snapshot, **empty))
+            if waits and errand is None:
+                errand = heal
             self.trip.end()
             if errand is not None:
-                self.goal = ballot.errand(errand, 'heal' if heal else 'shop', commit=commit)
+                self.goal = ballot.errand(errand, 'heal' if errand is heal else 'shop', commit=commit)
                 if self.goal is errand:
                     self.trip.start(errand, ballot.running)
         else:
@@ -555,6 +564,13 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 path = self.nav.explore(snapshot, memory, surf=surf)
                 return self.walk(snapshot, memory, path) if path else Action(None, 0, 24)
         self.decided = True
+        if empty and empty_hunt(self, snapshot, self.goal):
+            # No trip buys balls after all, so the hunt does not walk. The next decision reads the note and
+            # runs other work with that work's own writes.
+            from ..collection import note_empty
+            note_empty(self, snapshot, self.goal)
+            self.mode = 'waiting for balls to hunt with'
+            return Action(None, 0, 24)
         target =self.data.map_ids[self.goal.map_name]
         # A marathon runner covers the course on foot, so neither Fly nor Surf shortens a leg. The way
         # to the starting line is not timed, and from Kanto it needs both.
@@ -573,6 +589,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             # what the ballot picks without it, and so on down to the journey goal.
             fallback = self.nav.toward(snapshot, self.data.map_ids[journey_goal.map_name],
                                        [(journey_goal.x, journey_goal.y)], memory, surf=surf)
+            if empty and fallback is not None:
+                # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
+                # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
+                return self.no_route(snapshot)
             while fallback is not None and path is None and self.goal is not journey_goal:
                 goal = ballot.park(self.goal) or journey_goal
                 self.goal = journey_goal if goal is self.goal else goal
