@@ -161,7 +161,7 @@ main.shell { flex: 1 0 auto; min-height: 100vh; padding-bottom: var(--s6); }
   background: var(--rule);
   border: var(--hair) solid var(--rule);
 }
-.meter i { background: var(--cell-off); }
+.meter i { background: var(--meter-off); }
 .meter[data-level="ok"] i.on { background: var(--ok-lamp); }
 .meter[data-level="warn"] i.on { background: var(--warn-lamp); }
 .meter[data-level="crit"] i.on { background: var(--crit-lamp); }
