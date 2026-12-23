@@ -17,6 +17,7 @@
 #   nightly <date> <sha7>: <N> passed, only the known <K> failed
 #   nightly <date> <sha7>: <N> passed, none failed
 #   nightly <date> <sha7>: NEW FAILURES <test ids>
+#   nightly <date> <sha7>: ended by the <stall or time> limit (<why>), <one of the three above for the tests that ran>
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
 # A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
 # known-failures.txt in the scenarios folder or in a scenarios/index.toml row that expects stuck.
@@ -288,14 +289,21 @@ EOF
     # xdist names a test in an xdist_group with an @<group> suffix, which the ids drop.
     mapfile -t bad < <(awk '/short test summary info/ {s = 1; next} s && /^(FAILED|ERROR) [^ ]/' "$out" \
       | sed -E 's/^(FAILED|ERROR) //; s/ - .*$//; s/@[^][ @]*$//' | sort -u)
+    # tools/run_limits.py says why it ended a run, which pytest reports as an interrupt.
+    ended=$(sed -nE 's/^run limits: (.*), so the run ends here\..*/\1/p' "$out" | head -1)
     rm -f "$out"
     case $rc in
-      0 | 1) ;;
+      0 | 1) ended='' ;;
       124) broke "$ROOT" "the run passed its time limit" ;;
-      *) broke "$ROOT" "pytest exited with $rc" ;;
+      *) [ -n "$ended" ] || broke "$ROOT" "pytest exited with $rc" ;;
     esac
-    [ -n "$summary" ] || broke "$ROOT" "pytest printed no summary"
-    [ "$rc" -eq 0 ] || [ ${#bad[@]} -gt 0 ] || broke "$ROOT" "pytest failed but named no test"
+    case $ended in
+      '') ;;
+      'no test'*) ended="ended by the stall limit ($ended)" ;;
+      *) ended="ended by the time limit ($ended)" ;;
+    esac
+    [ -n "$summary" ] || broke "$ROOT" "${ended:+$ended, }pytest printed no summary"
+    [ "$rc" -eq 0 ] || [ -n "$ended" ] || [ ${#bad[@]} -gt 0 ] || broke "$ROOT" "pytest failed but named no test"
     [ -f "$SCENARIOS/known-failures.txt" ] \
       || echo "-- no known-failures.txt in the scenarios folder, so only the index rows that expect stuck are known"
     list=$(uv run -q --locked python -c 'from tools import preflight
@@ -325,6 +333,8 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     else
       verdict="$passed passed, none failed"
     fi
+    # A run ended early did not play every replay, so it cannot say which known failures passed.
+    [ -z "$ended" ] || { verdict="$ended, $verdict" && quiet=(); }
     [ -z "$red" ] || verdict="$verdict | RED MAIN $red"
     {
       echo "nightly $DAY $sha: $verdict"
@@ -337,7 +347,7 @@ print(*sorted(preflight.known_replays()), sep="\n")') || broke "$ROOT" "could no
     for kind in txt log; do
       ls -1t "$RESULTS"/[0-9]*."$kind" 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm --
     done
-    [ ${#new[@]} -eq 0 ] && [ -z "$red" ]
+    [ ${#new[@]} -eq 0 ] && [ -z "$red" ] && [ -z "$ended" ]
     ;;
   soak)
     mkdir -p "$soakdir"

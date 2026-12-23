@@ -164,10 +164,10 @@ stall flips the row to `passes`, so the stall becomes a test.
 uv run --locked python -m pokesim.replay find-stalls --rom roms/pokered.gb --output data/operations/stall-hunt/run-1 --until-champion
 uv run --locked python -m pokesim.replay capture data/operations/stall-hunt/run-1/stall-01 --name seafoam-boulders
 uv run --locked python -m pokesim.replay stuck-scenarios run
-POKESIM_SCENARIO_TESTS=1 uv run --locked --extra dev pytest tests/test_scenarios.py -q --stall-minutes 35
+POKESIM_SCENARIO_TESTS=1 uv run --locked --extra dev pytest tests/test_scenarios.py -q
 ```
 
-The replays play in one fixture setup before any of them reports, so a run of only the replays raises the
+The replays play in one fixture setup before any of them reports. Each one that ends counts as progress for the
 run's 15 minute stall limit.
 
 Every save manifest, `report.json` and `fixture.json` names the clean cartridge (`rom_sha1`) and the

@@ -18,6 +18,7 @@ from pokesim.scenarios import cartridge as checkpoint_cartridge, gen1_variant
 from pokesim.strategy_data import ITEMS
 from replay_fakes import hangs
 from tests.game_data import gen2_game
+from tools import run_limits
 
 ROOT = Path(__file__).resolve().parents[1]
 # Private scenarios live under the data folder, which a worktree finds through DATA_DIR.
@@ -455,6 +456,7 @@ def replays():
 
     for folder, result in replay_all(_replay, list(names), jobs, retrying):
         results[names[folder]] = {'error': f'{type(result).__name__}: {result}'} if isinstance(result, Exception) else result
+        run_limits.progress()
     return results, skipped
 
 

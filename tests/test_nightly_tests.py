@@ -32,7 +32,7 @@ case "$*" in
     fi
     printf '%s' "${FAKE_SOAK:-}"; exit "${FAKE_SOAK_EXIT:-0}" ;;
   *main_checks.py*) printf '%s' "${FAKE_MAIN_CHECKS:-}"; exit "${FAKE_MAIN_CHECKS_EXIT:-0}" ;;
-  *pytest*) printf '%s' "$FAKE_PYTEST"; exit 1 ;;
+  *pytest*) printf '%s' "$FAKE_PYTEST"; exit "${FAKE_PYTEST_EXIT:-1}" ;;
   'run -q --locked python -c '*) shift 4; exec "$FAKE_PYTHON" "$@" ;;
 esac
 '''
@@ -139,6 +139,28 @@ def test_a_red_main_rides_along_when_the_run_breaks(tmp_path):
                              FAKE_MAIN_CHECKS_EXIT='1', POKESIM_NIGHTLY_ROMS=str(tmp_path / 'no-roms'))
     assert 'NEW FAILURES (the run broke: no ROM folder' in verdict[0]
     assert verdict[0].endswith('| RED MAIN ci gate is red on main at bbbbbbb: failure in push run 3.')
+    assert code == 1
+
+
+@pytest.mark.parametrize('reason, limit', [('no test or replay finished in 15 minutes', 'stall'),
+                                           ('the run passed its 60 minute limit', 'time')])
+@pytest.mark.parametrize('failed, summary, counts', [
+    ('', '9 passed, 2 skipped in 1207.69s (0:20:07)', '9 passed, none failed'),
+    ('FAILED tests/test_new.py::test_new - broken\n', '1 failed, 9 passed in 1.00s',
+     'NEW FAILURES tests/test_new.py::test_new'),
+])
+def test_a_run_ended_by_a_limit_says_so(tmp_path, reason, limit, failed, summary, counts):
+    # The verdict read "NEW FAILURES (the run broke: pytest exited with 2)" on a night where no test failed.
+    output = (f'run limits: {reason}, so the run ends here. Still running:\n  no test\n'
+              f'short test summary info\n{failed}{summary}\n')
+    verdict, _, code = suite(tmp_path, FAKE_PYTEST=output, FAKE_PYTEST_EXIT='2')
+    assert verdict[0].endswith(f': ended by the {limit} limit ({reason}), {counts}')
+    assert code == 1
+
+
+def test_a_run_stopped_by_something_else_is_still_broken(tmp_path):
+    verdict, _, code = suite(tmp_path, FAKE_PYTEST_EXIT='2')
+    assert 'NEW FAILURES (the run broke: pytest exited with 2)' in verdict[0]
     assert code == 1
 
 

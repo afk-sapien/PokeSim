@@ -41,7 +41,7 @@ def test_every_run_has_the_limits(request):
 def test_a_run_where_no_test_finishes_ends_and_shows_what_each_worker_was_running(tmp_path):
     code, output, seconds = run(tmp_path, WAITS, '-n', '2', '--stall-minutes', '0.25')
     assert code == pytest.ExitCode.INTERRUPTED, output[-3000:]
-    assert 'run limits: no test finished in 0.25 minutes, so the run ends here' in output
+    assert 'run limits: no test or replay finished in 0.25 minutes, so the run ends here' in output
     # A test file outside the repository has no path in its test names.
     assert re.search(r'\[gw[01]\] ::test_waits for 0\.\d minutes', output), output[-3000:]
     if hasattr(signal, 'SIGUSR1'):
@@ -54,7 +54,7 @@ def test_a_run_that_stalls_ends_in_one_process_too(tmp_path):
     # The stall clock starts when collection ends, so a slow start cannot fire it before ::test_waits runs.
     code, output, seconds = run(tmp_path, WAITS, '-n', '0', '--stall-minutes', '0.1', '--wall-minutes', '0')
     assert code == pytest.ExitCode.INTERRUPTED, output[-3000:]
-    assert 'run limits: no test finished in 0.1 minutes, so the run ends here' in output, output[-3000:]
+    assert 'run limits: no test or replay finished in 0.1 minutes, so the run ends here' in output, output[-3000:]
     assert re.search(r'\[main\] ::test_waits for 0\.\d minutes', output), output[-3000:]
     assert re.search(r'test_probe\.py", line 7 in test_waits', output), output[-3000:]
     assert seconds < 100
@@ -107,6 +107,22 @@ def test_a_long_setup_does_not_end_the_run(tmp_path, workers):
     code, output, _ = run(tmp_path, slow, '-n', workers, '-o', 'faulthandler_timeout=2')
     assert code == pytest.ExitCode.OK, output[-3000:]
     assert re.search(r'\b2 passed in ', output), output[-3000:]
+
+
+@pytest.mark.parametrize('workers', ('0', '1'))
+def test_replays_finishing_inside_one_setup_keep_the_run_going(tmp_path, workers):
+    # Every private replay plays in one fixture's setup, so a slow night had no finished test for 15 minutes
+    # and the run ended although it was still working. One that stops finishing replays still ends the run.
+    batch = ("import time\n\nimport pytest\n\nfrom tools import run_limits\n\n@pytest.fixture(scope='module')\n"
+             'def replays():\n    for _ in range(12):\n        time.sleep(1)\n        run_limits.progress()\n{hang}\n'
+             'def test_replay(replays):\n    pass\n')
+    limit = ('-n', workers, '--stall-minutes', '0.1')
+    code, output, _ = run(tmp_path, batch.format(hang=''), *limit)
+    assert code == pytest.ExitCode.OK, output[-3000:]
+    assert 'run limits' not in output, output[-3000:]
+    code, output, seconds = run(tmp_path, batch.format(hang='    time.sleep(300)\n'), *limit)
+    assert code != pytest.ExitCode.OK and seconds < 100
+    assert 'run limits: no test or replay finished in 0.1 minutes' in output, output[-3000:]
 
 
 @pytest.mark.parametrize('workers', ('0', '2'))
