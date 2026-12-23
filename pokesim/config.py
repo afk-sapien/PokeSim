@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pokecore.rom import KNOWN_ROM_SHA1 as KNOWN_ROM_SHA1
 
+from .nicknames import SPECIAL_WORDS
 from .yellow import YELLOW_NAME, YELLOW_SHA1
 
 # Gen 1 cartridges whose verified layout PokeSim reads. Yellow uses translated Red addresses.
@@ -26,6 +27,9 @@ NICKNAME_NAMES = tuple(filter(None, _env("NICKNAME_NAMES", "").split(",")))
 NICKNAME_EXCLUDED_PREFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_PREFIXES", "").split(",")))
 NICKNAME_EXCLUDED_SUFFIXES = tuple(filter(None, _env("NICKNAME_EXCLUDED_SUFFIXES", "").split(",")))
 NICKNAME_EXCLUDED_NAMES = tuple(filter(None, _env("NICKNAME_EXCLUDED_NAMES", "").split(",")))
+# Unset keeps the default marker words. Set but empty means none, so those Pokémon get ordinary names.
+NICKNAME_SHINY_PREFIXES, NICKNAME_SHINY_SUFFIXES, NICKNAME_PERFECT_PREFIXES, NICKNAME_PERFECT_SUFFIXES = (
+    tuple(filter(None, _env(field.upper(), ",".join(words)).split(","))) for field, words in SPECIAL_WORDS.items())
 POLICY = _env("POLICY", "strategic")
 FAST_TEXT = _env("FAST_TEXT", "1") == "1"                  # force text speed FAST via wOptions
 BATTLE_ANIMATIONS = _env("BATTLE_ANIMATIONS", "1") == "1"  # 0 = turn battle animations off (faster)

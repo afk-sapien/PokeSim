@@ -94,7 +94,7 @@ class SmartRandomPolicy(Policy):
         self.n += 1
         self.still = self.stillness.frames(ctx)
         scr = Screen(mem)
-        naming_action = self.naming.step(scr, s)
+        naming_action = self.naming.step(scr, s, mem)
         if naming_action is not None:
             self.mode = "naming"
             self.repeat = self.burst = 0

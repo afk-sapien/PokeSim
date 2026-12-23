@@ -139,6 +139,24 @@ def test_box_gift_draws_a_nickname_from_the_pool_after_the_dvs():
     assert data.text(memory.raw[box + 662:box + 673]) == 'ELM'
 
 
+def test_box_gift_lets_the_caller_replace_the_drawn_nickname_from_its_dvs():
+    data = tables()
+    _, box = data.symbols['sBox']
+
+    def gift(**options):
+        memory = Banked()
+        resets.box_gift(memory, data, 152, 7, 0, 0, **options)
+        return bytes(memory.raw[box:box + 1102])
+    pool, asked = ('LEAFY', 'BUD'), []
+    plain = gift(nicknames=pool)
+    assert gift(nicknames=pool, special=lambda *args: asked.append(args)) == plain
+    assert asked == [(plain[22 + 21:22 + 23], data.text(plain[882:893]))]
+    special = gift(nicknames=pool, special=lambda dvs, nickname: 'SHINYBUD')
+    assert data.text(special[882:893]) == 'SHINYBUD'
+    assert special[:882] == plain[:882] and special[893:] == plain[893:]
+    assert gift(special=lambda *args: 'SHINYBUD') == gift()
+
+
 def test_box_gift_writes_another_box_in_its_own_bank_and_refuses_a_changed_slot():
     memory, data = Banked(), tables()
     _, other = data.symbols['sBox3']

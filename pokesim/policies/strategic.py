@@ -610,7 +610,7 @@ class StrategicPolicy(Policy):
             self.reason = self.goal.reason
             return tap('a',6,24)
         self.detour.observe(self, s, kind)
-        naming_action = self.naming.step(scr, s)
+        naming_action = self.naming.step(scr, s, mem)
         if naming_action is not None:
             self.mode = "naming"
             self.reason = f"Enter {self.naming.target}" if self.naming.target else "Choose a random name"

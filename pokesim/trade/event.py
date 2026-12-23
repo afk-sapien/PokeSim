@@ -41,13 +41,14 @@ def gift_slot(seed, species=MEW, *, random_name=False):
     struct[27:29] = digest[:2]
     struct[29:29 + len(moves)] = bytes(MOVES[move]['pp'] for move in moves)
     nickname = base['name']
-    from ..nicknames import configured_pool
+    from ..nicknames import configured_pool, special_name
     # With nicknames off or an empty pool, the reward keeps its species name.
     pool = configured_pool() if random_name else ()
     if pool:
         # Keep naming independent of the draw and stable across delivery retries.
         name_hash = hashlib.sha256(f'nickname:{seed}'.encode()).digest()
         nickname = pool[int.from_bytes(name_hash, 'big') % len(pool)]
+        nickname = special_name(digest[:2], nickname) or nickname
     return boxes.Slot(0, 0, bytes(struct), boxes.encode_text(nickname), boxes.encode_text('POKESIM'))
 
 

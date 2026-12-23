@@ -152,6 +152,23 @@ def test_items_player_dex_clock_daycare(version):
 
 
 @pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
+def test_named_dvs(version):
+    memory = BankedMemory(version)
+    memory.put('wPartyMons', struct(155, 5) + struct(16, 3, dvs=(0x12, 0x34)))
+    memory.put('sBox', struct(19, 4, party=False, dvs=(0x56, 0x78)), offset=22)
+    memory.put('wCurPartyMon', [1])
+    mem = state.memory_reader(memory, version)
+    named = []
+    for source in range(5):
+        memory.put('wMonType', [source])
+        named.append(state.named_dvs(mem))
+    assert named == [b'\x12\x34', None, b'\x56\x78', None, None]
+    memory.put('wMonType', [0])
+    memory.put('wCurPartyMon', [6])
+    assert state.named_dvs(mem) is None
+
+
+@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
 def test_walking(version):
     memory = BankedMemory(version)
     memory.put('wPartyCount', [2])

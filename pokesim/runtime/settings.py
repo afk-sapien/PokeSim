@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ..nicknames import SPECIAL_WORDS
 
 # Per-adventure play settings and their defaults. They change while the adventure runs
 # through PATCH /api/v1/adventures/{aid}/play, and a default is stored as absent.
@@ -50,6 +51,10 @@ class SimulationSettings:
     nickname_excluded_prefixes: tuple[str, ...] = ()
     nickname_excluded_suffixes: tuple[str, ...] = ()
     nickname_excluded_names: tuple[str, ...] = ()
+    nickname_shiny_prefixes: tuple[str, ...] = SPECIAL_WORDS['nickname_shiny_prefixes']
+    nickname_shiny_suffixes: tuple[str, ...] = SPECIAL_WORDS['nickname_shiny_suffixes']
+    nickname_perfect_prefixes: tuple[str, ...] = SPECIAL_WORDS['nickname_perfect_prefixes']
+    nickname_perfect_suffixes: tuple[str, ...] = SPECIAL_WORDS['nickname_perfect_suffixes']
     trainer_name: str = ''
     rival_name: str = ''
     starter: str = 'random'

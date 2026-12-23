@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import random
 
+from pokecore.gen2.state import named_dvs
+
 from .. import config
-from ..nicknames import TRAINER_NAMES, configured_pool
+from ..nicknames import TRAINER_NAMES, configured_pool, special_name
 
 
 # Typing one name takes well under this many presses. Past it, accept what is on screen.
@@ -68,6 +70,9 @@ class Naming:
             self.target = self.target.upper()[:10 if subject == 0 else 7]
             self.subject = subject
             self.used.add(self.target)
+            if subject == 0 and (special := special_name(named_dvs(mem), self.target, occupied)):
+                self.target = special
+                self.used.add(special)
         length = mem.byte('wNamingScreenCurNameLength')
         pointer = int.from_bytes(mem.read('wNamingScreenCursorObjectPointer', 2), 'little')
         if not 0xC000 <= pointer < 0xD000:

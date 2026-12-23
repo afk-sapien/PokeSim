@@ -1117,7 +1117,8 @@
       $('#import-form').reset()
       notice('Import complete. Open the Library to see the adventure.') }) }
   const nicknameKinds = ['prefixes', 'suffixes', 'names']
-  const nicknameFields = [...nicknameKinds, ...nicknameKinds.map(kind => 'excluded-' + kind)]
+  const nicknameFields = [...nicknameKinds, ...nicknameKinds.map(kind => 'excluded-' + kind),
+    'shiny-prefixes', 'shiny-suffixes', 'perfect-prefixes', 'perfect-suffixes']
   const nicknameParts = id => [...new Set($(id).value.split(/[,\n]/).map(word => word.trim().toUpperCase()).filter(Boolean))]
   let nicknameSettings = {}
   function nicknamePreview() {
@@ -1174,7 +1175,8 @@
     })
   }
   $('#nickname-reset').onclick = () => {
-    nicknameFields.forEach(field => { $('#nickname-' + field).value = '' })
+    const special = nicknameSettings.nickname_catalog?.special || {}
+    nicknameFields.forEach(field => { $('#nickname-' + field).value = (special[field.replace('-', '_')] || []).join('\n') })
     nicknamePreview()
     $('#nickname-dialog .dialog-feedback').textContent = 'Defaults loaded in the editor. Save to apply them.'
   }
