@@ -154,14 +154,17 @@
   text-transform: uppercase;
 }
 /* The largest text on the card, always one line. Its tooltip has the whole name, so it sits above the
-   link's cover, and a click on it still opens the adventure. */
-.card-name { position: relative; z-index: 1; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   link's cover, and a click on it still opens the adventure. The cut is sideways only, since accents and the
+   hover underline reach past the line's height. */
+.card-name { position: relative; z-index: 1; display: block; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 /* Hours, CPU and memory side by side. The columns are shares of the card, so no cell moves with its value
-   or the adventure's state. They are the pixels that 46,003+, 143.2% and 1,024 MiB need in a 340px card,
-   rules and padding included, with about 1px to spare. */
+   or the adventure's state. At 340px they hold 100,000+, 143.2% and 999 MiB, rules and padding included.
+   1,024 MiB is rare and runs into the card's right padding there, still inside the card. The strip stands at
+   the foot of the body, level with its row when another card has a note. */
 .card-strip {
   display: grid;
-  grid-template-columns: minmax(0, 94.6fr) minmax(0, 91.2fr) minmax(0, 120.2fr);
+  margin-top: auto;
+  grid-template-columns: minmax(0, 107.3fr) minmax(0, 91.6fr) minmax(0, 107.1fr);
   border-top: var(--hair) solid var(--rule-faint);
   padding-top: var(--s3);
 }
@@ -171,8 +174,9 @@
 .card-strip > div + div { border-left: var(--hair) solid var(--rule-faint); }
 .card-strip .micro { white-space: nowrap; }
 .card-strip .readout { font-size: var(--f-legend); }
-/* Under 340px, borders included, the three do not fit, so hours stand over CPU and memory. */
-@container card (width < 338px) {
+/* On a narrower card the three do not fit, so hours stand over CPU and memory. The width is inside the borders,
+   which are 1px each and up to 2px when zoomed out, so a 340px card always keeps its three columns. */
+@container card (width < 336px) {
   .card-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); row-gap: var(--s3); }
   .card-played:not(:only-child) { grid-column: 1 / -1; padding: 0 0 var(--s3); border-bottom: var(--hair) solid var(--rule-faint); }
   .card-played + .card-usage { padding-left: 0; border-left: 0; }

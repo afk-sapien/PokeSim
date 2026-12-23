@@ -55,6 +55,9 @@ ALLOW = [
     # sits off screen until it gets focus.
     {'types': ['spill', 'clipped', 'tap'], 'selector': '.skip-link',
      'reason': 'Skip link waits off screen until keyboard focus moves onto it'},
+    # test_library_readout.py checks that the reading stays inside the card.
+    {'types': ['text'], 'selector': '.card-strip [data-usage="memory"]',
+     'reason': 'A worker at 1,000 MiB or more is rare, and its reading may use the right padding of a narrow Library card'},
 ]
 
 ADVENTURES = [
