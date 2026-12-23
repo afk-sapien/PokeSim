@@ -799,6 +799,12 @@ def test_the_tracked_baseline_is_the_default_and_names_every_rung_once():
         assert all(isinstance(key, str) for key in rung.get('story', [])), name
 
 
+@pytest.fixture(autouse=True)
+def no_wait_for_memory(monkeypatch):
+    """Keep a load gate from waiting on this machine's memory when the tests themselves run under a cap."""
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '')
+
+
 @pytest.mark.linux_host
 def test_a_load_gate_inside_a_heavy_run_runs_at_once(tmp_path, monkeypatch):
     # A gate run under the heavy lock once waited 14 hours on the lock its own parent held.
@@ -914,6 +920,69 @@ def test_a_load_gate_names_the_ram_disk_when_memory_is_low(tmp_path, monkeypatch
     assert named is (available < 4096)
 
 
+def fake_memory(tmp_path, monkeypatch, available):
+    """Put a free on PATH that reports the MB in available.txt, and a sleep that logs its call, takes no time and
+    raises them to 9000 on its third call. Gate variables from outside are cleared."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    figure, sleeps = tmp_path / 'available.txt', tmp_path / 'sleeps.log'
+    figure.write_text(f'{available}\n', encoding='utf-8')
+    (bin_dir / 'free').write_text(
+        f'#!/bin/sh\necho "Mem:           32009       28836         432        9576       12844        $(cat \'{figure}\')"\n',
+        encoding='utf-8')
+    (bin_dir / 'sleep').write_text(
+        f'#!/bin/sh\necho "$1" >> \'{sleeps}\'\n[ "$(wc -l < \'{sleeps}\')" -lt 3 ] || echo 9000 > \'{figure}\'\n',
+        encoding='utf-8')
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    monkeypatch.setenv('PATH', f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv('POKESIM_LOAD_GATE', str(tmp_path))
+    monkeypatch.setenv('POKESIM_LOAD_GATE_SLICE', '')
+    for name in ('HEAVY', 'MEMORY', 'MEMORY_WAIT'):
+        monkeypatch.delenv(f'POKESIM_LOAD_GATE_{name}', raising=False)
+    return sleeps
+
+
+@pytest.mark.linux_host
+@pytest.mark.parametrize('mode', ['pytest', 'heavy'])
+@pytest.mark.parametrize('available', [5000, 7168])
+def test_a_load_gate_waits_for_as_much_memory_as_the_jobs_cap(tmp_path, monkeypatch, mode, available):
+    # A replay batch capped at 7G once had to be held back by hand while 5 GB was available.
+    sleeps = fake_memory(tmp_path, monkeypatch, available)
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '7168')
+    gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
+    done = subprocess.run(['sh', gate, mode, 'echo', 'ran'], capture_output=True, text=True, timeout=30, check=True)
+    assert done.stdout == 'ran\n'
+    if available == 7168:
+        assert done.stderr == '' and not sleeps.exists()
+    else:
+        line, = done.stderr.splitlines()
+        assert 'waiting for memory' in line and '5000 MB' in line and '7168 MB' in line
+        assert len(sleeps.read_text(encoding='utf-8').splitlines()) == 3
+
+
+@pytest.mark.linux_host
+@pytest.mark.parametrize('mode', ['pytest', 'heavy'])
+def test_a_load_gate_gives_up_on_memory_at_its_time_limit(tmp_path, monkeypatch, mode):
+    fake_memory(tmp_path, monkeypatch, 5000)
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '7168')
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY_WAIT', '20')
+    gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
+    done = subprocess.run(['sh', gate, mode, 'echo', 'ran'], capture_output=True, text=True, timeout=30, check=False)
+    assert done.returncode == 69 and done.stdout == ''
+    last = done.stderr.splitlines()[-1]
+    assert 'gave up' in last and '20 s' in last and '5000 MB' in last and '7168 MB' in last
+
+
+@pytest.mark.linux_host
+def test_a_load_gate_with_no_cap_does_not_wait_for_memory(tmp_path, monkeypatch):
+    sleeps = fake_memory(tmp_path, monkeypatch, 5000)
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY', '')
+    gate = str(stage_ladder.ROOT / 'tools' / 'load_gate.sh')
+    done = subprocess.run(['sh', gate, 'heavy', 'echo', 'ran'], capture_output=True, text=True, timeout=30, check=True)
+    assert done.stdout == 'ran\n' and done.stderr == '' and not sleeps.exists()
+
+
 def slices_installed():
     """Whether a systemd user manager runs here with the PokeSim tests slice installed."""
     try:
@@ -936,6 +1005,19 @@ def ended(pid, seconds):
             return True
         time.sleep(0.1)
     return False
+
+
+# Not linux_host, which may not skip: a scope needs a systemd user manager, and CI has none.
+@pytest.mark.skipif(not slices_installed(), reason='needs a systemd user manager with the PokeSim slices installed')
+def test_a_load_gate_reads_the_cap_of_the_unit_it_runs_in(tmp_path, monkeypatch):
+    fake_memory(tmp_path, monkeypatch, 5000)
+    monkeypatch.setenv('POKESIM_LOAD_GATE_MEMORY_WAIT', '0')
+    gate = ['sh', str(stage_ladder.ROOT / 'tools' / 'load_gate.sh'), 'pytest', 'echo', 'ran']
+    for cap, code in (('7G', 69), ('4G', 0)):
+        scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--property=MemoryMax={cap}']
+        done = subprocess.run([*scope, *gate], capture_output=True, text=True, timeout=30, check=False)
+        assert done.returncode == code, done.stderr
+        assert ('7168 MB' in done.stderr) is (code == 69)
 
 
 # Not linux_host, which may not skip: the scope needs a systemd user manager with the slices, and CI has none.
