@@ -899,14 +899,16 @@ class Gate:
         self.reran, self.lists = {}, {}
 
     def runs(self, workflow, sha):
-        """The counted runs of one workflow for a commit, newest first."""
+        """The counted runs of one workflow for a commit, newest first. A pull request counts only its newest, since
+        its draft run skipped jobs that the run after the draft plays."""
         query = f'head_sha={sha}&event={self.event}&per_page=100' + ('' if self.pull_request else '&branch=main')
         runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?{query}', self.token)['workflow_runs']
-        return sorted((run for run in runs if run['head_sha'] == sha and run['event'] == self.event
-                       and run['path'] == f'.github/workflows/{workflow}'
-                       and run['head_repository']['full_name'] == self.repo
-                       and (self.pull_request or run['head_branch'] == 'main')),
-                      key=lambda run: run['id'], reverse=True)
+        counted = sorted((run for run in runs if run['head_sha'] == sha and run['event'] == self.event
+                          and run['path'] == f'.github/workflows/{workflow}'
+                          and run['head_repository']['full_name'] == self.repo
+                          and (self.pull_request or run['head_branch'] == 'main')),
+                         key=lambda run: run['id'], reverse=True)
+        return counted[:1] if self.pull_request else counted
 
     def off_main(self):
         """Why the commit is not on main, or None when it is."""
@@ -1033,11 +1035,11 @@ def check_release_gates(arguments):
     (a skipped or cancelled job is not a pass), and every job and step the commit's own copy of this file
     requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
     pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
-    --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
-    requires must pass. Runs still going are awaited. With --release the release must also be published. With
-    --ordinary-deploy, which only tools/deploy_host.sh passes, a macOS or Windows job that got no runner is
-    named and does not refuse. Every Linux job must still pass, and so must that job have never run and failed
-    in another attempt or run of the commit.
+    --event pull_request only the newest pull request run of each workflow counts, and only the gate jobs the
+    ruleset requires must pass, all of them in the same round of asking. Runs still going are awaited. With
+    --release the release must also be published. With --ordinary-deploy, which only tools/deploy_host.sh
+    passes, a macOS or Windows job that got no runner is named and does not refuse. Every Linux job must still
+    pass, and so must that job have never run and failed in another attempt or run of the commit.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
@@ -1063,10 +1065,12 @@ def check_release_gates(arguments):
         else:
             if problem:
                 sys.exit(f'Gate failed: {problem}, so no main push run will come.')
-    pending = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
+    pending = required = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
     shown = {}
     while True:
-        for item in list(pending):
+        # A pull request that leaves draft starts new runs, so there every workflow must pass in the same round.
+        asked, pending = required if gate.pull_request else pending, []
+        for item in asked:
             try:
                 state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
             except URLError as error:
@@ -1078,8 +1082,8 @@ def check_release_gates(arguments):
                 shown[item] = line
             if state == 'stop':
                 sys.exit(f'Gate failed for {item} at {arguments.sha}.')
-            if state == 'ok':
-                pending.remove(item)
+            if state != 'ok':
+                pending.append(item)
         if not pending:
             print(f'All required checks passed for {arguments.sha}')
             return

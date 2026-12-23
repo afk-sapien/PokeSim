@@ -483,6 +483,56 @@ def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monke
     assert gate(pull_request=True).workflow('ci.yml')[0] == 'wait'
 
 
+def test_a_draft_run_never_counts_once_the_pull_request_has_a_later_run(monkeypatch):
+    """#988 ran Python install twice on one head: as a draft, without the Intel macOS tests, and again in full
+    once it left draft. The merge gate took the draft run while the full one was still going."""
+    draft, full = 51311933166, 51314650932
+    short = [job(name) for name in ('changes', 'install (ubuntu-22.04)', 'native tests (ubuntu-22.04, 1/1)',
+                                    'acceleration', 'install gate')]
+    intel = [job(f'native tests (macos-15-intel, {shard}/2)') for shard in (1, 2)]
+
+    def install(run_id, status='completed'):
+        return run_of(run_id, 'python-install.yml', 'pull_request', 'fix', status=status)
+
+    github = GitHub(monkeypatch, [install(draft)], {draft: short, full: short + intel})
+    ask = gate(pull_request=True)
+    assert ask.workflow('python-install.yml')[0] == 'ok'
+    github.runs = [install(draft), install(full, 'in_progress')]
+    assert ask.workflow('python-install.yml')[:2] == ('wait', f'run {full} attempt 1 in_progress')
+    github.runs = [install(draft), install(full)]
+    assert ask.workflow('python-install.yml')[:2] == ('ok', f'run {full} attempt 1: 7 jobs succeeded')
+    # A later run that failed is not passed over for the draft run either.
+    github.jobs[full] = short[:-1] + [ran_and_failed('native tests (macos-15-intel, 1/2)', 8), ran_and_failed('install gate', 9)]
+    github.logs = {8: ['FAILED tests/test_x.py::test_y']}
+    assert ask.workflow('python-install.yml')[0] == 'stop'
+
+
+def test_a_full_run_that_starts_after_the_draft_run_passed_is_awaited(monkeypatch, capsys):
+    """The draft's Python install run is green while CI is still going. The pull request leaves draft, a full
+    install run starts, and then CI ends. The gate must ask Python install again before it passes."""
+    monkeypatch.setenv('GH_TOKEN', 'unused')
+
+    def ci(status):
+        return run_of(21, event='pull_request', branch='fix', status=status)
+
+    def install(run_id, status='completed'):
+        return run_of(run_id, 'python-install.yml', 'pull_request', 'fix', status=status)
+
+    github = GitHub(monkeypatch, [ci('in_progress'), install(22)],
+                    {21: [job('ci gate')], 22: [job('install gate')], 23: [job('install gate')]})
+    steps = iter([[ci('completed'), install(22), install(23, 'in_progress')],
+                  [ci('completed'), install(22), install(23)]])
+    monkeypatch.setattr(release.time, 'sleep', lambda seconds: setattr(github, 'runs', next(steps)))
+    release.main(['check-gates', '--repo', 'o/r', '--sha', SHA, '--event', 'pull_request'])
+    assert next(steps, None) is None, 'the gate passed while the full install run was still going'
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split(' https')[0] for line in out if line.startswith('python-install.yml')] == [
+        'python-install.yml: ok: run 22 attempt 1: 1 jobs succeeded',
+        'python-install.yml: wait: run 23 attempt 1 in_progress',
+        'python-install.yml: ok: run 23 attempt 1: 1 jobs succeeded']
+    assert out[-1] == f'All required checks passed for {SHA}'
+
+
 SKIP_WHEN = "needs.changes.outputs.web_only != 'true'"
 PARENT = 'b' * 40
 
