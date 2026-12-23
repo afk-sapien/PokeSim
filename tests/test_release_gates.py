@@ -127,13 +127,14 @@ def test_required_jobs_are_exactly_the_jobs_of_the_workflow(workflow):
 
 
 FAST = {
-    'ci.yml': ['changes', 'dependency-audit', 'lint', 'web', 'tests (3.12)', 'pokecore (3.12)', 'browser (1/4)', 'browser (2/4)', 'browser (3/4)',
-               'browser (4/4)', 'container (amd64)', 'ci gate'],
+    'ci.yml': ['changes', 'dependency-audit', 'lint', 'web', 'tests (3.12, 1/2)', 'tests (3.12, 2/2)', 'pokecore (3.12)',
+               'browser (1/4)', 'browser (2/4)', 'browser (3/4)', 'browser (4/4)', 'container (amd64)', 'ci gate'],
     'python-install.yml': ['changes', 'native tests (ubuntu-22.04, 1/1)', 'install (ubuntu-22.04)', 'acceleration', 'install gate'],
 }
 # Out of draft, a pull request also runs the native tests on Intel macOS, the runner that failed on every
 # macOS or Windows break main found in December 2026.
-READY = {**FAST, 'python-install.yml': FAST['python-install.yml'] + ['native tests (macos-15-intel, 1/1)']}
+READY = {**FAST, 'python-install.yml': FAST['python-install.yml'] + ['native tests (macos-15-intel, 1/2)',
+                                                                     'native tests (macos-15-intel, 2/2)']}
 
 
 @pytest.mark.parametrize('workflow', sorted(release.REQUIRED))
@@ -471,7 +472,7 @@ def test_a_commit_whose_own_job_list_cannot_be_read_does_not_pass(monkeypatch, t
 
 
 def test_pull_request_mode_counts_its_own_runs_and_needs_only_the_gate_job(monkeypatch):
-    fast = [job(name) for name in FAST['ci.yml']] + [job('tests (3.14)', 'skipped')]
+    fast = [job(name) for name in FAST['ci.yml']] + [job('tests (3.14, 1/2)', 'skipped')]
     github = GitHub(monkeypatch, [run_of(5, event='pull_request', branch='batch-six/pipeline')], {5: fast, 6: fast[:-1]})
     assert gate(pull_request=True).workflow('ci.yml')[0] == 'ok'
     assert gate().workflow('ci.yml')[0] == 'wait'
@@ -558,10 +559,10 @@ def test_a_web_only_run_with_a_failed_missing_or_other_skipped_job_does_not_pass
 
 def test_a_runner_fault_is_rerun_once_and_stops_the_gate_if_it_stays(monkeypatch):
     jobs = [job(name) for name in FAST['python-install.yml'][:-1]] + [
-        no_runner('native tests (macos-15-intel, 1/1)'), ran_and_failed('install gate', 9)]
+        no_runner('native tests (macos-15-intel, 1/2)'), ran_and_failed('install gate', 9)]
     github = GitHub(monkeypatch, [run_of(7, 'python-install.yml', 'pull_request', 'fix')], {7: jobs})
     assert gate(pull_request=True).workflow('python-install.yml')[:2] == (
-        'stop', 'run 7 attempt 1: no runner for: native tests (macos-15-intel, 1/1)=cancelled; pass --rerun to rerun it once')
+        'stop', 'run 7 attempt 1: no runner for: native tests (macos-15-intel, 1/2)=cancelled; pass --rerun to rerun it once')
     assert github.reruns == []
     once = gate(pull_request=True, rerun=True)
     assert once.workflow('python-install.yml')[0] == 'wait'
