@@ -356,6 +356,10 @@ tag `v<version>` from GitHub to tell a release from a later commit:
 | dev version, not looked up | ordinary | not checked | 10 minutes | refused |
 | cannot be read | refused | | | |
 
+An ordinary deploy ships only the Linux image, so a macOS or Windows job that never got a runner does not
+refuse it, and the log names the job. Every Linux job must still pass, and a job that ran and failed on
+any system still refuses. The other deploys need every job.
+
 It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
 not contain the one the host runs, read from the running image's revision label, so a

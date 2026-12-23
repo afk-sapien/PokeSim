@@ -23,9 +23,10 @@
 # The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
 # python-install.yml passed, and a release version's GitHub release is published. A commit after its version's
 # release, when the tag v<version> on GitHub names another commit, is an ordinary deploy without that last
-# check. --before-release drops only that check, so the owner can look at a release version on the host before
-# it is public. It is refused for a dev version and once the tag exists, and it says UNRELEASED on its output
-# and in its deploy.log line. A tag that cannot be read refuses the deploy. It needs a passing smoke from
+# check, and a macOS or Windows job that got no runner does not refuse it. --before-release drops only the
+# published release check, so the owner can look at a release version on the host before it is public. It is
+# refused for a dev version and once the tag exists, and it says UNRELEASED on its output and in its
+# deploy.log line. A tag that cannot be read refuses the deploy. It needs a passing smoke from
 # tools/live_soak.py in LIVE_SOAK_REPORTS/smoke, by default reports/smoke in the soak root, for it or for
 # a commit with the same git tree. A deploy that is not a rollback also needs a passing image trial under
 # a day old, from tools/image_trial.py run, for the image the tag names now, and ships that image without
@@ -171,7 +172,10 @@ if [ -z "$ROLLBACK" ]; then
 fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
-# deployed. A public or waiting one also needs its GitHub release published, unless --before-release.
+# deployed. A public or waiting one also needs its GitHub release published, unless --before-release. An
+# ordinary one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it.
+ORDINARY=
+[ "$KIND" != ordinary ] || ORDINARY=--ordinary-deploy
 set --
 if [ -z "$BEFORE_RELEASE" ]; then
   [ "$KIND" = ordinary ] || set -- --release "v$RELEASE"
@@ -179,7 +183,7 @@ else
   echo "deploy: UNRELEASED: $SHORT deploys $RELEASE before its GitHub release v$RELEASE (--before-release);" \
     "every other gate still holds" >&2
 fi
-if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" "$@"; then
+if ! python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" $ORDINARY "$@"; then
   echo "deploy: $SHORT did not pass the release gate, refusing" >&2
   exit 1
 fi

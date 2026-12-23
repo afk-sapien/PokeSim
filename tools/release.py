@@ -7,7 +7,7 @@
     python tools/release.py version VERSION | --check
     python tools/release.py floating-tags VERSION [PUBLISHED ...]
     python tools/release.py check-gates --sha SHA [--repo OWNER/NAME] [--tree DIR] [--timeout S] [--interval S]
-                                        [--event push|pull_request] [--rerun] [--release TAG]
+                                        [--event push|pull_request] [--rerun] [--release TAG | --ordinary-deploy]
     python tools/release.py assemble DIR --version V --revision SHA [--without-desktop] [--image I --index-digest D]
     python tools/release.py check-image IMAGE [--tested IMAGE] [--platform P] [--index PLATFORMS | --unchanged]
 
@@ -746,6 +746,8 @@ WEB_SKIPS = {'ci.yml': ['dependency-audit', 'pokecore', 'tests'],
 # Rerun failed main reruns a failed first attempt of a main push run by itself, its first job showing within
 # 20 s at p90, so on main the gate leaves it this long after such a run ends before it stops or reruns anything.
 MAIN_RERUN_GRACE = 120
+# It reruns a run whose failed jobs all got no runner after each attempt up to this one.
+RUNNER_RERUNS = 3
 LOG_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ')
 
 
@@ -781,10 +783,11 @@ def failed_line(repo, job_id, token):
     return error
 
 
-def jobs_of(repo, run_id, token):
+def jobs_of(repo, run_id, token, attempts='latest'):
+    """The jobs of a run's newest attempt, or of every attempt with attempts='all'."""
     jobs, page = [], 1
     while True:
-        batch = api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={page}', token)['jobs']
+        batch = api(f'repos/{repo}/actions/runs/{run_id}/jobs?filter={attempts}&per_page=100&page={page}', token)['jobs']
         jobs.extend(batch)
         if len(batch) < 100:
             return jobs
@@ -804,6 +807,12 @@ def runner_fault(job):
     uses the same test.
     """
     return job['conclusion'] in ('cancelled', 'failure') and not job.get('runner_name') and not job.get('steps')
+
+
+def spare(job):
+    """True for a macOS or Windows job that got no runner, which an ordinary deploy of the Linux image can miss."""
+    labels = job.get('labels') or []
+    return runner_fault(job) and any(label.startswith(('macos-', 'windows-')) for label in labels)
 
 
 def own_lists(repo, sha, token):
@@ -829,10 +838,12 @@ def own_lists(repo, sha, token):
     return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
 
 
-def judge(workflow, jobs, pull_request=False, lists=None):
+def judge(workflow, jobs, pull_request=False, lists=None, failed=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    ``lists`` is what own_lists read for the run's commit, by default this file's own.
+    ``lists`` is what own_lists read for the run's commit, by default this file's own. ``failed`` is given
+    only for an ordinary deploy: the names of the jobs that ran and failed in any attempt or run of the
+    commit. Such a deploy passes without a job that is spare and not among them, and the reason names it.
 
     state is ok, web (passed, with the jobs a change of only pages skips all skipped), wait, fault (every
     failed job never got a runner) or fail. A pull request run needs only the gate job the ruleset requires,
@@ -853,8 +864,11 @@ def judge(workflow, jobs, pull_request=False, lists=None):
            and not ((pull_request or web) and job['conclusion'] == 'skipped')]
     # A gate job fails when a job it waits on fails, so it is the cause only when nothing else failed.
     causes = [job for job in bad if not job['name'].endswith(' gate')] or bad
+    listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
+    missed = ''
+    if causes and failed is not None and all(spare(job) and job['name'] not in failed for job in causes):
+        causes, missed = [], ', no runner for: ' + listed
     if causes:
-        listed = ', '.join(f"{job['name']}={job['conclusion']}" for job in causes)
         if all(runner_fault(job) for job in causes):
             return 'fault', 'no runner for: ' + listed, []
         return 'fail', 'not successful: ' + listed, [job for job in causes if not runner_fault(job)]
@@ -863,23 +877,24 @@ def judge(workflow, jobs, pull_request=False, lists=None):
         if required not in names and not (web and kind(required) in skips):
             return 'fail', f'required job missing: {required}', []
     if web:
-        return 'web', f'{len(jobs) - len(skips)} jobs succeeded for a change of only pages', []
+        return 'web', f'{len(jobs) - len(skips) - len(bad)} jobs succeeded for a change of only pages{missed}', []
     for step in [] if pull_request else steps[workflow]:
         ok = any(item['name'] == step and item['conclusion'] == 'success' for job in jobs for item in job.get('steps', []))
         if not ok:
             return 'fail', f'required step did not succeed: {step}', []
-    return 'ok', f'{len(jobs)} jobs succeeded', []
+    return 'ok', f'{len(jobs) - len(bad)} jobs succeeded{missed}', []
 
 
 class Gate:
     """One commit's CI and Python install gate, kept across polls so each run is rerun at most once a call.
 
     Push mode counts only the commit's push runs on main. Pull request mode counts only its pull request runs.
-    Tag, nightly, manual, Dependabot and other workflows' runs never count.
+    Tag, nightly, manual, Dependabot and other workflows' runs are never evidence that a job passed.
     """
 
-    def __init__(self, repo, sha, token, pull_request=False, rerun=False):
+    def __init__(self, repo, sha, token, pull_request=False, rerun=False, ordinary=False):
         self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
+        self.ordinary = ordinary
         self.event = 'pull_request' if pull_request else 'push'
         self.reran, self.lists = {}, {}
 
@@ -903,6 +918,30 @@ class Gate:
             raise
         return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
 
+    def spared(self, workflow, sha, run, jobs, lists):
+        """judge for an ordinary deploy of a run whose failed jobs all got no runner.
+
+        Every run of the commit counts here, nightly and manual ones too: a job that ran and failed in any of
+        them is not spared, and one still going, or about to be rerun, is awaited.
+        """
+        if left := self.grace(run, RUNNER_RERUNS):
+            return 'wait', f'a job got no runner; leaving Rerun failed main {left:.0f} s more', []
+        found = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100', self.token)
+        runs = [run for run in found['workflow_runs'] if run['head_sha'] == sha]
+        if going := next((run for run in runs if run['status'] != 'completed'), None):
+            return 'wait', f"a job got no runner; run {going['id']} of the same commit is still going", []
+        failed = {job['name'] for run in runs for job in jobs_of(self.repo, run['id'], self.token, 'all')
+                  if job['conclusion'] not in ('success', 'skipped') and not runner_fault(job)}
+        return judge(workflow, jobs, lists=lists, failed=failed)
+
+    def grace(self, run, attempts=1):
+        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request or once the run is
+        past the attempts it reruns."""
+        if self.pull_request or run['run_attempt'] > attempts:
+            return 0
+        ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
+        return max(0, MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds())
+
     def workflow(self, workflow, sha=None):
         """Return (state, reason, url): state is ok, wait or stop.
 
@@ -925,7 +964,10 @@ class Gate:
             if run['status'] != 'completed':
                 judged.append((run, 'wait', f"{label} {run['status']}", []))
                 continue
-            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token), self.pull_request, lists)
+            jobs = jobs_of(self.repo, run['id'], self.token)
+            state, reason, failed = judge(workflow, jobs, self.pull_request, lists)
+            if state == 'fault' and self.ordinary:
+                state, reason, failed = self.spared(workflow, sha, run, jobs, lists)
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
@@ -939,11 +981,8 @@ class Gate:
             return 'wait', reason, url
         if run['run_attempt'] <= self.reran.get(run['id'], 0):
             return 'wait', reason + '; its rerun has not started yet', url
-        if not self.pull_request and run['run_attempt'] == 1:
-            ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
-            left = MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds()
-            if left > 0:
-                return 'wait', f'{reason}; leaving Rerun failed main {left:.0f} s more', url
+        if left := self.grace(run):
+            return 'wait', f'{reason}; leaving Rerun failed main {left:.0f} s more', url
         if state == 'fault':
             if run['run_attempt'] > 1:
                 return 'stop', reason + ', still there after a rerun', url
@@ -995,13 +1034,18 @@ def check_release_gates(arguments):
     requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
     pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
     --event pull_request only the commit's pull request runs count, and only the gate jobs the ruleset
-    requires must pass. Runs still going are awaited. With --release the release must also be published.
+    requires must pass. Runs still going are awaited. With --release the release must also be published. With
+    --ordinary-deploy, which only tools/deploy_host.sh passes, a macOS or Windows job that got no runner is
+    named and does not refuse. Every Linux job must still pass, and so must that job have never run and failed
+    in another attempt or run of the commit.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
     main, in push mode; and at the deadline. On main it first leaves Rerun failed main 120 s to rerun a failed
     first attempt.
     """
+    if arguments.ordinary_deploy and (arguments.event != 'push' or arguments.tree):
+        sys.exit('--ordinary-deploy is only for a deploy of a commit on main, not a pull request or a release tree')
     token = github_token()
     deadline = time.monotonic() + arguments.timeout
     if arguments.tree:
@@ -1009,7 +1053,8 @@ def check_release_gates(arguments):
         if problems:
             sys.exit('Release pins are not final, so this commit cannot be published:\n  ' + '\n  '.join(problems))
         print('Release pins are final', flush=True)
-    gate = Gate(arguments.repo, arguments.sha, token, arguments.event == 'pull_request', arguments.rerun)
+    gate = Gate(arguments.repo, arguments.sha, token, arguments.event == 'pull_request', arguments.rerun,
+                arguments.ordinary_deploy)
     if not gate.pull_request:
         try:
             problem = gate.off_main()
@@ -1320,7 +1365,10 @@ def main(argv=None):
                      help="push counts the commit's push runs on main, pull_request its pull request runs")
     sub.add_argument('--rerun', action='store_true',
                      help='rerun the failed jobs of a run once when none of them got a runner (needs actions: write)')
-    sub.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
+    kind = sub.add_mutually_exclusive_group()
+    kind.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
+    kind.add_argument('--ordinary-deploy', action='store_true',
+                      help='pass without a macOS or Windows job that got no runner, and name it')
 
     sub = command('assemble', assemble_release)
     sub.add_argument('directory', type=Path)
