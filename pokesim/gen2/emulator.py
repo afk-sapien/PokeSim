@@ -793,6 +793,7 @@ class Emulator(EmulatorBase):
                           f'{why.capitalize()} at {snapshot.map_name} and {reloads} reloads did not '
                           'help, so it waits while other goals run.', priority=HIGH), snapshot)
         policy.goal, policy.ladder_rung, policy.ladder_record = None, None, None
+        policy.pick = policy.pick_offer = None
         drop_menu(policy)
         self._reset_watch()
         return until
@@ -838,7 +839,8 @@ class Emulator(EmulatorBase):
         self._event(Event('stall', f'Set aside: {label}',
                           f'{failure.detail.capitalize()} at {snapshot.map_name}, so it waits while other goals '
                           'run and comes back later.', priority=LOW), snapshot)
-        policy.goal = None
+        # An open talk keeps the goal it began under (Policy.step), so the pick goes too.
+        policy.goal = policy.pick = policy.pick_offer = None
         drop_menu(policy)
         self.failure_streak = 0
         self._reset_watch()

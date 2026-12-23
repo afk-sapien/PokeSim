@@ -213,6 +213,33 @@ def test_a_hunt_kept_through_a_talk_is_still_the_hunts_and_parks(data, monkeypat
     assert policy.goal is None
 
 
+@pytest.mark.parametrize('give_up', [False, True])
+def test_a_goal_set_aside_during_a_talk_does_not_come_back_at_the_next_decision(data, monkeypatch, give_up):
+    from pokesim.gen2.emulator import Emulator
+    from tests.test_gen2_park import ZUBAT, hunting
+    policy, snapshot, _, memory = talking(data, monkeypatch)
+    hunt, other = policy.goal, Goal('collection_wait', 'Wait', 'SILVER_CAVE_ROOM_2', 7, 7)
+    hunting_rung(policy, hunt)
+    policy.on_restore()
+    policy.nav.observe = lambda snapshot, interrupted=False: None
+    step(policy, snapshot, memory)
+    assert policy.goal is hunt
+    policy.collection['target'] = {'species': ZUBAT}
+    emu, loaded, _ = hunting(policy=policy)
+    policy.in_league = policy.idle = policy.waiting = policy.hopeless_battle = lambda snapshot: False
+    if give_up:
+        monkeypatch.setattr('pokesim.gen2.emulator.capture.keep', lambda *args: None)
+        policy.ladder_rung = 'hunt'
+        assert Emulator._give_up(emu, 'stuck')
+    else:
+        Emulator._check_guards(emu)
+    assert not loaded and policy.goal is None
+    # The talk is still open, and the plan offers something else now that the hunt stands down.
+    hunting_rung(policy, other)
+    step(policy, snapshot, memory)
+    assert policy.goal is other
+
+
 def test_a_hunt_kept_into_its_battle_is_still_the_hunts(data, monkeypatch):
     policy, snapshot, _, memory = talking(data, monkeypatch)
     hunting_rung(policy, policy.goal)
