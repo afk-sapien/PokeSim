@@ -167,6 +167,17 @@ def test_the_replay_run_stalls_out_after_the_default_and_before_its_timeout(tmp_
     assert 15 < stall < float(command[1].removesuffix('m'))
 
 
+def test_the_ladder_gate_and_the_replays_wait_for_the_memory_they_need(tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr(preflight.subprocess, 'run', lambda command, env, **_: waits.append(
+        env.get('POKESIM_LOAD_GATE_MEMORY')) or subprocess.CompletedProcess(command, 0))
+    for env in ({}, {'POKESIM_LOAD_GATE_MEMORY': ''}):
+        preflight.run_gate(tmp_path, env)
+        preflight.run_replays(env, tmp_path / 'junit.xml')
+        preflight.run_slow(tmp_path, env, tmp_path / 'junit.xml')
+    assert waits == ['2000', '4000', None, '', '', '']
+
+
 @pytest.fixture
 def fake_run(tmp_path, monkeypatch):
     """Runs main with the gate, the replays and gh replaced, and returns the statuses it posted."""
