@@ -98,24 +98,26 @@ def test_the_plan_walk_does_not_keep_taking_the_stairs_it_came_up():
     assert crossings <= 8
 
 
-def test_a_project_the_pick_starts_is_one_pipeline_decision():
+def test_a_project_the_pick_starts_is_in_the_traces_decide_record():
     policy = StrategicPolicy(7)
     hunt = Goal('collect_hunt', 'Hunt', 'Find grass', ((255, 1, 1), (255, 2, 1)))
     # The collection pick runs after the Champion falls, so the goal it is handed is the plan placeholder.
     policy.goal = Goal('collect_plan', 'Plan', 'Plan')
     policy.collection.completed_champion = True
+    started = []
 
     def start():
+        started.append('grass:1')
         policy.collection.project = {'key': 'grass:1', 'method': 'hunt'}
         policy.collection.remaining = 10 ** 6
     policy.collection.pick = lambda *_: (hunt, None, start)
     policy.collection.goal = lambda *_, **__: hunt
     policy.nav.guided = lambda *args, **kwargs: 'up'
     policy._overworld(snap(frame=0, party=(mon(),)), bytearray(65536))
-    policy._overworld(snap(frame=60, party=(mon(),)), bytearray(65536))
-    # The project starts in the step's commit, and the shadow reads it after, so the start is one decision.
+    # The project starts in the step's commit, once, and the trace's record names the hunt.
     assert policy.collection.project_key == 'grass:1'
-    assert policy.shadow.point('pipeline')['decisions'] == 1
+    assert started == ['grass:1']
+    assert policy.pipeline_pick['goal'] == 'collect_hunt'
 
 
 def test_hm_goal_starts_using_item_on_a_compatible_partner():

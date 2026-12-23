@@ -818,7 +818,7 @@ def test_kims_aerodactyl_trade_reopens_and_makes_aerodactyl_worth_trading_for(wo
     # Only Kim's bit opens. Mike's trade stays done.
     assert world.byte('wTradeFlags') == 1 and returned_events(world.store) == {142}
     kim = next(trade for trade in trades(data.game) if trade.index == 5)
-    chansey = SimpleNamespace(species=113, egg=False)
+    chansey = SimpleNamespace(species=113, egg=False, trainer_id=1, dvs=(0, 1, 2, 3, 4))
     # The only Chansey is wanted elsewhere, so it is kept until another is caught.
     policy = SimpleNamespace(returned={142}, demand={113: 1}, collection={'prerequisites': ()})
     one = SimpleNamespace(owned={142, 113}, party=(chansey,), stored=())

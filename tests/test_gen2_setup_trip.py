@@ -476,6 +476,37 @@ def test_a_started_tower_challenge_holds_ahead_of_a_return(real_data, monkeypatc
     assert policy.collection['activity_team'] == policy.collection['tower']['team']
 
 
+@pytest.mark.parametrize('near', ['trade', 'gift'])
+def test_a_trade_whose_copy_waits_in_storage_is_priced_as_the_walk_to_its_trader(real_data, monkeypatch, near):
+    """The copy an NPC trade asks for waits in the PC beside the player, and the trader is far away. Priced at
+    the PC alone, the trade cut into the walk for Flash and ran first (silver-deep, Dec 22). The nearer trip runs."""
+    from pokesim.gen2 import npc_trades
+    from pokesim.gen2.collection import ERRAND_FRAMES
+    from pokesim.planning.arbiter import Tier
+    from pokesim.planning.values import NEW_ENTRY
+    returns = Returns(real_data, monkeypatch, {249: 3})
+    data, policy, snapshot = real_data, returns.policy, returns.snapshot
+    trade = npc_trades.trades(data.game)[-1]
+    copy = mon(data, trade.request, 7)
+    copy.box, copy.position, copy.gender = 0, 0, 'Female'
+    snapshot.stored, snapshot.box_counts, snapshot.owned = [copy], [1] + [0] * 13, set(range(1, 252)) - {trade.give}
+    # Every other trade is done.
+    monkeypatch.setattr(npc_trades, 'flags', lambda memory, data: ~(1 << trade.index))
+    monkeypatch.setattr(collection, 'replace', lambda snapshot, **changes: SimpleNamespace(**{**vars(snapshot), **changes}))
+    trader, tower = data.map_ids[trade.map_name], data.map_ids['SPROUT_TOWER_3F']
+    maps = {trader: 4, tower: 30} if near == 'trade' else {trader: 30, tower: 4}
+    policy.nav.walk = lambda snapshot, target: [None] * maps.get(target, 0)
+    rungs = Rungs(policy, snapshot)
+    rungs.offer('gifts', Tier.PROGRESS, NEW_ENTRY, ERRAND_FRAMES,
+                lambda: returns.Goal('gift_hm05', 'Receive Flash', 'SPROUT_TOWER_3F', 1, 1))
+    rungs.offer('npc_trades', Tier.PROGRESS, NEW_ENTRY, 2 * ERRAND_FRAMES,
+                lambda: npc_trades.journey(policy, snapshot, SimpleNamespace(memory=b''), returns.Goal))
+    offered = rungs.candidates[-1]
+    assert offered.key == 'npc_trades:collection_npc_trade'
+    assert offered.expected_frames == 2 * ERRAND_FRAMES + maps[trader] * collection.MAP_FRAMES
+    assert rungs.decision().pick.goal.key == ('collection_npc_trade_pc' if near == 'trade' else 'gift_hm05')
+
+
 def test_a_roaming_lead_is_priced_as_its_search(real_data, monkeypatch):
     returns = Returns(real_data, monkeypatch, {243: 3, 244: 5})
     policy, snapshot = returns.policy, returns.snapshot

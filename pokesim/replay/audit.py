@@ -84,44 +84,7 @@ def load(folder):
         # Run files from before the battle stance count no run attempts.
         for key, counts in data.get('flees', {}).items():
             game.setdefault('flees', defaultdict(Counter))[name(key)].update(counts)
-        # Run files from before shadow mode have no shadow section.
-        for field, counts in data.get('shadow', {}).items():
-            if isinstance(counts, dict):
-                game.setdefault('shadow', defaultdict(Counter))[field].update(counts)
     return games
-
-
-def shadow_lines(game):
-    """The shadow arbiter's agreement per point, frame share by would-have-chosen kind, difference
-    counts and top three disagreements per point, or no lines for a game without shadow data."""
-    shadow = game.get('shadow') if game else None
-    if not shadow:
-        return []
-    lines = ['| point | decisions | agreed | frames agreed |', '|---|---|---|---|']
-    for point, count in sorted(shadow['decisions'].items()):
-        agreed = shadow['agreed'][point]
-        # Only the decide pipeline counts frames, and run files from before it have none.
-        frames = shadow['frames'][point] if 'frames' in shadow else 0
-        held = f'{100 * shadow["frames_agreed"][point] / frames:.1f}%' if frames else '-'
-        lines.append(f'| {point} | {count} | {100 * agreed / max(count, 1):.1f}% | {held} |')
-    if shadow.get('sources'):
-        lines += ['', '| point | source | decisions | agreed |', '|---|---|---|---|']
-        for key, count in sorted(shadow['sources'].items()):
-            point, source = key.split(' ', 1)
-            agreed = shadow['sources_agreed'][key]
-            lines.append(f'| {point} | {source} | {count} | {100 * agreed / max(count, 1):.1f}% |')
-        lines.append('')
-    total = sum(shadow['frames_by_pick'].values())
-    shares = ', '.join(f'{kind} {100 * frames / max(total, 1):.1f}%'
-                       for kind, frames in shadow['frames_by_pick'].most_common(8))
-    lines.append(f'would have chosen: {shares or "none"}')
-    differences = ', '.join(f'{key} {count}' for key, count in sorted(shadow['differences'].items()))
-    lines.append(f'differences: {differences or "none"}')
-    for point in sorted(shadow['decisions']):
-        top = [(key, count) for key, count in shadow['disagreements'].most_common() if key.startswith(f'{point}: ')][:3]
-        if top:
-            lines.append(f'top {point} disagreements: ' + ', '.join(f'{key[len(point) + 2:]} {count}' for key, count in top))
-    return lines
 
 
 def flee_lines(old, new):
@@ -182,10 +145,6 @@ def report(args):
         lines = flee_lines(old, new)
         if lines:
             print('\n### Battle stance runs')
-            print('\n'.join(lines))
-        lines = shadow_lines(new)
-        if lines:
-            print('\n### Shadow arbiter (after)')
             print('\n'.join(lines))
     print('\n## Flags')
     for line in flags or ['none']:

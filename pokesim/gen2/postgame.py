@@ -309,10 +309,6 @@ def choose(policy, snapshot, mem, current_time):
     found = offers(policy, snapshot, current_time)
     options = [candidate(policy, snapshot, activity) for activity in found.values()]
     pick = arbiter.choose(options, snapshot)
-    shadow = getattr(policy, 'shadow', None)
-    if shadow is not None and pick is not None:
-        # The arbiter decides here, so this point always agrees, as Gen I's collection point does.
-        shadow.compare('postgame', lambda: options, pick.key)
     if pick is not None:
         activity = found[pick.key]
         if pick.key == 'quality':
