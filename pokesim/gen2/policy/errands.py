@@ -100,11 +100,12 @@ class ErrandPart:
 
     def heal_blocked(self, snapshot):
         """Whether healing stands down here: the League, the transmitter room, Ice Path, the Goldenrod
-        warehouse, or Burned Tower before the beasts run."""
+        warehouse and shutters, or Burned Tower before the beasts run."""
         if (self.in_transmitter_room(snapshot) or self.in_league(snapshot)
                 or self.constant(snapshot).startswith('ICE_PATH_')
-                or self.constant(snapshot) in {
-                    'GOLDENROD_UNDERGROUND_WAREHOUSE', 'GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES'}):
+                or self.constant(snapshot) == 'GOLDENROD_UNDERGROUND_WAREHOUSE'
+                # The shutters are rows 0 to 13. The street lobbies below them are on the way to the nurse.
+                or self.constant(snapshot) == 'GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES' and snapshot.y < 14):
             return True
         return (snapshot.map == self.data.map_ids['BURNED_TOWER_B1F']
                 and (not snapshot.event('EVENT_RELEASED_THE_BEASTS') or self.data.game == 'crystal'

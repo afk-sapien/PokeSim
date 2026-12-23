@@ -53,6 +53,15 @@ def test_an_object_blocks_while_shown_and_not_once_hidden(name, sprite):
     assert steps_onto(story(m, hidden((m, obj_id))), (m, x, y))
 
 
+def test_a_person_standing_on_a_door_does_not_wall_it():
+    # The S.S. Anne rival waits on the captain's door until the player comes near, so he is shown there while
+    # the walk is planned. Counting him as a wall left no way to the captain, and Cut was never had.
+    ship, captain = MAPS['SS_ANNE_2F'], MAPS['SS_ANNE_CAPTAINS_ROOM']
+    nav = story(ship, bytes(32))
+    inside = next(nav._warp(ship, w) for w in WORLD[ship]['warps'] if w[2] == captain)
+    assert nav.route((ship, 36, 8), [inside], 0) == 'up'
+
+
 def test_a_route_walks_round_a_shown_ball_where_it_can():
     # The Mt. Moon 1F Rare Candy ball stands in open floor.
     m = MAPS['MT_MOON_1F']

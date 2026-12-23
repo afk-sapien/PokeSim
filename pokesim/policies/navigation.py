@@ -622,10 +622,11 @@ class Navigator:
             warps.setdefault(tuple(warp[:2]), warp)
         positions = self.live_positions if self.live_map == m else []
         # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
+        # One on a door, as the S.S. Anne rival waits on the captain's, moves off by script before the player gets there.
         objects = {positions[i] if i < len(positions) else (o[0], o[1])
                    for i, o in enumerate(world['objects'])
                    if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects}
-        return warps, objects, frozenset(world['passable'])
+        return warps, objects - warps.keys(), frozenset(world['passable'])
 
     def _search_neighbors(self, frame):
         # Custom graph providers retain their existing expansion semantics.

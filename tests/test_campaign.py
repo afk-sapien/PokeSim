@@ -252,6 +252,21 @@ def test_mansion_plan_accounts_for_switches_and_floor_drops():
                for source, action, target in planner.path)
 
 
+def test_mansion_plan_knows_the_game_walks_the_player_off_the_stairs_door():
+    # Coming up from B1F the game itself takes one step down off the door square. The plan believed the
+    # player stayed on the door, so it kept going down and up again to step north from there.
+    from pokesim.policies.puzzles import MansionPlanner
+    house, cellar = MAPS['POKEMON_MANSION_1F'], MAPS['POKEMON_MANSION_B1F']
+    below = replace(ready(badges=63, map=house, x=21, y=24),
+                    event_flags=flags('EVENT_GOT_POKEDEX', 'EVENT_MANSION_SWITCH_ON'))
+    planner = MansionPlanner()
+    assert planner.route(below, [(MAPS['CINNABAR_ISLAND'], 11, 12)], Navigator()) == 'left'
+    assert cellar not in {target[0] for _, _, target in planner.path}
+    up = {target for state in ((cellar, x, y, True) for x in range(20, 27) for y in range(18, 27))
+          for _, target in planner.neighbors(state, 0) if target[0] == house}
+    assert up == {(house, 21, 24, True)}
+
+
 def test_victory_road_boulder_plan_preserves_a_walkable_push_route():
     from pokesim.policies.puzzles import BoulderPlanner
     from pokesim.strategy_data import WORLD
