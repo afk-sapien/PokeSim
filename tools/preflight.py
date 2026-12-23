@@ -14,7 +14,8 @@ preflight/<commit>.json. Gold, Silver and Crystal need GEN2_DATA_DIR, or the scr
 
   uv run --locked --extra dev python tools/preflight.py merge <pull request> [--body TEXT]
 squash-merges the pull request's head only when that head's report passed with a passing slow set and its
-CI runs pass `tools/release.py check-gates --event pull_request --rerun`. The subject is the pull request's
+CI runs pass `tools/release.py check-gates --event pull_request --rerun`. A change of only pages, by the rule
+in tools/web_only.py that CI uses, needs no report. The subject is the pull request's
 title and number, and the body is its description unless --body replaces it.
 """
 import argparse
@@ -228,15 +229,21 @@ def pull_request(number):
     return json.loads(shown)
 
 
-def merge(argv):
-    """Squash-merges a pull request whose head has a passing report with a passing slow set, and refuses
-    any other head. The head is pinned, so a push after the check makes gh refuse the merge."""
-    parser = argparse.ArgumentParser(prog='preflight.py merge', description=merge.__doc__.split('.')[0])
-    parser.add_argument('number', type=int, help='the pull request')
-    parser.add_argument('--body', help='the squash commit body, in place of the pull request description')
-    args = parser.parse_args(argv)
-    pull = pull_request(args.number)
-    sha = pull['headRefOid']
+def web_only(number, sha):
+    """Whether a pull request changes only what CI's web checks cover. As in CI, the commit it starts from
+    holds the rule, so a change cannot loosen it for itself, and one from before the rule never passes."""
+    def git(*args):
+        return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
+
+    git('fetch', '-q', 'origin', 'main', f'refs/pull/{number}/head').check_returncode()
+    base = git('merge-base', 'origin/main', sha).stdout.strip()
+    rule = git('show', f'{base}:tools/web_only.py')
+    return rule.returncode == 0 and subprocess.run([sys.executable, '-', 'ci', base, sha], cwd=ROOT, input=rule.stdout,
+                                                   capture_output=True, text=True).returncode == 0
+
+
+def check_report(sha):
+    """Refuses a head without a passing report with a passing slow set."""
     path = data_dir() / 'preflight' / f'{sha}.json'
     if not path.exists():
         raise SystemExit(f'no preflight report for {sha[:7]}, so run tools/preflight.py on that head first')
@@ -246,6 +253,20 @@ def merge(argv):
     problems = slow_problems(report.get('slow'))
     if problems:
         raise SystemExit(f'{sha[:7]} has no passing slow set: {problems[0]}')
+
+
+def merge(argv):
+    """Squash-merges a pull request whose head has a passing report, or that changes only pages, once its CI
+    passes. The head is pinned, so a push after the check makes gh refuse the merge."""
+    parser = argparse.ArgumentParser(prog='preflight.py merge', description=merge.__doc__.split('.')[0])
+    parser.add_argument('number', type=int, help='the pull request')
+    parser.add_argument('--body', help='the squash commit body, in place of the pull request description')
+    args = parser.parse_args(argv)
+    pull = pull_request(args.number)
+    sha = pull['headRefOid']
+    # The slow set plays Python that no page can break.
+    if not web_only(args.number, sha):
+        check_report(sha)
     # The same gate as tag, publish and deploy, on the pull request's own runs. A job that got no runner is
     # rerun once; a job that ran and failed stops it at once with its failed line.
     gate = [sys.executable, str(ROOT / 'tools' / 'release.py'), 'check-gates', '--repo', REPO,

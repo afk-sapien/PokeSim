@@ -275,6 +275,7 @@ def merging(tmp_path, monkeypatch):
     monkeypatch.setenv('DATA_DIR', str(data))
     monkeypatch.setattr(preflight, 'pull_request', lambda number: {
         'headRefOid': HEAD, 'title': 'Fix a thing', 'body': 'What it does.\n\nNo baseline moved.'})
+    monkeypatch.setattr(preflight, 'web_only', lambda number, sha: merge.web_only)
     calls = []
     gate_exit = []
     monkeypatch.setattr(preflight.subprocess, 'run', lambda command, **_: calls.append(command) or
@@ -287,6 +288,7 @@ def merging(tmp_path, monkeypatch):
             (data / 'preflight' / f'{HEAD}.json').write_text(json.dumps(report), encoding='utf-8')
         return preflight.main(['merge', '885', *flags])
     merge.calls = calls
+    merge.web_only = False
     return merge
 
 
@@ -321,3 +323,49 @@ def test_the_merge_refuses_a_head_without_a_passing_slow_result(merging, report,
     with pytest.raises(SystemExit, match=re.escape(refusal)):
         merging(report)
     assert merging.calls == []
+
+
+def test_a_change_of_only_pages_merges_on_the_ci_gate_alone(merging):
+    merging.web_only = True
+    with pytest.raises(SystemExit, match='the CI gate on bbbbbbb did not pass'):
+        merging(None, gate=1)
+    assert merging.calls == [GATE]
+    assert merging(None) == 0
+
+
+def test_only_the_rule_of_the_commit_a_pull_request_starts_from_calls_it_web_only(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.test', *args], cwd=repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(branch, start, files):
+        git('checkout', '-q', '-B', branch, start)
+        for name, text in files.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text, encoding='utf-8')
+        git('add', '-A')
+        git('commit', '-q', '-m', branch)
+        return git('rev-parse', 'HEAD')
+
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    git('init', '-q', '-b', 'start')
+    git('commit', '-q', '--allow-empty', '-m', 'start')
+    git('remote', 'add', 'origin', str(repo))
+    rule = (preflight.ROOT / 'tools' / 'web_only.py').read_text(encoding='utf-8')
+    page = {'pokesim/web/static/app.js': 'new'}
+    before = git('rev-parse', 'HEAD')
+    base = commit('base', before, {'tools/web_only.py': rule})
+    heads = {
+        1: commit('pages', base, page),
+        2: commit('code', base, {**page, 'pokesim/app/web.py': 'new'}),
+        3: commit('loosened', base, {**page, 'tools/web_only.py': 'raise SystemExit(0)\n'}),
+        4: commit('older', before, page),
+    }
+    # Main moved on after the pull requests started, which is no change of theirs.
+    commit('main', base, {'pokesim/app/web.py': 'moved'})
+    for number, sha in heads.items():
+        git('update-ref', f'refs/pull/{number}/head', sha)
+    monkeypatch.setattr(preflight, 'ROOT', repo)
+    assert {number: preflight.web_only(number, sha) for number, sha in heads.items()} == {
+        1: True, 2: False, 3: False, 4: False}
