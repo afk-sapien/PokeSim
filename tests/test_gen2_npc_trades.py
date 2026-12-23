@@ -175,6 +175,20 @@ def test_a_trade_is_worth_making_only_for_a_species_that_is_missing_returned_or_
     assert worth_trading(policy, snapshot, KYLE) is worth
 
 
+def test_a_copy_the_trade_rule_keeps_covers_no_request_for_the_one_handed_over():
+    # A linked adventure asks for both species. Only the plain Bellsprout can be sent, so it is not traded away.
+    from pokesim.gen2.release import _keys
+    policy = SimpleNamespace(demand={95: 1, 69: 1}, collection={}, returned=set())
+    shiny, plain = mon(69, dvs=SHINY), mon(69, dvs=dvs(5, 6, 7, 8))
+    snapshot = SimpleNamespace(party=(shiny, plain), owned={95}, stored=(mon(95, box=0, position=0),))
+    assert not worth_trading(policy, snapshot, KYLE)
+    snapshot.stored += (mon(69, box=0, position=1, dvs=dvs(6, 6, 7, 8)),)
+    assert worth_trading(policy, snapshot, KYLE)
+    # Set to Never trade, the other plain copy can no longer be sent either. The answer reads the settings again.
+    policy.trade_preferences = lambda: {_keys(plain)[0]: {'state': npc_trades.KEEP}}
+    assert not worth_trading(policy, snapshot, KYLE)
+
+
 @pytest.mark.parametrize('items,mail,given', [(0, False, True), (20, False, False), (0, True, False)],
                          ids=['room in the bag', 'full pocket', 'mail'])
 def test_the_only_copy_gives_its_held_item_up_before_the_trade(data, monkeypatch, items, mail, given):

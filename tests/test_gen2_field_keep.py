@@ -106,6 +106,51 @@ def test_training_never_deposits_the_member_the_policy_would_fetch_straight_back
 
 
 SEAKING, PIDGEOT, AMPHAROS, LAPRAS, LUGIA, SING = 119, 18, 181, 131, 249, 47
+CHARIZARD, KINGLER, BELLSPROUT, PIDGEY = 6, 99, 69, 16
+
+
+@pytest.mark.parametrize('key', ['collection_npc_trade_pc', 'collection_gift_room'])
+def test_a_deposit_stores_an_egg_brought_to_hatch_before_the_only_waterfall_member(data, key):
+    """A lead, two members that each alone cover a water HM and three eggs a hatching trip brought. A deposit put
+    the eggs last, so it stored Seaking, and the HM loop fetched it straight back, without end."""
+    from pokesim.gen2 import npc_trades, quests
+    from pokesim.gen2.breeding import egg_key
+    from pokesim.gen2.policy import Goal, Policy
+    policy = Policy(data, seed=1, starter='cyndaquil')
+    party = [member(CHARIZARD, 100, (52, 10, 45, 7), 1), member(KINGLER, 40, (SURF, WHIRLPOOL, 11, 12), 2),
+             member(SEAKING, 30, (WATERFALL, 64, 48, 30), 3), *(member(PIDGEY, 5, (33,), 10 + i) for i in range(3))]
+    for row in party[3:]:
+        row.egg, row.friendship = True, 20
+    boxed = member(BELLSPROUT, 12, (22,), 20, box=0, position=0)
+    snapshot = SimpleNamespace(party=tuple(party), stored=(boxed,), items=(), pockets={'items': [], 'balls': []},
+                               daycare=(None, None), egg_ready=False, owned=set(range(1, 252)) - {95, PIDGEY},
+                               money=50000, box_counts=(1,) + (5,) * 13, active_box=0, badges=65535,
+                               map=data.map_ids['ECRUTEAK_POKECENTER_1F'], x=1, y=1, can_catch=True,
+                               hall_of_fame_count=3, event=owns(SURF, WHIRLPOOL, WATERFALL))
+    policy.collection.update(hatching=[egg_key(row) for row in party[3:]], npc_trade=1)
+    policy.goal = Goal(key, 'PC', 'ECRUTEAK_POKECENTER_1F', 1, 1, 'up')
+    assert (npc_trades if key == 'collection_npc_trade_pc' else quests).arrive(policy, snapshot) == 'a'
+    assert policy.menu.operation == 'DEPOSIT'
+    stored = snapshot.party[policy.menu.slot]
+    assert stored.egg, f'stored species {stored.species}'
+
+
+@pytest.mark.parametrize('eggs,filling,egg_goes', [(2, True, False), (2, False, True), (3, True, True)],
+                         ids=['the trip would fetch it back', 'the trip is over', 'the party has all its eggs'])
+def test_an_egg_stays_past_an_hm_member_only_while_the_hatching_trip_fills_the_party(data, eggs, filling, egg_goes):
+    from pokesim.gen2.breeding import egg_key, put_away_rank
+    from pokesim.gen2.field_keep import fetched
+    from pokesim.gen2.policy import Policy
+    policy = Policy(data, seed=1, starter='cyndaquil')
+    team = (member(CHARIZARD, 100, (52, 10, 45, 7), 1), member(SEAKING, 30, (WATERFALL, 64, 48, 30), 3),
+            *(member(PIDGEY, 5, (33,), 10 + i) for i in range(eggs)))
+    for row in team[2:]:
+        row.egg, row.friendship = True, 20
+    snapshot = SimpleNamespace(party=team, stored=(), owned=set(range(1, 252)) - {PIDGEY},
+                               event=owns(WATERFALL), daycare=(None, None))
+    policy.collection.update(hatching=[egg_key(row) for row in team[2:]], hatch_fill=filling)
+    stored = min(team[1:], key=lambda row: put_away_rank(policy, snapshot, team, row, fetched(snapshot)))
+    assert stored.egg is egg_goes
 
 
 def test_the_static_lead_team_brings_its_sleeper_without_the_hm_loop_undoing_the_deposit(data, monkeypatch):

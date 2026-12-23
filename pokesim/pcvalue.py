@@ -476,10 +476,11 @@ def gives(row):
     return (row.status == 'spare' or row.reason == SUPPLY) and not row.entry.egg and not locked(row)
 
 
-def worth_levels(rated, entry, stages, role):
+def worth_levels(rated, entry, stages, role, experience):
     """Whether the PC would keep the held ``entry`` once levels made it each species of ``stages``, the
-    Pokédex numbers of the evolutions ahead, or its own with none left. ``rated`` is the PC as the next
-    release rates it (rate).
+    Pokédex numbers of the evolutions ahead in order, or its own with none left. ``rated`` is the PC as the
+    next release rates it (rate). At the last stage the copy counts as level 100, with the ``experience`` its
+    species has there.
 
     Training asks this before it picks a copy. An only copy of an early stage is a floor, but it evolves into
     a species with a better copy and is a spare there. The PC let such copies go, the empty early stage was
@@ -494,8 +495,10 @@ def worth_levels(rated, entry, stages, role):
         moved = replace(entry, slot=INCOMING, group=group(dex, entry.dvs), role=role)
         needed = copies_needed(rated.held - Counter([entry.dex]) + Counter([dex]), rated.inputs)
         peers = [row.entry for row in rated if row.entry is not entry and row.entry.group == moved.group]
-        # First, as the levels put it ahead of an equal copy.
-        row = _rate([moved, *peers], rated.inputs, needed)[0]
+        if dex == stages[-1]:
+            moved = replace(moved, level=100, experience=experience)
+        # Last, so a full tie goes to the copy that is there already.
+        row = _rate([*peers, moved], rated.inputs, needed)[-1]
         if row.status == 'spare' or row.status == 'kept' and row.reason == 'Trained':
             return False
     return True

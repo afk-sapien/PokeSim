@@ -7,7 +7,7 @@ import random
 
 from ...planning.ledger import FIELD_MOVES
 from ..flash import FLASH, task as flash_task
-from ..field_keep import FETCHED, fetched, field_keep
+from ..field_keep import FETCHED, fetched
 from ...planning.losses import ace_slot
 from ...runtime import policy as protocol
 from ...runtime.policy import Action
@@ -618,10 +618,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 if box is not None:
                     self.menu = ChangeBox(box)
                 elif len(snapshot.party) == 6:
-                    from ..breeding import carried
+                    from ..breeding import put_away_rank
                     party, owned = snapshot.party, fetched(snapshot)
                     slot = min(range(1, len(party)), key=lambda i:
-                               (carried(self, snapshot, party[i]), field_keep(self.data, party, party[i], owned),
+                               (put_away_rank(self, snapshot, party, party[i], owned),
                                 bool(FIELD_MOVES.intersection(party[i].moves)), party[i].egg, party[i].level))
                     self.menu = Storage('DEPOSIT', slot, len(snapshot.party))
                 else:

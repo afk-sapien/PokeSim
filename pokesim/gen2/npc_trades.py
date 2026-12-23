@@ -67,9 +67,12 @@ def worth_trading(policy, snapshot, trade):
     if (trade.give not in getattr(policy, 'returned', ())
             and not (asked and held_counts(policy, snapshot)[trade.give] <= asked)):
         return False
-    # The count of Pokémon the person accepts is kept in the facts until the party or the boxes change.
-    held = facts(policy).answer(('trade holdings', trade.index), (snapshot.party, snapshot.stored),
-                                lambda: sum(qualifies(mon, trade) for mon in snapshot.party + snapshot.stored))
+    # Only copies the trade rule lets go can be sent, so a kept one covers no request. The count is kept in the
+    # facts until the party, the boxes or the kept keys change.
+    keys = kept(policy)
+    held = facts(policy).answer(('trade holdings', trade.index), (snapshot.party, snapshot.stored, keys),
+                                lambda: sum(qualifies(mon, trade) and not guarded(mon, keys)
+                                            for mon in snapshot.party + snapshot.stored))
     return held > policy.demand.get(trade.request, 0)
 
 
@@ -193,11 +196,11 @@ def arrive(policy, snapshot):
     # Claimed before a slot is freed for it, so a hatching trip leaves that slot alone (partner_waits).
     claim(policy.collection, CLAIM, mon)
     if len(snapshot.party) == 6:
-        from .breeding import carried, hatch_spares
+        from .breeding import hatch_spares, put_away_rank
         party, owned = snapshot.party, fetched(snapshot)
         # A trainee or the holder of its item would be fetched straight back, so a member no plan needs goes first.
         slot = next(iter(hatch_spares(policy, snapshot)), None) or min(range(1, 6), key=lambda i: (
-            carried(policy, snapshot, party[i]), field_keep(policy.data, party, party[i], owned), party[i].egg,
+            put_away_rank(policy, snapshot, party, party[i], owned), party[i].egg,
             party[i].held_item == policy.data.items['EXP_SHARE'], party[i].level))
         if snapshot.box_counts[snapshot.active_box] >= 20:
             box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)

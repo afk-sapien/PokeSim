@@ -833,10 +833,12 @@ def training_family(sid):
 
 
 def level_stages(sid):
-    """The Pokédex numbers of every species levels may still turn ``sid`` into, or its own when none is left
-    or it refuses to evolve."""
-    later = [] if dex(sid) in REFUSES_EVOLUTION else [dex(other) for other in training_family(sid) if other != sid]
-    return later or [dex(sid)]
+    """The Pokédex numbers of every species levels may still turn ``sid`` into, the last stage last, or its own
+    when none is left or it refuses to evolve."""
+    later = [] if dex(sid) in REFUSES_EVOLUTION else [other for other in training_family(sid) if other != sid]
+    # The family is in internal id order. A later stage has fewer stages ahead.
+    later.sort(key=lambda other: -len(training_family(other)))
+    return [dex(other) for other in later] or [dex(sid)]
 
 
 def enters_day_care(mon):
@@ -1175,14 +1177,20 @@ class Collection:
 
     def raised_kept(self, s, rated):
         """Whether the PC, ``rated``, would keep a held copy after its levels (pcvalue.worth_levels), asked by the
-        copy's place in the party and then the boxes. The copy a wanted trade would hand over keeps its role."""
+        copy's place in the party and then the boxes. The copy a wanted trade would hand over keeps its role. A
+        copy with an unregistered species ahead always passes: the better copy on the way may never evolve, as
+        one offered for trade does not."""
         from ..pcvalue import worth_levels
         from ..trade.preferences import identity
         given = self.trade_gives(s)
 
         def kept(index):
             entry = rated[index].entry
-            return worth_levels(rated, entry, level_stages(entry.record['species']), identity(entry.record) in given)
+            sid = entry.record['species']
+            stages = level_stages(sid)
+            return (not s.owned.issuperset(stages)
+                    or worth_levels(rated, entry, stages, identity(entry.record) in given,
+                                    experience_at_level(100, SPECIES[sid]['growth'])))
         return kept
 
     def set_demand(self, requests):

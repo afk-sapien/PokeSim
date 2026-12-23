@@ -54,11 +54,14 @@ PIDGEY, PIDGEOTTO, PIDGEOT = 16, 17, 18
 PERFECT = (15,) * 5
 
 
-def trained_species(*party, demand=(), given=()):
+def trained_species(*party, demand=(), given=(), offered=(), missing=()):
     """The Pokédex numbers of the training steps drawn for a party led by a level 100 Chansey. A trade would
-    hand over the ``given`` copies."""
+    hand over the ``given`` copies, the owner set the ``offered`` ones to Prefer to trade, and the ``missing``
+    numbers are not registered."""
     snapshot = postgame(party=(individual(100, 1), *party))
+    snapshot = replace(snapshot, owned=snapshot.owned - set(missing))
     c = Collection()
+    c.trade_preferences = lambda: {identity(asdict(mon)): {'state': 'offered'} for mon in offered}
     c.quality_searches = {str(mon.species): 3 for mon in snapshot.party}
     c.peer_demand = dict(demand)
     c.trade_gives = lambda snapshot: frozenset(identity(asdict(mon)) for mon in given)
@@ -82,6 +85,14 @@ def test_the_only_copy_of_an_early_stage_is_not_trained_into_a_spare():
     assert trained_species(pidgey, better[PIDGEOT], demand={PIDGEOT: 1}) == [PIDGEY]
     # So are those of a copy a trade will hand over.
     assert trained_species(pidgey, better[PIDGEOT], given=[pidgey]) == [PIDGEY]
+
+
+def test_a_copy_that_leads_to_a_missing_species_trains_past_a_better_copy_on_the_way():
+    # The stronger Wartortle is offered for trade, so it never evolves and Squirtle is the way to Blastoise.
+    squirtle = individual(14, 2, 7)
+    wartortle = replace(individual(30, 3, 8), dvs=PERFECT)
+    assert trained_species(squirtle, wartortle, offered=[wartortle]) == []
+    assert trained_species(squirtle, wartortle, offered=[wartortle], missing=[9]) == [7]
 
 
 def test_a_second_draw_on_the_same_world_walks_no_map_again(monkeypatch):
