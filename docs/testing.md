@@ -310,7 +310,8 @@ uv run --locked --extra dev python tools/preflight.py merge <pull request>
 It squash-merges the pull request's head, pinned so a later push is refused, with its title and
 number as the subject and its description as the body. It refuses a head without a passing report
 and a passing slow set, except for a change of only pages, which needs no preflight. It also runs `tools/release.py check-gates --event pull_request --rerun` on
-the head's own CI runs, the gate that tag, publish and deploy also run. A job that got no runner is
+the head's own CI runs, the gate that tag, publish and deploy also run. Only the newest run of each
+workflow counts, so a draft run that skipped jobs never does once a later run exists. A job that got no runner is
 rerun once, and a job that ran and failed refuses the merge at once with its first FAILED line.
 
 ## Live soak before a deploy
