@@ -6,7 +6,7 @@ clock, carry over.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pokecore.gen1 import W_FACING
@@ -42,11 +42,14 @@ class Heal(Errand):
     ``latched`` holds the heal from the step the party needs one until it is whole again, so a heal once
     started is finished. ``pp`` says the heal is for spent PP, which the journal notes once the nurse is
     done. ``before_boss`` says the boss check sends the party to heal before the boss, which holds the heal
-    until a later check says otherwise. The nurse's talk is the usual arrival at a person."""
+    until a later check says otherwise. ``center`` is the tile before the nurse the walk goes to, kept while
+    it stays reachable so the trip does not switch halfway. The nurse's talk is the usual arrival at a
+    person."""
     key: ClassVar[str] = 'heal'
     latched: bool = False
     pp: bool = False
     before_boss: bool = False
+    center: tuple | None = None
 
     def update(self, policy, snapshot):
         """Hold the heal while the party needs one, and end it once the party is whole."""
@@ -67,7 +70,17 @@ class Heal(Errand):
             self.latched = True
 
     def offer(self, policy, snapshot):
-        return (healing_goal(snapshot), None) if self.latched else (None, None)
+        if not self.latched:
+            self.center = None
+            return None, None
+        goal, nav = healing_goal(snapshot), policy.nav
+        pos = (snapshot.map, snapshot.x, snapshot.y)
+        if nav.target == frozenset(goal.targets) and any(source == pos for source, _, _ in nav.path):
+            self.center = nav.path[-1][2]
+        if self.center in goal.targets and nav.still_reaches(snapshot, self.center):
+            return replace(goal, targets=(self.center,)), None
+        self.center = None
+        return goal, None
 
 
 @dataclass

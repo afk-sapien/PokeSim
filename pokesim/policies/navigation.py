@@ -527,6 +527,14 @@ class Navigator:
                 flags[EVENTS[flag] // 8] |= 1 << (EVENTS[flag] % 8)
             snapshot = replace(snapshot, event_flags=bytes(flags))
 
+    def still_reaches(self, snapshot, target):
+        """Whether the gates open now lead to ``target``, or only timed blocks close the way for a moment.
+        This navigator's own path stays as it is."""
+        pos = (snapshot.map, snapshot.x, snapshot.y)
+        navigation = self._opened(snapshot)
+        return (pos == target or navigation.route(pos, (target,), snapshot.frame) is not None
+                or navigation.closed_for_now(pos, (target,), snapshot.frame))
+
     def _opened(self, snapshot):
         """The navigator that counts no puzzle switch beyond those set, on this one's graph."""
         if self._open_navigation is None:
