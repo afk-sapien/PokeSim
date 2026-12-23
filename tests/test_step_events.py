@@ -292,6 +292,35 @@ def test_auto_choices_prefer_missing_family(world, monkeypatch):
     assert events.choices(snapshot) == ('dome', 107)
 
 
+@pytest.mark.parametrize('key', ['eevee', 'dojo'])
+def test_a_returning_gift_on_the_naming_screen_counts_once_it_has_joined(world, key):
+    store, snapshot, memory = world
+    spec = next(a for a in events.activities('helix', 107) if a.key == key)
+    for bit in spec.bits:
+        events.write(memory, bit, True)
+    events.observe(store, snapshot, memory)
+    steps(store, 5100)
+    events.observe(store, snapshot, memory)
+    inside = replace(snapshot, map=spec.room)
+    events.observe(store, inside, memory)
+    joining = replace(inside, party=(*inside.party, mon(species=0, hp=0, level=0)))
+    # The script sets the done flag after the gift, so the slot is read as joining on both sides of it.
+    events.observe(store, joining, memory)
+    events.write(memory, spec.done[0], True)
+    assert events.observe(store, joining, memory) == ([], False)
+    assert key in events.available(store)
+    rows, _ = events.observe(store, replace(inside, party=(*inside.party, mon(species=sid(spec.dex)))), memory)
+    assert [row.type for row in rows] == ['event_return'] and key not in events.available(store)
+
+
+def test_auto_choices_skip_a_pokemon_on_the_naming_screen(world, monkeypatch):
+    _, snapshot, _ = world
+    monkeypatch.setattr(config, 'FOSSIL_PREFERENCE', 'auto')
+    monkeypatch.setattr(config, 'DOJO_PREFERENCE', 'auto')
+    joining = replace(snapshot, party=(*snapshot.party, mon(species=0, hp=0, level=0)))
+    assert events.choices(joining) == events.choices(snapshot)
+
+
 def test_mew_requires_steps_then_a_new_league_win_and_no_backlog(world):
     store, snapshot, _ = world
     rewards.initialize(store, 300)

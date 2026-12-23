@@ -415,7 +415,7 @@ def _readiness(s, bit):
     concerns = []
     if not best or not matched(best['score']):
         concerns.append('The strongest matchup still needs preparation')
-    if any(p.status or not p.hp for p in s.party):
+    if any(p.status or not p.hp and not p.pending for p in s.party):
         concerns.append('Heal fainted partners or status conditions')
     if best and best['pp'] < 8:
         concerns.append('Restore attack PP before the next challenge')
