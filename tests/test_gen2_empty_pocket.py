@@ -187,6 +187,19 @@ def test_a_heal_with_no_route_does_not_hide_the_shop_from_an_empty_hunt(run, dat
     assert run.decide() == 'heal'
 
 
+def test_a_heal_that_finds_no_route_stops_an_empty_hunt_before_it_walks(run, data, monkeypatch):
+    """No wait is noted yet for the nurse no walk reaches. The hunt used to take over in that same step."""
+    from pokesim.gen2 import flight
+    policy, center = run.policy, data.map_ids['MAHOGANY_POKECENTER_1F']
+    run.snapshot.map_name = 'ICE_PATH_1F'
+    heal = Goal('heal', 'Heal', 'MAHOGANY_POKECENTER_1F', 3, 3)
+    policy.heal.offer = lambda policy, snapshot: (heal, None)
+    policy.nav.toward = lambda snapshot, target, *args, **kwargs: None if target == center else []
+    monkeypatch.setattr(flight, 'shortcut', lambda *args: None)
+    assert run.decide() == 'heal' and policy.mode == 'No route to Heal'
+    assert run.decide() == 'buy_balls'
+
+
 def test_the_shop_is_asked_as_the_rung_would_run_and_only_for_an_empty_hunt(run, data):
     policy, asked = run.policy, []
     restocks = type(policy.shop).restocks
@@ -249,6 +262,22 @@ def test_no_clerk_is_chosen_for_a_trip_while_its_purchases_stand_down(data):
     assert quests.ball_buy(policy, snapshot, trip) is None
 
 
+def test_no_clerk_is_chosen_for_a_trip_with_the_money_the_breeding_funds_hold(data, monkeypatch):
+    from pokesim.gen2 import breeding, quests
+    from tests.test_gen2_return_balls import postgame
+    policy, snapshot = postgame(data, 249, 'missing', [], ledger.BREEDING_FUNDS)
+    trip = Goal('legend_lugia', 'Seek', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9, kind=HUNT, species=249)
+    snapshot.daycare = (None, None)
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [('pair',)])
+    assert quests.ball_buy(policy, snapshot, trip) is None
+    snapshot.money += ledger.price(data, 'POKE_BALL')
+    assert quests.ball_buy(policy, snapshot, trip) is not None
+    # With no pairing waiting the same money buys.
+    snapshot.money = ledger.BREEDING_FUNDS
+    monkeypatch.setattr(breeding, 'pairings', lambda policy, snapshot: [])
+    assert quests.ball_buy(policy, snapshot, trip) is not None
+
+
 def test_a_contest_catch_is_no_hunt_of_the_guard(run, data):
     run.snapshot.bug_contest, run.snapshot.money = True, 0
     run.policy.phase = 'contest'
@@ -298,7 +327,7 @@ def test_a_hunt_with_no_ball_whose_shop_found_no_route_stands_down(run):
     from pokesim.gen2 import flight
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(flight, 'shortcut', lambda *args: None)
-        run.decide()
+        assert run.decide() == 'buy_balls' and run.policy.mode == 'No route to Restock adventure supplies'
         assert run.decide() == 'collection_wait'
 
 

@@ -297,11 +297,11 @@ BALL_BUY = 'collection_static_balls'
 
 def trip_balls(policy, snapshot):
     """The balls that end a static legendary trip's wait (ball_ready), by preference: Ultra Balls when the money
-    covers the stock (ultra_shortfall), else the best ball the money buys. Balls come before the cash reserve
-    (ledger.held_money). Empty when no such ball can be bought."""
-    from .ledger import ball_names, fits, held_money, price
+    covers the stock (ultra_shortfall), else the best ball the money buys. The shop's own row holds back the same
+    money (ledger.buy_reserve). Empty when no such ball can be bought."""
+    from .ledger import ball_names, buy_reserve, fits, price
     data = policy.data
-    spend = snapshot.money - held_money(data, snapshot, 'balls')
+    spend = snapshot.money - buy_reserve(policy, snapshot, 'balls')
     names = ball_names(snapshot) if ultra_shortfall(policy, snapshot) else ('ULTRA_BALL',)
     return [data.items[name] for name in names
             if price(data, name) <= spend and fits(data, snapshot, data.items[name])]

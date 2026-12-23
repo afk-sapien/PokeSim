@@ -589,8 +589,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             # what the ballot picks without it, and so on down to the journey goal.
             fallback = self.nav.toward(snapshot, self.data.map_ids[journey_goal.map_name],
                                        [(journey_goal.x, journey_goal.y)], memory, surf=surf)
-            if empty and fallback is not None and self.goal.key == 'buy_balls':
-                # The hunt counts on this trip, so it hears that the trip found no route and stands down.
+            if empty and fallback is not None:
+                # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
+                # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
                 return self.no_route(snapshot)
             while fallback is not None and path is None and self.goal is not journey_goal:
                 goal = ballot.park(self.goal) or journey_goal
