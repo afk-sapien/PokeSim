@@ -3,13 +3,15 @@
 A Gold run hunted for hours inside a cave with an empty ball pocket and money in hand. The hunt counted on
 the shop, because the money for balls was there, and the shop refused every trip out of a puzzle map.
 """
+import inspect
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2 import collection, errands, standdown
+from pokesim.gen2 import collection, errands, ledger, standdown
 from pokesim.gen2.menus import Buy
-from pokesim.gen2.policy import Goal
+from pokesim.gen2.policy import Goal, Policy
+from pokesim.planning.arbiter import Tier
 from pokesim.planning.stance import HUNT, STORY
 from tests.test_gen2_errand_goal import deciding
 
@@ -36,12 +38,207 @@ def run(data, monkeypatch):
     policy.collection['target'] = {'species': PIDGEY, 'time': 'any', 'map': snapshot.map, 'method': 'grass', 'chance': 30}
     hunt = Goal('collection_hunt', 'Search', data.maps[snapshot.map]['constant'], 5, 19, kind=HUNT, species=PIDGEY)
     policy.other = Goal('collection_wait', 'Other work', hunt.map_name, 4, 19)
-    policy.journey = lambda view, mem: policy.other if collection.hunt_blocked(policy, view) else hunt
+    policy.work, policy.phase = hunt, 'hunt'
+
+    def journey(view, mem):
+        """The ladder's own offer of the run's work, and the other work when it is not offered."""
+        rungs = collection.Rungs(policy, view)
+        rungs.offer(policy.phase, Tier.PROGRESS, 1.0, 0, lambda: policy.work)
+        pick = rungs.decision().pick
+        policy.collection['phase'] = pick.source if pick else 'patrol'
+        return pick.goal if pick else policy.other
+    policy.journey = journey
 
     def decide():
         step()
         return policy.goal.key
-    return SimpleNamespace(policy=policy, snapshot=snapshot, decide=decide)
+    return SimpleNamespace(policy=policy, snapshot=snapshot, decide=decide, step=step)
+
+
+def hunts(data):
+    """One goal of each kind that goes out to catch, by the rung that offers it."""
+    lead = Goal('legend_ho_oh', 'Seek', 'TIN_TOWER_ROOF', 9, 9, kind=HUNT, species=250)
+    return {
+        'pokedex': ('hunt', Goal('collection_hunt', 'Search', 'ICE_PATH_1F', 5, 19, kind=HUNT, species=PIDGEY)),
+        'better': ('postgame', Goal('collection_fish', 'Search', 'ICE_PATH_1F', 5, 19, kind=HUNT, species=PIDGEY)),
+        'shiny': ('postgame', Goal('collection_hunt', 'Search', 'ICE_PATH_1F', 5, 19, kind=HUNT)),
+        'static': ('legends', lead),
+        'static lead': ('legends', Goal('collection_static_lead', 'Lead', 'ICE_PATH_1F', 4, 19, trip=lead)),
+        'beast': ('legends', Goal('collection_roam_shift', 'Head', 'ROUTE_42', 5, 5, species=243)),
+        'celebi': ('legends', Goal('legend_celebi', 'Bring', 'ILEX_FOREST', 8, 23, species=251)),
+        'lapras': ('lapras', Goal('collection_lapras', 'Catch', 'UNION_CAVE_B2F', 4, 31, species=131)),
+    }
+
+
+HUNTS = ['pokedex', 'better', 'shiny', 'static', 'static lead', 'beast', 'celebi', 'lapras']
+
+
+@pytest.mark.parametrize('kind', HUNTS)
+def test_every_kind_of_hunt_with_no_ball_buys_some_or_gives_way(run, data, kind):
+    run.policy.phase, run.policy.work = hunts(data)[kind]
+    assert run.decide() == 'buy_balls'
+    run.snapshot.money = 0
+    assert run.decide() == 'collection_wait'
+    give(data, run.snapshot, 20)
+    assert run.decide() == run.policy.work.key
+
+
+def test_the_goals_that_go_out_to_catch_name_their_species(data, monkeypatch):
+    """The quests' own goals, so the shared rule sees each of them. A story goal names none."""
+    from pokesim.gen2 import quests
+    from tests.test_gen2_return_balls import postgame
+    ultra = data.items['ULTRA_BALL']
+    for dex, key in quests.TRIP_KEYS.items():
+        policy, snapshot = postgame(data, dex, 'missing', [(ultra, quests.ULTRA_STOCK)], 50000)
+        goal = quests.legends(policy, snapshot, Goal)
+        assert ((goal.trip or goal).key, (goal.trip or goal).species) == (key, dex)
+    policy, snapshot = postgame(data, 249, 'returned', [(ultra, 20)], 50000, roaming=True)
+    policy.returned = set()
+    policy.nav.walk = lambda *args, **kwargs: []
+    policy.nav.regions.route = lambda *args, **kwargs: []
+    wanted = list(snapshot.roamers)
+    assert quests.roam_search(policy, snapshot, wanted, Goal).species == 244
+    snapshot.map = wanted[0]['map']
+    policy.nav.local = lambda *args, **kwargs: ['up']
+    goal = quests.roam_search(policy, snapshot, wanted, Goal)
+    assert (goal.key, goal.species) == ('collection_roam_hunt', 244)
+
+
+def test_the_friday_lapras_and_celebi_goals_name_their_species(data):
+    from pokesim.gen2 import celebi, quests
+    policy = Policy(data)
+    policy.data = data
+    lapras = SimpleNamespace(moves=(57,), species=131, egg=False)
+    snapshot = SimpleNamespace(owned=set(), stored=(), party=[lapras], badges=65535, can_catch=True, objects=(),
+                               map=data.map_ids['UNION_CAVE_1F'], items=(), daycare=(None, None),
+                               event=lambda name: name in {'EVENT_GOT_HM03_SURF', 'EVENT_FOREST_IS_RESTLESS'})
+    mem = SimpleNamespace(byte=lambda name: 5 if name == 'wCurDay' else 0)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(collection, 'wanted', lambda *args: True)
+        goal = collection.lapras(policy, snapshot, mem, Goal)
+    assert (goal.key, goal.species) == ('collection_lapras', 131)
+    assert 'species=251' in inspect.getsource(celebi.journey)
+    assert 'species=245' in inspect.getsource(quests.static_quest)
+
+
+def test_a_search_that_may_not_throw_its_last_balls_buys_more_or_gives_way(run, data):
+    # Three balls are the floor an ordinary catch keeps while money cannot buy it back.
+    from pokesim.gen2 import kinds
+    give(data, run.snapshot, 3)
+    run.snapshot.money = 1000
+    assert run.decide() == 'buy_balls'
+    run.snapshot.money = 0
+    assert run.decide() == 'collection_wait'
+    row = {'species': PIDGEY, 'time': 'any', 'map': run.snapshot.map, 'method': 'grass', 'chance': 30}
+    run.policy.no_room = lambda snapshot: False
+    search = kinds.activity({'kind': 'quality', 'species': PIDGEY, 'row': row})
+    assert search.done(run.policy, run.snapshot, {}, 'day')
+    # A species met once takes the last ball, and so does a shiny session.
+    for kind in ('beast', 'static', 'shiny'):
+        run.policy.phase, run.policy.work = hunts(data)[kind]
+        assert run.decide() == run.policy.work.key
+
+
+def test_a_beast_is_hunted_with_the_master_ball_alone(run, data):
+    run.snapshot.pockets = {**run.snapshot.pockets, 'balls': ((data.items['MASTER_BALL'], 1),)}
+    run.snapshot.money = 0
+    beast = {'species': 243, 'level': 40, 'map': data.map_ids['ROUTE_42'], 'hp': 100}
+    run.snapshot.roamers = (beast,)
+    run.policy.phase, run.policy.work = hunts(data)['beast']
+    assert run.decide() == 'collection_roam_shift'
+    assert ledger.spare_throw(run.policy, run.snapshot, 243)
+    # The static legends leave it to the beast, and an ordinary catch never throws it.
+    for kind in ('static', 'pokedex'):
+        run.policy.phase, run.policy.work = hunts(data)[kind]
+        assert run.decide() == 'collection_wait'
+    assert not ledger.spare_throw(run.policy, run.snapshot, 250)
+    run.snapshot.roamers = ()
+    run.policy.phase, run.policy.work = hunts(data)['static']
+    assert run.decide() == 'legend_ho_oh'
+
+
+def test_the_trip_to_a_legendary_may_throw_the_ultra_balls_kept_for_it(run, data, monkeypatch):
+    from pokesim.gen2 import quests
+    monkeypatch.setattr(quests, 'trip_due', lambda policy, snapshot: True)
+    run.snapshot.pockets = {**run.snapshot.pockets, 'balls': ((data.items['ULTRA_BALL'], quests.ULTRA_STOCK),)}
+    run.snapshot.money = 0
+    lugia = quests.hunt(Goal('legend_lugia', 'Seek', 'ICE_PATH_1F', 5, 19), 249)
+    run.policy.phase, run.policy.work = 'legends', lugia
+    assert run.decide() == 'legend_lugia'
+    run.policy.phase, run.policy.work = hunts(data)['pokedex']
+    assert run.decide() == 'collection_wait'
+
+
+def test_a_heal_with_no_route_does_not_hide_the_shop_from_an_empty_hunt(run, data):
+    policy, waits = run.policy, {'heal'}
+    heal = Goal('heal', 'Heal', 'MAHOGANY_POKECENTER_1F', 3, 3)
+    policy.heal.offer = lambda policy, snapshot: (heal, None)
+    policy.no_route_waiting = lambda goal: goal is not None and goal.key in waits
+    assert run.decide() == 'buy_balls'
+    # With no trip to be had the heal parks as before and nothing hunts.
+    run.snapshot.money = 0
+    assert run.decide() == 'collection_wait'
+    # With balls the hunt runs past the waiting heal, and a heal that can be walked to comes first.
+    give(data, run.snapshot, 20)
+    assert run.decide() == 'collection_hunt'
+    waits.clear()
+    give(data, run.snapshot, 0)
+    run.snapshot.money = 20000
+    assert run.decide() == 'heal'
+
+
+def test_the_shop_is_asked_as_the_rung_would_run_and_only_for_an_empty_hunt(run, data):
+    policy, asked = run.policy, []
+    restocks = type(policy.shop).restocks
+
+    def ask(policy, snapshot):
+        asked.append((policy.collection.get('phase'), policy.goal.key))
+        return restocks(policy.shop, policy, snapshot)
+    policy.shop.restocks = ask
+    policy.collection['phase'] = 'legends'
+    run.decide()
+    assert asked == [('hunt', 'collection_hunt')]
+    asked.clear()
+    give(data, run.snapshot, 20)
+    run.decide()
+    assert asked == []
+
+
+def test_a_hunt_the_shop_turns_away_after_all_stands_aside_until_that_changes(run, data):
+    """The ladder's check and the step's own shop disagree. The hunt never walks, its own backoff is
+    untouched, and it comes back when a ball is found or what the refusal rested on changes."""
+    policy = run.policy
+    policy.shop.restocks = lambda policy, snapshot: True
+    offer, policy.shop.offer = policy.shop.offer, lambda policy, snapshot, empty=False: (None, None)
+    policy.nav.toward = lambda *args, **kwargs: pytest.fail('an empty hunt walked')
+    assert run.decide() == 'collection_hunt'
+    policy.nav.toward = lambda *args, **kwargs: []
+    assert [run.decide() for _ in range(3)] == ['collection_wait'] * 3
+    assert not any(policy.monitor_tables.get(name) for name in ('stood_down', 'stand_downs', 'progress_frames'))
+    give(data, run.snapshot, 5)
+    assert run.decide() == 'collection_hunt'
+    give(data, run.snapshot, 0)
+    assert run.decide() == 'collection_wait'
+    policy.shop.offer = offer
+    run.snapshot.money += 1000
+    assert run.decide() == 'buy_balls'
+
+
+def test_no_clerk_is_chosen_for_a_trip_while_its_purchases_stand_down(data):
+    from pokesim.gen2 import quests
+    from tests.test_gen2_return_balls import postgame
+    policy, snapshot = postgame(data, 249, 'missing', [], 50000)
+    trip = Goal('legend_lugia', 'Seek', 'WHIRL_ISLAND_LUGIA_CHAMBER', 9, 9, kind=HUNT, species=249)
+    assert quests.ball_buy(policy, snapshot, trip) is not None
+    standdown.stand_down(policy, errands.BUY_KEY)
+    assert quests.ball_buy(policy, snapshot, trip) is None
+
+
+def test_a_contest_catch_is_no_hunt_of_the_guard(run, data):
+    run.snapshot.bug_contest, run.snapshot.money = True, 0
+    run.policy.phase = 'contest'
+    run.policy.work = Goal('contest_search', 'Search the park', 'ICE_PATH_1F', 5, 19)
+    assert run.decide() == 'contest_search'
 
 
 def give(data, snapshot, count):
