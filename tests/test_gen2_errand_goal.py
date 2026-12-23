@@ -37,6 +37,7 @@ def deciding(data, monkeypatch, events=()):
     from pokesim.gen2 import flight
     policy, snapshot, hunt, _ = policy_on_route(data, monkeypatch)
     snapshot.event = lambda name: name in events
+    snapshot.pockets = {'items': (), 'balls': ((data.items['POKE_BALL'], 5),)}
     policy.errand_allowed = lambda snapshot, mem: True
     monkeypatch.setattr(flight, 'shortcut', lambda *args: 'fly')
 
