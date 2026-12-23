@@ -659,6 +659,29 @@ def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_another_
     assert deploy_gate()[0] == 'stop'
 
 
+@pytest.mark.parametrize('event', ['schedule', 'workflow_dispatch'])
+def test_an_ordinary_deploy_refuses_a_job_with_no_runner_that_failed_in_a_nightly_or_manual_run(monkeypatch, event):
+    jobs = {8: installs(off_linux(no_runner(MAC))), 9: installs(off_linux(ran_and_failed(MAC, 11)))}
+    GitHub(monkeypatch, [run_of(8, 'python-install.yml', attempt=2), run_of(9, 'python-install.yml', event)], jobs,
+           logs={11: ['FAILED it']})
+    assert deploy_gate()[0] == 'stop'
+    # Such a run is still no evidence that the job passed.
+    jobs[9] = complete('python-install.yml')
+    jobs[8] = installs(off_linux(ran_and_failed(MAC, 11)))
+    assert deploy_gate()[0] == 'stop'
+
+
+def test_an_ordinary_deploy_waits_for_the_first_rerun_and_for_a_run_still_going(monkeypatch):
+    jobs = {8: installs(off_linux(no_runner(MAC)))}
+    github = GitHub(monkeypatch, [run_of(8, 'python-install.yml', ended=30)], jobs)
+    assert deploy_gate()[0] == 'wait'
+    github.runs = [run_of(8, 'python-install.yml', ended=130)]
+    assert deploy_gate()[0] == 'ok'
+    github.runs = [run_of(8, 'python-install.yml', attempt=2), run_of(9, 'python-install.yml', status='in_progress')]
+    jobs[9] = installs(off_linux({**job(MAC), 'conclusion': None}))
+    assert deploy_gate()[0] == 'wait'
+
+
 def test_an_ordinary_deploy_of_a_page_change_judges_the_commit_before_it_the_same_way(monkeypatch):
     before = 'b' * 40
     skips = release.WEB_SKIPS['python-install.yml']

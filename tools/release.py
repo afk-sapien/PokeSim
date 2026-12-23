@@ -887,7 +887,7 @@ class Gate:
     """One commit's CI and Python install gate, kept across polls so each run is rerun at most once a call.
 
     Push mode counts only the commit's push runs on main. Pull request mode counts only its pull request runs.
-    Tag, nightly, manual, Dependabot and other workflows' runs never count.
+    Tag, nightly, manual, Dependabot and other workflows' runs are never evidence that a job passed.
     """
 
     def __init__(self, repo, sha, token, pull_request=False, rerun=False, ordinary=False):
@@ -916,10 +916,20 @@ class Gate:
             raise
         return None if status in ('identical', 'behind') else f'{self.sha} is not on main ({status})'
 
-    def ran_and_failed(self, runs):
-        """The names of the jobs that got a runner and did not pass, in any attempt of these runs."""
-        return {job['name'] for run in runs for job in jobs_of(self.repo, run['id'], self.token, 'all')
-                if job['conclusion'] not in (None, 'success', 'skipped') and not runner_fault(job)}
+    def ran_and_failed(self, workflow, sha):
+        """The names of the jobs that got a runner and did not pass, or have not ended yet, in any attempt of
+        any of the commit's runs. Nightly and manual runs count here, though they are no evidence of a pass."""
+        runs = api(f'repos/{self.repo}/actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100', self.token)
+        return {job['name'] for run in runs['workflow_runs'] if run['head_sha'] == sha
+                for job in jobs_of(self.repo, run['id'], self.token, 'all')
+                if job['conclusion'] not in ('success', 'skipped') and not runner_fault(job)}
+
+    def grace(self, run):
+        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request or a later attempt."""
+        if self.pull_request or run['run_attempt'] > 1:
+            return 0
+        ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
+        return max(0, MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds())
 
     def workflow(self, workflow, sha=None):
         """Return (state, reason, url): state is ok, wait or stop.
@@ -945,8 +955,9 @@ class Gate:
                 continue
             jobs = jobs_of(self.repo, run['id'], self.token)
             state, reason, failed = judge(workflow, jobs, self.pull_request, lists)
-            if state == 'fault' and self.ordinary:
-                state, reason, failed = judge(workflow, jobs, self.pull_request, lists, self.ran_and_failed(runs))
+            if state == 'fault' and self.ordinary and not self.grace(run):
+                state, reason, failed = judge(workflow, jobs, self.pull_request, lists,
+                                              self.ran_and_failed(workflow, sha))
             if state == 'ok':
                 return 'ok', f'{label}: {reason}', run['html_url']
             if state == 'web':
@@ -960,11 +971,8 @@ class Gate:
             return 'wait', reason, url
         if run['run_attempt'] <= self.reran.get(run['id'], 0):
             return 'wait', reason + '; its rerun has not started yet', url
-        if not self.pull_request and run['run_attempt'] == 1:
-            ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
-            left = MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds()
-            if left > 0:
-                return 'wait', f'{reason}; leaving Rerun failed main {left:.0f} s more', url
+        if left := self.grace(run):
+            return 'wait', f'{reason}; leaving Rerun failed main {left:.0f} s more', url
         if state == 'fault':
             if run['run_attempt'] > 1:
                 return 'stop', reason + ', still there after a rerun', url
