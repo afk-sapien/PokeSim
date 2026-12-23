@@ -21,8 +21,9 @@ class Goal:
     # The goal waits on the clock or the game and does no work, so the Bicycle loan may start while it waits
     # (policy/story.py, loan_waits).
     waits: bool = False
-    # The species a hunt searches for, which names its menu tasks (invariants.menu_task). None for any other
-    # goal and for a shiny session, which takes any species.
+    # The species this goal goes out to catch. It decides which balls the goal may throw (ledger.empty_hunt)
+    # and names its menu tasks (invariants.menu_task). None for any other goal, for a setup step, whose trip
+    # names it, and for a shiny session, which takes any species.
     species: int | None = None
     # The trip a setup step prepares, such as the sleeper's lead swap before a legendary trip. The collection
     # offers the step under the trip's key and prices it as the trip (collection.Rungs.offer), so no setup

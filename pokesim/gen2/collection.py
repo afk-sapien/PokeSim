@@ -314,6 +314,10 @@ def observe_search(policy, snapshot):
     goal = getattr(policy, 'goal', None)
     if goal is None or goal.key not in HUNT_GOALS:
         return
+    from .ledger import empty_hunt
+    if noted_empty(policy, snapshot, goal) and empty_hunt(policy, snapshot, goal):
+        # The step stopped the hunt before it searched.
+        return
     from .postgame import running_search
     row, activity = running_search(policy)
     if not row:
@@ -701,9 +705,11 @@ def lapras(policy, snapshot, mem, Goal):
             # From afar, head for the side facing the western shore the player surfs out from.
             choices.append((px, px, py, face))
     if not choices:
-        return Goal('collection_lapras', 'Find the Friday Lapras in Union Cave', 'UNION_CAVE_B2F', 4, 31)
+        return Goal('collection_lapras', 'Find the Friday Lapras in Union Cave', 'UNION_CAVE_B2F', 4, 31,
+                    species=LAPRAS)
     _, px, py, face = min(choices)
-    return Goal('collection_lapras', 'Catch the Friday Lapras in Union Cave', 'UNION_CAVE_B2F', px, py, face)
+    return Goal('collection_lapras', 'Catch the Friday Lapras in Union Cave', 'UNION_CAVE_B2F', px, py, face,
+                species=LAPRAS)
 
 
 def prerequisites(policy, snapshot):
@@ -1089,6 +1095,8 @@ class Rungs:
         # A survey asks every rung, for the goal list a manager picks from, and changes nothing.
         self.survey = getattr(policy, 'ladder_survey', False)
         self.asked, self.labels = set(), {}
+        # The shop's answers to the hunts with no ball it was asked about (unarmed).
+        self.restocks = {}
         # In a survey, the goals a rung left out for now, each (key, title, Failure), for the catalogue.
         self.skipped = []
 
@@ -1126,6 +1134,29 @@ class Rungs:
         path = walk(snapshot, mid)
         return MAP_FRAMES * (len(path) if path is not None else FAR_MAPS)
 
+    def unarmed(self, name, goal):
+        """The Failure of a rung whose goal goes out to catch with no ball it may throw (ledger.empty_hunt), or
+        None while the shop errand offers a trip that buys some (errands.Shop.restocks). Only such a goal asks
+        the shop, as its rung would run, since the phase and the goal decide what the shop buys. Rungs that
+        would ask alike share the answer."""
+        from .ledger import empty_hunt
+        from .quests import reserved_ultras
+        policy, snapshot = self.policy, self.snapshot
+        if not empty_hunt(policy, snapshot, goal):
+            return None
+        if noted_empty(policy, snapshot, goal):
+            return NO_SPARE_BALL
+        asked = name, goal.key, reserved_ultras(policy, snapshot)
+        if asked not in self.restocks:
+            phase, running = policy.collection.get('phase', _MISSING), policy.goal
+            policy.collection['phase'], policy.goal = name, goal
+            try:
+                self.restocks[asked] = policy.shop.restocks(policy, snapshot)
+            finally:
+                policy.goal = running
+                _set(policy, ('collection', 'phase'), phase)
+        return None if self.restocks[asked] else NO_SPARE_BALL
+
     def offer(self, name, tier, value, work, build, price=None, blocked=None):
         """Ask rung ``name``, whose best tier is ``tier``. ``build`` gives its goal or None. ``price``,
         given the goal, gives its tier, value and frames of work if they differ from ``tier``, ``value``
@@ -1154,7 +1185,8 @@ class Rungs:
             goal = build()
             if goal is None:
                 return None, None, None
-            return goal, None if price is None else price(goal), None if blocked is None else blocked(goal)
+            priced = None if price is None else price(goal)
+            return goal, priced, (None if blocked is None else blocked(goal)) or self.unarmed(name, goal)
         (goal, priced, failure), writes = draft(self.policy, built)
         # A build that stood one source down and offered the next lost the stand-down when its goal was
         # not picked, and stood the source down again at the next decision.
@@ -1719,17 +1751,36 @@ def hunt_price(policy, snapshot):
 
 
 def hunt_blocked(policy, snapshot):
-    """Why the Pokédex hunt cannot start, or None. A hunt whose catch the battle would refuse to throw at,
-    by the spare ball rule (planning/throws.py), waits for balls or money, so a run whose last balls are
-    kept does other work instead of fleeing every target it finds. So does a hunt whose battle would
-    refuse nearly every copy it meets (hunt_refused)."""
-    from .ledger import spare_throw
+    """Why the Pokédex hunt cannot start, or None: its battle would refuse nearly every copy it meets
+    (hunt_refused). The balls of every hunt are asked in one place (Rungs.unarmed)."""
     target = policy.collection.get('target')
-    if target and not spare_throw(policy, snapshot, target['species']):
-        return NO_SPARE_BALL
     if target and hunt_refused(policy, snapshot, target['species']):
         return CATCH_REFUSED
     return None
+
+
+# The hunts the step stopped with no ball and no buy trip, though the ladder had counted on one: {goal key:
+# [clock, *what the refusal rested on]}. It is no stand-down, so the hunt's backoff and count stay as they are.
+EMPTY_HUNTS = 'empty_hunts'
+EMPTY_HUNT_FRAMES = 3600
+
+
+def _refusal(policy, snapshot):
+    from .errands import BUY_KEY
+    return [snapshot.map, snapshot.money, standing_down(policy, BUY_KEY)]
+
+
+def note_empty(policy, snapshot, goal):
+    """Set the ``goal`` the step found no buy trip for aside, so the next decision runs other work."""
+    standdown_monitor(policy).rows(EMPTY_HUNTS)[goal.key] = [policy.clock, *_refusal(policy, snapshot)]
+
+
+def noted_empty(policy, snapshot, goal):
+    """Whether ``goal`` is still set aside. Only a hunt with no ball asks, so a found ball ends it at once. The
+    map, the money or the ball purchases' stand-down changing ends it too, and so does the wait."""
+    row = policy.monitor_tables.get(EMPTY_HUNTS, {}).get(goal.key)
+    return (row is not None and policy.clock - row[0] < EMPTY_HUNT_FRAMES
+            and list(row[1:]) == _refusal(policy, snapshot))
 
 
 RETURNED_LEGENDS = frozenset({243, 244, 245, 249, 250, 251})

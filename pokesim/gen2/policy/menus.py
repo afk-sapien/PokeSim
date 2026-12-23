@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ...runtime.supervision import REFUSED_SHORTCUT
-from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Release, Remedy, Storage, block_key, drop_menu
+from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Buy, Release, Remedy, Storage, block_key, drop_menu
 
 
 class MenuPart:
@@ -56,6 +56,10 @@ class MenuPart:
             self.result_ref = menu
             if result.completed:
                 self.refused_in_row = 0
+                from ..errands import BUY_KEY, buys_ball
+                if isinstance(menu, Buy) and buys_ball(self.data, menu.item):
+                    from ..standdown import forget
+                    forget(self, BUY_KEY)
             elif getattr(menu, 'battle', False) and not isinstance(menu, Remedy) and not snapshot.in_battle:
                 pass  # The battle ended under the shortcut, which is no refusal.
             elif not getattr(menu, 'box_full', False):

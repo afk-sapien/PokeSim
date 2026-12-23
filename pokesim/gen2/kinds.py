@@ -14,7 +14,7 @@ from ..pcvalue import RARITY_STEP
 from ..planning.goals import GoalRun, Rules
 from ..stalls import ended
 from . import postgame as pg
-from .ledger import hunt_balls
+from .ledger import no_ball
 from .standdown import forget, forget_hunt, hunt_key, standing_down, train_key
 
 
@@ -114,7 +114,7 @@ class Activity(Kind):
         return False
 
     def done(self, policy, snapshot, activity, current_time):
-        if policy.no_room(snapshot) or not snapshot.can_catch or hunt_balls(policy, snapshot) < 1:
+        if policy.no_room(snapshot) or not snapshot.can_catch or no_ball(policy, snapshot, activity.get('species')):
             return True
         from .collection import matching_time
         if not matching_time(activity['row']['time'], current_time):

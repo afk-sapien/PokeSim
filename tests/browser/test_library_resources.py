@@ -53,7 +53,8 @@ def check_card(page, card, buttons, width):
     assert abs(boxes[0]['x'] - row['x']) < 1, width
     assert abs(boxes[-1]['x'] + boxes[-1]['width'] - row['x'] - row['width']) < 1, width
     if card.evaluate('(card) => card.clientWidth') >= 320:
-        assert page.locator('.card-screen img').bounding_box()['width'] == 320, width
+        # Every 5 s a new frame's picture takes the old one's place, so it is found and measured in one step.
+        assert card.evaluate("(card) => card.querySelector('.card-screen img').getBoundingClientRect().width") == 320, width
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
     assert page.locator('.card-screen').bounding_box()['width'] <= card.bounding_box()['width'], width
 
