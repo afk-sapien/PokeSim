@@ -1,10 +1,10 @@
 """Gen II Battle Power is rated from the adventure's own cartridge data."""
-import os
 import pytest
 
 from pokecore.gen2.battle_power import battle_power, hidden_power
 from pokesim.gen2.web import live_party, live_status
 from pokesim.statistics import highlights
+from tests.game_data import gen2_game
 
 TYPES = {'NORMAL': 0, 'FIGHTING': 1, 'FLYING': 2, 'POISON': 3, 'GROUND': 4, 'ROCK': 5, 'BUG': 7,
          'GHOST': 8, 'STEEL': 9, 'FIRE': 20, 'WATER': 21, 'GRASS': 22, 'ELECTRIC': 23,
@@ -90,13 +90,7 @@ def test_gen2_live_party_carries_the_pc_detail_battle_and_hidden_power():
     assert live == pc and live['battle_power'] > 0 and live['hidden_power']['power'] > 0
 
 
-@pytest.mark.parametrize('version', ['gold', 'silver', 'crystal'])
-def test_real_gen2_data_rates_every_species(version):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, version)
+def test_real_gen2_data_rates_every_species(data):
     for species, row in data.species.items():
         moves = [mid for _, mid in row['learnset']][-4:]
         mon = {'species': species, 'level': 50, 'dvs': [15] * 5, 'stat_exp': [0] * 5, 'moves': moves}
@@ -125,12 +119,8 @@ CRYSTAL_SAMPLE = (
 
 
 def test_real_crystal_data_keeps_battle_power_and_averages_the_type_outcomes():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
     from pokecore.gen2 import reference_types, type_powers
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, 'crystal')
+    data = gen2_game('crystal')
     for species, level, dvs, training, moves, friendship, power in CRYSTAL_SAMPLE:
         mon = {'species': species, 'level': level, 'dvs': list(dvs), 'stat_exp': list(training),
                'moves': list(moves), 'friendship': friendship}

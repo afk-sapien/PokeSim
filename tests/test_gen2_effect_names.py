@@ -5,10 +5,7 @@ Hyper Beam's recharge penalty once tested EFFECT_RECHARGE and the tower's Dig pe
 neither of which exists, and Explosion shares Selfdestruct's effect, so EFFECT_EXPLOSION never matched.
 """
 import ast
-import os
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (ROOT / 'pokesim', ROOT / 'packages' / 'pokecore' / 'src')
@@ -59,11 +56,5 @@ def test_every_effect_name_in_the_code_is_one_a_move_has():
     assert [where + ' ' + name for name, where in named if name not in MOVE_EFFECTS] == []
 
 
-@pytest.mark.parametrize('game', ['gold', 'silver', 'crystal'])
-def test_the_effect_list_matches_each_cartridges_move_table(game):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, game)
+def test_the_effect_list_matches_each_cartridges_move_table(data):
     assert {move['effect'] for move in data.moves.values()} == MOVE_EFFECTS

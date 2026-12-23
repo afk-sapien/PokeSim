@@ -82,15 +82,6 @@ def pinned(name, env, revision):
     return src
 
 
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
-
-
 def test_the_facts_name_the_commits_they_came_from():
     header = TABLE.read_text(encoding='utf-8').split('\n\n', 1)[0]
     assert f'pret/pokecrystal {PINS["crystal"][1]}' in header

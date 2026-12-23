@@ -1,6 +1,5 @@
 """The adventure seed and its streams make every bot choice the same in a replay."""
 import json
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +8,7 @@ from pokesim import config, seeds
 from pokesim.gen2.naming import Naming
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.store import Store
+from tests.game_data import gen2_game
 
 
 @pytest.fixture
@@ -102,12 +102,8 @@ def test_a_gen2_name_is_the_same_after_a_restart(monkeypatch):
 
 
 def test_the_gen2_policy_generator_is_saved_and_restored():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
     from pokesim.gen2.policy import Policy
-    data = GameData.load(directory, 'crystal')
+    data = gen2_game('crystal')
     policy = Policy(data, seed=1, starter='cyndaquil')
     policy.rng.random()
     state = json.loads(json.dumps(policy.state_dict()))

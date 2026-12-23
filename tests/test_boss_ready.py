@@ -1,5 +1,4 @@
 """The boss check: heal before a boss when a Pokémon is under half HP or strong PP (planning/boss.py)."""
-import os
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -8,6 +7,7 @@ import pytest
 from pokesim.planning import boss
 from pokesim.policies import ledger as gen1_ledger
 from pokesim.ram import PartyMon
+from tests.game_data import gen2_game
 
 FLAMETHROWER, STRENGTH, CUT, SWIFT = 53, 70, 15, 129
 MOVES = (FLAMETHROWER, STRENGTH, CUT, SWIFT)
@@ -29,11 +29,7 @@ STATES = {
 
 @pytest.fixture(scope='module')
 def gen2():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, 'gold')
+    return gen2_game('gold')
 
 
 def gen1_mon(hp, pp):

@@ -2,14 +2,13 @@
 (policies/catch_watch.py): a hunt's own target that the PC refuses, and a wild catch target that leaves
 the battle uncaught while balls are still in the bag."""
 import logging
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from battle_fakes import reading
 from pokesim import pcvalue
-from pokesim.gen2.data import GameData
+from tests.game_data import gen2_game
 from test_gen2_transformed_catch import RAIKOU, meeting, policy_for
 
 PIDGEY, SENTRET = 16, 161
@@ -18,10 +17,7 @@ WATCH = 'pokesim.policies.catch_watch'
 
 @pytest.fixture(scope='module')
 def data():
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, 'crystal')
+    return gen2_game('crystal')
 
 
 def plain_memory():

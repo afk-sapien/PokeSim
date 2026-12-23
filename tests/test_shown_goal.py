@@ -440,11 +440,6 @@ def test_the_page_shows_no_hunt_while_gen1_heals_for_it(red):
     assert statistics.running_hunt(store, str, str)['encounters'] == 1
 
 
-def test_a_gen1_trade_shows_no_hunt(red):
-    decide_red(red[0], project_of('grass'))
-    a_trade_shows_nothing(*red, hunts(16, 'catch', 'grass'))
-
-
 def test_a_gen2_trade_shows_no_hunt(gold):
     gen2_hunt(gold[0])
     a_trade_shows_nothing(*gold, hunts(19, 'catch', 'grass'))

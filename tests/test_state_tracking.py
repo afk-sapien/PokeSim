@@ -2,32 +2,14 @@
 
 The catch, shiny, statistics, tally and record trackers of both generations decide what to count.
 They pass the handle ``Store.transaction()`` or ``Store.reading()`` yields to pokesim/state/kv.py
-and pokesim/state/tracking.py, which hold every statement.
+and pokesim/state/tracking.py, which hold every statement. test_state_remaining.py checks that.
 """
-import ast
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 
 from pokesim.state import kv, tracking
 from pokesim.store import Store
-
-PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-TRACKERS = ('shiny.py', 'catches.py', 'statistics.py', 'milestones.py', 'adventure_counters.py',
-            'catch_rates.py', 'adventure_records.py', 'money_flow.py', 'gen2/tracking.py', 'gen2/statistics.py')
-# A tracker that reaches past pokesim.state names one of these.
-RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
-
-
-@pytest.mark.parametrize('name', TRACKERS)
-def test_a_tracker_reaches_the_database_only_through_pokesim_state(name):
-    tree = ast.parse((PACKAGE / name).read_text(encoding='utf-8'))
-    raw = [f'{name}:{node.lineno} .{node.attr}' for node in ast.walk(tree)
-           if isinstance(node, ast.Attribute) and node.attr in RAW]
-    raw += [f'{name}:{node.lineno} import sqlite3' for node in ast.walk(tree)
-            if isinstance(node, ast.Import) and any(alias.name == 'sqlite3' for alias in node.names)]
-    assert raw == [], 'Put the statement in pokesim/state/tracking.py, or use pokesim/state/kv.py for a kv value.'
 
 
 @pytest.fixture

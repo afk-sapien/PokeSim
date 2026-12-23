@@ -1,8 +1,5 @@
 """Warp carpets are ground to walk over. They only warp when walked off in their own direction."""
-import os
 from types import SimpleNamespace
-
-import pytest
 
 from pokesim.gen2.navigation import Navigator
 from pokesim.gen2.routes import Regions
@@ -63,15 +60,6 @@ def test_a_carpet_tile_with_no_warp_is_plain_ground():
     assert nav.local(here(3, 3), [(2, 3)]) == ['left']
     labels = Regions(data).regions(1, False, False)
     assert labels[3, 3] == labels[2, 3]
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def test_the_route_36_gate_officer_corner_has_a_way_out(real_data):

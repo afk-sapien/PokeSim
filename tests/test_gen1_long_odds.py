@@ -110,6 +110,14 @@ LOCK_INS = sorted(mid for mid, move in MOVES.items()
                   if move['effect'] in ('RAGE_EFFECT', 'THRASH_PETAL_DANCE_EFFECT', 'TRAPPING_EFFECT'))
 
 
+def one_each(effects):
+    """One move of each effect in ``effects``, since the battle refuses these moves by effect."""
+    return sorted({move['effect']: mid for mid, move in MOVES.items() if move['effect'] in effects}.values())
+
+
+LOCK_IN_KINDS = one_each({MOVES[mid]['effect'] for mid in LOCK_INS})
+
+
 def chipper(mid):
     """The Pidgey with move ``mid`` as its only attack."""
     return mon(**{**HELPER.__dict__, 'moves': (mid, 0, 0, 0), 'pp': (10, 0, 0, 0)})
@@ -120,7 +128,7 @@ def test_every_lock_in_attack_is_judged():
     assert len(LOCK_INS) == 7
 
 
-@pytest.mark.parametrize('mid', LOCK_INS)
+@pytest.mark.parametrize('mid', LOCK_IN_KINDS)
 def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
     state, enemy = meeting(114, (LEAD, chipper(mid)))
     # Its first hit alone would leave the target standing at the top roll.
@@ -133,7 +141,7 @@ def test_a_catch_never_weakens_with_an_attack_that_keeps_hitting(mid):
     assert leaves_wild((chipper(mid),), ((ITEMS['POKE_BALL'], 10),), sid(114), 22)
 
 
-@pytest.mark.parametrize('mid', LOCK_INS)
+@pytest.mark.parametrize('mid', LOCK_IN_KINDS)
 def test_a_battler_out_of_a_lock_in_throws_rather_than_lock_in_again(mid):
     # Rage gives no decision until the battle ends. The battle menu comes back once Thrash or Petal Dance
     # ends, with the target hurt, and every turn of a trapping move, where a throw skips the repeated hit
@@ -142,8 +150,7 @@ def test_a_battler_out_of_a_lock_in_throws_rather_than_lock_in_again(mid):
     assert decide(state, enemy).kind == 'item'
 
 
-@pytest.mark.parametrize('mid', sorted(set(LOCK_INS) | {mid for mid, move in MOVES.items()
-                                                         if move['effect'] in RISKY_CHIPS}))
+@pytest.mark.parametrize('mid', sorted({*LOCK_IN_KINDS, *one_each(RISKY_CHIPS)}))
 def test_a_useful_capture_never_weakens_with_a_risky_attack(mid):
     # A missing entry met off a Pokédex goal is a useful capture, and its weakening hit refuses the same
     # attacks a collection target's does.

@@ -1,11 +1,9 @@
 """A Pokémon Center PC left open with no menu task must be closed, and must never become the reload point."""
 from contextlib import nullcontext
-import os
 from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.data import GameData
 from pokesim.runtime.policy import PolicyContext
 from pokecore.textmatch import ScreenText
 
@@ -33,14 +31,6 @@ def pc_screen(first, second, *, cursor='bill'):
     rows = [row.format(*marks) if '{' in row else row for row in PC_LIST]
     rows += [f'│{first:<18}│', '│                  │', f'│{second:<18}│', '└─────────────────▼┘']
     return SimpleNamespace(tiles=tuple(rows), text=ScreenText('\n'.join(rows)))
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 @pytest.mark.parametrize('first,second', [('BILL  PC', 'accessed.'), ('POKéMON Storage', 'System opened.'),

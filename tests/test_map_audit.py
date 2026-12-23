@@ -13,6 +13,7 @@ import pytest
 from pokesim import game_data, story
 from pokesim.gen2.navigation import Navigator
 from pokesim.gen2.routes import CARPETS, Regions, walk_crossings
+from tests.game_data import gen2_game
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location('map_audit_tool', ROOT / 'tools' / 'map_audit.py')
@@ -22,11 +23,7 @@ _spec.loader.exec_module(tool)
 
 @pytest.fixture(scope='module', params=tool.GAMES)
 def game(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    data = GameData.load(directory, request.param)
+    data = gen2_game(request.param)
     return request.param, data, tool.audit(data)
 
 

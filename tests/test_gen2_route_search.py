@@ -1,10 +1,7 @@
 """Reused route searches answer exactly as a fresh breadth-first search would."""
 from collections import deque
-import os
 import random
 from types import SimpleNamespace
-
-import pytest
 
 from pokesim.gen2.navigation import Navigator
 from pokesim.gen2.routes import Regions
@@ -80,15 +77,6 @@ def test_excluded_edges_get_their_own_search():
     excluded = {route[0][:2]: 1}
     assert regions.route(here, 1, [(4, 1)], excluded=excluded) is None
     assert regions.route(here, 1, [(4, 1)]) == route
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def test_kept_searches_match_fresh_searches_across_the_world(real_data):

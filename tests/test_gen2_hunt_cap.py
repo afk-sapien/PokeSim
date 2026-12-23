@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_gen2_battle_start import Cartridge, data, policy_on_route  # noqa: F401
+from tests.test_gen2_battle_start import Cartridge, policy_on_route
 
 from pokesim.runtime.policy import Action, PolicyContext
 

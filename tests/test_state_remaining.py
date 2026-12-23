@@ -16,19 +16,33 @@ from pokesim.store import Store
 from pokesim.trade import preferences
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-MODULES = ('progress.py', 'trade/preferences.py', 'trade/event.py', 'trade/pair.py', 'trade/service.py',
-           'legendary_returns.py', 'gen2/returns.py')
+# The slices R1 to R4 in one scan. ``self.lock`` is a class's own thread lock in the modules of R3.
+TRACKERS = ('shiny.py', 'catches.py', 'statistics.py', 'milestones.py', 'adventure_counters.py',
+            'catch_rates.py', 'adventure_records.py', 'money_flow.py', 'gen2/tracking.py', 'gen2/statistics.py')
+LEDGERS = ('runtime/participant.py', 'rewards.py', 'runtime/reward_delivery.py', 'runtime/tm_purchase.py',
+           'gen2/league.py', 'league_partners.py', 'gen2/celebi.py', 'gen2/rewards.py', 'fair_dvs.py',
+           'trade_statistics.py', 'mew_returns.py', 'champion_shop.py', 'trade/partners.py')
+JOURNAL = ('activity_ledger.py', 'league_history.py', 'gen2/activity.py', 'stalls.py', 'progress_events.py',
+           'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
+REMAINING = ('progress.py', 'trade/preferences.py', 'trade/event.py', 'trade/pair.py', 'trade/service.py',
+             'legendary_returns.py', 'gen2/returns.py')
+# A module that reaches past pokesim.state names one of these.
 RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
 
 
-@pytest.mark.parametrize('name', MODULES)
+def own_lock(node):
+    return node.attr == 'lock' and isinstance(node.value, ast.Name) and node.value.id == 'self'
+
+
+@pytest.mark.parametrize('name', TRACKERS + LEDGERS + JOURNAL + REMAINING)
 def test_a_module_reaches_the_database_only_through_pokesim_state(name):
     tree = ast.parse((PACKAGE / name).read_text(encoding='utf-8'))
     raw = [f'{name}:{node.lineno} .{node.attr}' for node in ast.walk(tree)
-           if isinstance(node, ast.Attribute) and node.attr in RAW]
+           if isinstance(node, ast.Attribute) and node.attr in RAW and not (name in JOURNAL and own_lock(node))]
     raw += [f'{name}:{node.lineno} import sqlite3' for node in ast.walk(tree)
             if isinstance(node, ast.Import) and any(alias.name == 'sqlite3' for alias in node.names)]
-    assert raw == [], 'Put the statement in pokesim/state, and open an adventure with state.connect.'
+    assert raw == [], ('Put the statement in pokesim/state (tracking.py, ledgers.py, journal.py, or kv.py for a kv '
+                       'value), and open an adventure with state.connect.')
 
 
 @pytest.fixture

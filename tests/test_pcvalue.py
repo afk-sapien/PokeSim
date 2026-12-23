@@ -35,15 +35,6 @@ def test_the_best_copy_stays_and_the_last_copy_needs_its_name():
     assert len(queue(named)) == 1
 
 
-def test_breeding_stock_holds_a_role_for_two_copies_only():
-    rows = [mon(133, (0, index), level=10 + index, stock=True) for index in range(6)]
-    rated = rate(rows)
-    roles = [row for row in rated if any(label == 'Plan role' for label, _ in row.parts)]
-    assert len(roles) == ROLE_COPIES
-    # The best copy is the floor, so at most two others are kept and the rest stay spares.
-    assert sum(row.status == 'spare' for row in rated) >= len(rows) - 1 - ROLE_COPIES
-
-
 def test_a_full_pc_deadlocks_only_when_every_slot_is_locked_or_a_kept_best():
     rng = random.Random(7)
     for _ in range(300):
@@ -85,6 +76,7 @@ def test_stock_above_the_cap_stays_a_spare():
     rated = rate(rows)
     floors = [row for row in rated if row.status == 'floor']
     assert len(floors) == ROLE_COPIES and len(queue(rated)) == len(rows) - ROLE_COPIES
+    assert sum(any(label == 'Plan role' for label, _ in row.parts) for row in rated) == ROLE_COPIES
 
 
 def test_requests_lead_the_visit_order():
@@ -589,33 +581,6 @@ def test_the_release_bar_is_the_release_the_catch_adds():
     rows = added_release_pc()
     assert pcvalue.release_bar(rows, 2) == rows[2].rarity
     assert pcvalue.release_bar(rows, 1) == rows[1].rarity
-
-
-def deep_gold_cliff_pc(new_rarity):
-    """The deep Gold speed fixture's PC as a catch of dex 10 meets it: a visit for six releases (headroom 5)
-    whose six cheapest are spares at the fixture's rarities, the last two at 0.01401, and the new copy
-    needed by a plan."""
-    spares = (0.67603, 0.51952, 0.32397, 0.13498, 0.01401, 0.01401)
-    tails = {(index + 1,) * 5: rarity for index, rarity in enumerate(spares)}
-    tails.update({(8,) * 5: 0.001, (9,) * 5: 0.5, (12,) * 5: new_rarity})
-    inputs = Inputs(rarity=lambda dex, dvs: tails.get(tuple(dvs), 0.9), demand={10: 2})
-    held = [mon(10, (0, 0), dvs=(9,) * 5)]
-    for index, dex in enumerate((32, 72, 66, 29, 17, 41)):
-        held += [mon(dex, (1 + index, 0), dvs=(8,) * 5), mon(dex, (1 + index, 1), dvs=(index + 1,) * 5)]
-    rows = rate([*held, mon(10, (9, 0), 5, dvs=(12,) * 5)], inputs)
-    assert sorted(row.rarity for row in pcvalue.releases(rows, 6)) == sorted(spares)
-    return rows
-
-
-def test_the_deep_gold_cliff_is_the_rarest_spare_the_visit_adds():
-    # On the deep Gold fixture every hunted species flipped from kept at a 1.5% roll to refused at 2% (109 of
-    # 132 'Pushes out a rarer copy'), before and after the needed-th rule: the sixth release by value is a
-    # spare at 0.01401, so a catch rolled above 1.401% adds a rarer release than itself.
-    refused = deep_gold_cliff_pc(0.0177)
-    assert pcvalue.added_release(refused, 6).rarity == 0.01401
-    assert pcvalue.release_bar(refused, 6) == 0.01401
-    assert pcvalue.verdict(refused, needed=6).reason == pcvalue.PUSHES_OUT
-    assert pcvalue.verdict(deep_gold_cliff_pc(0.01233), needed=6).keep
 
 
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():

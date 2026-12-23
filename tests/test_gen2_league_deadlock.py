@@ -6,7 +6,6 @@ with Rest and Growl PP left, so not even Struggle could end the battle. The batt
 reloaded the same save from Karen's room three times and gave up.
 """
 import importlib
-import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +20,7 @@ from pokesim.gen2.policy import Policy, transformed
 from pokesim.gen2.policy.reads import NO_MON
 from pokesim.planning.readiness import DEPTH, STAMINA, Train
 from pokesim.play_clock import PlayClock
+from tests.game_data import gen2_game
 
 HYDRO_PUMP, WATERFALL, REST, GROWL, PECK, SURF, TRANSFORM = 56, 127, 156, 45, 64, 57, 144
 SPLASH, SYNTHESIS, TAIL_WHIP = 150, 235, 39
@@ -60,11 +60,7 @@ def data(request):
     """The moves, species and maps above, then each cartridge's own."""
     if request.param == 'synthetic':
         return SimpleNamespace(**vars(DATA), game='crystal')
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
+    return gen2_game(request.param)
 
 
 def mon(species, level, hp, moves, pp):

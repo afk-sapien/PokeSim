@@ -1,17 +1,7 @@
 """Every map a training or hunting walk can head for has wild Pokémon in the cartridge's table, within reach."""
-import os
 from types import SimpleNamespace
 
 import pytest
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    from pokesim.gen2.data import GameData
-    return GameData.load(directory, request.param)
 
 
 def test_wild_levels_are_read_again_once_the_wild_table_is_replaced():

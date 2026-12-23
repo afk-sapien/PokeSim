@@ -4,22 +4,10 @@ Gold and Silver postgame hunts in Silver Cave planned during the battle transiti
 effect had drawn over the map blocks. The hunt found no grass, took it for an unloaded map and set a
 wait goal that then lasted the whole battle, so most postgame hunting was counted as waiting.
 """
-import os
 from types import SimpleNamespace
 
-import pytest
-
-from pokesim.gen2.data import GameData
 from pokesim.runtime.policy import PolicyContext
 from pokecore.textmatch import ScreenText
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def starting(script_running=0, wild_pending=0):

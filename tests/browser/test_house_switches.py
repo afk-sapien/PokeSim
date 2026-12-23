@@ -1,13 +1,9 @@
 """Every selector uses the house style: page switches are the Journal's .filters, in-panel toggles the PC's .segmented."""
-from pathlib import Path
-
 import pytest
 
 from pokesim.app.manager import Manager, create_app
 from pokesim.app.registry import identifier
 from conftest import serve, serve_screens
-
-SHOTS = Path('/tmp/pokesim-house-switches')
 
 # The type and paint of a group's keys, its box, and the box of the column it sits in.
 MEASURE = """(selector) => {
@@ -37,14 +33,6 @@ def measure(page, url, selector, theme):
     return page.evaluate(MEASURE, selector)
 
 
-def shoot(page, name, width, theme):
-    SHOTS.mkdir(exist_ok=True)
-    page.evaluate('window.scrollTo(0, 0)')
-    # The theme click leaves the pointer low on the page; after the scroll it would hover a card.
-    page.mouse.move(0, 0)
-    page.screenshot(path=str(SHOTS / f'{name}-{width}-{theme.lower()}.png'), animations='disabled')
-
-
 def check_switch(seen, journal, width):
     # The Journal's own component, in its type and its pressed and plain paint.
     assert 'filters' in seen['classes']
@@ -64,11 +52,9 @@ def test_game_page_switches_and_toggles_use_the_house_components(page, game, wid
     page.set_viewport_size({'width': width, 'height': 900})
     journal = measure(page, url + '/journal', '.journal-filters', theme)
     assert journal['box']['right'] == journal['column']['right']
-    shoot(page, 'journal', width, theme)
     pc = measure(page, url + '/pc', '.view-switch', theme)
-    for name, path in [('stats-overview', '/stats'), ('stats-pokemon', '/stats/pokemon'), ('stats-items', '/stats/items')]:
+    for path in ('/stats', '/stats/pokemon', '/stats/items'):
         check_switch(measure(page, url + path, 'nav[aria-label="Stats pages"]', theme), journal, width)
-        shoot(page, name, width, theme)
         toggles = ['#recent-period', '#history-period'] if path == '/stats' else ['#ledger-order']
         for toggle in toggles:
             seen = page.evaluate(MEASURE, toggle)
@@ -92,4 +78,3 @@ def test_library_view_switch_is_the_journal_filter_in_the_same_place(page, game,
     serve_screens(page)
     with serve(factory) as url:
         check_switch(measure(page, url, 'nav[aria-label="Library view"]', theme), journal, width)
-        shoot(page, 'library', width, theme)

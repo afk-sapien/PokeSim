@@ -1,26 +1,16 @@
 """A linked adventure's request for a Gen II copy reaches the battle as one question: would the PC keep this
 copy (release.keeps_another)? The battle no longer counts held copies against the demand itself, so a hunt
 that opened for a missing Unown letter throws at that letter even when two other letters are held."""
-import os
 from types import SimpleNamespace
 
 import pytest
 
 from battle_fakes import fight
-from pokesim.gen2.data import GameData
 
 UNOWN = 201
 # DV bytes for Unown A, B and C (pret GetUnownLetter): (attack, defense, speed, special) nibbles.
 LETTER_A, LETTER_B = (0, 0, 0, 0, 0), (0, 0, 0, 4, 4)
 LETTER_C_BYTES = bytes([0x02, 0x20])
-
-
-@pytest.fixture(scope='module', params=['gold', 'silver', 'crystal'])
-def real_data(request):
-    directory = os.environ.get('GEN2_DATA_DIR')
-    if not directory:
-        pytest.skip('Set GEN2_DATA_DIR to generated local game data')
-    return GameData.load(directory, request.param)
 
 
 def member(species, level, moves, stats, hp, position):

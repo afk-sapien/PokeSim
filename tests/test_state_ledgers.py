@@ -3,32 +3,14 @@
 The managed exchange, the League and walking gifts, the Champion counter and the trade counts decide what
 to write. They pass the handle ``Store.transaction()``, ``Store.reading()`` or ``Store.durable()`` yields
 to pokesim/state/kv.py, pokesim/state/ledgers.py and pokesim/state/journal.py, which hold every statement.
+test_state_remaining.py checks that.
 """
-import ast
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 
 from pokesim.state import journal, kv, ledgers
 from pokesim.store import Store
-
-PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-LEDGERS = ('runtime/participant.py', 'rewards.py', 'runtime/reward_delivery.py', 'runtime/tm_purchase.py',
-           'gen2/league.py', 'league_partners.py', 'gen2/celebi.py', 'gen2/rewards.py', 'fair_dvs.py',
-           'trade_statistics.py', 'mew_returns.py', 'champion_shop.py', 'trade/partners.py')
-# A ledger that reaches past pokesim.state names one of these.
-RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
-
-
-@pytest.mark.parametrize('name', LEDGERS)
-def test_a_ledger_reaches_the_database_only_through_pokesim_state(name):
-    tree = ast.parse((PACKAGE / name).read_text(encoding='utf-8'))
-    raw = [f'{name}:{node.lineno} .{node.attr}' for node in ast.walk(tree)
-           if isinstance(node, ast.Attribute) and node.attr in RAW]
-    raw += [f'{name}:{node.lineno} import sqlite3' for node in ast.walk(tree)
-            if isinstance(node, ast.Import) and any(alias.name == 'sqlite3' for alias in node.names)]
-    assert raw == [], 'Put the statement in pokesim/state/ledgers.py, or use pokesim/state/kv.py for a kv value.'
 
 
 @pytest.fixture

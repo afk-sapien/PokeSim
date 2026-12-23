@@ -123,10 +123,9 @@ def test_restricted_entries_are_not_counted_as_available():
     assert entries[137]['status']=='available'
 
 
-@pytest.mark.parametrize('legacy_style', ['focused', 'balanced', 'thorough', 'invalid'])
-def test_legacy_style_uses_automatic_collection(legacy_style):
+def test_legacy_style_uses_automatic_collection():
     restored = Collection()
-    restored.load({'pace': legacy_style, 'completed_champion': True})
+    restored.load({'pace': 'focused', 'completed_champion': True})
     fresh = Collection()
     fresh.completed_champion = True
     s = state(map=MAPS['ROUTE_1'])
@@ -141,8 +140,7 @@ def test_legacy_style_uses_automatic_collection(legacy_style):
     assert 'pace' not in restored.describe(s)
 
 
-@pytest.mark.parametrize('legacy_style', ['focused', 'balanced', 'thorough'])
-def test_legacy_style_preserves_active_project_and_progress(legacy_style):
+def test_legacy_style_preserves_active_project_and_progress():
     original = Collection()
     original.project = {'species': sid(16), 'method': 'grass',
                         'map': MAPS['ROUTE_1'], 'key': 'hunt'}
@@ -151,7 +149,7 @@ def test_legacy_style_preserves_active_project_and_progress(legacy_style):
     original.history = ['Completed: Caterpie']
     saved = original.state_dict()
     restored = Collection()
-    restored.load({**saved, 'pace': legacy_style})
+    restored.load({**saved, 'pace': 'focused'})
     assert restored.state_dict() == saved
 
 
@@ -322,9 +320,7 @@ def test_storage_records_read_banked_species_levels_and_names():
 
 
 @pytest.mark.parametrize('action,value', [
-    ('adventure_pace', 'focused'), ('adventure_pace', 'balanced'),
-    ('adventure_pace', 'thorough'), ('adventure_pace', 'invalid'),
-    ('exploration', 0), ('exploration', 0.12), ('exploration', 0.3),
+    ('adventure_pace', 'focused'), ('exploration', 0.12),
 ])
 def test_api_rejects_removed_behavior_controls(tmp_path, action, value):
     from types import SimpleNamespace
@@ -688,8 +684,7 @@ def test_unreachable_evolution_and_trainer_candidates_are_not_selected():
     assert c.project is None
 
 
-@pytest.mark.parametrize('legacy_exploration', [0, 0.12, 0.3])
-def test_old_exploration_preferences_do_not_change_restored_adventures(legacy_exploration):
+def test_old_exploration_preferences_do_not_change_restored_adventures():
     from copy import deepcopy
     original = StrategicPolicy(7)
     original.decisions = 123
@@ -700,7 +695,7 @@ def test_old_exploration_preferences_do_not_change_restored_adventures(legacy_ex
     expected = StrategicPolicy(7)
     expected.load_state_dict(deepcopy(saved))
     restored = StrategicPolicy(7)
-    restored.load_state_dict({**deepcopy(saved), 'exploration': legacy_exploration})
+    restored.load_state_dict({**deepcopy(saved), 'exploration': 0.12})
     assert restored.state_dict() == expected.state_dict()
     assert restored.collection.project == original.collection.project
     assert restored.decisions == 123

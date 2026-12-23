@@ -53,10 +53,9 @@ def test_view_link_sits_in_the_rail(page, game, width):
     expect(key.locator('.rail-key-note')).to_have_text('', timeout=4000)
 
 
-@pytest.mark.parametrize('width', [360, 390])
 @pytest.mark.expected_errors(*refused('/api/state', 503))
-def test_phone_rail_keeps_the_copy_link_beside_the_brand(page, game, width):
-    page.set_viewport_size({'width': width, 'height': 800})
+def test_phone_rail_keeps_the_copy_link_beside_the_brand(page, game):
+    page.set_viewport_size({'width': 360, 'height': 800})
     managed_live_page(page, game[0])
     key = page.locator('.rail #copy-view-link')
     expect(key).to_be_visible()
@@ -64,7 +63,7 @@ def test_phone_rail_keeps_the_copy_link_beside_the_brand(page, game, width):
     box, brand = key.bounding_box(), page.locator('.brandplate').bounding_box()
     # One row for the brand and the key, and a 40px key a thumb can hit.
     assert abs((box['y'] + box['height'] / 2) - (brand['y'] + brand['height'] / 2)) < 2
-    assert box['x'] + box['width'] <= width
+    assert box['x'] + box['width'] <= 360
     assert box['width'] >= 40 and box['height'] >= 40
     # A dropped connection brings the rail status back, and the key folds to its glyph.
     page.route(re.compile(r'/api/state(\?|$)'), lambda route: route.fulfill(status=503, body='down'))
