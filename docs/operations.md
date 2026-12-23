@@ -357,8 +357,10 @@ tag `v<version>` from GitHub to tell a release from a later commit:
 | cannot be read | refused | | | |
 
 An ordinary deploy ships only the Linux image, so a macOS or Windows job that never got a runner does not
-refuse it, and the log names the job. Every Linux job must still pass, and a job that ran and failed on
-any system still refuses. The other deploys need every job.
+refuse it, and one still queued or running does not hold it up. The log names the job. Every Linux job must
+still pass, and a job that ran and failed on any system still refuses. Once the app runs, the script waits up
+to an hour for the jobs that were still going and warns when one of them failed. The deploy still counts as
+done then. The other deploys need every job.
 
 It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does
