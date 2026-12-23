@@ -32,10 +32,13 @@ def beasts_wait(data, snapshot):
 
 
 def asked_machines(data, snapshot):
-    """The machines a quest still asks for, which no sale takes: the Battle Tower's, and Rock Smash while
-    the beasts wait."""
+    """The machines a quest still asks for, which no sale takes: the Battle Tower's, Rock Smash while the
+    beasts wait, and a field hunt's while a species it finds is missing."""
+    from .collection import FIELD_HUNTS
     from .tower import MACHINES, TOXIC
     names = [name for _, name in (*MACHINES, TOXIC)] + ['TM08'] * beasts_wait(data, snapshot)
+    hunted = {row['method'] for row in data.encounters if row['species'] not in snapshot.owned}
+    names += ['TM_' + label.replace(' ', '_') for method, (_, label) in FIELD_HUNTS.items() if method in hunted]
     return {data.items[name] for name in names if name in data.items}
 
 

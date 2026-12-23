@@ -496,7 +496,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                         def commit(move=move):
                             self.partner_move = move
                         self.goal = ballot.errand(partner, 'partner', commit=commit)
-                    break
+                        break
                 if deleting and move != FLASH and move not in DELETED:
                     # A dark cave is walkable without Flash, so no field move is deleted to make room for it.
                     # Nor is one deleted for a move the deleter would remove next, which only trades one for

@@ -37,7 +37,8 @@ def test_healing_stands_down_behind_the_shutters_and_not_in_the_street_lobbies(d
     # stood down there, so the walk turned back, and the heal and the story took turns for good.
     policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
     snapshot.map = data.map_ids['GOLDENROD_UNDERGROUND_SWITCH_ROOM_ENTRANCES']
-    for (x, y), blocked in {(21, 28): False, (5, 28): False, (23, 4): True, (2, 2): True, (20, 12): True}.items():
+    for (x, y), blocked in {(21, 28): False, (5, 28): False, (23, 4): True, (2, 2): True, (20, 12): True,
+                              (20, 13): True, (20, 14): False}.items():
         snapshot.x, snapshot.y = x, y
         assert policy.heal_blocked(snapshot) is blocked, (x, y)
 

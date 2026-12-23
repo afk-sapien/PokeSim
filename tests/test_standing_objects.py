@@ -88,6 +88,19 @@ def test_a_person_standing_on_a_door_does_not_wall_it():
     assert doorstep not in reach(nav, ship, ways_in, script)
 
 
+@pytest.mark.parametrize('moved, walled', [(True, True), (False, False)])
+def test_a_boulder_pushed_onto_a_ladder_is_a_wall(moved, walled):
+    m = MAPS['SEAFOAM_ISLANDS_1F']
+    ladder = (25, 3)
+    assert ladder in {tuple(w[:2]) for w in WORLD[m]['warps']}
+    places = [tuple(o[:2]) for o in WORLD[m]['objects']]
+    assert ladder not in places
+    nav = story(m, bytes(32))
+    nav.live_map, nav.live_positions = m, [ladder, *places[1:]] if moved else places
+    steps = {direction for direction, *_ in nav.neighbors((m, 26, 3), 0)}
+    assert ('left' not in steps) is walled
+
+
 def test_a_route_walks_round_a_shown_ball_where_it_can():
     # The Mt. Moon 1F Rare Candy ball stands in open floor.
     m = MAPS['MT_MOON_1F']

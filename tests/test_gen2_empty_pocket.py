@@ -400,6 +400,22 @@ def test_a_partner_trip_whose_shop_found_no_route_gives_way_or_fishes_on(partner
     assert [partner.decide() for _ in range(3)] == [after] * 3
 
 
+def test_a_waterfall_trip_that_gives_way_leaves_whirlpool_its_lesson(partner, data):
+    # Both machines are in the bag, and the one member can learn Whirlpool alone, which the Dragon's Den needs.
+    # Waterfall's turn comes first once the Move Deleter is in reach.
+    from pokesim.gen2.menus import Teach
+    kingler = 99
+    assert {WHIRLPOOL, WATERFALL} & set(data.species[kingler]['machines']) == {WHIRLPOOL}
+    partner.snapshot.event = lambda name: name != 'EVENT_BEAT_CLAIR' and (
+        '_HM0' not in name or name.endswith(('WHIRLPOOL', 'WATERFALL')))
+    partner.snapshot.money = 0
+    partner.snapshot.party = (SimpleNamespace(species=kingler, moves=(33, 43, 0, 0), egg=False),)
+    partner.policy.level_lead = partner.policy.field_cure = lambda snapshot: None
+    partner.policy.completed['ice_path'] = True
+    partner.step()
+    assert partner.policy.menu == Teach(WHIRLPOOL, 0)
+
+
 def test_a_hunt_with_no_ball_outside_buys_with_only_hunts_to_do(run, data):
     run.snapshot.map = data.map_ids['ROUTE_44']
     run.snapshot.x, run.snapshot.y = 56, 8
@@ -415,6 +431,7 @@ def test_a_ball_sale_keeps_the_machine_a_quest_still_asks_for(run, data, machine
     run.snapshot.event = lambda name: name != 'EVENT_RELEASED_THE_BEASTS' or released
     item = data.items[machine]
     run.snapshot.items = ((item, 1),)
+    run.snapshot.owned = frozenset(data.species)
     run.policy.goal = Goal('fish_surf', 'Fish', 'ROUTE_44', 56, 8)
     goal, commit = run.policy.shop.offer(run.policy, run.snapshot)
     # Crystal's beasts wake without the rock, and the Battle Tower prepares Toxic.
@@ -425,6 +442,24 @@ def test_a_ball_sale_keeps_the_machine_a_quest_still_asks_for(run, data, machine
         assert goal is None
     if machine == 'TM08':
         assert rock_smash_task(run.policy, SimpleNamespace(party=(geodude,), items=run.snapshot.items)).move == 249
+
+
+@pytest.mark.parametrize('machine, method', [('TM02', 'headbutt'), ('TM08', 'rock smash')])
+def test_a_ball_sale_keeps_the_machine_a_field_hunt_still_asks_for(run, data, machine, method):
+    # No shop and no person the bot visits gives these machines again.
+    run.snapshot.map = data.map_ids['ROUTE_44']
+    run.snapshot.x, run.snapshot.y, run.snapshot.money = 56, 8, 0
+    item = data.items[machine]
+    run.snapshot.items = ((item, 1),)
+    run.policy.goal = Goal('fish_surf', 'Fish', 'ROUTE_44', 56, 8)
+    everything = frozenset(data.species)
+    for species in {row['species'] for row in data.encounters if row['method'] == method}:
+        run.snapshot.owned = everything - {species}
+        assert run.policy.shop.offer(run.policy, run.snapshot)[0] is None
+    run.snapshot.owned = everything
+    goal, commit = run.policy.shop.offer(run.policy, run.snapshot)
+    commit()
+    assert goal.key == 'sell_supplies' and run.policy.shop.purchase == (item, 1)
 
 
 @pytest.mark.parametrize('balls, kind', [(0, STORY), (4, HUNT)])
