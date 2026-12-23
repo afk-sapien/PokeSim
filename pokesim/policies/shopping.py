@@ -11,8 +11,7 @@ from . import kinds
 from .menus import MenuDecision, tap
 from ..planning.ledger import MONEY
 from ..strategy_data import DATA, ITEMS, MAPS, PRICES, WORLD
-from .ledger import (CASH_RESERVE, SAFARI_FEE, cash_reserve, first_sale, funds_needed,  # noqa: F401  (re-exported)
-                     spare_funds, supplies)
+from .ledger import CASH_RESERVE, SAFARI_FEE, cash_reserve, first_sale, funds_needed  # noqa: F401  (re-exported)
 
 # Most units bought or sold in one request, so a long restock still checks the plan between trades.
 TRADE_LIMIT = 20
@@ -57,12 +56,6 @@ def hunting(project):
 def no_ball_for_partner(snapshot, goal):
     """Whether ``goal`` hunts a field-move partner with no ball the battle throws at one (battle.BALLS)."""
     return goal.key in PARTNER_HUNTS and not holds(snapshot, BALL_KINDS)
-
-
-def mart_clerks():
-    """The counter square of every mart."""
-    return tuple((map_id, 2, clerk[1]) for map_id, world in WORLD.items() if world['name'] in DATA['marts']
-                 for clerk in world['objects'] if clerk[2] == 'SPRITE_CLERK' and clerk[0] == 0)
 
 
 def unfunded(snapshot, balls):
@@ -168,8 +161,6 @@ class ShoppingController(Errand):
     selling: bool = False
     restocking: bool = False
     fund_target: int = 0
-    # The money is for a partner hunt's balls, so only spares are sold for it.
-    fund_balls: bool = False
     # The counter square a restock trip under way walks to, kept while each plan offers that trip.
     shop: tuple | None = None
     # The goal the last plan served is a walk into the League's rooms. The counter sees only the restock,
@@ -200,16 +191,16 @@ class ShoppingController(Errand):
                              league_trip=goal_key in LEAGUE_TRIP if league_trip is None else league_trip)
 
     @staticmethod
-    def fund_index(snapshot, spares=False):
-        """Bag slot the resource ledger sells first for cash, or None. With ``spares`` it sells no supplies."""
-        return first_sale(snapshot, MONEY, 'fund', supplies(snapshot) if spares else frozenset())
+    def fund_index(snapshot):
+        """Bag slot the resource ledger sells first for cash, or None."""
+        return first_sale(snapshot, MONEY, 'fund')
 
     def raising_funds(self, snapshot):
         return bool(self.fund_target) and snapshot.money < self.fund_target
 
     def _sale_choice(self, snapshot):
         if self.raising_funds(snapshot):
-            return self.fund_index(snapshot, self.fund_balls)
+            return self.fund_index(snapshot)
         return self.sale_index(snapshot) if len(snapshot.items) > 15 else None
 
     @staticmethod
@@ -225,23 +216,13 @@ class ShoppingController(Errand):
         self.league_trip = requested_goal in LEAGUE_TRIP
         fee = entry_fee(snapshot, goal.key)
         self.fund_target = fee + CASH_RESERVE if fee and snapshot.money < fee else 0
-        self.fund_balls = False
-        price = cash_reserve(snapshot) + PRICES[ITEMS['POKE_BALL']]
-        if (not fee and no_ball_for_partner(snapshot, goal) and snapshot.money < price <= snapshot.money + spare_funds(snapshot)
-                and not healing and not in_league and has_pokedex):
-            clerks = tuple(clerk for clerk in mart_clerks() if ITEMS['POKE_BALL'] in DATA['marts'][WORLD[clerk[0]]['name']])
-            self.shop = held if held in clerks else reach(clerks) if reach is not None else None
-            if self.shop is not None or reach is None:
-                self.fund_target, self.fund_balls = price, True
-                return SupplyPlan(Goal('restock', 'Raise money for Poké Balls',
-                                       'Sell spare valuables at a shop because the hunt for a field-move partner has no ball',
-                                       (self.shop,) if self.shop is not None else clerks, 'left', True))
         if self.fund_target and not healing and not in_league and has_pokedex and self.fund_index(snapshot) is not None:
-            clerks = mart_clerks()
+            clerks = [(map_id, 2, clerk[1]) for map_id, world in WORLD.items() if world['name'] in DATA['marts']
+                      for clerk in world['objects'] if clerk[2] == 'SPRITE_CLERK' and clerk[0] == 0]
             if clerks:
                 return SupplyPlan(Goal('restock', 'Raise the Safari Zone entry fee',
                                        'Sell spare valuables at a shop because the Safari Zone turns away anyone short of the fee',
-                                       clerks, 'left', True))
+                                       tuple(clerks), 'left', True))
         ball_reserve = BALL_RESERVE
         balls = sum(qty for item, qty in snapshot.items if item in BALLS)
         medicine = sum(qty for item, qty in snapshot.items if item in HEALING)
@@ -341,8 +322,7 @@ class ShoppingController(Errand):
         index = self._sale_choice(snapshot) if self.selling else None
         if index is not None:
             item = snapshot.items[index][0]
-            return MenuDecision(tap('b'), ('Sell spare valuables to buy Poké Balls' if self.fund_balls else
-                                           'Sell spare valuables to cover the Safari Zone entry fee')
+            return MenuDecision(tap('b'), 'Sell spare valuables to cover the Safari Zone entry fee'
                                 if self.raising_funds(snapshot) else
                                 'Sell surplus items, or a limited TM only when the bag is full, to make room for story items',
                                 request=('sell', item, self._sale_quantity(snapshot, item)))

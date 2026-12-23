@@ -533,9 +533,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             return Action(None, 0, 24)
         # A hunt with no ball it may throw goes on only as a trip to buy balls (collection.Rungs.unarmed).
         hunt = empty_hunt(self, snapshot, self.goal)
-        # A trip for a field-move partner may sell a spare for them too, and one the story needs fishes on.
+        # A trip for a field-move partner the story needs fishes on when no trip buys balls.
         fishing = self.goal.key == 'fish_surf' and no_ball(self, snapshot, None)
-        empty = {'empty': True, 'sell': True} if fishing else {'empty': True} if hunt else {}
+        empty = {'empty': True} if hunt or fishing and self.shop.restocks(self, snapshot) else {}
         if self.errand_allowed(snapshot, mem):
             prize_errand = self.goal.key in {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}
             heal, _ = self.heal.offer(self, snapshot)
@@ -592,7 +592,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             # what the ballot picks without it, and so on down to the journey goal.
             fallback = self.nav.toward(snapshot, self.data.map_ids[journey_goal.map_name],
                                        [(journey_goal.x, journey_goal.y)], memory, surf=surf)
-            if (hunt or fishing and self.goal is self.trip.goal) and fallback is not None:
+            if empty and (hunt or self.goal is self.trip.goal) and fallback is not None:
                 # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
                 # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
                 return self.no_route(snapshot)

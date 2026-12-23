@@ -358,29 +358,17 @@ def test_a_partner_trip_with_no_ball_leaves_the_puzzle_map_to_buy(partner, data)
     assert partner.decide() == 'fish_surf'
 
 
-@pytest.mark.parametrize('money', [0, 1000])
-@pytest.mark.parametrize('balls', [(), ('MASTER_BALL',)])
-def test_a_partner_trip_with_no_ball_and_no_money_sells_a_spare(partner, data, monkeypatch, money, balls):
-    from pokecore.gen2 import breeding
-    # The Day Care fee holds the money there is.
-    monkeypatch.setattr(breeding, 'retrieval_cost', lambda data, snapshot: 1000 if money else 0)
-    partner.snapshot.money = money
+def test_a_partner_trip_the_story_needs_keeps_the_sale_every_goal_has(partner, data):
+    # Outside a puzzle map, where a broke run with an empty pocket sells a spare whatever its goal.
+    partner.move = SURF
+    partner.snapshot.map_name = 'VIOLET_MART'
+    partner.snapshot.map, partner.snapshot.x, partner.snapshot.y = data.map_ids['VIOLET_MART'], 3, 5
+    partner.snapshot.money = 0
     nugget = data.items['NUGGET']
     partner.snapshot.items = ((nugget, 1),)
-    partner.snapshot.pockets = {'items': partner.snapshot.items, 'balls': tuple((data.items[name], 1) for name in balls)}
+    partner.snapshot.pockets = {'items': partner.snapshot.items, 'balls': ()}
     assert partner.decide() == 'sell_supplies'
     assert partner.policy.shop.purchase == (nugget, 1)
-    partner.snapshot.money, partner.snapshot.items = money + 5000, ()
-    assert partner.decide() == 'buy_balls'
-
-
-def test_a_partner_trip_sells_no_ball_and_no_stone(partner, data):
-    partner.snapshot.money = 0
-    balls = ((data.items['MASTER_BALL'], 1),)
-    rest = ((data.items['FIRE_STONE'], 1), (data.items['POTION'], 5))
-    partner.snapshot.items = rest + balls
-    partner.snapshot.pockets = {'items': rest, 'balls': balls}
-    assert partner.decide() == 'collection_wait'
 
 
 @pytest.mark.parametrize('move, unset, badges, fame, needed', [

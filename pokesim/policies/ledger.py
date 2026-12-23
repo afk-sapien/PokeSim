@@ -66,17 +66,6 @@ def fund_units(snapshot):
     return tuple(rows)
 
 
-def spare_funds(snapshot):
-    """What the bag's spare valuables bring at a counter, leaving every supply in it."""
-    kept = supplies(snapshot)
-    return sum(unit.amount for unit in fund_units(snapshot) if unit.key not in kept)
-
-
-def supplies(snapshot):
-    """The units of the bag entries a run still uses: medicine, stones, balls and the rest above a luxury."""
-    return frozenset(('item', index) for index, (item, _) in enumerate(snapshot.items) if tier(item) > 1)
-
-
 def room_units(snapshot):
     """Bag entries that sell to free an entry, surplus first in bag order, then a finite TM in a full bag."""
     crowded = len(snapshot.items) >= CROWDED
@@ -243,11 +232,11 @@ def walk_spent(party, goal='walk'):
     return budget_spent(books, goal, books.snapshot(party))
 
 
-def first_sale(snapshot, kind, goal, keep=frozenset()):
-    """The bag index the ledger sells first to free ``kind`` without the units in ``keep``, or None when nothing can go."""
+def first_sale(snapshot, kind, goal):
+    """The bag index the ledger sells first to free ``kind``, or None when nothing can go."""
     books = ledger()
     books.snapshot(snapshot, kinds=(kind,))
-    plan = books.make_room(Shortfall(goal, {kind: 1}), keep=keep)
+    plan = books.make_room(Shortfall(goal, {kind: 1}))
     return plan[0].detail if plan else None
 
 

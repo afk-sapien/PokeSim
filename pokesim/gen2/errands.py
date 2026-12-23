@@ -214,17 +214,16 @@ class Shop(Errand):
     location: tuple | None = None
     held: bool = False
 
-    def restocks(self, policy, snapshot, sell=False):
+    def restocks(self, policy, snapshot):
         """Whether a hunt with no ball it may throw can have a buy trip from here. This is the one answer the
         hunt and the shop share: the offer itself, asked on a copy, so asking writes nothing."""
-        goal, _ = replace(self).offer(policy, snapshot, empty=True, sell=sell)
+        goal, _ = replace(self).offer(policy, snapshot, empty=True)
         return goal is not None and not policy.no_route_waiting(goal)
 
-    def offer(self, policy, snapshot, empty=False, sell=False):
+    def offer(self, policy, snapshot, empty=False):
         """A supply errand worth breaking off for and the commit that writes its purchase and its shop, or
         ``(None, None)``. With ``empty`` the work is a hunt with no ball it may throw (ledger.no_ball), so
-        only a trip that buys balls is offered, and it leaves a puzzle map at once. ``sell`` says that hunt is
-        for a field-move partner, which sells a spare item when no ball can be paid for.
+        only a trip that buys balls is offered, and it leaves a puzzle map at once.
 
         Each trip is weighed against restocking later on the arbiter (worth_trip): the walk there and
         back, the puzzle maps on the way and what leaving the current work loses. That keeps the run
@@ -241,10 +240,10 @@ class Shop(Errand):
             # No trip can beat restocking later from here. The chosen shop stays chosen for after.
             return None, None
         cut, surf = bool(snapshot.badges & 2), bool(snapshot.badges & 8)
-        if snapshot.money < ledger.price(data, 'POKE_BALL') or sell and not ledger.ball_affordable(data, snapshot):
+        if snapshot.money < ledger.price(data, 'POKE_BALL'):
             self.location = None
             # With no ball and no money for one, the ledger sells what is worth least for money.
-            sale = ledger.ball_sale(data, snapshot) if sell or not empty and not snapshot.pockets['balls'] else None
+            sale = None if empty or snapshot.pockets['balls'] else ledger.ball_sale(data, snapshot)
             if sale is None:
                 return None, None
             choices = []
@@ -257,13 +256,12 @@ class Shop(Errand):
                     goal = policy.person(snapshot, 'sell_supplies', 'Sell a spare item for capture supplies', entry['constant'], shop['script'])
                     route = nav.regions.route(snapshot, mid, [(goal.x, goal.y)], cut=cut, surf=surf)
                     if route is not None and worth_trip(policy, snapshot, 'sell_supplies', len(route),
-                                                        [node[0] for _, node, _, _ in route], exit_frames=exit_frames,
-                                                        empty=empty):
+                                                        [node[0] for _, node, _, _ in route], exit_frames=exit_frames):
                         choices.append((len(route), mid, goal))
             if choices:
-                def commit():
+                def sell():
                     self.purchase = sale
-                return min(choices, key=lambda row: row[:2])[-1], commit
+                return min(choices, key=lambda row: row[:2])[-1], sell
             return None, None
         requests = ledger.supplies(policy, snapshot)
         if empty:

@@ -513,7 +513,7 @@ class StoryPart:
         # Until then a trip with no ball and no way to get one lets the story go on.
         waits = {250: not snapshot.event('EVENT_BEAT_CLAIR') or snapshot.badges & 128,
                  127: not snapshot.badges & 128 or snapshot.hall_of_fame_count}.get(move)
-        if waits and no_ball(self, snapshot, None) and not self.shop.restocks(self, snapshot, sell=True):
+        if waits and no_ball(self, snapshot, None) and not self.shop.restocks(self, snapshot):
             return None
         return self.fishing(snapshot, shore)
 
