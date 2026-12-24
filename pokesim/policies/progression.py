@@ -203,7 +203,7 @@ GYMS = (
     (16, "soul", "Koga", "FUCHSIA_GYM", "KOGA", 37, "ROUTE_15"),
     (32, "marsh", "Sabrina", "SAFFRON_GYM", "SABRINA", 40, "ROUTE_15"),
     (64, "volcano", "Blaine", "CINNABAR_GYM", "BLAINE", 44, "POKEMON_MANSION_1F"),
-    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", 47, "ROUTE_21"),
+    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", 47, "POKEMON_MANSION_1F"),
 )
 if YELLOW:
     # Yellow's later leaders are several levels stronger than in Red and Blue.
