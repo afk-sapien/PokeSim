@@ -84,6 +84,42 @@ def test_one_spent_member_does_not_turn_a_strong_party_back(data):
     assert walk_spent(data, party)
 
 
+def test_the_level_line_starts_at_the_strongest_member_even_with_no_attack(data):
+    # level_lead_slot puts the level 100 member in front though it only transforms, so the level 90 one never leads.
+    from pokesim.gen2.ledger import battle_room, walk_spent
+    from pokesim.planning.ledger import PP
+    ditto = mon(data, 132, 100, ('TRANSFORM',), (10,))
+    second = mon(data, 157, 95, ('FLAMETHROWER', 'CUT'), (0, 30))
+    third = mon(data, 157, 90, ('FLAMETHROWER', 'CUT'), (15, 30))
+    party = SimpleNamespace(party=(ditto, second, third))
+    assert battle_room(data, party)[PP] == 0
+    assert walk_spent(data, party)
+    second.pp = (3, 30)
+    assert battle_room(data, party)[PP] == 3
+    # With no attack inside the line the others count, or a healed party would be sent back to the nurse for good.
+    party = SimpleNamespace(party=(ditto, third))
+    assert battle_room(data, party)[PP] == 15
+    assert not walk_spent(data, party)
+    third.pp = (0, 30)
+    assert walk_spent(data, party)
+
+
+@pytest.mark.parametrize('moves', (('COUNTER', 'MIRROR_COAT'), ('BIDE',), ('DREAM_EATER',), ('SNORE',)))
+def test_a_move_the_battle_scores_zero_is_no_pp_for_a_walk(data, moves):
+    from pokesim.gen2.ledger import battle_room, fighter, members_room, walk_spent
+    from pokesim.planning.ledger import PP
+    lead = mon(data, 157, 40, ('FLAMETHROWER', 'CUT'), (0, 30))
+    second = mon(data, 202, 38, moves, (20,) * len(moves))
+    party = SimpleNamespace(party=(lead, second))
+    assert battle_room(data, party)[PP] == 0
+    assert walk_spent(data, party)
+    # Alone it has no attack, and no nurse gives it one.
+    assert members_room(data, [second])[PP] == 1
+    # The boss check reads its moves as before.
+    if moves != ('BIDE',):
+        assert fighter(data, second).strong_pp > 0
+
+
 @pytest.mark.parametrize('level', (5, 40, 94))
 def test_a_member_too_low_to_lead_never_keeps_a_spent_party_walking(data, level):
     # A partner or a field-move carrier the level reorder would never leave in front (level_lead_slot).

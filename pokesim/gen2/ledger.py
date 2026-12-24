@@ -13,6 +13,8 @@ from collections import Counter
 from dataclasses import replace
 import math
 
+from pokecore.gen2.battle_power import NO_DIRECT_DAMAGE
+
 from ..planning import boss, throws
 from ..planning.decide import BAG_FULL
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
@@ -148,8 +150,11 @@ def attack_strength(data, mon, move):
 
 
 def strong_pp(data, mon):
-    """Uses left of the attacks ``mon`` fights with: those within boss.STRONG_SHARE of its strongest."""
-    return boss.strong_uses([attack_strength(data, mon, move) for move in mon.moves], mon.pp)
+    """Uses left of the attacks ``mon`` fights with on a walk: those within boss.STRONG_SHARE of its
+    strongest, or None with no attack. A move the battle scores zero (NO_DIRECT_DAMAGE), like Counter, is none."""
+    strengths = [0 if data.moves.get(move, {}).get('effect') in NO_DIRECT_DAMAGE else attack_strength(data, mon, move)
+                 for move in mon.moves]
+    return boss.strong_uses(strengths, mon.pp) if any(strengths) else None
 
 
 def fighter(data, mon):
@@ -205,9 +210,10 @@ def battle_room(data, snapshot):
     """The HP and PP the party can spend before a Pokémon Center is due.
 
     HP is the fewest points any Pokémon has left above the heal line, and none for one with a status.
-    PP is the most uses left of the attacks a member fights with (strong_pp), so a spare weak attack does
-    not hide spent strong ones. Only members the level reorder leaves in front count (LEAD_LAG), so a low
-    partner or a field-move carrier never keeps a spent team walking. The fewest of any member once decided:
+    PP is the most uses left of the attacks a member fights with, so a spare weak attack does not hide
+    spent strong ones. Only members the level reorder leaves in front count (LEAD_LAG), so a low partner
+    or a field-move carrier never keeps a spent team walking. The other members count only when none of
+    those has an attack, or a team led by a Ditto would never heal its PP. The fewest of any member once decided:
     a Crystal lead whose one strong attack has 5 uses turned the party back from Mt. Mortar about 590 times,
     while two more members of its level held 45 and 30. A party with no attack at all is never sent to heal
     for PP, so its PP room is one. Either at zero means the heal walk is due.
@@ -217,13 +223,11 @@ def battle_room(data, snapshot):
 
 def members_room(data, mons):
     """battle_room for the Pokémon ``mons`` alone."""
-    def power(move):
-        return data.moves.get(move, {}).get('power', 0)
     hp = min((0 if mon.status else max(0, mon.hp - math.ceil(mon.max_hp * HEAL_LINE) + 1) for mon in mons), default=0)
-    attackers = [mon for mon in mons if any(power(move) for move in mon.moves)]
-    top = max((mon.level for mon in attackers), default=0)
-    pp = max((strong_pp(data, mon) for mon in attackers if mon.level + LEAD_LAG >= top), default=1)
-    return {HP: hp, PP: pp}
+    attackers = [(mon.level, left) for mon in mons if (left := strong_pp(data, mon)) is not None]
+    top = max((mon.level for mon in mons), default=0)
+    fit = [left for level, left in attackers if level + LEAD_LAG >= top]
+    return {HP: hp, PP: max(fit or [left for _, left in attackers], default=1)}
 
 
 def battle_ledger(data):
