@@ -76,20 +76,63 @@ def test_a_best_fighter_the_ledger_would_send_to_heal_does_not_take_the_lead(mon
     assert lead_slot((low, last_use, mon(level=48)), power) == 1
 
 
-def test_training_that_ends_on_a_matchup_keeps_its_own_lead(monkeypatch):
-    # Any member's score can end it. Before Brock a Lv 7 Squirtle one point from Bubble led a Lv 9 Pidgey:
-    # Bubble lifts the score from 15 to 98, and Pidgey alone still scores 62 at Lv 17.
+def test_the_best_fighter_leads_the_training_for_a_matchup(monkeypatch):
+    # A Yellow run trained for Sabrina and Koga for 18 hours with a member an errand had put in front, more than
+    # five levels under its best fighter. That lead kept the battles, and the training waited on the best level.
+    sabrina = Goal('marsh', 'Challenge Sabrina', 'Win the badge')
+    assert step_before(monkeypatch, (mon(level=33), mon(level=41)), sabrina, 31) == ('train_marsh', 1)
+    # Before Brock too, where a Lv 7 Squirtle one level from Bubble would match up sooner than a Lv 9 Pidgey.
     brock = Goal('boulder', 'Challenge Brock', 'Win the first badge')
     weak = {'hp': 23, 'max_hp': 23, 'attack': 11, 'defense': 13, 'speed': 11, 'special': 12}
     squirtle = mon(species=177, level=7, types=(21, 21), moves=(TACKLE, 39, 0, 0), pp=(35, 30, 0, 0), **weak)
     pidgey = mon(species=36, level=9, types=(0, 2), moves=(16, 28, 0, 0), pp=(35, 15, 0, 0), **weak)
-    assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 0)
+    assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 1)
+    # And before the League, whose training also ends on the best level.
     league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
     party = (mon(level=50), mon(level=57))
     verdict = league.training(BOSS_TABLE, snap(map=MAPS['VIRIDIAN_CITY'], badges=255, party=party), league_run.key,
                               MAPS['VIRIDIAN_CITY'], power, Losses(), lambda bit: 0).verdict
     assert verdict.reason == MATCHUP
-    assert step_before(monkeypatch, party, league_run, 255) == ('train_league', 0)
+    assert step_before(monkeypatch, party, league_run, 255) == ('train_league', 1)
+
+
+def test_a_partner_errand_and_the_training_swap_the_lead_once(monkeypatch):
+    # The errand starts on a story walk only and keeps its partner in front to its end. Then the training puts
+    # the best fighter in front once, and an errand still under way when the training starts ends there.
+    policy = StrategicPolicy(3)
+    shortcuts = Recorder.on(policy)
+    route = MAPS['ROUTE_1']
+    policy.observed_map, policy.rng.random = route, lambda: 0.0
+    monkeypatch.setattr(Heal, 'offer', lambda *args: (None, None))
+    walk = Goal('silph_scope', 'Walk on', 'Walk on', ((route, 10, 30),))
+    train = Goal('marsh', 'Challenge Sabrina', 'Win the badge')
+    party, frame, fronts = [mon(level=41, nick='BEST', experience=60000), mon(level=30, nick='LOW', experience=20000)], 1000, []
+
+    def play(story, steps):
+        nonlocal frame
+        monkeypatch.setattr(strategic, 'story_goal', lambda *args: story)
+        for _ in range(steps):
+            frame += 20
+            s = snap(map=route, x=10, y=12, frame=frame, badges=31, party=tuple(party))
+            started = len(shortcuts.started)
+            policy.step(PolicyContext(s, 0, policy.mem))
+            if len(shortcuts.started) > started:
+                machine = shortcuts.last
+                assert machine.kind == 'reorder_party'
+                party[0], party[machine.first] = party[machine.first], party[0]
+                fronts.append(party[0].nick)
+                shortcuts.finish(clock=frame)
+
+    policy.collection.wild = SimpleNamespace(battle_experience=lambda map_id: 5000)
+    play(walk, 3)
+    assert fronts == ['LOW'] and policy.detour.developing
+    # The partner gains its level, so the errand is over. No new one starts for a while.
+    party[0] = replace(party[0], level=31, experience=21000)
+    play(walk, 5)
+    assert fronts == ['LOW'] and not policy.detour.developing
+    play(train, 20)
+    assert policy.goal.key == 'train_marsh'
+    assert fronts == ['LOW', 'BEST'] and not policy.detour.developing
 
 
 def test_healing_goes_before_the_training_lead(monkeypatch):

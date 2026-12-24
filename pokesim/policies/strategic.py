@@ -14,7 +14,7 @@ from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
-                     useful_capture)
+                     story_ghost, useful_capture)
 from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
 from .pickups import Pickups, bag_takes
@@ -2158,8 +2158,9 @@ class StrategicPolicy(Policy):
     def _fight(self, s, me, enemy):
         intent = self.intent
         # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. A move a
-        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used.
-        protected = (s.in_battle == 1 and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
+        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used. The
+        # story's ghost cannot be caught, shiny or not.
+        protected = (s.in_battle == 1 and not story_ghost(s) and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
                      or SPECIES.get(enemy.species, {}).get('dex') in (144, 145, 146, 150)
                      and SPECIES[enemy.species]['dex'] not in s.owned))
         if protected and (not intent or intent.kind != 'fight' or not intent.catch and MOVES.get(
