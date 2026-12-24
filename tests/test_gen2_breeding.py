@@ -537,15 +537,51 @@ def test_an_older_copy_does_not_end_a_duplicate_project(real_data):
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
 
 
-def test_a_copy_in_care_when_a_project_starts_is_an_older_copy(real_data):
+@pytest.mark.parametrize('demand', [1, 2])
+def test_an_older_copy_fetched_from_care_ends_the_project_that_fetched_it(real_data, demand):
+    """The copy may be all the demand asked for, so no parent goes to the Day Care before a fresh look."""
     from pokesim.gen2.breeding import identity, journey
     older = mon(133, box=None, dvs=(7,) * 5)
     policy, state = eevee_project(real_data, care=(False, False))
     policy.collection.pop('breeding')
+    policy.demand = {196: demand}
     state.daycare = (older, None)
-    journey(policy, state, Goal)
-    assert policy.collection['breeding']['target'] == 133
-    assert identity(older) in policy.collection['breeding']['existing']
+    assert journey(policy, state, Goal).key == 'collection_breed_take_0'
+    state.party, state.daycare = (lead(), older), (None, None)
+    assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
+    goal = journey(policy, state, Goal)
+    if demand == 1:
+        assert goal is None and policy.collection['breeding'] is None
+    else:
+        assert policy.collection['breeding']['target'] == 133
+        assert policy.collection['breeding']['existing'] == [identity(older)]
+
+
+def test_a_finished_project_waits_for_room_to_fetch_its_parents(real_data):
+    """A full party of field move holders dropped the project, and both parents stayed in the Day Care."""
+    from pokesim.gen2.breeding import BREED_KEY, journey
+    from pokesim.gen2.standdown import monitor
+    holders = [mon(18, box=None, moves=(19, 0, 0, 0)), mon(40, box=None, moves=(70, 0, 0, 0)),
+               mon(72, box=None, moves=(148, 0, 0, 0)), mon(130, box=None, moves=(250, 0, 0, 0)),
+               mon(119, box=None, moves=(127, 0, 0, 0))]
+    policy, state = eevee_project(real_data, party=holders, stored=[mon(133, box=2, dvs=(2,) * 5, level=5)])
+    espeon, ditto = state.daycare
+    waits = set()
+    for clock in range(0, 5000, 1000):
+        policy.clock = clock
+        assert journey(policy, state, Goal) is None
+        assert policy.collection['breeding'] is not None
+        waits.add(monitor(policy).until(BREED_KEY))
+    assert len(waits) == 1
+    # One slot opens, and both parents come home.
+    state.party = (lead(), *holders[:4])
+    assert journey(policy, state, Goal).key == 'collection_breed_take_0'
+    state.party, state.daycare = (lead(), *holders[:4], espeon), (None, ditto)
+    assert journey(policy, state, Goal).label == 'Make room to retrieve the Day Care partner'
+    state.party = (lead(), *holders[:4])
+    assert journey(policy, state, Goal).key == 'collection_breed_take_1'
+    state.party, state.daycare = (lead(), *holders[:4], ditto), (None, None)
+    assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
 
 
 def test_the_first_parent_home_in_a_full_party_is_not_left_again(real_data):

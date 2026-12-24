@@ -89,6 +89,9 @@ def make_room(policy, snapshot, Goal, label, project):
         # Every member is needed. Hatching an egg gives the party a Pokémon it can spare.
         return nursery(policy, snapshot, Goal)
     if not spare or free_slots(snapshot) < 1:
+        if finished(project, snapshot):
+            # Its parents are still in the Day Care, so it waits for room while other goals run.
+            return None
         # Nothing the PC may take, or nowhere to put it: the errand would press B at the PC forever.
         from .standdown import stand_down
         stand_down(policy, BREED_KEY)
@@ -209,8 +212,7 @@ def journey(policy, snapshot, Goal):
             target, _, _, first, second, *species = deepcopy(min(choices))
             project = state['breeding'] = {'target': target, 'parents': [first, second], 'species': species,
                 'duplicate': target in snapshot.owned,
-                'existing': [identity(mon) for mon in (*snapshot.party, *snapshot.stored, *parents)
-                             if mon and mon.species == target]}
+                'existing': [identity(mon) for mon in snapshot.party + snapshot.stored if mon.species == target]}
     if project is None:
         return nursery(policy, snapshot, Goal) if walk else None
     unhatched = project['target'] in egg_lines(data, snapshot)
