@@ -88,15 +88,26 @@ def fighter(mon, power):
 
 def best_level(party, power):
     """The best fighter's level, or 0 when no Pokémon in ``party`` can deal damage."""
-    return max((mon.level for mon in party if fighter(mon, power)), default=0)
+    slot = ace_slot(party, power)
+    return 0 if slot is None else party[slot].level
 
 
-def ace_slot(party, power):
-    """The party slot of the best fighter, the first at the top level, or None when none can deal damage.
+def ace_slot(party, power, able=lambda mon: True):
+    """The party slot of the best fighter that is ``able``, the first at the top level, or None when there is none.
 
     Both generations teach a field move to another member when one can learn it. A Gen II League ace
     once carried Cut and Strength in two of its four slots into the Elite Four."""
-    return max((i for i, mon in enumerate(party) if fighter(mon, power)), key=lambda i: (getattr(party[i], 'level', 0), -i), default=None)
+    return max((i for i, mon in enumerate(party) if fighter(mon, power) and able(mon)),
+               key=lambda i: (getattr(party[i], 'level', 0), -i), default=None)
+
+
+def lead_slot(party, power, uses=1):
+    """The slot of the best fighter that can fight, or None when none can.
+
+    It leads the training that waits on best_level, so the wait measures the one that gets the battles.
+    One with no HP or fewer than ``uses`` attacks left steps back for the best that can fight."""
+    return ace_slot(party, power, lambda mon: mon.hp and sum(
+        pp for move, pp in zip(mon.moves, mon.pp) if power(move)) >= uses)
 
 
 class Losses:

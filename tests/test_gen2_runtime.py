@@ -2058,7 +2058,7 @@ def test_breeding_deposits_keep_the_only_field_move_partner(real_data):
     furret, sneasel = mon(162, 35, (33, 0, 0, 0)), mon(215, 25, (98, 0, 0, 0))
     project = {'target': 215, 'parents': [identity(sneasel), [2, [0] * 5]], 'species': [215, 132],
                'duplicate': True, 'existing': [identity(sneasel)]}
-    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), owned={215}, event=lambda flag: False)
+    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), stored=(), owned={215}, event=lambda flag: False)
     policy = SimpleNamespace(data=real_data, collection={})
     assert spare_slots(policy, snapshot, project) == [2]
     snapshot.party = (lead, wartortle, furret, sneasel, mon(215, 5, (0,) * 4, egg=True))
