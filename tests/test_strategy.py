@@ -159,7 +159,9 @@ def test_failed_movement_expires_and_movement_is_not_a_wall():
     nav.observe(p, 40)
     nav.issued(p, 'up', 50)
     nav.observe(p, 80)
-    assert nav.blocked[(p, 'up')] > 80
+    nav.issued(p, 'up', 90)
+    nav.observe(p, 120)
+    assert nav.blocked[(p, 'up')] > 120
     assert nav.blocked[(p, 'up')] < 1000
     nav.restore()
     assert nav.attempt is None and not nav.blocked
@@ -180,28 +182,33 @@ def pressed(nav, frame, after=PAD, interrupted=False):
     pytest.param([(MAPS['SILPH_CO_5F'], 8, 15)], id='a step to the side'),
     pytest.param([(MAPS['SILPH_CO_9F'], 17, 15), (MAPS['SILPH_CO_9F'], 17, 16)], id='another floor'),
 ])
-def test_dead_presses_on_two_visits_do_not_block_the_step(away):
+def test_leaving_the_tile_starts_the_count_of_dead_presses_over(away):
     nav = Navigator()
     pressed(nav, 0)
-    assert nav.failures == {PAD_STEP: 1}
+    pressed(nav, 20)
+    assert nav.failures == {PAD_STEP: 2}
     for n, pos in enumerate(away):
-        nav.observe(pos, 40 + 20 * n)
+        nav.observe(pos, 60 + 20 * n)
     pressed(nav, 9000)
+    pressed(nav, 9020)
     assert not nav.blocked
-    assert nav.failures == {PAD_STEP: 1}
+    assert nav.failures == {PAD_STEP: 2}
 
 
 @pytest.mark.parametrize('between', [
     pytest.param(None, id='a wall or a person in the way'),
     pytest.param(100, id='a battle on the same tile between them'),
 ])
-def test_two_dead_presses_in_a_row_block_the_step(between):
+def test_the_third_dead_press_in_a_row_blocks_the_step(between):
     nav = Navigator()
     pressed(nav, 0)
     if between is not None:
         nav.observe(PAD, between, interrupted=True)
     pressed(nav, 200)
-    assert nav.blocked == {PAD_STEP: 820}
+    # One landing on a teleport pad can swallow two presses.
+    assert not nav.blocked
+    pressed(nav, 220)
+    assert nav.blocked == {PAD_STEP: 840}
 
 
 def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
@@ -224,12 +231,12 @@ def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
 def test_an_interrupted_step_opens_a_block_only_when_it_went_its_way(after, opened):
     nav = Navigator()
     nav.observe(PAD, 0)
-    nav.blocked[PAD_STEP], nav.failures[PAD_STEP] = 600, 2
+    nav.blocked[PAD_STEP], nav.failures[PAD_STEP] = 600, 3
     pressed(nav, 20, after=after, interrupted=True)
     assert nav.attempt is None
     assert nav.blocked == ({} if opened else {PAD_STEP: 600})
     # The count is of tries in a row, so it stays only while the player does.
-    assert nav.failures == ({PAD_STEP: 2} if after == PAD else {})
+    assert nav.failures == ({PAD_STEP: 3} if after == PAD else {})
 
 
 def test_route_from_bedroom_through_doors_to_oak_and_mart():

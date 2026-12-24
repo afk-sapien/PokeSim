@@ -17,6 +17,8 @@ from . import gates
 DIRS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 # The facing byte (W_FACING) the player has after a step in each direction.
 FACING = {"down": 0, "up": 4, "left": 8, "right": 12}
+# Failed tries in a row that block a step. Three, because one landing on a teleport pad can swallow two presses.
+TRIES_TO_BLOCK = 3
 PAIR_COLLISIONS = {(ts, a, b) for ts, a, b in DATA["collision_pairs"]}
 WATER_TILESETS = {"OVERWORLD", "PLATEAU", "FOREST", "CAVERN", "SHIP_PORT"}
 WATER_TILES = (0x14, 0x32, 0x48)
@@ -406,8 +408,8 @@ class Navigator:
                     self.visits[aimed] = self.visits.get(aimed, 0) + 1
             self.visits[pos] = self.visits.get(pos, 0) + 1
             self.last_pos = pos
-            # Two failed tries block a step only while the player stays put, as at a wall or a person. A first
-            # press on a tile can go unread, and counted over visits two of those shut the only way on.
+            # Failed tries block a step only while the player stays put, as at a wall or a person. A first press
+            # on a tile can go unread, and counted over visits those shut the only way on.
             self.failures.clear()
         if not self.attempt or walking:
             return
@@ -438,7 +440,7 @@ class Navigator:
         elif frame - started >= 20:
             key = (source, direction)
             self.failures[key] = self.failures.get(key, 0) + 1
-            if self.failures[key] >= 2:
+            if self.failures[key] >= TRIES_TO_BLOCK:
                 self.blocked[key] = frame + 600
                 self.path.clear()
             self.attempt = None
@@ -895,7 +897,7 @@ class Navigator:
     def opens_at(self, pos, goals, frame):
         """The frame a route from ``pos`` to ``goals`` exists again when only timed blocks close the way,
         or None when it stays closed once they all ran out. A block (observe) only steers the walk around a
-        step that failed twice, such as a person standing in the way."""
+        step that kept failing, such as a person standing in the way."""
         ends = sorted({until for until in self.blocked.values() if until > frame})
         if not ends or self.nearest_start((pos,), goals, ends[-1]) is None:
             return None

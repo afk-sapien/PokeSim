@@ -120,13 +120,13 @@ def test_a_gen1_step_tried_while_a_trainer_engages_is_not_a_failed_step():
         where = snap(frame=1000)
         policy.observed_map = where.map
         here = (where.map, where.x, where.y)
-        for frame in (1000, 1040):
+        for frame in (1000, 1040, 1080):
             policy.nav.issued(here, 'left', frame)
             policy.step(PolicyContext(replace(where, frame=frame + 30), 0, memory))
         return policy.nav.failures.get((here, 'left')), (here, 'left') in policy.nav.blocked
 
-    # Two steps that fail on their own block that side, and the same two tried while held do not.
-    assert tried(False) == (2, True)
+    # Three steps that fail on their own block that side, and the same three tried while held do not.
+    assert tried(False) == (3, True)
     assert tried(True) == (None, False)
 
 
@@ -148,15 +148,15 @@ def test_a_gen1_step_tried_while_a_scene_ignores_the_d_pad_is_not_a_failed_step(
         where = snap(frame=1000)
         policy.observed_map = where.map
         here = (where.map, where.x, where.y)
-        for frame in (1000, 1040):
+        for frame in (1000, 1040, 1080):
             policy.nav.issued(here, 'up', frame)
             policy.step(PolicyContext(replace(where, frame=frame + 30), 0, memory))
         return policy.nav.failures.get((here, 'up')), (here, 'up') in policy.nav.blocked
 
     # Every button ignored, as in the Yellow scene, holds the player. Only A and B ignored does not.
-    assert tried(0) == (2, True)
+    assert tried(0) == (3, True)
     assert tried(0xFF) == (None, False)
-    assert tried(0x03) == (2, True)
+    assert tried(0x03) == (3, True)
 
 
 def test_the_champion_ceremony_is_the_game_s_walk_and_keeps_the_won_rematch():

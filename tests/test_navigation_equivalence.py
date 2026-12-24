@@ -315,15 +315,15 @@ def test_a_story_change_drops_only_the_maps_that_read_its_squares(terrain):
 def test_observation_failures_and_new_edges_invalidate_routes(terrain):
     nav = navigation.Navigator()
     source = (ROOM, 0, 0)
-    for issued, observed in ((0, 21), (30, 51)):
+    for issued, observed in ((0, 21), (30, 51), (60, 81)):
         nav.issued(source, 'right', issued)
         nav.observe(source, observed)
-    assert all(direction != 'right' for direction, _ in nav.neighbors(source, 51))
-    nav.issued(source, 'right', 60)
-    nav.observe((ROOM, 2, 0), 81)
-    assert ('right', (ROOM, 2, 0)) in nav.neighbors(source, 81)
+    assert all(direction != 'right' for direction, _ in nav.neighbors(source, 81))
+    nav.issued(source, 'right', 90)
+    nav.observe((ROOM, 2, 0), 111)
+    assert ('right', (ROOM, 2, 0)) in nav.neighbors(source, 111)
     assert not nav.blocked
-    assert_route_parity(nav, 81)
+    assert_route_parity(nav, 111)
 
 
 def test_pre_optimization_baseline_qualification(terrain):
