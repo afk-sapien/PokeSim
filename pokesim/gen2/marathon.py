@@ -83,9 +83,13 @@ def sudowoodo_cleared(snapshot):
 
 
 def eligible(policy, snapshot, finished):
-    """Whether a race may start now: Champion, four postgame projects done, Cut, a clear Route 36 and no cooldown."""
-    return ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
-            and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot))
+    """Whether a race may start now: Champion, four postgame projects done, Cut, a clear Route 36, no cooldown and
+    no leg that waits for a route. A reload keeps those waits, so one from an earlier race would end this one."""
+    if not ('champion' in policy.completed and finished >= PROJECTS and can_cut(snapshot)
+            and sudowoodo_cleared(snapshot) and cooled_down(policy, snapshot)):
+        return False
+    legs = range(len(course(policy.data).points))
+    return not any(no_way(policy, {**engine.candidate(), 'checkpoint': leg}) for leg in legs)
 
 
 def candidate(snapshot):
@@ -130,13 +134,17 @@ def observe(policy, snapshot, activity):
 
 
 def done(policy, snapshot, activity):
-    """A race ends at the finish line, at its 50 minute budget, after two idle minutes or when its next leg
-    has no route. Other work runs while that leg waits, and its steps would keep the race open."""
-    from .policy import Goal
+    """A race ends at the finish line, at its 50 minute budget or after two idle minutes."""
     return (activity['checkpoint'] == len(course(policy.data).points)
             or snapshot.frame - activity['started_frame'] >= engine.BUDGET
-            or snapshot.frame - activity['progress_frame'] >= engine.IDLE_LIMIT
-            or policy.no_route_waiting(goal(policy, activity, Goal)))
+            or snapshot.frame - activity['progress_frame'] >= engine.IDLE_LIMIT)
+
+
+def no_way(policy, activity):
+    """Whether the race's next leg has no route, which ends it (kinds.Marathon.observe). Other work runs while
+    that leg waits, and its steps would keep the race open."""
+    from .policy import Goal
+    return policy.no_route_waiting(goal(policy, activity, Goal))
 
 
 def finish(policy, activity):

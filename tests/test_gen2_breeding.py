@@ -553,9 +553,22 @@ def test_an_egg_seen_while_other_work_is_picked_is_remembered(real_data, monkeyp
     policy, state = eevee_project(real_data, party=[egg(133, box=None, dvs=(2,) * 5)])
     monkeypatch.setattr(collection, 'prerequisites', lambda policy, snapshot: set())
     monkeypatch.setattr('pokesim.gen2.npc_trades.requests', lambda policy, snapshot, memory: set())
+    monkeypatch.setattr(collection, 'held', lambda *args: None)
+    policy.completed, policy.returned = {}, set()
+    policy.person = lambda snapshot, key, label, map_name, script: Goal(key, label, map_name, 1, 1)
     other = Goal('other', 'Other work', 'GOLDENROD_CITY', 1, 1)
-    monkeypatch.setattr(collection, 'held', lambda *args: other)
+    offer, offered = collection.Rungs.offer, []
+
+    def two_rungs(rungs, name, tier, value, frames, build, **options):
+        """Only the breeding rung and one asked after it, which is far cheaper."""
+        if name == 'stones':
+            offer(rungs, name, tier, value, 1, lambda: other, **options)
+        elif name == 'breed':
+            offer(rungs, name, tier, value, frames, lambda: offered.append(build()) or offered[-1], **options)
+    monkeypatch.setattr(collection.Rungs, 'offer', two_rungs)
     assert collection.journey(policy, state, SimpleNamespace(), Goal) is other
+    # The breeding rung made its offer and lost, so what it wrote is gone.
+    assert [goal.key for goal in offered] == ['collection_breed_take_0'] and policy.ladder_rung == 'stones'
     state.party, state.stored = (lead(),), (mon(133, box=2, dvs=(2,) * 5, level=5),)
     assert breeding.journey(policy, state, Goal).key == 'collection_breed_take_0'
 

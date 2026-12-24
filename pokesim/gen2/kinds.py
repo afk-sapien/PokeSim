@@ -268,8 +268,9 @@ class Marathon(Activity):
     def observe(self, policy, snapshot, activity):
         from . import marathon
         marathon.observe(policy, snapshot, activity)
-        # The race ends here even while other work holds the plan, so it never outruns its budget.
-        if snapshot.valid and marathon.done(policy, snapshot, activity):
+        # The race ends here even while other work holds the plan, so it never outruns its budget. Only here does
+        # a leg with no route end it, since a survey asks done() too and must leave the race alone.
+        if snapshot.valid and (marathon.done(policy, snapshot, activity) or marathon.no_way(policy, activity)):
             pg.finish(policy)
 
     def done(self, policy, snapshot, activity, current_time):

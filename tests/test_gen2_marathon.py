@@ -1,7 +1,7 @@
 """Gold, Silver and Crystal run the Johto Marathon on the Kanto Marathon's engine."""
 from types import SimpleNamespace
 
-from pokesim.gen2 import marathon, postgame
+from pokesim.gen2 import kinds, marathon, postgame
 from pokesim.policies import marathon as engine
 
 
@@ -229,6 +229,35 @@ def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, mo
     assert marathon.records(policy)['records'].get('completed') is None
     assert marathon.records(policy)['next'] == policy.clock + engine.INTERVAL
     assert not marathon.eligible(policy, at(points[1], frame + 180), 4)
+
+
+def test_a_survey_leaves_a_race_whose_next_leg_waits_alone(data, monkeypatch):
+    """The goal catalogue asks whether the race is done and undoes what it wrote, so an end there was journaled twice."""
+    points = marathon.course(data).points
+    policy = runner_policy(data)
+    start(policy, at(points[0], 1000), monkeypatch)
+    frame = run_course(policy, points[:2], 1000)
+    marathon.take_events(policy)
+    policy.no_route_waiting = lambda goal: True
+    activity, previous = postgame.state(policy)['activity'], policy.marathon_previous
+    assert not kinds.ACTIVITIES['marathon'].done(policy, at(points[1], frame + 60), activity, 'day')
+    assert postgame.state(policy)['activity'] is activity and policy.marathon_previous is previous
+    assert not marathon.take_events(policy)
+    # The step that follows the race still ends it, once.
+    postgame.observe(policy, at(points[1], frame + 60))
+    assert [row['title'] for row in journal(marathon.take_events(policy))] == ['Johto Marathon called off']
+
+
+def test_a_race_waits_for_a_route_wait_older_than_itself(data):
+    """A reload keeps the route waits, so one from before a race would end it in its first step or on a later leg."""
+    points = marathon.course(data).points
+    for index in (0, 5):
+        policy = runner_policy(data)
+        waiting = [(data.maps[points[index][0]]['constant'], *points[index][1:])]
+        policy.no_route_waiting = lambda goal: (goal.map_name, goal.x, goal.y) in waiting
+        assert not marathon.eligible(policy, at(points[0], 1000), 4)
+        waiting.clear()
+        assert marathon.eligible(policy, at(points[0], 1000), 4)
 
 
 def test_healing_stops_and_battles_count_during_the_race(data, monkeypatch):
