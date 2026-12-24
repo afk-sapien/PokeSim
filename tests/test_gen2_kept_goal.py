@@ -8,12 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from pokesim.gen2.menus import Release
+from pokesim.gen2.menus import Release, Use
 from pokesim.gen2.policy import Goal, Policy
+from pokesim.invariants import Invariants
 from pokesim.runtime.policy import PolicyContext
 from pokecore.textmatch import ScreenText
 from tests.test_gen2_battle_start import Cartridge, policy_on_route
 from tests.test_gen2_robustness import screen_memory
+from tests.test_gen2_train_with_party import sleeper_walk
 
 HEAL = Goal('heal', 'Restore the team at a Pokémon Center', 'VIOLET_POKECENTER_1F', 3, 3, 'up')
 SPARE = dict(species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7))
@@ -253,6 +255,44 @@ def test_a_hunt_kept_into_its_battle_is_still_the_hunts(data, monkeypatch):
     snapshot.wild_pending = 55
     step(policy, snapshot, memory)
     assert policy.picked == ('hunt', 'collection_hunt')
+
+
+def test_a_cast_whose_request_ended_begins_no_training_battle_with_the_egg_behind(data, monkeypatch):
+    """Gold's trade request ended while the rod was out. The menu step planned again and the training walk took
+    the goal over, so the bite began a training battle with the low sleeper in front and the Lucky Egg on the
+    trainee behind it. The cast now ends under the hunt it began with."""
+    walker, _, party, scene = sleeper_walk(data, 'egg')
+    policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
+    policy.heal.offer = lambda policy, snapshot: (None, None)
+    rod = data.items['SUPER_ROD']
+    fish = Goal('collection_fish', 'Fish for the request', 'SILVER_CAVE_ROOM_2', 7, 7)
+    vars(snapshot).update(vars(scene), in_battle=0, party=tuple(party), items=(*scene.items, (rod, 1)))
+    policy.collection['training'] = walker.collection['training']
+    plan = [fish]
+    policy.journey = lambda snapshot, mem: plan[-1]
+    counters = Invariants(2)
+    policy.pick = policy.goal = fish
+    policy.menu = Use(rod)
+    policy.menu.machine = Presser()
+    memory = Cartridge(data, wScriptRunning=255, wMapWidth=20)
+    snapshot.script_running = 255
+    show(snapshot, MAP)
+    step(policy, snapshot, memory)
+    assert isinstance(policy.menu, Use) and counters.observe(policy, snapshot, 0) == []
+    # The request ends with the line in the water, and the plan now wants the training walk.
+    plan.append(walker.goal)
+    step(policy, snapshot, memory)
+    assert policy.goal is fish
+    assert counters.observe(policy, snapshot, 100) == []
+    # The bite: the first member goes out, while the trainee behind it holds the egg.
+    snapshot.in_battle = 1
+    assert counters.observe(policy, snapshot, 200) == []
+    assert counters.eggs == 0
+    # Without a cast under way the same plan starts the walk at once.
+    snapshot.in_battle, snapshot.script_running, policy.menu = 0, 0, None
+    policy.level_lead = lambda snapshot: None
+    policy._step(snapshot, Cartridge(data, wMapWidth=20), 0)
+    assert policy.goal is walker.goal
 
 
 # The PC's release question as the cartridges draw it, with YES on row 12, below the rows the talk code reads.

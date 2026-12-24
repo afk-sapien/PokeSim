@@ -224,6 +224,117 @@ def test_a_trainee_mid_jump_keeps_its_site(data):
     assert training.walk_points(policy, landed, data.map_ids[training.SITE])
 
 
+def on_the_silver_cave_shelf(data, *party):
+    """On the shelf below the ladder of the first Silver Cave room, which has no encounter tile. The only ways
+    off it are the ladder and the ledge hop down to the cave floor."""
+    return SimpleNamespace(map=data.map_ids['SILVER_CAVE_ROOM_1'], x=10, y=16, badges=0xFF, party=party, stored=(),
+                           items=(), objects=(), in_battle=0, frame=0, event_flags=b'')
+
+
+def region(policy, mid, x, y):
+    return policy.nav.regions.memberships(mid, (x, y), True, True)
+
+
+def test_a_shelf_without_encounter_tiles_trains_on_the_floor_its_ledge_leads_to(data):
+    """A Silver run stood here on a walk to train, was told to wait for the map to load, and backed out of
+    the wait again and again."""
+    from pokesim.gen2 import training
+    from pokesim.gen2.policy import Goal
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    points = training.walk_points(policy, snapshot, snapshot.map)
+    assert points
+    regions = {frozenset(region(policy, snapshot.map, x, y)) for x, y, _ in points}
+    assert len(regions) == 1 and regions != {frozenset(region(policy, snapshot.map, 10, 16))}
+    goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train')
+    assert goal.label == 'Train' and (goal.x, goal.y) in {point[:2] for point in points}
+
+
+def walk_to_train(data, policy, snapshot):
+    """Walk the training goal's own steps to the first encounter tile and return the ledge hops on the way, as
+    (x, y, direction). A step the cartridge refuses fails the test."""
+    from pokesim.gen2 import training
+    from pokesim.gen2.navigation import DIRS, OPPOSITE, WALLS, blocked_side
+    from pokesim.gen2.policy import Goal
+    entry, hops = data.maps[snapshot.map], []
+    tiles = {point[:2] for point in training.walk_points(policy, snapshot, snapshot.map)}
+    for _ in range(100):
+        if (snapshot.x, snapshot.y) in tiles:
+            return hops
+        goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train', map_name=entry['constant'])
+        assert goal.label == 'Train' and (goal.x, goal.y) in tiles
+        path = policy.nav.toward(snapshot, snapshot.map, [(goal.x, goal.y)], surf=True)
+        assert path, (snapshot.x, snapshot.y)
+        button, (dx, dy) = path[0], DIRS[path[0]]
+        here = entry['collision'][snapshot.y * entry['width'] + snapshot.x]
+        hop = here & 0xF0 == 0xA0 and button in WALLS[here & 7]
+        if hop:
+            hops.append((snapshot.x, snapshot.y, button))
+        x, y = snapshot.x + dx * (1 + hop), snapshot.y + dy * (1 + hop)
+        there = entry['collision'][y * entry['width'] + x]
+        assert policy.nav.passable(there) and (x, y) not in {row[1:] for row in snapshot.objects}
+        assert hop or not blocked_side(here, button) and not blocked_side(there, OPPOSITE[button])
+        snapshot.x, snapshot.y = x, y
+    raise AssertionError('No encounter tile reached')
+
+
+def test_the_walk_off_the_shelf_hops_the_ledge_and_reaches_a_tile(data):
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    assert walk_to_train(data, policy, snapshot) == [(10, 16, 'down')]
+    assert region(policy, snapshot.map, snapshot.x, snapshot.y) != region(policy, snapshot.map, 10, 16)
+
+
+@pytest.mark.parametrize('y', [15, 16])
+def test_a_person_on_one_ledge_tile_sends_the_walk_over_the_next(data, y):
+    """Two ledge tiles of Route 45 hop down to the same grass, and a Hiker can stand on the first. The walk
+    knew only that one, found no route and paced between two tiles."""
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    snapshot.map, snapshot.x, snapshot.y = data.map_ids['ROUTE_45'], 11, y
+    snapshot.objects = ((1, 10, 16),)
+    assert walk_to_train(data, policy, snapshot) == [(11, 16, 'down')]
+    # With the first one free, the walk takes it as before.
+    snapshot.x, snapshot.y, snapshot.objects = 10, 16, ()
+    assert walk_to_train(data, policy, snapshot) == [(10, 16, 'down')]
+
+
+@pytest.mark.parametrize('ledges_only', [False, True], ids=['still loading', 'no route'])
+def test_the_shelf_waits_while_the_map_loads_or_no_way_leads_off_it(data, ledges_only):
+    from pokesim.gen2 import training
+    from pokesim.gen2.policy import Goal
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    grid = data.maps[snapshot.map]['collision']
+    if ledges_only:
+        # Every ledge, ladder and door is a wall. The player's own ledge tile stays, with a wall to land on.
+        width = data.maps[snapshot.map]['width']
+        kept = grid[16 * width + 10]
+        grid = [7 if tile & 0xF0 == 0xA0 or 0x60 <= tile <= 0x7F else tile for tile in grid]
+        grid[16 * width + 10], grid[18 * width + 10] = kept, 7
+    else:
+        grid = [7] * len(grid)
+    policy.nav.regions.observe(snapshot.map, grid)
+    assert training.walk_points(policy, snapshot, snapshot.map) == []
+    goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train')
+    assert goal.label == 'Wait for the training map to finish loading' and (goal.x, goal.y) == (10, 16)
+
+
+def test_ground_with_encounter_tiles_of_its_own_never_trains_past_a_ledge(data):
+    from pokesim.gen2 import training
+    from pokesim.gen2.collection import encounter_points
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    for mid in training.wild_levels(policy):
+        snapshot.map, own = mid, {}
+        for point in encounter_points(policy, snapshot, mid, 'grass'):
+            for label in region(policy, mid, *point[:2]):
+                own.setdefault(label, []).append(point)
+        for points in own.values():
+            snapshot.x, snapshot.y, _ = points[0]
+            assert training.walk_points(policy, snapshot, mid) == points, data.maps[mid]['constant']
+
+
 def test_a_hunt_mid_jump_aims_at_a_tile_instead_of_giving_up(data):
     from pokesim.gen2 import collection
     from pokesim.gen2.policy import Goal
