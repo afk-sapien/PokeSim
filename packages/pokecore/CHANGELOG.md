@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.3
+
+### Added
+
+- `gen2.state.named_dvs(mem)` gives the two DV bytes of the Pokémon on the naming keyboard, from the
+  party slot or the first box slot that `wMonType` names, or None when it cannot be told. `wMonType` is
+  in the memory map of Gold, Silver and Crystal.
+- `gen2.resets.box_gift` takes an optional `special(dvs, nickname)`, which may replace the nickname
+  drawn from `nicknames`. Without it the gift is the same, byte for byte.
+
 ## 0.14.2
 
 ### Added

@@ -1,97 +1,91 @@
-# PokeSim 0.7.16 release
+# PokeSim 0.7.17 release
 
-This release lights the dark caves of Gold, Silver and Crystal after the Champion, stops PC
-churn around water HM users, ends a ball goal that breeding money cut short, and rebuilds the
-Stats overview to read top to bottom. There is no schema version change.
+This release gets stuck games moving again. Whole games now get past the places where they
+could stop for good, teams train and heal in a smarter order, and adventures that have reached
+every goal keep hunting. The PC no longer flickers, and shiny and perfect Pokémon get names that
+show it. There is no schema version change.
 
-## Play
+## What you see on the pages
 
-- In Gold, Silver and Crystal after the Champion, a trip into a dark cave first fetches HM05
-  from Elder Li at Sprout Tower and teaches Flash, never to the lead fighter and never over a
-  field move. With no Pokémon that can learn it, the cave stays dark as before.
-- In Gold, Silver and Crystal, every PC deposit keeps the only party member that knows a water
-  HM the player owns. Training could deposit it, the HM goal withdrew it, and the next deposit
-  sent it back.
-- In Gold, Silver and Crystal, bringing a Pokémon in training out of the PC is priced as the
-  training walk it starts, so it no longer swaps a party slot back and forth with a roaming
-  Pokémon hunt.
-- In Gold, Silver and Crystal, a ball buy cut short to keep money for a waiting Day Care
-  pairing ends the ball goal, and no other ball trip is offered until the pairing no longer
-  waits. The breeding money is still kept.
-- In Red, Blue and Yellow, a development excursion stays the goal shown between decisions. The
-  shown goal no longer flips to the pick behind it and back. Play does not change.
-- In Red, Blue and Yellow, a ready in-game trade with no copy to give draws a catch for a
-  partner, and the walk between expeditions shows a goal with the steps left.
-- In Gold, Silver and Crystal, locking a Pokémon while the person asking for it still talks
-  backs out of the in-game trade.
+- The PC, the party and the Pokédex no longer flicker when they refresh. Only the cards that
+  changed are drawn again, so your scroll position stays.
+- A Pokédex entry opens in a window in the middle of the page, like a Pokémon in the PC, with
+  your copies and the family beside the base stats. One of your copies opens in the same window
+  with a Back key.
+- The PC value in a Pokémon's window has space around its text, and on a phone the release key
+  shows its whole label.
+- The unlit part of the Library and Stats meters is lighter, and the Stats meters have the same
+  outline as the others, so a level is easier to read.
 
-## Statistics and Library
+## Games that got stuck
 
-- The Stats overview reads top to bottom. Right now sets the current goal, with a health line,
-  beside the party of six, and shows a running hunt with its target, place and method. The long
-  run gives the goal still moving the big number, with finished goals in a ticked strip. Rare
-  finds sets shinies, perfect stats and the strongest Pokémon side by side, and the rest sits in
-  one closed list whose rows each show a headline.
-- Lately sets moments beside totals for 24 hours, 7 days, 30 days or since your last visit, each
-  total against the period before when the record covers it. The visit time stays in your
-  browser.
-- Each Library card shows its picture, its name on one line, and a strip with Hours, CPU and
-  Memory, the last two with a meter. Click anywhere on a card to open the adventure. Start or
-  Stop, Download save, Archive and Settings are icon keys in the same place on every card.
-- Download save works on a stopped adventure too.
-- The Library has two views, Adventures and Archived. Delete an adventure from the Archived
-  view, where each card shows Restore and Delete.
-- The history chart opens on Battle Power once it has 7 days of samples, and a new row names your
-  best answer to each opponent type.
-- The training mark, the level meter and the hunt show what the bot chose, and go away while a
-  heal, a PC errand or a trade interrupts it.
-- An old achievement's age reads in days or as a date, and the goal line reads "Level X of Y"
-  while a Pokémon trains.
-- Overview, Pokémon and Items share one page head, so the page keys stay put when you switch
-  pages. A quiet Lately period takes one line instead of half the panel.
+- An adventure stuck in one of these places gets out by itself after the update:
+  - Red and Blue: the rival on the S.S. Anne, after a loss to him without Cut.
+  - Red, Blue and Yellow: the stairs of the Pokémon Mansion's cellar.
+  - Yellow: the quiz doors in Blaine's gym.
+  - Gold, Silver and Crystal: the Goldenrod underground with a tired team.
+- In Red, Blue and Yellow, the ghost under the last stairs of Pokémon Tower is fought to the
+  end once the team has the Silph Scope. Before, a hurt team could run from it for hours.
+- In Red, Blue and Yellow, a hurt team in Silph Co. walks to a Pokémon Center it can really
+  reach, and a trainer who interrupts a step there no longer makes the bot give up on an open
+  path.
+- A hunt that runs out of balls goes to buy more, or gives way to other work.
 
-## App fixes
+## Training and healing
 
-- On Windows, trades between adventures finish again. After two failed cable sessions in a row,
-  automatic trading keeps that pair apart for 30 minutes, doubling up to a day.
-- A restore made while a deletion is waiting keeps the save and the adventure.
-- First setup and updates retry a dropped connection or a server error.
-- An alert hand-off that hangs no longer blocks the alerts after it.
-- An adventure imported on its own after it had traded says in plain words why trading is
-  off and what to do. Adventures imported earlier show the same wording.
-- On phones the Live plan sits under the game screen, and arrow keys play the game only while
-  the screen or gamepad has focus.
-- The Journal's team filter shows hatches, Day Care growth and releases, and a failed refresh
-  keeps the entries on screen. Pokédex focus survives a repaint.
+- In Red, Blue and Yellow, the best fighter leads while the team trains for a gym or the
+  League, and after a lost boss fight. Training for Giovanni happens in the Pokémon Mansion,
+  where the wild Pokémon are stronger.
+- In Red, Blue and Yellow, a team that is strong enough for a gym but hurt heals and takes on
+  the leader. Before, it went off to train.
+- In Gold, Silver and Crystal, a strong party no longer turns back to a Pokémon Center because
+  one member has used up its strong moves.
+- In Red, Blue and Yellow, only Pokémon that the PC would keep are trained, so more time goes to
+  hunts and League runs. Level gains can be fewer per day.
+- Restarting an adventure also forgets which bosses the old game lost to, so the new game does
+  not train for old losses.
 
-## For API users
+## After the last goal
 
-- `/api/statistics` gains `hunt`, a `since` query, `recent.month`, and `recent.<window>.moments`
-  and `.previous`. The live state
-  gains `strategy.trainee` and the live plan `trainee_goal`. Each `/api/v1/adventures` entry
-  gains `summary.collection`.
-- Deleting an adventure that is not archived is refused with 409.
+- A Red, Blue or Yellow adventure that has reached every goal no longer stands still. It hunts
+  for better copies and runs the Kanto Marathon when no hunt is left.
+- In Gold, Silver and Crystal, a breeding project ends once its own egg has hatched, and the
+  parents come home. Before, it could start over.
+- In Gold, Silver and Crystal, a Johto Marathon with no way on ends at once and shows as called
+  off.
+
+## Names, gifts and trades
+
+- A newly caught shiny or perfect Pokémon gets a nickname that shows it, such as SHINYFROG or
+  FROGPRIME. The Nickname pool dialog has four new lists of words you can edit. Empty both
+  lists of a kind to turn it off. Pokémon you already have keep their names, and so do
+  starters and gifts from people in Red, Blue and Yellow.
+- In Red, Blue and Yellow, a gift Pokémon shows as "Joining the team" while its nickname is
+  typed.
+- In Gold, Silver and Crystal, the game trades with people in the towns only for a Pokémon it
+  wants, and no longer just because it holds spare copies. An item the traded Pokémon holds goes
+  back to the bag first.
+- In Gold, Silver and Crystal, the trip that fetches and teaches Flash goes on after a stop at a
+  Pokémon Center or a shop.
+- In Gold, Silver and Crystal, a Cable Club trade no longer fails when a party member has a
+  status that a cure in the bag can treat.
+- In Gold, Silver and Crystal, a run that sells items to buy balls keeps the TMs it still needs.
 
 ## For hosts
 
-- `tools/push_static.sh` puts a change of only pages on a hosted app in seconds, with no restart.
+- Words in the `NICKNAME_` environment variables follow the same rules as the dialog. A word the
+  game's keyboard cannot type stops the start with an error that names the variable.
+- `tools/deploy_host.sh`: an ordinary deploy no longer waits for macOS and Windows test jobs.
   See [operations](operations.md).
 
-## For contributors
-
-- The stage ladder gate scores a held excursion's frames under the pick it stands over, so the
-  same play scores the same.
-- CI runs only the checks a change of only pages can fail.
-
-See the [changelog](../CHANGELOG.md#0716) for every change.
+See the [changelog](../CHANGELOG.md#0717) for every change.
 
 ## Upgrading
 
-Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.16`
+Back up the complete library. Set `POKESIM_IMAGE=ghcr.io/afk-sapien/pokesim:0.7.17`
 and run `docker compose pull` followed by `docker compose up -d --wait`.
 Keep the existing data mount and project name. Python users can follow the
-[installation guide](desktop.md). pokecore moves to 0.14.2 and PyBoy RS stays at 0.2.0.
+[installation guide](desktop.md). pokecore moves to 0.14.3 and PyBoy RS stays at 0.2.0.
 
 Adventures continue from their saves. Each adventure's database stays at schema version 6 and
-the Library database stays at version 2, so 0.7.15 can open everything 0.7.16 writes. The first
-open adds one index for the recent moments.
+the Library database stays at version 2, so 0.7.16 can open everything 0.7.17 writes.
