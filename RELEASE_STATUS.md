@@ -1,9 +1,10 @@
 # Release status: 0.7.17 prepared for publication
 
 PokeSim 0.7.17 gets whole games past the places where they could stop for good, trains and heals
-in a smarter order, keeps finished adventures hunting, and gives shiny and perfect Pokémon names
-that show it. No schema version change, so 0.7.16 can open what 0.7.17 writes. pokecore moves to
-0.14.3 and PyBoy RS stays at 0.2.0. See the [release notes](docs/release-notes.md).
+in a smarter order, keeps adventures that have reached every goal hunting, stops the PC's flicker
+and gives shiny and perfect Pokémon names that show it. No schema version change, so 0.7.16 can
+open what 0.7.17 writes. pokecore moves to 0.14.3 and PyBoy RS stays at 0.2.0. See the
+[release notes](docs/release-notes.md).
 The publication workflow must verify the exact tagged commit, build the packages and both
 container images, and verify the uploaded assets before making the release public. The
 publication receipt is recorded after that succeeds. PokeSim 0.7.16 was published on

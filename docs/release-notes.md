@@ -1,8 +1,21 @@
 # PokeSim 0.7.17 release
 
 This release gets stuck games moving again. Whole games now get past the places where they
-could stop for good, teams train and heal in a smarter order, and finished adventures keep
-hunting. Shiny and perfect Pokémon get names that show it. There is no schema version change.
+could stop for good, teams train and heal in a smarter order, and adventures that have reached
+every goal keep hunting. The PC no longer flickers, and shiny and perfect Pokémon get names that
+show it. There is no schema version change.
+
+## What you see on the pages
+
+- The PC, the party and the Pokédex no longer flicker when they refresh. Only the cards that
+  changed are drawn again, so your scroll position stays.
+- A Pokédex entry opens in a window in the middle of the page, like a Pokémon in the PC, with
+  your copies and the family beside the base stats. One of your copies opens in the same window
+  with a Back key.
+- The PC value in a Pokémon's window has space around its text, and on a phone the release key
+  shows its whole label.
+- The unlit part of the Library and Stats meters is lighter, and the Stats meters have the same
+  outline as the others, so a level is easier to read.
 
 ## Games that got stuck
 
@@ -27,13 +40,15 @@ hunting. Shiny and perfect Pokémon get names that show it. There is no schema v
   the leader. Before, it went off to train.
 - In Gold, Silver and Crystal, a strong party no longer turns back to a Pokémon Center because
   one member has used up its strong moves.
+- In Red, Blue and Yellow, only Pokémon that the PC would keep are trained, so more time goes to
+  hunts and League runs. Level gains can be fewer per day.
 - Restarting an adventure also forgets which bosses the old game lost to, so the new game does
   not train for old losses.
 
-## Finished adventures
+## After the last goal
 
-- A finished Red, Blue or Yellow adventure no longer stands still. It hunts for better copies
-  and runs the Kanto Marathon when no hunt is left.
+- A Red, Blue or Yellow adventure that has reached every goal no longer stands still. It hunts
+  for better copies and runs the Kanto Marathon when no hunt is left.
 - In Gold, Silver and Crystal, a breeding project ends once its own egg has hatched, and the
   parents come home. Before, it could start over.
 - In Gold, Silver and Crystal, a Johto Marathon with no way on ends at once and shows as called
@@ -47,6 +62,11 @@ hunting. Shiny and perfect Pokémon get names that show it. There is no schema v
   starters and gifts from people in Red, Blue and Yellow.
 - In Red, Blue and Yellow, a gift Pokémon shows as "Joining the team" while its nickname is
   typed.
+- In Gold, Silver and Crystal, the game trades with people in the towns only for a Pokémon it
+  wants, and no longer just because it holds spare copies. An item the traded Pokémon holds goes
+  back to the bag first.
+- In Gold, Silver and Crystal, the trip that fetches and teaches Flash goes on after a stop at a
+  Pokémon Center or a shop.
 - In Gold, Silver and Crystal, a Cable Club trade no longer fails when a party member has a
   status that a cure in the bag can treat.
 - In Gold, Silver and Crystal, a run that sells items to buy balls keeps the TMs it still needs.
