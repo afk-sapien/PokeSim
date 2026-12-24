@@ -101,15 +101,18 @@ class Gate:
     """The boss check of one policy: TRIPS boss heal trips per leg, and one journal note per unready
     leg.
 
-    A leg runs from the last Pokémon Center visited to the boss while one boss goal stays the goal.
-    Stepping into a different Center starts a new leg with a fresh budget, and a trip that ends there
-    is its first. A trip back to the leg's own Center stays in the leg, so a cave the party cannot
-    cross still stops after TRIPS. The budget also starts again when the goal changes, and when the
-    party is restored outside a boss trip, by a blackout or an ordinary heal.
+    A leg runs from the last Pokémon Center visited to one boss. Stepping into a different Center
+    starts a new leg with a fresh budget, and a trip that ends there is its first. A trip back to the
+    leg's own Center stays in the leg, so a cave the party cannot cross still stops after TRIPS. The
+    budget also starts again before another boss, and when the party is restored outside a boss trip,
+    by a blackout or an ordinary heal. A goal with no boss, such as a pickup on the way, keeps the
+    leg and its count. Otherwise each one would give a hurt party its trips again.
     """
 
     def __init__(self):
         self.key = None
+        # The goal a rest was last asked for (league.check).
+        self.rested = None
         self.trips = 0
         self.healing = False
         self.noted = False
@@ -119,7 +122,7 @@ class Gate:
         self.done = False
 
     def decide(self, key, fighters, reachable: Callable[[], bool], where=None, center=False, supply=False,
-               full=False):
+               full=False, rest=False):
         """READY, HEAL or UNREADY before the boss goal ``key``, or READY when ``key`` is None.
 
         ``reachable`` says whether a Pokémon Center is in reach, and is only asked when a trip would
@@ -128,14 +131,15 @@ class Gate:
         Center can be reached, as between League rooms (``treatment``). That answers HEAL too, with no
         trip taken, since each item used leaves the bag smaller. ``full`` asks for a party restored in
         full, not only one with no Pokémon under half, as before a postgame League run
-        (league.check). The answer is kept while ``key``, the party, ``where``, ``supply`` and
-        ``full`` stay the same, so a step costs one comparison.
+        (league.check). ``rest`` says the party is too worn for this boss and ready once restored, so it
+        heals too, whatever it has left. The answer is kept while ``key``, the party, ``where``,
+        ``supply``, ``full`` and ``rest`` stay the same, so a step costs one comparison.
         """
         fighters = tuple(fighters)
-        memo = (key, fighters, where, center, supply, full, self.healing, self.trips)
+        memo = (key, fighters, where, center, supply, full, rest, self.healing, self.trips)
         if self.memo is not None and self.memo[0] == memo:
             return self.memo[1]
-        if key != self.key:
+        if key is not None and key != self.key:
             self.key, self.trips, self.healing, self.noted = key, 0, False, False
         if center and where != self.leg:
             # A new Center starts a new leg. A boss trip that ends here counts as its first.
@@ -145,7 +149,7 @@ class Gate:
             self.trips = 0
             self.noted = False
         self.was_restored = now
-        if key is None or not short_slots(fighters) and (now or not full):
+        if key is None or not rest and not short_slots(fighters) and (now or not full):
             if self.healing and key is not None:
                 self.done = True
             self.healing = False
@@ -160,8 +164,12 @@ class Gate:
             answer = HEAL
         else:
             answer = UNREADY
-        self.memo = ((key, fighters, where, center, supply, full, self.healing, self.trips), answer)
+        self.memo = ((key, fighters, where, center, supply, full, rest, self.healing, self.trips), answer)
         return answer
+
+    def spent(self, key):
+        """Whether the heal trips before the boss goal ``key`` are used up and none is under way."""
+        return self.key == key and self.trips >= TRIPS and not self.healing
 
     def note(self):
         """True once per unready leg, when the journal should say the party went in unready."""
@@ -301,7 +309,8 @@ def healed_event(title, full=False):
     ``full`` is a heal in full before a postgame League run (Gate.decide)."""
     return {'type': 'plan', 'title': f'Healed before {boss_name(title)}',
             'body': ('Nothing restores PP inside the League, so the party healed in full at a Pokémon Center first.'
-                     if full else 'The party was under half HP or strong PP, so it healed at a Pokémon Center first.'),
+                     if full else 'The party was too hurt or low on strong PP for this battle, so it healed at a '
+                                  'Pokémon Center first.'),
             'priority': 1, 'notable': False, 'tags': 'hospital'}
 
 
@@ -317,8 +326,9 @@ def unready_event(title, fighters, names=None):
     slots = short_slots(fighters)
     names = names or [f'Slot {index + 1}' for index in range(len(fighters))]
     detail = ', '.join(names[index] for index in slots)
-    # A party held to a heal in full before a League run (Gate.decide) can be unready with none under half.
-    lack = f'Under half HP or strong PP: {detail}.' if slots else 'Not restored in full before the League.'
+    # A party held to a heal in full before a League run, or to its rest before a gym (Gate.decide), can be
+    # unready with none under half.
+    lack = f'Under half HP or strong PP: {detail}.' if slots else f'Not restored in full before {boss_name(title)}.'
     return {'type': 'plan', 'title': f'Went in unready: {title}',
             'body': (f'No Pokémon Center was in reach, or this leg already took its heal trips, '
                      f'and the bag held nothing to treat it. {lack}'),

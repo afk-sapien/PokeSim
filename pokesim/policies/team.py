@@ -1,5 +1,5 @@
 """Opponent preparation and party development using observable team capabilities."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .battle import HEALING, damage, effectiveness, ranked_moves
 from ..game_data import current_variant
@@ -351,6 +351,12 @@ def next_opponent(s):
 
 
 _READINESS = {}
+
+
+def rested(mon):
+    """``mon`` as the nurse hands it back: full HP, no status and full PP."""
+    return replace(mon, hp=mon.max_hp, status=0,
+                   pp=tuple(mon.max_pp) or tuple(MOVES.get(move, {}).get('pp', 0) for move in mon.moves))
 
 
 def readiness(s, bit=None):
