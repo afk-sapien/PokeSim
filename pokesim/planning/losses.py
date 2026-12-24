@@ -1,7 +1,8 @@
 """The levels that lost to each boss, kept for both generations.
 
 A loss to a gym leader, an Elite Four member, the Champion or another boss goal raises the level the
-team's best fighter trains to before that boss (the loss bar, planning/readiness.py). A loss is a
+team's best fighter trains to before that boss (the loss bar, planning/readiness.py). Before a gym
+leader of Red, Blue and Yellow it starts the next training wait instead (planning/waits.py). A loss is a
 black out in the boss's room, a battle there that cannot end, or a stall reload during a battle
 there. A boss is named by its trainer class too (BOSS_CLASSES), since the rival, Giovanni and the
 Rocket executives fight on ordinary maps: a loss to one counts against the goal under way, capped
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 
 KEY = 'boss_losses'
 ACES = 'boss_aces'
+WAITS = 'boss_waits'
 # Goal keys an older version kept losses under, by the key that names the same boss now. Red, Blue
 # and Yellow trained for Brock under 'train_brock' before every gym trained under 'train_' and its key.
 RENAMED = {'train_brock': 'train_boulder'}
@@ -106,21 +108,28 @@ def lead_slot(party, power, uses=1):
 
     It leads the training that waits on best_level, so the wait measures the one that gets the battles.
     One with no HP or fewer than ``uses`` attacks left steps back for the best that can fight."""
-    return ace_slot(party, power, lambda mon: mon.hp and sum(
-        pp for move, pp in zip(mon.moves, mon.pp) if power(move)) >= uses)
+    return ace_slot(party, power, lambda mon: can_fight(mon, power, uses))
+
+
+def can_fight(mon, power, uses=1):
+    """Whether ``mon`` has HP and at least ``uses`` attacks left."""
+    return bool(mon.hp) and sum(pp for move, pp in zip(mon.moves, mon.pp) if power(move)) >= uses
 
 
 class Losses:
-    """The best fighter level that lost to each boss, by goal key, kept in ``store`` when one is given."""
+    """The best fighter level that lost to each boss and the training wait before it (planning/waits.py), by
+    goal key, kept in ``store`` when one is given."""
 
     def __init__(self, store=None):
         self.store = store
         self.memory = {}
 
+    def _saved(self, name):
+        return (self.memory.get(name) if self.store is None else self.store.get(name)) or {}
+
     def _read(self, name):
-        saved = (self.memory.get(name) if self.store is None else self.store.get(name)) or {}
         values = {}
-        for key, value in saved.items():
+        for key, value in self._saved(name).items():
             key = RENAMED.get(key, key)
             values[key] = max(value, values.get(key, value))
         return values
@@ -138,7 +147,20 @@ class Losses:
         """The best foe level seen in a loss to each boss with no ace of its own in a table."""
         return self._read(ACES)
 
+    def waits(self):
+        """The training wait before each gym leader: who trains, the level it started at and whether it is done."""
+        return dict(self._saved(WAITS))
+
+    def keep_wait(self, key, record):
+        waits = self.waits()
+        if waits.get(key) != record:
+            self._write(WAITS, {**waits, key: record})
+
     def note(self, key, level, ace=None):
+        """Remember a loss to ``key`` by a team whose best fighter had ``level``. It ends the wait before it."""
+        waits = self.waits()
+        if waits.pop(key, None):
+            self._write(WAITS, waits)
         aces = self.aces()
         if ace is not None and ace > aces.get(key, -1):
             aces[key] = ace

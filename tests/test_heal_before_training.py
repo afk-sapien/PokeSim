@@ -14,9 +14,9 @@ from test_events import snap
 from test_strategy import mon
 
 SURF, CENTER = 57, MAPS['CINNABAR_POKECENTER']
-# Against Blaine this Lv 40 scores 81 when whole and 73 at 90% of its HP, and 75 is enough.
+# Against Blaine this Lv 40 scores 78 when whole and 70 at 90% of its HP, and 75 is enough.
 WHOLE = mon(species=177, level=40, types=(21, 21), moves=(SURF, 0, 0, 0), pp=(15, 0, 0, 0), max_pp=(15, 0, 0, 0),
-            hp=120, max_hp=120, attack=60, defense=60, speed=60, special=60)
+            hp=120, max_hp=120, attack=70, defense=70, speed=70, special=70)
 HURT = replace(WHOLE, hp=108)
 WEAK = replace(WHOLE, level=36, hp=108, max_hp=108)
 CHALLENGE = Goal('volcano', 'Challenge Blaine', 'Win the seventh badge')

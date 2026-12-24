@@ -6,7 +6,8 @@ before the battle (boss.py) asks ``short`` here for the HP and PP each Pokémon 
 progress rows (progress_events.py) ask ``target`` for the level a gain counts toward. No other module
 keeps a readiness threshold.
 
-The rules, in the order judge asks them:
+The gym leaders of Red, Blue and Yellow are trained for in waits of STEP levels, by the best matchup
+(planning/waits.py), so judge never sees them. The rules, in the order judge asks them:
 
 1. Inside the League's rooms nothing turns back.
 2. After a loss the best fighter trains to the loss bar: REGROWTH over the best fighter level that
@@ -41,6 +42,9 @@ MARGIN = 10
 REGROWTH = 2
 CEILING = 10
 DEPTH_REGROWTH = 10
+# The levels one wait before a gym leader of Red, Blue and Yellow trains (planning/waits.py), and how far under
+# the ground's strongest wild Pokémon a member may stand to train there.
+STEP = 5
 # The highest level a Pokémon reaches, which caps the target a loss raises (target).
 LEVEL_CAP = 100
 # A gain counts as progress only for a Pokémon this close under the party's best level, one the boss
@@ -123,6 +127,21 @@ def loss_bar(boss, losses):
 def matched(best):
     """Whether a best matchup score is enough for a gym."""
     return best >= READY
+
+
+def trainable(level, grass):
+    """Whether a Pokémon at ``level`` holds its own on ground with wild Pokémon up to level ``grass``."""
+    return level >= grass - STEP
+
+
+def wait_cap(ace):
+    """The level no wait before a leader trains past (planning/waits.py)."""
+    return min(LEVEL_CAP, ace + MARGIN)
+
+
+def wait_target(start, cap):
+    """The level that ends a wait its member started at level ``start``."""
+    return min(start + STEP, cap)
 
 
 def matchup_level(boss):

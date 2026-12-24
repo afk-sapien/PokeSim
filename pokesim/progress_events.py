@@ -80,15 +80,15 @@ def trained(watch, party):
     choice = getattr(watch, 'choice', None)
     if choice is None:
         return None, None
-    wanted = _named(choice.mon)
-    matches = [slot for slot, mon in enumerate(party) if wanted and _named(mon) == wanted]
+    wanted = named(choice.mon)
+    matches = [slot for slot, mon in enumerate(party) if wanted and named(mon) == wanted]
     matches = [slot for slot in matches if party[slot].species == choice.mon.species] or matches
     if choice.slot in matches:
         return choice.slot, choice.level
     return (matches[0], choice.level) if len(matches) == 1 else (None, None)
 
 
-def _named(mon):
+def named(mon):
     """What stays the same as a party Pokémon levels and evolves: its trade key and nickname tag
     (trade.preferences). None when its trainer, DVs or species cannot be read."""
     from .trade.preferences import identity, tag

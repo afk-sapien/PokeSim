@@ -41,6 +41,7 @@ from ..planning import values
 from ..planning import boss
 from ..planning import decide
 from ..planning import league
+from ..planning import waits
 from ..planning import catalogue
 from ..planning.monitor import hold_key
 from .pipeline import ERRAND_FRAMES, ERRANDS, Ballot
@@ -1359,9 +1360,9 @@ class StrategicPolicy(Policy):
                 if action:
                     return action
         if goal.best_leads:
-            target = lead_slot(s.party, power, LEAD_PP)
+            target = waits.lead(self.losses, goal.key.removeprefix('train_'), s.party, power, LEAD_PP)
             if target:
-                actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
+                actions = self._reorder(s, target, 'Lead with the fighter whose level is trained')
                 if actions:
                     return actions
         elif not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
