@@ -1211,6 +1211,34 @@ def test_a_share_fetch_saved_before_the_egg_restores_as_it_was(data):
     assert plan(policy, snapshot).key == 'collection_train' and 'share_holder' not in policy.collection
 
 
+@pytest.mark.parametrize('landed', [True, False])
+def test_a_finished_item_fetch_frees_the_holders_slot_in_the_same_decision(data, monkeypatch, landed):
+    """Crystal's trainee took its egg while other work was next, and only the training walk cleared the holder's
+    name. The holder kept its slot until a decision picked the walk, and the one after that picked hatching."""
+    from test_gen2_less_waiting import stub_activities
+    from pokesim.gen2 import breeding, collection, training
+    from pokesim.gen2.policy import Goal
+    share, lucky = data.items['EXP_SHARE'], data.items['LUCKY_EGG']
+    trainee = mon(3, tall(data), held=lucky if landed else share, position=1)
+    holder = mon(7, 40, held=0 if landed else lucky, position=5)
+    boxed = egg(31, box=0)
+    policy, snapshot = setup(data, [mon(1, 100), trainee, *fielders(2), holder], 1, stored=[boxed],
+                             bag=[(share, 1)] if landed else ())
+    snapshot.owned = snapshot.owned - {boxed.species}
+    policy.collection['share_holder'] = training.identity(holder)
+    policy.collection['training'] = policy.collection['training'].replace(site=SITE)
+    hatching, journey = breeding.hatching, training.journey
+    stub_activities(monkeypatch)
+    monkeypatch.setattr(breeding, 'hatching', hatching)
+    monkeypatch.setattr(training, 'journey', lambda *args, **options: journey(*args, terminal=True, **options))
+    monkeypatch.setattr(collection, 'held', lambda *args: None)
+    policy.memory = None
+    picks = [collection.journey(policy, snapshot, clock(), Goal).key for _ in range(2)]
+    # Until the item lands the holder stays for the take, and then its slot is free for the boxed egg at once.
+    assert picks == (['collection_hatch_pc'] * 2 if landed else ['collection_take'] * 2)
+    assert ('share_holder' in policy.collection) is not landed
+
+
 def test_a_boxed_trainee_comes_out_as_a_setup_of_its_walk_and_costs_what_the_walk_does(data):
     """Gold, a 0.7.16 replay of a deep save: a roaming beast's team builder put its lead in the sixth slot over a
     Lv 39 trainee, and the training's PC step put the trainee back, 14 party moves in 18 game minutes until the
