@@ -406,6 +406,9 @@ class Navigator:
                     self.visits[aimed] = self.visits.get(aimed, 0) + 1
             self.visits[pos] = self.visits.get(pos, 0) + 1
             self.last_pos = pos
+            # Two failed tries block a step only while the player stays put, as at a wall or a person. A first
+            # press on a tile can go unread, and counted over visits two of those shut the only way on.
+            self.failures.clear()
         if not self.attempt or walking:
             return
         source, direction, started = self.attempt
@@ -415,7 +418,6 @@ class Navigator:
             dx, dy = DIRS[direction]
             if pos == (source[0], source[1] + dx, source[2] + dy):
                 self.blocked.pop((source, direction), None)
-                self.failures.pop((source, direction), None)
             self.attempt = None
             return
         if pos != source:
@@ -432,7 +434,6 @@ class Navigator:
             # Only record the observed direction. Ledges and warps are not reversible by assumption.
             self.edges.setdefault(source, {})[direction] = pos
             self.blocked.pop((source, direction), None)
-            self.failures.pop((source, direction), None)
             self.attempt = None
         elif frame - started >= 20:
             key = (source, direction)

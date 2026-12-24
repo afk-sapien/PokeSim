@@ -165,47 +165,71 @@ def test_failed_movement_expires_and_movement_is_not_a_wall():
     assert nav.attempt is None and not nav.blocked
 
 
-def landed_twice(after):
-    """A dead press on a teleport pad, a second press after which a trainer holds the player at ``after``,
-    and a dead press at the next landing."""
+PAD = (MAPS['SILPH_CO_5F'], 9, 15)
+PAD_STEP = (PAD, 'down')
+
+
+def pressed(nav, frame, after=PAD, interrupted=False):
+    """Press down on a teleport pad at ``frame`` and see the player at ``after`` 20 frames later."""
+    nav.observe(PAD, frame)
+    nav.issued(PAD, 'down', frame)
+    nav.observe(after, frame + 20, interrupted=interrupted)
+
+
+@pytest.mark.parametrize('away', [
+    pytest.param([(MAPS['SILPH_CO_5F'], 8, 15)], id='a step to the side'),
+    pytest.param([(MAPS['SILPH_CO_9F'], 17, 15), (MAPS['SILPH_CO_9F'], 17, 16)], id='another floor'),
+])
+def test_dead_presses_on_two_visits_do_not_block_the_step(away):
     nav = Navigator()
-    pad = (MAPS['SILPH_CO_5F'], 9, 15)
-    nav.issued(pad, 'down', 0)
-    nav.observe(pad, 20)
-    nav.issued(pad, 'down', 20)
-    nav.observe(after, 40, interrupted=True)
-    nav.issued(pad, 'down', 9000)
-    nav.observe(pad, 9020)
-    return nav, (pad, 'down')
+    pressed(nav, 0)
+    assert nav.failures == {PAD_STEP: 1}
+    for n, pos in enumerate(away):
+        nav.observe(pos, 40 + 20 * n)
+    pressed(nav, 9000)
+    assert not nav.blocked
+    assert nav.failures == {PAD_STEP: 1}
+
+
+@pytest.mark.parametrize('between', [
+    pytest.param(None, id='a wall or a person in the way'),
+    pytest.param(100, id='a battle on the same tile between them'),
+])
+def test_two_dead_presses_in_a_row_block_the_step(between):
+    nav = Navigator()
+    pressed(nav, 0)
+    if between is not None:
+        nav.observe(PAD, between, interrupted=True)
+    pressed(nav, 200)
+    assert nav.blocked == {PAD_STEP: 820}
 
 
 def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
-    nav, step = landed_twice((MAPS['SILPH_CO_5F'], 9, 16))
-    assert step not in nav.blocked
-    assert nav.failures[step] == 1
+    nav = Navigator()
+    pressed(nav, 0)
+    pressed(nav, 20, after=(MAPS['SILPH_CO_5F'], 9, 16), interrupted=True)
     # The step taken while held teaches no edge.
     assert not nav.edges
+    pressed(nav, 9000)
+    assert not nav.blocked
 
 
-def test_an_interrupted_step_opens_a_block_it_walked_through():
-    nav = Navigator()
-    pad, step = (MAPS['SILPH_CO_5F'], 9, 15), ((MAPS['SILPH_CO_5F'], 9, 15), 'down')
-    nav.blocked[step], nav.failures[step] = 600, 2
-    nav.issued(pad, 'down', 20)
-    nav.observe((MAPS['SILPH_CO_5F'], 9, 16), 40, interrupted=True)
-    assert step not in nav.blocked and step not in nav.failures
-
-
-@pytest.mark.parametrize('after', [
-    pytest.param((MAPS['SILPH_CO_5F'], 9, 15), id='not moved'),
-    pytest.param((MAPS['SILPH_CO_5F'], 8, 15), id='moved another way'),
-    pytest.param((MAPS['SILPH_CO_5F'], 9, 17), id='two tiles by a script'),
-    pytest.param((MAPS['SILPH_CO_9F'], 9, 16), id='another map'),
+@pytest.mark.parametrize('after, opened', [
+    pytest.param((MAPS['SILPH_CO_5F'], 9, 16), True, id='walked through'),
+    pytest.param(PAD, False, id='not moved'),
+    pytest.param((MAPS['SILPH_CO_5F'], 8, 15), False, id='moved another way'),
+    pytest.param((MAPS['SILPH_CO_5F'], 9, 17), False, id='two tiles by a script'),
+    pytest.param((MAPS['SILPH_CO_9F'], 9, 16), False, id='another map'),
 ])
-def test_an_interrupted_step_that_did_not_go_its_way_keeps_the_count(after):
-    nav, step = landed_twice(after)
-    assert nav.failures[step] == 2
-    assert nav.blocked[step] == 9620
+def test_an_interrupted_step_opens_a_block_only_when_it_went_its_way(after, opened):
+    nav = Navigator()
+    nav.observe(PAD, 0)
+    nav.blocked[PAD_STEP], nav.failures[PAD_STEP] = 600, 2
+    pressed(nav, 20, after=after, interrupted=True)
+    assert nav.attempt is None
+    assert nav.blocked == ({} if opened else {PAD_STEP: 600})
+    # The count is of tries in a row, so it stays only while the player does.
+    assert nav.failures == ({PAD_STEP: 2} if after == PAD else {})
 
 
 def test_route_from_bedroom_through_doors_to_oak_and_mart():
