@@ -35,7 +35,6 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from pokesim import config, progress_events, state
-from pokesim.planning.league import LEAGUE
 from pokesim.progress_events import HOUR, JOURNAL, NET
 from pokesim.runtime.achievement import Achievements, durable
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT, ProgressLedger
@@ -296,7 +295,7 @@ class Readiness:
     def __init__(self, gen2):
         # The tables read the game data as they load, so --help works on a machine without it.
         self.badges = self.hall_of_fame = self.top = 0
-        self.lost, self.best = Counter(), {}
+        self.lost, self.best = set(), {}
         if gen2:
             from pokesim.gen2.readiness import BOSS_TABLE
             from pokesim.planning.league import gain_band
@@ -315,19 +314,13 @@ class Readiness:
         """The bosses lost to, as losses.Losses.levels keys them."""
         return self.lost
 
-    def waits(self):
-        """The losses in a row to each gym leader, as losses.Losses.waits keeps them. The League has no waits."""
-        return {key: {'losses': lost} for key, lost in self.lost.items() if key != LEAGUE}
-
     def entry(self, entry):
         if entry.type == 'badge' and (match := BADGE.search(entry.title)):
-            bit = self.bits.get(match[1].lower(), 0)
-            self.badges |= bit
-            self.lost.pop(next((row.key for row in self.table.rows if bit and row.badge == bit), None), None)
+            self.badges |= self.bits.get(match[1].lower(), 0)
         elif entry.type == 'champion':
             self.hall_of_fame += 1
         elif entry.type == 'blackout' and (row := self.table.room(self.room(entry.map))) is not None:
-            self.lost[row.key] += 1
+            self.lost.add(row.key)
 
     def snapshot(self):
         return SimpleNamespace(badges=self.badges, hall_of_fame_count=self.hall_of_fame,

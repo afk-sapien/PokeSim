@@ -138,7 +138,6 @@ These have a reason in the code or in the PR that made them, and they stay.
 | Reload after a park | never | on a second stall before new progress | #547, which named it an adapter setting |
 | Wait after a policy press | 2 frames | 16 frames | every Gen II trace and gate is played this way |
 | Background check | none | rewards and Celebi every 300 frames | Gen II events only |
-| Training after 3 losses in a row to a gym leader | the best matchup in waits of 5 levels, with a try after each (`planning/waits.py`) | the best fighter up to the loss bar, as after the first two | a Yellow run lost to its seventh leader up to 30 times with the bar already met, and no Gen II run shows that fault |
 | League partner (`partner`) | trains a sturdy second battler before the League | none | in the Gen I rules since the first public source, with no PR on record |
 | Postgame League gate (`rematch`) | none | a full attack's PP for each opponent, and a deeper team after a loss | Crystal runs ran out of attacks at Lance and lost to him every twenty minutes (`league.run`) |
 | Last balls kept (`LAST_BALLS`) | none, the last ball is thrown | 3, while money cannot buy 4 Poké Balls back, except for a species met only once | the Gen II last-ball rule, which moved onto the ledger with the other money rules |

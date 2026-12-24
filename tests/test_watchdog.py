@@ -218,25 +218,6 @@ def test_a_plain_goal_alerts_when_the_worker_has_been_quiet_for_an_hour_of_play(
     assert world.sent[-1] == ('Recovered', 'Mischievous Badge Hunt is making progress again.')
 
 
-def test_a_game_that_keeps_losing_to_one_leader_alerts_and_plays_on(world):
-    world.registry.rows = [game()]
-    losing = {'leader': 'Blaine', 'losses': 6, 'game_minutes': 95}
-    world.child(seen=status(progress={'quiet_game_minutes': 0, 'losing': losing}))
-    world.tick()
-    assert [(problem.kind, problem.message) for problem in world.watchdog.problems.values()] == [
-        ('losing', 'Mischievous Badge Hunt has lost 6 times trying to beat Blaine in 95 minutes of play. '
-                    'It is still playing.')]
-    world.tick(60)
-    assert len(world.sent) == 1
-    # Another loss changes the line and sends nothing more, and a win ends it.
-    world.child(seen=status(progress={'quiet_game_minutes': 0, 'losing': {**losing, 'losses': 7}}))
-    world.tick(60)
-    assert len(world.sent) == 1
-    world.child(seen=status())
-    world.tick(60)
-    assert world.sent[-1] == ('Recovered', 'Mischievous Badge Hunt is no longer losing to the same leader.')
-
-
 def test_the_watchdog_keeps_no_clock_of_its_own(world):
     """A worker that sends no quiet time is never called quiet, however long it plays. The worker alone
     judges progress, so a watchdog window cannot disagree with it."""

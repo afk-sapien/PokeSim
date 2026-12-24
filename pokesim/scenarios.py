@@ -36,7 +36,7 @@ from .runtime.headless import HeadlessRun
 from .runtime.ledger import pokemon_key
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.supervision import CANNOT_END, NEVER_ENDED, Supervisor, battle_key
-from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, LossLoop, StallWatch, collected, held, quiet_sources
+from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE, GEN1_HELD_RISE, PROGRESS_EVENTS, StallWatch, collected, held, quiet_sources
 from .strategy_data import EVENTS, ITEMS
 from .trade.partners import valid as valid_partner
 from .yellow import YELLOW_SHA1
@@ -484,33 +484,8 @@ class PlannerMarks:
 
     An entry counts once it holds on two snapshots in a row, as half-written RAM can show one for a
     frame. The same goal standing down more than three times in a row is a retry loop, which
-    ``loop`` names. ``loops`` holds each loss loop found (stalls.LossLoop), for reports only, since live
-    alerts on one and plays on.
+    ``loop`` names.
     """
-
-    def start_losses(self):
-        self.losses, self.loops = LossLoop(), []
-
-    def note_loss(self, snapshot):
-        """Count a loss to a boss as a worker does (Supervisor.watch_boss), once per boss attempt."""
-        policy = getattr(self.run, 'policy', None)
-        if self.generation == 1:
-            from .emulator import boss_attempt
-            if not snapshot.valid:
-                return
-            boss, blackout = boss_attempt(policy, self.looked, snapshot)
-        else:
-            from .gen2.emulator import boss_attempt
-            if not hasattr(policy, 'in_league'):
-                return
-            boss, blackout = boss_attempt(policy, self.run.data, self.looked, snapshot)
-        self.looked = snapshot
-        if blackout and self.attempt is not None:
-            found, self.attempt = self.losses.note(self.attempt, getattr(self.run, 'frame', 0)), None
-            if found:
-                self.loops.append(found)
-        elif self.attempt is None or not boss:
-            self.attempt = boss
 
     def passed(self, reached):
         """Whether the race passed a checkpoint, ``reached``, that no race of the run passed before. A reload
@@ -527,8 +502,6 @@ class PlannerMarks:
         self.entries, self.unconfirmed = None, frozenset()
         self.stood = dict(self.stand_downs())
         self.streak, self.loop = (None, 0), None
-        # The last look and the boss of the attempt under way, for note_loss.
-        self.looked = self.attempt = None
         # Each party member's species and moves at the last look, for the learned mark.
         self.party_moves = None
 
@@ -598,7 +571,6 @@ class Gen1Watch(PlannerMarks):
     A Kanto Marathon checkpoint counts too, as a Johto one does for Gen II. The race runs longer than
     a scenario's quiet window and earns nothing else, so a Red dojo return failed while it ran well.
     """
-    generation = 1
 
     def __init__(self, run):
         self.run = run
@@ -608,7 +580,6 @@ class Gen1Watch(PlannerMarks):
         self.clock = run_watch(run)
         # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
-        self.start_losses()
         self.reset()
 
     def reset(self):
@@ -701,13 +672,11 @@ class Gen1Watch(PlannerMarks):
         memory = self.run.memory
         self.reasons = self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
                                                   held(snapshot) if GEN1_HELD_RISE else None)
-        self.losses.won(self.reasons, self.attempt)
         earned = bool(self.reasons)
         if self.passed(self.race_checkpoint()):
             earned = True
         if earned:
             self.clock.progress(getattr(self.run, 'frame', 0), 0)
-        self.note_loss(snapshot)
         self.previous = snapshot
         return [(event.type, event.title) for event in events if event.type in PROGRESS_EVENTS], earned
 
@@ -730,7 +699,6 @@ class Gen2Watch(PlannerMarks):
     and a Johto Marathon checkpoint, since a race runs longer than the scenario's quiet window and earns
     nothing else. Unlike live, it holds no boss attempt (Supervisor.watch_boss), so a lost fight keeps its credit.
     The entries it names (``gained``) are the report's, and an entry alone restarts nothing."""
-    generation = 2
 
     def __init__(self, run):
         self.run = run
@@ -743,7 +711,6 @@ class Gen2Watch(PlannerMarks):
         self.clock = run_watch(run)
         # The most checkpoints a race reached, kept across a reload (passed).
         self.raced = 0
-        self.start_losses()
         self.reset()
 
     def reset(self):
@@ -827,7 +794,6 @@ class Gen2Watch(PlannerMarks):
         if not snapshot.valid or not snapshot.started:
             self.reasons = []
             return [], False
-        self.note_loss(snapshot)
         data, gained, policy = self.run.data, [], getattr(self.run, 'policy', None)
         if snapshot.map not in self.maps:
             self.maps.add(snapshot.map)
@@ -848,7 +814,6 @@ class Gen2Watch(PlannerMarks):
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
         gained += self.trainee_gain(policy, snapshot, previous)
         self.reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
-        self.losses.won(self.reasons, self.attempt)
         earned = bool(self.reasons)
         from .gen2.postgame import tail
         if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),

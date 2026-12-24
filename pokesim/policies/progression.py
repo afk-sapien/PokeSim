@@ -7,24 +7,18 @@ from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
-from .team import OPPONENTS, readiness, rested
+from .team import readiness, rested
 
 from .. import story
 from ..game_data import current_variant
-from ..planning import league, waits
+from ..planning import league
 from ..planning.losses import ace_slot
-from ..planning.readiness import LOSS, MATCHUP, PARTNER, band, matched, wait_cap
+from ..planning.readiness import LOSS, MATCHUP, PARTNER, band
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set, object_hidden
 
 
 def power(move):
     return MOVES.get(move, {}).get('power')
-
-
-def deals_damage(move):
-    """Whether ``move`` can hurt a foe: it has power, or it is Night Shade, whose damage is the user's level and
-    which alone of the fixed damage moves has power 0 in the move table. The waits (planning/waits.py) read it."""
-    return bool(power(move)) or MOVES.get(move, {}).get('name') == 'NIGHT_SHADE'
 
 
 @dataclass(frozen=True)
@@ -270,13 +264,7 @@ def gain_band(snapshot, key, species, losses=None):
 
     Before the Champion it is the next boss's band. After it no boss is left, so the band comes from
     the goal: a League rematch counts gains toward the League's target, raised once after a loss
-    there, and a goal that evolves a Pokémon counts that Pokémon's gains toward the evolution.
-
-    The member a wait trains (planning/waits.py) can stand far under the best level, so there every gain up
-    to the wait's cap counts."""
-    leader = (key or '').removeprefix('train_')
-    if leader != key and waits.due(losses, leader):
-        return 0, wait_cap(real_ace(BOSS_TABLE.row(leader)))
+    there, and a goal that evolves a Pokémon counts that Pokémon's gains toward the evolution."""
     parts = (key or '').split(':')
     method = parts[1] if len(parts) > 1 else ''
     if method == 'evolve':
@@ -326,48 +314,19 @@ def boss_plan(s, key, losses):
     return league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
 
 
-def whole(s):
-    """``s`` with its party as a nurse hands it back."""
-    return replace(s, party=tuple(rested(mon) for mon in s.party))
-
-
-def real_ace(row):
-    """The level of the gym leader ``row``'s ace. The row's own is a few levels under it."""
-    bit, = row.scores
-    return OPPONENTS[bit][2]
-
-
-def gym_wait(s, row, losses):
-    """The wait before the leader ``row`` as the party stands and the record of it to keep (planning/waits.ask)."""
-    bit, = row.scores
-    grounds = (row.training,) if isinstance(row.training, str) else row.training
-    grass = max((level for name in grounds for _, level in WORLD[MAPS[name]]['encounters']), default=0)
-    return waits.ask(losses, row.key, s.party, deals_damage, real_ace(row), grass, lambda: {
-        member['index']: member['score'] for member in readiness(whole(s), bit, real=True)['members']})
-
-
 def rest_first(s, key, losses):
     """Whether only its wounds keep the party from the gym goal ``key``: its matchup score is too low now and
     would be enough once a nurse restored it.
 
     The score reads HP, status and PP as they are. A Yellow run that was ready for Blaine lost HP to his gym's
     trainers, dropped under the bar and went off to train for hours. A loss bar reads levels alone, so no
-    heal ends it. A status the bag cures is cured where the party stands, so it asks for no nurse.
-
-    No heal ends a wait (planning/waits.py) either. After one the party rests when that betters its score."""
+    heal ends it. A status the bag cures is cured where the party stands, so it asks for no nurse."""
     if any(mon.status for mon in s.party):
         s = replace(s, party=cured(s.party, s.items))
-    if waits.due(losses, key):
-        row = BOSS_TABLE.row(key)
-        if s.map in row.rooms or gym_wait(s, row, losses)[0] is not None:
-            return False
-        bit, = row.scores
-        now = readiness(s, bit, real=True)['score']
-        return not matched(now) and readiness(whole(s), bit, real=True)['score'] > now
     plan = boss_plan(s, key, losses)
     if plan is None or plan.row is None or plan.row.league or plan.verdict.reason != MATCHUP:
         return False
-    return boss_plan(whole(s), key, losses) is None
+    return boss_plan(replace(s, party=tuple(rested(mon) for mon in s.party)), key, losses) is None
 
 
 def boss_training(s, goal, losses, nurse=None):
@@ -384,21 +343,8 @@ def boss_training(s, goal, losses, nurse=None):
 
     A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
     reach. The boss check sends it there. Once its heal trips are spent (boss.Gate) it trains after all, so
-    a team hurt again on every walk gains levels and never meets the leader under the score.
-
-    From the third loss in a row a gym leader is trained for in waits (planning/waits.py), which their member leads."""
+    a team hurt again on every walk gains levels and never meets the leader under the score."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
-    if waits.due(losses, key):
-        row = BOSS_TABLE.row(key)
-        wait, record = gym_wait(s, row, losses)
-        if record is not None:
-            losses.keep_wait(key, record)
-        if wait is None:
-            return None
-        mon = s.party[wait.slot]
-        return training_goal(key, f"Prepare for {row.name}",
-                             f"Train {mon.nick or mon.name} to level {wait.target}, then challenge {row.name}",
-                             row.training, choice=Choice(mon, *wait), best_leads=True)
     plan = boss_plan(s, key, losses)
     if plan is None or nurse is not None and rest_first(s, key, losses) and nurse():
         return None

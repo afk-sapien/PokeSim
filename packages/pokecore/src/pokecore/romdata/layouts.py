@@ -42,9 +42,6 @@ class Layout:
     good_rod: int | None = None
     super_rod: int | None = None
     super_rod_odds: int | None = None
-    # Gen I trainer moves: Red/Blue's LoneMoves, or Yellow's SpecialTrainerMoves, which ends before the parties.
-    lone_moves: int | None = None
-    special_trainer_moves: int | None = None
     # Gen II rods: FishGroups, TimeFishGroups, and the map headers that pick a fish group.
     fish_groups: int | None = None
     fish_group_count: int = 0
@@ -68,7 +65,6 @@ _RED_BLUE = dict(
               (0x1D11F, 0x1D104, rom_offset(0x14, 0x4FAF), rom_offset(0x14, 0x50D9)),
               (0x1D130, 0x1D115, rom_offset(0x14, 0x4FB1), rom_offset(0x14, 0x50DB))),
     old_rod=rom_offset(0x03, 0x6253), good_rod=rom_offset(0x03, 0x627F), super_rod=rom_offset(0x03, 0x6919),
-    lone_moves=rom_offset(0x0E, 0x5D22),
 )
 
 _GOLD_SILVER = dict(
@@ -100,7 +96,7 @@ LAYOUTS = {
         # Pikachu: the gift itself, then wPlayerStarter.
         starters=((0x1CB66, 0x1CB41),),
         old_rod=rom_offset(0x03, 0x6100), good_rod=rom_offset(0x03, 0x612C), super_rod=rom_offset(0x3D, 0x5EDA),
-        super_rod_odds=rom_offset(0x3D, 0x5EC5), special_trainer_moves=rom_offset(0x0E, 0x5C6B),
+        super_rod_odds=rom_offset(0x3D, 0x5EC5),
     ),
     'gold': Layout('gold', **_GOLD_SILVER),
     'silver': Layout('silver', **_GOLD_SILVER),

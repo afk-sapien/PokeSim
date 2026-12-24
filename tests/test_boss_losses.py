@@ -21,8 +21,8 @@ from test_strategy import flags, mon
 TACKLE, HARDEN = 33, 106
 
 
-def step_before(monkeypatch, party, story, badges, lost=None, trained=None, at=('VIRIDIAN_CITY', 20, 20)):
-    """One overworld step at ``at`` toward the boss goal ``story``, as (goal key, slot moved to the lead).
+def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
+    """One overworld step toward the boss goal ``story``, as (goal key, slot moved to the lead).
 
     ``lost`` is the level an earlier try there lost at, and ``trained`` a training goal in place of the real one."""
     policy = StrategicPolicy(1)
@@ -32,8 +32,7 @@ def step_before(monkeypatch, party, story, badges, lost=None, trained=None, at=(
     if trained is not None:
         monkeypatch.setattr(strategic, 'boss_training', lambda *args: trained)
     shortcuts = Recorder.on(policy)
-    here, x, y = at
-    s = snap(map=MAPS[here], x=x, y=y, frame=1000, badges=badges, party=party)
+    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=badges, party=party)
     policy.observed_map = s.map
     policy.step(PolicyContext(s, 0, policy.mem))
     moved = [machine.first for machine in shortcuts.started if machine.kind == 'reorder_party']
@@ -174,6 +173,21 @@ def test_a_loss_saved_while_training_for_brock_loads_under_the_new_key(tmp_path)
     # A new loss on the walk raises the renamed bar, and the store then keeps only the new key.
     policy.losses.note('train_boulder', 13)
     assert store.get('boss_losses') == {'train_boulder': 13, 'cascade': 24}
+    store.close()
+
+
+def test_an_owner_restart_forgets_the_old_games_losses_and_saves_the_new_ones(tmp_path):
+    store = Store(tmp_path)
+    policy = StrategicPolicy(1)
+    store.attach(policy, 1)
+    policy.losses.note('rocket_boss', 32, ace=29)
+    store.restart(1, {})
+    policy.reset()
+    assert (policy.losses.levels(), policy.losses.aces()) == ({}, {})
+    policy.losses.note('boulder', 9)
+    reloaded = StrategicPolicy(1)
+    store.attach(reloaded, 1)
+    assert reloaded.losses.levels() == {'boulder': 9}
     store.close()
 
 

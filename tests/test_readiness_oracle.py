@@ -12,8 +12,7 @@ from tests.game_data import gen2_game
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
 ORACLE = 'planning/readiness.py'
-THRESHOLDS = {'READY', 'LEAGUE_READY', 'MARGIN', 'CEILING', 'REGROWTH', 'DEPTH_REGROWTH', 'READY_HP', 'READY_PP',
-              'STEP'}
+THRESHOLDS = {'READY', 'LEAGUE_READY', 'MARGIN', 'CEILING', 'REGROWTH', 'DEPTH_REGROWTH', 'READY_HP', 'READY_PP'}
 JUDGES = {'judge', 'loss_bar', 'matched'}
 # The rules the oracle replaced, by the names they went by: the Gen II League's level and PP gate, its
 # regrowth and ceiling after a loss, the Gen II matchup walk, and the Gen I League's training rule.

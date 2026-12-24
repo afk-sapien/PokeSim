@@ -23,12 +23,11 @@ import json
 
 from ..cartridges import UnsupportedCartridge, identify, read_header, resembles
 from . import gen1, gen2
-from .gen1 import LEADERS
 from .layouts import LAYOUTS, Layout, layout, rom_offset
 from .patch import effective_data, patch_rom
 
-__all__ = ['GameData', 'LAYOUTS', 'LEADERS', 'Layout', 'OVERRIDE_KEYS', 'UnsupportedCartridge', 'effective_data',
-           'layout', 'leader_moves', 'load', 'load_cached', 'patch_rom', 'rom_offset']
+__all__ = ['GameData', 'LAYOUTS', 'Layout', 'OVERRIDE_KEYS', 'UnsupportedCartridge', 'effective_data', 'load',
+           'load_cached', 'layout', 'patch_rom', 'rom_offset']
 
 FIELDS = ('species', 'evolutions', 'learnsets', 'tm_moves', 'encounters', 'fishing', 'fish_groups', 'trainers',
           'starters')
@@ -207,27 +206,6 @@ def load(rom, version=None) -> GameData:
     anything is read.
     """
     rom = bytes(rom)
-    found = _layout_of(rom, version)
-    reader = gen1 if found.generation == 1 else gen2
-    return GameData(found.version, reader.read(rom, found))
-
-
-def leader_moves(rom, version=None) -> dict:
-    """The moves a Gen I cartridge writes over its gym leaders' level-up moves: [member, slot, move] rows
-    per trainer key, member and slot from 0. ``version`` is as for :func:`load`.
-
-    The game goes by party position, so a randomized party keeps them. A cartridge whose table
-    does not read as one raises ValueError.
-    """
-    rom = bytes(rom)
-    found = _layout_of(rom, version)
-    if found.generation != 1:
-        raise ValueError(f'{found.version} has no table of leader moves')
-    return gen1.leader_moves(rom, found)
-
-
-def _layout_of(rom, version):
-    """The layout to read this ROM with, or a ValueError before anything is read."""
     cartridge = identify(rom)
     if version is None:
         if cartridge is None:
@@ -241,7 +219,8 @@ def _layout_of(rom, version):
     if cartridge is None and (similar is None or similar.generation != found.generation):
         raise UnsupportedCartridge(f'{_title(rom)!r} is not a Gen {found.generation} Pokémon cartridge, '
                                    f'so it cannot be read as {version}', _title(rom))
-    return found
+    reader = gen1 if found.generation == 1 else gen2
+    return GameData(version, reader.read(rom, found))
 
 
 def _title(rom):

@@ -340,22 +340,16 @@ class LossLoop:
 
     The limit and the window were picked on the second soak's stores, the same data the progress
     bar replays. The supervisor keeps one (Supervisor.lost) and ``reason`` holds the last loop it
-    found. The loop under way stays in ``found`` with every loss since, and the status sends it to the
-    watchdog, which alerts. It reloads nothing, since a reload cannot make the team stronger."""
+    found, but nothing acts on it while the progress model stays in shadow."""
 
-    def __init__(self, saved=None, limit=LOSS_LIMIT, game_minutes=LOSS_GAME_MINUTES, found=None):
+    def __init__(self, saved=None, limit=LOSS_LIMIT, game_minutes=LOSS_GAME_MINUTES):
         self.limit, self.frames = limit, game_minutes * FRAMES_PER_GAME_MINUTE
         self.losses = {str(key): [int(at) for at in frames] for key, frames in (saved or {}).items()}
         self.reason = None
-        # The loop under way: its boss, its losses, and the frames of the first and the last one.
-        self.found = dict(found) if found else None
 
     def note(self, boss, frame):
         """Count a loss to ``boss`` at PlayClock ``frame``. Returns the reason when it makes a loop,
         which starts the count for that boss again, else None."""
-        running = self.losing(frame) is not None and self.found['boss'] == boss
-        if running:
-            self.found = {**self.found, 'losses': self.found['losses'] + 1, 'last': frame}
         kept = [at for at in self.losses.get(boss, ()) if frame - at <= self.frames] + [frame]
         if len(kept) < self.limit:
             self.losses[boss] = kept
@@ -363,28 +357,8 @@ class LossLoop:
         self.losses.pop(boss, None)
         self.reason = (f'Lost to {boss} {len(kept)} times in '
                        f'{(frame - kept[0]) // FRAMES_PER_GAME_MINUTE} game minutes.')
-        if not running:
-            self.found = {'boss': boss, 'losses': len(kept), 'first': kept[0], 'last': frame}
-        log.warning('Loss loop: %s', self.reason)
+        log.warning('Loss loop, in shadow: %s', self.reason)
         return self.reason
-
-    def losing(self, frame):
-        """The loop under way at PlayClock ``frame``, as its boss, its losses and the game minutes from the
-        first to the last, or None. It ends once the window passes with no other loss to that boss."""
-        found = self.found
-        if found is None or frame is None or frame - found['last'] > self.frames:
-            return None
-        return {'boss': found['boss'], 'losses': found['losses'],
-                'game_minutes': (found['last'] - found['first']) // FRAMES_PER_GAME_MINUTE}
-
-    def won(self, reasons, boss):
-        """End the loop under way and forget the losses to the boss beaten, when ``reasons``
-        (Supervisor.progressed) hold a badge or a League win. ``boss`` is the attempt under way, which the
-        League's has left by its Hall of Fame. Returns whether anything changed."""
-        if not {'badges', 'wins'} & set(reasons):
-            return False
-        found, self.found = self.found, None
-        return self.losses.pop('league' if 'wins' in reasons else boss, None) is not None or found is not None
 
     def state_dict(self):
         return {key: list(frames) for key, frames in self.losses.items()}

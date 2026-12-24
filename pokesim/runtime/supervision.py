@@ -293,8 +293,8 @@ class Supervisor:
         self.held = None
         # The boss the attempt under way takes on, by the key its losses are kept under, or None.
         self.boss = None
-        # Recent losses to each boss, which the loss loop check counts, and the loop under way.
-        self.loss_loop = LossLoop(saved.get('losses'), found=saved.get('loss_loop'))
+        # Recent losses to each boss, which the loss loop check counts. It stays in shadow.
+        self.loss_loop = LossLoop(saved.get('losses'))
         # The quiet stretch and the rungs it would climb, in shadow too.
         self.ledger = ProgressLedger(store)
         # Whether the ladder in memory waits to be kept, after a busy database failed its save (progressed).
@@ -520,8 +520,6 @@ class Supervisor:
             self.ledger.look(snapshot, lasting)
         if self.streak is not None and lasting:
             self.streak, self.unkept = None, True
-        if self.loss_loop.won(reasons, self.boss):
-            self.unkept = True
         if restarts_ladder(reasons) and (self.reloads or self.exhausted or self.noted):
             self.reloads, self.exhausted, self.battle, self.noted, self.unkept = 0, False, None, None, True
             self.hold = self.until = None
@@ -572,7 +570,7 @@ class Supervisor:
         started the ladder again, and the run reloaded six times without a report.
 
         A loss to a named boss also writes a ``loss`` row and counts toward the loss loop check
-        (stalls.LossLoop). A loop shows in the status (progress) and the watchdog alerts on it.
+        (stalls.LossLoop), which only logs a loop while the progress model is in shadow.
         """
         if self.held is None:
             return
@@ -632,13 +630,12 @@ class Supervisor:
         return None
 
     def progress(self, stall, frames, now, *, achievement=None, held=False, waiting=False, loop=None,
-                 glitched=False, last_reload=0.0, mode='', bosses=None):
+                 glitched=False, last_reload=0.0, mode=''):
         """The status page's progress line, the same in all six games.
 
         ``achievement`` is the newest journal achievement, ``last_reload`` the real time of the last
         reload and ``mode`` what the policy is doing. ``quiet_game_minutes`` is the stall watch's, and
-        ``hold`` the battle a hold leaves the run in, which the watchdog's stalled alert names. ``losing``
-        is the loss loop under way (stalls.LossLoop), its leader named by ``bosses``, the generation's boss table.
+        ``hold`` the battle a hold leaves the run in, which the watchdog's stalled alert names.
         """
         age = max(0, int(now - achievement['ts'])) if achievement else None
         if self.stuck(stall, frames, held=held, waiting=waiting, loop=loop):
@@ -649,13 +646,7 @@ class Supervisor:
             state = 'recovering'
         else:
             state = 'making_progress' if age is not None and age < FRESH_SECONDS else 'exploring'
-        losing = self.loss_loop.losing(frames)
-        if losing is not None:
-            boss = losing.pop('boss')
-            losing = {'leader': next((row.name for row in bosses.rows if row.key == boss), boss) if bosses else boss,
-                      **losing}
         return {'state': state, 'quiet_game_minutes': stall.game_minutes(frames) if stall is not None else 0,
-                'losing': losing,
                 'last_achievement': {'id': achievement['id'], 'title': achievement['title'], 'ts': achievement['ts'],
                                      'age_seconds': age} if achievement else None,
                 'hold': dict(self.hold) if self.hold else None}
@@ -665,6 +656,5 @@ class Supervisor:
             self.store.set(KEY, {'reloads': self.reloads, 'exhausted': self.exhausted, 'battle': self.battle,
                                  'hold': self.hold, 'noted': self.noted, 'until': self.until,
                                  'until_battle': self.until_battle, 'league': list(self.league),
-                                 'losses': self.loss_loop.state_dict(), 'loss_loop': self.loss_loop.found,
-                                 'streak': self.streak})
+                                 'losses': self.loss_loop.state_dict(), 'streak': self.streak})
         self.unkept = False

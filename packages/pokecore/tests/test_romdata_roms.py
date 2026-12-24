@@ -195,34 +195,6 @@ def test_randomized_cartridge_patches_and_reads_back(version):
     assert romdata.load(patched, version=version).canonical() == effective.canonical()
 
 
-# The gym leaders in badge order: the member, the move slot and the move, all but the move from 0.
-LONE_MOVES = {'34:1': [[1, 2, 117]], '35:1': [[1, 2, 61]], '36:1': [[2, 2, 85]], '37:1': [[2, 2, 72]],
-              '38:1': [[3, 2, 92]], '40:1': [[3, 2, 149]], '39:1': [[3, 2, 126]], '29:3': [[4, 2, 90]]}
-
-
-@pytest.mark.parametrize('version', ['red', 'blue', 'yellow'])
-def test_leader_moves_are_the_cartridges_own(version):
-    rom = _rom(version)
-    found = romdata.leader_moves(rom)
-    assert set(found) == set(LONE_MOVES)
-    if version != 'yellow':
-        assert found == LONE_MOVES
-    else:
-        assert found['34:1'] == [[1, 2, 20], [1, 3, 117]]
-        assert found['36:1'] == [[0, 0, 85], [0, 1, 5], [0, 2, 25], [0, 3, 45]]
-        # Rhydon keeps its two level-up moves between these.
-        assert found['29:3'][-2:] == [[4, 0, 157], [4, 3, 89]]
-
-
-@pytest.mark.parametrize('version', ['red', 'blue', 'yellow'])
-def test_a_randomized_cartridge_keeps_the_leader_moves(version):
-    """The game writes these moves by party slot, whatever Pokemon the shuffle put there."""
-    rom = _rom(version)
-    patched = romdata.patch_rom(rom, randomizer.randomize(romdata.load(rom), 2024, randomizer.Options(trainers=True)))
-    assert patched != rom
-    assert romdata.leader_moves(patched, version=version) == romdata.leader_moves(rom)
-
-
 @pytest.mark.parametrize('version', sorted(DIGESTS))
 def test_shuffled_trainer_moves_are_learnable(version):
     data = romdata.load(_rom(version))

@@ -83,7 +83,6 @@ class FakeRun:
 
 class QuietWatch:
     loop, reasons = None, []
-    loops = ['Lost to volcano 6 times in 50 game minutes.']
 
     def __init__(self):
         from pokesim.stalls import StallWatch
@@ -115,8 +114,6 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     assert [kept['rung'] for kept in report['kept']] == ['new_game']
     assert [stall['reason'] for stall in report['stalls']] == ['nothing achieved for 30 game minutes'] * 2
     assert report['gave_up'] == 'too many stalls' and report['missing'][0] == 'badges_2'
-    # The loss loops the watch found are listed and stop nothing.
-    assert report['loops'] == ['Lost to volcano 6 times in 50 game minutes.']
     # The first stall went back to the save taken at the start, the last progress there was.
     assert run.reloads == [0]
     bundle = ladder / report['stalls'][0]['bundle']

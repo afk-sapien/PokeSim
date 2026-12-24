@@ -142,16 +142,6 @@ def test_a_loss_to_a_named_boss_writes_a_loss_row_and_counts_toward_the_loss_loo
         clock.now += 3600
         supervisor.lost(stall)
         assert supervisor.loss_loop.reason == 'Lost to league 6 times in 5 game minutes.'
-        # The status names the leader for the watchdog, after a restart too, and the run reloads nothing for it.
-        from pokesim.policies.progression import BOSS_TABLE
-        supervisor = Supervisor(store)
-        line = supervisor.progress(stall, clock.now, 0.0, bosses=BOSS_TABLE)
-        assert line['losing'] == {'leader': 'the Pokémon League', 'losses': 6, 'game_minutes': 5}
-        assert supervisor.reloads == 0 and not supervisor.stuck(stall, clock.now)
-        supervisor.achievements.observe = lambda *args: ['badges']
-        supervisor.progressed(SimpleNamespace(valid=False), 0, 0)
-        assert supervisor.progress(stall, clock.now, 0.0, bosses=BOSS_TABLE)['losing'] is None
-        assert Supervisor(store).loss_loop.found is None
     finally:
         store.close()
 

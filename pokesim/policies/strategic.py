@@ -21,8 +21,8 @@ from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
-                          boss_training, deals_damage, flash_learner, fly_goal, fly_learner, healing_goal, journey,
-                          milestones, object_goal, power, rest_first, story_goal)
+                          boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
+                          rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
@@ -41,7 +41,6 @@ from ..planning import values
 from ..planning import boss
 from ..planning import decide
 from ..planning import league
-from ..planning import waits
 from ..planning import catalogue
 from ..planning.monitor import hold_key
 from .pipeline import ERRAND_FRAMES, ERRANDS, Ballot
@@ -263,8 +262,6 @@ class StrategicPolicy(Policy):
         # The TM trip under way (_commit_purchase), which a save keeps, and the frame of its last step.
         self.tm_plan = None
         self.tm_frame = None
-        # The badges the losses in a row were last cleared for.
-        self.cleared_badges = None
         self.on_restore()
 
     def reset(self):
@@ -604,13 +601,6 @@ class StrategicPolicy(Policy):
         self.catch_watch.observe(s, mem)
         if s.in_battle and s.party and not any(p.hp for p in s.party):
             self.note_boss_loss(s)
-        elif not s.in_battle and any(p.hp for p in s.party):
-            self.losses.battle_over()
-        if s.badges != self.cleared_badges:
-            self.cleared_badges = s.badges
-            for key in self.losses.waits():
-                if league.won(BOSS_TABLE.row(key), s):
-                    self.losses.won(key)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
             # The game forces the ceremony, so it is the only offer.
             ceremony = Goal('collect_ceremony','Celebrate the Champion victory','Finish the ceremony and continue the saved adventure')
@@ -1351,12 +1341,7 @@ class StrategicPolicy(Policy):
             self.reason = f'Teach {MOVES[HM_ITEM_MOVES[ITEMS[hm]]]["name"].title()} once the HM can be used'
             return self._recover(s)
         if (WORLD.get(s.map, {}).get('name', '').endswith('Gym') or in_league) and not goal.key.startswith(('heal', 'restock', 'collect_', 'train_', 'catch_', 'party_', 'teach_')):
-            matchups = self.readiness
-            if waits.due(self.losses, goal.key):
-                # The member a wait trained leads against the moves it was chosen by.
-                bit, = BOSS_TABLE.row(goal.key).scores
-                matchups = readiness(s, bit, real=True)
-            target = matchups.get('lead', 0)
+            target = self.readiness.get('lead', 0)
             if target and target < len(s.party) and s.party[target].hp:
                 actions = self._reorder(s, target, 'Lead with the best available matchup')
                 if actions:
@@ -1377,10 +1362,9 @@ class StrategicPolicy(Policy):
                 if action:
                     return action
         if goal.best_leads:
-            key = goal.key.removeprefix('train_')
-            target = waits.lead(self.losses, key, s.party, deals_damage if waits.due(self.losses, key) else power, LEAD_PP)
+            target = lead_slot(s.party, power, LEAD_PP)
             if target:
-                actions = self._reorder(s, target, 'Lead with the fighter whose level is trained')
+                actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
                 if actions:
                     return actions
         elif not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):

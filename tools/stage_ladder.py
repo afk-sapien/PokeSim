@@ -313,14 +313,14 @@ def snapshot(args):
                 pass
         report['finished'] = not missing
     finally:
-        report.update(missing=missing, game_minutes=run.frame // MINUTE, loops=watch.loops,
+        report.update(missing=missing, game_minutes=run.frame // MINUTE,
                       wall_seconds=round(time.monotonic() - began, 1))
         run.stop()
         (folder / 'snapshot-report.json').write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8')
         shutil.rmtree(work, ignore_errors=True)
     print(f'{folder.name}: kept {len(report["kept"])}, missing {", ".join(missing) or "none"}, '
-          f'{len(report["stalls"])} stalls, {len(report["loops"])} loops, {report["errors"]} errors, '
-          f'{report["game_minutes"]} game minutes in {report["wall_seconds"]}s')
+          f'{len(report["stalls"])} stalls, {report["errors"]} errors, {report["game_minutes"]} game minutes '
+          f'in {report["wall_seconds"]}s')
     return 0 if report['finished'] else 1
 
 

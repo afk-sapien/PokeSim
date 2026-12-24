@@ -2,9 +2,7 @@
 from dataclasses import asdict, replace
 
 from .battle import HEALING, damage, effectiveness, ranked_moves
-from .. import investment
 from ..game_data import current_variant
-from ..planning import cost
 from ..planning.readiness import hp_stat, matched, score as matchup, stat as trainer_stat
 from ..pokemon import experience_at_level
 from ..ram import BOX_CAPACITY, DEX_NAMES, PartyMon
@@ -361,73 +359,50 @@ def rested(mon):
                    pp=tuple(mon.max_pp) or tuple(MOVES.get(move, {}).get('pp', 0) for move in mon.moves))
 
 
-def readiness(s, bit=None, real=False):
-    """Estimate the party against the next opponent, or the one ``bit`` names, with ``real`` against the moves
-    a gym leader has on this run's cartridge (foe).
+def readiness(s, bit=None):
+    """Estimate the party against the next opponent, or the one ``bit`` names.
 
     The planner asks several times per step, so each answer is kept until the opponent, the
     party or the bag changes. Callers get their own copy, as a fresh estimate would give them.
     """
     bit = bit or next_opponent(s)
-    tables = (id(SPECIES), id(MOVES), id(OPPONENTS), id(HEALING), id(ITEMS), investment.cartridge_path(),
-              damage, ranked_moves, effectiveness)
+    tables = (id(SPECIES), id(MOVES), id(OPPONENTS), id(HEALING), id(ITEMS), damage, ranked_moves, effectiveness)
     if _READINESS.get('tables') != tables or len(_READINESS) > 64:
         _READINESS.clear()
         _READINESS['tables'] = tables
-    key = (bit, real, tuple(s.party), tuple(s.items))
+    key = (bit, tuple(s.party), tuple(s.items))
     try:
         hash(key)
     except TypeError:
         # Stand-in party members that cannot be hashed are estimated every time.
-        return _readiness(s, bit, real)
+        return _readiness(s, bit)
     result = _READINESS.get(key)
     if result is None:
-        result = _READINESS[key] = _readiness(s, bit, real)
+        result = _READINESS[key] = _readiness(s, bit)
     return {**result, 'members': [dict(row) for row in result['members']], 'concerns': list(result['concerns'])}
 
 
-# The guessed last move of each ace. The waits before a gym leader read the cartridge's own (gym_leaders), and
-# the League keeps its guess there too until a follow-up reads the League's moves as well.
-GUESSED_MOVES = {1: 'BIDE', 2: 'BUBBLEBEAM', 4: 'THUNDERBOLT', 8: 'MEGA_DRAIN',
-                 16: 'TOXIC', 32: 'PSYWAVE', 64: 'FIRE_BLAST', 128: 'FISSURE',
-                 256: 'BLIZZARD', 257: 'FISSURE', 258: 'TOXIC', 259: 'BARRIER'}
-
-
-def gym_leaders():
-    """The gym leaders on this run's cartridge (cost.gym_leaders), or none when the run names no cartridge."""
-    return cost.gym_leaders(investment.cartridge_path(), current_variant()) if investment.rom_configured() else {}
-
-
-def foe(bit, real=False):
-    """The ace the boss ``bit`` is judged by, with the guessed move over its last, or, with ``real``, a gym
-    leader's ace with the moves the cartridge writes over its level-up moves."""
+def _readiness(s, bit):
     name, species_name, level = OPPONENTS[bit]
     sid, data = next(((sid, data) for sid, data in SPECIES.items() if data.get('name') == species_name))
     hp, attack, defense, speed, special = data['stats']
     stat = lambda base: trainer_stat(base, level)  # noqa: E731
     max_hp = hp_stat(hp, level)
-    moves = list(data.get('initial_moves', [33]))
+    enemy_moves = list(data.get('initial_moves', [33]))
     for learned_level, mid in data.get('learnset', []):
-        if learned_level <= level and mid not in moves:
-            moves = [*moves, mid][-4:]
-    if real:
-        party, rows = gym_leaders().get(bit, ((), ()))
-        ace = next((i for i, mon in enumerate(party) if (mon['species'], mon['level']) == (sid, level)), None)
-        moves += [0] * (4 - len(moves))
-        for member, slot, move in rows:
-            if member == ace:
-                moves[slot] = move
-        moves = [move for move in moves if move]
-    elif guess := next((mid for mid, move in MOVES.items() if move['name'] == GUESSED_MOVES.get(bit)), None):
-        moves = moves[:3] + [guess]
-    moves = tuple(moves)
-    return PartyMon(sid, max_hp, max_hp, level, name, types=tuple(data['types']), moves=moves,
-                    pp=(20,) * len(moves), attack=stat(attack), defense=stat(defense),
-                    speed=stat(speed), special=stat(special))
-
-
-def _readiness(s, bit, real):
-    enemy = foe(bit, real)
+        if learned_level <= level and mid not in enemy_moves:
+            enemy_moves.append(mid)
+            enemy_moves = enemy_moves[-4:]
+    special_moves = {1: 'BIDE', 2: 'BUBBLEBEAM', 4: 'THUNDERBOLT', 8: 'MEGA_DRAIN',
+                     16: 'TOXIC', 32: 'PSYWAVE', 64: 'FIRE_BLAST', 128: 'FISSURE',
+                     256: 'BLIZZARD', 257: 'FISSURE', 258: 'TOXIC', 259: 'BARRIER'}
+    special_move = next((mid for mid, move in MOVES.items() if move['name'] == special_moves.get(bit)), None)
+    if special_move:
+        enemy_moves = enemy_moves[:3] + [special_move]
+    enemy_moves = tuple(enemy_moves)
+    enemy = PartyMon(sid, max_hp, max_hp, level, name, types=tuple(data['types']), moves=enemy_moves,
+                     pp=(20,) * len(enemy_moves), attack=stat(attack), defense=stat(defense),
+                     speed=stat(speed), special=stat(special))
     members = []
     for i, p in enumerate(s.party):
         moves = ranked_moves(p, enemy)
@@ -454,7 +429,7 @@ def _readiness(s, bit, real):
         concerns.append('Carry more healing items')
     if bit >= 256 and revives < 2:
         concerns.append('Bring Revives for the League')
-    return {'opponent': enemy.nick, 'score': best['score'] if best else 0,
+    return {'opponent': name, 'score': best['score'] if best else 0,
             'lead': best['index'] if best else 0, 'members': members, 'concerns': concerns,
             'status': 'Prepared' if not concerns else 'Preparing',
             'note': 'Estimate against a representative opponent, not a win probability'}
