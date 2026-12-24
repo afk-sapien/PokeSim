@@ -287,6 +287,17 @@ def test_the_union_cave_passage_opens_from_its_push_square(real_data):
     assert pushes and goal.key == 'alph_omanyte'
 
 
+def test_the_union_cave_goal_writes_nothing_on_the_map(real_data):
+    """The goal list asks for the goal without a decision, so asking must leave the known objects alone."""
+    cave = real_data.map_ids['UNION_CAVE_B1F']
+    policy = SimpleNamespace(data=real_data, nav=SimpleNamespace(objects={}))
+    seen = boulders(real_data, real_data.maps[cave])
+    snapshot = SimpleNamespace(map=cave, objects=[(index, x + 1, y) for index, (x, y) in seen.items()],
+                               event=lambda name: 'OMANYTE' not in name)
+    assert ruins.journey(policy, snapshot, Goal).key == 'push_alph_passage'
+    assert policy.nav.objects == {}
+
+
 @pytest.mark.parametrize('leaving', [(7, 11), (17, 15)])
 def test_the_well_boulder_opens_each_way_out_from_its_push_square(real_data, leaving):
     """The boulder goes back to its place on every visit. With the way out shut, the pushes open it. Strength

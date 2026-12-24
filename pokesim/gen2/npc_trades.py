@@ -246,7 +246,11 @@ class Trade:
     exit_steps: int = 0
     member: str | None = None
 
-    def leave(self):
+    def giving_up(self, snapshot):
+        """Whether the partner can still be handed over by this task's next press."""
+        return not self.exit_steps and tracked(self, snapshot) is not None
+
+    def back_out(self):
         """Back out of the conversation with B, which answers NO and closes the party list."""
         self.exit_steps = self.exit_steps or 1
 
@@ -255,8 +259,9 @@ class Trade:
         if mem.byte('wTradeFlags') >> self.index & 1 or tracked(self, snapshot) is None:
             return None
         if self.exit_steps or self.steps > 300:
+            # B until the talk is closed. Left at the question, the talk would go on and answer YES.
             self.exit_steps += 1
-            return 'b' if self.exit_steps < 8 else None
+            return 'b' if self.exit_steps < 8 or snapshot.script_running else None
         # The trade party menu shows each gender where other menus show HP, so it has no slash.
         if 'CANCEL' in snapshot.text and ('/' in snapshot.text or 'Choose a' in snapshot.text):
             cursor = mem.byte('wMenuCursorY') - 1

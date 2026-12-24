@@ -86,9 +86,28 @@ def test_trade_spare_protects_keep_hand_picked_and_wished_pokemon(real_data):
     assert policy.trade_spare(snapshot, wished=[SNORLAX]) is middle
 
 
+def test_a_refused_spare_stays_refused_where_it_moves_and_its_old_row_stays_open(real_data):
+    """A release moves every later row up by one, so a refusal tied to the row would hit the wrong Pokémon."""
+    from pokesim.gen2.policy import Policy
+    policy = Policy(real_data, seed=1, starter='chikorita')
+    snapshot = gold_like()
+    weakest, middle, _ = sorted(snapshot.stored[4:], key=lambda m: sum(m.dvs))
+    prep = Preparation(SimpleNamespace(policy=policy), {})
+    assert prep.make_room(snapshot) == ChangeBox(weakest.box)
+    prep.refused.append([weakest.species, weakest.trainer_id, list(weakest.dvs)])
+    assert prep.make_room(snapshot) == ChangeBox(middle.box)
+    # The refused one moves up a row, and the other spare now sits in the row it left.
+    middle.box, middle.position, weakest.position = weakest.box, weakest.position, weakest.position - 1
+    snapshot.active_box = middle.box
+    assert prep.make_room(snapshot) == Release(middle.box, middle.position,
+                                               [middle.species, middle.trainer_id, list(middle.dvs)])
+    # The refusal belongs to this preparation alone.
+    assert policy.trade_spare(snapshot) is weakest
+
+
 def preparation(spare=None, boxes=(20,) * 14):
     events, saved = [], {}
-    policy = SimpleNamespace(trade_spare=lambda snapshot, protect, wished: spare)
+    policy = SimpleNamespace(trade_spare=lambda snapshot, protect, wished, refused: spare)
     emu = SimpleNamespace(policy=policy, data=SimpleNamespace(species={SNORLAX: {'name': 'Snorlax'}}),
                           store=SimpleNamespace(set=saved.__setitem__),
                           _event=lambda event, snapshot: events.append(event))

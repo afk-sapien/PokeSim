@@ -775,7 +775,8 @@ class Participant:
         record.update(decision='ABORT', phase='aborting')
         _save(self.store, record)
         if getattr(self.emu, 'generation', 1) == 2:
-            cancel = lambda emu, tid: None
+            # A release this preparation has open goes back to the policy, which backs it out.
+            cancel = lambda emu, tid: emu.preparation and emu.preparation.hand_back()
         else:
             from .preparation import cancel
         hold = self.store.get('trade_hold')
@@ -788,10 +789,12 @@ class Participant:
         if preparation and preparation.get('id') == tid:
             cancel(self.emu, tid)
             self.store.set('interaction_preparation', None)
-        self.emu.preparation = None
-        self.emu.paused = record.get('was_paused', False)
-        self.emu.manual_mode = record.get('was_manual', False)
-        self.emu.policy.on_restore()
+        # Another exchange's preparation that runs now goes on as it is.
+        if not (self.emu.preparation and preparation and preparation.get('id') != tid):
+            self.emu.preparation = None
+            self.emu.paused = record.get('was_paused', False)
+            self.emu.manual_mode = record.get('was_manual', False)
+            self.emu.policy.on_restore()
         record['phase'] = 'aborted'
         # Like a release: the snapshot is only ever promoted by a commit.
         record.pop('source_metadata', None)

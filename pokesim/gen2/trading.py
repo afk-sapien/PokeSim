@@ -470,7 +470,7 @@ class Participant(BaseParticipant):
             _save(self.store, record)
         # A late answer about an earlier exchange leaves the one preparing now alone.
         if getattr(self.emu.preparation, 'state', {}).get('id') == record['id']:
-            self.emu.preparation = None
+            self.emu.preparation.hand_back()
         return record
 
     def release(self, data):

@@ -742,7 +742,7 @@ def test_gen2_make_room_releases_a_spare_from_a_high_box(box, monkeypatch):
     from pokesim.gen2.preparation import Preparation
     monkeypatch.setattr('pokesim.gen2.release.may_release', lambda *args: True)
     spare = gen2_member(33, box=box, position=19)
-    policy = SimpleNamespace(trade_spare=lambda snap, protect, wished: spare)
+    policy = SimpleNamespace(trade_spare=lambda snap, protect, wished, refused: spare)
     prep = Preparation(SimpleNamespace(policy=policy), {'protect': ['kept'], 'wished': [25]})
     full = SimpleNamespace(box_counts=(20,) * 14, active_box=0)
     assert prep.make_room(full) == ChangeBox(box)
@@ -799,7 +799,7 @@ def test_an_abort_hands_a_paused_game_back_to_autonomous_play(tmp_path, version,
     store = Store(tmp_path)
     try:
         loads = []
-        emu = SimpleNamespace(store=store, paused=True, manual_mode=False, preparation=object(), input_epoch=0,
+        emu = SimpleNamespace(store=store, paused=True, manual_mode=False, preparation=Mock(), input_epoch=0,
                               policy=SimpleNamespace(on_restore=Mock(), collection={}),
                               _load_state_file=loads.append, _autosave=Mock())
         if generation(version) == 2:

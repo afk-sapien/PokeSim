@@ -349,7 +349,8 @@ def test_a_trade_under_way_backs_out_when_its_copy_is_kept_before_the_pick(kept_
                         collection={'npc_trade': KYLE.index}, trade_preferences=lambda: locks)
     party = [mon(155), bellsprout]
     yes = SimpleNamespace(party=party, text='Want to trade?', tiles=['▶YES', ' NO'], active_box=0)
-    pick = SimpleNamespace(party=party, text='QUILAVA ♂ BELLSPROUT ♂ CANCEL Choose a #MON.', tiles=[], active_box=0)
+    pick = SimpleNamespace(party=party, text='QUILAVA ♂ BELLSPROUT ♂ CANCEL Choose a #MON.', tiles=[], active_box=0,
+                           script_running=0)
     assert policy.menu_step(yes, Mem()) == 'a'
     assert policy.menu_step(pick, Mem(cursor=1)) == 'down'
     if kept_by == 'owner':

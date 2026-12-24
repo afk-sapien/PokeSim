@@ -121,19 +121,21 @@ def master_ball(policy, snapshot):
                      'ELMS_LAB', 'ProfElmScript')
 
 
-def flash_gift(policy, snapshot):
+def flash_gift(policy, snapshot, picked=None):
     """The talk with Elder Li for HM05 on a dark trip, once the Zephyr Badge lets Flash light a cave, or None.
 
     The story takes Flash only while the road is still in Violet City (policy/story.py), so a game that passed
     Violet before that step existed walked every dark cave dark. It is fetched only for a dark trip: standing in
-    an unlit dark cave, or with the goal under way ending in one. A walk to Li under way goes on outside the
-    cave and after a heal or a shop visit on the way. Anywhere else it waits, so training and other work are
-    never cut into for it. An HM needs no bag or party room."""
+    an unlit dark cave, or with ``picked``, the goal this decision picks, ending in one. The gifts rung has no
+    pick yet, so the collection asks again once it has one. A walk to Li under way goes on outside the cave and
+    after a heal or a shop visit on the way. Anywhere else it waits, so training and other work are never cut
+    into for it. An HM needs no bag or party room."""
     if not (open_gift(policy, snapshot, 'gift_hm05', 'EVENT_GOT_HM05_FLASH', 'SPROUT_TOWER_3F') and snapshot.badges & 1):
         return None
-    data, goal = policy.data, getattr(policy, 'goal', None)
+    data = policy.data
     if not (dark(data, snapshot.map) and not snapshot.flash or getattr(policy, 'ladder_pick', None) == 'gifts:gift_hm05'
-            or goal is not None and (goal.key == 'gift_hm05' or dark(data, data.map_ids.get(goal.map_name)))):
+            or getattr(getattr(policy, 'goal', None), 'key', None) == 'gift_hm05'
+            or picked is not None and dark(data, data.map_ids.get(picked.map_name))):
         return None
     return policy.person(snapshot, 'gift_hm05', 'Receive Flash from Elder Li', 'SPROUT_TOWER_3F', 'SageLiScript')
 

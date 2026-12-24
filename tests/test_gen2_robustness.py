@@ -332,6 +332,12 @@ def test_menu_tasks_give_up_after_their_step_limit(real_data, name, limit):
     assert len(ran) == cap
 
 
+def boxed_spare():
+    """A snapshot with the spare Release(2, 7) names in its box."""
+    spare = SimpleNamespace(box=2, position=7, egg=False, species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7))
+    return SimpleNamespace(stored=(spare,), active_box=2)
+
+
 def test_a_release_the_pc_values_keep_is_refused_before_its_first_press(real_data, monkeypatch):
     # Crystal released five spares the visit had seen in its party, so every Release asks the release rule first.
     from pokesim.gen2 import release
@@ -341,8 +347,10 @@ def test_a_release_the_pc_values_keep_is_refused_before_its_first_press(real_dat
     asked = []
     monkeypatch.setattr(release, 'may_release', lambda policy, snapshot, box, position: asked.append((box, position)))
     policy.menu, policy.clock = Release(2, 7, [141, 4321, [3, 4, 5, 6, 7]]), 100
-    policy.menu_step(SimpleNamespace(frame=100), None)
-    assert asked == [(2, 7)] and policy.menu is None
+    mem = SimpleNamespace(memory=screen_memory([' ' * 20] * 18, real_data.game), data=real_data)
+    # The refused task presses nothing on the map and ends.
+    assert [policy.menu_step(boxed_spare(), mem) for _ in range(2)] == ['wait', None]
+    assert asked == [(2, 7)]
     assert policy.blocked[policy.task_key(Release(2, 7))] == REFUSED_SHORTCUT.until(100)
 
 
@@ -356,7 +364,7 @@ def test_a_refused_shortcut_waits_one_game_minute_across_a_reload(real_data, mon
     monkeypatch.setattr(release, 'may_release', lambda *args: False)
     policy.sp, policy.clock = 0xDFF0, 90000
     policy.menu = Release(2, 7, [141, 4321, [3, 4, 5, 6, 7]])
-    policy.menu_step(SimpleNamespace(frame=90000), None)
+    policy.menu_step(boxed_spare(), SimpleNamespace(memory=screen_memory([' ' * 20] * 18, real_data.game), data=real_data))
     reloaded = SimpleNamespace(frame=1000)
     policy.clock += REFUSED_SHORTCUT.frames - 1
     assert not policy.allowed(Release(2, 7), reloaded)
@@ -524,7 +532,7 @@ def test_unknown_yes_no_refuses_three_times_then_lets_the_story_continue(real_da
 def test_full_pc_aborts_gen2_preparation_with_a_clear_error():
     from pokesim.gen2.menus import ChangeBox
     from pokesim.gen2.preparation import Preparation
-    emu = SimpleNamespace(policy=SimpleNamespace(trade_spare=lambda snapshot, protect, wished: None))
+    emu = SimpleNamespace(policy=SimpleNamespace(trade_spare=lambda snapshot, protect, wished, refused: None))
     prep = Preparation(emu, {'protect': [], 'wished': []})
     with pytest.raises(ValueError, match='Every PC box is full'):
         prep.make_room(SimpleNamespace(box_counts=(20,) * 14, active_box=0))

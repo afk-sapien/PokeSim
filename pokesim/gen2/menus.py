@@ -250,16 +250,21 @@ class CoreTask:
         return None
 
     def exit(self, mem):
-        """Press B until the overworld shows on two steps in a row."""
+        """Press B until the overworld shows on two steps in a row. Another task stops after 40 steps, but one that
+        gives a Pokémon up never leaves its question to the talk code, whose A could answer YES."""
         self.exit_steps += 1
         screen = current_screen(mem.memory, mem.data.game)
         if screen in PRE_GAME:
             return None
         resting = screen == 'overworld'
         self.clear = getattr(self, 'clear', 0) + 1 if resting else 0
-        if self.clear >= 2 or self.exit_steps > 40:
+        if self.clear >= 2 or self.exit_steps > 40 and not gives_up(self):
             return None
         return 'wait' if resting else 'b'
+
+    def back_out(self):
+        """Stop the shortcut and leave every menu with B, which answers NO to a question on the way."""
+        self.phase = 'exit'
 
     def key(self):
         """What the task asks for, so a refused request is not repeated at once."""
@@ -610,11 +615,49 @@ class Release(CoreTask):
         mon = next((mon for mon in snapshot.stored if mon.box == self.box and mon.position == self.position), None)
         return mon is not None and not mon.egg and [mon.species, mon.trainer_id, list(mon.dvs)] == self.member
 
+    def giving_up(self, snapshot):
+        """Whether the spare can still be let go by this task's next press."""
+        return self.phase != 'exit' and self.spare(snapshot)
+
     def finished(self, snapshot):
         return snapshot.active_box != self.box or not self.spare(snapshot)
 
     def build(self, snapshot):
         return ReleasePokemon(self.position, allow_release=True, **self.options(snapshot))
+
+
+def gives_up(menu):
+    """Whether ``menu`` is a task that ends in a Pokémon given up for good, a release or an in-game trade."""
+    from .npc_trades import Trade
+    return isinstance(menu, (Release, Trade))
+
+
+# The PC's "Release PKMN?", whose PK and MN tiles read as spaces, and the end of every in-game trader's
+# question. The PC menu's own entry is RELEASE in capitals.
+RELEASE_QUESTION = re.compile(r'\bRelease\W*$')
+TRADE_QUESTION = re.compile(r'\btrade it for my\b')
+
+
+def asks_to_give_up(menu, snapshot):
+    """Whether the screen asks to release or trade away a Pokémon and ``menu`` is not the task that asked.
+
+    A load, a resume or a person can leave such a question open with no task, and A at it answers YES. The
+    text names it, since each game draws its YES and NO in another place.
+    """
+    from .npc_trades import Trade
+    if any(RELEASE_QUESTION.search(row) for row in snapshot.tiles):
+        return not isinstance(menu, Release)
+    return (TRADE_QUESTION.search(re.sub(r'\W+', ' ', ' '.join(snapshot.tiles))) is not None
+            and not isinstance(menu, Trade))
+
+
+def drop_menu(policy):
+    """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
+    and any other press at its open question could answer YES."""
+    if gives_up(getattr(policy, 'menu', None)):
+        policy.menu.back_out()
+    else:
+        policy.menu = None
 
 
 @dataclass
