@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from pokesim.scenarios import HANDOFF_SECONDS
-from tools import preflight
+from tools import preflight, stage_ladder
 
 pytestmark = pytest.mark.linux_host
 
@@ -191,6 +191,7 @@ def fake_run(tmp_path, monkeypatch):
     monkeypatch.setattr(preflight, 'head', lambda: 'a' * 40)
     monkeypatch.setattr(preflight, 'pushed', lambda sha: True)
     monkeypatch.setattr(preflight, 'environment', lambda roms: {})
+    monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: 0)
     monkeypatch.setattr(preflight, 'post', lambda sha, state, description: posted.append((state, description)))
 
     def start(gate=0, junit=JUNIT, slow=SLOW_JUNIT, *flags):
@@ -251,6 +252,17 @@ def test_an_index_row_that_expects_stuck_is_a_known_failure(fake_run, monkeypatc
     assert code == 0 and report['known_failures'] == ['gold-b', 'red-a', 'silver-c']
     out = capsys.readouterr().out
     assert 'red-a now passes, so set its row in scenarios/index.toml to expect passes' in out
+
+
+@pytest.mark.parametrize('age, due', [(None, False), (7, False), (8, True), (10, True)])
+def test_a_run_says_the_gate_baseline_is_due_from_the_eighth_commit_on(fake_run, monkeypatch, capsys, age, due):
+    # The gate stops past 10 commits, so the line comes while a fresh baseline can still go with the next bundle.
+    monkeypatch.setattr(stage_ladder, 'baseline_age', lambda path: age)
+    code, _, report = fake_run()
+    line = f'the gate baseline is {age} play code commits behind main and the gate stops past 10'
+    assert (line in capsys.readouterr().out) is due
+    # The line is a reminder and never a problem.
+    assert not any('baseline' in problem for problem in report['problems'])
 
 
 def test_a_failing_run_posts_failure_with_the_first_problem(fake_run):

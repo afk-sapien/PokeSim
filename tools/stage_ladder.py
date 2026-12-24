@@ -21,7 +21,8 @@ game and the share code of a randomized ladder. A rung already present is kept u
 ``snapshot`` plays as the headless runners do and watches for stalls the way the scenarios do: nothing
 achieved for --quiet game minutes, or one goal standing down more than three times in a row. Each stall
 keeps a bundle (before.state, noticed.state, report.json) under LADDER/stalls and the run goes back to
-the save from before it, as the application reloads. A run gives up after --max-stalls stalls. Its
+the save from before it, as the application reloads. A run gives up after --max-stalls stalls. With
+--until it keeps that rung alone and stops there, as tools/fresh_pass.py does. Its
 report, LADDER/snapshot-report.json, lists the game minute each rung was reached, every stall and the
 errors the policy raised.
 
@@ -221,6 +222,10 @@ def snapshot(args):
     unknown = refresh - set(wanted)
     if unknown:
         raise SystemExit(f'Unknown rung {", ".join(sorted(unknown))}. This ladder has {", ".join(wanted)}.')
+    if args.until:
+        if args.until not in wanted:
+            raise SystemExit(f'Unknown rung {args.until}. This ladder has {", ".join(wanted)}.')
+        wanted = [args.until]
     missing = [rung for rung in wanted if rung in refresh or not (folder / rung / 'start.state').exists()]
     report = {'ladder': folder.name, 'game': cartridge.version, 'randomizer': code, 'seed': args.seed,
               'commit': _commit(), 'wanted': missing, 'kept': [], 'stalls': [], 'battle_reloads': 0, 'errors': 0, 'error_samples': [],
@@ -819,6 +824,7 @@ def main(argv=None):
     taking.add_argument('ladder', type=Path, help='the ladder folder, such as data/ladder/red')
     taking.add_argument('--randomizer', default='', help='share code of a randomized ladder, such as PSR1-RED-WS-1')
     taking.add_argument('--refresh', action='append', help='a rung to take again even if it is kept, repeatable')
+    taking.add_argument('--until', help='keep only this rung and stop there')
     taking.add_argument('--game-hours', type=float, default=200, help='game hours to play before giving up')
     taking.add_argument('--quiet', type=int, default=120, help='game minutes without an achievement that count as a stall')
     taking.add_argument('--battle-minutes', type=int, default=30, help='game minutes one battle may run')

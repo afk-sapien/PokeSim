@@ -123,6 +123,23 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     assert not (ladder / '.work').exists()
 
 
+def test_a_snapshot_until_a_rung_keeps_that_rung_alone_and_stops_there(tmp_path, monkeypatch):
+    run = FakeRun()
+    cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
+
+    def read():
+        return SimpleNamespace(valid=True, in_battle=0, textbox=False, start_menu=False, map=0x26,
+                               badges=0xFF if run.frame >= 1200 else 0, hall_of_fame_count=0)
+    monkeypatch.setattr(stage_ladder, 'prepare', lambda rom, code: (cartridge, ''))
+    monkeypatch.setattr(stage_ladder, 'open_fresh', lambda *args: (run, QuietWatch(), read))
+    ladder = tmp_path / 'red'
+    assert main(['snapshot', 'red.gb', str(ladder), '--until', 'badges_8']) == 0
+    report = json.loads((ladder / 'snapshot-report.json').read_text(encoding='utf-8'))
+    assert [kept['rung'] for kept in report['kept']] == ['badges_8'] and report['finished'] and run.frame == 1800
+    with pytest.raises(SystemExit, match='Unknown rung champion_first'):
+        main(['snapshot', 'red.gb', str(ladder), '--until', 'champion_first'])
+
+
 def test_a_repeat_stall_in_the_same_minute_keeps_both_bundles(tmp_path):
     run = FakeRun()
     snap = SimpleNamespace(map=0x26)
