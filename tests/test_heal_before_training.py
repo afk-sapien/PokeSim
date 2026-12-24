@@ -146,60 +146,6 @@ def test_the_league_still_trains_a_hurt_team(monkeypatch):
     assert walk.goal(replace(whole, hp=100), 'VIRIDIAN_CITY') == 'train_league'
 
 
-# This one beats the Tower ghost's 80 HP by a little when whole, and falls first at 91 HP.
-FUJI = Goal('fuji', 'Rescue Mr. Fuji', 'Win the Poké Flute')
-CLIMBER = mon(level=47, types=(0, 0), moves=(33, 0, 0, 0), pp=(35, 0, 0, 0), max_pp=(35, 0, 0, 0),
-              hp=119, max_hp=119, attack=140, defense=30)
-CLIMBED = replace(CLIMBER, hp=91)
-SCOPE = ((ITEMS['SILPH_SCOPE'], 1),)
-
-
-class Tower(Walk):
-    def __init__(self, monkeypatch, nurse=True):
-        super().__init__(monkeypatch, FUJI, nurse, badges=15)
-
-    def goal(self, member, here='LAVENDER_TOWN', items=SCOPE):
-        return super().goal(member, here, items)
-
-
-@pytest.mark.parametrize('here', ('LAVENDER_TOWN', 'POKEMON_TOWER_5F'))
-def test_a_fighter_too_hurt_for_the_tower_ghost_heals_first(monkeypatch, here):
-    walk = Tower(monkeypatch)
-    assert walk.goal(CLIMBED, here) == 'heal'
-    assert walk.goal(CLIMBED, 'LAVENDER_POKECENTER') == 'heal'
-    assert walk.goal(CLIMBER, 'LAVENDER_POKECENTER') == 'fuji'
-    assert walk.goal(CLIMBER, here) == 'fuji'
-    row, = (row for row in walk.policy.collection.activity_events if row['title'].startswith('Healed before'))
-    assert row['title'] == 'Healed before the ghost in Pokémon Tower'
-
-
-def test_the_tower_ghost_is_met_hurt_once_the_trips_are_spent(monkeypatch):
-    walk = Tower(monkeypatch)
-    for _ in range(boss.TRIPS):
-        assert walk.goal(CLIMBED) == 'heal'
-        assert walk.goal(CLIMBER, 'LAVENDER_POKECENTER') == 'fuji'
-        assert walk.goal(CLIMBER) == 'fuji'
-    assert walk.goal(CLIMBED) == 'fuji'
-
-
-def test_no_heal_trip_for_a_ghost_that_is_beaten_or_not_yet_seen_through(monkeypatch):
-    assert Tower(monkeypatch).goal(CLIMBED, items=()) == 'fuji'
-    walk = Tower(monkeypatch)
-    monkeypatch.setattr(strategic, 'ghost_waits', lambda s: False)
-    assert walk.goal(CLIMBED) == 'fuji'
-
-
-def test_a_scratch_takes_no_trip_before_the_tower_ghost(monkeypatch):
-    assert Tower(monkeypatch).goal(replace(CLIMBER, hp=112)) == 'fuji'
-
-
-@pytest.mark.parametrize('worn', (dict(hp=50), dict(status=2), dict(pp=(0, 0, 0, 0))))
-def test_a_fighter_too_weak_for_the_tower_ghost_goes_in_whole(monkeypatch, worn):
-    weak = replace(CLIMBER, hp=60, max_hp=60)
-    assert Tower(monkeypatch).goal(weak) == 'fuji'
-    assert Tower(monkeypatch).goal(replace(weak, **worn)) == 'heal'
-
-
 def test_the_journal_names_the_leader_and_the_reason(monkeypatch):
     walk = Walk(monkeypatch, DOORS)
     for member, here in ((HURT, 'CINNABAR_ISLAND'), (WHOLE, 'CINNABAR_POKECENTER')):

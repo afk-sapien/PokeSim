@@ -2,12 +2,12 @@
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
-from .battle import ASLEEP_OR_FROZEN, cured, exchange, replacement_slot
+from .battle import cured, replacement_slot
 from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
-from .team import opponent, readiness, rested
+from .team import readiness, rested
 
 from .. import story
 from ..game_data import current_variant
@@ -327,21 +327,6 @@ def rest_first(s, key, losses):
     if plan is None or plan.row is None or plan.row.league or plan.verdict.reason != MATCHUP:
         return False
     return boss_plan(replace(s, party=tuple(rested(mon) for mon in s.party)), key, losses) is None
-
-
-# The ghost under Pokémon Tower's last stairs, as the boss check names it while it blocks the way to Mr. Fuji.
-GHOST = Goal('tower_ghost', 'Challenge the ghost in Pokémon Tower', 'Beat the ghost that blocks the last stairs')
-
-
-def rest_for_ghost(party):
-    """Whether a nurse comes before the Tower ghost: no member would beat it as it stands, and the one with the
-    best chance once whole is hurt or out of attacks. The battle has no way out but its end
-    (battle.story_ghost)."""
-    foe = opponent('the ghost', 'MAROWAK', 30)
-    if not party or any(exchange(mon, foe)[0] >= foe.hp and not mon.status & ASLEEP_OR_FROZEN for mon in party):
-        return False
-    best = max(party, key=lambda mon: exchange(rested(mon), foe))
-    return bool(best.status & ASLEEP_OR_FROZEN) or exchange(rested(best), foe)[0] > exchange(best, foe)[0]
 
 
 def boss_training(s, goal, losses, nurse=None):

@@ -12,7 +12,7 @@ from ..planning.boss import fighting
 from ..planning.stance import FLEE, HUNT, STORY, TRAVEL, Encounter, stance
 from ..planning.throws import THROW_BAR, gen1_throw
 from ..ram import PartyMon
-from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES, event_set
+from ..strategy_data import ITEMS, MAPS, MATCHUPS, MOVES, PRICES, SPECIES
 
 from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, BIT_TRANSFORMED, CANNOT_MOVE, W_BATTLE_MON,
                            W_ENEMY_BATTLE_STATUS1, W_ENEMY_BATTLE_STATUS2, W_ENEMY_MON, W_ENEMY_SPECIES2,
@@ -20,8 +20,8 @@ from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, BIT_TRA
 from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
-# The step under Pokémon Tower's last stairs, where the story's ghost starts its battle.
-GHOST_TILE = (MAPS['POKEMON_TOWER_6F'], 10, 16)
+# The map and the opponent byte of the story's ghost in Pokémon Tower, a Marowak.
+STORY_GHOST = (MAPS['POKEMON_TOWER_6F'], next(sid for sid, data in SPECIES.items() if data.get('name') == 'MAROWAK'))
 BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
 # Attacks a catch never weakens with: they cost the user, as recoil and a missed Jump Kick do, knock out
 # at once, or hit too often to judge.
@@ -855,19 +855,13 @@ def shiny_refusal(snapshot, refused=False):
     return 'only the Master Ball, kept for a legendary'
 
 
-def ghost_waits(snapshot):
-    """Whether the ghost on Pokémon Tower's sixth floor still blocks the stairs, and the Silph Scope in the bag
-    makes it a foe the party can beat."""
-    return (bool(dict(snapshot.items).get(ITEMS['SILPH_SCOPE']))
-            and not event_set(snapshot.event_flags, 'EVENT_BEAT_GHOST_MAROWAK'))
-
-
 def story_ghost(snapshot):
-    """Whether this battle is that ghost. It is the one wild battle of the story that starts again after a run:
-    its script steps the player back, and the way up crosses the same tile (pokered PokemonTower6F.asm).
-    Snorlax is gone after a run."""
-    return (snapshot.in_battle == 1 and (snapshot.map, snapshot.x, snapshot.y) == GHOST_TILE
-            and ghost_waits(snapshot))
+    """Whether this battle is the ghost under Pokémon Tower's last stairs, with the Silph Scope that makes it a
+    foe the party can beat. It is the one wild battle of the story that starts again after a run: its script
+    steps the player back, and the way up crosses the same tile (pokered PokemonTower6F.asm). Snorlax is gone
+    after a run. The script names its opponent, and a random encounter there leaves that byte 0."""
+    return (snapshot.in_battle == 1 and (snapshot.map, snapshot.opponent) == STORY_GHOST
+            and bool(dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])))
 
 
 def next_hit(enemy, mon):
@@ -1023,7 +1017,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
                        if item == ITEMS[name] and qty > 0), None)
         if fainted and revive is not None:
             return Decision("item", revive, max(fainted)[1], "Revive a partner because this Pokémon's turn never comes")
-        if snapshot.in_battle == 1 and not ghost:
+        if snapshot.in_battle == 1:
             return Decision("run", reason="Leave a battle that a Pokémon whose turn never comes cannot finish")
         if foe_never_attacks(enemy, me):
             return lose_attempt(snapshot, enemy, active, slot)
