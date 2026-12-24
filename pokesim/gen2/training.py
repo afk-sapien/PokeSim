@@ -321,6 +321,29 @@ def holder_out(policy, snapshot):
     return bool(wanted and state.get('training')) and any(identity(row) == wanted for row in snapshot.party)
 
 
+def item_elsewhere(data, snapshot, mon, item):
+    """The party slot that must hand something over before ``mon`` walks with ``item``, or None: another holder of
+    it, or of the Exp. Share while ``mon`` holds the Lucky Egg, since the share would take half of each battle."""
+    moving = {item, data.items['EXP_SHARE']}
+    return next((i for i, row in enumerate(snapshot.party) if row is not mon and row.held_item in moving), None)
+
+
+def note_item(policy, snapshot):
+    """Forget the holder named for the trainee's item (share_holder) once the trainee holds it, whichever work is
+    picked. Only the walk did, so while other work ran the holder kept a party slot the eggs could have, and the
+    first decision that picked the walk freed it and lost the next one to hatching."""
+    state = policy.collection
+    project = state.get('training')
+    if not project or not state.get('share_holder'):
+        return
+    mon = find(snapshot.party, project['identity'], project.get('species'))
+    if mon is None:
+        return
+    item = held_wanted(policy, snapshot, project, mon)
+    if mon.held_item == item and item_elsewhere(policy.data, snapshot, mon, item) is None:
+        state.pop('share_holder')
+
+
 def giving(policy, snapshot):
     """Whether the give of the trainee's item is under way and its item has not landed. The game takes a given
     item out of the bag a moment before the trainee holds it, so for the give's last frames the item is in
@@ -741,10 +764,8 @@ def journey(policy, snapshot, mem, Goal, *, terminal=False, hatch=True):
         # experience with it. A trainee tall enough for the egg leads alone and needs no share, so it goes on.
         target = 'level ' + str(project.get('level_goal', 100)) if project.get('terminal') else data.species[project['target']]['name']
         return walk_goal(policy, snapshot, Goal, lambda: f'Train {mon.name} toward {target} in the lead', choice=choice, **spot)
-    # With the Lucky Egg on the trainee, a partner holding the share would take half of each battle, so the
-    # share goes to the bag. A new trainee takes the egg from the one before.
-    moving = (item, share) if item != share else (share,)
-    other = next((i for i, row in enumerate(snapshot.party) if row is not mon and row.held_item in moving), None)
+    # A new trainee takes the egg from the one before.
+    other = item_elsewhere(data, snapshot, mon, item)
     if mon.held_item != item or other is not None:
         name = data.item_names.get(item, 'the item')
         if other is not None:

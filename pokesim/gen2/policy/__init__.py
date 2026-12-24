@@ -19,7 +19,8 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose, close_pc, restore)
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
+                     choose, close_pc, drop_menu, gives_up, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
@@ -71,11 +72,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.backing_out = False
         self.goal = None
         # The heal and supply errands (gen2/errands.py), the one the last errand decision picked, the
-        # step's journey pick, and whether this step reached the errand decision.
+        # step's journey pick, the pick of the step before, and whether this step reached the errand decision.
         from ...planning.errand import Trip
         from ..errands import Heal, Shop
         self.heal, self.shop, self.trip = Heal(), Shop(), Trip()
-        self.pick = None
+        self.pick = self.under = None
         self.decided = False
         self.menu = None
         self.talk_key, self.talk_frames = None, 0
@@ -171,6 +172,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.pipeline_pick = None
         # The offer the goal ran under when a ballot last chose it, which the goal record reads. Never saved.
         self.goal_offer = None
+        # The offer ``pick`` ran under, so a kept goal is offered again as it was picked. Never saved.
+        self.pick_offer = None
         # The source and goal key of the last decision's pick, which tells the stuck guard whether the
         # goal that stopped is the collection's and can be set aside. Never saved.
         self.picked = None
@@ -245,11 +248,15 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         screen that B cannot leave still gets explored, and the same trouble gives the same buttons.
         """
         self.recoveries += 1
-        self.menu = self.interaction = None
+        drop_menu(self)
+        self.interaction = self.pick = None
         self.learning = False
         self.refusals.clear()
-        self.on_restore()
-        if level <= 1:
+        self.new_navigator()
+        if self.menu is not None:
+            # A release or an in-game trade leaves its own menus with B.
+            self.rescue.clear()
+        elif level <= 1:
             self.rescue = deque(['b', 'b', 'b'])
         else:
             rng = random.Random(self.recoveries)
@@ -276,17 +283,25 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         from ..kinds import runs
         return runs(self.collection)
 
-    def on_restore(self):
+    def new_navigator(self):
         objects = self.nav.objects
         self.nav = Navigator(self.data)
         self.nav.objects = objects
+
+    def on_restore(self):
+        """Forget what belongs to the play before a load: the goal, how it was picked and a rescue under way."""
+        self.new_navigator()
+        self.goal = self.under = self.pick = self.goal_offer = self.pick_offer = self.picked = None
+        self.ladder_pick = None
+        self.trip.end()
+        self.rescue.clear()
 
     def step(self, ctx):
         """The one action of a decision. ``ctx.sp`` is the CPU stack pointer, which Core's PC lists read
         to press through a <CONT> name, and ``ctx.clock`` the PlayClock frame the policy's waits count."""
         snapshot = ctx.snapshot
         self.clock = ctx.clock
-        self.pick, self.decided = None, False
+        self.under, self.pick, self.decided = self.pick, None, False
         self.ballot = self.pipeline_pick = None
         try:
             action = self._step(snapshot, ctx.mem, ctx.sp)
@@ -336,6 +351,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.battle_still.left()
         elif self.battle_began is None:
             self.battle_began = self.clock
+        if asks_to_give_up(self.menu, snapshot):
+            # Before every other press, and as often as the question comes back.
+            self.mode, self.backing_out = 'Close a menu', True
+            return Action('b', 8, 36)
         if self.rescue:
             self.mode = 'finding another approach'
             self.backing_out = True
@@ -389,7 +408,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if snapshot.in_battle:
             self.mode = 'battle'
             return still.watch(self, snapshot, mem, self.battle(snapshot, mem))
-        if not ('┌' in snapshot.tiles[12] or snapshot.script_running):
+        # Textboxes cover the bottom six rows.
+        talking = '┌' in snapshot.tiles[12] or snapshot.script_running
+        if not talking:
             self.talk_key, self.talk_frames = None, 0
         # A script holds the pad while it runs and while it waits, as when a trainer walks up.
         self.nav.observe(snapshot, interrupted=movement_ignored(memory, self.data.game) is not None)
@@ -401,14 +422,25 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        if starting:
-            self.goal = journey_goal = ballot.offer(self.goal, 'current', self.story_candidate(self.goal, 'current'))
-        else:
+        # An open menu or a talk runs to its end under the journey goal it began with. A release or an in-game
+        # trade cannot be undone, so until it is done the plan is asked on every step and menu_step reads it fresh.
+        held = self.menu if gives_up(self.menu) else None
+        giving_up = held is not None and held.giving_up(snapshot)
+        kept = self.goal if starting else self.under if (self.menu or talking) and not giving_up else None
+        offered = self.goal_offer if starting else self.pick_offer
+        if kept is None:
             self.goal = journey_goal = self.journey(snapshot, mem)
+        elif offered is not None and offered.goal is kept:
+            self.goal = journey_goal = ballot.resume(offered)
+        else:
+            self.goal = journey_goal = ballot.offer(kept, 'current', self.story_candidate(kept, 'current'))
         release = self.release_goal(snapshot, mem, releasing)
         if release:
             self.goal = journey_goal = ballot.errand(release, 'release')
-        self.pick = self.goal
+        if held is not None:
+            # The plan never replaces a release or trade that is open. It ends or backs out first.
+            self.menu = held
+        self.pick, self.pick_offer = self.goal, ballot.running
         if isinstance(self.menu, Storage) and (self.menu.box_full or 'BOX is full' in snapshot.text):
             box = next((box for box, count in enumerate(snapshot.box_counts) if count < 20), None)
             if box is not None:
@@ -440,8 +472,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if self.goal.key == 'radio_card' and 'YES' in snapshot.text and 'NO' in snapshot.text:
             negative = any(word in snapshot.text for word in ('FLASH', 'CHARMANDER', 'APRIKORN', 'MARIE'))
             return Action(choose(snapshot.tiles, 'NO' if negative else 'YES', exact=True) or 'a', 8, 28)
-        # Textboxes cover the bottom six rows. Scripted walking is allowed to finish.
-        if '┌' in snapshot.tiles[12] or snapshot.script_running:
+        # Scripted walking is allowed to finish.
+        if talking:
             self.mode = 'conversation'
             # The nurse and every other talk on the way run under the heal, not the journey goal, so one
             # trip stays one goal and the restore lands inside it.

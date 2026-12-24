@@ -141,6 +141,26 @@ def test_a_late_gen2_answer_leaves_the_trade_preparing_now_alone(tmp_path, earli
     store.close()
 
 
+@pytest.mark.parametrize('generation', [1, 2])
+def test_an_abort_of_an_unfinished_exchange_leaves_another_preparation_running(tmp_path, generation):
+    from pokesim.gen2.trading import Participant as Gen2Participant
+    store = Store(tmp_path)
+    old, now = identifier(), identifier()
+    store.set(PREFIX + old, {'id': old, 'phase': 'preparing', 'decision': None, 'was_paused': True, 'was_manual': True})
+    state = {'id': now, 'phase': 'travelling'}
+    store.set('interaction_preparation', state)
+    restored = []
+    live = SimpleNamespace(state=state)
+    emu = SimpleNamespace(generation=generation, preparation=live, paused=False, manual_mode=False,
+                          policy=SimpleNamespace(collection={}, on_restore=lambda: restored.append(1)))
+    owner = Gen2Participant if generation == 2 else Participant
+    record = owner(SimpleNamespace(store=store, emulator=emu), SimpleNamespace()).abort({'id': old})
+    assert (record['phase'], store.get(PREFIX + old)['phase']) == ('aborted', 'aborted')
+    assert emu.preparation is live and store.get('interaction_preparation') == state
+    assert not emu.paused and not emu.manual_mode and not restored
+    store.close()
+
+
 def test_startup_never_reads_finished_exchanges(tmp_path):
     """A released record holds a whole policy snapshot and recovery acts on none of it."""
     store = Store(tmp_path)

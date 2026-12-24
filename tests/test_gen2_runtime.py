@@ -1401,7 +1401,7 @@ def test_trade_preparation_closes_the_pc_after_link_closed_text(real_data, monke
     emu = SimpleNamespace(policy=policy, data=real_data, frame=0, pb=SimpleNamespace(memory={}))
     controller = preparation.Preparation(emu, {'started_frame': 0})
     snapshot = SimpleNamespace(in_battle=False, map=real_data.map_ids['VIOLET_POKECENTER_1F'], x=3, y=3,
-        party=(), active_box=0, box_counts=(0,), text='TURN OFF\nLink closed…')
+        party=(), active_box=0, box_counts=(0,), tiles=(), text='TURN OFF\nLink closed…')
     assert controller.advance(snapshot).button == 'b'
 
 

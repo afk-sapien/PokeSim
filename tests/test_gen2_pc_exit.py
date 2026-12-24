@@ -84,16 +84,26 @@ def test_reload_prefers_a_save_taken_outside_any_menu(tmp_path):
     assert reload_target(list(metadata.items()), since) is saves[3]
 
 
+def autosaving(**fields):
+    """An emulator stub at an autosave, and the list its saves land in."""
+    writes = []
+    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None, transaction=nullcontext)
+    emu = SimpleNamespace(store=store, snapshot=None, frame=10, screen_frame=10, battle_frame=None,
+                          play_clock=SimpleNamespace(state_dict=dict), steps=SimpleNamespace(flush=lambda force: None),
+                          statistics=SimpleNamespace(flush=lambda snapshot: None),
+                          _write_autosave=lambda: writes.append(1) or 'saved',
+                          policy=SimpleNamespace(backing_out=False, menu=None, monitor_tables=SimpleNamespace(flush=dict)))
+    vars(emu).update(fields)
+    return emu, writes
+
+
 def test_no_autosave_while_backing_out_of_an_ownerless_screen():
     from pokesim.gen2.emulator import Emulator
-    writes = []
-    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: None, transaction=nullcontext,
-                            write_checkpoint=lambda *args: writes.append(args))
-    emu = SimpleNamespace(store=store, snapshot=None, frame=10, screen_frame=10, battle_frame=None,
-                          play_clock=SimpleNamespace(state_dict=dict),
-                          policy=SimpleNamespace(backing_out=True, menu=None, monitor_tables=SimpleNamespace(flush=dict)))
+    emu, writes = autosaving()
+    assert Emulator._autosave(emu) == 'saved'
+    emu.policy.backing_out = True
     assert Emulator._autosave(emu) is None
-    assert writes == []
+    assert writes == [1]
 
 
 def test_return_from_cable_steps_off_the_stairs_instead_of_pressing_a(data):

@@ -163,7 +163,8 @@ class Gen2Adapter:
         self.options(run.pb)
         if not first:
             # A reload drops the menu task the save was in, as the guards do.
-            run.policy.menu = None
+            from .menus import drop_menu
+            drop_menu(run.policy)
 
     def manifest_fields(self, run):
         from ..store_observe import rows

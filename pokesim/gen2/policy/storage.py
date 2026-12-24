@@ -73,15 +73,15 @@ class StoragePart:
         nothing can free a slot."""
         return self.storage_units(snapshot)[0]
 
-    def trade_spare(self, snapshot, protect=(), wished=()):
+    def trade_spare(self, snapshot, protect=(), wished=(), refused=()):
         """The spare to release so a trade can be prepared with every box full, or None.
 
         It is the lowest-value Pokémon that may go (pcvalue.py) and holds no item the save must keep
         (ledger.kept_item). The ``protect`` trade keys, hand-picked for a trade, stay as if set to Keep, and
-        a ``wished`` species counts as stock.
+        a ``wished`` species counts as stock. A ``refused`` Pokémon (ledger.member) is passed over.
         """
         from ...pcvalue import queue
-        from ..ledger import kept_item
+        from ..ledger import kept_item, member
         from ..release import _keys, release_rated
         from pokecore.identity import same
         from ...trade.preferences import base
@@ -94,7 +94,8 @@ class StoragePart:
                 if any(same(own, base(key)) for key in protect):
                     preferences[own] = {'state': 'locked'}
         return next((row.entry.record for row in queue(release_rated(self, snapshot, wished, preferences))
-                     if kept_item(self.data, snapshot, row.entry.record) is None
+                     if member(row.entry.record) not in refused
+                     and kept_item(self.data, snapshot, row.entry.record) is None
                      and self.allowed(Release(row.entry.record.box, row.entry.record.position), snapshot)), None)
 
     def no_room(self, snapshot):

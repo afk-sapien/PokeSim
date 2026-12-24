@@ -15,8 +15,7 @@ def journey(policy, snapshot, Goal):
         if not snapshot.event('EVENT_SOLVED_' + name + '_PUZZLE'):
             cave = policy.data.map_ids['UNION_CAVE_B1F']
             if name == 'OMANYTE' and snapshot.map == cave:
-                stones = policy.nav.objects.setdefault(cave, {})
-                stones.update({index: (x, y) for index, x, y in snapshot.objects})
+                stones = {**policy.nav.objects.get(cave, {}), **{index: (x, y) for index, x, y in snapshot.objects}}
                 index = next(i for i, obj in enumerate(policy.data.maps[cave]['objects'], 1)
                              if obj['sprite'] == 'SPRITE_BOULDER')
                 x, y = stones.get(index, (7, 10))

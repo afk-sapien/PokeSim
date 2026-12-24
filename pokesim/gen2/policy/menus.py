@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ...runtime.supervision import REFUSED_SHORTCUT
-from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Buy, Release, Remedy, Storage, block_key
+from ..menus import MAX_STEPS, RADIO_MAX_STEPS, SLOT_MAX_STEPS, Buy, Release, Remedy, Storage, block_key, drop_menu
 
 
 class MenuPart:
@@ -18,23 +18,33 @@ class MenuPart:
         if menu is not self.menu_ref:
             self.menu_ref, self.menu_steps = menu, 0
             box = getattr(snapshot, 'active_box', None)
-            if hasattr(menu, 'key') and self.blocked.get(block_key(menu, box), -1) > self.clock:
-                # The game refused this shortcut recently, so it is not tried again yet.
-                return self.refused(f'The game keeps refusing the {name} shortcut')
-            from ..release import may_release
-            if isinstance(menu, Release) and not may_release(self, snapshot, menu.box, menu.position):
-                # The one release rule refuses it, as a team member or a Keep, so it waits as a refused shortcut.
-                self.block(menu, box)
-                self.menu = None
-                return self.refused('A release chose a Pokémon the PC values keep')
+            if (hasattr(menu, 'key') and getattr(menu, 'phase', None) != 'exit'
+                    and self.blocked.get(block_key(menu, box), -1) > self.clock):
+                # The game refused this shortcut recently, so it is not tried again yet. One a save caught on its
+                # way out still leaves its menus, and a release caught at its question backs out.
+                self.refused(f'The game keeps refusing the {name} shortcut')
+                drop_menu(self)
+                if self.menu is not menu:
+                    return None
+        # What gives a Pokémon up for good is asked again before every press, the confirming one included,
+        # against the plan this step just asked for (_step).
+        from ..release import may_release
+        if (isinstance(menu, Release) and menu.giving_up(snapshot)
+                and not may_release(self, snapshot, menu.box, menu.position)):
+            # The one release rule refuses it, as a team member or a Keep, so it waits as a refused shortcut.
+            self.block(menu, getattr(snapshot, 'active_box', None))
+            menu.back_out()
+            self.refused('A release chose a Pokémon the PC values keep')
         from ..npc_trades import Trade, kept_back
         if isinstance(menu, Trade) and kept_back(self, snapshot, menu):
-            menu.leave()
+            menu.back_out()
         self.menu_steps += 1
         limit = self.MENU_STEP_LIMITS.get(name, self.MENU_STEP_LIMIT)
         if self.menu_steps > limit:
             self.fail(f'The {name} menu task made no progress after {limit} steps')
-            return None
+            if self.menu is not menu:
+                return None
+            self.menu_steps = 0
         button = menu.step(snapshot, mem)
         failure = getattr(menu, 'failure', '')
         if failure:

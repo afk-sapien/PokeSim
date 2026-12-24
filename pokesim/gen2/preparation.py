@@ -4,7 +4,7 @@ from ..trade.preferences import TWIN, answers, apply, stamped, tagged
 from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
-from .menus import ChangeBox, Give, Release, Remedy, Storage, Take
+from .menus import ChangeBox, Give, Release, Remedy, Storage, Take, asks_to_give_up, drop_menu, gives_up
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
@@ -145,6 +145,9 @@ class Preparation:
         self.center = None
         self.claimed = False
         self.released = None
+        # The spares the plan kept while their release was open (ledger.member). Named by who they are, since a
+        # release moves every later row of its box.
+        self.refused = []
         self.reviving = False
         # Where the preparation last made progress, and the frame it got there.
         self.still = None
@@ -153,7 +156,10 @@ class Preparation:
         if not self.claimed:
             # Preparation owns the screen and the party until it hands the adventure back. A
             # policy menu left half finished here would resume later with stale party slots.
-            self.emu.policy.menu = None
+            # A release or an in-game trade backs out here first, since the talk presses below could answer YES.
+            policy = self.emu.policy
+            drop_menu(policy)
+            self.menu, policy.menu = policy.menu, None
             self.claimed = True
         try:
             return self.advance(snapshot)
@@ -162,24 +168,32 @@ class Preparation:
             # preparation never leaves the run paused with nothing to resume it.
             self.state.update(phase='failed', error=str(error) or 'No safe PC storage operation is available')
             self.emu.store.set(KEY, self.state)
-            self.emu.preparation = None
-            self.menu = None
+            self.hand_back()
             self.emu.policy.on_restore()
             return Action(None, 0, 1)
+
+    def hand_back(self):
+        """End the preparation. The policy takes over a release that is still open and backs it out."""
+        menu, self.menu = self.menu, None
+        if gives_up(menu):
+            self.emu.policy.menu = menu
+            drop_menu(self.emu.policy)
+        self.emu.preparation = None
 
     def make_room(self, snapshot):
         """A menu that opens a box with a free slot, or releases one safe spare when every box is full."""
         box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
         if box is not None:
             return ChangeBox(box)
+        from .ledger import member
         from .release import may_release
-        spare = self.emu.policy.trade_spare(snapshot, self.state.get('protect', ()), self.state.get('wished', ()))
+        spare = self.emu.policy.trade_spare(snapshot, self.state.get('protect', ()), self.state.get('wished', ()), self.refused)
         if spare is None or not may_release(self.emu.policy, snapshot, spare.box, spare.position):
             raise ValueError(FULL)
         if spare.box != snapshot.active_box:
             return ChangeBox(spare.box)
         self.released = spare
-        return Release(spare.box, spare.position, [spare.species, spare.trainer_id, list(spare.dvs)])
+        return Release(spare.box, spare.position, member(spare))
 
     def announce(self, snapshot):
         """Log the spare the PC let go once it has left its box."""
@@ -295,7 +309,21 @@ class Preparation:
             raise ValueError('Cable Club preparation stopped making progress')
         policy.nav.regions.observe(snapshot.map, policy.nav.collision(snapshot, emu.pb.memory))
         policy.nav.observe(snapshot)
+        if asks_to_give_up(self.menu, snapshot):
+            return Action('b', 8, 32)
         if self.menu:
+            if isinstance(self.menu, Release) and self.menu.giving_up(snapshot):
+                # The policy does not plan during a preparation, so the plan is asked here before every press
+                # that could let the spare go. No decision follows from it, so nothing it writes stays.
+                from .collection import undone
+                from .release import may_release
+                with undone(policy):
+                    policy.memory, policy.clock, policy.ballot = emu.pb.memory, emu.play_clock.frames, None
+                    policy.journey(snapshot, mem)
+                    allowed = may_release(policy, snapshot, self.menu.box, self.menu.position)
+                if not allowed:
+                    self.refused.append(self.menu.member)
+                    self.menu.back_out()
             button = self.menu.step(snapshot, mem)
             if button:
                 return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
