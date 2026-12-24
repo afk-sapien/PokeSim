@@ -318,12 +318,13 @@ class Emulator(EmulatorBase):
 
     def progress_status(self):
         """The status page's progress line (Supervisor.progress)."""
+        from .policies.progression import BOSS_TABLE
         guard = getattr(self, 'loop_guard', None)
         return self.supervisor.progress(
             getattr(self, 'stall', None), self.play_clock.frames, time.time(),
             achievement=getattr(self, 'last_achievement', None), held=self.paused or self.manual_mode,
             loop=guard and guard.reason, glitched=self.invalid_frame is not None, last_reload=self.last_reload,
-            mode=self.policy.details().get('action', ''))
+            mode=self.policy.details().get('action', ''), bosses=BOSS_TABLE)
 
     # ---------------- internals ----------------
     def _restore_first_valid(self, paths):

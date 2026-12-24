@@ -613,7 +613,8 @@ def gate_rung(args):
                                seed=args.seed, reseed_goals=True, lead_in=0, randomizer=code, fair_wild_dvs=None)
     result = run_one(audit, watch)
     summary = {'ladder': args.ladder.name, 'rung': args.rung, 'seed': args.seed, 'randomizer': code,
-               'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall, **shares(result),
+               'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall,
+               'loops': watch.watch.loops if watch.watch else [], **shares(result),
                'story': result['story'], 'invariants': result['invariants']}
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
     return 0

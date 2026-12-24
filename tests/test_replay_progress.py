@@ -338,12 +338,12 @@ def test_one_quiet_stretch_is_one_alarm():
 
 def test_rebuilt_level_gains_count_inside_the_band(tmp_path):
     grew = lambda ts, name, level: (ts, 'level', f'{name} grew to level {level}', '')
-    events = [grew(T0, 'CHARMANDER', 22), grew(T0 + 10, 'CHARMANDER', 23), grew(T0 + 20, 'CHARMANDER', 24),
+    events = [grew(T0, 'CHARMANDER', 23), grew(T0 + 10, 'CHARMANDER', 24), grew(T0 + 20, 'CHARMANDER', 25),
               (T0 + 30, 'blackout', 'Blacked out', '', 'Pewter Gym'),
-              grew(T0 + 40, 'CHARMANDER', 25), grew(T0 + 50, 'CHARMANDER', 25), grew(T0 + 60, 'PIDGEY', 4),
-              (T0 + 70, 'badge', 'Beat Brock! Got the Boulder Badge', ''), grew(T0 + 80, 'CHARMANDER', 26)]
+              grew(T0 + 40, 'CHARMANDER', 26), grew(T0 + 50, 'CHARMANDER', 26), grew(T0 + 60, 'PIDGEY', 4),
+              (T0 + 70, 'badge', 'Beat Brock! Got the Boulder Badge', ''), grew(T0 + 80, 'CHARMANDER', 27)]
     rows = rebuild(load(store(tmp_path / 'adv', events=events)), Axis([], 'wall'))
-    # Brock's target is 23 and a loss to him raises it. A reload's repeat and a Pokémon far under the
+    # Brock's target is 24 and a loss to him raises it. A reload's repeat and a Pokémon far under the
     # party's best are not progress, and after the badge the next boss's band counts.
     assert [(r.kind, r.net) for r in rows if r.kind in ('level', 'improve')] == [
         ('improve', 1), ('improve', 1), ('level', 0), ('improve', 1), ('level', 0), ('level', 0), ('improve', 1)]

@@ -657,6 +657,32 @@ def test_gen2_progress_counts_what_the_runtime_stall_watch_counts():
     assert watch.observe(gen2_snapshot(valid=False)) == ([], False)
 
 
+@pytest.mark.parametrize('generation', (1, 2))
+def test_the_watch_counts_a_loss_loop_and_never_ends_the_run_on_it(generation, monkeypatch):
+    from types import SimpleNamespace
+    from pokesim import emulator, scenarios
+    from pokesim.gen2 import emulator as gen2_emulator
+    fight = {'boss': 'volcano', 'down': False}
+    attempt = lambda *args: (fight['boss'], fight['down'])  # noqa: E731
+    monkeypatch.setattr(emulator, 'boss_attempt', attempt)
+    monkeypatch.setattr(gen2_emulator, 'boss_attempt', attempt)
+    run = SimpleNamespace(data=None, history={}, frame=0, policy=SimpleNamespace(in_league=None, collection={}))
+    watch = (scenarios.Gen1Watch if generation == 1 else scenarios.Gen2Watch)(run)
+    for loss in range(1, 8):
+        fight['down'] = False
+        watch.note_loss(gen2_snapshot())
+        run.frame += 36000
+        fight['down'] = True
+        watch.note_loss(gen2_snapshot())
+        # The same blackout read again is one loss.
+        watch.note_loss(gen2_snapshot())
+        assert len(watch.loops) == (loss >= 6)
+    assert watch.loops == ['Lost to volcano 6 times in 50 game minutes.'] and watch.loop is None
+    # A reload keeps the losses, as live does.
+    watch.reset()
+    assert len(watch.loops) == 1 and watch.losses.losses == {'volcano': [252000]}
+
+
 def test_gen2_marks_the_experience_the_training_trainee_gains():
     """A stuck training walk's scenario ends on its trainee's experience (until: experience). A partner's
     experience is no mark, and neither is any member's without a training project."""

@@ -1198,6 +1198,7 @@ class Emulator(EmulatorBase):
     def status(self):
         from ..pcvalue import boxes_full
         from ..stall_truth import observe_help
+        from .readiness import BOSS_TABLE
         from .release import room
         from ..progress_events import paged, trained
         # The same help request and progress line as Red, Blue and Yellow (Supervisor.help_request).
@@ -1219,7 +1220,7 @@ class Emulator(EmulatorBase):
                     battle=same_battle.of(self).refused, **shared)),
                 'progress': self.supervisor.progress(
                     self.stall, frames, time.time(), achievement=self.last_achievement, glitched=self.invalid_frame is not None,
-                    last_reload=self.last_reload, mode=self.policy.mode, **shared)}
+                    last_reload=self.last_reload, mode=self.policy.mode, bosses=BOSS_TABLE, **shared)}
 
     def _pc_value_text(self, snapshot, mon):
         """The PC value breakdown of a boxed Pokémon a release is about to take, for its journal entry."""

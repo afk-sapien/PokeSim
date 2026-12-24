@@ -448,6 +448,14 @@ class Watchdog:
                 f'progress:{aid}', 'no_progress',
                 f'{name} has made no progress for {duration(quiet * 60)} of play. It is still playing in {place}.',
                 now, aid, f'{name} is making progress again.')
+        losing = progress.get('losing')
+        if isinstance(losing, dict) and number(losing.get('game_minutes')):
+            # Each run at the leader gains levels, so the quiet clock never sees this. The game plays on.
+            found[f'losing:{aid}'] = Problem(
+                f'losing:{aid}', 'losing',
+                f"{name} has lost to {losing.get('leader')} {losing.get('losses')} times in "
+                f"{duration(losing['game_minutes'] * 60)} of play. It is still playing.",
+                now, aid, f'{name} is no longer losing to the same leader.')
         help_request = status.get('help_request')
         if isinstance(help_request, dict):
             reason = str(help_request.get('reason') or 'It needs a hand').rstrip('.')
