@@ -410,6 +410,12 @@ class Navigator:
             return
         source, direction, started = self.attempt
         if interrupted:
+            # A trainer can stop the player right after the step. One tile the way it was pressed still shows
+            # that the step is open. A script or a warp moves the player another way.
+            dx, dy = DIRS[direction]
+            if pos == (source[0], source[1] + dx, source[2] + dy):
+                self.blocked.pop((source, direction), None)
+                self.failures.pop((source, direction), None)
             self.attempt = None
             return
         if pos != source:
