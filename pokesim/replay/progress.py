@@ -35,6 +35,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from pokesim import config, progress_events, state
+from pokesim.planning.league import LEAGUE
 from pokesim.progress_events import HOUR, JOURNAL, NET
 from pokesim.runtime.achievement import Achievements, durable
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT, ProgressLedger
@@ -315,12 +316,14 @@ class Readiness:
         return self.lost
 
     def waits(self):
-        """The losses to each gym leader, as losses.Losses.waits keeps them. A leader beaten is not fought again."""
-        return {key: {'losses': lost} for key, lost in self.lost.items() if not self.table.row(key).league}
+        """The losses in a row to each gym leader, as losses.Losses.waits keeps them. The League has no waits."""
+        return {key: {'losses': lost} for key, lost in self.lost.items() if key != LEAGUE}
 
     def entry(self, entry):
         if entry.type == 'badge' and (match := BADGE.search(entry.title)):
-            self.badges |= self.bits.get(match[1].lower(), 0)
+            bit = self.bits.get(match[1].lower(), 0)
+            self.badges |= bit
+            self.lost.pop(next((row.key for row in self.table.rows if bit and row.badge == bit), None), None)
         elif entry.type == 'champion':
             self.hall_of_fame += 1
         elif entry.type == 'blackout' and (row := self.table.room(self.room(entry.map))) is not None:

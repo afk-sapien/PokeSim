@@ -263,8 +263,6 @@ class StrategicPolicy(Policy):
         # The TM trip under way (_commit_purchase), which a save keeps, and the frame of its last step.
         self.tm_plan = None
         self.tm_frame = None
-        # Whether the blackout on screen is noted as a loss, which its many decisions note once.
-        self.blacked_out = False
         # The badges the losses in a row were last cleared for.
         self.cleared_badges = None
         self.on_restore()
@@ -604,11 +602,10 @@ class StrategicPolicy(Policy):
                                                  and (bool(s.in_battle) or kind == 'overworld' and pos in self.goal.targets)))
         self.pickups.observe(s, self.clock)
         self.catch_watch.observe(s, mem)
-        if any(p.hp for p in s.party):
-            self.blacked_out = False
-        elif s.in_battle and s.party and not self.blacked_out:
-            self.blacked_out = True
+        if s.in_battle and s.party and not any(p.hp for p in s.party):
             self.note_boss_loss(s)
+        elif not s.in_battle and any(p.hp for p in s.party):
+            self.losses.battle_over()
         if s.badges != self.cleared_badges:
             self.cleared_badges = s.badges
             for key in self.losses.waits():
@@ -1354,7 +1351,12 @@ class StrategicPolicy(Policy):
             self.reason = f'Teach {MOVES[HM_ITEM_MOVES[ITEMS[hm]]]["name"].title()} once the HM can be used'
             return self._recover(s)
         if (WORLD.get(s.map, {}).get('name', '').endswith('Gym') or in_league) and not goal.key.startswith(('heal', 'restock', 'collect_', 'train_', 'catch_', 'party_', 'teach_')):
-            target = self.readiness.get('lead', 0)
+            matchups = self.readiness
+            if waits.due(self.losses, goal.key):
+                # The member a wait trained leads against the moves it was chosen by.
+                bit, = BOSS_TABLE.row(goal.key).scores
+                matchups = readiness(s, bit, real=True)
+            target = matchups.get('lead', 0)
             if target and target < len(s.party) and s.party[target].hp:
                 actions = self._reorder(s, target, 'Lead with the best available matchup')
                 if actions:

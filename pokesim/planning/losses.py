@@ -161,12 +161,25 @@ class Losses:
         """Forget the losses in a row to ``key`` and the wait before it."""
         self._write(WAITS, {other: record for other, record in self.waits().items() if other != key})
 
+    def battle_over(self):
+        """The team stands outside a battle with HP, so the next loss is a new one."""
+        waits = self.waits()
+        if any('counted' in record for record in waits.values()):
+            self._write(WAITS, {key: {name: value for name, value in record.items() if name != 'counted'}
+                                for key, record in waits.items()})
+
     def note(self, key, level, ace=None, in_a_row=False):
         """Remember a loss to ``key`` by a team whose best fighter had ``level``. With ``in_a_row`` it also counts
-        toward the waits (planning/waits.py) and ends the one before it."""
+        toward the waits (planning/waits.py) and ends the one before it.
+
+        Every decision of a blackout notes its loss, and so does the guard that gives up on a battle, before
+        each reload or hold. The levels only rise, and the count takes one per battle: a counted loss is
+        marked in the store until the battle is over (battle_over)."""
         if in_a_row:
             waits = self.waits()
-            self._write(WAITS, {**waits, key: {'losses': waits.get(key, {}).get('losses', 0) + 1}})
+            record = waits.get(key, {})
+            if not record.get('counted'):
+                self._write(WAITS, {**waits, key: {'losses': record.get('losses', 0) + 1, 'counted': True}})
         aces = self.aces()
         if ace is not None and ace > aces.get(key, -1):
             aces[key] = ace

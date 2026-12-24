@@ -21,8 +21,8 @@ from test_strategy import flags, mon
 TACKLE, HARDEN = 33, 106
 
 
-def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
-    """One overworld step toward the boss goal ``story``, as (goal key, slot moved to the lead).
+def step_before(monkeypatch, party, story, badges, lost=None, trained=None, at=('VIRIDIAN_CITY', 20, 20)):
+    """One overworld step at ``at`` toward the boss goal ``story``, as (goal key, slot moved to the lead).
 
     ``lost`` is the level an earlier try there lost at, and ``trained`` a training goal in place of the real one."""
     policy = StrategicPolicy(1)
@@ -32,7 +32,8 @@ def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
     if trained is not None:
         monkeypatch.setattr(strategic, 'boss_training', lambda *args: trained)
     shortcuts = Recorder.on(policy)
-    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=badges, party=party)
+    here, x, y = at
+    s = snap(map=MAPS[here], x=x, y=y, frame=1000, badges=badges, party=party)
     policy.observed_map = s.map
     policy.step(PolicyContext(s, 0, policy.mem))
     moved = [machine.first for machine in shortcuts.started if machine.kind == 'reorder_party']

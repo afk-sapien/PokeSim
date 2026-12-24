@@ -5,9 +5,9 @@ import sqlite3
 import pytest
 
 from pokesim import config
-from pokesim.replay.progress import (Axis, Episode, Flag, LedgerChecks, Replayed, Row, Status, alarms, connect,
-                                     ground_truth, ledger_score, load, main, rebuild, reclassified, replay, score,
-                                     segments, shadow_ledger, stored_rows)
+from pokesim.replay.progress import (Axis, Episode, Flag, LedgerChecks, Readiness, Replayed, Row, Status, alarms,
+                                     connect, ground_truth, ledger_score, load, main, rebuild, reclassified, replay,
+                                     score, segments, shadow_ledger, stored_rows)
 from pokesim.progress_events import HOUR
 from pokesim.runtime.ledger import INTERVAL, LAST_RUNG, LIMIT
 from pokesim.runtime.reload import FRAMES_PER_SECOND
@@ -358,6 +358,21 @@ def test_from_the_third_loss_to_a_leader_a_low_fighter_counts_too(tmp_path):
         (T0 + 70, None, 'level', 6, 0, 0, 'train_volcano', 'b', 31),
     ])
     assert [r.net for r in reclassified(load(folder), Axis([], 'wall'))][1:] == [0, 1, 0]
+
+
+def test_a_badge_ends_the_losses_in_a_row_and_the_league_has_no_waits(tmp_path):
+    lost = [(T0 + n, 'blackout', 'Blacked out', '', place) for n, place in enumerate(
+        ['Cinnabar Gym', 'Cinnabar Gym', "Lance's Room"])]
+    won = (T0 + 5, 'badge', 'Beat Blaine! Got the Volcano Badge', '')
+    tracker = Readiness(False)
+    for entry in load(store(tmp_path / 'adv', events=[*lost, won])).events:
+        if entry.type == 'badge':
+            assert tracker.waits() == {'volcano': {'losses': 2}}
+        tracker.entry(entry)
+    assert tracker.waits() == {}
+    # Lance's Room raises the League's bar as before, and a training gain reads both.
+    assert tracker.levels() == {'league': 1}
+    assert tracker.gain('a', 60, 'train_league', 6) == 'level'
 
 
 def test_reclassified_rows_use_the_band_and_the_goal(tmp_path):

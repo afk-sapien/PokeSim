@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pokesim.emulator import Emulator
 from pokesim.planning import league, waits
 from pokesim.planning import readiness as oracle
 from pokesim.planning.losses import Losses
@@ -13,8 +14,10 @@ from pokesim.policies.errands import Heal
 from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training, gain_band, power, rest_first
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.runtime.policy import PolicyContext
+from pokesim.runtime.supervision import NEVER_ENDED
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS, MOVES, SPECIES
+from test_battle_reload_repeat import red
 from test_boss_losses import HARDEN, step_before
 from test_events import snap
 from test_screen import fake_mem
@@ -47,7 +50,8 @@ def scores(monkeypatch):
             if real:
                 score = given.get(('real', p.nick), score)
             rows.append({'index': i, 'score': score // (1 if p.hp * 2 > p.max_hp else 2)})
-        return {'score': max((row['score'] for row in rows), default=0), 'members': rows, 'lead': 0}
+        best = max(rows, key=lambda row: row['score'])
+        return {'score': best['score'], 'members': rows, 'lead': best['index']}
     monkeypatch.setattr(progression, 'readiness', readiness)
     return given
 
@@ -61,6 +65,7 @@ def lose(losses, level=53, times=1):
     s = before((member('TOP', level),), here='CINNABAR_GYM')
     for _ in range(times):
         league.note_loss(BOSS_TABLE, losses, 'volcano', s.map, s, power)
+        losses.battle_over()
     return losses
 
 
@@ -240,16 +245,84 @@ def test_an_owner_restart_keeps_the_store_and_forgets_the_old_games_losses(score
     store.close()
 
 
-def test_one_blackout_is_one_loss_however_many_decisions_it_lasts(monkeypatch):
-    policy, noted = StrategicPolicy(1), []
-    monkeypatch.setattr(policy, 'note_boss_loss', noted.append)
-    party = (member('TOP', 53), member('WATER', 41))
-    down = tuple(replace(mon, hp=0) for mon in party)
-    for in_battle, team in ((2, party), (2, down), (2, down), (2, down), (0, party), (2, party), (2, down), (2, down)):
-        s = snap(map=MAPS['CINNABAR_GYM'], x=3, y=5, badges=63, in_battle=in_battle, party=team)
-        policy.observed_map = s.map
-        policy.step(PolicyContext(s, 0, fake_mem({})))
-    assert len(noted) == 2
+TEAM = (member('TOP', 53), member('WATER', 41))
+DOWN = tuple(replace(mon, hp=0) for mon in TEAM)
+
+
+def gym_step(policy, party, in_battle=2, here='CINNABAR_GYM', badges=63):
+    """One decision in a leader's gym."""
+    s = snap(map=MAPS[here], x=3, y=5, badges=badges, in_battle=in_battle, party=party)
+    policy.observed_map = s.map
+    policy.step(PolicyContext(s, 0, fake_mem({})))
+    return s
+
+
+def lost(policy, key='volcano'):
+    return policy.losses.waits().get(key, {}).get('losses', 0)
+
+
+def test_one_blackout_is_one_loss_however_many_decisions_it_lasts():
+    policy = StrategicPolicy(1)
+    for in_battle, party, count in ((2, TEAM, 0), (2, DOWN, 1), (2, DOWN, 1), (0, DOWN, 1), (0, TEAM, 1), (2, TEAM, 1),
+                                    (2, DOWN, 2), (2, DOWN, 2)):
+        gym_step(policy, party, in_battle)
+        assert lost(policy) == count
+
+
+def test_a_goal_that_catches_up_during_a_blackout_gets_its_loss():
+    # A save restored in Misty's gym can still hold an older goal while the last member faints.
+    policy = StrategicPolicy(1)
+    for key in ('thunder', 'cascade', 'cascade'):
+        policy.goal = SimpleNamespace(key=key, title='', targets=())
+        gym_step(policy, DOWN, here='CERULEAN_GYM', badges=1)
+    assert policy.losses.levels()['cascade'] == 53 and lost(policy, 'cascade') == 1
+
+
+def test_a_worker_resumed_in_a_blackout_does_not_count_it_again(tmp_path):
+    store = Store(tmp_path)
+    for _ in range(2):
+        policy = StrategicPolicy(1)
+        store.attach(policy, 1)
+        gym_step(policy, DOWN)
+        assert lost(policy) == 1
+    gym_step(policy, TEAM, 0)
+    gym_step(policy, DOWN)
+    assert lost(policy) == 2
+    store.close()
+
+
+@pytest.mark.parametrize('party', [TEAM, DOWN])
+def test_a_battle_the_guard_gives_up_on_is_one_loss_through_every_hold(monkeypatch, party):
+    emu, _, bundles = red(monkeypatch, MAPS['CINNABAR_GYM'])
+    for _ in range(4):
+        emu.snapshot = gym_step(emu.policy, party)
+        Emulator._unstick(emu, 0, NEVER_ENDED)
+        assert lost(emu.policy) == 1
+    assert emu.supervisor.stalled and bundles
+    # The battle ends in a blackout after all, which is the same loss.
+    gym_step(emu.policy, DOWN)
+    assert lost(emu.policy) == 1
+    gym_step(emu.policy, TEAM, 0)
+    gym_step(emu.policy, DOWN)
+    assert lost(emu.policy) == 2
+
+
+def test_the_real_moves_choose_the_lead_in_the_gym_from_the_third_loss(scores, monkeypatch):
+    # The guessed moves put the other member in front of the one the wait had trained.
+    scores.update({'WATER': 39, 'OTHER': 90, ('real', 'WATER'): 80, ('real', 'OTHER'): 3})
+    party = (member('WATER', 41), member('OTHER', 40))
+    monkeypatch.setattr(strategic, 'readiness', progression.readiness)
+    monkeypatch.setattr(StrategicPolicy, '_boss_check', lambda *args: None)
+
+    def lead(times):
+        losses = lose(Losses(), 41, times)
+        if times == 3:
+            losses.keep_wait('volcano', {'who': waits.who(party[0]), 'level': 36})
+        monkeypatch.setattr(strategic, 'Losses', lambda store=None: losses)
+        monkeypatch.setattr(strategic, 'boss_training', lambda *args: None)
+        return step_before(monkeypatch, party, BLAINE, 63, at=('CINNABAR_GYM', 3, 5))
+    assert lead(2) == ('volcano', 1)
+    assert lead(3) == ('volcano', 0)
 
 
 def test_the_choice_is_dropped_when_its_member_leaves_or_can_no_longer_train(scores):
