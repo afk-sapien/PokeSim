@@ -248,7 +248,7 @@ def challenges(table, goal):
 
 
 def check(table, owner, goal, fighters, reachable, *, where, inside, champion, center, treatment, title, names,
-          quiet=False):
+          quiet=False, rest=False):
     """The boss check before ``goal`` (boss.py): READY, HEAL or UNREADY, and the journal rows it writes.
 
     A party with a Pokémon under half its HP or its strong attacks' PP heals first when a nurse can
@@ -258,18 +258,24 @@ def check(table, owner, goal, fighters, reachable, *, where, inside, champion, c
     trips. Between the rooms of a rematch, with the League won before (``champion``), every lap can go in
     unready, so its row is low and kept off the feed. ``title`` and ``names`` give the goal's title and
     the party's names for the journal. A ``quiet`` check writes nothing and leaves a finished heal trip
-    to be written by the next."""
+    to be written by the next. ``rest`` says only the party's wounds keep it from this boss, so it heals
+    first (Gate.decide). That goal stays guarded after the nurse even when it names a step on the way, like
+    the doors in Blaine's gym. Otherwise each heal would start the trips over, and a party hurt on every
+    walk would never go in."""
     gate = getattr(owner, 'boss_gate', None)
     if gate is None:
         gate = owner.boss_gate = Gate()
-    key = goal.key if challenges(table, goal) else None
+    if rest:
+        gate.rested = goal.key
+    key = goal.key if goal is not None and (challenges(table, goal) or goal.key == gate.rested) else None
     supply = key is not None and inside and treatment()
     # Nothing restores PP inside the League, and run counts a postgame run's attacks at full PP. So at
     # a Pokémon Center before that run, a party short of full heals first, not only one under half. A
     # Gold Typhlosion walked in from the Indigo Plateau Center with Earthquake at 8 of 10 and
     # Flamethrower at 12 of 15, which the half rule calls ready.
     full = key in table.rematches and center
-    verdict = gate.decide(key, fighters, reachable, where=where, center=center, supply=supply, full=full)
+    verdict = gate.decide(key, fighters, reachable, where=where, center=center, supply=supply, full=full,
+                          rest=rest)
     rows = []
     if verdict == UNREADY and not quiet and gate.note():
         low = {'priority': 1, 'notable': False} if inside and champion else {}

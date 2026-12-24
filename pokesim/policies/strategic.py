@@ -22,7 +22,7 @@ from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner,
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
                           boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          story_goal)
+                          rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
@@ -671,7 +671,8 @@ class StrategicPolicy(Policy):
             self._bag_full_wait(base)
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
             # Training for the next boss is the enabler the story goal needs.
-            trained = boss_training(s, base, self.losses)
+            # A boss heal trip under way found its nurse when it started.
+            trained = boss_training(s, base, self.losses, lambda: self.boss_gate.healing or self._nurse_in_reach(s))
             if trained:
                 choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
         if self.collection.project and s.map not in LEAGUE:
@@ -1028,18 +1029,21 @@ class StrategicPolicy(Policy):
             return
         league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), s.map, s, power)
 
+    def _nurse_in_reach(self, s):
+        """Whether the walk reaches a Pokémon Center. It searches the map, so ask only when the answer counts."""
+        return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(healing_goal(s).targets) is not None
+
     def _boss_check(self, s, goal, in_league):
         """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal."""
-        def reachable():
-            if in_league:
-                return False
-            targets = healing_goal(s).targets
-            return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(targets) is not None
         verdict, rows = league.check(
-            BOSS_TABLE, self, goal, fighters(s.party), reachable, where=s.map, inside=in_league,
-            champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
-            treatment=lambda: league_treatment(s.party, s.items) is not None, title=lambda: goal.title,
-            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
+            BOSS_TABLE, self, goal, fighters(s.party), lambda: not in_league and self._nurse_in_reach(s),
+            where=s.map, inside=in_league, champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
+            treatment=lambda: league_treatment(s.party, s.items) is not None,
+            # A step on the way to a leader, like the doors in Blaine's gym, is written under the leader's name.
+            title=lambda: goal.title if league.challenges(BOSS_TABLE, goal)
+            else f'Challenge {BOSS_TABLE.row(goal.key).name}',
+            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party],
+            rest=rest_first(s, getattr(goal, 'key', None), self.losses))
         self.heal.before_boss = verdict == boss.HEAL
         self.collection.activity_events.extend(rows)
         return verdict

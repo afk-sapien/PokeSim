@@ -7,13 +7,13 @@ from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
-from .team import readiness
+from .team import readiness, rested
 
 from .. import story
 from ..game_data import current_variant
 from ..planning import league
 from ..planning.losses import ace_slot
-from ..planning.readiness import LOSS, PARTNER, band
+from ..planning.readiness import LOSS, MATCHUP, PARTNER, band
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set, object_hidden
 
 
@@ -309,7 +309,25 @@ def story_loss(s, key, losses):
                  and row['key'] not in BOSS_TABLE.goals and open_row(s, row['key'])), key)
 
 
-def boss_training(s, goal, losses):
+def boss_plan(s, key, losses):
+    """The training the goal ``key`` asks of the party as it stands (planning/league.training), or None."""
+    return league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
+
+
+def rest_first(s, key, losses):
+    """Whether only its wounds keep the party from the gym goal ``key``: its matchup score is too low now and
+    would be enough once a nurse restored it.
+
+    The score reads HP, status and PP as they are. A Yellow run that was ready for Blaine lost HP to his gym's
+    trainers, dropped under the bar and went off to train for hours. A loss bar reads levels alone, so no
+    heal ends it."""
+    plan = boss_plan(s, key, losses)
+    if plan is None or plan.row is None or plan.row.league or plan.verdict.reason != MATCHUP:
+        return False
+    return boss_plan(replace(s, party=tuple(rested(mon) for mon in s.party)), key, losses) is None
+
+
+def boss_training(s, goal, losses, nurse=None):
     """Training before the boss or story goal ``goal`` (planning/league.training), or None once the team is ready.
 
     A story goal trains to the loss of the story step it leads up to (story_loss). It also trains on the
@@ -319,10 +337,13 @@ def boss_training(s, goal, losses):
     and stood down until the stall watch fired.
 
     Training to a loss bar waits on the best fighter's level alone, so that fighter leads. Training for a
-    matchup also ends once any member's score is enough, so its lead stays as it is."""
+    matchup also ends once any member's score is enough, so its lead stays as it is.
+
+    A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
+    reach. The boss check sends it there, and lets it go in once its heal trips are spent (boss.Gate)."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
-    plan = league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
-    if plan is None:
+    plan = boss_plan(s, key, losses)
+    if plan is None or nurse is not None and rest_first(s, key, losses) and nurse():
         return None
     row, level = plan.row, plan.verdict.target
     if row is None:
