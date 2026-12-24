@@ -149,9 +149,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.05,
+   "waste": 0.0,
    "restock": 0.0,
-   "milestones": 3.0,
+   "milestones": 2.33,
    "story": [
     "kanto",
     "surge",
@@ -175,8 +175,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.06,
-   "restock": 11.72,
+   "waste": 3.34,
+   "restock": 8.27,
    "milestones": 0.67,
    "story": [
     "red"
@@ -186,7 +186,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.59,
+   "waste": 2.37,
    "restock": 0.0,
    "milestones": 1.0,
    "story": [
@@ -266,14 +266,13 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.01,
+   "waste": 0.0,
    "restock": 0.0,
-   "milestones": 3.33,
+   "milestones": 3.0,
    "story": [
     "kanto",
     "surge",
-    "sabrina",
-    "erika"
+    "sabrina"
    ]
   },
   "gold/kanto_entry": {
@@ -293,8 +292,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.86,
-   "restock": 12.27,
+   "waste": 6.03,
+   "restock": 8.61,
    "milestones": 1.0,
    "story": [
     "red"
@@ -544,14 +543,13 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.01,
+   "waste": 0.0,
    "restock": 0.0,
-   "milestones": 3.33,
+   "milestones": 3.0,
    "story": [
     "kanto",
     "surge",
-    "sabrina",
-    "erika"
+    "sabrina"
    ]
   },
   "silver/kanto_entry": {
@@ -571,8 +569,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.42,
-   "restock": 8.56,
+   "waste": 2.97,
+   "restock": 2.99,
    "milestones": 0.67,
    "story": [
     "red"
