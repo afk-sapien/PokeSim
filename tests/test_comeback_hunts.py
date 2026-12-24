@@ -10,7 +10,7 @@ import random
 from dataclasses import replace
 from unittest.mock import Mock
 
-from pokesim.invariants import Repeats
+from pokesim.invariants import Repeats, last_progress_id
 from pokesim.investment import SEARCH_BUDGET
 from pokesim.planning import cost
 from pokesim.planning.arbiter import Candidate, Tier
@@ -330,6 +330,27 @@ def test_the_marathon_comes_early_only_when_no_hunt_is_left():
     assert [projects[option.key]['method'] for option in options] == ['marathon']
     nav.can_cut = False
     assert not finished_draw(c, snapshot, nav)[0]
+
+
+def test_an_early_marathon_that_gained_nothing_sits_out_like_the_hunts():
+    # A finished race stands nothing down, so only the cooldown keeps it from running again at once.
+    c, snapshot, nav = finished_run()
+    _, projects, _ = finished_draw(c, snapshot, nav)
+    c.director.completed.update({str(n): 1 for n in range(4)})
+    nav.can_cut, snapshot = True, replace(snapshot, saffron_open=True)
+    c.repeats = Repeats()
+    c.repeats.dry = dict.fromkeys(projects, 1000)
+    # The store holds no progress row after the race's start.
+    c.repeats.reading = lambda read: 0 if read is last_progress_id else False
+    plan = Goal('collect_plan', 'Plan', 'Plan')
+    started(c.pick(snapshot, nav, random.Random(0), plan))
+    assert c.project['method'] == 'marathon'
+    c.director.finish(c.project, c.clock, True, 'Target reached')
+    c.project, c.clock = None, 900
+    assert c.pick(snapshot, nav, random.Random(0), plan) is None
+    assert c.idle_until == snapshot.frame + marathon.INTERVAL
+    c.clock += marathon.INTERVAL
+    assert c.pick(replace(snapshot, frame=c.idle_until), nav, random.Random(0), plan) is not None
 
 
 def test_a_last_resort_pick_logs_why_and_the_floor_counts_nothing_against_it(caplog):

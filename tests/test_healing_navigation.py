@@ -1,4 +1,5 @@
 """Healing routes avoid disconnected observations and unnecessary dungeon puzzles."""
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -186,7 +187,6 @@ def test_a_started_heal_keeps_its_center_while_it_stays_reachable():
     for start, aside, center in ((west, east, pewter), (east, west, moon)):
         policy = StrategicPolicy(7)
         assert heal_step(policy, start) == center
-        assert heal_step(policy, start) == center
         for state in (aside, start, aside):
             policy.nav.path.clear()
             assert heal_step(policy, state) == center
@@ -204,6 +204,7 @@ def test_a_started_heal_takes_another_center_once_the_way_to_its_own_is_shut():
     silph = MAPS['SILPH_CO_9F']
     policy = StrategicPolicy(7)
     assert heal_step(policy, hurt(silph, 3, 17)) == silph
+    assert policy.heal.center == (silph, 3, 15)
     # The party falls back behind the locked doors.
     assert heal_step(policy, hurt(silph, 21, 11)) == MAPS['SAFFRON_POKECENTER']
 
@@ -212,11 +213,49 @@ def test_a_person_before_the_nurse_does_not_send_a_started_heal_to_another_town(
     center = MAPS['VIRIDIAN_POKECENTER']
     policy, state = StrategicPolicy(7), hurt(center, 3, 4)
     assert heal_step(policy, state) == center
-    assert heal_step(policy, state) == center
     # Two failed steps close both ways to the tile before her for ten seconds.
     policy.nav.blocked.update({((center, 3, 4), 'up'): 1600, ((center, 2, 3), 'right'): 1600})
     policy.nav.path.clear()
     assert heal_step(policy, state) is None
+
+
+def shut_entrance():
+    """A hurt party before Pewter's Center, with the step into the door shut until frame 1640 by a person."""
+    pewter = MAPS['PEWTER_POKECENTER']
+    policy, state = StrategicPolicy(7), hurt(MAPS['PEWTER_CITY'], 13, 26)
+    assert heal_step(policy, state) == pewter
+    policy.nav.blocked[(state.map, state.x, state.y), 'up'] = 1640
+    policy.nav.path.clear()
+    return policy, replace(state, frame=1040), pewter
+
+
+def test_a_heal_walks_again_as_soon_as_the_person_in_its_way_has_moved():
+    # The walk stood down for a game minute and more, long after the way was open again.
+    policy, state, pewter = shut_entrance()
+    start = policy.clock
+    assert heal_step(policy, state) is None and policy.mode == 'no route'
+    policy.clock = start + 599
+    assert policy.no_route_waiting(policy.goal)
+    policy.clock = start + 600
+    assert heal_step(policy, replace(state, frame=1640)) == pewter
+
+
+def test_a_center_with_no_open_way_is_searched_for_once():
+    policy, state, _ = shut_entrance()
+    center = policy.heal.center
+    assert policy.nav.still_reaches(state, center)
+    opened = policy.nav._open_navigation
+    searches = []
+    route, start = opened.route, opened.nearest_start
+    opened.route = lambda *args: searches.append('route') or route(*args)
+    opened.nearest_start = lambda *args: searches.append('timed') or start(*args)
+    for frame in (1060, 1080, 1100):
+        assert policy.nav.still_reaches(replace(state, frame=frame), center)
+    assert not searches
+    # The answer is asked for again once the party moves or a block ends.
+    assert policy.nav.still_reaches(replace(state, y=27, frame=1120), center) and searches
+    searches.clear()
+    assert policy.nav.still_reaches(replace(state, y=27, frame=1640), center) and searches == ['route']
 
 
 def test_a_flight_that_lands_by_another_center_ends_the_walk_to_the_first():

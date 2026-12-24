@@ -73,11 +73,8 @@ class Heal(Errand):
         if not self.latched:
             self.center = None
             return None, None
-        goal, nav = healing_goal(snapshot), policy.nav
-        pos = (snapshot.map, snapshot.x, snapshot.y)
-        if nav.target == frozenset(goal.targets) and any(source == pos for source, _, _ in nav.path):
-            self.center = nav.path[-1][2]
-        if self.center in goal.targets and nav.still_reaches(snapshot, self.center):
+        goal = healing_goal(snapshot)
+        if self.center in goal.targets and policy.nav.still_reaches(snapshot, self.center):
             return replace(goal, targets=(self.center,)), None
         self.center = None
         return goal, None

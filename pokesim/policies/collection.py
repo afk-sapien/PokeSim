@@ -2499,10 +2499,12 @@ class Collection:
                                 None if self.pin is None else self.pin.key)
         options = options or self.last_resort(s, priced, candidates, projects, travel, best_tails, bars, dry, refused)
         if not options and self.marathon_open(s, nav):
-            # With no hunt left either, the marathon comes before its turn.
+            # With no hunt left either, the marathon comes before its turn, unless its last run was dry.
             drawn = len(candidates)
             add(marathon.candidate())
             for project in candidates[drawn:]:
+                if dry is not None and self.clock < dry.get(project['key'], -math.inf) + marathon.INTERVAL:
+                    continue
                 projects[project['key']] = project
                 options = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)]
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
