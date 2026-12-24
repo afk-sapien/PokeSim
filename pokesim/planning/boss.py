@@ -101,11 +101,12 @@ class Gate:
     """The boss check of one policy: TRIPS boss heal trips per leg, and one journal note per unready
     leg.
 
-    A leg runs from the last Pokémon Center visited to the boss while one boss goal stays the goal.
-    Stepping into a different Center starts a new leg with a fresh budget, and a trip that ends there
-    is its first. A trip back to the leg's own Center stays in the leg, so a cave the party cannot
-    cross still stops after TRIPS. The budget also starts again when the goal changes, and when the
-    party is restored outside a boss trip, by a blackout or an ordinary heal.
+    A leg runs from the last Pokémon Center visited to one boss. Stepping into a different Center
+    starts a new leg with a fresh budget, and a trip that ends there is its first. A trip back to the
+    leg's own Center stays in the leg, so a cave the party cannot cross still stops after TRIPS. The
+    budget also starts again before another boss, and when the party is restored outside a boss trip,
+    by a blackout or an ordinary heal. A goal with no boss, such as a pickup on the way, keeps the
+    leg and its count. Otherwise each one would give a hurt party its trips again.
     """
 
     def __init__(self):
@@ -138,7 +139,7 @@ class Gate:
         memo = (key, fighters, where, center, supply, full, rest, self.healing, self.trips)
         if self.memo is not None and self.memo[0] == memo:
             return self.memo[1]
-        if key != self.key:
+        if key is not None and key != self.key:
             self.key, self.trips, self.healing, self.noted = key, 0, False, False
         if center and where != self.leg:
             # A new Center starts a new leg. A boss trip that ends here counts as its first.
@@ -165,6 +166,10 @@ class Gate:
             answer = UNREADY
         self.memo = ((key, fighters, where, center, supply, full, rest, self.healing, self.trips), answer)
         return answer
+
+    def found_center(self, key):
+        """Whether a trip before ``key`` already found a Pokémon Center: one is under way, or all were taken."""
+        return self.healing or self.key == key and self.trips >= TRIPS
 
     def note(self):
         """True once per unready leg, when the journal should say the party went in unready."""

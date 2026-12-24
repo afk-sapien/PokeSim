@@ -69,6 +69,28 @@ def test_a_team_hurt_again_on_every_walk_goes_in_once_its_trips_are_spent(monkey
         assert walk.goal(replace(HURT, hp=HURT.hp - lost)) == 'volcano'
 
 
+def test_spent_trips_answer_for_the_nurse_without_a_map_search(monkeypatch):
+    walk = Walk(monkeypatch)
+    for _ in range(boss.TRIPS):
+        assert walk.goal(HURT) == 'heal'
+        assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
+    monkeypatch.setattr(walk.policy, '_nurse_in_reach', lambda s: pytest.fail('searched'))
+    for lost in range(3):
+        assert walk.goal(replace(HURT, hp=HURT.hp - lost)) == 'volcano'
+
+
+def test_a_side_goal_gives_the_hurt_team_no_new_trips(monkeypatch):
+    walk = Walk(monkeypatch)
+    for _ in range(boss.TRIPS):
+        assert walk.goal(HURT) == 'heal'
+        assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
+    assert walk.goal(HURT) == 'volcano'
+    monkeypatch.setattr(strategic, 'story_goal', lambda *args: Goal('hm_fly', 'Fetch HM02', 'Fly saves walks'))
+    assert walk.goal(HURT) == 'hm_fly'
+    monkeypatch.setattr(strategic, 'story_goal', lambda *args: CHALLENGE)
+    assert walk.goal(HURT) == 'volcano'
+
+
 def test_inside_the_gym_the_hurt_team_carries_on(monkeypatch):
     # The matchup rule never judged a team inside the gym, so only the half rule turns it back there.
     assert Walk(monkeypatch).goal(HURT, 'CINNABAR_GYM') == 'volcano'

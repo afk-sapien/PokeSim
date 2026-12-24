@@ -92,6 +92,52 @@ def test_an_approach_takes_at_most_its_trips_then_goes_in():
     assert gate.decide('lance', fighters(hp=60), lambda: True) == boss.HEAL
 
 
+def test_a_side_goal_on_the_way_does_not_start_the_trips_over():
+    gate, hurt = boss.Gate(), fighters(hp=60)
+    for _ in range(boss.TRIPS):
+        assert gate.decide('red', hurt, lambda: True) == boss.HEAL
+        assert gate.decide('red', fighters(), lambda: True) == boss.READY
+        assert gate.decide(None, fighters(), lambda: True) == boss.READY
+    assert gate.decide('red', hurt, lambda: pytest.fail('searched')) == boss.UNREADY
+    assert gate.note()
+    # The hurt team catches something, then takes the same leg up again, and the journal has its row.
+    assert gate.decide(None, hurt, lambda: True) == boss.READY
+    assert gate.decide('red', hurt, lambda: pytest.fail('searched')) == boss.UNREADY
+    assert not gate.note()
+    # A nurse visited for another reason starts it over, and so does another boss after a side goal.
+    assert gate.decide(None, fighters(), lambda: True) == boss.READY
+    assert gate.decide('red', hurt, lambda: True) == boss.HEAL
+    assert gate.decide(None, hurt, lambda: True) == boss.READY
+    assert gate.decide('lance', hurt, lambda: True) == boss.HEAL
+    assert gate.trips == 1
+
+
+@pytest.mark.parametrize('game', ('gold', 'silver', 'crystal'))
+def test_gen2_gives_every_boss_its_own_trips(game, monkeypatch):
+    from pokesim.gen2.readiness import BOSS_TABLE
+    data = gen2_game(game)
+    mid = data.map_ids['SILVER_CAVE_POKECENTER_1F']
+    nurse = next(obj for obj in data.maps[mid]['objects'] if obj['sprite'] == 'SPRITE_NURSE')
+    policy = gen2_policy(data, monkeypatch, (mid, nurse))
+    hurt, whole = gen2_snapshot(data, 60), gen2_snapshot(data, 180)
+    keys = sorted(BOSS_TABLE.goals)
+    assert len(keys) > 8
+    for key in keys:
+        policy.goal = SimpleNamespace(key=key, label=f'Challenge {key}')
+        for _ in range(boss.TRIPS):
+            assert healing(policy, hurt) is not None, key
+            assert healing(policy, whole) is None, key
+        assert healing(policy, hurt) is None, key
+        policy.goal = SimpleNamespace(key='catch', label='Catch something')
+        healing(policy, replace_hp(hurt, 100))
+        policy.goal = SimpleNamespace(key=key, label=f'Challenge {key}')
+        assert healing(policy, hurt) is None, key
+
+
+def replace_hp(snapshot, hp):
+    return SimpleNamespace(**vars(snapshot) | {'party': (gen2_mon(hp, (15, 15, 30, 20)),)})
+
+
 def trip(gate, key, cave, center):
     """One boss heal trip from ``cave`` to the Center ``center``, and the verdict once it is done."""
     assert gate.decide(key, fighters(hp=60), lambda: True, where=cave) == boss.HEAL

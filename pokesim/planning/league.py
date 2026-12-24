@@ -260,8 +260,7 @@ def check(table, owner, goal, fighters, reachable, *, where, inside, champion, c
     the party's names for the journal. A ``quiet`` check writes nothing and leaves a finished heal trip
     to be written by the next. ``rest`` says only the party's wounds keep it from this boss, so it heals
     first (Gate.decide). That goal stays guarded after the nurse even when it names a step on the way, like
-    the doors in Blaine's gym. Otherwise each heal would start the trips over, and a party hurt on every
-    walk would never go in."""
+    the doors in Blaine's gym, so the journal says when the trip is done."""
     gate = getattr(owner, 'boss_gate', None)
     if gate is None:
         gate = owner.boss_gate = Gate()

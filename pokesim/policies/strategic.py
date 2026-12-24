@@ -671,8 +671,9 @@ class StrategicPolicy(Policy):
             self._bag_full_wait(base)
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
             # Training for the next boss is the enabler the story goal needs.
-            # A boss heal trip under way found its nurse when it started.
-            trained = boss_training(s, base, self.losses, lambda: self.boss_gate.healing or self._nurse_in_reach(s))
+            # A boss heal trip found its nurse when it started, so only a team with trips left searches the map.
+            trained = boss_training(s, base, self.losses,
+                                    lambda: self.boss_gate.found_center(base.key) or self._nurse_in_reach(s))
             if trained:
                 choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
         if self.collection.project and s.map not in LEAGUE:
