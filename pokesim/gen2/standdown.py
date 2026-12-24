@@ -183,6 +183,12 @@ def setup_key(key):
     return f'setup:{key}'
 
 
+def heal_key(key):
+    """The heal trips that turned the walk to candidate ``key`` back since the run last reached it
+    (collection.count_heal)."""
+    return f'heal:{key}'
+
+
 def team_key(team):
     return 'team:' + json.dumps(list(team))
 

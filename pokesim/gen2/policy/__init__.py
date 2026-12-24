@@ -538,7 +538,11 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         empty = {'empty': True} if hunt or fishing and self.shop.restocks(self, snapshot) else {}
         if self.errand_allowed(snapshot, mem):
             prize_errand = self.goal.key in {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}
+            healing = self.heal.map
             heal, _ = self.heal.offer(self, snapshot)
+            if self.story_site(journey_goal) == 'rung':
+                from ..collection import count_heal
+                count_heal(self, snapshot, journey_goal, started=heal is not None and healing is None)
             # A heal that waits for a route does not hide the shop from an empty hunt. With no trip to be had
             # it parks below, as it does for any other goal.
             waits = bool(empty and heal) and self.no_route_waiting(heal)
