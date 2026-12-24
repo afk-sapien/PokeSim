@@ -387,20 +387,24 @@ class Navigator:
                 return None
             if route == []:
                 return self.local(snapshot, targets, memory, surf=surf)
-            origin, destination, points, kind = route[0]
-            path = self.local(snapshot, points, memory, surf=surf)
-            if path == [] and kind in DIRS:
-                return [kind]
-            if path == []:
-                entry = self.data.maps[snapshot.map]
-                tile = grid[snapshot.y * entry['width'] + snapshot.x]
-                button = CARPETS.get(tile)
-                if button:
-                    return [button]
-                path = next(([direction] for direction, (dx, dy) in DIRS.items()
-                             if self.local(snapshot, [(snapshot.x + dx, snapshot.y + dy)], memory,
-                                           surf=surf) == [direction]), None)
-            if path is not None:
-                return path
+            origin, destination = route[0][:2]
+            # The route names one crossing. Someone may stand on it while another ledge or door leads there too.
+            for target, points, kind in self.regions.edges(origin, cut, surf):
+                if target != destination:
+                    continue
+                path = self.local(snapshot, points, memory, surf=surf)
+                if path == [] and kind in DIRS:
+                    return [kind]
+                if path == []:
+                    entry = self.data.maps[snapshot.map]
+                    tile = grid[snapshot.y * entry['width'] + snapshot.x]
+                    button = CARPETS.get(tile)
+                    if button:
+                        return [button]
+                    path = next(([direction] for direction, (dx, dy) in DIRS.items()
+                                 if self.local(snapshot, [(snapshot.x + dx, snapshot.y + dy)], memory,
+                                               surf=surf) == [direction]), None)
+                if path is not None:
+                    return path
             self.region_failures[(origin, destination)] = snapshot.frame + 1200
         return None

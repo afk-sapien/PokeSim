@@ -250,29 +250,53 @@ def test_a_shelf_without_encounter_tiles_trains_on_the_floor_its_ledge_leads_to(
     assert goal.label == 'Train' and (goal.x, goal.y) in {point[:2] for point in points}
 
 
-def test_the_walk_off_the_shelf_hops_the_ledge_and_reaches_a_tile(data):
+def walk_to_train(data, policy, snapshot):
+    """Walk the training goal's own steps to the first encounter tile and return the ledge hops on the way, as
+    (x, y, direction). A step the cartridge refuses fails the test."""
     from pokesim.gen2 import training
-    from pokesim.gen2.navigation import DIRS
+    from pokesim.gen2.navigation import DIRS, OPPOSITE, WALLS, blocked_side
     from pokesim.gen2.policy import Goal
-    policy = policy_for(data)
-    snapshot = on_the_silver_cave_shelf(data, mon(60))
-    entry, shelf, hops = data.maps[snapshot.map], region(policy, snapshot.map, 10, 16), 0
+    entry, hops = data.maps[snapshot.map], []
     tiles = {point[:2] for point in training.walk_points(policy, snapshot, snapshot.map)}
     for _ in range(100):
         if (snapshot.x, snapshot.y) in tiles:
-            break
-        goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train')
-        assert goal.label == 'Train'
+            return hops
+        goal = training.walk_goal(policy, snapshot, Goal, lambda: 'Train', map_name=entry['constant'])
+        assert goal.label == 'Train' and (goal.x, goal.y) in tiles
         path = policy.nav.toward(snapshot, snapshot.map, [(goal.x, goal.y)], surf=True)
-        assert path
-        dx, dy = DIRS[path[0]]
-        ledge = entry['collision'][snapshot.y * entry['width'] + snapshot.x] & 0xF0 == 0xA0
-        blocked = not policy.nav.passable(entry['collision'][(snapshot.y + dy) * entry['width'] + snapshot.x + dx])
-        length = 2 if ledge and blocked else 1
-        hops += length == 2
-        snapshot.x, snapshot.y = snapshot.x + length * dx, snapshot.y + length * dy
-    assert (snapshot.x, snapshot.y) in tiles and hops == 1
-    assert region(policy, snapshot.map, snapshot.x, snapshot.y) != shelf
+        assert path, (snapshot.x, snapshot.y)
+        button, (dx, dy) = path[0], DIRS[path[0]]
+        here = entry['collision'][snapshot.y * entry['width'] + snapshot.x]
+        hop = here & 0xF0 == 0xA0 and button in WALLS[here & 7]
+        if hop:
+            hops.append((snapshot.x, snapshot.y, button))
+        x, y = snapshot.x + dx * (1 + hop), snapshot.y + dy * (1 + hop)
+        there = entry['collision'][y * entry['width'] + x]
+        assert policy.nav.passable(there) and (x, y) not in {row[1:] for row in snapshot.objects}
+        assert hop or not blocked_side(here, button) and not blocked_side(there, OPPOSITE[button])
+        snapshot.x, snapshot.y = x, y
+    raise AssertionError('No encounter tile reached')
+
+
+def test_the_walk_off_the_shelf_hops_the_ledge_and_reaches_a_tile(data):
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    assert walk_to_train(data, policy, snapshot) == [(10, 16, 'down')]
+    assert region(policy, snapshot.map, snapshot.x, snapshot.y) != region(policy, snapshot.map, 10, 16)
+
+
+@pytest.mark.parametrize('y', [15, 16])
+def test_a_person_on_one_ledge_tile_sends_the_walk_over_the_next(data, y):
+    """Two ledge tiles of Route 45 hop down to the same grass, and a Hiker can stand on the first. The walk
+    knew only that one, found no route and paced between two tiles."""
+    policy = policy_for(data)
+    snapshot = on_the_silver_cave_shelf(data, mon(60))
+    snapshot.map, snapshot.x, snapshot.y = data.map_ids['ROUTE_45'], 11, y
+    snapshot.objects = ((1, 10, 16),)
+    assert walk_to_train(data, policy, snapshot) == [(11, 16, 'down')]
+    # With the first one free, the walk takes it as before.
+    snapshot.x, snapshot.y, snapshot.objects = 10, 16, ()
+    assert walk_to_train(data, policy, snapshot) == [(10, 16, 'down')]
 
 
 @pytest.mark.parametrize('ledges_only', [False, True], ids=['still loading', 'no route'])
