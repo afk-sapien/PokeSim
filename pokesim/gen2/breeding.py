@@ -56,9 +56,10 @@ def recorded_species(data, snapshot, project):
 
 
 def finished(project, snapshot):
-    return (project['target'] in snapshot.owned and not project.get('duplicate')
-            or any(mon.species == project['target'] and (mon.egg or identity(mon) not in project.get('existing', []))
-                   for mon in snapshot.party))
+    """Whether the project's hatch or its egg exists, in the party or the PC, or was seen before (journey)."""
+    return bool(project.get('hatched') or project['target'] in snapshot.owned and not project.get('duplicate')
+                or any(mon.species == project['target'] and (mon.egg or identity(mon) not in project.get('existing', []))
+                       for mon in snapshot.party + snapshot.stored))
 
 
 def keeps_field_move(policy, snapshot, slot):
@@ -208,11 +209,16 @@ def journey(policy, snapshot, Goal):
             target, _, _, first, second, *species = deepcopy(min(choices))
             project = state['breeding'] = {'target': target, 'parents': [first, second], 'species': species,
                 'duplicate': target in snapshot.owned,
-                'existing': [identity(mon) for mon in snapshot.party + snapshot.stored if mon.species == target]}
+                'existing': [identity(mon) for mon in (*snapshot.party, *snapshot.stored, *parents)
+                             if mon and mon.species == target]}
     if project is None:
         return nursery(policy, snapshot, Goal) if walk else None
     unhatched = project['target'] in egg_lines(data, snapshot)
-    complete = finished(project, snapshot) or unhatched
+    hatched = finished(project, snapshot)
+    if hatched and not project.get('hatched'):
+        # The hatch can evolve or leave before both parents are home, so the project remembers it.
+        project = state['breeding'] = {**project, 'hatched': True}
+    complete = hatched or unhatched
     # While an egg waits the Day Care man stands outside on Route 34, so his partner comes back only
     # after the egg. Talking to his empty spot inside would loop forever.
     man_partner = parents[0] and (complete or not member(parents[0], project, 0))
