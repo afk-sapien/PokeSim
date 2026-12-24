@@ -1,6 +1,6 @@
 """Story prerequisites and concrete short-term destinations."""
 from dataclasses import asdict, dataclass, field, replace
-from functools import lru_cache, partial
+from functools import lru_cache
 
 from .battle import replacement_slot
 from ..battle_power import battler, moveset_score
@@ -36,7 +36,8 @@ class Goal:
     # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
     # two goals that differ only here are equal.
     choice: object = field(default=None, compare=False, repr=False)
-    # Whether the training waits on the best fighter's level, so that fighter leads (planning/losses.lead_slot).
+    # Whether the training waits on the best fighter's level alone, the loss bar, so that fighter leads
+    # (planning/losses.lead_slot).
     best_leads: bool = False
     # The steps left to the return a walk between expeditions waits for, for the page. None for any other goal.
     steps: int | None = None
@@ -317,31 +318,32 @@ def boss_training(s, goal, losses):
     Silph Scope from Giovanni. A Red run that lost to him in the Rocket Hideout found no route to Route 15
     and stood down until the stall watch fired.
 
-    All of it but the League partner's waits on the best fighter's level, so that fighter leads."""
+    Training to a loss bar waits on the best fighter's level alone, so that fighter leads. Training for a
+    matchup also ends once any member's score is enough, so its lead stays as it is."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
     plan = league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
     if plan is None:
         return None
     row, level = plan.row, plan.verdict.target
-    best_training = partial(training_goal, best_leads=True)
     if row is None:
         last = next((r for r in reversed(BOSS_TABLE.rows) if league.won(r, s)), None)
         grounds = (plan.where, *((last.training,) if last else ()))
         names = dict.fromkeys(name for where in grounds for name in ((where,) if isinstance(where, str) else where))
-        return best_training(key, "Train before another try",
-                             f"Train the best fighter to level {level} after a loss on the way to: {goal.title}", tuple(names))
+        return training_goal(key, "Train before another try",
+                             f"Train the best fighter to level {level} after a loss on the way to: {goal.title}", tuple(names),
+                             best_leads=True)
     if plan.verdict.reason == LOSS:
-        return best_training(row.key, f"Prepare for {row.name}",
-                             f"Train the best fighter to level {level} after a loss to {row.name}", plan.where)
+        return training_goal(row.key, f"Prepare for {row.name}",
+                             f"Train the best fighter to level {level} after a loss to {row.name}", plan.where, best_leads=True)
     if plan.verdict.reason == PARTNER:
         slot = league.partner(s.party, BOSS_TABLE.partner)
         return training_goal('league_partner', 'Prepare a second League battler',
                              'Build coverage for the League matchups that remain difficult', 'POKEMON_MANSION_1F',
                              choice=Choice(s.party[slot], slot, level))
     if row.league:
-        return best_training(row.key, 'Prepare for the Pokémon League',
+        return training_goal(row.key, 'Prepare for the Pokémon League',
                              'Improve damage and survival across the final matchups', plan.where)
-    return best_training(row.key, f"Prepare for {row.name}",
+    return training_goal(row.key, f"Prepare for {row.name}",
                          f"Build usable damage and survival against {row.name}, then reassess the team", plan.where)
 
 

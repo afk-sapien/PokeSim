@@ -101,12 +101,13 @@ def ace_slot(party, power, able=lambda mon: True):
                key=lambda i: (getattr(party[i], 'level', 0), -i), default=None)
 
 
-def lead_slot(party, power):
-    """The slot that leads training that waits on best_level, or None when no fighter can fight.
+def lead_slot(party, power, uses=1):
+    """The slot of the best fighter that can fight, or None when none can.
 
-    It is the best fighter, the one the wait measures. One with no HP or no attack PP left steps back
-    for the best that can fight."""
-    return ace_slot(party, power, lambda mon: mon.hp and any(power(move) and pp for move, pp in zip(mon.moves, mon.pp)))
+    It leads the training that waits on best_level, so the wait measures the one that gets the battles.
+    One with no HP or fewer than ``uses`` attacks left steps back for the best that can fight."""
+    return ace_slot(party, power, lambda mon: mon.hp and sum(
+        pp for move, pp in zip(mon.moves, mon.pp) if power(move)) >= uses)
 
 
 class Losses:

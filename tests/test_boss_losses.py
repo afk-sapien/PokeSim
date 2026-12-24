@@ -3,8 +3,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from pokesim.planning import league
-from pokesim.planning.losses import Losses, best_level
-from pokesim.planning.readiness import Boss, loss_bar
+from pokesim.planning.losses import Losses, best_level, lead_slot
+from pokesim.planning.readiness import MATCHUP, Boss, loss_bar
 from pokesim.play_clock import PlayClock
 from pokesim.policies import strategic
 from pokesim.policies.errands import Heal
@@ -21,20 +21,28 @@ from test_strategy import flags, mon
 TACKLE, HARDEN = 33, 106
 
 
-def step_after_loss(monkeypatch, party, trained=None):
-    """One overworld step before Giovanni's gym after a loss there at Lv 48, as (goal key, slot moved to the lead)."""
+def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
+    """One overworld step toward the boss goal ``story``, as (goal key, slot moved to the lead).
+
+    ``lost`` is the level an earlier try there lost at, and ``trained`` a training goal in place of the real one."""
     policy = StrategicPolicy(1)
-    policy.losses.note('earth', 48)
-    story = Goal('earth', 'Challenge Giovanni', 'Win the last badge')
+    if lost is not None:
+        policy.losses.note(story.key, lost)
     monkeypatch.setattr(strategic, 'story_goal', lambda *args: story)
     if trained is not None:
         monkeypatch.setattr(strategic, 'boss_training', lambda *args: trained)
     shortcuts = Recorder.on(policy)
-    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=127, party=party)
+    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=badges, party=party)
     policy.observed_map = s.map
     policy.step(PolicyContext(s, 0, policy.mem))
     moved = [machine.first for machine in shortcuts.started if machine.kind == 'reorder_party']
     return policy.goal.key, moved[0] if moved else 0
+
+
+def step_after_loss(monkeypatch, party, trained=None):
+    """One step before Giovanni's gym after a loss there at Lv 48."""
+    story = Goal('earth', 'Challenge Giovanni', 'Win the last badge')
+    return step_before(monkeypatch, party, story, 127, 48, trained)
 
 
 def test_the_fighter_the_loss_bar_measures_leads_the_training(monkeypatch):
@@ -60,6 +68,30 @@ def test_a_best_fighter_that_cannot_fight_steps_back(monkeypatch):
     assert step_after_loss(monkeypatch, (spent, spent)) == ('train_earth', 0)
 
 
+def test_a_best_fighter_the_ledger_would_send_to_heal_does_not_take_the_lead(monkeypatch):
+    # The heal walk wants LEAD_PP attack uses on the lead, so one with a single use left would lead straight to it.
+    low, last_use = mon(level=31), mon(level=48, moves=(TACKLE, 0, 0, 0), pp=(1, 0, 0, 0))
+    assert step_after_loss(monkeypatch, (low, last_use, mon(level=48))) == ('train_earth', 2)
+    # A legendary expedition takes the strongest with any attack left.
+    assert lead_slot((low, last_use, mon(level=48)), power) == 1
+
+
+def test_training_that_ends_on_a_matchup_keeps_its_own_lead(monkeypatch):
+    # Any member's score can end it. Before Brock a Lv 7 Squirtle one point from Bubble led a Lv 9 Pidgey:
+    # Bubble lifts the score from 15 to 98, and Pidgey alone still scores 62 at Lv 17.
+    brock = Goal('boulder', 'Challenge Brock', 'Win the first badge')
+    weak = {'hp': 23, 'max_hp': 23, 'attack': 11, 'defense': 13, 'speed': 11, 'special': 12}
+    squirtle = mon(species=177, level=7, types=(21, 21), moves=(TACKLE, 39, 0, 0), pp=(35, 30, 0, 0), **weak)
+    pidgey = mon(species=36, level=9, types=(0, 2), moves=(16, 28, 0, 0), pp=(35, 15, 0, 0), **weak)
+    assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 0)
+    league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
+    party = (mon(level=50), mon(level=57))
+    verdict = league.training(BOSS_TABLE, snap(map=MAPS['VIRIDIAN_CITY'], badges=255, party=party), league_run.key,
+                              MAPS['VIRIDIAN_CITY'], power, Losses(), lambda bit: 0).verdict
+    assert verdict.reason == MATCHUP
+    assert step_before(monkeypatch, party, league_run, 255) == ('train_league', 0)
+
+
 def test_healing_goes_before_the_training_lead(monkeypatch):
     assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48, hp=0))) == ('heal', 0)
     assert step_after_loss(monkeypatch, (mon(level=31, hp=1), mon(level=48))) == ('heal', 0)
@@ -67,10 +99,10 @@ def test_healing_goes_before_the_training_lead(monkeypatch):
 
 def test_other_training_keeps_its_own_lead(monkeypatch):
     # The League's second battler is the member that needs the levels, not the best fighter.
-    partner = training_goal('league_partner', 'Prepare', 'Prepare', 'POKEMON_MANSION_1F')
-    party = (mon(level=48), mon(species=19, level=31))
+    party = (mon(level=65), mon(species=19, level=31))
     assert league.partner(party, BOSS_TABLE.partner) == 1
-    assert step_after_loss(monkeypatch, party, partner) == ('train_league_partner', 1)
+    league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
+    assert step_before(monkeypatch, party, league_run, 255) == ('train_league_partner', 1)
     # The walk that only waits for a full bag to empty keeps its lead.
     waiting = training_goal('bag_full_thunder', 'Train', 'Train', 'ROUTE_1')
     assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48)), waiting) == ('train_bag_full_thunder', 0)

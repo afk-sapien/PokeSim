@@ -44,7 +44,7 @@ from ..planning import league
 from ..planning import catalogue
 from ..planning.monitor import hold_key
 from .pipeline import ERRAND_FRAMES, ERRANDS, Ballot
-from .ledger import fighters, league_treatment
+from .ledger import LEAD_PP, fighters, league_treatment
 from ..planning.arbiter import Candidate, Tier
 from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
@@ -1342,7 +1342,7 @@ class StrategicPolicy(Policy):
                 if action:
                     return action
         if goal.best_leads:
-            target = lead_slot(s.party, power)
+            target = lead_slot(s.party, power, LEAD_PP)
             if target:
                 actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
                 if actions:
