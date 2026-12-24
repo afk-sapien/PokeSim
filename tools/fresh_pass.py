@@ -10,9 +10,10 @@ application does. A game gives up after six stalls or too many errors, and one t
 after 40 game hours counts as not finished.
 
 The pass prints the stalls per game and goal, so a rare one still shows, and exits 1 when any game gave up, did
-not finish or left no report. Each game's report, stall bundles and log.txt go under OUTPUT/<game>-<seed>.
-They hold private game data, so the output folder must stay outside the checkout or under data/ and must be
-new or empty. Gold, Silver and Crystal need GEN2_DATA_DIR or --data-root.
+not finish or left no report. Such a game's line says where it was: goal, map, badges, highest level, money and
+the hours since its last badge. Each game's report, stall bundles and log.txt, which has that line for every
+game hour, go under OUTPUT/<game>-<seed>. They hold private game data, so the output folder must stay outside the
+checkout or under data/ and must be new or empty. Gold, Silver and Crystal need GEN2_DATA_DIR or --data-root.
 """
 from __future__ import annotations
 
@@ -72,10 +73,11 @@ def problem(report):
     """Why a game does not count as finished, or None."""
     if 'failed' in report:
         return report['failed']
+    place = f', at {report["where"]}' if 'where' in report else ''
     if report.get('gave_up'):
-        return f'gave up after {report["game_minutes"]} game minutes: {report["gave_up"]}'
+        return f'gave up after {report["game_minutes"]} game minutes: {report["gave_up"]}{place}'
     if not report['finished']:
-        return f'did not reach its end in {report["game_minutes"]} game minutes'
+        return f'did not reach its end in {report["game_minutes"]} game minutes{place}'
     return None
 
 

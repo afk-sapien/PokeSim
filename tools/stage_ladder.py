@@ -23,8 +23,8 @@ achieved for --quiet game minutes, or one goal standing down more than three tim
 keeps a bundle (before.state, noticed.state, report.json) under LADDER/stalls and the run goes back to
 the save from before it, as the application reloads. A run gives up after --max-stalls stalls. With
 --until it keeps that rung alone and stops there, as tools/fresh_pass.py does. Its
-report, LADDER/snapshot-report.json, lists the game minute each rung was reached, every stall and the
-errors the policy raised.
+report, LADDER/snapshot-report.json, lists the game minute each rung was reached, every stall, the
+errors the policy raised and where the game was last. It prints that place once per game hour too.
 
 ``check`` needs a folder of clean cartridges, found by the checksum each ladder.json names. A rung's
 state is mostly out of reach of the game's Save menu, so its cartridge save is built from the WRAM it
@@ -208,6 +208,16 @@ def open_fresh(rom, generation, seed, data_root):
     return run, (Gen2Watch if generation == 2 else Gen1Watch)(run), run.read
 
 
+def where(run, snapshot, badge_frame):
+    """One line on where the game is, so a run that does not finish names what held it."""
+    from pokesim.stalls import FRAMES_PER_GAME_MINUTE as MINUTE
+    goal = getattr(run.policy.goal, 'key', None)
+    level = max((mon.level for mon in snapshot.party), default=0)
+    return (f'hour {run.frame / MINUTE / 60:.1f}: goal {goal}, {snapshot.map_name}, {snapshot.badges.bit_count()} badges, '
+            f'highest level {level}, money {snapshot.money}, '
+            f'{(run.frame - badge_frame) / MINUTE / 60:.1f} hours since the last badge')
+
+
 def snapshot(args):
     folder = args.ladder
     if not private(folder):
@@ -246,9 +256,17 @@ def snapshot(args):
     watch.clock.progress(run.frame, 0)
     battle_frame = None
     stall_count = reloads = 0
+    badges = badge_frame = hours = 0
     try:
         snap = read()
         while run.frame < end and missing:
+            if snap.valid:
+                if snap.badges.bit_count() > badges:
+                    badges, badge_frame = snap.badges.bit_count(), run.frame
+                report['where'] = where(run, snap, badge_frame)
+                if run.frame // (60 * MINUTE) > hours:
+                    hours = run.frame // (60 * MINUTE)
+                    print(report['where'], flush=True)
             completed = getattr(run.policy, 'completed', {}) or {}
             if settled(run, snap):
                 for rung in [rung for rung in missing if rung in reached(cartridge.generation, snap, completed)]:

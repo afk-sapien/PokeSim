@@ -58,7 +58,10 @@ def test_a_stall_the_game_got_past_is_listed_under_its_goal_and_passes(passing, 
 
 @pytest.mark.parametrize('change, why', [
     ({'finished': False, 'gave_up': 'too many stalls'}, 'blue-8: gave up after 600 game minutes: too many stalls'),
-    ({'finished': False}, 'blue-8: did not reach its end in 600 game minutes'),
+    ({'finished': False, 'gave_up': 'too many stalls', 'where': 'hour 10.0: goal heal'},
+     'blue-8: gave up after 600 game minutes: too many stalls, at hour 10.0: goal heal'),
+    ({'finished': False, 'where': 'hour 10.0: goal heal'},
+     'blue-8: did not reach its end in 600 game minutes, at hour 10.0: goal heal'),
     (None, 'blue-8: exit 1 and no report'),
 ])
 def test_a_game_that_gives_up_or_does_not_finish_or_leaves_no_report_fails_the_pass(passing, capsys, change, why):
