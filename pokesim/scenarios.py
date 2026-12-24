@@ -968,6 +968,32 @@ def gen1_variant(scenario):
     return None if generation == 2 else 'yellow' if sha1 == YELLOW_SHA1 else 'red'
 
 
+def must_leave(watch, snapshot, since, frame):
+    """Why the application would reload out of the battle under way, or None. ``since`` is the frame its clock
+    counts from (``battle_clock``), and it times out on the application's own limit, so a replay gives it no more
+    time than the app. As in both live guards, the timeout comes before the question whether the battle can end."""
+    if not since:
+        return None
+    if frame - since > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND:
+        return NEVER_ENDED
+    return CANNOT_END if watch.hopeless(snapshot) else None
+
+
+def battle_rung(watch, why, snapshot, save):
+    """The next rung for a run stuck in this battle, whose reload would go to ``save``. The same reload is not
+    repeated: when the last one brought the same battle back with no progress since and this one would go to the
+    same save, the rung is a hold marked as repeat (Supervisor.climb)."""
+    return watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
+
+
+def battle_left(run, watch, rung):
+    """After the save of ``rung`` loaded: the ladder keeps the battle it left and the watch reads afresh. The run's
+    frame goes on through a reload, so the quiet stretch does too."""
+    watch.supervisor.loaded(rung)
+    watch.reset()
+    run.invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
+
+
 def play(scenario, rom=None, progress=None):
     """Replay one scenario and say whether the player got going again.
 
@@ -1058,21 +1084,15 @@ def play(scenario, rom=None, progress=None):
             if quiet >= scenario.max_quiet_game_minutes * MINUTE:
                 failure = f'nothing achieved for {scenario.max_quiet_game_minutes} game minutes'
                 break
-            # A battle times out on the application's own limit, so a replay gives it no more time than the app.
-            # As in both live guards, the timeout comes before the question whether the battle can end.
-            timed_out = bool(battle_frame) and run.frame - battle_frame > config.BATTLE_TIMEOUT_SECONDS * FRAMES_PER_SECOND
-            hopeless = battle_frame is not None and not timed_out and watch.hopeless(snapshot)
-            if battle_frame and (timed_out or hopeless):
+            why = must_leave(watch, snapshot, battle_frame, run.frame)
+            if why:
                 # The application reloads a save from before a battle that never ends, and restarts
                 # the League attempt from its entry save when that did not help. Gen II restarts it at
-                # once when the battle inside the League cannot be won. The same reload is not repeated:
-                # when the last reload brought the same battle back with no progress since and this one
-                # would go to the same save, it holds with one capture (Supervisor.climb), so the replay
-                # ends there and marks it as repeat.
-                why = CANNOT_END if hopeless else NEVER_ENDED
-                fallback = scenario.fallback and (reloads >= 1 or hopeless and watch.in_league(snapshot))
+                # once when the battle inside the League cannot be won. A reload that would bring the
+                # same battle back again ends the replay, which marks it as repeat (battle_rung).
+                fallback = scenario.fallback and (reloads >= 1 or why == CANNOT_END and watch.in_league(snapshot))
                 save = scenario.fallback if fallback else scenario.checkpoint
-                rung = watch.supervisor.climb(why, lambda: False, battle=lambda: battle_key(snapshot), save=str(save))
+                rung = battle_rung(watch, why, snapshot, save)
                 if rung.repeat:
                     # The repeat is a mark like any other, for the until match and then the follow-up.
                     if reached and matches(scenario.then, 'repeat', why):
@@ -1101,12 +1121,9 @@ def play(scenario, rom=None, progress=None):
                         open_returns(run, scenario.edits)
                     else:
                         apply_gen2_edits(run, scenario.edits, reload=True)
-                watch.supervisor.loaded(rung)
-                watch.reset()
+                battle_left(run, watch, rung)
                 # The checkpoint's party order is no swap the run made.
                 party.order = None
-                # The run's frame goes on through a reload, so the quiet stretch does too.
-                invariants.quiet.climbed(run.frame, BATTLE_RELOAD)
                 battle_frame = None
                 continue
             run.step(snapshot)

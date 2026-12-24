@@ -357,7 +357,7 @@ def _goal(key):
     return SimpleNamespace(key=key, title=key, reason='')
 
 
-def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
+def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None, watch=None):
     """The run file ``out`` of the audit loop over ``steps``, each a goal key and the read that step leaves.
     ``completed`` holds the policy's story milestones after each step, ``held`` the pick behind a held label
     after each step or None, and ``seeds``, when given, collects the frame and the goal key of each reseed."""
@@ -381,8 +381,26 @@ def _audit(monkeypatch, out, steps, completed=None, held=None, seeds=None):
             start=lambda run, key: seeds.append((run.frame, key))))
     rung.run_one(SimpleNamespace(randomizer='', rom='yellow.gb', state='badges_6.state', data_root=None, seed=7,
                                  fair_wild_dvs=False, lead_in=0, reseed_goals=seeds is not None,
-                                 frames=100 * len(steps), out=out))
+                                 frames=100 * len(steps), out=out), watch)
     return json.loads(out.read_text(encoding='utf-8'))
+
+
+def test_a_reload_ends_the_span_and_the_next_goal_starts_afresh(monkeypatch, tmp_path):
+    # The gate reloads out of a battle that never ends. The party the reload brings back is no goal event, so
+    # the walk before it stays wasted, and the same goal after it is a new start on its own random numbers.
+    class Watch:
+        reloads = 0
+
+        def __call__(self, run, snapshot):
+            self.reloads += run.frame == 200
+            return False
+    steps = [('lapras', _walk(experience=9000)), ('lapras', _walk(experience=8000)),
+             ('lapras', _walk(experience=8000)), ('lapras', _walk(experience=8000))]
+    seeds = []
+    result = _audit(monkeypatch, tmp_path / 'run.json', steps, seeds=seeds, watch=Watch())
+    assert result['reloads'] == 1 and result['spans'] == {'lapras': 1}
+    assert [(span['closed'], span['frames']) for span in result['span_list']] == [('reload', 200), ('open', 200)]
+    assert seeds == [(100, 'lapras'), (300, 'lapras')]
 
 
 def test_identical_play_scores_identical_with_or_without_a_held_label(monkeypatch, tmp_path):

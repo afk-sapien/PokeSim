@@ -134,8 +134,7 @@ def record(options, rung, sha, n=1, pyboy=None):
     fields = {'commit': sha, 'rung': rung, 'pyboy': pyboy, 'seed': 7, 'generation': info.get('generation')}
     command = ['nice', '-n', '10', str(python(env)), str(SHIM), _trace_module(), str(folder), json.dumps(fields),
                str(checkout / 'tools' / 'stage_ladder.py'), '--', 'gate-rung', str(ladder_folder), name, str(folder),
-               str(options.roms), '--frames', str(options.frames), '--quiet', str(GATE_QUIET),
-               '--battle-minutes', str(GATE_QUIET)]
+               str(options.roms), '--frames', str(options.frames), '--quiet', str(GATE_QUIET)]
     variables = {key: value for key, value in os.environ.items() if key not in DROPPED}
     # The hash seed fixes set and dict orders that depend on string hashes, so two runs replay alike.
     variables.update(PYTHONPATH=str(checkout), PYTHONHASHSEED='0', DATA_DIR=str(Path(options.data_dir).resolve()))
