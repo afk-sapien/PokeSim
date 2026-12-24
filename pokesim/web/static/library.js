@@ -315,7 +315,8 @@
   }
   let attentionSignature = ''
   function renderAttention(attention) {
-    const problems = attention?.enabled ? attention.problems || [] : []
+    // A help request is often a slip the bot fixes itself, and what needs a person has a kind of its own.
+    const problems = (attention?.enabled ? attention.problems || [] : []).filter(row => row.kind !== 'help_request')
     const markup = problems.map(row => `<li>${esc(row.message)}</li>`).join('')
     if (markup === attentionSignature) return
     attentionSignature = markup

@@ -238,8 +238,8 @@ The adventure reports how long it has played since its last progress and when th
 alert, and the watchdog compares the two. New Pokédex entries, badges, League wins, maps
 never visited before and experience gained count as progress. Walking around does not. In
 every game, a hunt that keeps meeting wild Pokémon on its map at a quarter or more of the pace its method
-expects alerts only once its budget has ended and an hour has passed. A help request from Gold, Silver or Crystal appears in
-the list only, since that adventure already sends its own Stuck notification.
+expects alerts only once its budget has ended and an hour has passed. A help request sends
+nothing and stays off the Library, since the bot often gets free by itself.
 
 Each problem sends one alert when it starts and one short note when it clears. The same
 problem stays quiet for an hour after its last alert. For five minutes after a restart,
