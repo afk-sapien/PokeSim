@@ -636,16 +636,6 @@ def test_the_bounded_and_unresolved_shares_are_reported_per_run_and_judge_nothin
     assert 'not judged' not in stage_ladder._gate_line(stage_ladder.mean_result([_run(7, 10.0)]), None)
 
 
-def test_the_gate_line_counts_the_reloads_out_of_a_battle_that_never_ends():
-    # A run file from before the gate reloaded has no count, which reads as none.
-    runs = [dict(_run(7, 10.0), battle_reloads=2), dict(_run(8, 10.0), battle_reloads=1), _run(9, 10.0)]
-    mean = stage_ladder.mean_result(runs)
-    assert mean['battle_reloads'] == 3
-    assert [run['battle_reloads'] for run in mean['runs']] == [2, 1, None]
-    assert ', battle reloads: 3' in stage_ladder._gate_line(mean, None)
-    assert 'battle reloads' not in stage_ladder._gate_line(stage_ladder.mean_result([_run(7, 10.0)]), None)
-
-
 def _paired_gate(tmp_path, monkeypatch, base_waste, base='b' * 40, head_only=None, head_waste=13.0, short=None,
                  worse_seed=12):
     """A gate over red/badges_2 and red/badges_4 that plays no game. The head wastes 10% on badges_2 and

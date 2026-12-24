@@ -49,9 +49,8 @@ HUNG = 4
 # own code does, to the save from before the release, and plays the release and the level again. The last
 # credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
 # experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the
-# replay trips later. The stage ladder reloads not before its own 30 minute limit, so it is still in the
-# battle when it trips. The gate's window starts again at its reload, minute 50, since its save is the rung
-# itself and playing back to the battle earns nothing, so it trips at 70.
+# replay trips later. The gate never reloads and the stage ladder not before its own 30 minute limit, so
+# each is still in the battle when it trips.
 CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'boxed': 5}),
               (15, {'badges': 0xFF}),                                     # 15 a badge
               (10, {'flags': b'\x02'}),                                   # 30 a flag set while another clears
@@ -220,24 +219,14 @@ def gold_run(plan):
 
 
 def gate(plan, tmp_path, monkeypatch):
-    return gate_watch(gold_run(plan), len(plan), tmp_path, monkeypatch)[0]
-
-
-def gate_watch(run, minutes, tmp_path, monkeypatch):
-    """((minute, reason) of the stall a gate run of ``minutes`` game minutes ends at or None, its watch)."""
-    found, watch = [], rung.GateWatch(tmp_path, tmp_path / 'start.state', QUIET)
+    found = []
     monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
-    short_battles(monkeypatch)
-    for minute in range(minutes):
+    run, watch = gold_run(plan), rung.GateWatch(tmp_path, None, QUIET, 1000)
+    for minute in range(len(plan)):
         run.frame = minute * MINUTE
         if watch(run, run.read()):
-            return (minute, found[0]), watch
-    return None, watch
-
-
-def short_battles(monkeypatch):
-    """The application's battle timeout, set to end a battle HUNG game minutes in."""
-    monkeypatch.setattr(scenarios.config, 'BATTLE_TIMEOUT_SECONDS', (HUNG - 1) * MINUTE / scenarios.FRAMES_PER_SECOND)
+            return minute, found[0]
+    return None
 
 
 def play(run, watch, tmp_path, monkeypatch, length):
@@ -245,7 +234,7 @@ def play(run, watch, tmp_path, monkeypatch, length):
     monkeypatch.setattr(scenarios, 'open_run', lambda scenario, rom=None: (run, watch))
     # The run is a stand-in, so no other game's data has to be loaded in another process.
     monkeypatch.setattr(scenarios, 'gen1_variant', lambda scenario: None)
-    short_battles(monkeypatch)
+    monkeypatch.setattr(scenarios.config, 'BATTLE_TIMEOUT_SECONDS', (HUNG - 1) * MINUTE / scenarios.FRAMES_PER_SECOND)
     checkpoint = tmp_path / 'start.state'
     manifest = {'generation': run.generation, 'rom_sha1': hashlib.sha1(b'c').hexdigest()}
     checkpoint.with_suffix('.json').write_text(json.dumps(manifest), encoding='utf-8')
@@ -343,8 +332,7 @@ CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario
 
 @pytest.mark.parametrize('caller', CALLERS)
 def test_every_caller_credits_a_run_and_its_reload_the_same(caller, tmp_path, monkeypatch):
-    minute = 70 if caller == 'gate' else 65
-    assert CALLERS[caller](CREDIT, tmp_path, monkeypatch) == (minute, QUIET_REASON)
+    assert CALLERS[caller](CREDIT, tmp_path, monkeypatch) == (65, QUIET_REASON)
 
 
 # The game minutes a healthy hunt spares at the start of a quiet stretch (invariants.spare), and a run that
@@ -363,7 +351,14 @@ def hunting():
 
 
 def red_gate(run, tmp_path, monkeypatch):
-    return gate_watch(run, len(FLAT), tmp_path, monkeypatch)[0]
+    found = []
+    monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
+    watch = rung.GateWatch(tmp_path, None, QUIET, 1000)
+    for minute in range(len(FLAT)):
+        run.frame = minute * MINUTE
+        if watch(run, run.read()):
+            return minute, found[0]
+    return None
 
 
 OFFLINE = {'gate': red_gate,
@@ -428,7 +423,7 @@ def test_the_gate_counts_no_trainer_win_that_earns_nothing(tmp_path, monkeypatch
     found = []
     monkeypatch.setattr(rung, '_bundle', lambda run, snap, folder, before, reason, *args, **fields: found.append(reason))
     plan = legs((QUIET + 5, {'experience': 100000, 'badges': 0xFF, 'flags': b'\x01', 'boxed': 5}), (1, {'battle': True}))
-    run, watch = RedRun(plan), rung.GateWatch(tmp_path, None, QUIET)
+    run, watch = RedRun(plan), rung.GateWatch(tmp_path, None, QUIET, 1000)
     for minute in range(QUIET + 5):
         run.frame = minute * MINUTE
         run.events = [SimpleNamespace(type='trainer', title='Beat a trainer again')]
@@ -462,32 +457,3 @@ def test_the_stage_ladder_keeps_its_battle_reloads_through_a_rise_in_pokemon_hel
     found = ladder(RedRun(None, Cycle()), tmp_path, monkeypatch, '--quiet', '60', '--battle-minutes', '2',
                    '--max-battle-reloads', '1', '--game-hours', '1')
     assert found == (14, 'a battle could not end after 1 reloads')
-
-
-class Once(Cycle):
-    """A run whose battle that cannot end does not come back after the reload. It wins a level instead."""
-
-    def at(self, minute):
-        experience, fields = super().at(minute)
-        if self.reloaded:
-            fields['battle'] = False
-            experience += 500 * (minute - self.reloaded >= self.FIGHT)
-        return experience, fields
-
-
-def test_the_gate_reloads_the_rung_out_of_a_battle_that_never_ends_and_plays_on(tmp_path, monkeypatch):
-    """The application reloads out of a battle past its timeout. A gate run of the postgame Red rung stood in one
-    League battle that could not end, and the gate called it a stall the application never has."""
-    run = RedRun(None, Once())
-    loads, back = [], run.reload
-    run.reload = lambda path, why: (loads.append((path, why)), back(path, why))
-    # The battle starts at minute 5 and is over its time at 9. The level at 14 is the last credit before the end.
-    found, watch = gate_watch(run, 30, tmp_path, monkeypatch)
-    assert found is None and watch.reloads == 1
-    assert loads == [(tmp_path / 'start.state', 'battle never ended')]
-
-
-def test_the_gate_stalls_when_a_reload_brings_the_same_battle_back(tmp_path, monkeypatch):
-    found, watch = gate_watch(RedRun(None, Cycle()), 60, tmp_path, monkeypatch)
-    assert found == (18, 'battle never ended after a reload that brought the same battle back')
-    assert watch.reloads == 1

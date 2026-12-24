@@ -421,7 +421,6 @@ def run_one(args, watch=None):
     # Run attempts the battle stance made and the ones that failed, per row (planner design S5).
     flees = defaultdict(Counter)
     counted = Counter(getattr(run.policy, 'flees', None) or {})
-    reloads = 0  # The reloads the watch made out of a battle that never ends.
     while run.frame - start < args.frames:
         before = run.frame
         try:
@@ -496,15 +495,6 @@ def run_one(args, watch=None):
             cards = cards_now
         if watch is not None and watch(run, snapshot):
             break
-        if getattr(watch, 'reloads', 0) > reloads:
-            # What the reload brought back is no goal event, so the spans end here and the next goal starts
-            # afresh from the save.
-            reloads = watch.reloads
-            for left in (span, paused):
-                if left is not None:
-                    close(left, 'reload')
-            span = paused = seeded = None
-            snapshot, cards = read(), _cards(run)
     run.stop()
     party.append(_levels(snapshot))
     story = story_milestones(run.policy)
@@ -519,7 +509,7 @@ def run_one(args, watch=None):
         'spans': dict(spans), 'wasted': dict(wasted), 'open_span': span and span[:3],
         'paused_span': paused and paused[:3], 'span_list': trace.spans, 'story_frames': first,
         'bounded': {'wasted': dry, 'credited': credited, 'shown': shown}, 'unresolved': unresolved(trace.spans),
-        'stand_downs': stand_downs, 'reloads': reloads, 'party_levels': party,
+        'stand_downs': stand_downs, 'reloads': 0, 'party_levels': party,
         'recoveries': getattr(run.policy, 'recoveries', 0) - recoveries,
         'released': released, 'reseed_goals': bool(seeds), 'lead_in': args.lead_in, 'rows': True,
         'flees': {line: dict(counts) for line, counts in flees.items()}, 'randomizer': randomizer,
@@ -575,24 +565,19 @@ def _cartridges(folder):
 
 class GateWatch:
     """Ends a gate run at its first stall: nothing achieved for ``quiet`` game minutes on a worker's quiet
-    clock (scenarios.run_watch), a retry loop, or a battle that comes back after a reload. The stall keeps a
-    bundle under ``folder`` whose save from before is the rung itself, so the bundle replays the whole run.
+    clock (scenarios.run_watch), one battle running ``battle`` game minutes, or a retry loop. The stall keeps a
+    bundle under ``folder`` whose save from before is the rung itself, so the bundle replays the whole run."""
 
-    A battle past the application's timeout, or one that cannot end, is no stall by itself. The application
-    reloads out of it, so the gate loads the rung again and counts it in ``reloads``. The quiet clock starts
-    again there, since playing the rung back to the battle earns nothing new."""
-
-    def __init__(self, folder, rung_state, quiet):
-        from pokesim import scenarios
+    def __init__(self, folder, rung_state, quiet, battle):
+        from pokesim.scenarios import Gen1Watch, Gen2Watch
         from pokesim.stalls import FRAMES_PER_GAME_MINUTE
-        self.scenarios, self.minute = scenarios, FRAMES_PER_GAME_MINUTE
-        self.folder, self.before, self.quiet = folder, (0, rung_state), quiet
+        self.kinds, self.minute = (Gen1Watch, Gen2Watch), FRAMES_PER_GAME_MINUTE
+        self.folder, self.before, self.quiet, self.battle = folder, (0, rung_state), quiet, battle
         self.watch = self.since = self.stall = None
-        self.reloads = 0
 
     def __call__(self, run, snap):
         if self.watch is None:
-            self.watch = (self.scenarios.Gen1Watch, self.scenarios.Gen2Watch)[run.generation - 1](run)
+            self.watch = self.kinds[run.generation - 1](run)
         self.watch.observe(snap)
         clock = self.watch.clock
         if run.generation == 2 and snap.started and run.waiting(snap):
@@ -600,31 +585,14 @@ class GateWatch:
         marks = self.watch.marks(snap)
         self.since = self.watch.battle_clock(snap, self.since, run.frame)
         quiet = clock.counted(run.frame) >= self.quiet * self.minute
-        if self.watch.loop:
-            reason = f'a retry loop: {self.watch.loop}'
-        elif quiet:
-            reason = f'nothing achieved for {self.quiet} game minutes'
-        else:
-            why = self.scenarios.must_leave(self.watch, snap, self.since, run.frame)
-            if why is None or self._reload(run, snap, why):
-                return False
-            reason = f'{why} after a reload that brought the same battle back'
+        hung = self.since is not None and run.frame - self.since >= self.battle * self.minute
+        if not (quiet or hung or self.watch.loop):
+            return False
+        reason = (f'a retry loop: {self.watch.loop}' if self.watch.loop else
+                  f'nothing achieved for {self.quiet} game minutes' if quiet else
+                  f'a battle ran for {self.battle} game minutes')
         self.stall = _bundle(run, snap, self.folder, self.before, reason, [], run.frame // self.minute, marks,
                              kind='gate')
-        return True
-
-    def _reload(self, run, snap, why):
-        """Load the rung out of this battle as the application loads a save from before it. False when the
-        last reload brought the same battle back."""
-        save = self.before[1]
-        rung = self.scenarios.battle_rung(self.watch, why, snap, save)
-        if rung.kind != 'reload':
-            return False
-        run.reload(save, why)
-        self.scenarios.battle_left(run, self.watch, rung)
-        self.watch.clock.progress(run.frame, 0)
-        self.since = None
-        self.reloads += 1
         return True
 
 
@@ -640,13 +608,13 @@ def gate_rung(args):
     args.out.mkdir(parents=True, exist_ok=True)
     state = args.ladder / args.rung / 'start.state'
     data_root = args.data_root or (gen2_data_root() if info['generation'] == 2 else None)
-    watch = GateWatch(args.out, state, args.quiet)
+    watch = GateWatch(args.out, state, args.quiet, args.battle_minutes)
     audit = argparse.Namespace(rom=rom, state=state, frames=args.frames, out=args.out / 'run.json', data_root=data_root,
                                seed=args.seed, reseed_goals=True, lead_in=0, randomizer=code, fair_wild_dvs=None)
     result = run_one(audit, watch)
     summary = {'ladder': args.ladder.name, 'rung': args.rung, 'seed': args.seed, 'randomizer': code,
                'frames': result['frames'], 'errors': result['errors'], 'stall': watch.stall, **shares(result),
-               'battle_reloads': result['reloads'], 'story': result['story'], 'invariants': result['invariants']}
+               'story': result['story'], 'invariants': result['invariants']}
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=1) + '\n', encoding='utf-8')
     return 0
 
@@ -667,14 +635,11 @@ def mean_result(runs):
     result = {'ladder': first['ladder'], 'rung': first['rung'], 'randomizer': first.get('randomizer', ''),
               'seeds': [run['seed'] for run in runs], 'frames': sum(run['frames'] for run in runs),
               'errors': _mean(run['errors'] for run in runs), 'stall': stalled[0] if stalled else None,
-              'stalls': len(stalled),
-              # Reloads out of a battle that never ends, 0 for a tree from before the gate made them.
-              'battle_reloads': sum(run.get('battle_reloads') or 0 for run in runs),
-              'waste': _mean(run['waste'] for run in runs),
+              'stalls': len(stalled), 'waste': _mean(run['waste'] for run in runs),
               **{kind: _mean(run[kind] for run in runs) for kind in SUPPORT},
               'milestones': _mean(len(run.get('story', [])) for run in runs), 'story': story,
               'runs': [{key: run.get(key) for key in ('seed', 'frames', 'errors', 'stall', 'waste', *SUPPORT, 'story',
-                                                      'bounded', 'unresolved', 'battle_reloads')}
+                                                      'bounded', 'unresolved')}
                        for run in runs]}
     counted = [run for run in runs if 'invariants' in run]   # A tree from before the counters has none.
     if counted:

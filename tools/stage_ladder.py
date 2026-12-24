@@ -35,11 +35,10 @@ GATE_RUNG_FRAMES (895680 for the early postgame Red rung), with the replay audit
 each of the goal seeds 7, 8 and 9, ten runs at once at niceness 10, and takes the load gate's heavy lock
 first. A randomized ladder plays on its own share code. Goals are reseeded as in
 ``python -m pokesim.replay audit run --reseed-goals``, so two code versions meet the same rolls on each seed.
-A run ends at its first stall, nothing achieved for 20 game minutes, a retry loop or a battle that comes back
-after a reload, and keeps a bundle. A battle that never ends loads the rung again, as the application loads a
-save from before it, and each gate line counts those reloads. The gate judges each rung on its three runs
-together and compares how many stalled and the mean errors, story milestones and wasted share with the
-tracked tools/ladder/gate-baseline.json. It exits 1 on more stalls than the baseline, more errors, fewer story
+A run ends at its first stall, nothing achieved for 20 game minutes, one battle running 20 game minutes
+or a retry loop, and keeps a bundle. The gate judges each rung on its three runs together and compares
+how many stalled and the mean errors, story milestones and wasted share with the tracked
+tools/ladder/gate-baseline.json. It exits 1 on more stalls than the baseline, more errors, fewer story
 milestones, a wasted share more than two points higher, or a baseline rung with no save. A rung that earns more story milestones
 passes while its wasted share is at most ten points higher, and the gate lists it under past_baseline,
 since its baseline then wants a reviewed rewrite. The report also keeps each rung's share of frames under
@@ -524,9 +523,8 @@ def _gate_line(result, base):
              if result['stall'] else '')
     story = f', earned {", ".join(result["story"])}' if result.get('story') else ''
     story += f' ({result["milestones"]:g} a seed)' if story and seeds else ''
-    left = f', battle reloads: {result["battle_reloads"]}' if result.get('battle_reloads') else ''
     return (f'{name:<30} {result["waste"]:5.1f}% wasted ({change}){restock}, {result["errors"]:g} errors{story}{stall}'
-            f'{left}{_unjudged(result)}')
+            f'{_unjudged(result)}')
 
 
 def _unjudged(result):
@@ -558,7 +556,8 @@ def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=P
     # A rung's own count stands in for the gate's frames only, so a run with --frames plays that on every rung.
     frames = GATE_RUNG_FRAMES.get(f'{ladder.name}/{rung}', args.frames) if args.frames == GATE_FRAMES else args.frames
     command = ['nice', '-n', str(args.nice), str(python), str(script), 'gate-rung', str(ladder), rung, str(folder),
-               str(args.roms), '--frames', str(frames), '--quiet', str(args.quiet), '--seed', str(seed)]
+               str(args.roms), '--frames', str(frames), '--quiet', str(args.quiet), '--battle-minutes',
+               str(args.battle_minutes), '--seed', str(seed)]
     if args.data_root:
         command += ['--data-root', str(args.data_root)]
     with open(folder / 'log.txt', 'w', encoding='utf-8') as log:
@@ -879,6 +878,7 @@ def main(argv=None):
     gating.add_argument('--jobs', '-n', type=int, default=GATE_JOBS, help='rungs played at once')
     gating.add_argument('--nice', type=int, default=10, help='the niceness each rung plays at')
     gating.add_argument('--quiet', type=int, default=GATE_QUIET, help='game minutes without an achievement that count as a stall')
+    gating.add_argument('--battle-minutes', type=int, default=GATE_QUIET, help='game minutes one battle may run')
     gating.add_argument('--waste-points', type=float, default=GATE_WASTE_POINTS,
                         help='how many points a rung\'s wasted share may grow before the gate fails')
     gating.add_argument('--seeds', type=lambda text: tuple(int(seed) for seed in text.split(',')), default=GATE_SEEDS,
@@ -895,6 +895,7 @@ def main(argv=None):
     one.add_argument('roms', type=Path)
     one.add_argument('--frames', type=int, default=GATE_FRAMES)
     one.add_argument('--quiet', type=int, default=GATE_QUIET)
+    one.add_argument('--battle-minutes', type=int, default=GATE_QUIET)
     one.add_argument('--seed', type=int, default=7)
     one.add_argument('--data-root', type=Path)
     one.set_defaults(action=gate_rung)
