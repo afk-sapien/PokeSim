@@ -337,7 +337,8 @@ def snapshot(args):
         report['finished'] = not missing
     finally:
         report.update(missing=missing, game_minutes=run.frame // MINUTE,
-                      wall_seconds=round(time.monotonic() - began, 1))
+                      wall_seconds=round(time.monotonic() - began, 1),
+                      heals_in_row=run.invariants.report()['heals_in_row'])
         run.stop()
         (folder / 'snapshot-report.json').write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8')
         shutil.rmtree(work, ignore_errors=True)

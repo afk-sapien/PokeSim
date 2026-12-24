@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pokesim.invariants import Invariants
 from pokesim.replay.rung import shares
 from tools import stage_ladder
 from tools.stage_ladder import GEN1_LORELEI, main, reached
@@ -59,6 +60,7 @@ class FakeRun:
         self.frame, self.reloads = 0, []
         self.policy = SimpleNamespace(details=lambda: {'reason': 'Walking in circles'}, goal=None)
         self.pb = SimpleNamespace(tick=lambda frames, render: None)
+        self.invariants = Invariants(self.generation)
 
     def state(self):
         return b'state'

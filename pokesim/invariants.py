@@ -1,6 +1,6 @@
 """Invariant counters: repeated work a healthy run never does, counted during any run.
 
-Eight classes of waste each have a counter.
+Nine classes of waste each have a counter.
 
 - pc_churn: one Pokémon moved between the party and the PC, per 60 game minutes.
 - goal_flap: one goal stood down, per 60 game minutes.
@@ -19,6 +19,8 @@ Eight classes of waste each have a counter.
   planner finds finished (section 2.e) is reported as finished in place of a trip, and one whose last
   draw offered only filler as only_filler.
 - idle_finished: a finished adventure with nothing to do, in game minutes of one stretch (idle_when_finished).
+- heals_in_row: heal trips begun in a row with the same goal before and after each. It has no limit yet, so
+  it counts and never trips.
 
 quiet_unclimbed finds an adventure that is stuck, and pick_repeat finds waste. A stuck adventure gains
 nothing durable at all. A wasteful one may still win, as a League lap whose Hall of Fame entry ends a quiet
@@ -92,7 +94,7 @@ LIMITS = {
 CLASSES = {'pc_churn': 'pc_churn', 'goal_flap': 'goal_flap', 'task_repeat': 'task_repeat',
            'task_minutes': 'task_repeat', 'trade_repeat': 'task_repeat', 'trade_minutes': 'task_repeat',
            'back_outs': 'back_outs', 'quiet_unclimbed': 'quiet_unclimbed', 'pick_repeat': 'pick_repeat',
-           'egg_behind': 'egg_behind', 'idle_minutes': 'idle_finished'}
+           'egg_behind': 'egg_behind', 'idle_minutes': 'idle_finished', 'heals_in_row': 'heals_in_row'}
 # The four counters of the task_repeat class each trip on their own, and again once their help window has
 # passed, so one false trip does not blind the rest. Every other class trips once a run.
 REARMED = frozenset(metric for metric, kind in CLASSES.items() if kind == 'task_repeat')
@@ -768,6 +770,9 @@ class Invariants:
         self.when = {}   # The frame each class last tripped on.
         self.counter_when = {}   # The frame each counter last tripped on.
         self.eggs = 0   # Walk battles begun with the egg behind another member (look_egg).
+        # Heal trips begun since the goal behind them last changed, that goal, whether one is under way, and
+        # the longest row as [trips, goal, frame of its last trip] (look_heals). A reload keeps them.
+        self.heals, self.behind, self.healing, self.heal_row = 0, None, False, [0, None, 0]
         self.reset()
 
     def reset(self):
@@ -848,7 +853,27 @@ class Invariants:
         self.look_quiet(snapshot, read is not None and getattr(snapshot, 'started', True), frame, found, wins)
         self.look_repeats(policy, found)
         self.look_idle(policy, snapshot, frame, found)
+        self.look_heals(policy, frame, found)
         return found
+
+    def look_heals(self, policy, frame, found):
+        """Count the heal trips begun in a row while the run goes back to the same goal after each. Another
+        goal ends the row. A Crystal game turned back from one gift about 590 times, and the battles on the
+        way gave levels, so no quiet stretch showed it."""
+        key = getattr(getattr(policy, 'goal', None), 'key', None)
+        if key is None:
+            return
+        began, self.healing = key == 'heal' and not self.healing, key == 'heal'
+        if not self.healing:
+            if key != self.behind:
+                self.behind, self.heals = key, 0
+        elif began:
+            self.heals += 1
+            if self.heals > self.heal_row[0]:
+                self.heal_row = [self.heals, self.behind, frame]
+            if self.over('heals_in_row', self.heals):
+                self.trip('heals_in_row', f'{self.heals} heal trips in a row turned back from {self.behind}, more '
+                          f'than {self.limits["heals_in_row"]}', found)
 
     def look_idle(self, policy, snapshot, frame, found):
         """Trip idle_finished once a finished adventure has had nothing to do past its limit in one stretch."""
@@ -960,6 +985,8 @@ class Invariants:
         report['pick_repeat'] = list(self.repeats.worst)
         if self.generation == 2:
             report['egg_behind'] = [self.eggs, None]
+        trips, goal, frame = self.heal_row
+        report['heals_in_row'] = [trips, f'{goal} at game minute {frame // MINUTE}' if trips else None]
         report['tripped'] = dict(self.tripped)
         return report
 

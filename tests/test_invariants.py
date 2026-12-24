@@ -468,7 +468,43 @@ def test_the_report_names_every_counter_and_what_tripped():
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
                                  'back_outs': [0, None], 'quiet_unclimbed': [0, None],
                                  'climb_minutes': [0, None], 'quiet_minutes': [0, None], 'pick_repeat': [0, None],
-                                 'egg_behind': [0, None], 'idle_minutes': [0, None], 'tripped': {}}
+                                 'egg_behind': [0, None], 'idle_minutes': [0, None], 'heals_in_row': [0, None],
+                                 'tripped': {}}
+
+
+def goals(counters, *keys):
+    """What tripped while the run took the goals ``keys`` in turn, two reads and one game minute each."""
+    tripped = []
+    for key in keys:
+        policy = SimpleNamespace(goal=key and SimpleNamespace(key=key))
+        frame = getattr(counters, 'frame', 0) + MINUTE
+        tripped += counters.observe(policy, read(LEAD), frame - 60) + counters.observe(policy, read(LEAD), frame)
+    return tripped
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_heal_trips_in_a_row_from_one_goal_are_counted_until_another_goal_runs(generation):
+    # A live Crystal game turned back from one gift about 590 times.
+    counters = Invariants(generation)
+    assert goals(counters, *['gift', 'heal'] * 5) == []
+    assert counters.report()['heals_in_row'] == [5, 'gift at game minute 9']
+    # A step without a goal, as in a dialogue, neither ends the row nor starts the trip again.
+    goals(counters, None, 'heal', 'gift', None, 'heal')
+    assert counters.report()['heals_in_row'][0] == 6
+    # A reload is no progress, and a trip under way is still the same trip.
+    counters.reset()
+    goals(counters, 'heal', 'gift', 'heal')
+    assert counters.report()['heals_in_row'][0] == 7
+    # Another goal starts a new row, and the longest one stays in the report.
+    goals(counters, 'shop', 'gift', 'heal', 'gift', 'heal')
+    assert counters.heals == 2 and counters.report()['heals_in_row'][0] == 7
+
+
+def test_heal_trips_in_a_row_trip_once_past_a_limit():
+    counters = Invariants(2, limits={'heals_in_row': 3})
+    assert goals(counters, *['gift', 'heal'] * 6) == ['heals_in_row']
+    assert counters.tripped['heals_in_row'] == '4 heal trips in a row turned back from gift, more than 3'
+    assert not any('heals_in_row' in limits for limits in LIMITS.values())
 
 
 def idle_game(generation, **changes):
