@@ -468,7 +468,47 @@ def test_the_report_names_every_counter_and_what_tripped():
                                  'task_minutes': [0, None], 'trade_repeat': [0, None], 'trade_minutes': [0, None],
                                  'back_outs': [0, None], 'quiet_unclimbed': [0, None],
                                  'climb_minutes': [0, None], 'quiet_minutes': [0, None], 'pick_repeat': [0, None],
-                                 'egg_behind': [0, None], 'tripped': {}}
+                                 'egg_behind': [0, None], 'idle_minutes': [0, None], 'tripped': {}}
+
+
+def idle_game(generation, **changes):
+    """A finished adventure's policy with nothing drawn, and its snapshot."""
+    if generation == 1:
+        collection = SimpleNamespace(**{'finished': True, 'project': None, 'walk': None, **changes})
+        return SimpleNamespace(collection=collection, goal=SimpleNamespace(key='collect_plan')), read(LEAD)
+    owned = changes.pop('owned', range(1, 252))
+    snapshot = SimpleNamespace(**vars(read(LEAD)), owned=frozenset(owned))
+    return SimpleNamespace(collection={'phase': 'waiting', **changes}, goal=SimpleNamespace(key='collection_idle')), snapshot
+
+
+@pytest.mark.parametrize('generation', [1, 2])
+def test_a_finished_game_that_stands_idle_trips_idle_finished(generation):
+    # A finished Red adventure drew nothing 208 of 220 times and stood idle for hours.
+    counters = Invariants(generation)
+    policy, snapshot = idle_game(generation)
+    limit = LIMITS[generation]['idle_minutes'] * MINUTE
+    assert counters.observe(policy, snapshot, 0) == [] == counters.observe(policy, snapshot, limit)
+    assert counters.observe(policy, snapshot, limit + 60) == ['idle_finished']
+    assert 'nothing to do' in counters.tripped['idle_finished']
+    assert counters.report()['idle_minutes'][0] == LIMITS[generation]['idle_minutes']
+
+
+@pytest.mark.parametrize('generation, changes', [
+    (1, {'finished': False}), (1, {'project': {'method': 'grass'}}), (1, {'walk': {'steps': 5}}),
+    (2, {'phase': 'hatching'}), (2, {'owned': range(1, 251)})])
+def test_work_a_wanted_walk_and_an_unfinished_wait_are_no_idle_stretch(generation, changes):
+    counters = Invariants(generation)
+    policy, snapshot = idle_game(generation, **changes)
+    for minute in range(0, 60, 5):
+        assert counters.observe(policy, snapshot, minute * MINUTE) == []
+
+
+def test_work_between_two_waits_starts_the_idle_stretch_again():
+    counters = Invariants(1)
+    policy, snapshot = idle_game(1)
+    for minute in range(0, 60, 5):
+        policy.collection.project = {'method': 'grass'} if minute % 10 else None
+        assert counters.observe(policy, snapshot, minute * MINUTE) == []
 
 
 # The counter each class is tripped by below, with its limit at 0.
