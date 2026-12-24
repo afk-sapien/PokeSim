@@ -292,6 +292,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         """Forget what belongs to the play before a load: the goal, how it was picked and a rescue under way."""
         self.new_navigator()
         self.goal = self.under = self.pick = self.goal_offer = self.pick_offer = self.picked = None
+        self.ladder_pick = None
         self.trip.end()
         self.rescue.clear()
 

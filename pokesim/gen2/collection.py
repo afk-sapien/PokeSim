@@ -1251,10 +1251,11 @@ class Rungs:
         upkeep waits for the next decision. A pin on a rung that stood down takes the key of the goal that
         rung starts.
         """
-        policy, current = self.policy, self.pin
-        if current is None or self.survey:
+        policy = self.policy
+        if self.pin is None or self.survey:
             return
-        current.parked = self.pin_parked
+        # A new pin, since ``undone`` puts the old one back after a question asked outside a decision.
+        policy.pin = current = replace(self.pin, parked=self.pin_parked)
         key = None if pick is None else pick.candidate.key
         if key is not None and self.pinned(key):
             current.key, current.started = key, True
@@ -1534,6 +1535,7 @@ def journey(policy, snapshot, mem, Goal):
     if pick is not None and 'gifts:gift_hm05' not in rungs.labels:
         # A pick that ends in a dark cave goes for Flash first. The gifts rung was asked before the pick was known.
         offer('gifts', PROGRESS, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
+        policy.ladder_offers = rungs.candidates + ([wait] if wait is not None else [])
         pick = rungs.decision().pick
     if not rungs.survey:
         floor_check(policy, snapshot, pick, rungs.pinned_key, current_time)

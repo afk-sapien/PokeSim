@@ -385,6 +385,15 @@ def test_gen2_a_pinned_rung_passes_every_check_and_a_parked_pin_says_why(monkeyp
     assert [row['title'] for row in owner.pin_events] == ['Gave up on Label league: no route']
 
 
+def test_gen2_a_decision_asked_outside_play_leaves_the_pin_as_it_was():
+    # A Cable Club preparation asks the plan before each press on a release and undoes what it wrote.
+    owner = gen2_policy(pin=Pin('league', 'Label league'))
+    with ladder_module.undone(owner):
+        settle_pin(weigh(owner))
+        assert (owner.pin.key, owner.pin.started) == ('league:league', True)
+    assert owner.pin == Pin('league', 'Label league')
+
+
 def test_gen2_a_survey_lists_the_rungs_and_changes_nothing(monkeypatch):
     owner = gen2_policy(pin=None, rng=random.Random(5))
     before = owner.rng.getstate()

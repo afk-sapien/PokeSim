@@ -136,6 +136,8 @@ def test_the_decision_judges_the_goal_it_picks_and_not_the_one_before(data, monk
     # Everything else the gifts rung could offer is taken.
     state.event = lambda flag: flag != 'EVENT_GOT_HM05_FLASH'
     assert journey(policy, state, clock(), Goal).key == key
+    # The goal list and the replay capture read the same offers, the late one included.
+    assert ('gifts:gift_hm05' in [offer.key for offer in policy.ladder_offers]) == (key == 'gift_hm05')
 
 
 def test_the_walk_to_elder_li_goes_on_outside_the_cave():

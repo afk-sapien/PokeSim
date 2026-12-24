@@ -250,14 +250,15 @@ class CoreTask:
         return None
 
     def exit(self, mem):
-        """Press B until the overworld shows on two steps in a row."""
+        """Press B until the overworld shows on two steps in a row. Another task stops after 40 steps, but one that
+        gives a Pokémon up never leaves its question to the talk code, whose A could answer YES."""
         self.exit_steps += 1
         screen = current_screen(mem.memory, mem.data.game)
         if screen in PRE_GAME:
             return None
         resting = screen == 'overworld'
         self.clear = getattr(self, 'clear', 0) + 1 if resting else 0
-        if self.clear >= 2 or self.exit_steps > 40:
+        if self.clear >= 2 or self.exit_steps > 40 and not gives_up(self):
             return None
         return 'wait' if resting else 'b'
 

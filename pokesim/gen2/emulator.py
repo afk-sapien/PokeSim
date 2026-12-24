@@ -37,7 +37,7 @@ from .collection import named_on_ladder
 from . import journal
 from ..runtime import same_battle
 from .ledger import balls
-from .menus import drop_menu
+from .menus import drop_menu, gives_up
 from .policy import Policy, back_out
 from .release import headroom
 from pokecore.gen2.ram import BADGES, read_snapshot
@@ -457,6 +457,9 @@ class Emulator(EmulatorBase):
             return
         # A save taken while backing out of a screen no plan owns would only bring the run back there.
         if not trade_prepare and getattr(self.policy, 'backing_out', False):
+            return
+        # A save keeps the policy's menu alone. Loaded, a preparation's open release would have no task to back out.
+        if gives_up(getattr(getattr(self, 'preparation', None), 'menu', None)):
             return
         # Keep older saves intact while the run is wedged so a reload has somewhere good to go.
         if not trade_prepare and (self.frame - self.screen_frame >= SCREEN_FRAMES

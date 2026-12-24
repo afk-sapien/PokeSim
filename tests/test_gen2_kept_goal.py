@@ -3,6 +3,7 @@
 The plan used to be asked on every menu and talk step. A release or an in-game trade cannot be undone, so
 those still ask it on every step until the Pokémon is gone, the step that presses YES included.
 """
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -279,11 +280,33 @@ def closes(policy, snapshot, data):
 
 
 def test_a_release_restored_at_its_question_while_blocked_is_backed_out(data, monkeypatch):
-    policy, snapshot, question = open_release(data, monkeypatch)
-    # The veto before the reload blocked the key, and the live policy keeps its blocks.
+    # The plan would let the spare go again, so only the block a veto left before the reload holds it.
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    saved = json.loads(json.dumps(policy.state_dict()))
     policy.blocked[policy.task_key(Release(2, 7))] = policy.clock + 3600
+    policy.menu = None
+    policy.load_state_dict(saved)
+    assert isinstance(policy.menu, Release) and policy.menu.phase != 'exit'
     assert [step(policy, snapshot, question).button for _ in range(6)] == ['b'] * 6
     closes(policy, snapshot, data)
+
+
+def test_a_question_that_stays_open_is_never_left_to_the_talk(data, monkeypatch):
+    """The exit gave up after 40 presses, and the talk's A then answered YES at the question."""
+    policy, snapshot, question = open_release(data, monkeypatch)
+    # The step limit reports the menu, and the release goes on backing out.
+    assert [step(policy, snapshot, question).button for _ in range(200)] == ['b'] * 200
+    closes(policy, snapshot, data)
+
+
+def test_a_preparation_drops_a_spare_the_plan_keeps_from_its_choice(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch)
+    emu = preparing(data, monkeypatch, policy, snapshot, question)
+    emu.preparation.menu, emu.preparation.claimed, policy.menu = policy.menu, True, None
+    policy.sp = 0xDFF0
+    assert policy.allowed(Release(2, 7), snapshot)
+    assert emu.preparation.step(snapshot).button == 'b'
+    assert not policy.allowed(Release(2, 7), snapshot)
 
 
 def test_a_release_that_reaches_the_refusal_limit_is_backed_out(data, monkeypatch):
@@ -335,7 +358,7 @@ def test_a_trade_backs_out_until_its_talk_is_closed(data, monkeypatch):
     question = screen_memory(LOW_QUESTION, data.game)
     policy.menu = Trade(1, KYLE.index)
     policy.menu.back_out()
-    assert [step(policy, snapshot, question).button for _ in range(20)] == ['b'] * 20
+    assert [step(policy, snapshot, question).button for _ in range(200)] == ['b'] * 200
     closes(policy, snapshot, data)
 
 
@@ -424,8 +447,14 @@ def test_backing_out_in_place_keeps_the_goal(data, monkeypatch):
 
 
 def test_a_reload_into_a_menu_plans_afresh(data, monkeypatch):
+    from pokesim.gen2.menus import Use
     policy, snapshot, planned, memory = talking(data, monkeypatch)
-    policy.on_restore()
+    policy.menu = Use(18)
+    policy.ladder_pick = 'gifts:gift_hm05'
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    assert isinstance(policy.menu, Use) and policy.goal is None
+    # The gifts rung reads the last pick as a walk under way, so a load forgets it with the goal.
+    assert policy.ladder_pick is None
     policy.nav.observe = lambda snapshot, interrupted=False: None
     step(policy, snapshot, memory)
     assert planned == [10]

@@ -316,6 +316,8 @@ class Preparation:
                     policy.journey(snapshot, mem)
                     allowed = may_release(policy, snapshot, self.menu.box, self.menu.position)
                 if not allowed:
+                    # Blocked as the policy blocks it, so make_room picks another spare.
+                    policy.block(self.menu, snapshot.active_box)
                     self.menu.back_out()
             button = self.menu.step(snapshot, mem)
             if button:
