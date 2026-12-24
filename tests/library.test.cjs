@@ -1059,6 +1059,26 @@ test('the library lists watchdog problems and hides the list when there are none
   assert.equal(view.element('#attention-list').innerHTML, '')
 })
 
+test('the library leaves out a help request and keeps the problem beside it', async () => {
+  const help = {kind: 'help_request', adventure_id: 'a'.repeat(32), message: 'Badge Hunt asked for help. It backed out.', since: 1}
+  const stuck = {kind: 'stuck', adventure_id: 'a'.repeat(32), message: 'Badge Hunt has been stuck for 18 minutes.', since: 1}
+  let problems = [stuck]
+  const view = library({respond(path) {
+    return path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: [], attention: {enabled: true, problems}})} : null
+  }})
+  await settle()
+  problems = [help]
+  await view.poll()
+  await settle()
+  assert.equal(view.element('#attention').hidden, true)
+  assert.equal(view.element('#attention-list').innerHTML, '')
+  problems = [help, stuck]
+  await view.poll()
+  await settle()
+  assert.equal(view.element('#attention').hidden, false)
+  assert.equal(view.element('#attention-list').innerHTML, '<li>Badge Hunt has been stuck for 18 minutes.</li>')
+})
+
 const asked = (view, path) => view.calls.filter(call => call.path === path && !call.options.method).length
 
 test('the library reads the cartridge shelf once, and again only when it may have changed', async () => {
