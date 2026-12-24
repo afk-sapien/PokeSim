@@ -83,7 +83,8 @@ or failed with no runner name and no steps, as GitHub does when a hosted pool is
 capacity. With `--rerun`, as the tag step and the merge pass it, the gate reruns such a job
 once, after leaving `Rerun failed main` 120 seconds to do it on `main`, and stops only when
 it is still there after that rerun. The publishing workflow only reads, so it never reruns.
-Only an [ordinary deploy](operations.md) passes without a macOS or Windows job that got no runner.
+Only an [ordinary deploy](operations.md) passes without a macOS or Windows job that got no runner
+or is still going.
 The gate passes on the newest push run on `main` of the exact commit in which every required
 job succeeded. The tag must still be pushed before the workflow starts, because the workflow
 checks out the tag. The script comes from the commit that dispatched the workflow, not from

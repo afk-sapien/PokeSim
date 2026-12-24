@@ -23,7 +23,8 @@
 # The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
 # python-install.yml passed, and a release version's GitHub release is published. A commit after its version's
 # release, when the tag v<version> on GitHub names another commit, is an ordinary deploy without that last
-# check, and a macOS or Windows job that got no runner does not refuse it. --before-release drops only the
+# check. A macOS or Windows job that got no runner does not refuse it, and one still going is awaited only
+# after the app runs, where a late failure is told and changes nothing. --before-release drops only the
 # published release check, so the owner can look at a release version on the host before it is public. It is
 # refused for a dev version and once the tag exists, and it says UNRELEASED on its output and in its
 # deploy.log line. A tag that cannot be read refuses the deploy. It needs a passing smoke from
@@ -173,7 +174,8 @@ fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
 # deployed. A public or waiting one also needs its GitHub release published, unless --before-release. An
-# ordinary one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it.
+# ordinary one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it
+# and one still going is not awaited here. The end of this script looks at those once more.
 ORDINARY=
 [ "$KIND" != ordinary ] || ORDINARY=--ordinary-deploy
 set --
@@ -440,4 +442,12 @@ REMOTE
 if [ -z "$ROLLBACK" ]; then
   python3 "$(dirname "$0")/image_trial.py" clean "$SHA" "$TAG" \
     || echo "deploy: a smoke or image trial work folder stays, see above" >&2
+fi
+
+# The macOS and Windows jobs the gate did not wait for. The app already runs, so a late failure is only told.
+# This returns at once when every job had ended.
+if [ -n "$ORDINARY" ]; then
+  echo "deploy: $SHORT runs and is healthy, waiting for any macOS or Windows job still going"
+  python3 "$(dirname "$0")/release.py" check-gates --repo "$REPO" --sha "$SHA" $ORDINARY --wait-all --timeout 3600 \
+    || echo "deploy: WARNING: a check of $SHORT on main failed or did not finish after the deploy, see above" >&2
 fi
