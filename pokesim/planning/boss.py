@@ -167,9 +167,9 @@ class Gate:
         self.memo = ((key, fighters, where, center, supply, full, rest, self.healing, self.trips), answer)
         return answer
 
-    def found_center(self, key):
-        """Whether a trip before ``key`` already found a Pokémon Center: one is under way, or all were taken."""
-        return self.healing or self.key == key and self.trips >= TRIPS
+    def spent(self, key):
+        """Whether the heal trips before the boss goal ``key`` are used up and none is under way."""
+        return self.key == key and self.trips >= TRIPS and not self.healing
 
     def note(self):
         """True once per unready leg, when the journal should say the party went in unready."""

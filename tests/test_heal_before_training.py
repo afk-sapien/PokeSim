@@ -8,7 +8,7 @@ from pokesim.policies import strategic
 from pokesim.policies.progression import Goal
 from pokesim.policies.strategic import StrategicPolicy
 from pokesim.runtime.policy import PolicyContext
-from pokesim.strategy_data import MAPS
+from pokesim.strategy_data import ITEMS, MAPS
 from shortcut_fakes import Recorder
 from test_events import snap
 from test_strategy import mon
@@ -32,9 +32,9 @@ class Walk:
         self.policy.nav.distance_lookup = lambda *args, **kwargs: lambda targets: 12 if nurse else None
         Recorder.on(self.policy)
 
-    def goal(self, member, here='CINNABAR_ISLAND'):
+    def goal(self, member, here='CINNABAR_ISLAND', items=()):
         self.frame += 60
-        s = snap(map=MAPS[here], x=4, y=5, frame=self.frame, badges=self.badges, party=(member,))
+        s = snap(map=MAPS[here], x=4, y=5, frame=self.frame, badges=self.badges, party=(member,), items=items)
         self.policy.observed_map = s.map
         # The walk the step before started is over by now.
         self.policy.shortcut.cancel()
@@ -48,6 +48,8 @@ class Walk:
 def test_a_team_only_its_wounds_hold_back_heals_and_then_takes_on_the_gym(monkeypatch, story, member):
     walk = Walk(monkeypatch, story)
     assert walk.goal(member) == 'heal'
+    # The gym stays the plan behind the heal. An ordinary heal can also start with training behind it.
+    assert walk.policy.pick.key == 'volcano'
     # The trip holds inside the Center until the nurse is done.
     assert walk.goal(member, 'CINNABAR_POKECENTER') == 'heal'
     assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
@@ -57,38 +59,66 @@ def test_with_no_nurse_in_reach_the_hurt_team_trains(monkeypatch):
     assert Walk(monkeypatch, nurse=False).goal(HURT) == 'train_volcano'
 
 
-@pytest.mark.parametrize('story', (CHALLENGE, DOORS))
-def test_a_team_hurt_again_on_every_walk_goes_in_once_its_trips_are_spent(monkeypatch, story):
-    walk = Walk(monkeypatch, story)
+def spend(walk, member=HURT):
+    """Take every heal trip before the gym, each one ended by the nurse."""
     for _ in range(boss.TRIPS):
-        assert walk.goal(HURT) == 'heal'
-        assert walk.goal(HURT, 'CINNABAR_POKECENTER') == 'heal'
+        assert walk.goal(member) == 'heal'
+        assert walk.goal(member, 'CINNABAR_POKECENTER') == 'heal'
         assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
         assert walk.goal(WHOLE) == 'volcano'
-    for lost in range(3):
-        assert walk.goal(replace(HURT, hp=HURT.hp - lost)) == 'volcano'
 
 
-def test_spent_trips_answer_for_the_nurse_without_a_map_search(monkeypatch):
-    walk = Walk(monkeypatch)
-    for _ in range(boss.TRIPS):
-        assert walk.goal(HURT) == 'heal'
-        assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
+@pytest.mark.parametrize('story', (CHALLENGE, DOORS))
+def test_a_team_hurt_again_on_every_walk_trains_once_its_trips_are_spent(monkeypatch, story):
+    walk = Walk(monkeypatch, story)
+    spend(walk)
+    # The trips answer without a search of the map.
     monkeypatch.setattr(walk.policy, '_nurse_in_reach', lambda s: pytest.fail('searched'))
     for lost in range(3):
-        assert walk.goal(replace(HURT, hp=HURT.hp - lost)) == 'volcano'
+        assert walk.goal(replace(HURT, hp=HURT.hp - lost)) == 'train_volcano'
 
 
 def test_a_side_goal_gives_the_hurt_team_no_new_trips(monkeypatch):
     walk = Walk(monkeypatch)
-    for _ in range(boss.TRIPS):
-        assert walk.goal(HURT) == 'heal'
-        assert walk.goal(WHOLE, 'CINNABAR_POKECENTER') == 'volcano'
-    assert walk.goal(HURT) == 'volcano'
+    spend(walk)
+    assert walk.goal(HURT) == 'train_volcano'
     monkeypatch.setattr(strategic, 'story_goal', lambda *args: Goal('hm_fly', 'Fetch HM02', 'Fly saves walks'))
     assert walk.goal(HURT) == 'hm_fly'
     monkeypatch.setattr(strategic, 'story_goal', lambda *args: CHALLENGE)
-    assert walk.goal(HURT) == 'volcano'
+    assert walk.goal(HURT) == 'train_volcano'
+
+
+def test_training_while_the_way_to_the_nurse_is_shut_gives_no_new_trips(monkeypatch):
+    walk = Walk(monkeypatch)
+    for trip in range(1, boss.TRIPS + 1):
+        monkeypatch.setattr(walk.policy, '_nurse_in_reach', lambda s: False)
+        assert walk.goal(HURT) == 'train_volcano'
+        monkeypatch.setattr(walk.policy, '_nurse_in_reach', lambda s: True)
+        # The way opens on another map, where the search is made again.
+        assert walk.goal(HURT, 'POKEMON_MANSION_1F') == 'heal'
+        assert walk.policy.boss_gate.trips == trip
+        assert walk.goal(WHOLE) == 'volcano'
+    assert walk.goal(HURT, 'POKEMON_MANSION_1F') == 'train_volcano'
+
+
+def test_a_failed_search_for_the_nurse_is_kept_until_the_map_changes(monkeypatch):
+    walk, searched = Walk(monkeypatch), []
+    monkeypatch.setattr(walk.policy, '_nurse_in_reach', lambda s: searched.append(s.map))
+    for here in ('CINNABAR_ISLAND', 'POKEMON_MANSION_1F'):
+        for lost in range(4):
+            assert walk.goal(replace(HURT, hp=HURT.hp - lost), here) == 'train_volcano'
+    assert searched == [MAPS['CINNABAR_ISLAND'], MAPS['POKEMON_MANSION_1F']]
+
+
+def test_a_status_the_bag_cures_takes_no_trip(monkeypatch):
+    walk, poisoned = Walk(monkeypatch), replace(WHOLE, status=8, pp=(14, 0, 0, 0))
+    for _ in range(boss.TRIPS):
+        assert walk.goal(poisoned, items=((ITEMS['ANTIDOTE'], 1),)) != 'heal'
+        assert walk.policy.boss_gate.trips == 0
+        assert walk.goal(replace(poisoned, status=0)) == 'volcano'
+    assert not [row for row in walk.policy.collection.activity_events if row['title'].startswith('Healed before')]
+    # Every trip is still there for a wound only the nurse mends.
+    spend(walk)
 
 
 def test_inside_the_gym_the_hurt_team_carries_on(monkeypatch):
@@ -109,8 +139,10 @@ def test_the_level_a_loss_asks_for_is_not_healed_away(monkeypatch):
 
 def test_the_league_still_trains_a_hurt_team(monkeypatch):
     league = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
-    whole = replace(WHOLE, level=60, attack=110, defense=110, speed=110, special=110, hp=170, max_hp=170)
+    whole = replace(WHOLE, level=60, attack=110, defense=110, speed=110, special=180, hp=170, max_hp=170)
     walk = Walk(monkeypatch, league, badges=255)
+    # Whole it is ready, so only the wounds send it to train.
+    assert walk.goal(whole, 'VIRIDIAN_CITY') == 'league_entrance'
     assert walk.goal(replace(whole, hp=100), 'VIRIDIAN_CITY') == 'train_league'
 
 

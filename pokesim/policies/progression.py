@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
-from .battle import replacement_slot
+from .battle import cured, replacement_slot
 from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
@@ -320,7 +320,9 @@ def rest_first(s, key, losses):
 
     The score reads HP, status and PP as they are. A Yellow run that was ready for Blaine lost HP to his gym's
     trainers, dropped under the bar and went off to train for hours. A loss bar reads levels alone, so no
-    heal ends it."""
+    heal ends it. A status the bag cures is cured where the party stands, so it asks for no nurse."""
+    if any(mon.status for mon in s.party):
+        s = replace(s, party=cured(s.party, s.items))
     plan = boss_plan(s, key, losses)
     if plan is None or plan.row is None or plan.row.league or plan.verdict.reason != MATCHUP:
         return False
@@ -340,7 +342,8 @@ def boss_training(s, goal, losses, nurse=None):
     matchup also ends once any member's score is enough, so its lead stays as it is.
 
     A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
-    reach. The boss check sends it there, and lets it go in once its heal trips are spent (boss.Gate)."""
+    reach. The boss check sends it there. Once its heal trips are spent (boss.Gate) it trains after all, so
+    a team hurt again on every walk gains levels and never meets the leader under the score."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
     plan = boss_plan(s, key, losses)
     if plan is None or nurse is not None and rest_first(s, key, losses) and nurse():

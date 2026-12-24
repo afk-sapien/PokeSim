@@ -348,6 +348,8 @@ class StrategicPolicy(Policy):
         self.trip = Trip()
         # The boss check before a leader, the Elite Four or the Champion (planning/boss.py).
         self.boss_gate = boss.Gate()
+        # The map where the last search found no way to a Pokémon Center (_rest_in_reach).
+        self.no_nurse = None
         # The PC menu ranks releases with the same call as the planner, so the two never disagree.
         self.pc = StorageController(ranker=self._release_target)
         self.visit_team = VisitTeam()
@@ -671,9 +673,7 @@ class StrategicPolicy(Policy):
             self._bag_full_wait(base)
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
             # Training for the next boss is the enabler the story goal needs.
-            # A boss heal trip found its nurse when it started, so only a team with trips left searches the map.
-            trained = boss_training(s, base, self.losses,
-                                    lambda: self.boss_gate.found_center(base.key) or self._nurse_in_reach(s))
+            trained = boss_training(s, base, self.losses, lambda: self._rest_in_reach(s, base.key))
             if trained:
                 choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
         if self.collection.project and s.map not in LEAGUE:
@@ -1033,6 +1033,18 @@ class StrategicPolicy(Policy):
     def _nurse_in_reach(self, s):
         """Whether the walk reaches a Pokémon Center. It searches the map, so ask only when the answer counts."""
         return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(healing_goal(s).targets) is not None
+
+    def _rest_in_reach(self, s, key):
+        """Whether a hurt party can still heal before the boss goal ``key`` instead of training for it.
+
+        A trip under way found its nurse when it started, and spent trips send the party to train. The
+        search costs most when it finds no way, so that answer is kept until the map changes."""
+        if self.boss_gate.healing:
+            return True
+        if self.boss_gate.spent(key) or self.no_nurse == s.map:
+            return False
+        self.no_nurse = None if self._nurse_in_reach(s) else s.map
+        return self.no_nurse is None
 
     def _boss_check(self, s, goal, in_league):
         """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal."""
