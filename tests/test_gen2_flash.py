@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from pokesim.gen2 import flash
 from pokesim.gen2.menus import FieldMove
 
@@ -106,11 +108,34 @@ def test_a_champion_in_a_dark_cave_without_hm05_walks_to_elder_li_for_it():
     assert run.people == [('gift_hm05', 'SPROUT_TOWER_3F', 'SageLiScript')]
 
 
-def test_a_goal_that_ends_in_a_dark_cave_fetches_flash_first():
+def test_a_picked_goal_that_ends_in_a_dark_cave_fetches_flash_first():
     from pokesim.gen2.policy import Goal
-    from pokesim.gen2.quests import gifts
-    run = gift_policy(Goal('legend', 'Catch a legend', 'UNION_CAVE_1F', 0, 0))
-    assert gifts(run, champion(map=LIT), Goal).key == 'gift_hm05'
+    from pokesim.gen2.quests import flash_gift
+    run = gift_policy()
+    assert flash_gift(run, champion(map=LIT), Goal('legend', 'Catch a legend', 'UNION_CAVE_1F', 0, 0)).key == 'gift_hm05'
+    assert flash_gift(run, champion(map=LIT), Goal('collection_train', 'Train', 'ROUTE_27', 0, 0)) is None
+
+
+@pytest.mark.parametrize('before', [None, ('collection_equip', 'NEW_BARK_TOWN'), ('collection_train', 'DARK_CAVE_VIOLET_ENTRANCE')])
+@pytest.mark.parametrize('site, key', [('DARK_CAVE_VIOLET_ENTRANCE', 'gift_hm05'), ('ROUTE_27', 'collection_train')])
+def test_the_decision_judges_the_goal_it_picks_and_not_the_one_before(data, monkeypatch, before, site, key):
+    """The gifts rung read the goal of the step before. A menu that kept its goal hid the training trip into
+    a dark cave from it, so the run took one step of the trip and changed its lead before it went for Flash."""
+    from test_gen2_less_waiting import clock, expedition, lead, snapshot, stub_activities
+    from pokesim.gen2 import quests
+    from pokesim.gen2.collection import journey
+    from pokesim.gen2.policy import Goal
+    real = quests.gifts
+    stub_activities(monkeypatch, **{'training.journey': Goal('collection_train', 'Train', site, 5, 5)})
+    monkeypatch.setattr(quests, 'gifts', real)
+    policy = expedition(data)
+    policy.goal = before and Goal(before[0], 'The step before', before[1], 1, 1)
+    policy.person = lambda snap, key, label, map_name, script: Goal(key, label, map_name, 0, 0)
+    state = snapshot([lead()])
+    state.map, state.flash = data.map_ids['ROUTE_27'], False
+    # Everything else the gifts rung could offer is taken.
+    state.event = lambda flag: flag != 'EVENT_GOT_HM05_FLASH'
+    assert journey(policy, state, clock(), Goal).key == key
 
 
 def test_the_walk_to_elder_li_goes_on_outside_the_cave():

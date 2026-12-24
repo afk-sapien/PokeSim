@@ -1447,7 +1447,7 @@ def journey(policy, snapshot, mem, Goal):
         return lambda: None if snapshot.event(flag) else policy.person(snapshot, flag.lower(), label, map_name, script)
 
     from .item_sources import phones, pickups
-    from .quests import gifts, legends, stones, trade_items
+    from .quests import flash_gift, gifts, legends, stones, trade_items
     from .ruins import journey as ruins
     from .npc_trades import journey as npc_trades
     from .tower import journey as tower
@@ -1529,6 +1529,10 @@ def journey(policy, snapshot, mem, Goal):
         frames = LEAGUE_FRAMES + (rungs.travel(goal) if goal is not None else 0)
         return _alone(policy, goal, 'funding', Tier.UPKEEP, new, frames)
     pick = rungs.decision().pick
+    if pick is not None and 'gifts:gift_hm05' not in rungs.labels:
+        # A pick that ends in a dark cave goes for Flash first. The gifts rung was asked before the pick was known.
+        offer('gifts', PROGRESS, new, ERRAND_FRAMES, lambda: flash_gift(policy, snapshot, pick.goal))
+        pick = rungs.decision().pick
     if not rungs.survey:
         floor_check(policy, snapshot, pick, rungs.pinned_key, current_time)
     rungs.settle(pick)
