@@ -13,16 +13,16 @@ from ..runtime.policy import Action, Policy
 from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
-                     enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
-                     useful_capture)
+                     enemy_dvs, field_cure, ghost_waits, healing_item, hurts, needs_healing, ranked_moves, read_battler,
+                     replacement_slot, useful_capture)
 from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
 from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
-from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
+from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, GHOST, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
                           boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          rest_first, story_goal)
+                          rest_first, rest_for_ghost, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
@@ -1050,16 +1050,20 @@ class StrategicPolicy(Policy):
         return self.no_nurse is None
 
     def _boss_check(self, s, goal, in_league):
-        """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal."""
+        """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal. On the
+        way to Mr. Fuji it guards the Tower ghost, until that is beaten."""
+        ghost = getattr(goal, 'key', None) == 'fuji' and ghost_waits(s)
+        if ghost:
+            goal = GHOST
         verdict, rows = league.check(
             BOSS_TABLE, self, goal, fighters(s.party), lambda: not in_league and self._nurse_in_reach(s),
             where=s.map, inside=in_league, champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
             treatment=lambda: league_treatment(s.party, s.items) is not None,
             # A step on the way to a leader, like the doors in Blaine's gym, is written under the leader's name.
-            title=lambda: goal.title if league.challenges(BOSS_TABLE, goal)
+            title=lambda: goal.title if ghost or league.challenges(BOSS_TABLE, goal)
             else f'Challenge {BOSS_TABLE.row(goal.key).name}',
             names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party],
-            rest=rest_first(s, getattr(goal, 'key', None), self.losses))
+            rest=rest_for_ghost(s.party) if ghost else rest_first(s, getattr(goal, 'key', None), self.losses))
         self.heal.before_boss = verdict == boss.HEAL
         self.collection.activity_events.extend(rows)
         return verdict

@@ -382,8 +382,8 @@ def readiness(s, bit=None):
     return {**result, 'members': [dict(row) for row in result['members']], 'concerns': list(result['concerns'])}
 
 
-def _readiness(s, bit):
-    name, species_name, level = OPPONENTS[bit]
+def opponent(name, species_name, level):
+    """A representative foe of that species and level, with the last four moves its learnset gives it."""
     sid, data = next(((sid, data) for sid, data in SPECIES.items() if data.get('name') == species_name))
     hp, attack, defense, speed, special = data['stats']
     stat = lambda base: trainer_stat(base, level)  # noqa: E731
@@ -393,16 +393,21 @@ def _readiness(s, bit):
         if learned_level <= level and mid not in enemy_moves:
             enemy_moves.append(mid)
             enemy_moves = enemy_moves[-4:]
+    return PartyMon(sid, max_hp, max_hp, level, name, types=tuple(data['types']), moves=tuple(enemy_moves),
+                    pp=(20,) * len(enemy_moves), attack=stat(attack), defense=stat(defense),
+                    speed=stat(speed), special=stat(special))
+
+
+def _readiness(s, bit):
+    name, species_name, level = OPPONENTS[bit]
+    enemy = opponent(name, species_name, level)
     special_moves = {1: 'BIDE', 2: 'BUBBLEBEAM', 4: 'THUNDERBOLT', 8: 'MEGA_DRAIN',
                      16: 'TOXIC', 32: 'PSYWAVE', 64: 'FIRE_BLAST', 128: 'FISSURE',
                      256: 'BLIZZARD', 257: 'FISSURE', 258: 'TOXIC', 259: 'BARRIER'}
     special_move = next((mid for mid, move in MOVES.items() if move['name'] == special_moves.get(bit)), None)
     if special_move:
-        enemy_moves = enemy_moves[:3] + [special_move]
-    enemy_moves = tuple(enemy_moves)
-    enemy = PartyMon(sid, max_hp, max_hp, level, name, types=tuple(data['types']), moves=enemy_moves,
-                     pp=(20,) * len(enemy_moves), attack=stat(attack), defense=stat(defense),
-                     speed=stat(speed), special=stat(special))
+        moves = enemy.moves[:3] + (special_move,)
+        enemy = replace(enemy, moves=moves, pp=(20,) * len(moves))
     members = []
     for i, p in enumerate(s.party):
         moves = ranked_moves(p, enemy)

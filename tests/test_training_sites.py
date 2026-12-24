@@ -265,4 +265,5 @@ def test_the_last_gym_trains_on_ground_as_strong_as_the_gym_before_it():
                       if row['method'] == 'grass' and row['map'] == MAPS[place]]
             return sum(levels) / len(levels)
         blaine, giovanni = (row[6] for row in GYMS[-2:])
+        assert giovanni == 'POKEMON_MANSION_1F'
         assert mean(giovanni) >= mean(blaine), version
