@@ -130,10 +130,13 @@ def observe(policy, snapshot, activity):
 
 
 def done(policy, snapshot, activity):
-    """A race ends at the finish line, at its 50 minute budget or after two idle minutes."""
+    """A race ends at the finish line, at its 50 minute budget, after two idle minutes or when its next leg
+    has no route. Other work runs while that leg waits, and its steps would keep the race open."""
+    from .policy import Goal
     return (activity['checkpoint'] == len(course(policy.data).points)
             or snapshot.frame - activity['started_frame'] >= engine.BUDGET
-            or snapshot.frame - activity['progress_frame'] >= engine.IDLE_LIMIT)
+            or snapshot.frame - activity['progress_frame'] >= engine.IDLE_LIMIT
+            or policy.no_route_waiting(goal(policy, activity, Goal)))
 
 
 def finish(policy, activity):

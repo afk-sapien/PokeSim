@@ -1417,7 +1417,9 @@ def journey(policy, snapshot, mem, Goal):
     # The decision that asked the collection, which tells the decide pipeline the story goal is its own.
     policy.collection_decision = getattr(policy, 'decisions', None)
     policy.collection_offers, policy.collection_pinned, policy.collection_goal = [], None, None
+    from .breeding import note_egg
     from .npc_trades import requests as trade_requests
+    note_egg(state, snapshot)
     state['prerequisites'] = sorted(prerequisites(policy, snapshot) | trade_requests(policy, snapshot, getattr(mem, 'memory', None)))
     goal = held(policy, snapshot, mem, Goal)
     policy.ladder_hold = goal or None

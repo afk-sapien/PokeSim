@@ -197,7 +197,7 @@ def test_a_boxed_egg_stops_its_line_from_breeding_again(real_data):
     # A project already running does not collect the ready egg while one of its line sits in a box.
     policy = planner(real_data, {196: 1})
     policy.collection['breeding'] = {'target': 133, 'parents': [[4321, [10, 9, 8, 7, 6]], [4321, [3, 4, 5, 6, 7]]],
-                                     'species': [196, 132], 'duplicate': True, 'existing': []}
+                                     'species': [196, 132], 'duplicate': True}
     boxed.egg_ready = True
     policy.person = lambda *args: pytest.fail('collected another egg while one was boxed')
     assert journey(policy, boxed, Goal) is None and policy.collection['breeding'] is None
@@ -459,7 +459,7 @@ def test_a_full_party_hatches_its_eggs_before_fetching_a_boxed_parent(real_data)
     policy, state = hatcher(real_data, [lead(), *holders, *carried], [ditto, porygon2])
     policy.collection['hatching'] = [egg_key(mon) for mon in carried]
     policy.collection['breeding'] = {'target': 137, 'parents': [[4321, [1, 2, 6, 4, 1]], [4321, [2, 2, 0, 1, 14]]],
-                                     'species': [132, 233], 'duplicate': True, 'existing': []}
+                                     'species': [132, 233], 'duplicate': True}
     assert journey(policy, state, Goal).key == 'collection_hatch'
     # Once an egg hatches the new partner is a spare, so the PC can trade it for the parent.
     state.party = (lead(), *holders, mon(133, box=None, level=5), carried[1])
@@ -473,7 +473,7 @@ def test_the_day_care_man_returns_his_partner_after_the_waiting_egg(real_data):
     ditto, porygon2 = mon(132, 'Genderless', box=None, dvs=(1, 2, 6, 4, 1)), mon(233, 'Genderless', box=None, dvs=(2, 2, 0, 1, 14))
     policy, state = hatcher(real_data, [lead(), egg(137, box=None)], [], daycare=(ditto, porygon2))
     policy.collection['breeding'] = {'target': 137, 'parents': [[4321, [1, 2, 6, 4, 1]], [4321, [2, 2, 0, 1, 14]]],
-                                     'species': [132, 233], 'duplicate': True, 'existing': []}
+                                     'species': [132, 233], 'duplicate': True}
     state.egg_ready = True
     assert journey(policy, state, Goal).key == 'collection_breed_egg'
     state.egg_ready = False
@@ -484,23 +484,22 @@ def eevee_project(data, *, party=(), stored=(), care=(True, True), **extra):
     """A running project for a spare Eevee, with its Espeon and Ditto in care or, where ``care`` is False, boxed."""
     pair = mon(196, box=None, dvs=(10, 9, 8, 7, 6)), mon(132, 'Genderless', box=None, dvs=(3, 4, 5, 6, 7))
     boxed = [mon(one.species, one.gender, box=4, position=i, dvs=one.dvs) for i, one in enumerate(pair) if not care[i]]
-    policy, state = hatcher(data, [lead(), *party], [*stored, *boxed],
+    policy, state = hatcher(data, [lead(), *party], [*stored, *boxed], owned=set(range(1, 252)),
                             daycare=tuple(one if inside else None for one, inside in zip(pair, care)))
     # The demand would start the pairing again if no spare Eevee were held.
     policy.demand = {196: 1}
     policy.collection['breeding'] = {'target': 133, 'parents': [[4321, [10, 9, 8, 7, 6]], [4321, [3, 4, 5, 6, 7]]],
-                                     'species': [196, 132], 'duplicate': True, 'existing': [], **extra}
+                                     'species': [196, 132], 'duplicate': True, **extra}
     return policy, state
 
 
 def test_a_boxed_hatch_ends_its_project_and_no_second_one_is_bred(real_data):
     """Gold boxed the hatch to fetch the parents, left the first parent again and withdrew the hatch, 11 times."""
     from pokesim.gen2.breeding import journey
-    hatch = mon(133, box=2, dvs=(2,) * 5, level=5)
-    policy, state = eevee_project(real_data, stored=[hatch])
+    policy, state = eevee_project(real_data, party=[egg(133, box=None, dvs=(2,) * 5)])
     espeon, ditto = state.daycare
-    # The project was saved before it kept its hatch in mind, and still ends by itself.
-    assert 'hatched' not in policy.collection['breeding']
+    assert journey(policy, state, Goal).key == 'collection_breed_take_0'
+    state.party, state.stored = (lead(),), (mon(133, box=2, dvs=(2,) * 5, level=5),)
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
     state.party, state.daycare = (lead(), espeon), (None, ditto)
     assert journey(policy, state, Goal).key == 'collection_breed_take_1'
@@ -514,47 +513,63 @@ def test_a_hatch_that_evolves_or_leaves_keeps_its_project_finished(real_data, la
     import json
 
     from pokesim.gen2.breeding import journey
-    hatch = mon(133, box=None, dvs=(2,) * 5, level=5)
-    policy, state = eevee_project(real_data, party=[hatch])
+    policy, state = eevee_project(real_data, party=[egg(133, box=None, dvs=(2,) * 5)])
     espeon, ditto = state.daycare
     before = policy.collection['breeding']
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
     # The draft of a decision puts the old project back, so the old one is never edited (collection.draft).
     assert 'hatched' not in before
+    # A reload between the egg and its hatch keeps the note.
     policy.collection = json.loads(json.dumps(policy.collection))
     state.party, state.daycare = (lead(), espeon), (None, ditto)
     state.stored = (mon(134, box=2, dvs=(2,) * 5, level=30),) if later == 'evolved' else ()
     assert journey(policy, state, Goal).key == 'collection_breed_take_1'
 
 
-def test_an_older_copy_does_not_end_a_duplicate_project(real_data):
-    from pokesim.gen2.breeding import identity, journey
-    older, hatch = mon(133, box=2, dvs=(7,) * 5), mon(133, box=2, dvs=(2,) * 5, level=5)
-    policy, state = eevee_project(real_data, stored=[older], existing=[identity(older)])
+def test_a_caught_copy_does_not_end_a_duplicate_project(real_data):
+    """Gold caught a copy with both parents in the Day Care, brought them home and picked the same target again."""
+    from pokesim.gen2.breeding import journey
+    older, caught = mon(133, box=2, dvs=(7,) * 5), mon(133, box=2, dvs=(2,) * 5, level=40)
+    policy, state = eevee_project(real_data, stored=[older])
+    assert journey(policy, state, Goal).key == 'collection_hatch'
+    state.stored = (older, caught)
     assert journey(policy, state, Goal).key == 'collection_hatch'
     assert not policy.collection['breeding'].get('hatched')
-    state.stored = (older, hatch)
+    # The pair's own egg ends it.
+    state.party = (lead(), egg(133, box=None, dvs=(3,) * 5))
+    assert journey(policy, state, Goal).key == 'collection_breed_take_0'
+    assert policy.collection['breeding']['hatched']
+
+
+def test_a_caught_copy_still_ends_a_project_for_a_missing_target(real_data):
+    from pokesim.gen2.breeding import journey
+    policy, state = eevee_project(real_data, stored=[mon(133, box=2, dvs=(2,) * 5, level=40)], duplicate=False)
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
 
 
-@pytest.mark.parametrize('demand', [1, 2])
-def test_an_older_copy_fetched_from_care_ends_the_project_that_fetched_it(real_data, demand):
-    """The copy may be all the demand asked for, so no parent goes to the Day Care before a fresh look."""
-    from pokesim.gen2.breeding import identity, journey
-    older = mon(133, box=None, dvs=(7,) * 5)
-    policy, state = eevee_project(real_data, care=(False, False))
-    policy.collection.pop('breeding')
-    policy.demand = {196: demand}
-    state.daycare = (older, None)
+def test_an_egg_seen_while_other_work_is_picked_is_remembered(real_data, monkeypatch):
+    """A rung that is not picked loses its writes, so an egg that hatched on another errand's walk would be bred again."""
+    from pokesim.gen2 import breeding, collection
+    policy, state = eevee_project(real_data, party=[egg(133, box=None, dvs=(2,) * 5)])
+    monkeypatch.setattr(collection, 'prerequisites', lambda policy, snapshot: set())
+    monkeypatch.setattr('pokesim.gen2.npc_trades.requests', lambda policy, snapshot, memory: set())
+    other = Goal('other', 'Other work', 'GOLDENROD_CITY', 1, 1)
+    monkeypatch.setattr(collection, 'held', lambda *args: other)
+    assert collection.journey(policy, state, SimpleNamespace(), Goal) is other
+    state.party, state.stored = (lead(),), (mon(133, box=2, dvs=(2,) * 5, level=5),)
+    assert breeding.journey(policy, state, Goal).key == 'collection_breed_take_0'
+
+
+def test_an_older_save_that_forgot_its_hatch_breeds_one_more_egg_and_ends(real_data):
+    from pokesim.gen2.breeding import journey
+    policy, state = eevee_project(real_data, stored=[mon(133, box=2, dvs=(2,) * 5, level=5)])
+    espeon, ditto = state.daycare
+    assert journey(policy, state, Goal).key == 'collection_hatch'
+    state.party = (lead(), egg(133, box=None, dvs=(3,) * 5))
     assert journey(policy, state, Goal).key == 'collection_breed_take_0'
-    state.party, state.daycare = (lead(), older), (None, None)
-    assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
-    goal = journey(policy, state, Goal)
-    if demand == 1:
-        assert goal is None and policy.collection['breeding'] is None
-    else:
-        assert policy.collection['breeding']['target'] == 133
-        assert policy.collection['breeding']['existing'] == [identity(older)]
+    state.party, state.daycare = (lead(), mon(133, box=None, dvs=(3,) * 5, level=5), espeon, ditto), (None, None)
+    for _ in range(2):
+        assert journey(policy, state, Goal) is None and policy.collection['breeding'] is None
 
 
 def test_a_finished_project_waits_for_room_to_fetch_its_parents(real_data):
@@ -564,7 +579,7 @@ def test_a_finished_project_waits_for_room_to_fetch_its_parents(real_data):
     holders = [mon(18, box=None, moves=(19, 0, 0, 0)), mon(40, box=None, moves=(70, 0, 0, 0)),
                mon(72, box=None, moves=(148, 0, 0, 0)), mon(130, box=None, moves=(250, 0, 0, 0)),
                mon(119, box=None, moves=(127, 0, 0, 0))]
-    policy, state = eevee_project(real_data, party=holders, stored=[mon(133, box=2, dvs=(2,) * 5, level=5)])
+    policy, state = eevee_project(real_data, party=holders, stored=[mon(133, box=2, dvs=(2,) * 5, level=5)], hatched=True)
     espeon, ditto = state.daycare
     waits = set()
     for clock in range(0, 5000, 1000):
@@ -590,7 +605,7 @@ def test_the_first_parent_home_in_a_full_party_is_not_left_again(real_data):
     from pokesim.gen2.menus import Storage
     others = [mon(species, box=None, dvs=(i,) * 5, level=50) for i, species in enumerate((143, 131, 217, 210), 2)]
     hatch = mon(133, box=None, dvs=(9,) * 5, level=5)
-    policy, state = eevee_project(real_data, party=[*others, hatch])
+    policy, state = eevee_project(real_data, party=[*others, hatch], hatched=True)
     espeon, ditto = state.daycare
     policy.goal = journey(policy, state, Goal)
     assert policy.goal.key == 'collection_breed_pc'
@@ -619,7 +634,7 @@ def test_a_party_the_pc_cannot_take_from_stands_breeding_down(real_data, spare):
                mon(19 if spare else 119, box=None, moves=(33, 0, 0, 0) if spare else (127, 0, 0, 0))]
     policy, state = hatcher(real_data, [lead(), *holders], [ditto, porygon2], boxes=(20,) * 14 if spare else (5,) * 14)
     policy.collection['breeding'] = {'target': 137, 'parents': [[4321, [1, 2, 6, 4, 1]], [4321, [2, 2, 0, 1, 14]]],
-                                     'species': [132, 233], 'duplicate': True, 'existing': []}
+                                     'species': [132, 233], 'duplicate': True}
     assert journey(policy, state, Goal) is None
     assert policy.collection['breeding'] is None and standing_down(policy, BREED_KEY)
     # Standing down, the run does not plan the same pairing straight away.

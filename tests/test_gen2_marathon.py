@@ -28,7 +28,8 @@ def at(point, frame, *, flags=None, **extra):
 def runner_policy(data, finished=4):
     policy = SimpleNamespace(data=data, collection={}, monitor_tables={}, menu=None, decisions=1000, clock=1000,
                              completed={'champion': 1, 'cut': 1, 'sudowoodo': 1},
-                             no_room=lambda snapshot: False, memory=None, goal=None)
+                             no_room=lambda snapshot: False, memory=None, goal=None,
+                             no_route_waiting=lambda goal: False)
     postgame.state(policy)['finished'] = finished
     return policy
 
@@ -205,6 +206,29 @@ def test_a_race_ends_at_its_budget_or_two_idle_minutes_without_a_finish(data, mo
         postgame.observe(policy, at(points[0], frame, x=points[0][1] + frame // 600 % 2))
     assert frame == engine.BUDGET
     assert marathon.take_events(policy)[-1]['title'] == 'Johto Marathon called off'
+
+
+def test_a_race_whose_next_leg_has_no_route_ends_while_the_runner_walks(data, monkeypatch):
+    """Gold's next leg had no route, so hunts ran instead. Their steps in the grass kept the race open for its whole budget."""
+    points = marathon.course(data).points
+    policy = runner_policy(data)
+    start(policy, at(points[0], 1000), monkeypatch)
+    waiting = []
+    policy.no_route_waiting = lambda goal: (goal.map_name, goal.x, goal.y) in waiting
+    frame = run_course(policy, points[:2], 1000)
+    marathon.take_events(policy)
+    # The leg just run had no route for a while, which says nothing about the next one.
+    waiting.append((data.maps[points[1][0]]['constant'], *points[1][1:]))
+    postgame.observe(policy, at(points[1], frame + 60, x=points[1][1] + 1))
+    assert postgame.state(policy)['activity'] is not None
+    waiting.append((data.maps[points[2][0]]['constant'], *points[2][1:]))
+    postgame.observe(policy, at(points[1], frame + 120))
+    assert postgame.state(policy)['activity'] is None
+    assert marathon.take_events(policy)[-1]['title'] == 'Johto Marathon called off'
+    # It counts as unfinished with the normal cooldown, so other work is picked.
+    assert marathon.records(policy)['records'].get('completed') is None
+    assert marathon.records(policy)['next'] == policy.clock + engine.INTERVAL
+    assert not marathon.eligible(policy, at(points[1], frame + 180), 4)
 
 
 def test_healing_stops_and_battles_count_during_the_race(data, monkeypatch):
