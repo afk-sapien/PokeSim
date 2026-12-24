@@ -11,6 +11,7 @@ The ladder gate (`tools/stage_ladder.py gate`, `pokesim/replay/rung.py`) plays 3
 3. The battle goal fix, 2026-11-26: blue/badges_4 failed by 2.13 points on seeds 7 to 9. On 23 paired seeds the difference was +0.56 points, standard error 0.82.
 4. The Mt. Moon fix, 916bba2a: blue/post_game failed by 3.2 points and red/badges_6 by 2.6. On 23 paired seeds they gave +0.44 (standard error 0.57) and +1.65 (0.98).
 5. Story milestones move the same way. In 2026-12 a change whose new goal start reseeded crystal/badges_2 scored 0.33 milestones a seed on seeds 7 to 9 against a baseline of 0.67, since a rival fight that main won at frame 79,947 ended in a loss at 80,050 on one screen seed. On seeds 10 to 29 paired with main, the difference was 0.00, standard error 0.10, with 2 seeds gained and 2 lost. Main itself scored 0.55 on those 20 seeds.
+6. A change that only moves when a Generation II goal changes its name moves these dice too, and there the pairs can fail as well. The way to tell is to play both trees with the same dice, restarted by frame count and not by goal, and compare every step. In 2026-12 three champion_first rungs failed their pairs this way while 69 of 69 same-dice pairs played the same.
 
 Each case took a hand run and a lead decision before a baseline moved.
 
