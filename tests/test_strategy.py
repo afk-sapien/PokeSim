@@ -217,7 +217,9 @@ def test_a_step_a_trainer_interrupts_still_shows_the_way_is_open():
     pressed(nav, 20, after=(MAPS['SILPH_CO_5F'], 9, 16), interrupted=True)
     # The step taken while held teaches no edge.
     assert not nav.edges
+    assert not nav.failures
     pressed(nav, 9000)
+    assert nav.failures == {PAD_STEP: 1}
     assert not nav.blocked
 
 
