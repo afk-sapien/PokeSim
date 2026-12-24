@@ -101,6 +101,38 @@ def test_no_place_where_healing_stands_down_turns_a_hurt_run_round_for_good(data
     assert door and not door & far_side
 
 
+def test_a_heal_is_never_aimed_at_a_place_with_no_route_while_another_is_reachable(data, monkeypatch):
+    """From every room of every map with a nurse, the heal's Center has a walk when any Center has one."""
+    from types import SimpleNamespace
+
+    from pokesim.gen2 import ledger
+    monkeypatch.setattr(ledger, 'walk_spent', lambda data, party: True)
+    nurses = {mid: next(o for o in entry['objects'] if o['sprite'] == 'SPRITE_NURSE')
+              for mid, entry in data.maps.items() if any(o['sprite'] == 'SPRITE_NURSE' for o in entry['objects'])}
+    policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
+    policy.completed['ice_path'] = 0
+    snapshot.badges, snapshot.event = 0, lambda name: True
+    snapshot.party = (SimpleNamespace(egg=False, moves=(), pp=(), hp=1, max_hp=20, status=0, level=5, species=155),)
+    regions, rooms = policy.nav.regions, 0
+    for place in nurses:
+        for label in set(regions.regions(place, False, False).values()):
+            snapshot.map = place
+            snapshot.x, snapshot.y = next(at for at, region in regions.regions(place, False, False).items()
+                                          if region == label)
+            policy.heal.map = None
+            goal, _ = policy.heal.offer(policy, snapshot)
+            if goal is None:
+                continue
+            rooms += 1
+
+            def walk(mid):
+                nurse = nurses[mid]
+                return regions.route(snapshot, mid, [(nurse['x'], nurse['y'] + 2)])
+            if any(walk(mid) is not None for mid in nurses):
+                assert walk(data.map_ids[goal.map_name]) is not None, (data.maps[place]['constant'], snapshot.x, snapshot.y)
+    assert rooms >= len(nurses)
+
+
 def test_a_starting_battle_keeps_its_goal_through_the_script(data, monkeypatch):
     policy, snapshot, hunt, _ = policy_on_route(data, monkeypatch)
     policy.goal = hunt

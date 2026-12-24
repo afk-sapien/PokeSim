@@ -1498,6 +1498,8 @@ class StrategicPolicy(Policy):
             remaining = len(path) if path else None
             if path:
                 training.route_progress(self.collection.project, goal.key, path[-1][2], len(path))
+                if goal.key == 'heal':
+                    self.heal.center = path[-1][2]
             project = self.collection.project
             expedition = project and (legendary_project(project) or project.get('event_return')
                                       or project.get('method') == 'fossil')
@@ -2071,6 +2073,7 @@ class StrategicPolicy(Policy):
             if result.completed:
                 self.flights += 1
                 self.flown = name
+                self.heal.center = None  # Another Center may be nearer the landing.
         return self._start_shortcut(s, FieldMove('FLY', flight.flyer(s), name), ('field', 'FLY', name, (s.map, s.x, s.y)),
                                     f'Fly to {name.replace("_", " ").title()}, nearer the goal', done)
 
@@ -2185,6 +2188,9 @@ class StrategicPolicy(Policy):
                 # One ordinary item attempt per healing episode survives checkpoints
                 # and trades. A failed attempt must not spend additional ropes.
                 self.escape_attempted = True
+                # The rope lands by a Center of its own, so the walk to the first one ends here.
+                self.heal.center = None
+                self.nav.path.clear()
                 self.mode = 'escaping to heal'
                 self.reason = 'Use an Escape Rope after the route to healing stalled'
                 return action
@@ -2238,13 +2244,16 @@ class StrategicPolicy(Policy):
         Nothing reloads. A reload replayed the same missing route after a full stall timeout and fed the
         stall watchdog. A collection project stands down as well, so the director picks another one.
 
-        When only timed blocks close the way (Navigator.closed_for_now), the pickup and the project stay,
+        When only timed blocks close the way (Navigator.opens_at), the pickup and the project stay,
         and the attempt's own short wait covers the blocks. On Red, two failed steps on a Celadon street
         stood a League rematch down, and steps that kept failing beside the Fighting Dojo's balls stood
-        down six projects in a row, one for each goal the director tried next.
+        down six projects in a row, one for each goal the director tried next. A heal has no other goal to
+        go first, so it walks again as soon as the way opens.
         """
-        self.unreachable().record(goal.key, self._place(goal), goal.targets, self.clock, snapshot.map)
-        lasting = not self.nav.closed_for_now((snapshot.map, snapshot.x, snapshot.y), goal.targets, snapshot.frame)
+        opens = self.nav.opens_at((snapshot.map, snapshot.x, snapshot.y), goal.targets, snapshot.frame)
+        lasting = opens is None
+        self.unreachable().record(goal.key, self._place(goal), goal.targets, self.clock, snapshot.map,
+                                  opens=None if lasting or goal.key != 'heal' else self.clock + opens - snapshot.frame)
         if lasting and goal.key == 'collect_pickup':
             self.pickups.defer(self.clock, 'No route to the pickup')
         elif lasting and goal.key.startswith('collect_') and self.collection.project:

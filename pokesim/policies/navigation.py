@@ -294,6 +294,9 @@ class Navigator:
         self._neighbor_cache = {}
         self._compiled_graph = None
         self._open_navigation = None
+        # The last question still_reaches searched for and its answer, kept until what it read changes.
+        self._reach_asked = None
+        self._reach_answer = False
         self._story_key = None
         self._story_result = None
         self._cache_story = os.environ.get('POKESIM_EXPERIMENT_STORY_CACHE', '1') != '0'
@@ -526,6 +529,26 @@ class Navigator:
             for flag in reached:
                 flags[EVENTS[flag] // 8] |= 1 << (EVENTS[flag] % 8)
             snapshot = replace(snapshot, event_flags=bytes(flags))
+
+    def still_reaches(self, snapshot, target):
+        """Whether the gates open now lead to ``target``, or only timed blocks close the way for a moment.
+        This navigator's own path stays as it is, and answers without a search while the walk is on it."""
+        pos = (snapshot.map, snapshot.x, snapshot.y)
+        step = next((step for step in self.path if step[0] == pos), None)
+        if pos == target or (step and self.path[-1][2] == target
+                             and (step[1], step[2]) in self.neighbors(pos, snapshot.frame)):
+            return True
+        navigation = self._opened(snapshot)
+
+        def asked():
+            # Counts the gates, the blocks in force and the people on this map, whatever frame was searched last.
+            navigation._search_neighbors(snapshot.frame)
+            return navigation._graph_generation, pos, target
+        if self._reach_asked != asked():
+            self._reach_answer = (navigation.route(pos, (target,), snapshot.frame) is not None
+                                  or navigation.opens_at(pos, (target,), snapshot.frame) is not None)
+            self._reach_asked = asked()
+        return self._reach_answer
 
     def _opened(self, snapshot):
         """The navigator that counts no puzzle switch beyond those set, on this one's graph."""
@@ -862,12 +885,14 @@ class Navigator:
                     queue.append(target)
         return None
 
-    def closed_for_now(self, pos, goals, frame):
-        """Whether only timed blocks close the way from ``pos`` to ``goals``, so a route exists once every
-        block in force has run out. A block (observe) only steers the walk around a step that failed twice,
-        such as a person standing in the way."""
-        ends = [until for until in self.blocked.values() if until > frame]
-        return bool(ends) and self.nearest_start((pos,), goals, max(ends)) is not None
+    def opens_at(self, pos, goals, frame):
+        """The frame a route from ``pos`` to ``goals`` exists again when only timed blocks close the way,
+        or None when it stays closed once they all ran out. A block (observe) only steers the walk around a
+        step that failed twice, such as a person standing in the way."""
+        ends = sorted({until for until in self.blocked.values() if until > frame})
+        if not ends or self.nearest_start((pos,), goals, ends[-1]) is None:
+            return None
+        return next((end for end in ends[:-1] if self.nearest_start((pos,), goals, end) is not None), ends[-1])
 
     def route(self, pos, goals, frame, limit=60000):
         goals = frozenset(goals)

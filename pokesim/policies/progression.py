@@ -697,16 +697,12 @@ def journey(snapshot, current):
     return rows
 
 
-def healing_goal(snapshot, preferred_map=None):
+def healing_goal(snapshot):
+    """The heal at any nurse. The walk takes the nearest one it can reach."""
     candidates = [m for m, w in WORLD.items() if any(o[2] == "SPRITE_NURSE" for o in w["objects"])]
     if event_set(snapshot.event_flags, "EVENT_BEAT_SILPH_CO_GIOVANNI"):
         # Once Silph Co is freed its nurse only says thank you. She no longer heals anyone.
         candidates = [m for m in candidates if m != MAPS["SILPH_CO_9F"]]
-    if preferred_map in candidates:
-        candidates = [preferred_map]
-    elif snapshot.map in candidates:
-        candidates = [snapshot.map]
-    # Multiple targets let the navigator select a reachable center by path length.
     targets = []
     for m in candidates:
         w = WORLD[m]
