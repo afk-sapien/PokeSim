@@ -338,8 +338,10 @@ def boss_training(s, goal, losses, nurse=None):
     Silph Scope from Giovanni. A Red run that lost to him in the Rocket Hideout found no route to Route 15
     and stood down until the stall watch fired.
 
-    Training to a loss bar waits on the best fighter's level alone, so that fighter leads. Training for a
-    matchup also ends once any member's score is enough, so its lead stays as it is.
+    The best fighter leads. Training to a loss bar waits on its level alone, and training for a matchup or the
+    League ends on that level too when no member's score is enough before. The lead takes the battles, and a
+    member an errand had put in front, five levels and more under the best, held a Yellow run for 18 hours
+    before Sabrina and Koga. Only the League partner's training puts another member in front.
 
     A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
     reach. The boss check sends it there. Once its heal trips are spent (boss.Gate) it trains after all, so
@@ -366,9 +368,10 @@ def boss_training(s, goal, losses, nurse=None):
                              choice=Choice(s.party[slot], slot, level))
     if row.league:
         return training_goal(row.key, 'Prepare for the Pokémon League',
-                             'Improve damage and survival across the final matchups', plan.where)
+                             'Improve damage and survival across the final matchups', plan.where, best_leads=True)
     return training_goal(row.key, f"Prepare for {row.name}",
-                         f"Build usable damage and survival against {row.name}, then reassess the team", plan.where)
+                         f"Build usable damage and survival against {row.name}, then reassess the team", plan.where,
+                         best_leads=True)
 
 
 def gym_goal(s, bit):
