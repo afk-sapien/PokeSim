@@ -17,9 +17,8 @@ from .menus import ChangeBox, FieldMove, Storage, Teach, Use
 from .navigation import DIRS
 from pokecore.gen2.ram import Memory
 from ..planning.monitor import SPENT, STOOD_DOWN
-from .standdown import (DECISION_FRAMES, carry_over, exhausted, forget, forget_hunt, heal_key, hold_key, hunt_count,
-                        hunt_key, rung_key, search_expected, setup_key, spend, stalled_objectives, stand_down,
-                        standing_down, train_key)
+from .standdown import (DECISION_FRAMES, exhausted, forget, forget_hunt, hold_key, hunt_count, hunt_key, rung_key,
+                        search_expected, setup_key, spend, stand_down, standing_down, train_key)
 from .standdown import bound as standdown_bound
 from .standdown import monitor as standdown_monitor
 from . import kinds
@@ -933,8 +932,6 @@ FAR_MAPS = 50
 # highest count was 2 and none stood down. A step costs 7,904 to 18,062 frames. Revisit only if a hosted log
 # shows a trip reaching count 4 or more.
 SETUP_LIMIT = 6
-# Heal trips that may turn the walk to one goal back before the goal is set aside (count_heal).
-HEAL_LIMIT = 6
 # Goals that accrue on any walk, which the arbiter never picks. The Day Care counts the steps of any
 # walk, so pacing Goldenrod for its egg runs only when no other rung has work.
 PASSIVE = frozenset(('collection_hatch',))
@@ -1360,26 +1357,6 @@ def count_setup(policy, pick):
     state['setup'] = step
     if exhausted(policy, setup_key(key), SETUP_LIMIT):
         stand_down(policy, setup_key(key))
-
-
-def count_heal(policy, snapshot, goal, started):
-    """Count a heal trip that turned the walk to the collection's ``goal`` back, and set the goal aside once
-    HEAL_LIMIT started without the run ever standing on the goal's map, which clears the count.
-
-    The battles on such a walk give levels and new tiles, which reset the stuck clocks, so no other guard saw
-    a Crystal run turn back from one gift about 590 times. What is set aside is what a park sets aside
-    (standdown.stalled_objectives), or the rung where the goal has no objective of its own."""
-    if policy.ladder_pick is None:
-        return
-    key = heal_key(policy.ladder_pick)
-    if snapshot.map == policy.data.map_ids[goal.map_name]:
-        if standdown_monitor(policy).spent(key):
-            forget(policy, key)
-    elif started and exhausted(policy, key, HEAL_LIMIT):
-        stalled = stalled_objectives(policy, policy.ladder_rung, snapshot)
-        stalled['keys'] = stalled['keys'] or [rung_key(policy.ladder_rung)]
-        log.warning('%d heal trips turned the walk back, setting %s aside', HEAL_LIMIT, stalled['keys'])
-        carry_over(policy, stalled)
 
 
 def held(policy, snapshot, mem, Goal):
