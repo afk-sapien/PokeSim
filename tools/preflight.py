@@ -146,7 +146,7 @@ def baseline_due():
             'fresh one with --write-baseline as the last commit of the next bundle')
 
 
-def judge(gate_code,pytest_code, outcomes, known, slow, untils=None):
+def judge(gate_code, pytest_code, outcomes, known, slow, untils=None):
     """The problems that fail the preflight, the known failures that now pass, and a summary for the status.
     A ``gate_code`` of None is a slow only run, which plays neither the gate nor the replays. ``slow`` is the
     slow set's exit and each test's outcome. ``untils`` is how many of the replays name an until, which a
