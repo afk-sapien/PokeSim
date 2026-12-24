@@ -9,6 +9,7 @@ reload keeps. A stand-down waits on the PlayClock and a budget counts decisions.
 counted per site (hunt_count), the site its bound is priced for, and its stand-down is per species.
 """
 import json
+import logging
 
 from pokecore.identity import family
 
@@ -18,6 +19,10 @@ from ..planning.cost import search_expected as search_expected
 from ..planning.monitor import SPENT, STAND_DOWNS, STOOD_DOWN, Backoff, Monitor, hold_key
 from ..planning.unreachable import ATTEMPTS
 
+log = logging.getLogger(__name__)
+
+# Heal trips that may turn the walk to one goal back before what it serves is set aside (count_heal).
+HEAL_LIMIT = 6
 # Frames per decision, the unit of the hunt and postgame estimates: a wild battle takes about 1500
 # frames and 75 decisions with the walking that finds it.
 DECISION_FRAMES = FRAMES_PER_BATTLE // DECISIONS_PER_BATTLE
@@ -183,6 +188,11 @@ def setup_key(key):
     return f'setup:{key}'
 
 
+def heal_key(keys, map_name):
+    """The heal trips that turned the walk to ``map_name`` back for the objectives ``keys`` (count_heal)."""
+    return f'heal:{"+".join(keys)}@{map_name}'
+
+
 def team_key(team):
     return 'team:' + json.dumps(list(team))
 
@@ -235,8 +245,41 @@ def migrate(policy, decisions):
         del spent[key]
 
 
-def stalled_objectives(policy, source=None, snapshot=None):
-    """Keys of the objectives in progress, which a reload for lack of progress stands down.
+def count_heal(policy, snapshot, goal):
+    """Count a heal trip that takes over the walk to ``goal``, the decision's journey goal, and set what
+    ``goal`` serves aside once HEAL_LIMIT did with the run never standing on the goal's map, which clears
+    the count.
+
+    The battles on such a walk give levels and new tiles, which reset the stuck clocks, so no other guard saw
+    a Crystal run turn back from one gift about 590 times. The count is kept per objective and map: what a
+    park of the goal sets aside (stalled_objectives), or its rung when it has none. The story, a boss and an
+    activity under way have nothing else to run, so they are never counted, except the walk to the
+    Bug-Catching Contest, which waits for another day.
+    """
+    from .contest import CONTEST_KEY
+    contest = goal.key == 'contest_enter'
+    started = policy.goal.key == 'heal' and not policy.heal.counted
+    arrived = snapshot.map == policy.data.map_ids[goal.map_name]
+    if not (started or arrived) or not contest and policy.story_site(goal) != 'rung':
+        return
+    stalled = ({'keys': [CONTEST_KEY], 'team': None} if contest
+               else stalled_objectives(policy, policy.ladder_rung, snapshot, goal))
+    keys = stalled['keys'] = stalled['keys'] or [rung_key(policy.ladder_rung)]
+    key = heal_key(keys, goal.map_name)
+    policy.heal.counted = policy.heal.counted or started
+    if arrived:
+        if monitor(policy).spent(key):
+            forget(policy, key)
+    elif started and exhausted(policy, key, HEAL_LIMIT):
+        log.warning('%d heal trips turned the walk back, setting %s aside', HEAL_LIMIT, keys)
+        carry_over(policy, stalled)
+        if contest:
+            policy.collection.pop('contest', None)
+
+
+def stalled_objectives(policy, source=None, snapshot=None, goal=None):
+    """Keys of the objectives in progress, which a reload for lack of progress stands down. ``goal`` is the
+    goal they are read for, the running one unless given.
 
     A park passes ``source``, the pipeline source of the goal that stopped, and gets only that goal's keys,
     so it never sets aside another goal while the one that stopped comes straight back. An activity that
@@ -245,7 +288,7 @@ def stalled_objectives(policy, source=None, snapshot=None):
     sets only the egg aside, never the training project. A search is not what stalled while an errand the
     last pick put first ran (``policy.picked``, pipeline.ERRANDS), so it stays.
     """
-    state, goal = policy.collection, policy.goal
+    state, goal = policy.collection, goal or policy.goal
     if source == 'holds':
         return {'keys': [hold_key(goal.key)], 'team': None}
     keys = set()

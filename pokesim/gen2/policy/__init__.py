@@ -606,6 +606,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             path, waypoint = self.detour(snapshot, mem, memory, target, surf)
         # The goal's arrival reads what its site wrote, so the pick writes now (rule A).
         ballot.commit()
+        if path is not None:
+            from ..standdown import count_heal
+            count_heal(self, snapshot, journey_goal)
         self.mode = ('Fishing for a field-move partner with no ball and no way to buy one'
                      if fishing and self.goal.key == 'fish_surf' else self.goal.label)
         action = self.follow(snapshot, memory, path, waypoint, surf)

@@ -135,10 +135,12 @@ class Heal(Errand):
     (Policy.center), and saved. ``pp`` says the heal is for spent PP, which the journal notes once the
     nurse is done. Both are written as the heal is offered, so the boss check and a survey read the
     center the walk takes. The heal is done when the party is healthy again, and the nurse's talk is
-    the usual arrival at a person."""
+    the usual arrival at a person. ``counted`` says the trip is counted against the goal it turned back
+    (standdown.count_heal), saved so a reload does not count it twice."""
     key: ClassVar[str] = 'heal'
     map: int | None = None
     pp: bool = False
+    counted: bool = False
 
     def offer(self, policy, snapshot):
         from ..planning import boss
@@ -165,7 +167,7 @@ class Heal(Errand):
                     # A heal its spent PP called for says so in the journal once the nurse is done.
                     from .collection import pin_events
                     pin_events(policy).append(boss.pp_heal_event(data.maps[snapshot.map]['name']))
-                self.pp = False
+                self.pp = self.counted = False
             self.map = None
             return None, None
         center = policy.center(snapshot)
@@ -183,10 +185,11 @@ class Heal(Errand):
                     nurse['x'], nurse['y'] + 2, 'up'), None
 
     def state_dict(self):
-        return {'map': self.map}
+        return {'map': self.map, 'counted': self.counted}
 
     def load_state_dict(self, state):
         self.map = state.get('map')
+        self.counted = state.get('counted', False)
 
 
 @dataclass

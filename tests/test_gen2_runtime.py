@@ -293,7 +293,7 @@ def test_each_errand_saves_its_own_state_under_the_save_version(real_data):
     policy.shop.purchase, policy.shop.location, policy.shop.held = (4, 20), (1030, 'Clerk', 4), True
     state = json.loads(json.dumps(policy.state_dict()))
     assert state['version'] == SAVE_VERSION
-    assert state['errands'] == {'heal': {'map': 263},
+    assert state['errands'] == {'heal': {'map': 263, 'counted': False},
                                 'shop': {'purchase': [4, 20], 'location': [1030, 'Clerk', 4], 'held': True}}
     assert not {'healing_map', 'shopping', 'shop_location'} & set(state)
     restored = Policy(real_data, starter='cyndaquil')
