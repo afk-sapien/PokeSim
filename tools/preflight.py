@@ -135,6 +135,17 @@ def with_until(folder, names):
     return sum(untils.get(name, False) for name in names)
 
 
+def baseline_due():
+    """The line that asks for a fresh gate baseline, from two commits before the gate stops on its age, or None."""
+    sys.path.insert(0, str(ROOT))   # run as a script, so the tools package below resolves
+    from tools import stage_ladder
+    age, limit = stage_ladder.baseline_age(stage_ladder.GATE_BASELINE), stage_ladder.GATE_BASELINE_AGE
+    if age is None or age < limit - 2:
+        return None
+    return (f'the gate baseline is {age} play code commits behind main and the gate stops past {limit}, so take a '
+            'fresh one with --write-baseline as the last commit of the next bundle')
+
+
 def judge(gate_code, pytest_code, outcomes, known, slow, untils=None):
     """The problems that fail the preflight, the known failures that now pass, and a summary for the status.
     A ``gate_code`` of None is a slow only run, which plays neither the gate nor the replays. ``slow`` is the
@@ -339,6 +350,9 @@ def main(argv=None):
     if untils is not None:
         print(f'{untils} of {len(outcomes)} replays have an until, the event they were captured for. The rest '
               'pass on any achievement within their quiet window.')
+    due = baseline_due()
+    if due:
+        print(due)
     print(f'preflight {"passed" if not problems else "failed"} in {report["wall_seconds"]}s: {summary}. '
           f'Report in {out}')
     if not args.no_post:
