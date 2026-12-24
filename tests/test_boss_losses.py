@@ -176,6 +176,21 @@ def test_a_loss_saved_while_training_for_brock_loads_under_the_new_key(tmp_path)
     store.close()
 
 
+def test_an_owner_restart_forgets_the_old_games_losses_and_saves_the_new_ones(tmp_path):
+    store = Store(tmp_path)
+    policy = StrategicPolicy(1)
+    store.attach(policy, 1)
+    policy.losses.note('rocket_boss', 32, ace=29)
+    store.restart(1, {})
+    policy.reset()
+    assert (policy.losses.levels(), policy.losses.aces()) == ({}, {})
+    policy.losses.note('boulder', 9)
+    reloaded = StrategicPolicy(1)
+    store.attach(reloaded, 1)
+    assert reloaded.losses.levels() == {'boulder': 9}
+    store.close()
+
+
 def test_an_old_and_a_new_key_for_one_boss_keep_the_higher_level():
     losses = Losses()
     losses._write('boss_losses', {'train_brock': 15, 'train_boulder': 12})
