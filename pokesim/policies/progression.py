@@ -7,7 +7,7 @@ from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
-from .team import readiness, rested
+from .team import OPPONENTS, readiness, rested
 
 from .. import story
 from ..game_data import current_variant
@@ -195,19 +195,17 @@ def _story_step(snapshot, starter, fossil, room):
     return campaign_goal(snapshot, fossil, room)
 
 
-GYMS = (
-    (1, "boulder", "Brock", "PEWTER_GYM", "BROCK", 13, ("ROUTE_2", "VIRIDIAN_FOREST")),
-    (2, "cascade", "Misty", "CERULEAN_GYM", "MISTY", 18, "ROUTE_24"),
-    (4, "thunder", "Lt. Surge", "VERMILION_GYM", "LT_SURGE", 22, "ROUTE_11"),
-    (8, "rainbow", "Erika", "CELADON_GYM", "ERIKA", 28, "ROUTE_7"),
-    (16, "soul", "Koga", "FUCHSIA_GYM", "KOGA", 37, "ROUTE_15"),
-    (32, "marsh", "Sabrina", "SAFFRON_GYM", "SABRINA", 40, "ROUTE_15"),
-    (64, "volcano", "Blaine", "CINNABAR_GYM", "BLAINE", 44, "POKEMON_MANSION_1F"),
-    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", 47, "ROUTE_21"),
-)
-if YELLOW:
-    # Yellow's later leaders are several levels stronger than in Red and Blue.
-    GYMS = tuple(g[:5] + ({4: 26, 8: 31, 16: 44, 32: 47, 64: 51, 128: 52}.get(g[0], g[5]),) + g[6:] for g in GYMS)
+# Badge bit, goal key, leader, gym, the leader's object, the ace's level and where the team trains.
+GYMS = tuple((bit, key, name, gym, obj, OPPONENTS[bit][2], route) for bit, key, name, gym, obj, route in (
+    (1, "boulder", "Brock", "PEWTER_GYM", "BROCK", ("ROUTE_2", "VIRIDIAN_FOREST")),
+    (2, "cascade", "Misty", "CERULEAN_GYM", "MISTY", "ROUTE_24"),
+    (4, "thunder", "Lt. Surge", "VERMILION_GYM", "LT_SURGE", "ROUTE_11"),
+    (8, "rainbow", "Erika", "CELADON_GYM", "ERIKA", "ROUTE_7"),
+    (16, "soul", "Koga", "FUCHSIA_GYM", "KOGA", "ROUTE_15"),
+    (32, "marsh", "Sabrina", "SAFFRON_GYM", "SABRINA", "ROUTE_15"),
+    (64, "volcano", "Blaine", "CINNABAR_GYM", "BLAINE", "POKEMON_MANSION_1F"),
+    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", "ROUTE_21"),
+))
 GYM_HELP = {
     "cascade": "Clear the gym trainers and approach Misty. Grass or Electric attacks help against her Water team.",
     "thunder": "Use Cut from a party Pokémon outside the gym. Inside, find the first trash-can switch, then an adjacent second switch. Hand back to the AI after opening the electric barriers.",

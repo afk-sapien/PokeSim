@@ -88,8 +88,6 @@ def test_pikachu_never_evolves_and_gifts_follow_happiness_and_badges():
         assert policy.available(s, gifts['OFFICER_JENNY'])
         from pokesim import step_events
         assert step_events.TRADES == ((1, 122, 'ROUTE_2_TRADE_HOUSE'),)
-        from pokesim.policies.progression import GYMS
-        assert {g[0]: g[5] for g in GYMS}[128] == 52
         print('ok')
     ''')
     assert out.strip() == 'ok'

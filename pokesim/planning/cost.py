@@ -8,7 +8,7 @@ The encounter odds come from core's tables read from the adventure's own cartrid
 run's overrides applied, never from a committed table. Each host loads them once per adventure.
 """
 import logging
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -112,6 +112,32 @@ def game_data(rom_path, version):
             log.warning('%s is not a Pokémon game core recognises (header title %r: %s), so catch costs are unpriced',
                         rom_path, error.title, error)
         return None
+
+
+@lru_cache(maxsize=8)
+def gym_leaders(rom_path, variant):
+    """(party, [member, slot, move] rows) of each Gen I gym leader by badge bit, from the cartridge at
+    ``rom_path``: who the leader brings and the moves the game writes over their level-up moves.
+
+    ``variant`` is the game data loaded, which Blue shares with Red, so a known cartridge names its own version.
+    Empty when they do not read. The leaders then fight with their level-up moves alone, which the log
+    says once, and a restart tries again."""
+    from pokecore import cartridges, romdata
+    from .. import randomized
+    try:
+        raw = Path(rom_path).read_bytes()
+        known = randomized.current(rom_path) or cartridges.identify(raw)
+        version = known.version if known else variant
+        data = game_data(rom_path, version)
+        if data is None:
+            raise ValueError(f'it holds no {version} game core recognises')
+        rows = romdata.leader_moves(raw, version)
+        return {bit: (data.trainers[key]['party'], rows[key])
+                for bit, key in zip((1, 2, 4, 8, 16, 32, 64, 128), romdata.LEADERS) if key in rows}
+    except (OSError, ValueError, LookupError) as error:
+        log.warning('The gym leaders of %s did not read (%s), so they are judged by their level-up moves alone',
+                    rom_path, error)
+        return {}
 
 
 class WildOdds:

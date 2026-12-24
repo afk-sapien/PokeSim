@@ -197,6 +197,48 @@ def trainers(rom, layout):
     return {key: trainer for key, _, trainer in trainer_sites(rom, layout)}
 
 
+# Brock, Misty, Lt. Surge, Erika, Koga, Sabrina, Blaine and Giovanni at the gym.
+LEADERS = ('34:1', '35:1', '36:1', '37:1', '38:1', '40:1', '39:1', '29:3')
+MOVE_COUNT = 165
+
+
+def leader_moves(rom, layout):
+    """The moves the game writes over a gym leader's level-up moves, as [member, slot, move] per trainer
+    key, member and slot from 0. The game goes by party position, so a changed party keeps them.
+    ValueError when the table does not read as one."""
+    if layout.lone_moves is not None:
+        raw = rom[layout.lone_moves:layout.lone_moves + 2 * len(LEADERS)]
+        found = {key: [[member, 2, move]] for key, member, move in zip(LEADERS, raw[::2], raw[1::2])}
+    elif layout.special_trainer_moves is not None:
+        found = special_moves(rom[layout.special_trainer_moves:layout.trainers])
+    else:
+        raise ValueError(f'{layout.version} has no table of leader moves')
+    parties = trainers(rom, layout)
+    if not found or any(key not in parties or not (0 <= member < len(parties[key]['party']) and 0 <= slot < 4
+                                                   and 1 <= move <= MOVE_COUNT)
+                        for key, rows in found.items() for member, slot, move in rows):
+        raise ValueError('The leader moves on this cartridge make no sense')
+    return found
+
+
+def special_moves(raw):
+    """Yellow's records: class, number, then (member, slot, move) from 1 up to a 0. 255 ends the table."""
+    found, at = {}, 0
+    try:
+        while raw[at] != 255:
+            key, at, rows = f'{raw[at]}:{raw[at + 1]}', at + 2, []
+            while raw[at]:
+                member, slot, move = raw[at], raw[at + 1], raw[at + 2]
+                rows.append([member - 1, slot - 1, move])
+                at += 3
+            at += 1
+            if key in LEADERS:
+                found[key] = rows
+    except IndexError:
+        raise ValueError('The table of leader moves has no end') from None
+    return found
+
+
 def read(rom, layout):
     dex_order = rom[layout.dex_order:layout.dex_order + INDEX_COUNT]
     tm_count = layout.tm_count

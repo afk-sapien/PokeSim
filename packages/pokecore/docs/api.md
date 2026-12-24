@@ -55,6 +55,11 @@ ships only the per-version addresses in `romdata.LAYOUTS`, never the tables.
 - Trainer keys are `<class>:<index>`, both 1-based. Gen II trainers also hold
   `name` and `type`, and their party members hold `item` and `moves` when the
   type says so. A class with no parties has no keys.
+- `leader_moves(rom, version=None)` returns the moves a Gen I cartridge writes over
+  its gym leaders' level-up moves: `[member, slot, move]` rows per trainer key,
+  member and slot from 0. `LEADERS` holds the eight keys in badge order. The game
+  goes by party position, so a randomized party keeps them. A table that does not
+  read as one raises `ValueError`.
 - `with_overrides(overrides)` returns the effective `GameData` and leaves the
   original unchanged. Keys are `species_map`, `species`, `evolutions`,
   `learnsets`, `tm_moves`, `encounters`, `trainers` and `starters`.
