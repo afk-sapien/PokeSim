@@ -56,10 +56,18 @@ def recorded_species(data, snapshot, project):
 
 
 def finished(project, snapshot):
-    """Whether the project's hatch or its egg exists, in the party or the PC, or was seen before (journey)."""
+    """Whether the project's egg is in the party or the PC, or was seen before (note_egg). A missing target is
+    also done once it is owned. A caught copy never ends a duplicate project, since its pair still has no egg."""
     return bool(project.get('hatched') or project['target'] in snapshot.owned and not project.get('duplicate')
-                or any(mon.species == project['target'] and (mon.egg or identity(mon) not in project.get('existing', []))
-                       for mon in snapshot.party + snapshot.stored))
+                or any(mon.egg and mon.species == project['target'] for mon in snapshot.party + snapshot.stored))
+
+
+def note_egg(state, snapshot):
+    """Remember that the running project is finished, since its egg can hatch, evolve or leave before both
+    parents are home. The collection asks on every decision, whichever work is picked."""
+    project = state.get('breeding')
+    if project and not project.get('hatched') and finished(project, snapshot):
+        state['breeding'] = {**project, 'hatched': True}
 
 
 def keeps_field_move(policy, snapshot, slot):
@@ -211,16 +219,13 @@ def journey(policy, snapshot, Goal):
         if choices and snapshot.money >= BREEDING_FUNDS:
             target, _, _, first, second, *species = deepcopy(min(choices))
             project = state['breeding'] = {'target': target, 'parents': [first, second], 'species': species,
-                'duplicate': target in snapshot.owned,
-                'existing': [identity(mon) for mon in snapshot.party + snapshot.stored if mon.species == target]}
+                'duplicate': target in snapshot.owned}
     if project is None:
         return nursery(policy, snapshot, Goal) if walk else None
     unhatched = project['target'] in egg_lines(data, snapshot)
-    hatched = finished(project, snapshot)
-    if hatched and not project.get('hatched'):
-        # The hatch can evolve or leave before both parents are home, so the project remembers it.
-        project = state['breeding'] = {**project, 'hatched': True}
-    complete = hatched or unhatched
+    note_egg(state, snapshot)
+    project = state['breeding']
+    complete = project.get('hatched') or unhatched
     # While an egg waits the Day Care man stands outside on Route 34, so his partner comes back only
     # after the egg. Talking to his empty spot inside would loop forever.
     man_partner = parents[0] and (complete or not member(parents[0], project, 0))

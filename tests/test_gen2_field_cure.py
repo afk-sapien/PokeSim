@@ -50,6 +50,63 @@ def test_a_status_a_cure_in_the_bag_clears_sends_no_heal_walk(data, monkeypatch)
     assert healing(snapshot(data, 'ROUTE_34', [('ANTIDOTE', 1)], status=2)).key == 'heal'
 
 
+def preparing(data, monkeypatch):
+    """A Cable Club preparation with the real policy, on a clear overworld screen, that walks when asked for a path."""
+    from types import SimpleNamespace
+
+    from pokesim.gen2 import preparation
+    from pokesim.gen2.policy import Action
+    monkeypatch.setattr(preparation, 'update_world', lambda *args: None)
+    monkeypatch.setattr(preparation, 'current_screen', lambda *args: 'overworld')
+    monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(byte=lambda name: 0))
+    policy = policy_with_center(data, monkeypatch)
+    monkeypatch.setattr(policy, 'walk', lambda snapshot, memory, path: Action('down', 8, 8))
+    monkeypatch.setattr(policy.nav, 'collision', lambda *args: [])
+    monkeypatch.setattr(policy.nav, 'observe', lambda *args: None)
+    monkeypatch.setattr(policy.nav, 'toward', lambda *args, **kwargs: ['walk'])
+    monkeypatch.setattr(policy.nav.regions, 'observe', lambda *args: None)
+    emu = SimpleNamespace(policy=policy, data=data, frame=0, pb=SimpleNamespace(memory={}))
+    return preparation.Preparation(emu, {'started_frame': 0, 'session': True})
+
+
+def test_a_trade_uses_the_cure_in_the_bag_and_walks_on(data, monkeypatch):
+    # The nurse is not offered for a status the bag cures, and the preparation asked for her and failed the trade.
+    from pokesim.gen2.menus import Remedy
+    control = preparing(data, monkeypatch)
+    sick = snapshot(data, 'ROUTE_34', [('ANTIDOTE', 1)])
+    # The lead's strong attacks are spent, and its partner still has all of its own.
+    sick = replace(sick, party=(replace(sick.party[0], pp=(0,) * 4), sick.party[1]))
+    control.advance(sick)
+    assert control.menu == Remedy(data.items['ANTIDOTE'], 0, 1)
+    monkeypatch.setattr(Remedy, 'step', lambda self, snapshot, mem: None)
+    well = replace(sick, items=(), party=(replace(sick.party[0], status=0), sick.party[1]))
+    assert control.advance(well).button == 'down'
+    assert control.emu.policy.mode == 'Prepare the Cable Club exchange'
+
+
+def test_a_trade_goes_on_when_the_game_refuses_the_cure(data, monkeypatch):
+    from pokesim.gen2.menus import Remedy
+    control = preparing(data, monkeypatch)
+    sick = snapshot(data, 'ROUTE_34', [('ANTIDOTE', 1)])
+    control.advance(sick)
+    assert isinstance(control.menu, Remedy)
+    monkeypatch.setattr(Remedy, 'step', lambda self, snapshot, mem: None)
+    assert control.advance(sick).button == 'down'
+    assert control.menu is None
+    assert control.emu.policy.mode == 'Prepare the Cable Club exchange'
+
+
+def test_a_trade_with_a_status_the_bag_does_not_cure_still_goes_to_the_nurse(data, monkeypatch):
+    control = preparing(data, monkeypatch)
+    sick = snapshot(data, 'ROUTE_34', [])
+    assert control.advance(sick).button == 'down'
+    assert control.emu.policy.mode == 'Heal the party before the Cable Club exchange'
+    # With no nurse in reach the trade goes on, since a status keeps nobody from the Cable Club.
+    monkeypatch.setattr(control.emu.policy, 'center', lambda snapshot: None)
+    assert control.advance(sick).button == 'down'
+    assert control.emu.policy.mode == 'Prepare the Cable Club exchange'
+
+
 def test_the_field_cure_is_the_cheapest_cure_and_keeps_full_restores(data, monkeypatch):
     from pokesim.gen2.menus import Remedy
     policy = policy_with_center(data, monkeypatch)
