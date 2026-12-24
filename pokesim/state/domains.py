@@ -140,9 +140,10 @@ DOMAINS = (
     Domain('pc_favor', 'pokesim.store', SURVIVES, policy_reads=True),
     Domain('pc_deadlock_logged', 'pokesim.pcvalue', SURVIVES),
     Domain('story_bag_wait', 'pokesim.emulator', SURVIVES, GEN1),
-    Domain('boss_losses', 'pokesim.planning.losses', SURVIVES, policy_reads=True),
-    Domain('boss_aces', 'pokesim.planning.losses', SURVIVES, policy_reads=True),
-    Domain('boss_waits', 'pokesim.planning.losses', SURVIVES, GEN1, policy_reads=True),
+    # The losses to each boss and the training after them, which say nothing about a new game's team.
+    Domain('boss_losses', 'pokesim.planning.losses', RESETS_ON_RESTART, policy_reads=True),
+    Domain('boss_aces', 'pokesim.planning.losses', RESETS_ON_RESTART, policy_reads=True),
+    Domain('boss_waits', 'pokesim.planning.losses', RESETS_ON_RESTART, GEN1, policy_reads=True),
     Domain('fair-wild-dvs-v1', 'pokesim.fair_dvs', SURVIVES),
     # The seed every bot choice is drawn from. A restart draws a new one for the new game.
     Domain('adventure-seed-v1', 'pokesim.seeds', RESETS_ON_RESTART, policy_reads=True),

@@ -148,7 +148,7 @@ class Losses:
         return self._read(ACES)
 
     def waits(self):
-        """The training wait before each gym leader: who trains, the level it started at and whether it is done."""
+        """The training wait before each gym leader: who trains and the level it started at."""
         return dict(self._saved(WAITS))
 
     def keep_wait(self, key, record):

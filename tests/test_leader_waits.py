@@ -11,14 +11,19 @@ from pokesim.policies import progression, strategic
 from pokesim.policies.errands import Heal
 from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training, rest_first
 from pokesim.policies.strategic import StrategicPolicy
+from pokesim.runtime.policy import PolicyContext
 from pokesim.store import Store
-from pokesim.strategy_data import MAPS
+from pokesim.strategy_data import MAPS, MOVES, SPECIES
 from test_boss_losses import HARDEN, step_before
 from test_events import snap
+from test_screen import fake_mem
 from test_strategy import mon
 
 ACE = BOSS_TABLE.row('volcano').ace
 BLAINE = Goal('volcano', 'Challenge Blaine', 'Win the badge')
+WARTORTLE, BLASTOISE = (next(sid for sid, data in SPECIES.items() if data['name'] == name)
+                        for name in ('WARTORTLE', 'BLASTOISE'))
+NIGHT_SHADE = next(mid for mid, data in MOVES.items() if data['name'] == 'NIGHT_SHADE')
 
 
 def member(name, level, **changes):
@@ -75,11 +80,12 @@ def test_a_loss_at_the_same_level_still_starts_a_new_wait(scores):
     scores['WATER'] = 90
     losses = Losses()
     losses.note('volcano', 53)
-    party = (member('TOP', 53), member('WATER', 41))
-    assert asked(party, losses) == ('WATER', 46)
-    losses.note('volcano', 50)
+    top, water = member('TOP', 53), member('WATER', 41)
+    assert asked((top, water), losses) == ('WATER', 46)
+    grown = replace(water, level=44)
+    losses.note('volcano', 53)
     assert losses.levels() == {'volcano': 53}
-    assert asked(party, losses) == ('WATER', 46)
+    assert asked((top, grown), losses) == ('WATER', 49)
 
 
 def test_before_a_loss_a_wait_also_ends_once_the_matchup_is_enough(scores):
@@ -164,6 +170,35 @@ def test_the_choice_and_its_start_outlive_a_reload(scores, tmp_path):
     store.close()
 
 
+def test_an_owner_restart_keeps_the_store_and_forgets_the_old_games_losses(scores, tmp_path):
+    scores['WATER'] = 71
+    store = Store(tmp_path)
+    policy = StrategicPolicy(1)
+    store.attach(policy, 1)
+    policy.losses.note('volcano', 53, ace=47)
+    assert asked((member('TOP', 53), member('WATER', 36)), policy.losses) == ('WATER', 41)
+    store.restart(1, {})
+    policy.reset()
+    assert (policy.losses.levels(), policy.losses.aces(), policy.losses.waits()) == ({}, {}, {})
+    policy.losses.note('boulder', 9)
+    again = StrategicPolicy(1)
+    store.attach(again, 1)
+    assert again.losses.levels() == {'boulder': 9}
+    store.close()
+
+
+def test_one_blackout_is_one_loss_however_many_decisions_it_lasts(monkeypatch):
+    policy, noted = StrategicPolicy(1), []
+    monkeypatch.setattr(policy, 'note_boss_loss', noted.append)
+    party = (member('TOP', 53), member('WATER', 41))
+    down = tuple(replace(mon, hp=0) for mon in party)
+    for in_battle, team in ((2, party), (2, down), (2, down), (2, down), (0, party), (2, party), (2, down), (2, down)):
+        s = snap(map=MAPS['CINNABAR_GYM'], x=3, y=5, badges=63, in_battle=in_battle, party=team)
+        policy.observed_map = s.map
+        policy.step(PolicyContext(s, 0, fake_mem({})))
+    assert len(noted) == 2
+
+
 def test_the_choice_is_dropped_when_its_member_leaves_or_can_no_longer_train(scores):
     scores.update(WATER=71, NEXT=50)
     top, water, second = member('TOP', 53), member('WATER', 36), member('NEXT', 42)
@@ -182,13 +217,52 @@ def test_the_choice_is_dropped_when_its_member_leaves_or_can_no_longer_train(sco
     assert asked((top, replace(water, hp=0, pp=(0, 0, 0, 0)), second), losses) == ('WATER', 41)
 
 
+def test_an_older_save_trains_the_levels_it_took_back(scores):
+    scores.update(WATER=71, NEXT=50)
+    top, water, second = member('TOP', 53), member('WATER', 39), member('NEXT', 42)
+    losses = Losses()
+    losses.note('volcano', 53)
+    assert asked((top, water, second), losses) == ('WATER', 44)
+    assert asked((top, replace(water, level=44), second), losses) is None
+    # The save from before the wait: its levels are gone, so the wait is no longer finished.
+    assert asked((top, water, second), losses) == ('WATER', 44)
+    # A save from further back starts the five levels from there.
+    assert asked((top, replace(water, level=36), second), losses) == ('WATER', 41)
+    assert asked((top, replace(water, level=41), second), losses) is None
+
+
+def test_a_member_that_leaves_after_its_wait_and_returns_swaps_nothing(scores):
+    scores.update(WATER=71, NEXT=50)
+    top, water, second = member('TOP', 53), member('WATER', 36), member('NEXT', 42)
+    losses = Losses()
+    losses.note('volcano', 53)
+    assert asked((top, water, second), losses) == ('WATER', 41)
+    done, grown = replace(water, level=41), replace(second, level=47)
+    assert asked((top, done, second), losses) is None
+    # The team that finished the wait is gone, so the next best trains, and it keeps the wait from there on.
+    assert asked((top, second), losses) == ('NEXT', 47)
+    assert asked((top, done, second), losses) == ('NEXT', 47)
+    assert asked((top, done, grown), losses) is None
+    assert asked((top, grown), losses) is None
+
+
 def test_the_member_evolving_or_moving_keeps_the_wait(scores):
     scores['WATER'] = 71
-    top, water = member('TOP', 53), member('WATER', 36)
+    top, water = member('TOP', 53), member('WATER', 35, species=WARTORTLE)
     losses = Losses()
-    assert asked((top, water), losses) == ('WATER', 41)
-    assert waits.slot(losses, 'volcano', (replace(water, level=38), top)) == 0
+    assert asked((top, water), losses) == ('WATER', 40)
+    evolved = replace(water, species=BLASTOISE, level=36)
+    assert waits.slot(losses, 'volcano', (evolved, top)) == 0
+    assert asked((evolved, top), losses) == ('WATER', 40)
     assert waits.slot(losses, 'volcano', (top,)) is None
+
+
+def test_a_member_whose_only_attack_is_night_shade_trains_and_leads(scores, monkeypatch):
+    # The move table gives Night Shade no power, and its damage is the user's level.
+    scores['GHOST'] = 71
+    top, ghost = member('TOP', 53), member('GHOST', 36, moves=(NIGHT_SHADE, 0, 0, 0), pp=(15, 0, 0, 0))
+    assert asked((top, ghost), Losses()) == ('GHOST', 41)
+    assert step_before(monkeypatch, (top, ghost), BLAINE, 63, lost=53) == ('train_volcano', 1)
 
 
 def test_a_reload_inside_the_gym_after_a_loss_trains_and_before_one_goes_on(scores):

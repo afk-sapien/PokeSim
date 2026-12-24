@@ -14,7 +14,9 @@ A member at the cap, MARGIN over the leader's ace, takes no further wait, and th
 with every able member at the cap does the team go in as it is.
 
 The wait is kept with the losses (losses.Losses.waits), so a reload neither picks again nor counts the
-levels from a new start. A member is known by its trade key and nickname, which a level, an evolution
+levels from a new start. Whether it is over is read from the member's level each time, so a save that takes
+levels back trains them again. One from before the wait began picks afresh, as does a party without the
+member. A member is known by its trade key and nickname, which a level, an evolution
 and a new party order leave alone.
 """
 from __future__ import annotations
@@ -71,19 +73,15 @@ def ask(losses, key, party, power, ace, grass, matched, scores):
 
     ``matched()`` says whether the team goes in on its matchup, which only counts before the first loss. It
     saves nothing, so the boss check can ask about a party as it would be."""
-    saved = losses.waits().get(key)
-    if saved and saved['done'] or key not in losses.levels() and matched():
+    if key not in losses.levels() and matched():
         return None, None
     cap = readiness.wait_cap(ace)
-    chosen = slot(losses, key, party)
-    if chosen is not None and fighter(party[chosen], power):
-        start = saved['level']
-    else:
+    chosen, start = slot(losses, key, party), losses.waits().get(key, {}).get('level')
+    if chosen is None or not fighter(party[chosen], power) or party[chosen].level < start:
         chosen = pick(party, power, cap, grass, scores)
         if chosen is None:
             return None, None
         start = party[chosen].level
     target = readiness.wait_target(start, cap)
-    done = party[chosen].level >= target
-    record = {'who': who(party[chosen]), 'level': start, 'done': done}
-    return None if done else Wait(chosen, target), record
+    return (Wait(chosen, target) if party[chosen].level < target else None,
+            {'who': who(party[chosen]), 'level': start})

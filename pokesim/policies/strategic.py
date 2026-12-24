@@ -21,8 +21,8 @@ from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
-                          boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          rest_first, story_goal)
+                          boss_training, deals_damage, flash_learner, fly_goal, fly_learner, gym_row, healing_goal, journey,
+                          milestones, object_goal, power, rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
@@ -263,6 +263,8 @@ class StrategicPolicy(Policy):
         # The TM trip under way (_commit_purchase), which a save keeps, and the frame of its last step.
         self.tm_plan = None
         self.tm_frame = None
+        # Whether the blackout on screen is noted as a loss, which its many decisions note once.
+        self.blacked_out = False
         self.on_restore()
 
     def reset(self):
@@ -270,7 +272,10 @@ class StrategicPolicy(Policy):
         # What the emulator read from the cartridge once: the version, its encounter odds and
         # whether the world map fits it. A new game plays the same cartridge, so it keeps them.
         version, wild, world = self.collection.version, self.collection.wild, self.nav.use_world
+        store = self.losses.store
         self.__init__(self.seed, self.starter_setting)
+        # The restart emptied the store's losses, and the new game keeps its own there.
+        self.losses = Losses(store)
         self.tm_moves, self.tm_compatible = moves, compatible
         self.collection.version, self.collection.wild, self.nav.use_world = version, wild, world
         # The new game keeps the store's tables, empty, as the restart emptied the store's copy.
@@ -597,7 +602,10 @@ class StrategicPolicy(Policy):
                                                  and (bool(s.in_battle) or kind == 'overworld' and pos in self.goal.targets)))
         self.pickups.observe(s, self.clock)
         self.catch_watch.observe(s, mem)
-        if s.in_battle and s.party and not any(p.hp for p in s.party):
+        if any(p.hp for p in s.party):
+            self.blacked_out = False
+        elif s.in_battle and s.party and not self.blacked_out:
+            self.blacked_out = True
             self.note_boss_loss(s)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
             # The game forces the ceremony, so it is the only offer.
@@ -1360,7 +1368,8 @@ class StrategicPolicy(Policy):
                 if action:
                     return action
         if goal.best_leads:
-            target = waits.lead(self.losses, goal.key.removeprefix('train_'), s.party, power, LEAD_PP)
+            key = goal.key.removeprefix('train_')
+            target = waits.lead(self.losses, key, s.party, deals_damage if gym_row(key) else power, LEAD_PP)
             if target:
                 actions = self._reorder(s, target, 'Lead with the fighter whose level is trained')
                 if actions:

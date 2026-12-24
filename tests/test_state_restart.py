@@ -39,7 +39,7 @@ def test_a_restart_empties_what_the_new_game_would_contradict_and_keeps_the_life
     values = rows(store)
     assert values['capture-statistics-v1'] == {'total': 0} and values['policy_state'] == {}
     assert 'league-rewards-v1' not in values and 'trade_offer:abc' not in values
-    assert values['boss_losses'] == {'giovanni': 30} and values['trade_barrier'] == 'trade-1'
+    assert 'boss_losses' not in values and values['trade_barrier'] == 'trade-1'
     assert values['gen2-mythical-gift-v1'] == {'id': 'gift'}, 'a Gen I restart leaves a Gen II row alone'
     assert domains.RESTART_PENDING not in values
     assert count(store, 'capture_receipts') == 0 and count(store, 'pokemon_trade_receipts') == 1
@@ -52,8 +52,8 @@ def test_the_generations_reset_their_own_rows(store):
 
 
 def test_a_restart_names_only_what_it_resets(store):
-    with pytest.raises(ValueError, match='boss_losses'):
-        store.restart(1, {'boss_losses': {}})
+    with pytest.raises(ValueError, match='trade_barrier'):
+        store.restart(1, {'trade_barrier': ''})
     assert rows(store) == store.before and len(store.autosaves()) == 3
 
 

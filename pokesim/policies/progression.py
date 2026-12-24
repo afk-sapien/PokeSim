@@ -21,6 +21,12 @@ def power(move):
     return MOVES.get(move, {}).get('power')
 
 
+def deals_damage(move):
+    """Whether ``move`` can hurt a foe: it has power, or it is Night Shade, whose damage is the user's level and
+    which alone of the fixed damage moves has power 0 in the move table. The waits before a gym leader read it."""
+    return bool(power(move)) or MOVES.get(move, {}).get('name') == 'NIGHT_SHADE'
+
+
 @dataclass(frozen=True)
 class Goal:
     key: str
@@ -329,7 +335,7 @@ def gym_wait(s, row, losses):
     bit, = row.scores
     grounds = (row.training,) if isinstance(row.training, str) else row.training
     grass = max((level for name in grounds for _, level in WORLD[MAPS[name]]['encounters']), default=0)
-    return waits.ask(losses, row.key, s.party, power, row.ace, grass,
+    return waits.ask(losses, row.key, s.party, deals_damage, row.ace, grass,
                      matched=lambda: s.map in row.rooms or matched(readiness(s, bit)['score']),
                      scores=lambda: {member['index']: member['score'] for member in readiness(whole(s), bit)['members']})
 
