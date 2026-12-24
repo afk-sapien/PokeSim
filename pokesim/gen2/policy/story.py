@@ -8,7 +8,7 @@ from ... import story as facts
 from ..navigation import DIRS
 from ..puzzles import push_plan
 from ..kanto import first, journey as kanto_journey
-from ..ledger import make_room
+from ..ledger import make_room, no_ball
 from ..menus import menu_label
 from ..standdown import standing_down
 from .state import Goal
@@ -509,6 +509,12 @@ class StoryPart:
             return self.storage_goal(snapshot)
         if not snapshot.event('EVENT_GOT_GOOD_ROD'):
             return self.story_step(snapshot, 'good_rod', 'Get a fishing rod', facts.place(2, self.data.game, 'good_rod'))
+        # Whirlpool opens the Dragon's Den after Clair and Waterfall the way to the League after the badge there.
+        # Until then a trip with no ball and no way to get one lets the story go on.
+        waits = {250: not snapshot.event('EVENT_BEAT_CLAIR') or snapshot.badges & 128,
+                 127: not snapshot.badges & 128 or snapshot.hall_of_fame_count}.get(move)
+        if waits and no_ball(self, snapshot, None) and not self.shop.restocks(self, snapshot):
+            return None
         return self.fishing(snapshot, shore)
 
     # Prompts where the adventure should answer YES at once, and prompts it must always decline. The bike

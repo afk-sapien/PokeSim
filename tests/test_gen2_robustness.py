@@ -715,6 +715,7 @@ def test_gen2_preparation_runs_the_bicycle_registration_its_walk_starts(monkeypa
                           toward=lambda snapshot, mid, goals, memory, surf=False: ['right'] * 24)
     center = SimpleNamespace(map_name='GOLDENROD_POKECENTER_1F', x=9, y=2)
     policy = SimpleNamespace(nav=nav, menu=None, in_league=lambda snapshot: False, walk=walk,
+                             field_cure=lambda snapshot: False,
                              heal=SimpleNamespace(offer=lambda policy, snapshot: (center, None)),
                              step=lambda ctx: pytest.fail('the policy is not asked during preparation'))
     rows = [' ' * 20] * 18

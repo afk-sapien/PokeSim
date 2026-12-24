@@ -335,7 +335,7 @@ class Preparation:
                 if snap.frame - self.invalid_since > 3600:
                     raise ValueError('The nurse could not restore the withdrawn partner')
                 from ..policies.progression import healing_goal
-                target = healing_goal(snap).targets[0]
+                target = next(target for target in healing_goal(snap).targets if target[0] == snap.map)
                 if (snap.map, snap.x, snap.y) == target:
                     if kind in {'heal', 'yes_no'}:
                         return self._select(screen, 0)

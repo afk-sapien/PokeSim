@@ -331,10 +331,135 @@ def test_a_hunt_with_no_ball_whose_shop_found_no_route_stands_down(run):
         assert run.decide() == 'collection_wait'
 
 
+FISHING_BROKE = 'Fishing for a field-move partner with no ball and no way to buy one'
+SURF, WHIRLPOOL, WATERFALL = 57, 250, 127
+
+
+@pytest.fixture
+def partner(run, data):
+    """A run whose team lacks a field move, asking the story's own partner goal before its other work."""
+    del run.policy.partner_goal
+    run.snapshot.party = ()
+    # Clair is not beaten yet, so nothing on the story's way needs Whirlpool or Waterfall.
+    run.unset = {'EVENT_BEAT_CLAIR'}
+    run.move = WHIRLPOOL
+    # The field move asked for is the only one the team has to teach.
+    run.snapshot.event = lambda name: name not in run.unset and (
+        '_HM0' not in name or name.endswith(data.moves[run.move]['name'].upper()))
+    run.snapshot.badges, run.snapshot.hall_of_fame_count = 127, 0
+    run.snapshot.map_name = 'ICE_PATH_1F'
+    run.policy.journey = lambda view, mem: run.policy.partner_goal(view, run.move) or run.policy.other
+    return run
+
+
+def test_a_partner_trip_with_no_ball_leaves_the_puzzle_map_to_buy(partner, data):
+    assert partner.decide() == 'buy_balls'
+    give(data, partner.snapshot, 20)
+    assert partner.decide() == 'fish_surf'
+
+
+def test_a_partner_trip_the_story_needs_keeps_the_sale_every_goal_has(partner, data):
+    # Outside a puzzle map, where a broke run with an empty pocket sells a spare whatever its goal.
+    partner.move = SURF
+    partner.snapshot.map_name = 'VIOLET_MART'
+    partner.snapshot.map, partner.snapshot.x, partner.snapshot.y = data.map_ids['VIOLET_MART'], 3, 5
+    partner.snapshot.money = 0
+    nugget = data.items['NUGGET']
+    partner.snapshot.items = ((nugget, 1),)
+    partner.snapshot.pockets = {'items': partner.snapshot.items, 'balls': ()}
+    assert partner.decide() == 'sell_supplies'
+    assert partner.policy.shop.purchase == (nugget, 1)
+
+
+@pytest.mark.parametrize('move, unset, badges, fame, needed', [
+    (SURF, {'EVENT_BEAT_CLAIR'}, 15, 0, True),
+    (WHIRLPOOL, {'EVENT_BEAT_CLAIR'}, 127, 0, False),
+    (WHIRLPOOL, set(), 127, 0, True),
+    (WHIRLPOOL, set(), 255, 0, False),
+    (WATERFALL, {'EVENT_BEAT_CLAIR'}, 127, 0, False),
+    (WATERFALL, set(), 255, 0, True),
+    (WATERFALL, set(), 255, 1, False)])
+def test_a_partner_trip_nothing_can_arm_gives_way_until_the_story_needs_it(partner, monkeypatch, move, unset, badges, fame, needed):
+    from pokesim.gen2 import flight
+    monkeypatch.setattr(flight, 'shortcut', lambda *args: None)
+    partner.move, partner.unset = move, unset
+    partner.snapshot.badges, partner.snapshot.hall_of_fame_count, partner.snapshot.money = badges, fame, 0
+    assert partner.decide() == ('fish_surf' if needed else 'collection_wait')
+    # A stall report names what the run lacks.
+    assert (partner.policy.mode == FISHING_BROKE) is needed
+
+
+@pytest.mark.parametrize('move, after', [(WHIRLPOOL, 'collection_wait'), (SURF, 'fish_surf')])
+def test_a_partner_trip_whose_shop_found_no_route_gives_way_or_fishes_on(partner, monkeypatch, move, after):
+    from pokesim.gen2 import flight
+    monkeypatch.setattr(flight, 'shortcut', lambda *args: None)
+    partner.move = move
+    behind = {partner.policy.data.map_ids[name] for name in ('OLIVINE_CITY', 'ICE_PATH_1F')}
+    partner.policy.nav.toward = lambda snapshot, target, *args, **kwargs: [] if target in behind else None
+    assert partner.decide() == 'buy_balls' and partner.policy.mode == 'No route to Restock adventure supplies'
+    assert [partner.decide() for _ in range(3)] == [after] * 3
+
+
+def test_a_waterfall_trip_that_gives_way_leaves_whirlpool_its_lesson(partner, data):
+    # Both machines are in the bag, and the one member can learn Whirlpool alone, which the Dragon's Den needs.
+    # Waterfall's turn comes first once the Move Deleter is in reach.
+    from pokesim.gen2.menus import Teach
+    kingler = 99
+    assert {WHIRLPOOL, WATERFALL} & set(data.species[kingler]['machines']) == {WHIRLPOOL}
+    partner.snapshot.event = lambda name: name != 'EVENT_BEAT_CLAIR' and (
+        '_HM0' not in name or name.endswith(('WHIRLPOOL', 'WATERFALL')))
+    partner.snapshot.money = 0
+    partner.snapshot.party = (SimpleNamespace(species=kingler, moves=(33, 43, 0, 0), egg=False),)
+    partner.policy.level_lead = partner.policy.field_cure = lambda snapshot: None
+    partner.policy.completed['ice_path'] = True
+    partner.step()
+    assert partner.policy.menu == Teach(WHIRLPOOL, 0)
+
+
 def test_a_hunt_with_no_ball_outside_buys_with_only_hunts_to_do(run, data):
     run.snapshot.map = data.map_ids['ROUTE_44']
     run.snapshot.x, run.snapshot.y = 56, 8
     assert run.decide() == 'buy_balls'
+
+
+@pytest.mark.parametrize('machine, released', [('TM08', False), ('TM08', True), ('TM06', True)])
+def test_a_ball_sale_keeps_the_machine_a_quest_still_asks_for(run, data, machine, released):
+    from pokesim.gen2.quests import rock_smash_task
+    geodude = SimpleNamespace(species=74, moves=(33,), egg=False)
+    run.snapshot.map = data.map_ids['ROUTE_44']
+    run.snapshot.x, run.snapshot.y, run.snapshot.money = 56, 8, 0
+    run.snapshot.event = lambda name: name != 'EVENT_RELEASED_THE_BEASTS' or released
+    item = data.items[machine]
+    run.snapshot.items = ((item, 1),)
+    run.snapshot.owned = frozenset(data.species)
+    run.policy.goal = Goal('fish_surf', 'Fish', 'ROUTE_44', 56, 8)
+    goal, commit = run.policy.shop.offer(run.policy, run.snapshot)
+    # Crystal's beasts wake without the rock, and the Battle Tower prepares Toxic.
+    if machine == 'TM08' and (released or data.game == 'crystal'):
+        commit()
+        assert goal.key == 'sell_supplies' and run.policy.shop.purchase == (item, 1)
+    else:
+        assert goal is None
+    if machine == 'TM08':
+        assert rock_smash_task(run.policy, SimpleNamespace(party=(geodude,), items=run.snapshot.items)).move == 249
+
+
+@pytest.mark.parametrize('machine, method', [('TM02', 'headbutt'), ('TM08', 'rock smash')])
+def test_a_ball_sale_keeps_the_machine_a_field_hunt_still_asks_for(run, data, machine, method):
+    # No shop and no person the bot visits gives these machines again.
+    run.snapshot.map = data.map_ids['ROUTE_44']
+    run.snapshot.x, run.snapshot.y, run.snapshot.money = 56, 8, 0
+    item = data.items[machine]
+    run.snapshot.items = ((item, 1),)
+    run.policy.goal = Goal('fish_surf', 'Fish', 'ROUTE_44', 56, 8)
+    everything = frozenset(data.species)
+    for species in {row['species'] for row in data.encounters if row['method'] == method}:
+        run.snapshot.owned = everything - {species}
+        assert run.policy.shop.offer(run.policy, run.snapshot)[0] is None
+    run.snapshot.owned = everything
+    goal, commit = run.policy.shop.offer(run.policy, run.snapshot)
+    commit()
+    assert goal.key == 'sell_supplies' and run.policy.shop.purchase == (item, 1)
 
 
 @pytest.mark.parametrize('balls, kind', [(0, STORY), (4, HUNT)])

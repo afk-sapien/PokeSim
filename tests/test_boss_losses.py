@@ -2,18 +2,153 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-from pokesim.planning.losses import Losses, best_level
-from pokesim.planning.readiness import Boss, loss_bar
+from pokesim.planning import league
+from pokesim.planning.losses import Losses, best_level, lead_slot
+from pokesim.planning.readiness import MATCHUP, Boss, loss_bar
 from pokesim.play_clock import PlayClock
-from pokesim.policies.progression import boss_training
+from pokesim.policies import strategic
+from pokesim.policies.errands import Heal
+from pokesim.policies.progression import BOSS_TABLE, Goal, boss_training, power, training_goal
 from pokesim.policies.strategic import StrategicPolicy
+from pokesim.runtime.policy import PolicyContext
 from pokesim.runtime.supervision import Supervisor
 from pokesim.store import Store
 from pokesim.strategy_data import MAPS
+from shortcut_fakes import Recorder
 from test_events import snap
 from test_strategy import flags, mon
 
 TACKLE, HARDEN = 33, 106
+
+
+def step_before(monkeypatch, party, story, badges, lost=None, trained=None):
+    """One overworld step toward the boss goal ``story``, as (goal key, slot moved to the lead).
+
+    ``lost`` is the level an earlier try there lost at, and ``trained`` a training goal in place of the real one."""
+    policy = StrategicPolicy(1)
+    if lost is not None:
+        policy.losses.note(story.key, lost)
+    monkeypatch.setattr(strategic, 'story_goal', lambda *args: story)
+    if trained is not None:
+        monkeypatch.setattr(strategic, 'boss_training', lambda *args: trained)
+    shortcuts = Recorder.on(policy)
+    s = snap(map=MAPS['VIRIDIAN_CITY'], x=20, y=20, frame=1000, badges=badges, party=party)
+    policy.observed_map = s.map
+    policy.step(PolicyContext(s, 0, policy.mem))
+    moved = [machine.first for machine in shortcuts.started if machine.kind == 'reorder_party']
+    return policy.goal.key, moved[0] if moved else 0
+
+
+def step_after_loss(monkeypatch, party, trained=None):
+    """One step before Giovanni's gym after a loss there at Lv 48."""
+    story = Goal('earth', 'Challenge Giovanni', 'Win the last badge')
+    return step_before(monkeypatch, party, story, 127, 48, trained)
+
+
+def test_the_fighter_the_loss_bar_measures_leads_the_training(monkeypatch):
+    # A Yellow run waited for its Lv 58 fighter to reach Lv 60 while a Lv 31 member led 449,603 training frames.
+    low, best, idle = mon(level=31), mon(level=48), mon(level=70, moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0))
+    key, slot = step_after_loss(monkeypatch, party := (low, best, idle))
+    assert (key, slot) == ('train_earth', 1)
+    assert party[slot].level == best_level(party, power)
+    # Once it leads, and with an equal beside it, the order stays.
+    assert step_after_loss(monkeypatch, (best, low)) == ('train_earth', 0)
+    assert step_after_loss(monkeypatch, (best, low, best)) == ('train_earth', 0)
+
+
+def test_a_best_fighter_that_cannot_fight_steps_back(monkeypatch):
+    # With no attack PP left it gives the lead to the best member that can fight.
+    low, next_best = mon(level=31), mon(level=40)
+    spent = mon(level=48, moves=(TACKLE, HARDEN, 0, 0), pp=(0, 30, 0, 0))
+    monkeypatch.setattr(StrategicPolicy, '_boss_check', lambda *args: None)
+    monkeypatch.setattr(Heal, 'offer', lambda *args: (None, None))
+    assert step_after_loss(monkeypatch, (spent, low, next_best)) == ('train_earth', 2)
+    assert step_after_loss(monkeypatch, (mon(level=48, hp=0), low, next_best)) == ('train_earth', 2)
+    # With nobody able to fight the order stays.
+    assert step_after_loss(monkeypatch, (spent, spent)) == ('train_earth', 0)
+
+
+def test_a_best_fighter_the_ledger_would_send_to_heal_does_not_take_the_lead(monkeypatch):
+    # The heal walk wants LEAD_PP attack uses on the lead, so one with a single use left would lead straight to it.
+    low, last_use = mon(level=31), mon(level=48, moves=(TACKLE, 0, 0, 0), pp=(1, 0, 0, 0))
+    assert step_after_loss(monkeypatch, (low, last_use, mon(level=48))) == ('train_earth', 2)
+    # A legendary expedition takes the strongest with any attack left.
+    assert lead_slot((low, last_use, mon(level=48)), power) == 1
+
+
+def test_the_best_fighter_leads_the_training_for_a_matchup(monkeypatch):
+    # A Yellow run trained for Sabrina and Koga for 18 hours with a member an errand had put in front, more than
+    # five levels under its best fighter. That lead kept the battles, and the training waited on the best level.
+    sabrina = Goal('marsh', 'Challenge Sabrina', 'Win the badge')
+    assert step_before(monkeypatch, (mon(level=33), mon(level=41)), sabrina, 31) == ('train_marsh', 1)
+    # Before Brock too, where a Lv 7 Squirtle one level from Bubble would match up sooner than a Lv 9 Pidgey.
+    brock = Goal('boulder', 'Challenge Brock', 'Win the first badge')
+    weak = {'hp': 23, 'max_hp': 23, 'attack': 11, 'defense': 13, 'speed': 11, 'special': 12}
+    squirtle = mon(species=177, level=7, types=(21, 21), moves=(TACKLE, 39, 0, 0), pp=(35, 30, 0, 0), **weak)
+    pidgey = mon(species=36, level=9, types=(0, 2), moves=(16, 28, 0, 0), pp=(35, 15, 0, 0), **weak)
+    assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 1)
+    # And before the League, whose training also ends on the best level.
+    league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
+    party = (mon(level=50), mon(level=57))
+    verdict = league.training(BOSS_TABLE, snap(map=MAPS['VIRIDIAN_CITY'], badges=255, party=party), league_run.key,
+                              MAPS['VIRIDIAN_CITY'], power, Losses(), lambda bit: 0).verdict
+    assert verdict.reason == MATCHUP
+    assert step_before(monkeypatch, party, league_run, 255) == ('train_league', 1)
+
+
+def test_a_partner_errand_and_the_training_swap_the_lead_once(monkeypatch):
+    # The errand starts on a story walk only and keeps its partner in front to its end. Then the training puts
+    # the best fighter in front once, and an errand still under way when the training starts ends there.
+    policy = StrategicPolicy(3)
+    shortcuts = Recorder.on(policy)
+    route = MAPS['ROUTE_1']
+    policy.observed_map, policy.rng.random = route, lambda: 0.0
+    monkeypatch.setattr(Heal, 'offer', lambda *args: (None, None))
+    walk = Goal('silph_scope', 'Walk on', 'Walk on', ((route, 10, 30),))
+    train = Goal('marsh', 'Challenge Sabrina', 'Win the badge')
+    party, frame, fronts = [mon(level=41, nick='BEST', experience=60000), mon(level=30, nick='LOW', experience=20000)], 1000, []
+
+    def play(story, steps):
+        nonlocal frame
+        monkeypatch.setattr(strategic, 'story_goal', lambda *args: story)
+        for _ in range(steps):
+            frame += 20
+            s = snap(map=route, x=10, y=12, frame=frame, badges=31, party=tuple(party))
+            started = len(shortcuts.started)
+            policy.step(PolicyContext(s, 0, policy.mem))
+            if len(shortcuts.started) > started:
+                machine = shortcuts.last
+                assert machine.kind == 'reorder_party'
+                party[0], party[machine.first] = party[machine.first], party[0]
+                fronts.append(party[0].nick)
+                shortcuts.finish(clock=frame)
+
+    policy.collection.wild = SimpleNamespace(battle_experience=lambda map_id: 5000)
+    play(walk, 3)
+    assert fronts == ['LOW'] and policy.detour.developing
+    # The partner gains its level, so the errand is over. No new one starts for a while.
+    party[0] = replace(party[0], level=31, experience=21000)
+    play(walk, 5)
+    assert fronts == ['LOW'] and not policy.detour.developing
+    play(train, 20)
+    assert policy.goal.key == 'train_marsh'
+    assert fronts == ['LOW', 'BEST'] and not policy.detour.developing
+
+
+def test_healing_goes_before_the_training_lead(monkeypatch):
+    assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48, hp=0))) == ('heal', 0)
+    assert step_after_loss(monkeypatch, (mon(level=31, hp=1), mon(level=48))) == ('heal', 0)
+
+
+def test_other_training_keeps_its_own_lead(monkeypatch):
+    # The League's second battler is the member that needs the levels, not the best fighter.
+    party = (mon(level=65), mon(species=19, level=31))
+    assert league.partner(party, BOSS_TABLE.partner) == 1
+    league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
+    assert step_before(monkeypatch, party, league_run, 255) == ('train_league_partner', 1)
+    # The walk that only waits for a full bag to empty keeps its lead.
+    waiting = training_goal('bag_full_thunder', 'Train', 'Train', 'ROUTE_1')
+    assert step_after_loss(monkeypatch, (mon(level=31), mon(level=48)), waiting) == ('train_bag_full_thunder', 0)
 
 
 def test_only_a_pokemon_with_a_damaging_move_is_a_fighter():
@@ -81,6 +216,21 @@ def test_a_loss_saved_while_training_for_brock_loads_under_the_new_key(tmp_path)
     # A new loss on the walk raises the renamed bar, and the store then keeps only the new key.
     policy.losses.note('train_boulder', 13)
     assert store.get('boss_losses') == {'train_boulder': 13, 'cascade': 24}
+    store.close()
+
+
+def test_an_owner_restart_forgets_the_old_games_losses_and_saves_the_new_ones(tmp_path):
+    store = Store(tmp_path)
+    policy = StrategicPolicy(1)
+    store.attach(policy, 1)
+    policy.losses.note('rocket_boss', 32, ace=29)
+    store.restart(1, {})
+    policy.reset()
+    assert (policy.losses.levels(), policy.losses.aces()) == ({}, {})
+    policy.losses.note('boulder', 9)
+    reloaded = StrategicPolicy(1)
+    store.attach(reloaded, 1)
+    assert reloaded.losses.levels() == {'boulder': 9}
     store.close()
 
 

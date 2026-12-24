@@ -7,7 +7,8 @@ from dataclasses import asdict, replace
 from ..duplicates import quality
 from pokecore.identity import same
 from ..pokemon import experience_at_level
-from ..investment import automatic_trade_protected, training_investment, potential_power, rarity, SEARCH_BUDGET
+from ..investment import (automatic_trade_protected, training_investment, potential_power, rarity, rating_problem,
+                          SEARCH_BUDGET)
 from ..pcvalue import RARITY_STEP
 from ..stalls import FRAMES_PER_GAME_MINUTE, GATE_QUIET
 from functools import cache, lru_cache, partial
@@ -439,7 +440,8 @@ def comeback_turn(options, projects, dry, clock, after_dry, pinned=None):
     ``pinned`` key, would be the FILLER lap, the comebacks are the draw, less those whose last run was
     dry under a marathon INTERVAL before ``clock``. Right after a dry comeback (``after_dry``) the lap
     or training keeps the turn. ``dry`` is invariants.Repeats.dry, or None for a run with no pick_repeat
-    count, and ``projects`` maps each option's key to its project.
+    count, and ``projects`` maps each option's key to its project. A draw this leaves empty goes to
+    Collection.last_resort.
     """
     rest = [option for option in options if not projects[option.key].get('comeback')]
     back = [option for option in options if projects[option.key].get('comeback')]
@@ -639,13 +641,18 @@ def storage_exchange_possible(s):
 CATCH_MODES = ('grass', 'surf', 'fish', 'safari', 'static')
 BALL_ITEMS = tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL', 'MASTER_BALL'))
 # A ball the battle would throw, by the spare ball rule both generations share (planning/throws.py). Red,
-# Blue and Yellow keep no last balls, so any ball in the bag is a spare one.
+# Blue and Yellow keep no last balls, so any ball in the bag is a spare one. The battle keeps the Master Ball
+# for a legendary (battle.master_allowed), so it counts for no other catch. A Champion with nothing else
+# woke Snorlax, could throw nothing at it and lost it until its next return.
+# The story wakes Snorlax with or without a ball, since the road past it must open.
 SPARE_BALL = Can('throw')
+LEGENDARY_BALL = Can('throw at a legendary')
 # A repeat hunt for an owned species throws more than one ball, and the Master Ball is never one of them.
 HUNT_BALLS = Count(tuple(ITEMS[n] for n in ('POKE_BALL', 'GREAT_BALL', 'ULTRA_BALL')), 5)
 SAFARI_ENTRY = Need(money=800)
 # Plain words for each condition source_requires asks, for the goal catalogue's why_not.
-NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_words(1), Can('surf'): 'a Pokémon that can use Surf',
+NEED_WORDS = {Can('catch'): 'room to keep a catch', SPARE_BALL: throws.spare_words(1),
+              LEGENDARY_BALL: throws.spare_words(1), Can('surf'): 'a Pokémon that can use Surf',
               Can('take'): 'room to take it', HUNT_BALLS: 'five Poké Balls',
               **{Item(ITEMS[rod]): 'the ' + rod.replace('_', ' ').title() for rod in RODS}}
 # Why the catalogue lists a source the offers draw left out, beside the failures in planning/decide.py.
@@ -667,6 +674,9 @@ PARTNER_WAITS = decide.Failure(decide.NOT_NOW, 'a partner catch waits while trai
 WAITED_FOR = frozenset({'rematch', 'train', 'day_care'})
 UNLIKELY = decide.Failure(decide.NOT_NOW, 'a copy that would be kept is unlikely to turn up inside its budget')
 UNRATED = decide.Failure(decide.NOT_NOW, 'the copies held cannot be rated, so a better copy has no price')
+# Why a draw came to a hunt it otherwise leaves out (Collection.last_resort), as the pick logs it.
+ALONE = 'nothing else was on offer'
+UNDER_FLOOR = 'nothing else was on offer, not even a hunt likely to find a better copy'
 
 
 def needs(found):
@@ -703,8 +713,9 @@ class CollectionWorld:
     def can(self, action):
         if action == 'catch':
             return self.snapshot.can_catch
-        if action == 'throw':
-            return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS))
+        if action in ('throw', 'throw at a legendary'):
+            return throws.spare_throw(1, sum(self.item_count(item) for item in BALL_ITEMS
+                                             if action != 'throw' or item != ITEMS['MASTER_BALL']))
         if action == 'surf':
             return self.nav.can_surf
         if action == 'take':
@@ -719,7 +730,8 @@ def source_requires(source, owned):
     mode = source['method']
     conditions = ()
     if mode in CATCH_MODES:
-        conditions += (Can('catch'), SPARE_BALL)
+        # The Safari Zone gives its own balls, so any ball in the bag still opens it.
+        conditions += (Can('catch'), LEGENDARY_BALL if legendary_project(source) or mode == 'safari' else SPARE_BALL)
     if mode == 'surf':
         conditions += (Can('surf'),)
     if mode == 'fish':
@@ -1010,8 +1022,9 @@ class Collection:
         gives it, and its comeback is left out (hunt_refusal).
 
         A comeback also stays only while its value per frame is above ``gain``, the lap's measured gain
-        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept. ``projects``
-        and ``travel`` are the draw's, by key.
+        (league_gain with no floor), per the lap's frames. With no lap in the draw none is kept, and a draw left
+        with nothing at all judges them on their own (last_resort). ``projects`` and ``travel`` are the draw's,
+        by key.
         """
         lap = next((option for option in priced if projects[option.key]['method'] == 'rematch'), None)
         if lap is not None:
@@ -1050,6 +1063,52 @@ class Collection:
             return UNRATED if project.get('comeback') else None
         terms = terms or hunt_terms(project, travel, tails, bars, self.wild, bound)
         return UNLIKELY if terms[3] <= PASS_FLOOR else None
+
+    def last_resort(self, s, priced, candidates, projects, travel, tails, bars, dry, refused):
+        """What an empty draw offers in place of nothing: the comebacks of ``priced`` judged on their own, with
+        the budget and the price of a DV hunt instead of a League lap's.
+
+        The ones above PASS_FLOOR are all offered. With none, the hunt at or under the floor with the best F is
+        offered alone, an ordinary DV hunt included. A hunt whose last run was dry sits out a marathon INTERVAL,
+        so the hunts rotate. A species with no tail is hunted only when no copy is held and the rating tables can
+        be read, since its first copy is then sure to be a better one. ``refused`` ends with why each hunt was
+        left out, and each project offered keeps why the draw came to it as ``last_resort``, which its pick logs.
+
+        Two of ``candidates``, the projects ``priced`` was made from, can share a key, as two rods on one map
+        do. Each is judged by its own odds, and ``projects`` gets the one offered.
+        """
+        kept, low = [], []
+        for option, project in zip(priced, candidates, strict=True):
+            comeback = project.get('comeback')
+            if not comeback and refused.get(option.key) is not UNLIKELY:
+                continue
+            if dry is not None and self.clock < dry.get(option.key, -math.inf) + marathon.INTERVAL:
+                refused[option.key] = COOLING
+                continue
+            species, walk = project['species'], travel.get(option.key)
+            if comeback and tails.get(species) is None and (rating_problem() or returned(s, species, None)['held']):
+                refused[option.key] = UNRATED
+                continue
+            bound = hunt_bound(project, walk, self.wild)
+            value, frames, chance, full = hunt_terms(project, walk, tails, bars, self.wild, bound)
+            project.update(hunt_chance=chance, hunt_F=full)
+            if comeback:
+                project['comeback_budget'] = bound
+                option = replace(option, value=value, expected_frames=frames + (walk or 0) * FRAMES_PER_TILE)
+            (kept if full > PASS_FLOOR else low).append((option, project))
+            refused[option.key] = UNLIKELY
+        why = ALONE
+        if not kept:
+            why = UNDER_FLOOR
+            kept = [pair for pair in low if pair[1]['hunt_F'] > 0]
+            kept = [max(kept, key=lambda pair: pair[1]['hunt_F'])] if kept else []
+        offered = {}
+        for option, project in sorted(kept, key=lambda pair: pair[0].score, reverse=True):
+            if option.key not in offered:
+                offered[option.key], projects[option.key] = option, project
+                project['last_resort'] = why
+                refused.pop(option.key, None)
+        return list(offered.values())
 
     def day_care_offer(self, s, preferences):
         """The Day Care errand the draw offers after the Champion, or None.
@@ -1706,10 +1765,11 @@ class Collection:
                 # A save taken up on a clock behind the one the comeback started on, as a replay on the
                 # save's frames, counts its bound from this read.
                 project['comeback_start'] = self.clock
-            if project.get('comeback') and not finished and not s.in_battle:
+            if project.get('comeback') and not finished:
                 # A comeback also ends once the frames since its start reach its bound (comeback_bound),
                 # but never inside a battle, since that battle's catch is its point.
-                out = out or self.clock - project.get('comeback_start', self.clock) >= project.get('comeback_budget', math.inf)
+                spent_bound = self.clock - project.get('comeback_start', self.clock) >= project.get('comeback_budget', math.inf)
+                out = not s.in_battle and (out or spent_bound)
             if finished or (out and (project['method'] != 'train' or not s.in_battle)):
                 reason = 'Target reached' if finished else 'Expedition time budget reached'
                 self.log_budget_end(project, reason)
@@ -1717,7 +1777,12 @@ class Collection:
                 self.director.monitor.set_spent(budget_key(project), 0)
                 self.record_quality_search()
                 self.finish_marathon(bool(finished))
-                self.dry_comeback = self.dry_comeback or bool(project.get('comeback') and not finished)
+                if project.get('comeback') and not finished:
+                    self.dry_comeback = True
+                    if self.repeats is not None and self.repeats.run is None:
+                        # The draw that started it ran before a restart, so the next one cannot cool it
+                        # (Repeats.ended).
+                        self.repeats.dry[self.project_key] = self.clock
                 self.history =(self.history + [f'{"Completed" if finished else "Will revisit"}: {rules.label(project)}'])[-6:]
                 self.director.finish(project, self.clock, bool(finished), reason, made_progress(project))
                 self.end_pin(self.project_key)
@@ -1846,8 +1911,10 @@ class Collection:
                 'reason':'Collect, evolve, train, and explore in bounded projects. Repeated failures wait longer before retrying.'}
 
     def marathon_due(self, s, nav):
-        return (self.clock >= self.next_marathon and s.saffron_open and nav.can_cut
-                and sum(self.director.completed.values()) >= 4)
+        return self.clock >= self.next_marathon and self.marathon_open(s, nav)
+
+    def marathon_open(self, s, nav):
+        return s.saffron_open and nav.can_cut and sum(self.director.completed.values()) >= 4
 
     def plan_token(self, s):
         """What the plan reads that can turn up a new project: the Pokédex, the bag, the boxes, the
@@ -1963,13 +2030,20 @@ class Collection:
             project = self.director.select(options, projects)
         else:
             project = self.director.select(options, projects, pinned=pinned)
-        self.floor_check(options, skipped, pinned)
+        if project is None or 'last_resort' not in project:
+            # The floor held nothing back from a last resort, which the draw offers for want of anything else.
+            self.floor_check(options, skipped, pinned)
         if project is None:
             # Nothing to do until the game changes, so the plan is not drawn again until then. A blocked move
             # cuts every route through it until the block ends, so a draw made while one stood is drawn again
-            # when the first ends. A block made later only cuts routes, so it cannot turn up a project.
-            self.idle_token = token
-            self.idle_until = min((until for until in nav.blocked.values() if until > s.frame), default=math.inf)
+            # when the first ends. A block made later only cuts routes, so it cannot turn up a project. A hunt
+            # that sits out its cooldown can run again when the cooldown ends. ``skipped`` keeps one reason for
+            # each key, so the waits come from the cooldowns themselves.
+            waits = [until for until in nav.blocked.values() if until > s.frame]
+            waits += [s.frame + since + marathon.INTERVAL - self.clock
+                      for since in (() if self.repeats is None else self.repeats.dry.values())
+                      if since + marathon.INTERVAL > self.clock]
+            self.idle_token, self.idle_until = token, min(waits, default=math.inf)
             return None
         # The offers draw builds a new dict for each project, so these fields are written on it only.
         project['expected_frames'] = pick_frames(project, travel.get(project['key']), self.wild)
@@ -2021,6 +2095,8 @@ class Collection:
             log.info(values.PICK_LINE.format(kind='comeback' if project.get('comeback') else 'dv_hunt',
                                              species=name(project['species']), method=hunt_method(project),
                                              p=project['hunt_chance'], F=project['hunt_F']))
+        if 'last_resort' in project:
+            log.info('The hunt was picked because %s', project['last_resort'])
         if project.get('comeback'):
             # The walk in counts against a comeback's bound, so its clock starts with the project.
             self.project['comeback_start'] = self.clock
@@ -2421,6 +2497,16 @@ class Collection:
             options = [option for option in options if option.key not in waits]
         options = comeback_turn(options, projects, dry, self.clock, self.dry_comeback,
                                 None if self.pin is None else self.pin.key)
+        options = options or self.last_resort(s, priced, candidates, projects, travel, best_tails, bars, dry, refused)
+        if not options and self.marathon_open(s, nav):
+            # With no hunt left either, the marathon comes before its turn, unless its last run was dry.
+            drawn = len(candidates)
+            add(marathon.candidate())
+            for project in candidates[drawn:]:
+                if dry is not None and self.clock < dry.get(project['key'], -math.inf) + marathon.INTERVAL:
+                    continue
+                projects[project['key']] = project
+                options = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)]
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
         # reads the draw without them.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],

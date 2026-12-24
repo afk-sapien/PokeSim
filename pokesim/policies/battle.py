@@ -20,6 +20,8 @@ from pokecore.gen1 import (BIT_BADLY_POISONED, BIT_CONFUSED, BIT_SEEDED, BIT_TRA
 from pokecore.gen1 import W_ENEMY_BATTLE_STATUS3 as W_ENEMY_STATUS3
 
 TRANSFORMED = 1 << BIT_TRANSFORMED
+# The map and the opponent byte of the story's ghost in Pokémon Tower, a Marowak.
+STORY_GHOST = (MAPS['POKEMON_TOWER_6F'], next(sid for sid, data in SPECIES.items() if data.get('name') == 'MAROWAK'))
 BALLS = (ITEMS["POKE_BALL"], ITEMS["GREAT_BALL"], ITEMS["ULTRA_BALL"])
 # Attacks a catch never weakens with: they cost the user, as recoil and a missed Jump Kick do, knock out
 # at once, or hit too often to judge.
@@ -853,6 +855,29 @@ def shiny_refusal(snapshot, refused=False):
     return 'only the Master Ball, kept for a legendary'
 
 
+def story_ghost(snapshot):
+    """Whether this battle is the ghost under Pokémon Tower's last stairs, with the Silph Scope that makes it a
+    foe the party can beat. It is the one wild battle of the story that starts again after a run: its script
+    steps the player back, and the way up crosses the same tile (pokered PokemonTower6F.asm). Snorlax is gone
+    after a run. The script names its opponent, and a random encounter there leaves that byte 0."""
+    return (snapshot.in_battle == 1 and (snapshot.map, snapshot.opponent) == STORY_GHOST
+            and bool(dict(snapshot.items).get(ITEMS['SILPH_SCOPE'])))
+
+
+def next_hit(enemy, mon):
+    """The most HP one expected hit of ``enemy`` takes from ``mon``."""
+    return max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=mon.max_hp * 0.2)
+
+
+def exchange(mon, enemy, hits=0):
+    """How well ``mon`` trades hits with ``enemy``, to compare one party: the damage it deals before it falls,
+    after ``hits`` free hits on it, and the damage of its best attack."""
+    strength = max((damage(mon.moves[slot], mon, enemy) * MOVES[mon.moves[slot]]['accuracy'] / 100
+                    for _, slot in ranked_moves(mon, enemy)), default=0)
+    hit = next_hit(enemy, mon)
+    return strength * max(0, mon.hp - hits * hit) / max(1, hit), strength
+
+
 def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, catch_attempts=0, required_move=None, collect_missing=False, capture_species=None, repeat_species=None, training_index=None,
                   kind=STORY, flee_tries=0, keeps=None, reserve=None, pick=None):
     """The next battle decision. ``kind`` is the goal kind the battle stance follows (planning/stance.py),
@@ -867,13 +892,15 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     shiny = snapshot.in_battle == 1 and snapshot.enemy_shiny
     moves = ranked_moves(me, enemy, used_status)
     slot = moves[0][1] if moves else 0
-    incoming = max((damage(mid, enemy, me) for mid in enemy.moves if mid), default=me.max_hp * 0.2)
+    incoming = next_hit(enemy, me)
+    ghost = story_ghost(snapshot)
     known = SPECIES.get(enemy.species, {})
     missing_species = known.get("dex") not in snapshot.owned
     required = required_move in known.get('hms', []) if required_move else False
     # Only a wild battle ends in a catch, so a trainer's Pokémon asks neither the catch rules nor the
-    # reserve, whose refusal of a missing entry asks the owner for room (boxes_full).
-    wild = snapshot.in_battle == 1 and snapshot.battle_type == 0
+    # reserve, whose refusal of a missing entry asks the owner for room (boxes_full). The story's ghost takes
+    # no ball, and is fought to its end like a trainer.
+    wild = snapshot.in_battle == 1 and snapshot.battle_type == 0 and not ghost
     useful = wild and useful_capture(snapshot, enemy.species, enemy.level, required_move, keeps)
     safe = me.hp > incoming * 1.5 and not me.status
     balls = [(i, item) for item in BALLS for i, (bag_item, qty) in enumerate(snapshot.items) if bag_item == item and qty > 0]
@@ -1007,7 +1034,7 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
             if i == active or mon.hp <= 0 or mon.status & 39:
                 continue
             offense = ranked_moves(mon, enemy)
-            threat = max((damage(mid, enemy, mon) for mid in enemy.moves if mid), default=mon.max_hp * 0.2)
+            threat = next_hit(enemy, mon)
             if offense and any(damage(mon.moves[slot], mon, enemy) > 0 for _, slot in offense) and mon.hp > threat * 2:
                 candidates.append((offense[0][0] / max(1, threat), i))
     current_ratio = (moves[0][0] if moves else 0) / max(1, incoming)
@@ -1016,6 +1043,16 @@ def choose_battle(snapshot, me, enemy, active, used_status=(), can_switch=True, 
     if candidates and (needs_safe_partner or me.hp <= incoming or not moves
                        or not productive_trainee and max(candidates)[0] > current_ratio * 2.5):
         return Decision("switch", max(candidates)[1], reason="Bring in a healthier Pokémon with a better matchup")
+    if ghost and not candidates and (needs_safe_partner or can_switch and (not moves or me.hp <= incoming)):
+        # A Yellow run met it with its best fighter at 91 of 119 HP, under two of the ghost's hits, and ran from
+        # it for six game hours. A run only starts the battle again, and a loss heals the party.
+        partners = [(*exchange(mon, enemy, hits=1), i) for i, mon in enumerate(snapshot.party)
+                    if i != active and mon.hp > 0 and not mon.status & ASLEEP_OR_FROZEN]
+        best = max((row for row in partners if row[1] > 0), default=None)
+        if best and (needs_safe_partner or best[0] > exchange(me, enemy)[0]):
+            return Decision("switch", best[2], reason="Bring in the best chance against the ghost that blocks the way")
+    if ghost:
+        return Decision("fight", slot, reason="Fight on, since the ghost blocks the way until it is beaten")
     if snapshot.in_battle == 1 and needs_safe_partner and not candidates:
         return Decision('run', reason='Leave a matchup that risks the original game’s damage calculation freeze')
     if snapshot.in_battle == 1 and (not moves or me.hp <= incoming) and not candidates:

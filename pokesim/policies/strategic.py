@@ -14,7 +14,7 @@ from ..planning.ledger import box_wanted
 from pokecore.textmatch import ScreenText
 from .battle import (BALLS, W_BATTLE_MON, W_ENEMY_MON, Decision, choose_battle,
                      enemy_dvs, field_cure, healing_item, hurts, needs_healing, ranked_moves, read_battler, replacement_slot,
-                     useful_capture)
+                     story_ghost, useful_capture)
 from .navigation import DIRS, FACING, PAIR_COLLISIONS, WATER_TILES, WATER_TILESETS, Navigator
 from .naming import NamingController
 from .pickups import Pickups, bag_takes
@@ -22,8 +22,8 @@ from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner,
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
                           boss_training, flash_learner, fly_goal, fly_learner, healing_goal, journey, milestones, object_goal, power,
-                          story_goal)
-from ..planning.losses import Losses, ace_slot
+                          rest_first, story_goal)
+from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
 from . import still
 from . import training
@@ -31,7 +31,7 @@ from ..runtime.battle_still import BattleStill
 from .menus import select, tap
 from .errands import EXPLORATION_CHANCE, Detour, Heal
 from ..planning.errand import Trip
-from .shopping import ShoppingController
+from .shopping import ShoppingController, no_ball_for_partner
 from .catch_watch import CatchWatch, gen1_name, hunt_label, hunt_name
 from .storage import StorageController
 from .collection import (CENTERS, EXPECTED_FRAMES, Collection, LEAGUE, SUPPORT_TRIPS, can_train, improves,
@@ -44,7 +44,7 @@ from ..planning import league
 from ..planning import catalogue
 from ..planning.monitor import hold_key
 from .pipeline import ERRAND_FRAMES, ERRANDS, Ballot
-from .ledger import fighters, league_treatment
+from .ledger import LEAD_PP, fighters, league_treatment
 from ..planning.arbiter import Candidate, Tier
 from ..planning.stance import FLEE_TRIES, STORY
 from .awareness import ActionWatch
@@ -269,7 +269,10 @@ class StrategicPolicy(Policy):
         # What the emulator read from the cartridge once: the version, its encounter odds and
         # whether the world map fits it. A new game plays the same cartridge, so it keeps them.
         version, wild, world = self.collection.version, self.collection.wild, self.nav.use_world
+        store = self.losses.store
         self.__init__(self.seed, self.starter_setting)
+        # The restart emptied the store's losses, and the new game keeps its own there.
+        self.losses = Losses(store)
         self.tm_moves, self.tm_compatible = moves, compatible
         self.collection.version, self.collection.wild, self.nav.use_world = version, wild, world
         # The new game keeps the store's tables, empty, as the restart emptied the store's copy.
@@ -348,6 +351,8 @@ class StrategicPolicy(Policy):
         self.trip = Trip()
         # The boss check before a leader, the Elite Four or the Champion (planning/boss.py).
         self.boss_gate = boss.Gate()
+        # The map where the last search found no way to a Pokémon Center (_rest_in_reach).
+        self.no_nurse = None
         # The PC menu ranks releases with the same call as the planner, so the two never disagree.
         self.pc = StorageController(ranker=self._release_target)
         self.visit_team = VisitTeam()
@@ -671,7 +676,7 @@ class StrategicPolicy(Policy):
             self._bag_full_wait(base)
             choice = Ballot(base, goal_candidate(base, self.collection), source='story' if s.started else 'current')
             # Training for the next boss is the enabler the story goal needs.
-            trained = boss_training(s, base, self.losses)
+            trained = boss_training(s, base, self.losses, lambda: self._rest_in_reach(s, base.key))
             if trained:
                 choice.offer(trained, goal_candidate(trained, self.collection), site='boss')
         if self.collection.project and s.map not in LEAGUE:
@@ -1028,18 +1033,33 @@ class StrategicPolicy(Policy):
             return
         league.note_loss(BOSS_TABLE, self.losses, getattr(self.goal, 'key', None), s.map, s, power)
 
+    def _nurse_in_reach(self, s):
+        """Whether the walk reaches a Pokémon Center. It searches the map, so ask only when the answer counts."""
+        return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(healing_goal(s).targets) is not None
+
+    def _rest_in_reach(self, s, key):
+        """Whether a hurt party can still heal before the boss goal ``key`` instead of training for it.
+
+        A trip under way found its nurse when it started, and spent trips send the party to train. The
+        search costs most when it finds no way, so that answer is kept until the map changes."""
+        if self.boss_gate.healing:
+            return True
+        if self.boss_gate.spent(key) or self.no_nurse == s.map:
+            return False
+        self.no_nurse = None if self._nurse_in_reach(s) else s.map
+        return self.no_nurse is None
+
     def _boss_check(self, s, goal, in_league):
         """The boss check before ``goal`` (planning/league.check), shared with Gold, Silver and Crystal."""
-        def reachable():
-            if in_league:
-                return False
-            targets = healing_goal(s).targets
-            return self.nav.distance_lookup((s.map, s.x, s.y), s.frame)(targets) is not None
         verdict, rows = league.check(
-            BOSS_TABLE, self, goal, fighters(s.party), reachable, where=s.map, inside=in_league,
-            champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
-            treatment=lambda: league_treatment(s.party, s.items) is not None, title=lambda: goal.title,
-            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party])
+            BOSS_TABLE, self, goal, fighters(s.party), lambda: not in_league and self._nurse_in_reach(s),
+            where=s.map, inside=in_league, champion=league.won(BOSS_TABLE.league_row, s), center=s.map in CENTER_MAPS,
+            treatment=lambda: league_treatment(s.party, s.items) is not None,
+            # A step on the way to a leader, like the doors in Blaine's gym, is written under the leader's name.
+            title=lambda: goal.title if league.challenges(BOSS_TABLE, goal)
+            else f'Challenge {BOSS_TABLE.row(goal.key).name}',
+            names=lambda: [mon.nick or f'#{mon.species}' for mon in s.party],
+            rest=rest_first(s, getattr(goal, 'key', None), self.losses))
         self.heal.before_boss = verdict == boss.HEAL
         self.collection.activity_events.extend(rows)
         return verdict
@@ -1327,10 +1347,8 @@ class StrategicPolicy(Policy):
                 if actions:
                     return actions
         if legendary_project(self.collection.project) and goal.key == 'collect_static':
-            target = max((i for i, mon in enumerate(s.party) if mon.hp and any(
-                MOVES.get(mid, {}).get('power') and pp for mid, pp in zip(mon.moves, mon.pp))),
-                key=lambda i: s.party[i].level, default=0)
-            if target != 0:
+            target = lead_slot(s.party, power)
+            if target:
                 actions = self._reorder(s, target, 'Lead the legendary expedition with a strong partner')
                 if actions:
                     return actions
@@ -1343,7 +1361,13 @@ class StrategicPolicy(Policy):
                 action = self._use_item(s, repel)
                 if action:
                     return action
-        if not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
+        if goal.best_leads:
+            target = lead_slot(s.party, power, LEAD_PP)
+            if target:
+                actions = self._reorder(s, target, 'Lead with the best fighter while its level is trained')
+                if actions:
+                    return actions
+        elif not goal.key.startswith(("collect_", "party_collection", "party_league")) and (goal.key == "train_league_partner" or self.detour.development_index is not None and self.detour.developing):
             target = league.partner(s.party, BOSS_TABLE.partner) if goal.key == 'train_league_partner' else self.detour.development_index
             if target is not None and target != 0:
                 actions = self._reorder(s, target, "Give the partner the lead position while training")
@@ -1456,7 +1480,8 @@ class StrategicPolicy(Policy):
                     self.trash_pending = self.trash_target
                 return tap("a")
             if goal.key.startswith(("train_", "catch_", "collect_hunt", "collect_train")):
-                self.mode = "training"
+                self.mode = ("hunting a field-move partner with no ball and no way to buy one"
+                             if no_ball_for_partner(s, goal) else "training")
                 options = [(dr, q) for dr, q in self.nav.neighbors(pos, s.frame) if q in goal.targets]
                 direction = (self.rng.choice(options)[0] if options
                              else self.nav.explore(pos, s.frame, self.rng, goal.targets))
@@ -1497,6 +1522,8 @@ class StrategicPolicy(Policy):
             remaining = len(path) if path else None
             if path:
                 training.route_progress(self.collection.project, goal.key, path[-1][2], len(path))
+                if goal.key == 'heal':
+                    self.heal.center = path[-1][2]
             project = self.collection.project
             expedition = project and (legendary_project(project) or project.get('event_return')
                                       or project.get('method') == 'fossil')
@@ -2070,6 +2097,7 @@ class StrategicPolicy(Policy):
             if result.completed:
                 self.flights += 1
                 self.flown = name
+                self.heal.center = None  # Another Center may be nearer the landing.
         return self._start_shortcut(s, FieldMove('FLY', flight.flyer(s), name), ('field', 'FLY', name, (s.map, s.x, s.y)),
                                     f'Fly to {name.replace("_", " ").title()}, nearer the goal', done)
 
@@ -2130,8 +2158,9 @@ class StrategicPolicy(Policy):
     def _fight(self, s, me, enemy):
         intent = self.intent
         # A shiny is run from until the stance has failed FLEE_TRIES runs, then fought like any battle. A move a
-        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used.
-        protected = (s.in_battle == 1 and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
+        # catch rule chose, a status move or a hit priced over the bag (battle.wanted_wild_foe), is used. The
+        # story's ghost cannot be caught, shiny or not.
+        protected = (s.in_battle == 1 and not story_ghost(s) and (s.enemy_shiny and self.flee_tries < FLEE_TRIES
                      or SPECIES.get(enemy.species, {}).get('dex') in (144, 145, 146, 150)
                      and SPECIES[enemy.species]['dex'] not in s.owned))
         if protected and (not intent or intent.kind != 'fight' or not intent.catch and MOVES.get(
@@ -2184,6 +2213,9 @@ class StrategicPolicy(Policy):
                 # One ordinary item attempt per healing episode survives checkpoints
                 # and trades. A failed attempt must not spend additional ropes.
                 self.escape_attempted = True
+                # The rope lands by a Center of its own, so the walk to the first one ends here.
+                self.heal.center = None
+                self.nav.path.clear()
                 self.mode = 'escaping to heal'
                 self.reason = 'Use an Escape Rope after the route to healing stalled'
                 return action
@@ -2237,13 +2269,16 @@ class StrategicPolicy(Policy):
         Nothing reloads. A reload replayed the same missing route after a full stall timeout and fed the
         stall watchdog. A collection project stands down as well, so the director picks another one.
 
-        When only timed blocks close the way (Navigator.closed_for_now), the pickup and the project stay,
+        When only timed blocks close the way (Navigator.opens_at), the pickup and the project stay,
         and the attempt's own short wait covers the blocks. On Red, two failed steps on a Celadon street
         stood a League rematch down, and steps that kept failing beside the Fighting Dojo's balls stood
-        down six projects in a row, one for each goal the director tried next.
+        down six projects in a row, one for each goal the director tried next. A heal has no other goal to
+        go first, so it walks again as soon as the way opens.
         """
-        self.unreachable().record(goal.key, self._place(goal), goal.targets, self.clock, snapshot.map)
-        lasting = not self.nav.closed_for_now((snapshot.map, snapshot.x, snapshot.y), goal.targets, snapshot.frame)
+        opens = self.nav.opens_at((snapshot.map, snapshot.x, snapshot.y), goal.targets, snapshot.frame)
+        lasting = opens is None
+        self.unreachable().record(goal.key, self._place(goal), goal.targets, self.clock, snapshot.map,
+                                  opens=None if lasting or goal.key != 'heal' else self.clock + opens - snapshot.frame)
         if lasting and goal.key == 'collect_pickup':
             self.pickups.defer(self.clock, 'No route to the pickup')
         elif lasting and goal.key.startswith('collect_') and self.collection.project:

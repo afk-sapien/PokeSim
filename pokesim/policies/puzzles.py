@@ -18,6 +18,8 @@ STATUES = {(MAPS[name], x, y + 1) for name, points in (
     ('POKEMON_MANSION_3F', [(10, 5)]), ('POKEMON_MANSION_B1F', [(20, 3), (18, 25)]))
     for x, y in points}
 FALLS = MANSION_FALLS
+# The Mansion's door tiles. PlayerStepOutFromDoor walks a player who arrives on one a step down.
+DOOR_TILES = {0x1B, 0x43, 0x58}
 
 
 class MansionPlanner:
@@ -38,6 +40,10 @@ class MansionPlanner:
         pos, mode = state[:3], state[3]
         self.mode = mode
         for dr, q in self.nav.neighbors(pos, frame):
+            if q[0] != pos[0] and q[0] in MANSION_MAPS:
+                below = WORLD[q[0]], q[1], q[2] + 1
+                if self.tile(WORLD[q[0]], *q[1:]) in DOOR_TILES and self.tile(*below) in below[0]['passable']:
+                    q = (q[0], *below[1:])
             yield dr, (*FALLS.get(q, q), mode)
         for dr, (dx, dy) in DIRS.items():
             q = (pos[0], pos[1] + dx, pos[2] + dy)

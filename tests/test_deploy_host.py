@@ -54,11 +54,12 @@ def repo(tmp_path):
 
 def fake_gate(bin_dir, code):
     """A python3 on PATH that logs each tools/release.py check-gates call to bin_dir/gate and exits with
-    ``code``, and runs the real python3 for anything else."""
+    ``code``, or LATE_GATE for the look after a deploy, and runs the real python3 for anything else."""
     real = shutil.which('python3')
     (bin_dir / 'python3').write_text(
         '#!/bin/sh\ncase "$1 $2" in\n'
-        f'  *release.py\\ check-gates) shift; echo "$*" >> "{bin_dir}/gate"; exit {code} ;;\nesac\n'
+        f'  *release.py\\ check-gates) shift; echo "$*" >> "{bin_dir}/gate"\n'
+        f'    case "$*" in *--wait-all*) exit "${{LATE_GATE:-0}}" ;; esac; exit {code} ;;\nesac\n'
         f'exec "{real}" "$@"\n', encoding='utf-8')
     (bin_dir / 'python3').chmod(0o755)
 
@@ -937,6 +938,26 @@ def test_a_store_whose_header_cannot_be_read_is_refused_under_the_lock(tmp_path,
     assert "refused: could not read the stores' journal modes" in (host / 'deploy.log').read_text(encoding='utf-8')
     assert 'docker compose stop -t 120' not in (tmp_path / 'calls').read_text(encoding='utf-8')
     assert (host / '.env').read_text(encoding='utf-8') == 'POKESIM_IMAGE=pokesim:old\n'
+
+
+@pytest.mark.parametrize('late', ['', '1'], ids=['passed', 'failed'])
+def test_an_ordinary_deploy_looks_once_more_at_the_jobs_it_did_not_wait_for(tmp_path, repo, late):
+    """The app already runs then, so a late failure is told and does not fail the deploy."""
+    repo, shas = repo
+    result, host, _ = deploy_to_host(tmp_path, repo, shas, LATE_GATE=late)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'deployed, backup backups/' in (host / 'deploy.log').read_text(encoding='utf-8')
+    ask = f'check-gates --repo afk-sapien/PokeSim --sha {shas["main"]} --ordinary-deploy'
+    assert (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8').splitlines() == [
+        ask, ask + ' --wait-all --timeout 3600']
+    assert ('failed or did not finish after the deploy' in result.stderr) == bool(late)
+
+
+def test_a_failed_ordinary_deploy_does_not_wait_for_the_jobs_left(tmp_path, repo):
+    repo, shas = repo
+    result, _, _ = deploy_to_host(tmp_path, repo, shas, FAIL_HEALTH=True)
+    assert result.returncode == 1
+    assert '--wait-all' not in (tmp_path / 'bin' / 'gate').read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize('wal_safe', ['feature', 'base'], ids=['lacks-wal-safe', 'both-empty'])

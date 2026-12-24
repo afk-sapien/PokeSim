@@ -13,6 +13,8 @@ from collections import Counter
 from dataclasses import replace
 import math
 
+from pokecore.gen2.battle_power import NO_DIRECT_DAMAGE
+
 from ..planning import boss, throws
 from ..planning.decide import BAG_FULL
 from ..planning.ledger import BOX, HP, MONEY, PARTY, PP, PRICELESS, Ledger, Need, Resources, Shortfall, Unit
@@ -26,6 +28,9 @@ from .standdown import stand_down, standing_down
 
 # A Pokémon under this share of its HP sends the run to a Pokémon Center.
 HEAL_LINE = 0.6
+# Levels a lead may stand behind the party's strongest before the level reorder puts that one in front
+# (training.level_lead_slot).
+LEAD_LAG = 5
 # How the Gold, Silver and Crystal move table names the attacks the boss check weighs apart
 # (planning/boss.py): hits per use as the battle scores them, the self-KO moves, and level and set damage.
 EFFECTS = boss.Effects(
@@ -145,8 +150,11 @@ def attack_strength(data, mon, move):
 
 
 def strong_pp(data, mon):
-    """Uses left of the attacks ``mon`` fights with: those within boss.STRONG_SHARE of its strongest."""
-    return boss.strong_uses([attack_strength(data, mon, move) for move in mon.moves], mon.pp)
+    """Uses left of the attacks ``mon`` fights with on a walk: those within boss.STRONG_SHARE of its
+    strongest, or None with no attack. A move the battle scores zero (NO_DIRECT_DAMAGE), like Counter, is none."""
+    strengths = [0 if data.moves.get(move, {}).get('effect') in NO_DIRECT_DAMAGE else attack_strength(data, mon, move)
+                 for move in mon.moves]
+    return boss.strong_uses(strengths, mon.pp) if any(strengths) else None
 
 
 def fighter(data, mon):
@@ -202,20 +210,24 @@ def battle_room(data, snapshot):
     """The HP and PP the party can spend before a Pokémon Center is due.
 
     HP is the fewest points any Pokémon has left above the heal line, and none for one with a status.
-    PP is the fewest uses left to any Pokémon that has an attack of the attacks it fights with
-    (strong_pp), so a spare weak attack does not hide spent strong ones. A party with no attack at all
-    is never sent to heal for PP, so its PP room is one. Either at zero means the heal walk is due.
+    PP is the most uses left of the attacks a member fights with, so a spare weak attack does not hide
+    spent strong ones. Only members the level reorder leaves in front count (LEAD_LAG), so a low partner
+    or a field-move carrier never keeps a spent team walking. The other members count only when none of
+    those has an attack, or a team led by a Ditto would never heal its PP. The fewest of any member once decided:
+    a Crystal lead whose one strong attack has 5 uses turned the party back from Mt. Mortar about 590 times,
+    while two more members of its level held 45 and 30. A party with no attack at all is never sent to heal
+    for PP, so its PP room is one. Either at zero means the heal walk is due.
     """
     return members_room(data, [mon for mon in snapshot.party if not mon.egg])
 
 
 def members_room(data, mons):
     """battle_room for the Pokémon ``mons`` alone."""
-    def power(move):
-        return data.moves.get(move, {}).get('power', 0)
     hp = min((0 if mon.status else max(0, mon.hp - math.ceil(mon.max_hp * HEAL_LINE) + 1) for mon in mons), default=0)
-    pp = min((strong_pp(data, mon) for mon in mons if any(power(move) for move in mon.moves)), default=1)
-    return {HP: hp, PP: pp}
+    attackers = [(mon.level, left) for mon in mons if (left := strong_pp(data, mon)) is not None]
+    top = max((mon.level for mon in mons), default=0)
+    fit = [left for level, left in attackers if level + LEAD_LAG >= top]
+    return {HP: hp, PP: max(fit or [left for _, left in attackers], default=1)}
 
 
 def battle_ledger(data):
@@ -758,12 +770,12 @@ def money_books(data, snapshot, goal=None, sales=True):
 
 
 def fund_units(data, snapshot):
-    """Bag entries that sell for money: valuables first, then TMs no plan teaches, cheapest to buy again."""
+    """Bag entries that sell for money: valuables first, then TMs no quest asks for, cheapest to buy again."""
     from .champion_shop import RENEWABLE, tm_price
-    from .tower import MACHINES
+    from .quests import asked_machines
     valuables = [data.items[name] for name in VALUABLES if name in data.items]
     machines = {data.items[f'TM{number:02d}']: number for number in range(1, 51) if f'TM{number:02d}' in data.items}
-    taught = {data.items[name] for _, name in MACHINES if name in data.items}
+    asked = asked_machines(data, snapshot)
     rows = []
     for item, count in snapshot.items:
         sale = data.item_attributes.get(item, {}).get('price', 0) // 2 * count
@@ -771,7 +783,7 @@ def fund_units(data, snapshot):
             continue
         if item in valuables:
             value, order = 0, (valuables.index(item),)
-        elif item in machines and item not in taught:
+        elif item in machines and item not in asked:
             tier = 1 if machines[item] in RENEWABLE else 2
             value, order = (tier * TIER + tm_price(data, item)) * sale, (item,)
         else:

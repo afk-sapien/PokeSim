@@ -16,7 +16,12 @@ from test_strategy import flags
 # The tables navigation and data_tools/strategy.py kept by hand before the rows, keyed by map constant.
 FORMER_LIFTS = {'CELADON_MART_ELEVATOR', 'SILPH_CO_ELEVATOR'}
 FORMER_VICTORY_ROAD_FALL = {('VICTORY_ROAD_3F', 23, 15): ('VICTORY_ROAD_2F', 22, 16)}
-FORMER_MANSION_FALLS = {('POKEMON_MANSION_3F', x, 14): ('POKEMON_MANSION_1F', 16, 14) for x in (16, 17)}
+# The third Mansion hole was missing by hand. It ends one floor down, not two.
+MANSION_FALL_SQUARES = {('POKEMON_MANSION_3F', 16, 14): ('POKEMON_MANSION_1F', 16, 14),
+                        ('POKEMON_MANSION_3F', 17, 14): ('POKEMON_MANSION_1F', 16, 14),
+                        ('POKEMON_MANSION_3F', 19, 14): ('POKEMON_MANSION_2F', 18, 14)}
+# A boulder switch shares Victory Road's list with the hole.
+SWITCHES = {('VICTORY_ROAD_3F', 3, 5)}
 FORMER_SEAFOAM_HOLES = {
     'SEAFOAM_ISLANDS_1F': ((17, 6), (24, 6)),
     'SEAFOAM_ISLANDS_B1F': ((18, 6), (23, 6)),
@@ -44,7 +49,7 @@ def moves(table):
 
 def test_navigation_reads_the_tables_it_kept_by_hand():
     assert OPTIONAL_LIFTS == {MAPS[name] for name in FORMER_LIFTS}
-    assert MANSION_FALLS == moves(FORMER_MANSION_FALLS)
+    assert MANSION_FALLS == moves(MANSION_FALL_SQUARES)
     assert SEAFOAM_HOLES == squares((name, x, y) for name, points in FORMER_SEAFOAM_HOLES.items() for x, y in points)
     assert len(SEAFOAM_HOLES) == 8
     assert [until for until, _ in CURRENTS] == [FORMER_CURRENT_FLAGS] * 2
@@ -125,7 +130,15 @@ def test_each_hand_row_matches_its_script(row, name, env, revision):
         assert row.tiles and set(row.tiles) <= set(coords)
     text = '\n'.join(scope)
     assert all(re.search(rf'\b{flag}\b', text) for flag in row.until)
+    if row.kind == 'hole':
+        # Every hole the script lists has a row, and a fall ends where the cartridge sends that hole.
+        holes = [square for square in listed(after) if (row.map, *square) not in SWITCHES]
+        assert set(holes) == {tile for other in HAND if (other.map, other.kind) == (row.map, 'hole') for tile in other.tiles}
     if row.to:
-        warps = tool._read(src, 'data/maps/special_warps.asm')
         assert re.search(rf'\bld a, {row.to[0]}\b', text)
-        assert re.search(rf'\bfly_warp\s+{row.to[0]},\s*{row.to[1]},\s*{row.to[2]}\b', warps)
+        warps = tool._read(src, 'data/maps/special_warps.asm')
+        keys = re.findall(r'\bdb (\w+),\s*(\d+)', warps.partition('DungeonWarpList:')[2].partition('db -1')[0])
+        landings = re.findall(r'\bfly_warp\s+(\w+),\s*(\d+),\s*(\d+)', warps.partition('DungeonWarpData:')[2])
+        ends = dict(zip(keys, landings))
+        for tile in row.tiles:
+            assert ends[row.to[0], str(listed(after).index(tile) + 1)] == tuple(map(str, row.to))

@@ -2,18 +2,18 @@
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 
-from .battle import replacement_slot
+from .battle import cured, replacement_slot
 from ..battle_power import battler, moveset_score
 from ..progress_events import Choice
 from ..ram import PartyMon
 from ..planning.stance import HUNT, STORY, TRAIN
-from .team import readiness
+from .team import readiness, rested
 
 from .. import story
 from ..game_data import current_variant
 from ..planning import league
 from ..planning.losses import ace_slot
-from ..planning.readiness import LOSS, PARTNER, band
+from ..planning.readiness import LOSS, MATCHUP, PARTNER, band
 from ..strategy_data import ITEMS, MAPS, MOVES, SPECIES, WORLD, event_set, object_hidden
 
 
@@ -36,6 +36,9 @@ class Goal:
     # What a training walk trains (progress_events.Choice), for the Stats page alone. Play never reads it, so
     # two goals that differ only here are equal.
     choice: object = field(default=None, compare=False, repr=False)
+    # Whether the training waits on the best fighter's level alone, the loss bar, so that fighter leads
+    # (planning/losses.lead_slot).
+    best_leads: bool = False
     # The steps left to the return a walk between expeditions waits for, for the page. None for any other goal.
     steps: int | None = None
 
@@ -200,7 +203,7 @@ GYMS = (
     (16, "soul", "Koga", "FUCHSIA_GYM", "KOGA", 37, "ROUTE_15"),
     (32, "marsh", "Sabrina", "SAFFRON_GYM", "SABRINA", 40, "ROUTE_15"),
     (64, "volcano", "Blaine", "CINNABAR_GYM", "BLAINE", 44, "POKEMON_MANSION_1F"),
-    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", 47, "ROUTE_21"),
+    (128, "earth", "Giovanni", "VIRIDIAN_GYM", "GIOVANNI", 47, "POKEMON_MANSION_1F"),
 )
 if YELLOW:
     # Yellow's later leaders are several levels stronger than in Red and Blue.
@@ -219,9 +222,9 @@ GYM_HELP = {
 GRASS_TILES = {'OVERWORLD': 0x52, 'FOREST': 0x20, 'PLATEAU': 0x45}
 
 
-def training_goal(key, title, reason, map_name, choice=None):
+def training_goal(key, title, reason, map_name, choice=None, best_leads=False):
     """Training on the grass of ``map_name``, one map name or a tuple of them. ``choice`` names the Pokémon it
-    raises (progress_events.Choice) when it picks one."""
+    raises (progress_events.Choice) when it picks one. ``best_leads`` puts the best fighter in front."""
     targets = []
     for name in (map_name,) if isinstance(map_name, str) else map_name:
         m = MAPS[name]
@@ -232,7 +235,7 @@ def training_goal(key, title, reason, map_name, choice=None):
         grass = GRASS_TILES.get(w["tileset"])
         targets.extend((m, x, y) for y, row in enumerate(w["tiles"]) for x, tile in enumerate(row)
                        if tile == grass or (name == "POKEMON_MANSION_1F" and tile in w["passable"]))
-    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN, choice=choice)
+    return Goal("train_" + key, title, reason, tuple(targets), kind=TRAIN, choice=choice, best_leads=best_leads)
 
 
 LEAGUE_TRAINERS = (("league_lorelei", "Lorelei"), ("league_bruno", "Bruno"), ("league_agatha", "Agatha"),
@@ -306,17 +309,46 @@ def story_loss(s, key, losses):
                  and row['key'] not in BOSS_TABLE.goals and open_row(s, row['key'])), key)
 
 
-def boss_training(s, goal, losses):
+def boss_plan(s, key, losses):
+    """The training the goal ``key`` asks of the party as it stands (planning/league.training), or None."""
+    return league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
+
+
+def rest_first(s, key, losses):
+    """Whether only its wounds keep the party from the gym goal ``key``: its matchup score is too low now and
+    would be enough once a nurse restored it.
+
+    The score reads HP, status and PP as they are. A Yellow run that was ready for Blaine lost HP to his gym's
+    trainers, dropped under the bar and went off to train for hours. A loss bar reads levels alone, so no
+    heal ends it. A status the bag cures is cured where the party stands, so it asks for no nurse."""
+    if any(mon.status for mon in s.party):
+        s = replace(s, party=cured(s.party, s.items))
+    plan = boss_plan(s, key, losses)
+    if plan is None or plan.row is None or plan.row.league or plan.verdict.reason != MATCHUP:
+        return False
+    return boss_plan(replace(s, party=tuple(rested(mon) for mon in s.party)), key, losses) is None
+
+
+def boss_training(s, goal, losses, nurse=None):
     """Training before the boss or story goal ``goal`` (planning/league.training), or None once the team is ready.
 
     A story goal trains to the loss of the story step it leads up to (story_loss). It also trains on the
     ground of the last boss won, and the walk takes the nearer ground it reaches. The next boss's ground can
     lie past the story goal: Koga's Route 15 is behind the Snorlax the Poké Flute wakes, which needs the
     Silph Scope from Giovanni. A Red run that lost to him in the Rocket Hideout found no route to Route 15
-    and stood down until the stall watch fired."""
+    and stood down until the stall watch fired.
+
+    The best fighter leads. Training to a loss bar waits on its level alone, and training for a matchup or the
+    League ends on that level too when no member's score is enough before. The lead takes the battles, and a
+    member an errand had put in front, five levels and more under the best, held a Yellow run for 18 hours
+    before Sabrina and Koga. Only the League partner's training puts another member in front.
+
+    A party that only needs a rest (rest_first) does not train while ``nurse`` finds a Pokémon Center in
+    reach. The boss check sends it there. Once its heal trips are spent (boss.Gate) it trains after all, so
+    a team hurt again on every walk gains levels and never meets the leader under the score."""
     key = story_loss(s, getattr(goal, 'key', None), losses)
-    plan = league.training(BOSS_TABLE, s, key, s.map, power, losses, lambda bit: readiness(s, bit)['score'])
-    if plan is None:
+    plan = boss_plan(s, key, losses)
+    if plan is None or nurse is not None and rest_first(s, key, losses) and nurse():
         return None
     row, level = plan.row, plan.verdict.target
     if row is None:
@@ -324,10 +356,11 @@ def boss_training(s, goal, losses):
         grounds = (plan.where, *((last.training,) if last else ()))
         names = dict.fromkeys(name for where in grounds for name in ((where,) if isinstance(where, str) else where))
         return training_goal(key, "Train before another try",
-                             f"Train the best fighter to level {level} after a loss on the way to: {goal.title}", tuple(names))
+                             f"Train the best fighter to level {level} after a loss on the way to: {goal.title}", tuple(names),
+                             best_leads=True)
     if plan.verdict.reason == LOSS:
         return training_goal(row.key, f"Prepare for {row.name}",
-                             f"Train the best fighter to level {level} after a loss to {row.name}", plan.where)
+                             f"Train the best fighter to level {level} after a loss to {row.name}", plan.where, best_leads=True)
     if plan.verdict.reason == PARTNER:
         slot = league.partner(s.party, BOSS_TABLE.partner)
         return training_goal('league_partner', 'Prepare a second League battler',
@@ -335,18 +368,20 @@ def boss_training(s, goal, losses):
                              choice=Choice(s.party[slot], slot, level))
     if row.league:
         return training_goal(row.key, 'Prepare for the Pokémon League',
-                             'Improve damage and survival across the final matchups', plan.where)
+                             'Improve damage and survival across the final matchups', plan.where, best_leads=True)
     return training_goal(row.key, f"Prepare for {row.name}",
-                         f"Build usable damage and survival against {row.name}, then reassess the team", plan.where)
+                         f"Build usable damage and survival against {row.name}, then reassess the team", plan.where,
+                         best_leads=True)
 
 
 def gym_goal(s, bit):
     _, key, trainer, gym, obj, *_ = next(g for g in GYMS if g[0] == bit)
     # Each locked door opens after beating the quiz trainer whose text follows the one before, and
     # gen1.json names the trainer for each door, so the first locked door names the trainer to face.
+    # Yellow's trainers fight only after a wrong answer, so its rows name the quiz machine (test_cinnabar_gym_gates).
     door = open_row(s, key) if key == "volcano" else None
     if door is not None:
-        return step(key, "Open Blaine's gym doors", "Beat the quiz trainer guarding the next locked door", GYM_HELP[key], row=door)
+        return step(key, "Open Blaine's gym doors", "Get past the quiz guarding the next locked door", GYM_HELP[key], row=door)
     return replace(object_goal(key, f"Challenge {trainer}", f"Use the team's best available matchup against {trainer}", gym, obj),
                    help=GYM_HELP.get(key, "Approach the gym leader and start the battle."))
 
@@ -696,16 +731,12 @@ def journey(snapshot, current):
     return rows
 
 
-def healing_goal(snapshot, preferred_map=None):
+def healing_goal(snapshot):
+    """The heal at any nurse. The walk takes the nearest one it can reach."""
     candidates = [m for m, w in WORLD.items() if any(o[2] == "SPRITE_NURSE" for o in w["objects"])]
     if event_set(snapshot.event_flags, "EVENT_BEAT_SILPH_CO_GIOVANNI"):
         # Once Silph Co is freed its nurse only says thank you. She no longer heals anyone.
         candidates = [m for m in candidates if m != MAPS["SILPH_CO_9F"]]
-    if preferred_map in candidates:
-        candidates = [preferred_map]
-    elif snapshot.map in candidates:
-        candidates = [snapshot.map]
-    # Multiple targets let the navigator select a reachable center by path length.
     targets = []
     for m in candidates:
         w = WORLD[m]

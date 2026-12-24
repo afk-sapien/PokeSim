@@ -1412,7 +1412,7 @@ def test_trade_preparation_heals_poison_before_freezing_the_source(real_data, mo
     monkeypatch.setattr(preparation, 'current_screen', lambda *args: 'overworld')
     monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(
         byte=lambda name: 4 if name == 'wPlayerDirection' else 0))
-    policy = SimpleNamespace(in_league=lambda snapshot: False,
+    policy = SimpleNamespace(in_league=lambda snapshot: False, field_cure=lambda snapshot: False,
         heal=SimpleNamespace(offer=lambda policy, snapshot: (SimpleNamespace(map_name='VIOLET_POKECENTER_1F', x=3, y=3), None)),
         nav=SimpleNamespace(observe=lambda snapshot: None, collision=lambda *args: [],
             toward=lambda *args, **kwargs: [], regions=SimpleNamespace(observe=lambda *args: None)))
@@ -2057,8 +2057,8 @@ def test_breeding_deposits_keep_the_only_field_move_partner(real_data):
     wartortle = mon(8, 20, (55, 127, 0, 0))
     furret, sneasel = mon(162, 35, (33, 0, 0, 0)), mon(215, 25, (98, 0, 0, 0))
     project = {'target': 215, 'parents': [identity(sneasel), [2, [0] * 5]], 'species': [215, 132],
-               'duplicate': True, 'existing': [identity(sneasel)]}
-    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), owned={215}, event=lambda flag: False)
+               'duplicate': True}
+    snapshot = SimpleNamespace(party=(lead, wartortle, furret, sneasel), stored=(), owned={215}, event=lambda flag: False)
     policy = SimpleNamespace(data=real_data, collection={})
     assert spare_slots(policy, snapshot, project) == [2]
     snapshot.party = (lead, wartortle, furret, sneasel, mon(215, 5, (0,) * 4, egg=True))
@@ -2823,7 +2823,7 @@ def test_a_sale_skips_a_shop_whose_clerk_has_left(real_data, monkeypatch):
     entry = real_data.maps[mart]
     flags = {'EVENT_GAVE_MYSTERY_EGG_TO_ELM', 'EVENT_TEAM_ROCKET_BASE_POPULATION', 'EVENT_CLEARED_ROCKET_HIDEOUT'}
     snapshot = SimpleNamespace(map=mart, x=3, y=4, money=121, badges=0xFFFF, party=[], pockets={'balls': ()},
-                               items=((real_data.items['TM31'], 1),), event=lambda name: name in flags)
+                               items=((real_data.items['TM31'], 1),), owned=frozenset(), event=lambda name: name in flags)
     pharmacist, granny = entry['shops']
     assert not policy.clerk_present(snapshot, entry, pharmacist)
     assert policy.clerk_present(snapshot, entry, granny)

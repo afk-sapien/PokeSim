@@ -31,8 +31,7 @@ def test_withdrawn_reserve_heals_before_rematch_and_remains_invalid_until_healed
                        ((MAPS['INDIGO_PLATEAU_LOBBY'], 8, 10),))
     policy._overworld(state, bytearray(65536))
     assert policy.heal.latched
-    assert policy.nav.target
-    assert all(target[0] == state.map for target in policy.nav.target)
+    assert policy.nav.path[-1][2][0] == state.map
     healed = replace(state, party=tuple(replace(p, hp=p.max_hp) for p in state.party))
     assert healed.valid and not healed.hp_overflow_only
     assert not needs_healing(healed.party)

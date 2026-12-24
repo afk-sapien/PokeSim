@@ -105,7 +105,7 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     run = FakeRun()
     cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
     snapshot = SimpleNamespace(valid=True, in_battle=0, textbox=False, start_menu=False, map=0x26, badges=0,
-                               hall_of_fame_count=0)
+                               hall_of_fame_count=0, map_name='Viridian City', party=[], money=0)
     monkeypatch.setattr(stage_ladder, 'prepare', lambda rom, code: (cartridge, ''))
     monkeypatch.setattr(stage_ladder, 'open_fresh', lambda *args: (run, QuietWatch(), lambda: snapshot))
     ladder = tmp_path / 'red'
@@ -121,6 +121,48 @@ def test_a_stall_keeps_a_bundle_and_goes_back_to_the_save_before_it(tmp_path, mo
     assert json.loads((bundle / 'report.json').read_text(encoding='utf-8'))['policy_reason'] == 'Walking in circles'
     assert json.loads((ladder / 'new_game' / 'scenario.json').read_text(encoding='utf-8'))['name'] == 'ladder-red-new_game'
     assert not (ladder / '.work').exists()
+
+
+def test_a_snapshot_until_a_rung_keeps_that_rung_alone_and_stops_there(tmp_path, monkeypatch):
+    run = FakeRun()
+    cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
+
+    def read():
+        return SimpleNamespace(valid=True, in_battle=0, textbox=False, start_menu=False, map=0x26,
+                               badges=0xFF if run.frame >= 1200 else 0, hall_of_fame_count=0,
+                               map_name='Viridian City', party=[], money=0)
+    monkeypatch.setattr(stage_ladder, 'prepare', lambda rom, code: (cartridge, ''))
+    monkeypatch.setattr(stage_ladder, 'open_fresh', lambda *args: (run, QuietWatch(), read))
+    ladder = tmp_path / 'red'
+    assert main(['snapshot', 'red.gb', str(ladder), '--until', 'badges_8']) == 0
+    report = json.loads((ladder / 'snapshot-report.json').read_text(encoding='utf-8'))
+    assert [kept['rung'] for kept in report['kept']] == ['badges_8'] and report['finished'] and run.frame == 1800
+    with pytest.raises(SystemExit, match='Unknown rung champion_first'):
+        main(['snapshot', 'red.gb', str(ladder), '--until', 'champion_first'])
+
+
+def test_a_snapshot_says_where_the_game_is_each_hour_and_where_it_ended(tmp_path, monkeypatch, capsys):
+    run = FakeRun()
+    run.policy.goal = SimpleNamespace(key='train_boulder')
+    cartridge = SimpleNamespace(version='red', generation=1, sha1='abc')
+    hour = 60 * 3600
+
+    def read():
+        # The first badge comes after half an hour. A read during a map change is not valid and says nothing.
+        badges, valid = 1 if run.frame >= hour // 2 else 0, run.frame != hour
+        return SimpleNamespace(valid=valid, in_battle=0, textbox=False, start_menu=False, map=0x26,
+                               badges=badges if valid else 0xFF, hall_of_fame_count=0, map_name='Viridian City',
+                               party=[SimpleNamespace(level=5), SimpleNamespace(level=14)], money=365)
+    monkeypatch.setattr(stage_ladder, 'prepare', lambda rom, code: (cartridge, ''))
+    monkeypatch.setattr(stage_ladder, 'open_fresh', lambda *args: (run, QuietWatch(), read))
+    ladder = tmp_path / 'red'
+    assert main(['snapshot', 'red.gb', str(ladder), '--quiet', '600', '--game-hours', '2.5']) == 1
+    told = 'goal train_boulder, Viridian City, 1 badges, highest level 14, money 365'
+    hours = [line for line in capsys.readouterr().out.splitlines() if line.startswith('hour ')]
+    assert hours == [f'hour 1.0: {told}, 0.5 hours since the last badge',
+                     f'hour 2.0: {told}, 1.5 hours since the last badge']
+    report = json.loads((ladder / 'snapshot-report.json').read_text(encoding='utf-8'))
+    assert report['where'] == f'hour 2.5: {told}, 2.0 hours since the last badge'
 
 
 def test_a_repeat_stall_in_the_same_minute_keeps_both_bundles(tmp_path):

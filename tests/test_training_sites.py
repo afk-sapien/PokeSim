@@ -251,3 +251,19 @@ def test_gen1_training_sites_have_wild_tables_and_tiles():
             for targets in (training_targets(version, level), evolution_training_targets(version, level)):
                 for map_id in {target[0] for target in targets}:
                     assert map_id in grass and _training_tiles(map_id), (version, level, map_id)
+
+
+def test_the_last_gym_trains_on_ground_as_strong_as_the_gym_before_it():
+    # Route 21's wild Pokémon are about six levels below the Mansion's, so the team that had just trained for
+    # Blaine there earned less per battle for Giovanni.
+    from pokesim.policies.collection import DATA
+    from pokesim.policies.progression import GYMS
+    from pokesim.strategy_data import MAPS
+    for version, table in DATA['versions'].items():
+        def mean(place, table=table):
+            levels = [row['level'] for sources in table.values() for row in sources
+                      if row['method'] == 'grass' and row['map'] == MAPS[place]]
+            return sum(levels) / len(levels)
+        blaine, giovanni = (row[6] for row in GYMS[-2:])
+        assert giovanni == 'POKEMON_MANSION_1F'
+        assert mean(giovanni) >= mean(blaine), version

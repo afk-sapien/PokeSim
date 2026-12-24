@@ -812,6 +812,35 @@ def test_snorlax_battle_without_a_catch_ends_the_project():
     assert c.history[-1].endswith('Snorlax battle ended without a catch')
 
 
+@pytest.mark.parametrize('balls, woken', [((), False), ((('MASTER_BALL', 1),), False),
+                                          ((('MASTER_BALL', 1), ('POKE_BALL', 1)), True)])
+def test_the_flute_wakes_snorlax_only_with_a_ball_the_battle_throws_at_it(monkeypatch, balls, woken):
+    # The battle keeps the Master Ball for a legendary, and a Snorlax beaten is gone until a return.
+    _, s, source = snorlax_world(x=10, y=63, money=100, items=tuple(
+        (ITEMS[name], qty) for name, qty in (('POKE_FLUTE', 1), ('POTION', 3), ('OLD_ROD', 1), ('GOOD_ROD', 1),
+                                             ('SUPER_ROD', 1), *balls)))
+    policy = StrategicPolicy(1)
+    policy.goal = Goal('collect_plan', 'Plan', 'Plan')
+    policy.nav.update_story(s)
+    policy.collection.completed_champion = True
+    policy.collection.returned_events = {'snorlax': {'dex': 143, 'room': MAPS['ROUTE_12'], 'item': None}}
+    monkeypatch.setattr(policy.collection, 'sources', lambda: {sid(143): [source]})
+    used, use = [], policy._use_item
+    monkeypatch.setattr(policy, '_use_item', lambda s, item, *args, **kw: used.append(item) or use(s, item, *args, **kw))
+    policy._overworld(s, bytearray(65536))
+    assert (ITEMS['POKE_FLUTE'] in used) is woken
+    assert (policy.goal.key == 'collect_static') is woken
+
+
+@pytest.mark.parametrize('dex, fragment, offered', [(143, 'SNORLAX', False), (150, 'MEWTWO', True)])
+def test_a_lone_master_ball_starts_only_a_legendary(dex, fragment, offered):
+    from pokesim.planning.conditions import feasible
+    from pokesim.policies.collection import CollectionWorld, source_requires
+    s = state(items=((ITEMS['MASTER_BALL'], 1),))
+    source = {'method': 'static', 'fragment': fragment, 'species': sid(dex)}
+    assert bool(feasible(source_requires(source, False), CollectionWorld(s, None))) is offered
+
+
 def test_story_comes_before_side_projects_until_the_champion():
     """Seed 37 after Brock trained partners toward evolutions for four game hours instead of reaching Misty."""
     from pokesim.policies.director import new_entry
