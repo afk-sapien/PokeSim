@@ -9,7 +9,7 @@ from ..planning.stance import TRAIN
 from ..progress_events import Choice
 from ..stalls import ended
 from .facts import facts
-from .ledger import fight_room, fighter, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
+from .ledger import LEAD_LAG, fight_room, fighter, fits, kept_item, make_room, members_room, quantity, room, tidy_goal
 from .standdown import (TRAINING_DECISIONS, egg_key, exhausted, forget, kind_key, lead_key, monitor, project_scope,
                         rung_key, site_key, spend, stand_down, standing_down, train_key)
 from . import kinds
@@ -471,9 +471,9 @@ def training_lead(policy, snapshot):
 
 def level_lead_slot(party):
     """The slot the level reorder (Policy.level_lead) moves to the front, the highest-level Pokémon once
-    the lead is more than 5 levels behind it, or None when the lead keeps its place."""
+    the lead is more than LEAD_LAG levels behind it, or None when the lead keeps its place."""
     strongest = max((i for i, mon in enumerate(party) if not mon.egg), key=lambda i: party[i].level, default=0)
-    return strongest if strongest and party[strongest].level > party[0].level + 5 else None
+    return strongest if strongest and party[strongest].level > party[0].level + LEAD_LAG else None
 
 
 def happiness_levels(friendship):

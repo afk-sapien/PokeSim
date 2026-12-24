@@ -65,3 +65,34 @@ def test_a_spare_weak_attack_does_not_hide_spent_strong_ones(data):
     assert not walk_spent(data, left)
     # A Pokémon whose attacks are all weak counts every one of them.
     assert battle_room(data, SimpleNamespace(party=(farfetchd,)))[PP] == 50
+
+
+def test_one_spent_member_does_not_turn_a_strong_party_back(data):
+    # Crystal after Red: the level 100 lead's one strong attack had 5 uses, so five wild battles sent the party
+    # from a deep cave to the nurse, about 590 times in a row, while two more level 100 members held 45 and 30.
+    from pokesim.gen2.ledger import battle_room, walk_spent
+    from pokesim.planning.ledger import PP
+    lead = mon(data, 157, 100, ('FIRE_BLAST', 'CUT'), (0, 30))
+    second = mon(data, 157, 96, ('FLAMETHROWER', 'CUT'), (15, 30))
+    party = SimpleNamespace(party=(lead, second))
+    assert battle_room(data, party)[PP] == 15
+    assert not walk_spent(data, party)
+    # Its own wear still counts: HP and status are as they were.
+    second.hp = 20
+    assert walk_spent(data, party)
+    second.hp, second.pp = 200, (0, 30)
+    assert walk_spent(data, party)
+
+
+@pytest.mark.parametrize('level', (5, 40, 94))
+def test_a_member_too_low_to_lead_never_keeps_a_spent_party_walking(data, level):
+    # A partner or a field-move carrier the level reorder would never leave in front (level_lead_slot).
+    from pokesim.gen2.ledger import battle_room, walk_spent
+    from pokesim.gen2.training import level_lead_slot
+    from pokesim.planning.ledger import PP
+    lead = mon(data, 157, 100, ('FIRE_BLAST', 'CUT'), (0, 30))
+    carrier = mon(data, 83, level, ('FLY', 'CUT'), (15, 30))
+    party = SimpleNamespace(party=(lead, carrier))
+    assert level_lead_slot((carrier, lead)) == 1
+    assert battle_room(data, party)[PP] == 0
+    assert walk_spent(data, party)

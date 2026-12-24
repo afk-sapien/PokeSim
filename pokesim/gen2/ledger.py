@@ -26,6 +26,9 @@ from .standdown import stand_down, standing_down
 
 # A Pokémon under this share of its HP sends the run to a Pokémon Center.
 HEAL_LINE = 0.6
+# Levels a lead may stand behind the party's strongest before the level reorder puts that one in front
+# (training.level_lead_slot).
+LEAD_LAG = 5
 # How the Gold, Silver and Crystal move table names the attacks the boss check weighs apart
 # (planning/boss.py): hits per use as the battle scores them, the self-KO moves, and level and set damage.
 EFFECTS = boss.Effects(
@@ -202,9 +205,12 @@ def battle_room(data, snapshot):
     """The HP and PP the party can spend before a Pokémon Center is due.
 
     HP is the fewest points any Pokémon has left above the heal line, and none for one with a status.
-    PP is the fewest uses left to any Pokémon that has an attack of the attacks it fights with
-    (strong_pp), so a spare weak attack does not hide spent strong ones. A party with no attack at all
-    is never sent to heal for PP, so its PP room is one. Either at zero means the heal walk is due.
+    PP is the most uses left of the attacks a member fights with (strong_pp), so a spare weak attack does
+    not hide spent strong ones. Only members the level reorder leaves in front count (LEAD_LAG), so a low
+    partner or a field-move carrier never keeps a spent team walking. The fewest of any member once decided:
+    a Crystal lead whose one strong attack has 5 uses turned the party back from Mt. Mortar about 590 times,
+    while two more members of its level held 45 and 30. A party with no attack at all is never sent to heal
+    for PP, so its PP room is one. Either at zero means the heal walk is due.
     """
     return members_room(data, [mon for mon in snapshot.party if not mon.egg])
 
@@ -214,7 +220,9 @@ def members_room(data, mons):
     def power(move):
         return data.moves.get(move, {}).get('power', 0)
     hp = min((0 if mon.status else max(0, mon.hp - math.ceil(mon.max_hp * HEAL_LINE) + 1) for mon in mons), default=0)
-    pp = min((strong_pp(data, mon) for mon in mons if any(power(move) for move in mon.moves)), default=1)
+    attackers = [mon for mon in mons if any(power(move) for move in mon.moves)]
+    top = max((mon.level for mon in attackers), default=0)
+    pp = max((strong_pp(data, mon) for mon in attackers if mon.level + LEAD_LAG >= top), default=1)
     return {HP: hp, PP: pp}
 
 
