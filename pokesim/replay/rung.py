@@ -579,8 +579,8 @@ class GateWatch:
     bundle under ``folder`` whose save from before is the rung itself, so the bundle replays the whole run.
 
     A battle past the application's timeout, or one that cannot end, is no stall by itself. The application
-    reloads out of it, so the gate loads the rung again and counts it in ``reloads``. The quiet clock starts
-    again there, since playing the rung back to the battle earns nothing new."""
+    reloads out of it, so the gate loads the rung again and counts it in ``reloads``. Playing back to the battle
+    earns nothing new, so the quiet clock starts once the run had the frames to be back there."""
 
     def __init__(self, folder, rung_state, quiet):
         from pokesim import scenarios
@@ -589,13 +589,16 @@ class GateWatch:
         self.folder, self.before, self.quiet = folder, (0, rung_state), quiet
         self.watch = self.since = self.stall = None
         self.reloads = 0
+        # The frame of the last load, the longest stretch played from one, and the frame the run is back by.
+        self.loaded = self.longest = self.back = 0
 
     def __call__(self, run, snap):
         if self.watch is None:
             self.watch = (self.scenarios.Gen1Watch, self.scenarios.Gen2Watch)[run.generation - 1](run)
+            self.loaded = run.frame
         self.watch.observe(snap)
         clock = self.watch.clock
-        if run.generation == 2 and snap.started and run.waiting(snap):
+        if run.frame <= self.back or run.generation == 2 and snap.started and run.waiting(snap):
             clock.progress(run.frame, 0)
         marks = self.watch.marks(snap)
         self.since = self.watch.battle_clock(snap, self.since, run.frame)
@@ -620,9 +623,10 @@ class GateWatch:
         rung = self.scenarios.battle_rung(self.watch, why, snap, save)
         if rung.kind != 'reload':
             return False
+        self.longest = max(self.longest, run.frame - self.loaded)
         run.reload(save, why)
         self.scenarios.battle_left(run, self.watch, rung)
-        self.watch.clock.progress(run.frame, 0)
+        self.loaded, self.back = run.frame, run.frame + self.longest
         self.since = None
         self.reloads += 1
         return True

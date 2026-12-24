@@ -50,8 +50,8 @@ HUNG = 4
 # credit is at minute 45, so the window trips at 65. A caller that misses the badge, the flag, or the
 # experience and level trips at 20, 35 or 50, and one that counts the reload's extra Pokémon held or the
 # replay trips later. The stage ladder reloads not before its own 30 minute limit, so it is still in the
-# battle when it trips. The gate's window starts again at its reload, minute 50, since its save is the rung
-# itself and playing back to the battle earns nothing, so it trips at 70.
+# battle when it trips. The gate reloads the rung itself at minute 50, and playing back to the battle earns
+# nothing, so its window starts at minute 100, when the run is back there, and trips at 120.
 CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'boxed': 5}),
               (15, {'badges': 0xFF}),                                     # 15 a badge
               (10, {'flags': b'\x02'}),                                   # 30 a flag set while another clears
@@ -59,7 +59,7 @@ CREDIT = legs((15, {'experience': 100000, 'badges': 0x7F, 'flags': b'\x01', 'box
               (1, {'experience': 100500, 'level_up': 1}),                 # 45 experience and a level past the best
               (1, {'battle': True}),                                      # 46 a battle that cannot end
               (5, {'experience': 100000, 'level_up': 0, 'boxed': 5}),     # the reload: the save from minute 35
-              (50, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
+              (75, {'experience': 100500, 'level_up': 1, 'boxed': 4}))    # the release and the level again
 
 
 class Tape:
@@ -343,7 +343,7 @@ CALLERS = {'live red': live_red, 'live gold': live_gold, 'gate': gate, 'scenario
 
 @pytest.mark.parametrize('caller', CALLERS)
 def test_every_caller_credits_a_run_and_its_reload_the_same(caller, tmp_path, monkeypatch):
-    minute = 70 if caller == 'gate' else 65
+    minute = 120 if caller == 'gate' else 65
     assert CALLERS[caller](CREDIT, tmp_path, monkeypatch) == (minute, QUIET_REASON)
 
 
@@ -485,6 +485,20 @@ def test_the_gate_reloads_the_rung_out_of_a_battle_that_never_ends_and_plays_on(
     found, watch = gate_watch(run, 30, tmp_path, monkeypatch)
     assert found is None and watch.reloads == 1
     assert loads == [(tmp_path / 'start.state', 'battle never ended')]
+
+
+class Late(Once):
+    """The same with the battle far into the rung, so playing back to it takes longer than the quiet limit."""
+    CATCH, FIGHT = 15, 25
+
+
+def test_the_gate_gives_a_reloaded_rung_the_time_to_play_back_to_where_it_was(tmp_path, monkeypatch):
+    """The bests are kept across a reload, so the way back earns nothing. The postgame Red rung reloaded 381,000
+    frames back and the gate called its second pass a stall while it caught Pokémon and won the League again."""
+    # The reload is at minute 29 and the run is back where it was at 58.
+    assert gate_watch(RedRun(None, Late()), 78, tmp_path, monkeypatch)[0] is None
+    # A run that earns nothing more after that still stalls.
+    assert gate_watch(RedRun(None, Late()), 90, tmp_path, monkeypatch)[0] == (78, QUIET_REASON)
 
 
 def test_the_gate_stalls_when_a_reload_brings_the_same_battle_back(tmp_path, monkeypatch):
