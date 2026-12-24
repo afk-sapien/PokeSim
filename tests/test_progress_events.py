@@ -734,6 +734,22 @@ def test_a_loss_loop_is_told_until_two_game_hours_pass_without_another_loss():
     loop = LossLoop(loop.state_dict(), found=loop.found)
     assert loop.losing(110 * minute) == {'boss': 'volcano', 'losses': 7, 'game_minutes': 100}
     assert loop.losing(220 * minute) is not None and loop.losing(221 * minute) is None
-    # A win ends it at once.
-    loop.won()
+    # A win ends it at once, and nothing else does.
+    assert not loop.won(['experience'], 'volcano') and loop.losing(110 * minute) is not None
+    assert loop.won(['badges'], 'volcano')
     assert loop.losing(110 * minute) is None
+
+
+def test_a_win_forgets_the_losses_to_that_boss_alone():
+    from pokesim.stalls import FRAMES_PER_GAME_MINUTE, LossLoop
+    minute = FRAMES_PER_GAME_MINUTE
+    loop = LossLoop()
+    for at in range(5):
+        loop.note('volcano', at * minute)
+        loop.note('league', at * minute)
+    assert loop.won(['badges'], 'volcano') and not loop.won(['badges'], 'volcano')
+    # A fresh loss to the beaten leader is its first, and the League keeps its five.
+    assert loop.note('volcano', 6 * minute) is None
+    assert LossLoop(loop.state_dict()).note('league', 6 * minute) == 'Lost to league 6 times in 6 game minutes.'
+    # The Hall of Fame ends the League's own count, which the run has left by then.
+    assert loop.won(['wins'], None) and loop.note('league', 7 * minute) is None

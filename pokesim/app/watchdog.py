@@ -453,7 +453,8 @@ class Watchdog:
             # Each run at the leader gains levels, so the quiet clock never sees this. The game plays on.
             found[f'losing:{aid}'] = Problem(
                 f'losing:{aid}', 'losing',
-                f"{name} has lost to {losing.get('leader')} {losing.get('losses')} times in "
+                # A trainer in the leader's gym can win the fight as well.
+                f"{name} has lost {losing.get('losses')} times trying to beat {losing.get('leader')} in "
                 f"{duration(losing['game_minutes'] * 60)} of play. It is still playing.",
                 now, aid, f'{name} is no longer losing to the same leader.')
         help_request = status.get('help_request')

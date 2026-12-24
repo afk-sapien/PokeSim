@@ -701,6 +701,7 @@ class Gen1Watch(PlannerMarks):
         memory = self.run.memory
         self.reasons = self.supervisor.progressed(snapshot, len(memory.seen_maps), memory.championships,
                                                   held(snapshot) if GEN1_HELD_RISE else None)
+        self.losses.won(self.reasons, self.attempt)
         earned = bool(self.reasons)
         if self.passed(self.race_checkpoint()):
             earned = True
@@ -847,6 +848,7 @@ class Gen2Watch(PlannerMarks):
                 gained.append(('level', f'{mon.nick} grew to level {mon.level}'))
         gained += self.trainee_gain(policy, snapshot, previous)
         self.reasons = self.supervisor.progressed(snapshot, len(self.maps), self.league)
+        self.losses.won(self.reasons, self.attempt)
         earned = bool(self.reasons)
         from .gen2.postgame import tail
         if self.supervisor.achievements.credit(collected(self.previous, snapshot, lambda mon: tail(data, mon),

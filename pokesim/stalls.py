@@ -377,9 +377,14 @@ class LossLoop:
         return {'boss': found['boss'], 'losses': found['losses'],
                 'game_minutes': (found['last'] - found['first']) // FRAMES_PER_GAME_MINUTE}
 
-    def won(self):
-        """End the loop under way, since the run beat a boss."""
-        self.found = None
+    def won(self, reasons, boss):
+        """End the loop under way and forget the losses to the boss beaten, when ``reasons``
+        (Supervisor.progressed) hold a badge or a League win. ``boss`` is the attempt under way, which the
+        League's has left by its Hall of Fame. Returns whether anything changed."""
+        if not {'badges', 'wins'} & set(reasons):
+            return False
+        found, self.found = self.found, None
+        return self.losses.pop('league' if 'wins' in reasons else boss, None) is not None or found is not None
 
     def state_dict(self):
         return {key: list(frames) for key, frames in self.losses.items()}

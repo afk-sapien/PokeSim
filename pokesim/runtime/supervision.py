@@ -520,8 +520,7 @@ class Supervisor:
             self.ledger.look(snapshot, lasting)
         if self.streak is not None and lasting:
             self.streak, self.unkept = None, True
-        if self.loss_loop.found is not None and {'badges', 'wins'} & set(reasons):
-            self.loss_loop.won()
+        if self.loss_loop.won(reasons, self.boss):
             self.unkept = True
         if restarts_ladder(reasons) and (self.reloads or self.exhausted or self.noted):
             self.reloads, self.exhausted, self.battle, self.noted, self.unkept = 0, False, None, None, True

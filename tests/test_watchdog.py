@@ -224,7 +224,8 @@ def test_a_game_that_keeps_losing_to_one_leader_alerts_and_plays_on(world):
     world.child(seen=status(progress={'quiet_game_minutes': 0, 'losing': losing}))
     world.tick()
     assert [(problem.kind, problem.message) for problem in world.watchdog.problems.values()] == [
-        ('losing', 'Mischievous Badge Hunt has lost to Blaine 6 times in 95 minutes of play. It is still playing.')]
+        ('losing', 'Mischievous Badge Hunt has lost 6 times trying to beat Blaine in 95 minutes of play. '
+                    'It is still playing.')]
     world.tick(60)
     assert len(world.sent) == 1
     # Another loss changes the line and sends nothing more, and a win ends it.
