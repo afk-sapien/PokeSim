@@ -112,14 +112,14 @@ def walk_points(policy, snapshot, mid):
         # Nothing can be judged until the player lands, so every tile counts for now. A Crystal run judged
         # from a ledge jump outside the Silver Cave, ended training and stood down one trainee after another.
         return points
-    if snapshot.map == mid:
-        wanted = regions.memberships(mid, (snapshot.x, snapshot.y), cut, surf, arrive=True)
-    else:
-        route = regions.route(snapshot, mid, [point[:2] for point in points], cut=cut, surf=surf)
-        if not route:
-            return []
-        wanted = {route[-1][1][1]}
-    return [point for point in points if wanted & regions.memberships(mid, point[:2], cut, surf)]
+    def within(wanted):
+        return [point for point in points if wanted & regions.memberships(mid, point[:2], cut, surf)]
+    if snapshot.map == mid and (here := within(regions.memberships(mid, (snapshot.x, snapshot.y), cut, surf, arrive=True))):
+        return here
+    # Ground without a tile of its own, such as the shelf by the ladder in the first Silver Cave room, trains
+    # where the walk off it ends. A Silver run on that shelf waited for a map that had long loaded.
+    route = regions.route(snapshot, mid, [point[:2] for point in points], cut=cut, surf=surf)
+    return within({route[-1][1][1]}) if route else []
 
 
 def site(policy, snapshot, project, mon):
