@@ -15,7 +15,7 @@ from pokesim.investment import SEARCH_BUDGET
 from pokesim.planning import cost
 from pokesim.planning.arbiter import Candidate, Tier
 from pokesim.policies import marathon
-from pokesim.policies.collection import (ALONE, BELOW_LAP, COOLING, PASS_FLOOR, UNDER_FLOOR, UNLIKELY, UNRATED,
+from pokesim.policies.collection import (ALONE, BELOW_LAP, COOLING, NO_STEP, PASS_FLOOR, UNDER_FLOOR, UNLIKELY, UNRATED,
                                          Collection, candidate, comeback_bound, comeback_turn, hunt_bound,
                                          kind_frames, pass_chance)
 from pokesim.policies.navigation import Navigator
@@ -147,6 +147,26 @@ def test_a_comeback_ends_at_its_bound_outside_a_battle_and_the_next_draw_is_the_
     assert restored.dry_comeback
 
 
+def test_a_comeback_whose_budget_runs_out_in_a_battle_ends_after_it():
+    c = Collection()
+    c.project = dict(comeback('back', 132), comeback_start=1000, comeback_budget=6000)
+    c.clock, c.remaining = 7000, 0
+    c.observe(state(frame=120, map=MAPS['ROUTE_1'], in_battle=1))
+    assert c.project is not None and not c.dry_comeback
+    c.observe(state(frame=240, map=MAPS['ROUTE_1']))
+    assert c.project is None and c.dry_comeback
+
+
+def test_a_dry_comeback_that_ends_right_after_a_restart_sits_out_its_cooldown():
+    # A restarted worker's repeat count has noted no running pick.
+    c = Collection()
+    c.repeats = Repeats()
+    c.project = dict(comeback('back', 132), comeback_start=1000, comeback_budget=6000)
+    c.clock = 7000
+    c.observe(state(frame=120, map=MAPS['ROUTE_1']))
+    assert c.project is None and c.repeats.dry == {'back': 7000}
+
+
 def test_a_comeback_saved_on_a_later_clock_is_bound_from_its_first_read():
     # A replay runs on the save's frames, which can be behind the play clock the live comeback started on.
     c = Collection()
@@ -170,6 +190,7 @@ def finished_run(party=(COMMON,)):
     c = Collection()
     c.next_marathon = math.inf
     c.quality_searches = {str(species): SEARCH_BUDGET for species in range(256)}
+    c.milestones = {'level_100': list(range(1, 152))}
     c.observe(snapshot)
     c.completed_champion = True
     nav = Navigator()
@@ -190,6 +211,7 @@ def test_a_finished_adventure_with_no_lap_on_offer_hunts():
     # with nobody left to train.
     c, snapshot, nav = finished_run()
     options, projects, skipped = finished_draw(c, snapshot, nav)
+    assert c.finished
     assert options and all(projects[option.key].get('comeback') for option in options)
     assert BELOW_LAP not in skipped.values()
     for option in options:
@@ -219,7 +241,24 @@ def alone(projects, tails, dry=None, clock=0, snapshot=None):
     priced = [candidate(project, 10, tails, False, frozenset()) for project in projects.values()]
     refused = {}
     c.passing_hunts(priced, projects, travel, tails, gain=0, refused=refused)
-    return c.last_resort(snapshot, priced, projects, travel, tails, None, dry, refused), refused
+    return c.last_resort(snapshot, priced, list(projects.values()), projects, travel, tails, None, dry,
+                         refused), refused
+
+
+def test_two_sources_under_one_key_are_each_judged_by_their_own_odds(monkeypatch):
+    # Two rods on one map share a key, and the draw's projects hold only the last one.
+    each = {'SUPER_ROD': 1000, 'GOOD_ROD': 20000}
+    monkeypatch.setattr(cost, 'catch_frames', lambda *args, rod=None, **kw: cost.FRAMES_PER_CATCH + each[rod])
+    c, tails, walk = Collection(), {sid(16): 2.0}, {'pond': 10}
+    good, bad = (dict(comeback('pond', 16), rod=rod) for rod in ('SUPER_ROD', 'GOOD_ROD'))
+    for candidates in ((good, bad), (bad, good)):
+        candidates = [dict(project) for project in candidates]
+        projects = {'pond': candidates[-1]}
+        priced = [candidate(project, 10, tails, False, frozenset()) for project in candidates]
+        options = c.last_resort(postgame((COMMON,)), priced, candidates, projects, walk, tails, None, None, {})
+        assert [option.key for option in options] == ['pond'] and projects['pond']['rod'] == 'SUPER_ROD'
+        assert projects['pond']['hunt_F'] == max(project['hunt_F'] for project in candidates)
+        assert len({project['hunt_F'] for project in candidates}) == 2
 
 
 def test_a_hunt_under_the_floor_runs_only_when_nothing_else_is_left_best_chance_first():
@@ -260,6 +299,37 @@ def test_an_empty_draw_is_asked_again_when_the_first_cooldown_ends():
     assert c.idle_until == 700 + wait
     c.clock += wait
     assert c.pick(replace(snapshot, frame=700 + wait), nav, random.Random(0), plan) is not None
+
+
+def test_a_cooldown_hidden_by_another_refusal_under_its_key_still_wakes_the_draw():
+    # A pond's hunt with the held rod cools under the same key as one refused for a missing rod.
+    c, snapshot, nav = finished_run()
+    _, projects, _ = finished_draw(c, snapshot, nav)
+    c.clock = 5000
+    c.repeats = Repeats()
+    c.repeats.dry = dict.fromkeys(projects, 4000)
+    offers = c.offers
+
+    def refused_first(s, nav, rng, skipped):
+        skipped.update({key: (project, NO_STEP, None) for key, project in projects.items()})
+        return offers(s, nav, rng, skipped)
+    c.offers = refused_first
+    assert c.pick(replace(snapshot, frame=700), nav, random.Random(0), Goal('collect_plan', 'Plan', 'Plan')) is None
+    assert c.idle_until == 700 + 4000 + marathon.INTERVAL - 5000
+
+
+def test_the_marathon_comes_early_only_when_no_hunt_is_left():
+    c, snapshot, nav = finished_run()
+    options, projects, _ = finished_draw(c, snapshot, nav)
+    c.director.completed.update({str(n): 1 for n in range(4)})
+    nav.can_cut, snapshot = True, replace(snapshot, saffron_open=True)
+    assert not any(projects[option.key]['method'] == 'marathon' for option in finished_draw(c, snapshot, nav)[0])
+    c.repeats = Repeats()
+    c.repeats.dry = dict.fromkeys(projects, 0)
+    options, projects, _ = finished_draw(c, snapshot, nav)
+    assert [projects[option.key]['method'] for option in options] == ['marathon']
+    nav.can_cut = False
+    assert not finished_draw(c, snapshot, nav)[0]
 
 
 def test_a_last_resort_pick_logs_why_and_the_floor_counts_nothing_against_it(caplog):

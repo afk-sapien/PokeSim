@@ -149,7 +149,7 @@ The cost is that the worker process and its memory stay held, so option 2 frees 
 **Until the new goals.** The behaviour stays defined, and the worker never stops:
 
 1. **The finished test**, which lands in step 2 (section 6): 151 owned, every level 100 credit held, no hunt or train option worth more than `SMALL`, and nothing a peer asks for (`Collection.demand()` empty).
-2. When every filler is cooling down (b), the planner picks as it does today. When the draw offers nothing at all, as with nobody left to train and so no League lap, the hunts for better copies are judged on their own with a normal hunt's budget. When none of those is above `PASS_FLOOR`, the one with the best chance runs (`Collection.last_resort`). A hunt whose last run was dry sits out the cooldown, and an empty draw is asked again when the first cooldown ends.
+2. When every filler is cooling down (b), the planner picks as it does today. When the draw offers nothing at all, as with nobody left to train and so no League lap, the hunts for better copies are judged on their own with a normal hunt's budget. When none of those is above `PASS_FLOOR`, the one with the best chance runs (`Collection.last_resort`). When no hunt is left at all, the Kanto Marathon comes before its turn. A hunt whose last run was dry sits out the cooldown, and an empty draw is asked again when the first cooldown ends.
 3. When the finished test holds, the f check reports "finished" for that adventure in place of a trip.
 4. Nothing stops the worker yet.
 
