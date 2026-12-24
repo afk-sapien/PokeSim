@@ -19,8 +19,8 @@ from pokecore.gen2.state import movement_ignored
 from ..world import update as update_world
 from ..naming import Naming
 from ..menus import (TASKS, Buy, ChangeBox, DayCare, FieldMove, Fly, Forget, Give, Lead, PutAway, Radio, Register,
-                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, choose,
-                     close_pc, drop_menu, gives_up, restore)
+                     Remedy, Sell, ShowPartner, Storage, StoreOne, Take, Teach, Toss, Use, asks_to_give_up,
+                     choose, close_pc, drop_menu, gives_up, restore)
 from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
@@ -351,6 +351,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.battle_still.left()
         elif self.battle_began is None:
             self.battle_began = self.clock
+        if asks_to_give_up(self.menu, snapshot):
+            # Before every other press, and as often as the question comes back.
+            self.mode, self.backing_out = 'Close a menu', True
+            return Action('b', 8, 36)
         if self.rescue:
             self.mode = 'finding another approach'
             self.backing_out = True

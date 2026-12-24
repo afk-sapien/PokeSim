@@ -632,6 +632,25 @@ def gives_up(menu):
     return isinstance(menu, (Release, Trade))
 
 
+# The PC's "Release PKMN?", whose PK and MN tiles read as spaces, and the end of every in-game trader's
+# question. The PC menu's own entry is RELEASE in capitals.
+RELEASE_QUESTION = re.compile(r'\bRelease\W*$')
+TRADE_QUESTION = re.compile(r'\btrade it for my\b')
+
+
+def asks_to_give_up(menu, snapshot):
+    """Whether the screen asks to release or trade away a Pokémon and ``menu`` is not the task that asked.
+
+    A load, a resume or a person can leave such a question open with no task, and A at it answers YES. The
+    text names it, since each game draws its YES and NO in another place.
+    """
+    from .npc_trades import Trade
+    if any(RELEASE_QUESTION.search(row) for row in snapshot.tiles):
+        return not isinstance(menu, Release)
+    return (TRADE_QUESTION.search(re.sub(r'\W+', ' ', ' '.join(snapshot.tiles))) is not None
+            and not isinstance(menu, Trade))
+
+
 def drop_menu(policy):
     """Let go of the policy's menu task. One that gives a Pokémon up stays and backs out, since B answers NO
     and any other press at its open question could answer YES."""

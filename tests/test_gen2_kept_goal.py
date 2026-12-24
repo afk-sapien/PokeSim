@@ -19,7 +19,9 @@ HEAL = Goal('heal', 'Restore the team at a Pokémon Center', 'VIOLET_POKECENTER_
 SPARE = dict(species=141, trainer_id=4321, dvs=(3, 4, 5, 6, 7))
 MAP = [' ' * 20] * 18
 QUESTION = [*[' ' * 20] * 7, *['              ┌────┐', '              │▶YES│', '              │ NO │', '              └────┘'],
-            ' ' * 20, '┌──────────────────┐', '│Release it?       │', *['│                  │'] * 3, '└──────────────────┘']
+            ' ' * 20, '┌──────────────────┐', '│Release   ?       │', *['│                  │'] * 3, '└──────────────────┘']
+TRADE_QUESTION = [*QUESTION[:12], *['┌──────────────────┐', '│                  │', '│Want to trade it  │', '│                  │',
+                                    '│for my ONIX?      │', '└──────────────────┘']]
 
 
 class Presser:
@@ -87,7 +89,7 @@ def test_a_pokemon_protected_while_the_trade_asks_is_not_handed_over(data, monke
     policy, snapshot, _, _ = policy_on_route(data, monkeypatch)
     partner = mon(69, dvs=(8, 5, 6, 7, 8))
     snapshot.party, snapshot.stored, snapshot.active_box = (mon(155), partner), (), 0
-    show(snapshot, QUESTION)
+    show(snapshot, TRADE_QUESTION)
     policy.collection['npc_trade'] = KYLE.index
     asks = []
 
@@ -98,7 +100,8 @@ def test_a_pokemon_protected_while_the_trade_asks_is_not_handed_over(data, monke
         return Goal('collection_wait', 'Wait', 'SILVER_CAVE_ROOM_2', 7, 7)
     policy.journey = journey
     policy.menu = Trade(1, KYLE.index)
-    assert [step(policy, snapshot, screen_memory(QUESTION, data.game)).button for _ in range(4)] == ['a', 'a', 'b', 'b']
+    question = screen_memory(TRADE_QUESTION, data.game)
+    assert [step(policy, snapshot, question).button for _ in range(4)] == ['a', 'a', 'b', 'b']
 
 
 @pytest.mark.parametrize('protected', [False, True])
@@ -252,9 +255,9 @@ def test_a_hunt_kept_into_its_battle_is_still_the_hunts(data, monkeypatch):
     assert policy.picked == ('hunt', 'collection_hunt')
 
 
-# Crystal draws the release question over the text, with YES on row 12, below the rows the talk code reads.
-LOW_QUESTION = [*[' ' * 20] * 11, '              ┌────┐', '│Release it?  │▶YES│', '│             │    │',
-                '│             │ NO │', '│             └────┘', '│                  │', '└──────────────────┘']
+# The PC's release question as the cartridges draw it, with YES on row 12, below the rows the talk code reads.
+LOW_QUESTION = [*[' ' * 20] * 10, '         │▶RELEASE │', '         │    ┌────┐', '         │ CAN│▶YES│', '         └────│    │',
+                '              │ NO │', '┌─────────────└────┘', '│Release   ?       │', '└──────────────────┘']
 
 
 def open_release(data, monkeypatch, protected=True):
@@ -304,9 +307,75 @@ def test_a_preparation_drops_a_spare_the_plan_keeps_from_its_choice(data, monkey
     emu = preparing(data, monkeypatch, policy, snapshot, question)
     emu.preparation.menu, emu.preparation.claimed, policy.menu = policy.menu, True, None
     policy.sp = 0xDFF0
-    assert policy.allowed(Release(2, 7), snapshot)
+    asked = []
+    policy.trade_spare = lambda snapshot, protect, wished, refused: asked.append(list(refused))
     assert emu.preparation.step(snapshot).button == 'b'
-    assert not policy.allowed(Release(2, 7), snapshot)
+    # The refusal names the Pokémon, so whoever moves up into its place may still go.
+    assert policy.allowed(Release(2, 7), snapshot)
+    with pytest.raises(ValueError, match='Every PC box is full'):
+        emu.preparation.make_room(snapshot)
+    assert asked == [[[141, 4321, [3, 4, 5, 6, 7]]]]
+
+
+@pytest.mark.parametrize('rows', [QUESTION, LOW_QUESTION, TRADE_QUESTION], ids=['high', 'low', 'trade'])
+def test_a_question_no_task_owns_never_gets_a_yes(data, monkeypatch, rows):
+    """However often it comes back, and with a rescue or another task under way."""
+    from pokesim.gen2.menus import ChangeBox
+    policy, snapshot, _ = open_release(data, monkeypatch, protected=False)
+    show(snapshot, rows)
+    question = screen_memory(rows, data.game)
+    policy.menu = None
+    assert [step(policy, snapshot, question).button for _ in range(4 * policy.NO_LIMIT)] == ['b'] * (4 * policy.NO_LIMIT)
+    assert policy.backing_out and not policy.refusals
+    policy.recover(3)
+    assert step(policy, snapshot, question).button == 'b'
+    policy.menu = ChangeBox(3)
+    policy.menu.machine = Presser()
+    assert step(policy, snapshot, question).button == 'b'
+
+
+def test_a_question_open_at_a_resume_is_declined(data, monkeypatch):
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    policy.menu = None
+    policy.on_restore()
+    assert step(policy, snapshot, question).button == 'b'
+
+
+def test_a_save_taken_during_a_preparations_release_is_harmless(data, monkeypatch):
+    """The journal and the autosave keep the policy's menu alone, so a load finds the question with no task."""
+    policy, snapshot, question = open_release(data, monkeypatch, protected=False)
+    policy.menu.machine = Presser()
+    emu = preparing(data, monkeypatch, policy, snapshot, question)
+    emu.preparation.menu, emu.preparation.claimed, policy.menu = policy.menu, True, None
+    assert emu.preparation.step(snapshot).button == 'a'
+    policy.load_state_dict(json.loads(json.dumps(policy.state_dict())))
+    assert policy.menu is None
+    assert [step(policy, snapshot, question).button for _ in range(6)] == ['b'] * 6
+
+
+@pytest.mark.parametrize('rows', [QUESTION, LOW_QUESTION, TRADE_QUESTION], ids=['high', 'low', 'trade'])
+def test_a_preparation_declines_a_question_it_did_not_open(data, monkeypatch, rows):
+    from pokesim.gen2.menus import ChangeBox
+    policy, snapshot, _ = open_release(data, monkeypatch, protected=False)
+    show(snapshot, rows)
+    policy.menu = None
+    emu = preparing(data, monkeypatch, policy, snapshot, screen_memory(rows, data.game))
+    assert [emu.preparation.step(snapshot).button for _ in range(6)] == ['b'] * 6
+    emu.preparation.menu = ChangeBox(3)
+    emu.preparation.menu.machine = Presser()
+    assert emu.preparation.step(snapshot).button == 'b'
+
+
+@pytest.mark.parametrize('text', ['Release', 'care to trade it?', 'Want to trade phone numbers?', 'Would you like to trade?',
+                                  'Trade ABRA for ONIX?', 'RELEASE', 'Released   .'])
+def test_only_the_questions_that_give_a_pokemon_up_are_recognised(text):
+    from pokesim.gen2.menus import asks_to_give_up
+    rows = [*MAP[:12], '┌──────────────────┐', '│                  │', '│                  │', '│                  │',
+            '│' + text.ljust(18)[:18] + '│', '└──────────────────┘']
+    if len(text) > 18:
+        rows[14], rows[16] = '│' + text[:18] + '│', '│' + text[18:].ljust(18) + '│'
+    # The first word alone already counts, while the rest of the question is still being printed.
+    assert (asks_to_give_up(None, SimpleNamespace(tiles=rows))) is (text == 'Release')
 
 
 def test_a_release_that_reaches_the_refusal_limit_is_backed_out(data, monkeypatch):
@@ -354,8 +423,8 @@ def test_a_trade_backs_out_until_its_talk_is_closed(data, monkeypatch):
     policy.heal.offer = lambda policy, snapshot: (None, None)
     snapshot.party, snapshot.stored, snapshot.active_box = (mon(155), mon(69)), (), 0
     snapshot.script_running, snapshot.map_name = 255, 'Violet City'
-    show(snapshot, LOW_QUESTION)
-    question = screen_memory(LOW_QUESTION, data.game)
+    show(snapshot, TRADE_QUESTION)
+    question = screen_memory(TRADE_QUESTION, data.game)
     policy.menu = Trade(1, KYLE.index)
     policy.menu.back_out()
     assert [step(policy, snapshot, question).button for _ in range(200)] == ['b'] * 200

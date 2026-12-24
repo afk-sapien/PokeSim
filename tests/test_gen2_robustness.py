@@ -532,7 +532,7 @@ def test_unknown_yes_no_refuses_three_times_then_lets_the_story_continue(real_da
 def test_full_pc_aborts_gen2_preparation_with_a_clear_error():
     from pokesim.gen2.menus import ChangeBox
     from pokesim.gen2.preparation import Preparation
-    emu = SimpleNamespace(policy=SimpleNamespace(trade_spare=lambda snapshot, protect, wished: None))
+    emu = SimpleNamespace(policy=SimpleNamespace(trade_spare=lambda snapshot, protect, wished, refused: None))
     prep = Preparation(emu, {'protect': [], 'wished': []})
     with pytest.raises(ValueError, match='Every PC box is full'):
         prep.make_room(SimpleNamespace(box_counts=(20,) * 14, active_box=0))

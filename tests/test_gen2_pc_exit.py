@@ -106,17 +106,6 @@ def test_no_autosave_while_backing_out_of_an_ownerless_screen():
     assert writes == [1]
 
 
-def test_no_autosave_while_a_preparation_has_a_release_open():
-    """The save keeps only the policy's menu, so a load would leave the preparation's release at its question
-    with no task, and the talk's A could answer YES."""
-    from pokesim.gen2.emulator import Emulator
-    from pokesim.gen2.menus import ChangeBox, Release
-    emu, writes = autosaving(preparation=SimpleNamespace(menu=Release(2, 7)))
-    assert Emulator._autosave(emu) is None and writes == []
-    emu.preparation.menu = ChangeBox(3)
-    assert Emulator._autosave(emu) == 'saved'
-
-
 def test_return_from_cable_steps_off_the_stairs_instead_of_pressing_a(data):
     # Live Crystal: a trade cancelled on the Pokémon Center 2F stairs left the player standing on
     # them, and "Return downstairs after the Cable Club" pressed A there until the watchdog fired.

@@ -4,7 +4,7 @@ from ..trade.preferences import TWIN, answers, apply, stamped, tagged
 from .teams import key as team_key
 from ..planning.ledger import FIELD_MOVES
 from ..runtime.policy import Action, PolicyContext, stack_pointer
-from .menus import ChangeBox, Give, Release, Remedy, Storage, Take, drop_menu, gives_up
+from .menus import ChangeBox, Give, Release, Remedy, Storage, Take, asks_to_give_up, drop_menu, gives_up
 from pokecore.gen2.ram import Memory, read_snapshot
 from pokecore.shortcuts import current_screen
 from pokecore.shortcuts.machine import BACKABLE
@@ -145,6 +145,9 @@ class Preparation:
         self.center = None
         self.claimed = False
         self.released = None
+        # The spares the plan kept while their release was open (ledger.member). Named by who they are, since a
+        # release moves every later row of its box.
+        self.refused = []
         self.reviving = False
         # Where the preparation last made progress, and the frame it got there.
         self.still = None
@@ -182,14 +185,15 @@ class Preparation:
         box = next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
         if box is not None:
             return ChangeBox(box)
+        from .ledger import member
         from .release import may_release
-        spare = self.emu.policy.trade_spare(snapshot, self.state.get('protect', ()), self.state.get('wished', ()))
+        spare = self.emu.policy.trade_spare(snapshot, self.state.get('protect', ()), self.state.get('wished', ()), self.refused)
         if spare is None or not may_release(self.emu.policy, snapshot, spare.box, spare.position):
             raise ValueError(FULL)
         if spare.box != snapshot.active_box:
             return ChangeBox(spare.box)
         self.released = spare
-        return Release(spare.box, spare.position, [spare.species, spare.trainer_id, list(spare.dvs)])
+        return Release(spare.box, spare.position, member(spare))
 
     def announce(self, snapshot):
         """Log the spare the PC let go once it has left its box."""
@@ -305,6 +309,8 @@ class Preparation:
             raise ValueError('Cable Club preparation stopped making progress')
         policy.nav.regions.observe(snapshot.map, policy.nav.collision(snapshot, emu.pb.memory))
         policy.nav.observe(snapshot)
+        if asks_to_give_up(self.menu, snapshot):
+            return Action('b', 8, 32)
         if self.menu:
             if isinstance(self.menu, Release) and self.menu.giving_up(snapshot):
                 # The policy does not plan during a preparation, so the plan is asked here before every press
@@ -316,8 +322,7 @@ class Preparation:
                     policy.journey(snapshot, mem)
                     allowed = may_release(policy, snapshot, self.menu.box, self.menu.position)
                 if not allowed:
-                    # Blocked as the policy blocks it, so make_room picks another spare.
-                    policy.block(self.menu, snapshot.active_box)
+                    self.refused.append(self.menu.member)
                     self.menu.back_out()
             button = self.menu.step(snapshot, mem)
             if button:

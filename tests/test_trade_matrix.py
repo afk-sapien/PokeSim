@@ -742,7 +742,7 @@ def test_gen2_make_room_releases_a_spare_from_a_high_box(box, monkeypatch):
     from pokesim.gen2.preparation import Preparation
     monkeypatch.setattr('pokesim.gen2.release.may_release', lambda *args: True)
     spare = gen2_member(33, box=box, position=19)
-    policy = SimpleNamespace(trade_spare=lambda snap, protect, wished: spare)
+    policy = SimpleNamespace(trade_spare=lambda snap, protect, wished, refused: spare)
     prep = Preparation(SimpleNamespace(policy=policy), {'protect': ['kept'], 'wished': [25]})
     full = SimpleNamespace(box_counts=(20,) * 14, active_box=0)
     assert prep.make_room(full) == ChangeBox(box)
