@@ -361,8 +361,9 @@ def rested(mon):
                    pp=tuple(mon.max_pp) or tuple(MOVES.get(move, {}).get('pp', 0) for move in mon.moves))
 
 
-def readiness(s, bit=None):
-    """Estimate the party against the next opponent, or the one ``bit`` names.
+def readiness(s, bit=None, real=False):
+    """Estimate the party against the next opponent, or the one ``bit`` names, with ``real`` against the moves
+    a gym leader has on this run's cartridge (foe).
 
     The planner asks several times per step, so each answer is kept until the opponent, the
     party or the bag changes. Callers get their own copy, as a fresh estimate would give them.
@@ -373,20 +374,23 @@ def readiness(s, bit=None):
     if _READINESS.get('tables') != tables or len(_READINESS) > 64:
         _READINESS.clear()
         _READINESS['tables'] = tables
-    key = (bit, tuple(s.party), tuple(s.items))
+    key = (bit, real, tuple(s.party), tuple(s.items))
     try:
         hash(key)
     except TypeError:
         # Stand-in party members that cannot be hashed are estimated every time.
-        return _readiness(s, bit)
+        return _readiness(s, bit, real)
     result = _READINESS.get(key)
     if result is None:
-        result = _READINESS[key] = _readiness(s, bit)
+        result = _READINESS[key] = _readiness(s, bit, real)
     return {**result, 'members': [dict(row) for row in result['members']], 'concerns': list(result['concerns'])}
 
 
-# The League still fights with guessed moves. The follow-up reads the cartridge's own, as the gyms do.
-LEAGUE_GUESS = {256: 'BLIZZARD', 257: 'FISSURE', 258: 'TOXIC', 259: 'BARRIER'}
+# The guessed last move of each ace. The waits before a gym leader read the cartridge's own (gym_leaders), and
+# the League keeps its guess there too until a follow-up reads the League's moves as well.
+GUESSED_MOVES = {1: 'BIDE', 2: 'BUBBLEBEAM', 4: 'THUNDERBOLT', 8: 'MEGA_DRAIN',
+                 16: 'TOXIC', 32: 'PSYWAVE', 64: 'FIRE_BLAST', 128: 'FISSURE',
+                 256: 'BLIZZARD', 257: 'FISSURE', 258: 'TOXIC', 259: 'BARRIER'}
 
 
 def gym_leaders():
@@ -394,8 +398,9 @@ def gym_leaders():
     return cost.gym_leaders(investment.cartridge_path(), current_variant()) if investment.rom_configured() else {}
 
 
-def foe(bit):
-    """The ace the boss ``bit`` is judged by, with the moves it uses."""
+def foe(bit, real=False):
+    """The ace the boss ``bit`` is judged by, with the guessed move over its last, or, with ``real``, a gym
+    leader's ace with the moves the cartridge writes over its level-up moves."""
     name, species_name, level = OPPONENTS[bit]
     sid, data = next(((sid, data) for sid, data in SPECIES.items() if data.get('name') == species_name))
     hp, attack, defense, speed, special = data['stats']
@@ -405,22 +410,24 @@ def foe(bit):
     for learned_level, mid in data.get('learnset', []):
         if learned_level <= level and mid not in moves:
             moves = [*moves, mid][-4:]
-    if bit in LEAGUE_GUESS:
-        moves = moves[:3] + [next(mid for mid, move in MOVES.items() if move['name'] == LEAGUE_GUESS[bit])]
-    party, rows = gym_leaders().get(bit, ((), ()))
-    ace = next((i for i, mon in enumerate(party) if (mon['species'], mon['level']) == (sid, level)), None)
-    moves += [0] * (4 - len(moves))
-    for member, slot, move in rows:
-        if member == ace:
-            moves[slot] = move
-    moves = tuple(move for move in moves if move)
+    if real:
+        party, rows = gym_leaders().get(bit, ((), ()))
+        ace = next((i for i, mon in enumerate(party) if (mon['species'], mon['level']) == (sid, level)), None)
+        moves += [0] * (4 - len(moves))
+        for member, slot, move in rows:
+            if member == ace:
+                moves[slot] = move
+        moves = [move for move in moves if move]
+    elif guess := next((mid for mid, move in MOVES.items() if move['name'] == GUESSED_MOVES.get(bit)), None):
+        moves = moves[:3] + [guess]
+    moves = tuple(moves)
     return PartyMon(sid, max_hp, max_hp, level, name, types=tuple(data['types']), moves=moves,
                     pp=(20,) * len(moves), attack=stat(attack), defense=stat(defense),
                     speed=stat(speed), special=stat(special))
 
 
-def _readiness(s, bit):
-    enemy = foe(bit)
+def _readiness(s, bit, real):
+    enemy = foe(bit, real)
     members = []
     for i, p in enumerate(s.party):
         moves = ranked_moves(p, enemy)

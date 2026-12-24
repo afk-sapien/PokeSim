@@ -1,10 +1,10 @@
-"""The training before a gym leader of Red, Blue and Yellow, in waits of a few levels with a try after each.
+"""The training after LOSSES losses in a row to a gym leader of Red, Blue and Yellow, in waits of a few levels.
 
-A wait raises one member: of those the training ground can train, the one with the best matchup score
-once rested. It ends STEP levels over the level it started with (planning/readiness.py), and then the
-team goes in. Each loss starts the next wait, so a loss never sends the same team straight back in.
-Before the first loss a wait also ends once the matchup is enough. After a loss it does not, since
-that score has just lost.
+Up to then the loss bar and the matchup decide, as for any boss (planning/readiness.py). From then on a
+wait raises one member: of those the training ground can train, the one with the best matchup score
+once rested, against the moves the leader really has. It ends STEP levels over the level it started
+with, and then the team goes in, whatever its score. Each further loss starts the next wait, so it never
+sends the same team straight back in. A win clears the count.
 
 A Yellow run lost to its seventh leader up to 30 times. The bar was the level of its best fighter, which
 the losses had already met, while the member with the only good matchup stood 17 levels lower and never
@@ -26,11 +26,19 @@ from typing import NamedTuple
 from . import readiness
 from .losses import ace_slot, can_fight, fighter, lead_slot
 
+# The losses in a row to one leader that start the waits.
+LOSSES = 3
+
 
 class Wait(NamedTuple):
     """The party ``slot`` that trains and the ``target`` level that ends the wait."""
     slot: int
     target: int
+
+
+def due(losses, key):
+    """Whether the team has lost to the leader ``key`` often enough in a row to train in waits."""
+    return losses is not None and losses.waits().get(key, {}).get('losses', 0) >= LOSSES
 
 
 def who(mon):
@@ -41,8 +49,8 @@ def who(mon):
 
 def slot(losses, key, party):
     """The party slot of the member the wait before ``key`` trains, or None with no such member."""
-    saved = losses.waits().get(key)
-    return None if saved is None else next((i for i, mon in enumerate(party) if who(mon) == saved['who']), None)
+    saved = losses.waits().get(key, {}).get('who')
+    return None if saved is None else next((i for i, mon in enumerate(party) if who(mon) == saved), None)
 
 
 def lead(losses, key, party, power, uses=1):
@@ -68,13 +76,10 @@ def pick(party, power, cap, grass, scores):
     return max(able, key=lambda i: (rated[i], party[i].level, -i))
 
 
-def ask(losses, key, party, power, ace, grass, matched, scores):
+def ask(losses, key, party, power, ace, grass, scores):
     """The wait before the leader ``key``, or None to go in, and the record of it to keep, or None.
 
-    ``matched()`` says whether the team goes in on its matchup, which only counts before the first loss. It
-    saves nothing, so the boss check can ask about a party as it would be."""
-    if key not in losses.levels() and matched():
-        return None, None
+    It saves nothing, so the boss check can ask about a party as it would be."""
     cap = readiness.wait_cap(ace)
     chosen, start = slot(losses, key, party), losses.waits().get(key, {}).get('level')
     if chosen is None or not fighter(party[chosen], power) or party[chosen].level < start:

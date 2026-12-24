@@ -6,8 +6,8 @@ before the battle (boss.py) asks ``short`` here for the HP and PP each Pokémon 
 progress rows (progress_events.py) ask ``target`` for the level a gain counts toward. No other module
 keeps a readiness threshold.
 
-The gym leaders of Red, Blue and Yellow are trained for in waits of STEP levels, by the best matchup
-(planning/waits.py), so judge never sees them. The rules, in the order judge asks them:
+From the third loss in a row a gym leader of Red, Blue and Yellow is trained for in waits of STEP
+levels instead (planning/waits.py). The rules, in the order judge asks them:
 
 1. Inside the League's rooms nothing turns back.
 2. After a loss the best fighter trains to the loss bar: REGROWTH over the best fighter level that
@@ -42,8 +42,8 @@ MARGIN = 10
 REGROWTH = 2
 CEILING = 10
 DEPTH_REGROWTH = 10
-# The levels one wait before a gym leader of Red, Blue and Yellow trains (planning/waits.py), and how far under
-# the ground's strongest wild Pokémon a member may stand to train there.
+# The levels one wait trains (planning/waits.py), and how far under the ground's strongest wild Pokémon a
+# member may stand to train there.
 STEP = 5
 # The highest level a Pokémon reaches, which caps the target a loss raises (target).
 LEVEL_CAP = 100

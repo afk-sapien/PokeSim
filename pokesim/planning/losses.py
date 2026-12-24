@@ -1,13 +1,13 @@
 """The levels that lost to each boss, kept for both generations.
 
 A loss to a gym leader, an Elite Four member, the Champion or another boss goal raises the level the
-team's best fighter trains to before that boss (the loss bar, planning/readiness.py). Before a gym
-leader of Red, Blue and Yellow it starts the next training wait instead (planning/waits.py). A loss is a
-black out in the boss's room, a battle there that cannot end, or a stall reload during a battle
-there. A boss is named by its trainer class too (BOSS_CLASSES), since the rival, Giovanni and the
-Rocket executives fight on ordinary maps: a loss to one counts against the goal under way, capped
-over the foe's level. The levels live in the adventure's store, so the reload that follows does not
-take them back.
+team's best fighter trains to before that boss (the loss bar, planning/readiness.py). From the third
+loss in a row to a gym leader of Red, Blue and Yellow each one starts a training wait instead
+(planning/waits.py). A loss is a black out in the boss's room, a battle there that cannot end, or a
+stall reload during a battle there. A boss is named by its trainer class too (BOSS_CLASSES), since
+the rival, Giovanni and the Rocket executives fight on ordinary maps: a loss to one counts against
+the goal under way, capped over the foe's level. The levels live in the adventure's store, so the
+reload that follows does not take them back.
 
 A fighter is a party Pokémon that is no egg and knows a damaging move. Only fighters count toward a
 readiness bar or gate. A Gold run took a Lv 12 Chikorita and five Pokémon at Lv 3 to 5 back to
@@ -148,19 +148,25 @@ class Losses:
         return self._read(ACES)
 
     def waits(self):
-        """The training wait before each gym leader: who trains and the level it started at."""
+        """For each gym leader that won: the losses in a row, and in a wait who trains and the level it started at."""
         return dict(self._saved(WAITS))
 
     def keep_wait(self, key, record):
         waits = self.waits()
-        if waits.get(key) != record:
-            self._write(WAITS, {**waits, key: record})
+        kept = {**waits.get(key, {}), **record}
+        if waits.get(key) != kept:
+            self._write(WAITS, {**waits, key: kept})
 
-    def note(self, key, level, ace=None):
-        """Remember a loss to ``key`` by a team whose best fighter had ``level``. It ends the wait before it."""
-        waits = self.waits()
-        if waits.pop(key, None):
-            self._write(WAITS, waits)
+    def won(self, key):
+        """Forget the losses in a row to ``key`` and the wait before it."""
+        self._write(WAITS, {other: record for other, record in self.waits().items() if other != key})
+
+    def note(self, key, level, ace=None, in_a_row=False):
+        """Remember a loss to ``key`` by a team whose best fighter had ``level``. With ``in_a_row`` it also counts
+        toward the waits (planning/waits.py) and ends the one before it."""
+        if in_a_row:
+            waits = self.waits()
+            self._write(WAITS, {**waits, key: {'losses': waits.get(key, {}).get('losses', 0) + 1}})
         aces = self.aces()
         if ace is not None and ace > aces.get(key, -1):
             aces[key] = ace

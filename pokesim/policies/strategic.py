@@ -21,7 +21,7 @@ from .pickups import Pickups, bag_takes
 from .puzzles import MANSION_MAPS, VICTORY_MAPS, BoulderPlanner, MansionPlanner, open_switches, seafoam_current_task
 from .move_development import hm_upgrade, move_name
 from .progression import (BOSS_TABLE, FLASH, GAME_STARTERS, STARTERS, YELLOW, Goal, bag_full_step, bicycle_goal,
-                          boss_training, deals_damage, flash_learner, fly_goal, fly_learner, gym_row, healing_goal, journey,
+                          boss_training, deals_damage, flash_learner, fly_goal, fly_learner, healing_goal, journey,
                           milestones, object_goal, power, rest_first, story_goal)
 from ..planning.losses import Losses, ace_slot, lead_slot
 from . import flight
@@ -265,6 +265,8 @@ class StrategicPolicy(Policy):
         self.tm_frame = None
         # Whether the blackout on screen is noted as a loss, which its many decisions note once.
         self.blacked_out = False
+        # The badges the losses in a row were last cleared for.
+        self.cleared_badges = None
         self.on_restore()
 
     def reset(self):
@@ -607,6 +609,11 @@ class StrategicPolicy(Policy):
         elif s.in_battle and s.party and not self.blacked_out:
             self.blacked_out = True
             self.note_boss_loss(s)
+        if s.badges != self.cleared_badges:
+            self.cleared_badges = s.badges
+            for key in self.losses.waits():
+                if league.won(BOSS_TABLE.row(key), s):
+                    self.losses.won(key)
         if self.collection.completed_champion and s.map == MAPS['HALL_OF_FAME']:
             # The game forces the ceremony, so it is the only offer.
             ceremony = Goal('collect_ceremony','Celebrate the Champion victory','Finish the ceremony and continue the saved adventure')
@@ -1369,7 +1376,7 @@ class StrategicPolicy(Policy):
                     return action
         if goal.best_leads:
             key = goal.key.removeprefix('train_')
-            target = waits.lead(self.losses, key, s.party, deals_damage if gym_row(key) else power, LEAD_PP)
+            target = waits.lead(self.losses, key, s.party, deals_damage if waits.due(self.losses, key) else power, LEAD_PP)
             if target:
                 actions = self._reorder(s, target, 'Lead with the fighter whose level is trained')
                 if actions:

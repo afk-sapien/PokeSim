@@ -45,10 +45,9 @@ def step_after_loss(monkeypatch, party, trained=None):
     return step_before(monkeypatch, party, story, 127, 48, trained)
 
 
-def test_the_fighter_the_training_waits_on_leads_it(monkeypatch):
+def test_the_fighter_the_loss_bar_measures_leads_the_training(monkeypatch):
     # A Yellow run waited for its Lv 58 fighter to reach Lv 60 while a Lv 31 member led 449,603 training frames.
-    low, best = mon(level=31, nick='LOW'), mon(level=48, nick='BEST')
-    idle = mon(level=70, nick='IDLE', moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0))
+    low, best, idle = mon(level=31), mon(level=48), mon(level=70, moves=(HARDEN, 0, 0, 0), pp=(30, 0, 0, 0))
     key, slot = step_after_loss(monkeypatch, party := (low, best, idle))
     assert (key, slot) == ('train_earth', 1)
     assert party[slot].level == best_level(party, power)
@@ -71,15 +70,20 @@ def test_a_best_fighter_that_cannot_fight_steps_back(monkeypatch):
 
 def test_a_best_fighter_the_ledger_would_send_to_heal_does_not_take_the_lead(monkeypatch):
     # The heal walk wants LEAD_PP attack uses on the lead, so one with a single use left would lead straight to it.
-    low, other = mon(level=31, nick='LOW'), mon(level=48, nick='OTHER')
-    last_use = mon(level=48, nick='LAST', moves=(TACKLE, 0, 0, 0), pp=(1, 0, 0, 0))
-    assert step_after_loss(monkeypatch, (low, last_use, other)) == ('train_earth', 2)
+    low, last_use = mon(level=31), mon(level=48, moves=(TACKLE, 0, 0, 0), pp=(1, 0, 0, 0))
+    assert step_after_loss(monkeypatch, (low, last_use, mon(level=48))) == ('train_earth', 2)
     # A legendary expedition takes the strongest with any attack left.
-    assert lead_slot((low, last_use, other), power) == 1
+    assert lead_slot((low, last_use, mon(level=48)), power) == 1
 
 
-def test_league_training_keeps_its_own_lead(monkeypatch):
-    # Any member's score can end it, so it waits on no one fighter.
+def test_training_that_ends_on_a_matchup_keeps_its_own_lead(monkeypatch):
+    # Any member's score can end it. Before Brock a Lv 7 Squirtle one point from Bubble led a Lv 9 Pidgey:
+    # Bubble lifts the score from 15 to 98, and Pidgey alone still scores 62 at Lv 17.
+    brock = Goal('boulder', 'Challenge Brock', 'Win the first badge')
+    weak = {'hp': 23, 'max_hp': 23, 'attack': 11, 'defense': 13, 'speed': 11, 'special': 12}
+    squirtle = mon(species=177, level=7, types=(21, 21), moves=(TACKLE, 39, 0, 0), pp=(35, 30, 0, 0), **weak)
+    pidgey = mon(species=36, level=9, types=(0, 2), moves=(16, 28, 0, 0), pp=(35, 15, 0, 0), **weak)
+    assert step_before(monkeypatch, (squirtle, pidgey), brock, 0) == ('train_boulder', 0)
     league_run = Goal('league_entrance', 'Challenge the Pokémon League', 'Become the Champion')
     party = (mon(level=50), mon(level=57))
     verdict = league.training(BOSS_TABLE, snap(map=MAPS['VIRIDIAN_CITY'], badges=255, party=party), league_run.key,
@@ -144,9 +148,9 @@ def test_a_gen1_loss_to_misty_trains_on_her_route_and_outlives_the_reload(tmp_pa
     assert reloaded.losses.levels() == {'cascade': 24}
     s = snap(map=MAPS['CERULEAN_CITY'], badges=1, party=(mon(level=25),))
     goal = boss_training(s, SimpleNamespace(key='cascade'), reloaded.losses)
-    assert goal.key == 'train_cascade' and 'level 30' in goal.reason
-    # At that level the wait is over and the team tries again.
-    ready = mon(level=30, hp=60, max_hp=60, attack=40, defense=40, special=55)
+    assert goal.key == 'train_cascade' and 'level 26' in goal.reason
+    # At the bar the matchup rule judges next, and a fighter that matches up with Starmie goes in.
+    ready = mon(level=26, hp=60, max_hp=60, attack=40, defense=40, special=55)
     assert boss_training(snap(map=MAPS['CERULEAN_CITY'], badges=1, party=(ready,)),
                          SimpleNamespace(key='cascade'), reloaded.losses) is None
     store.close()

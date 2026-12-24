@@ -12,7 +12,8 @@ from tests.game_data import gen2_game
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
 ORACLE = 'planning/readiness.py'
-THRESHOLDS = {'READY', 'LEAGUE_READY', 'MARGIN', 'CEILING', 'REGROWTH', 'DEPTH_REGROWTH', 'READY_HP', 'READY_PP', 'STEP'}
+THRESHOLDS = {'READY', 'LEAGUE_READY', 'MARGIN', 'CEILING', 'REGROWTH', 'DEPTH_REGROWTH', 'READY_HP', 'READY_PP',
+              'STEP'}
 JUDGES = {'judge', 'loss_bar', 'matched'}
 # The rules the oracle replaced, by the names they went by: the Gen II League's level and PP gate, its
 # regrowth and ceiling after a loss, the Gen II matchup walk, and the Gen I League's training rule.
@@ -105,10 +106,11 @@ def gold_mon(data, level):
                            status=0, moves=(TACKLE, 0, 0, 0))
 
 
+@pytest.mark.parametrize('league', [False, True])
 @pytest.mark.parametrize('best, over, lost', [(0, -1, None), (74, 9, None), (75, 0, 3), (75, 10, 3)])
-def test_both_generations_get_one_verdict_from_the_same_facts(cartridge, verdicts, monkeypatch, best, over, lost):
-    # Each League from its lobby: the same matchup score, the same best fighter level over the ace, and the
-    # same loss there give the same verdict. Gen I trains for its gym leaders in waits (test_leader_waits.py).
+def test_both_generations_get_one_verdict_from_the_same_facts(cartridge, verdicts, monkeypatch, league, best, over, lost):
+    # Misty in Red and Bugsy in Gold, or each League from its lobby: the same matchup score, the same
+    # best fighter level over the ace, and the same loss there give the same verdict.
     from pokesim.gen2 import readiness as gen2_readiness
     from pokesim.gen2.policy import Goal, Policy
     from pokesim.planning.league import boss_key
@@ -119,8 +121,13 @@ def test_both_generations_get_one_verdict_from_the_same_facts(cartridge, verdict
     monkeypatch.setattr(progression, 'readiness', lambda s, bit=None: {'score': best})
     monkeypatch.setattr(gen2_readiness, 'readiness', lambda policy, party, key: best)
     gold = Policy(cartridge)
-    red_ace, red_goal, red_map, badges = progression.BOSS_TABLE.league_row.ace, 'league_lorelei', 'INDIGO_PLATEAU_LOBBY', 255
-    gold_goal, gold_map = Goal('league_will', 'Challenge Will', 'WILLS_ROOM', 5, 5), 'INDIGO_PLATEAU_POKECENTER_1F'
+    if league:
+        red_ace, red_goal, red_map, badges = progression.BOSS_TABLE.league_row.ace, 'league_lorelei', 'INDIGO_PLATEAU_LOBBY', 255
+        gold_goal, gold_map = Goal('league_will', 'Challenge Will', 'WILLS_ROOM', 5, 5), 'INDIGO_PLATEAU_POKECENTER_1F'
+    else:
+        red_ace = next(gym[5] for gym in progression.GYMS if gym[1] == 'cascade')
+        red_goal, red_map, badges = 'cascade', 'CERULEAN_CITY', 1
+        gold_goal, gold_map = Goal('hive', 'Challenge Bugsy', 'AZALEA_GYM', 5, 8, 'up'), 'AZALEA_TOWN'
     gold_ace, red_losses = gen2_readiness.aces(cartridge)(gen2_readiness.BOSS_TABLE.row(gold_goal.key)), Losses()
     if lost is not None:
         red_losses.note(boss_key(red_goal), red_ace + lost)
