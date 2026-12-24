@@ -1412,7 +1412,7 @@ def test_trade_preparation_heals_poison_before_freezing_the_source(real_data, mo
     monkeypatch.setattr(preparation, 'current_screen', lambda *args: 'overworld')
     monkeypatch.setattr(preparation, 'Memory', lambda *args: SimpleNamespace(
         byte=lambda name: 4 if name == 'wPlayerDirection' else 0))
-    policy = SimpleNamespace(in_league=lambda snapshot: False,
+    policy = SimpleNamespace(in_league=lambda snapshot: False, field_cure=lambda snapshot: False,
         heal=SimpleNamespace(offer=lambda policy, snapshot: (SimpleNamespace(map_name='VIOLET_POKECENTER_1F', x=3, y=3), None)),
         nav=SimpleNamespace(observe=lambda snapshot: None, collision=lambda *args: [],
             toward=lambda *args, **kwargs: [], regions=SimpleNamespace(observe=lambda *args: None)))
