@@ -285,13 +285,21 @@ def test_wall_clock_readings_differ_without_parting_the_play():
 def test_the_self_check_passes_two_runs_whose_clock_readings_alone_differ(monkeypatch):
     one, two = _run(), _run()
     two.shim = {**two.shim, 'head': 'other'}
-    monkeypatch.setattr(search.diverge, 'compare', lambda a, b: {'clock_only': True, 'clock_readings': 2})
+    monkeypatch.setattr(search.diverge, 'compare', lambda a, b: {'same_records': False, 'clock_only': True, 'clock_readings': 2})
     check = search.twice(one, two)
     assert (check['same_head'], check['same'], check['reason']) == (False, True, 'only wall-clock readings differ')
-    monkeypatch.setattr(search.diverge, 'compare', lambda a, b: {'clock_only': False, 'clock_readings': 0})
+    monkeypatch.setattr(search.diverge, 'compare', lambda a, b: {'same_records': False, 'clock_only': False, 'clock_readings': 0})
     assert search.twice(one, two)['same'] is False
     assert search.twice(one, one) == {'same_head': True, 'same': True, 'reason': 'same head'}
     assert search.twice(one, _run(ok=False))['reason'] == 'a run failed'
+
+
+def test_the_self_check_passes_a_kept_run_whose_trace_has_an_older_format(monkeypatch):
+    one, two = _run(), _run()
+    two.shim = {**two.shim, 'head': 'other'}
+    monkeypatch.setattr(search.diverge, 'compare', lambda a, b: {'same_records': True, 'clock_only': False, 'clock_readings': 0})
+    check = search.twice(one, two)
+    assert (check['same_head'], check['same'], check['reason']) == (False, True, 'every record agrees')
 
 
 # Environments.

@@ -107,7 +107,7 @@ PARTS = ('party', 'items', 'owned', 'seen', 'stored_details', 'stored_pokemon', 
     (ram.W_EVENT_FLAGS + 9, 1, {'event_flags'}),
     (ram.W_TOGGLE_OBJECT_FLAGS + 3, 1, {'hidden_objects'}),
     (ram.W_NUM_BAG_ITEMS + 2, 7, {'items'}),
-    ((3, boxes.S_BOXES + 22 + 3), 42,{'stored_details', 'stored_pokemon'}),
+    ((3, boxes.S_BOXES + 22 + 3), 42, {'stored_details', 'stored_pokemon'}),
 ])
 def test_each_part_is_the_same_object_until_its_own_bytes_change(address, value, changed):
     memory = populate(Memory(), contents=((1, 148, 30), (7, 41, 41)))
