@@ -4,6 +4,8 @@ import random
 from collections import defaultdict
 from types import SimpleNamespace
 
+import pytest
+
 from pokecore import gen2
 from pokecore.gen2 import charmap, memory_map, ram
 from pokecore.gen2.ram import read_snapshot
@@ -70,6 +72,11 @@ def fill(memory, data, rng):
         memory.banks[bank][address + slot * 48 + 31] = rng.randrange(1, 101)
 
 
+def write(memory, data, name, value, offset=0):
+    bank, address = data.symbols[name]
+    memory.banks[bank][address + offset] = value
+
+
 def test_cached_regions_equal_a_fresh_decode():
     data, rng, memory = synthetic_data(), random.Random(21), BankedMemory()
     ram.clear_region_cache()
@@ -104,6 +111,182 @@ def test_unchanged_regions_reuse_their_decoded_objects():
     assert third == read_snapshot(memory, data, cache=False)
     assert [mon for mon in third.stored if mon.box != 4] == [mon for mon in first.stored if mon.box != 4]
     assert all(a is b for a, b in zip(first.party, third.party))
+
+
+PARTS = ('party', 'stored', 'box_counts', 'items', 'objects', 'event_flags', 'owned', 'seen', 'daycare', 'roamers',
+         'tiles', 'player_name', 'rival_name')
+
+
+def test_each_part_is_the_same_object_until_its_own_bytes_change():
+    data, memory = synthetic_data(), BankedMemory()
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wRoamMon1', 243)
+    write(memory, data, 'wObjectStructs', 7, 40)
+    write(memory, data, 'wObjectStructs', 0, 44)
+    write(memory, data, 'wNumBalls', 2)
+    before = read_snapshot(memory, data, 1)
+    write(memory, data, 'wXCoord', before.x ^ 1)
+    moved = read_snapshot(memory, data, 2)
+    assert moved.x != before.x
+    assert [part for part in PARTS if getattr(moved, part) is not getattr(before, part)] == []
+    for name, offset, parts in (('sBox5', 22 + 31, {'stored'}), ('wNumBalls', 2, {'items'}),
+                                ('wObjectStructs', 40 + 16, {'objects'}),
+                                ('wEventFlags', 9, {'event_flags', 'objects'}),     # flags decide which boulders stay
+                                ('wRoamMon1', 1, {'roamers'})):
+        before = read_snapshot(memory, data, 3)
+        bank, address = data.symbols[name]
+        memory.banks[bank][address + offset] ^= 1
+        after = read_snapshot(memory, data, 3)
+        assert {part for part in PARTS if getattr(after, part) is not getattr(before, part)} == parts, name
+        assert after == read_snapshot(memory, data, 3, cache=False)
+
+
+def test_the_objects_are_built_again_only_for_the_bytes_they_are_read_from(monkeypatch):
+    data, memory, built = synthetic_data(), BankedMemory(), []
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wObjectStructs', 7, 40)
+    write(memory, data, 'wObjectStructs', 0, 44)
+    build = ram._objects
+    monkeypatch.setattr(ram, '_objects', lambda *parts: built.append(1) or build(*parts))
+    before = read_snapshot(memory, data)
+    bank, address = data.symbols['wObjectStructs']
+    memory.banks[bank][address + 16] ^= 1       # the player's own place
+    memory.banks[bank][address + 40 + 8] ^= 1   # a person's turn or step in place
+    assert read_snapshot(memory, data).objects is before.objects and len(built) == 1
+    for offset in (0, 1, 4, 16, 17):
+        memory.banks[bank][address + 40 + offset] ^= 7
+        assert read_snapshot(memory, data).objects == read_snapshot(memory, data, cache=False).objects
+        memory.banks[bank][address + 40 + offset] ^= 7
+        assert read_snapshot(memory, data).objects == before.objects
+
+
+def test_a_boulder_off_screen_is_listed_until_its_flag_is_set():
+    data, memory = synthetic_data(), BankedMemory()
+    boulder = {'sprite': 'SPRITE_BOULDER', 'event': 'GONE'}
+    data = gen2.GameTables({**{name: getattr(data, name) for name in (
+        'game', 'species', 'moves', 'charmap', 'item_attributes', 'items', 'types', 'map_ids', 'symbols',
+        'collisions', 'permissions')}, 'events': {'GONE': 9}, 'maps': {0: {'objects': [{'sprite': 'OTHER'}, boulder]}}})
+    for offset, value in ((1, 5), (2, 30), (3, 20)):
+        write(memory, data, 'wMapObjects', value, 3 * 16 + offset)
+    ram.clear_region_cache()
+    assert read_snapshot(memory, data).objects == ((2, 16, 26),)
+    write(memory, data, 'wObjectStructs', 5, 40)
+    write(memory, data, 'wObjectStructs', 3, 41)
+    write(memory, data, 'wObjectStructs', 8, 56)
+    write(memory, data, 'wObjectStructs', 9, 57)
+    assert read_snapshot(memory, data).objects == ((2, 4, 5),)      # on screen it is listed once, where it stands
+    write(memory, data, 'wObjectStructs', 0, 40)
+    write(memory, data, 'wEventFlags', 2, 1)
+    assert read_snapshot(memory, data).objects == ()
+
+
+def boulder_data():
+    """The synthetic tables with maps that hold boulders, some of them behind an event flag."""
+    data = synthetic_data()
+    maps = {mid: {'objects': [{'sprite': 'SPRITE_BOULDER' if (mid + i) % 3 else 'OTHER', 'event': f'E{(mid * 7 + i) % 40}'}
+                              for i in range(15)]} for mid in range(0, 1024, 3)}
+    return gen2.GameTables({**{name: getattr(data, name) for name in (
+        'game', 'species', 'moves', 'charmap', 'item_attributes', 'items', 'types', 'map_ids', 'symbols',
+        'collisions', 'permissions')}, 'events': {f'E{i}': i * 51 for i in range(40)}, 'maps': maps})
+
+
+@pytest.mark.parametrize('name, offset, value, part', [
+    ('wMapNumber', 0, 3, 'objects'),
+    ('wMapObjects', 3 * 16 + 3, 77, 'objects'),
+    ('wNumKeyItems', 1, 99, 'items'),
+    ('wEventFlags', 200, 255, 'event_flags'),
+    ('wEventFlags', 255, 255, 'event_flags'),
+    ('wBattleMode', 0, 1, 'tiles'),
+    ('wRoamMon3', 1, 55, 'roamers'),
+    ('sBox14', 22 + 31, 42, 'stored'),
+    ('wCurBox', 0, 13, 'stored'),
+])
+def test_a_part_is_built_again_when_only_one_of_its_inputs_changes(name, offset, value, part):
+    data, memory = boulder_data(), BankedMemory()
+    fill(memory, data, random.Random(4))
+    for symbol, start, byte in (('wMapGroup', 0, 0), ('wMapNumber', 0, 0), ('wCurBox', 0, 0), ('wBattleMode', 0, 0),
+                                ('wRoamMon3', 0, 245), ('wNumKeyItems', 0, 3), ('wNumKeyItems', 1, 7),
+                                ('sBox14', 0, 1), ('sBox14', 22, 20), ('sBox14', 22 + 31, 7),
+                                ('wEventFlags', 200, 0), ('wEventFlags', 255, 0)):
+        write(memory, data, symbol, byte, start)
+    for place in range(17):
+        write(memory, data, 'wMapObjects', 9, place * 16 + 1)
+    for shown in range(13):
+        write(memory, data, 'wObjectStructs', 0, shown * 40)
+    ram.clear_region_cache()
+    before = read_snapshot(memory, data)
+    write(memory, data, name, value, offset)
+    after = read_snapshot(memory, data)
+    assert getattr(after, part) == getattr(read_snapshot(memory, data, cache=False), part) != getattr(before, part)
+
+
+def test_a_long_random_run_reads_the_same_as_a_fresh_decode():
+    """Bytes that change, change back and stay, on maps with boulders."""
+    data, rng, memory = boulder_data(), random.Random(77), BankedMemory()
+    fill(memory, data, rng)
+    ram.clear_region_cache()
+    small, undo, objects = [name for name in SYMBOLS if name != 'wCurBox'], [], set()
+    for step in range(1500):
+        if undo and rng.random() < .3:
+            bank, address, value = undo.pop()
+            memory.banks[bank][address] = value
+        changes = [(rng.choice(small), None) for _ in range(rng.choice((0, 1, 1, 3)))]
+        if rng.random() < .2:
+            changes.append((rng.choice(('wCurBox', *(f'sBox{box + 1}' for box in range(14)))), None))
+        if rng.random() < .2:
+            changes += [('wMapGroup', 0), ('wMapNumber', rng.choice((0, 3, 6))), ('wMapObjects', None)]
+        for name, value in changes:
+            bank, address = data.symbols[name]
+            address += rng.randrange(1102 if name.startswith('sBox') else SYMBOLS[name])
+            undo.append((bank, address, memory.banks[bank][address]))
+            memory.banks[bank][address] = rng.choice((0, 1, 2, 3, 20, 243, 255, rng.randrange(256))) if value is None else value
+        kept, expected = read_snapshot(memory, data, step), read_snapshot(memory, data, step, cache=False)
+        names = getattr(type(expected), '__slots__', None) or vars(expected)
+        assert {name for name in names if getattr(kept, name) != getattr(expected, name)} == set(), step
+        objects.add(expected.objects)
+    assert len(objects) > 40, 'the run changed too little'
+
+
+def test_a_view_does_not_share_the_kept_roamers():
+    data, memory = synthetic_data(), BankedMemory()
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wRoamMon1', 243)
+    snapshot = read_snapshot(memory, data)
+    snapshot.to_dict()['roamers'][0]['level'] = -1
+    assert read_snapshot(memory, data).roamers[0]['level'] >= 0
+
+
+class WindowMemory(BankedMemory):
+    """Serves bank windows as a snapshot emulator's memory does, and counts them."""
+
+    def __init__(self, open_=True):
+        super().__init__()
+        self.open, self.windows = open_, []
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple) and isinstance(key[1], slice):
+            return list(self.banks[key[0]][key[1]])
+        return super().__getitem__(key)
+
+    def snapshot_window(self, bank, address, size):
+        self.windows.append((bank, address))
+        return bytes(self.banks[bank][address:address + size]) if self.open else None
+
+
+def test_one_decode_asks_for_each_memory_block_once():
+    data, memory = synthetic_data(), WindowMemory()
+    fill(memory, data, random.Random(6))
+    snapshot = read_snapshot(memory, data, cache=False)
+    assert sorted(memory.windows) == [(1, 0xA000), (1, 0xD000), (2, 0xA000), (3, 0xA000)]
+    memory.open = False
+    assert read_snapshot(memory, data, cache=False) == snapshot
+    bank, address = data.symbols['wXCoord']
+    memory.open = True
+    memory[bank, address] = snapshot.x ^ 1
+    assert read_snapshot(memory, data, cache=False).x == snapshot.x ^ 1
 
 
 class KeepingMemory(BankedMemory):

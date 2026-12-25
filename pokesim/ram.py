@@ -37,6 +37,7 @@ from pokecore.gen1 import (
     BOX_CAPACITY as BOX_CAPACITY,
     BOX_COUNT as BOX_COUNT,
     BOX_DATA_SIZE as BOX_DATA_SIZE,
+    S_BOXES as S_BOXES,
     W_TOGGLE_OBJECT_FLAGS as W_TOGGLE_OBJECT_FLAGS,
     W_EVENT_FLAGS as W_EVENT_FLAGS,
     W_STATUS_FLAGS1 as W_STATUS_FLAGS1,
@@ -54,7 +55,8 @@ from .game_data import load
 from dataclasses import dataclass, fields, replace
 from functools import cache
 from pokecore.formulas import day_care_fee, level_at
-from pokecore.storage import decode_box, read_box_counts as read_box_counts, read_box_records, read_daycare
+from pokecore.storage import (box_banks, decode_box, read_box_counts as read_box_counts, read_box_records,
+                              read_daycare, work_ram)
 from pokecore.gen1 import (BIT_TRANSFORMED, W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_ENEMY_BATTLE_STATUS3,
                            W_MAP_PAL_OFFSET, W_TOWN_VISITED, read_party)
 from pokecore.identity import GEN1_DEX
@@ -419,7 +421,23 @@ def _decode_storage_box(box, structs, names, yellow):
             tuple((box, position) for position in gen1_unlisted(names, len(structs) // 33, yellow)))
 
 
-def _read_storage(mem, counts=None):
+class _ReadBoxes:
+    """Work RAM and the box banks as read once, for a decode that must not read the machine again."""
+
+    def __init__(self, wram, banks):
+        self.wram, self.banks = wram, banks
+
+    def __getitem__(self, key):
+        if not isinstance(key, tuple):
+            return self.wram[key]
+        if self.banks is None:
+            raise TypeError('This memory has no cartridge RAM banks')
+        bank, key = key
+        raw = self.banks[bank - 2]
+        return raw[key.start - S_BOXES:key.stop - S_BOXES] if isinstance(key, slice) else raw[key - S_BOXES]
+
+
+def _read_storage(mem, counts=None, yellow=None):
     """Stored Pokémon, their (box, species, level, nick) rows, and the (box, position) pairs the PC
     list cannot reach without the stack pointer.
 
@@ -429,7 +447,8 @@ def _read_storage(mem, counts=None):
     """
     from .strategy_data import MOVES as MOVE_DATA
     from .yellow import YellowMemory
-    yellow = isinstance(mem, YellowMemory)
+    if yellow is None:
+        yellow = isinstance(mem, YellowMemory)
     stored, rows, unlisted = [], [], []
     for record in read_box_records(mem, counts):
         mons, box_rows, box_unlisted = region(
@@ -439,6 +458,15 @@ def _read_storage(mem, counts=None):
         rows.extend(box_rows)
         unlisted.extend(box_unlisted)
     return tuple(stored), tuple(rows), tuple(unlisted)
+
+
+def _storage(mem, yellow):
+    """The box counts, then what _read_storage gives. A count, row or unlisted slot that comes out the same
+    stays the same object."""
+    counts = read_box_counts(mem)
+    stored, rows, unlisted = _read_storage(mem, counts, yellow)
+    return (region('gen1 counts', counts, None, lambda: counts), stored,
+            region('gen1 rows', rows, None, lambda: rows), region('gen1 unlisted', unlisted, None, lambda: unlisted))
 
 
 def read_day_care(mem):
@@ -502,7 +530,7 @@ def _evolutions(species):
     return [row['species'] for row in load('collection.json')['evolutions'].get(str(species), ())]
 
 
-def _read_party(mem, move_data, frame, in_battle):
+def _read_party(mem, wram, move_data, frame, in_battle):
     """The party, decoded and checked again only when its bytes change (pokecore.regions).
 
     A party the cartridge is still writing (_checked_party) is not used. The last whole party read
@@ -511,8 +539,8 @@ def _read_party(mem, move_data, frame, in_battle):
     is. In a battle the level is not checked: the cartridge adds the experience before the "gained
     EXP. Points!" text and raises the level after it, and that level is the one the game has.
     """
-    raw = bytes(mem[W_PARTY_COUNT:W_PARTY_NICKS + 6 * 11])
-    party, listed, levelled = region('gen1 party', raw, move_data, lambda: _checked_party(mem, move_data, raw))
+    raw = wram[W_PARTY_COUNT:W_PARTY_NICKS + 6 * 11]
+    party, listed, levelled = region('gen1 party', raw, move_data, lambda: _checked_party(wram, move_data, raw))
     whole = listed and (levelled or in_battle in (1, 2))
     last = getattr(mem, 'whole_party', None)
     try:
@@ -543,19 +571,23 @@ def read_snapshot(mem, frame: int) -> Snapshot:
 def _decode_snapshot(mem, frame: int) -> Snapshot:
     from .strategy_data import MOVES as MOVE_DATA
     from pokecore.snapshot import read_fields
-    decoded = read_fields(mem, party=False)
-    decoded['party'] = _read_party(mem, MOVE_DATA, frame, decoded['in_battle'])
-    box_counts = read_box_counts(mem)
-    stored, rows, unlisted = _read_storage(mem, box_counts)
     from .yellow import PIKACHU_HAPPINESS, YellowMemory
-    if isinstance(mem, YellowMemory):
+    wram = work_ram(mem)
+    decoded = read_fields(wram, party=False)
+    decoded['party'] = _read_party(mem, wram, MOVE_DATA, frame, decoded['in_battle'])
+    yellow = isinstance(mem, YellowMemory)
+    banks = box_banks(mem)
+    boxes_raw = (yellow, wram[W_CURRENT_BOX], wram[W_BOX_COUNT:W_BOX_COUNT + BOX_DATA_SIZE], banks)
+    box_counts, stored, rows, unlisted = region('gen1 storage', boxes_raw, MOVE_DATA,
+                                                lambda: _storage(_ReadBoxes(wram, banks), yellow))
+    if yellow:
         decoded['pikachu_happiness'] = mem.raw[PIKACHU_HAPPINESS]
-    decoded['player_id'] = mem[W_PLAYER_ID] << 8 | mem[W_PLAYER_ID + 1]
-    decoded['dark'] = bool(mem[W_MAP_PAL_OFFSET])
-    decoded['towns_visited'] = mem[W_TOWN_VISITED] | mem[W_TOWN_VISITED + 1] << 8
-    decoded['daycare'], decoded['daycare_fee'] = read_day_care(mem)
-    if decoded['in_battle'] and mem[W_ENEMY_STATUS3] & TRANSFORMED:
+    decoded['player_id'] = wram[W_PLAYER_ID] << 8 | wram[W_PLAYER_ID + 1]
+    decoded['dark'] = bool(wram[W_MAP_PAL_OFFSET])
+    decoded['towns_visited'] = wram[W_TOWN_VISITED] | wram[W_TOWN_VISITED + 1] << 8
+    decoded['daycare'], decoded['daycare_fee'] = read_day_care(wram)
+    if decoded['in_battle'] and wram[W_ENEMY_STATUS3] & TRANSFORMED:
         # A transformed Ditto reads as the player's species, and species2 keeps the one that was met.
-        decoded['enemy_species'] = mem[W_ENEMY_SPECIES2]
+        decoded['enemy_species'] = wram[W_ENEMY_SPECIES2]
     return Snapshot(frame=frame, **decoded, box_counts=box_counts,
                     stored_pokemon=rows, stored_details=stored, unlisted=unlisted)

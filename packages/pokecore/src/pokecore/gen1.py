@@ -364,9 +364,12 @@ def read_pc_items(memory, *, version=None) -> tuple[tuple[int, int], ...]:
 
 def _items(memory, count_address, capacity):
     count = min(memory[count_address], capacity)
-    start = count_address + 1
-    raw = bytes(memory[start:start + count * 2]) if count else b""
-    return tuple((raw[index], raw[index + 1]) for index in range(0, len(raw), 2)
+    return bag_items(bytes(memory[count_address:count_address + 1 + count * 2]), capacity)
+
+
+def bag_items(raw, capacity) -> tuple[tuple[int, int], ...]:
+    """(item, quantity) of each entry in an item list's raw bytes, its count byte first."""
+    return tuple((raw[index], raw[index + 1]) for index in range(1, 1 + min(raw[0], capacity) * 2, 2)
                  if raw[index] not in (0, 255))
 
 
