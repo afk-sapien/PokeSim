@@ -56,10 +56,11 @@ def test_a_confirmed_party_and_boxes_are_not_read_again(tracking, monkeypatch):
     assert read.call_count == 2
     tracker.observe(replace(boxed, party=(partner(6),)))
     assert read.call_count == 3
-    settle(tracker, boxed)
-    read.reset_mock()
-    tracker.observe(replace(boxed, stored_pokemon=(), stored_details=()))
-    assert read.call_count == 1
+    for part in ('stored_pokemon', 'stored_details'):
+        settle(tracker, boxed)
+        read.reset_mock()
+        tracker.observe(replace(boxed, **{part: ()}))
+        assert read.call_count == 1, part
 
 
 def test_a_confirmed_party_is_confirmed_anew_after_a_title_screen(tracking, monkeypatch):

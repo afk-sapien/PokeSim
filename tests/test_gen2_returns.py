@@ -24,7 +24,7 @@ class Scene(SimpleNamespace):
     @property
     def event_flags(self):
         _, base = self.data.symbols['wEventFlags']
-        return bytes(self.memory.raw[base:base + len(self.data.events) // 8 + 1])
+        return bytes(self.memory.raw[base:base + 256])  # the length pokecore reads
 
 
 class World:
@@ -449,6 +449,44 @@ def test_a_changed_cartridge_byte_runs_the_returns_again(world, looks, name, off
     assert len(ran) == 1
 
 
+@pytest.mark.parametrize('flag', [
+    'EVENT_ROUTE_36_SUDOWOODO', 'EVENT_VERMILION_CITY_SNORLAX', 'EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA',
+    'EVENT_TIN_TOWER_ROOF_HO_OH'])
+def test_a_changed_room_flag_runs_the_returns_again(world, looks, flag):
+    """These flags sit near the end of the event region."""
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    world.flag(flag, not world.event(flag))
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+def test_walking_steps_that_cannot_be_read_run_the_returns_again(world, looks):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    run.steps.value['available'] = False
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+def test_the_walk_to_the_edge_of_route_37_runs_the_returns_again(world, looks):
+    """On one map only the height tells whether the next load needs the twins' sprite or the returned
+    Sudowoodo's."""
+    from pokesim.gen2 import store_observe
+    (run, ran), snap = looks, world.snapshot
+    run.steps.value['total'] = 50
+    snap.map, snap.y = world.data.map_ids['ROUTE_37'], 6
+    for _ in range(3):
+        store_observe.observe(run, snap, 0)
+    assert not world.event('EVENT_ROUTE_36_SUDOWOODO') and world.byte('wVariableSprites', 4) == 0x26
+    ran.clear()
+    store_observe.observe(run, snap, 0)
+    assert not ran
+    snap.y = 15
+    store_observe.observe(run, snap, 0)
+    assert len(ran) == 1 and world.byte('wVariableSprites', 4) == 0x52
+
+
 def test_a_roaming_beast_on_the_move_leaves_the_returns_alone(world, looks):
     from pokesim.gen2 import store_observe
     run, ran = looks
@@ -479,7 +517,7 @@ def test_another_store_runs_the_returns_again(world, looks, tmp_path):
     from pokesim.gen2 import store_observe
     from pokesim.store import Store
     run, ran = looks
-    run.store = Store(tmp_path)
+    run.store = Store(tmp_path / 'other')  # on the same file, opening it would move the first one's count
     try:
         run.store.epoch = world.store.epoch
         store_observe.observe(run, world.snapshot, 0)

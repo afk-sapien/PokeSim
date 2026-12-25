@@ -366,7 +366,7 @@ def test_another_store_runs_the_returns_again(world, looks, tmp_path):
     """A restart opens a new store, whose write count can equal the old one's."""
     from pokesim import store_observe
     (store, snapshot, _), (host, ran) = world, looks
-    host.store = Store(tmp_path)
+    host.store = Store(tmp_path / 'other')  # on the same file, opening it would move the first one's count
     try:
         host.store.epoch = store.epoch
         store_observe.observe(host, snapshot, 0)
