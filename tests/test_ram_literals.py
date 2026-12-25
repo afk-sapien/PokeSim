@@ -30,7 +30,7 @@ ALLOWED = {
     'pokesim/gen2/adapter.py': (0, 1),
     'pokesim/gen2/cable_verification.py': (0, 5),
     'pokesim/gen2/celebi.py': (0, 4),
-    'pokesim/gen2/collection.py': (0, 8),
+    'pokesim/gen2/collection.py': (0, 6),
     'pokesim/gen2/contest.py': (0, 20),
     'pokesim/gen2/emulator.py': (0, 5),
     'pokesim/gen2/flight.py': (0, 2),

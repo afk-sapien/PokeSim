@@ -7,6 +7,7 @@ adds what it reads to ``read``.
 from __future__ import annotations
 
 from ...planning.monitor import SPENT
+from ..collection import time_of_day, weekday
 
 # The longest walk on one answer, in PlayClock frames (10 seconds of play). It bounds how late the walk sees
 # a change that ``read`` does not name, such as a wait that runs out on the clock.
@@ -37,7 +38,7 @@ def read(policy, snapshot, mem, goal):
     budgets are left out: one that runs out stands its goal down, which is in the tables."""
     errand = policy.trip.goal
     return ([getattr(snapshot, name, None) for name in SNAPSHOT], [getattr(policy, name, None) for name in REQUESTS],
-            beside(policy, snapshot, goal), mem.byte('wTimeOfDay'), mem.byte('wCurDay'),
+            beside(policy, snapshot, goal), time_of_day(mem), weekday(mem),
             None if errand is None else errand.key, dict(policy.completed),
             {name: dict(table) for name, table in policy.monitor_tables.items() if name != SPENT})
 
