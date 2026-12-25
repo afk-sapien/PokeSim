@@ -21,6 +21,10 @@ class Facts:
             kept = self.kept[question] = (inputs, args, compute(*args))
         return kept[2]
 
+    def last(self, question):
+        """The answer kept for ``question``, whatever its inputs are now, or None."""
+        return self.kept.get(question, (None, None, None))[2]
+
 
 def facts(policy):
     """The policy's facts. A stand-in policy without them gets its own."""

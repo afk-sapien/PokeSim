@@ -1747,6 +1747,65 @@ def test_cont_wait_reads_the_prompt_return_from_live_stack_words():
     assert not gen2ui.cont_wait(empty, 0xDF00)
 
 
+class Reads(bytearray):
+    """Raw memory that counts its reads."""
+    count = 0
+
+    def __getitem__(self, key):
+        self.count += 1
+        return super().__getitem__(key)
+
+
+def test_the_live_stack_is_read_in_one_call():
+    from pokecore.shortcuts.screens import stack_words
+    raw = Reads(cont_memory(b'ONEREAD2'))
+    gen2ui.cont_wait(raw, 0xDF00)
+    raw.count = 0
+    assert not gen2ui.cont_wait(raw, 0xDF00)
+    # The header names the cartridge, and the other read is the stack.
+    assert raw.count == 2
+    raw[0xDFF0:0xE002] = range(1, 19)
+    for sp in (0xDF00, 0xDFB0, 0xDFB1, 0xDFF0, 0xDFFD, 0xDFFE, 0xDFFF):
+        assert stack_words(raw, sp) == tuple(raw[p] + 256 * raw[p + 1]
+                                             for p in range(sp, min(sp + 80, 0xDFFE), 2)), hex(sp)
+
+
+class Screen:
+    """The screen reader's view of plain tiles, counting the single tiles asked for."""
+
+    def __init__(self, tiles, version='crystal'):
+        self.tiles, self.version, self.asked = bytes(tiles), version, 0
+
+    def tile(self, x, y):
+        self.asked += 1
+        return self.tiles[y * 20 + x]
+
+
+@pytest.mark.parametrize('version', ['gold', 'crystal'])
+def test_every_tile_prints_as_its_character(version):
+    glyphs = charmap(version)
+    view = Screen([index % 256 for index in range(360)], version)
+    drawn = ''.join(gen2ui.rows_of(view))
+    assert drawn == ''.join(glyph if len(glyph := glyphs.get(tile, ' ')) == 1 else ' ' for tile in view.tiles)
+    pk, mn = (next(tile for tile, glyph in glyphs.items() if glyph == name) for name in ('<PK>', '<MN>'))
+    view = Screen([0x7F] * 25 + [pk, mn, 0x80] + [0x7F] * 332, version)
+    assert gen2ui.tile_text(view, 4, 9, 1) == ' PKMNA '
+    assert gen2ui.tile_text(view, 6, 7, 1) == 'MN'
+
+
+def test_an_amount_box_is_looked_for_only_at_a_times_sign():
+    tiles = [0x7F] * 360
+    view = Screen(tiles)
+    assert not gen2ui.quantity_box(view) and not view.asked
+    for x, y, framed in ((5, 5, True), (1, 1, True), (16, 16, True), (17, 16, False), (16, 17, False)):
+        drawn = list(tiles)
+        at = y * 20 + x
+        drawn[at - 21], drawn[at - 1], drawn[at:at + 3] = gen2ui.BOX_TL, gen2ui.BOX_V, (gen2ui.TIMES, 0xF6, 0xFF)
+        assert gen2ui.quantity_box(Screen(drawn)) is framed, (x, y)
+        for part in (at - 21, at - 1, at + 1, at + 2):
+            assert not gen2ui.quantity_box(Screen([*drawn[:part], 0x7F, *drawn[part + 1:]]))
+
+
 def test_box_list_presses_a_through_a_cont_wait():
     """Scrolling Bill's PC redraws the names, and the 0x55 one stops the list until A."""
     from types import SimpleNamespace

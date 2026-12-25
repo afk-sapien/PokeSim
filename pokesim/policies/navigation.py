@@ -655,6 +655,10 @@ class Navigator:
         warps = {}
         for warp in world['warps']:
             warps.setdefault(tuple(warp[:2]), warp)
+        return warps, self._standing(m, world), frozenset(world['passable'])
+
+    def _standing(self, m, world):
+        """The squares of map ``m`` that an object stands on. People who walk about are no wall."""
         positions = self.live_positions if self.live_map == m else []
         # Every shown object stands on its tile, item balls, Oak and Blue too. A hidden or collected one is cleared.
         # One whose own place is a door is no wall there. The S.S. Anne rival, back on the captain's after he won,
@@ -662,8 +666,8 @@ class Navigator:
         stood = [((o[0], o[1]), positions[i] if i < len(positions) else (o[0], o[1]))
                  for i, o in enumerate(world['objects'])
                  if o[3] == 'STAY' and (m, o[0], o[1]) not in self.cleared_objects]
-        objects = {here for home, here in stood if here != home or home not in warps}
-        return warps, objects, frozenset(world['passable'])
+        doors = {tuple(warp[:2]) for warp in world['warps']}
+        return frozenset(here for home, here in stood if here != home or home not in doors)
 
     def _search_neighbors(self, frame):
         # Custom graph providers retain their existing expansion semantics.
@@ -717,7 +721,7 @@ class Navigator:
             changed.add(self.live_map)
         for m in changed:
             key = (edges.map_versions.get(m), tuple(blocked.get(m, ())),
-                   tuple(self.live_positions) if self.live_map == m else ())
+                   self._standing(m, WORLD[m]) if self.live_map == m and m in WORLD else frozenset())
             if key != self._map_signatures.get(m):
                 self._graph_generation += 1
                 self._map_signatures[m] = key

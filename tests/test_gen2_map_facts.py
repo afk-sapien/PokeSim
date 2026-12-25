@@ -3,12 +3,13 @@ import importlib.util
 import itertools
 import os
 from pathlib import Path
+import random
 from types import SimpleNamespace
 
 import pytest
 
 from pokecore.gen2 import mapfacts, maps
-from pokesim.gen2 import routes
+from pokesim.gen2 import routes, world
 from pokesim.gen2.data import SOURCES as PINS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,6 +139,65 @@ def test_the_loaded_map_is_left_to_its_live_blocks(data):
     mid = data.map_ids['LANCES_ROOM']
     snapshot = SimpleNamespace(map=mid, items=(), event=lambda name: True)
     assert mid not in maps.event_changes(data, snapshot)
+
+
+def reading(data, name, events=()):
+    """A look at the game on map ``name`` with ``events`` set."""
+    flags = bytearray(max(data.events.values()) // 8 + 1)
+    for event in events:
+        flags[data.events[event] // 8] |= 1 << data.events[event] % 8
+    flags = bytes(flags)
+    return SimpleNamespace(data=data, map=data.map_ids[name], items=(), event_flags=flags,
+                           event=lambda event: bool(flags[data.events[event] // 8] >> data.events[event] % 8 & 1))
+
+
+@pytest.fixture
+def drawn(monkeypatch):
+    """The readings the unloaded maps were drawn from."""
+    seen, draw = [], world.event_changes
+    monkeypatch.setattr(world, 'event_changes', lambda data, snapshot, live: (
+        seen.append(snapshot) or draw(data, snapshot, live)))
+    return seen
+
+
+def test_unloaded_maps_are_drawn_again_only_when_a_flag_the_map_or_a_grid_changes(data, drawn):
+    regions = routes.Regions(data)
+    town = data.map_ids['NEW_BARK_TOWN']
+    world.update(regions, reading(data, 'NEW_BARK_TOWN'))
+    regions.observe(town, list(data.maps[town]['collision']))
+    world.update(regions, reading(data, 'NEW_BARK_TOWN'))
+    assert len(drawn) == 1
+    world.update(regions, reading(data, 'NEW_BARK_TOWN', ['EVENT_USED_BASEMENT_KEY']))
+    assert len(drawn) == 2
+    world.update(regions, reading(data, 'ROUTE_29', ['EVENT_USED_BASEMENT_KEY']))
+    assert len(drawn) == 3
+    regions.observe(town, [7] * len(data.maps[town]['collision']))
+    world.update(regions, reading(data, 'ROUTE_29', ['EVENT_USED_BASEMENT_KEY']))
+    assert len(drawn) == 4
+
+
+def test_kept_grids_are_the_ones_drawing_every_time_gives(data):
+    events = sorted({event for _, _, _, event, *_ in mapfacts.SWAPS if event in data.events})
+    places = sorted({name for name, *_ in mapfacts.SWAPS} | set(maps.TRAVEL_MAPS) | {'NEW_BARK_TOWN'})
+    rng = random.Random(7)
+    kept, plain = routes.Regions(data), routes.Regions(data)
+    on, place = set(), 'NEW_BARK_TOWN'
+    for _ in range(400):
+        turn = rng.randrange(6)
+        if turn == 0:
+            on ^= {rng.choice(events)}
+        elif turn == 1:
+            place = rng.choice(places)
+        snapshot = reading(data, place, on)
+        if turn == 2:
+            # The navigator shows the loaded map's own blocks, which the flags may not explain.
+            grid = [rng.choice((0, 7)) for _ in data.maps[snapshot.map]['collision']]
+            for regions in (kept, plain):
+                regions.observe(snapshot.map, list(grid))
+        world.update(kept, snapshot)
+        for mid, grid in maps.event_changes(data, snapshot, plain.live).items():
+            plain.observe(mid, grid)
+        assert kept.live == plain.live
 
 
 @pytest.mark.parametrize('name, env, revision', SOURCES)

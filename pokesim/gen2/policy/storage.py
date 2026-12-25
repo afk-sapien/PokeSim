@@ -14,14 +14,16 @@ class StoragePart:
 
     def storage_units(self, snapshot):
         """The ledger's next box unit and the next one that can go straight from the box. Kept until
-        storage, the bag, the plans, a refused step or a stand-down changes."""
-        from ..ledger import storage_unit
+        storage, the bag, the plans, a refused step or a spare's stand-down changes."""
+        from ..ledger import UNEQUIP, storage_unit
         from ..standdown import monitor
         # A release the game refused (allowed) and a spare whose unequip stood down leave the answer,
-        # and an item comes off only into a free entry of its own pocket.
+        # and an item comes off only into a free entry of its own pocket. No other stand-down is read: a deep
+        # Gold save has hundreds.
         tracker = monitor(self)
         refused = frozenset(key for key, until in self.blocked.items() if until > self.clock)
-        stood = frozenset(key for key in tracker.stood_down() if tracker.standing_down(key, self.clock))
+        stood = frozenset(key for key in tracker.stood_down()
+                          if key.startswith(UNEQUIP) and tracker.standing_down(key, self.clock))
         key = (self.rating_key(snapshot), tuple(sorted(snapshot.pockets.items())), refused, stood,
                tuple(self.collection.get('prerequisites', ())), self.decisions // 600)
         if self.release_cache[0] != key:
@@ -54,10 +56,12 @@ class StoragePart:
         and the owner's requests. Kept in the facts until rating_key changes, so a waiting request does
         not rate the whole PC on every decision. A rating with extra League reward ``marks`` or ``extra``
         rows is kept apart, the latest one, so a wild battle rates the PC with its catch once per
-        encounter and not on every battle step. Rows alone are added to the kept rating (Rating.adding)."""
+        encounter and not on every battle step. Rows alone are added to the kept rating (Rating.adding), and
+        a changed PC is rated from the last rating (pcvalue.rate)."""
         from ..release import release_rated
         key = self.rating_key(snapshot)
-        plain = lambda: self.facts.answer('pc rating', key, lambda: release_rated(self, snapshot))  # noqa: E731
+        plain = lambda: self.facts.answer('pc rating', key, lambda: release_rated(  # noqa: E731
+            self, snapshot, last=self.facts.last('pc rating')))
         if marks or extra:
             return self.facts.answer('pc rating with extra', key, lambda marks, extra: release_rated(
                 self, snapshot, marks=marks, extra=extra) if marks else plain().adding(extra), marks, extra)

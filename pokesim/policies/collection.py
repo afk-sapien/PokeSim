@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from dataclasses import asdict, replace
 from ..duplicates import quality
-from pokecore.identity import same
+from pokecore.identity import legacy, same
 from ..pokemon import experience_at_level
 from ..investment import (automatic_trade_protected, training_investment, potential_power, rarity, rating_problem,
                           SEARCH_BUDGET)
@@ -1665,8 +1665,9 @@ class Collection:
                 self.remaining -= delta
             if len(self.project_flags) != len(s.event_flags):
                 self.project_flags = list(s.event_flags)
-            new_flags = any(now & ~before for now, before in zip(s.event_flags, self.project_flags))
-            self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
+            new_flags = bool(int.from_bytes(s.event_flags) & ~int.from_bytes(self.project_flags))
+            if new_flags:
+                self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
             token = (s.owned, s.badges, s.items, s.coins,
                      tuple(sorted((p.species, p.level, p.experience) for p in s.party)))
             if project['method'] == 'train':
@@ -2677,35 +2678,44 @@ class Collection:
                 self.activity_events.append(pin.gave_up(self.pin.label, decide.FAILURES.get(failure, failure)))
             self.pin = None
 
-    _partner_cache = [None, ()]
+    # The PC last sorted by partners_stored, and its rows by signature.
+    _partners = (None, {})
+
+    @staticmethod
+    def partners_stored(s):
+        """The key and row of each stored Pokémon that has a key, by the signature its key starts with.
+
+        Several planners ask for partners on each step, so the PC is sorted once until it changes.
+        """
+        pc = getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None)
+        kept, rows = Collection._partners
+        if None in pc or kept != pc:
+            rows = Collection._sort_partners(s)
+            try:
+                hash(pc)
+            except TypeError:
+                return rows
+            Collection._partners = pc, rows
+        return rows
+
+    @staticmethod
+    def _sort_partners(s):
+        from ..trade.preferences import identity
+        rows = {}
+        for mon in s.storage_entries():
+            key = identity(mon)
+            if key:
+                rows.setdefault(legacy(key), []).append((key, mon))
+        return rows
 
     @staticmethod
     def partner_matches(s, project):
-        """Every held copy of the project's trainee.
-
-        Several planners ask on each step and the answer reads the whole PC, so it is kept until
-        the party, the PC or the trainee changes. Callers get their own rows.
-        """
-        scoped = bool(project.get('scoped_partner'))
-        key = (tuple(s.party), getattr(s, 'stored_details', None), getattr(s, 'stored_pokemon', None),
-               project.get('trainee_key'), scoped, tuple(project['family']) if scoped else None,
-               project.get('trainee_nick') if scoped else None)
-        try:
-            hash(key)
-        except TypeError:
-            return Collection._partner_matches(s, project)
-        cache = Collection._partner_cache
-        if cache[0] != key:
-            cache[:] = [key, tuple(Collection._partner_matches(s, project))]
-        return [dict(row) for row in cache[1]]
-
-    @staticmethod
-    def _partner_matches(s, project):
+        """Every held copy of the project's trainee, in rows of the caller's own."""
         from ..trade.preferences import identity
         key = project.get('trainee_key')
-        rows = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party)
-                if same(identity(asdict(mon)), key)]
-        rows += [mon for mon in s.storage_entries() if same(identity(mon), key)]
+        rows = [dict(asdict(mon), party_index=i) for i, mon in enumerate(s.party) if same(identity(
+            {'trainer_id': mon.trainer_id, 'dvs': mon.dvs, 'species': mon.species}), key)]
+        rows += [dict(mon) for held, mon in Collection.partners_stored(s).get(legacy(key), ()) if same(held, key)]
         if project.get('scoped_partner'):
             rows = [mon for mon in rows if mon['species'] in project['family']]
             nick = project.get('trainee_nick')

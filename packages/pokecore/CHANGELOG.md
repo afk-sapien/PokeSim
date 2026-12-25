@@ -17,6 +17,8 @@
 - `gen2.ram` reads each memory block once per snapshot. The bag, storage, names, objects, flags and
   roamers of a snapshot stay the same objects until their own bytes change, as they do for the bag,
   active box, names and flags of `snapshot.read_fields`.
+- `shortcuts` reads the live stack in one call everywhere, and turns a Gen 2 screen into text with
+  fewer steps. The text and the screen names are the same.
 
 ### Added
 

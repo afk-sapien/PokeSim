@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 from dataclasses import replace
 
 import pytest
@@ -365,7 +366,6 @@ SPECIES = (7, 8, 9, 16, 17, 19, 43, 44, 45, 182, 133, 134, 135, 196, pcvalue.UNO
 def random_pc(seed):
     """A PC with evolution families, Unown letters, eggs, party, team, Keep, plan, stock, trade, request and
     trained rows, and the Inputs a release reads it with."""
-    from collections import Counter
     rng = random.Random(seed)
     # Some species are not held, so a copy of a later stage changes what its earlier stages keep.
     present = rng.sample(SPECIES, rng.randint(3, 10))
@@ -406,6 +406,91 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
         assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
     # The short way shares the base's rows and writes none of them.
     assert list(base) == before
+
+
+@pytest.mark.parametrize('seed', range(12))
+def test_a_changed_pc_is_rated_as_a_new_one(seed):
+    import copy
+    from dataclasses import fields
+    entries, inputs = random_pc(seed)
+    other, wanted = random_pc(seed + 100)
+    last = rate(entries, inputs)
+    before = copy.deepcopy(list(last))
+    boxed = next(index for index, entry in enumerate(entries) if entry.slot)
+    changed = [entries[:-1], entries[1:], [*entries, pcvalue.incoming(7, '#7', 5, dvs=SHINY)], entries[::-1], other, [],
+               [*entries[:boxed], replace(entries[boxed], level=101), *entries[boxed + 1:]],
+               [*entries[:boxed], replace(entries[boxed], egg=not entries[boxed].egg), *entries[boxed + 1:]]]
+    asks = [(rows, inputs) for rows in (entries, *changed)]
+    # Each input on its own, then the PC and every input at once.
+    asks += [(entries, replace(inputs, **{each.name: getattr(wanted, each.name)})) for each in fields(Inputs)]
+    asks += [(entries, replace(inputs, demand={8: 2})), (entries, replace(inputs, focus=frozenset({7, 19}))),
+             (entries, replace(inputs, wishes=Counter({16: 1}))), (entries, replace(inputs, evolutions={})),
+             (entries, replace(inputs, owned=None)), (other, wanted)]
+    for rows, asked in asks:
+        again, new = rate(rows, asked, last), rate(rows, asked)
+        assert list(again) == list(new) and again.inputs is asked
+        assert (again.copies, again.held, again.unrated) == (new.copies, new.held, new.unrated)
+        assert [again.needed(each) for each in range(1, 252)] == [new.needed(each) for each in range(1, 252)]
+        assert all(row.entry is entry for row, entry in zip(again, rows) if entry.slot)
+    assert list(last) == before
+
+
+def test_one_box_change_rates_one_species_again(monkeypatch):
+    # A Crystal hunt's catch moved one or two of its PC's 226 groups, and every group was rated again.
+    held = [mon(dex, (dex // 20, dex % 20), record=object()) for dex in range(1, 200)]
+    last = rate(held)
+    rated, work = [], pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: rated.append(list(entries)) or work(entries, *args))
+    caught = mon(60, (10, 0), level=30)
+    after = rate([*held, caught], last=last)
+    assert rated == [[held[59], caught]] and after[59].reason != last[59].reason
+    # A held item is no part of the value, but the rows hand out the Pokémon as it is now (Entry.record).
+    rated.clear()
+    item = replace(held[4], record=object())
+    assert rate([*held[:4], item, *held[5:]], last=last)[4].entry.record is item.record
+    assert rated == [[item]]
+
+
+def test_a_pc_that_could_not_be_rated_is_rated_whole_once_it_can():
+    from pokesim.rarity import RatingUnavailable
+
+    readable = []
+
+    def rarity(dex, dvs):
+        if not readable:
+            raise RatingUnavailable('The cartridge could not be read.')
+        return pcvalue.generic(dex, dvs)
+    held, inputs = [mon(16, (0, 0)), mon(16, (0, 1)), mon(17, (0, 2))], Inputs(rarity=rarity)
+    marked = rate(held, inputs)
+    readable.append(True)
+    whole = rate(held, inputs)
+    assert marked.unrated and list(rate(held, inputs, marked)) == list(whole) != list(marked)
+    readable.clear()
+    assert list(rate(held, Inputs(rarity=lambda dex, dvs: rarity(dex, dvs)), whole)) == list(marked)
+
+
+def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatch):
+    # A hunt weighs dozens of species against one rating, and each ask read every row's species again.
+    base = rate([mon(dex, (dex // 20, dex % 20)) for dex in range(1, 200)])
+    phantoms = [pcvalue.incoming(dex, f'#{dex}', 5, dvs=pcvalue.WORST_WILD) for dex in (16, 60, 120)]
+    base.adding(phantoms[:1])
+    read = []
+    monkeypatch.setattr(Entry, 'dex', property(lambda entry: read.append(entry) or entry.group[0]))
+    for phantom in phantoms[1:]:
+        read.clear()
+        base.adding([phantom])
+        assert len(read) < 20
+
+
+def test_the_owners_requests_are_found_without_ranking_the_rest(monkeypatch):
+    # Every catch test counts them, and a PC holds hundreds of copies and seldom a request.
+    base = rate([mon(16, (0, place), requested='release' if place in (3, 7) else '') for place in range(20)])
+    expected = [row for row in queue(base) if row.entry.requested]
+    ranked = []
+    rank = pcvalue._rank
+    monkeypatch.setattr(pcvalue, '_rank', lambda row: ranked.append(row) or rank(row))
+    assert pcvalue.requested(base) == expected and len(expected) == 2
+    assert len(ranked) == 2
 
 
 def test_one_more_copy_marks_every_row_when_the_pc_cannot_be_rated():
@@ -587,6 +672,29 @@ def test_the_release_bar_is_the_release_the_catch_adds():
     rows = added_release_pc()
     assert pcvalue.release_bar(rows, 2) == rows[2].rarity
     assert pcvalue.release_bar(rows, 1) == rows[1].rarity
+
+
+@pytest.mark.parametrize('ask', [pcvalue.pushes_out, pcvalue.release_bar, pcvalue.added_release])
+def test_a_catch_question_goes_through_the_pc_once(monkeypatch, ask):
+    rows, asked = added_release_pc(), []
+    may_go = pcvalue.may_go
+    monkeypatch.setattr(pcvalue, 'may_go', lambda row: asked.append(row.entry.slot) or may_go(row))
+    ask(rows, 2)
+    assert asked == [row.entry.slot for row in rows]
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_added_release_is_the_one_a_visit_for_one_less_leaves(seed):
+    rows = rate(*random_pc(seed))
+    counts = set()
+    for needed in range(-1, len(rows) + 2):
+        for active in (0, 1, None):
+            chosen = pcvalue.releases(rows, needed, active)
+            before = pcvalue.releases(rows, len(chosen) - 1, active)
+            left = [row for row in chosen if not any(row is other for other in before)]
+            assert left == [row for row in [pcvalue.added_release(rows, needed, active)] if row]
+            counts.add(len(left))
+    assert counts == {0, 1}
 
 
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():

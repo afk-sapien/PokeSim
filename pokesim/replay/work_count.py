@@ -22,8 +22,9 @@ import threading
 import time
 from types import SimpleNamespace
 
-PIECES = ('memory_decodes', 'snapshot_parts', 'observations_stored', 'goal_drafts', 'pc_ratings', 'partner_ratings',
-          'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
+# ``pc_ratings`` counts each species group rated and ``pc_rating_calls`` the times the rating was asked.
+PIECES = ('memory_decodes', 'snapshot_parts', 'observations_stored', 'goal_drafts', 'pc_ratings', 'pc_rating_calls',
+          'partner_ratings', 'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
           'database_commits')
 _CLOCKS = ('frame', 'playtime')
 _ADDRESS = re.compile(r' at 0x[0-9a-fA-F]+')
@@ -108,7 +109,6 @@ class WorkCount:
     def install(self, generation):
         """Wrap the work of ``generation``. Call it once the settings are installed and before the run starts."""
         from pokecore.trace import Recorder
-        import pokesim.pcvalue
         from pokesim.checkpoints import CheckpointStore
         from pokesim.goal_time import GoalTime
         from pokesim.planning.monitor import STAND_DOWNS, STOOD_DOWN
@@ -119,9 +119,7 @@ class WorkCount:
             self._first()
         self._stored_values()
         self._snapshot_parts()
-        # Both the whole PC's rating and the one that adds a few rows to it end here.
-        self._function(pokesim.pcvalue, '_rate', lambda answer, entries, inputs, needed: self.add(
-            'pc_ratings', (entries, inputs), frozenset(entry.group for entry in entries)))
+        self._ratings()
         self._method(CheckpointStore, 'write_checkpoint', lambda answer, store, state, metadata, *args, **kwargs:
                      self.add('save_descriptions', metadata))
         self._method(Recorder, 'begin', lambda answer, recorder, sink, state=None, **fields:
@@ -135,6 +133,21 @@ class WorkCount:
             if tracker.seen is not before:
                 self.add('stand_down_tables', [record.get(STOOD_DOWN), record.get(STAND_DOWNS)])
         GoalTime._stand_downs = built
+
+    def _ratings(self):
+        import pokesim.pcvalue
+
+        def rated(answer, entries, inputs, needed):
+            groups = defaultdict(list)
+            for entry in entries:
+                if not entry.egg:
+                    groups[entry.group].append(entry)
+            self.add('pc_rating_calls', (entries, inputs), frozenset(groups))
+            wanted = content(inputs)
+            for group, copies in groups.items():
+                self.add('pc_ratings', (copies, wanted, needed(group[0])), group)
+        # Both the whole PC's rating and the one that adds a few rows to it end here.
+        self._function(pokesim.pcvalue, '_rate', rated)
 
     def _stored_values(self):
         import pokesim.store
@@ -158,8 +171,7 @@ class WorkCount:
         self._function(pokesim.store_observe, '_move_returns', lambda answer, host, snapshot:
                        self.add('observations_stored', snapshot))
         self._method(Collection, 'pick', lambda answer, *args: self.add('goal_drafts', answer))
-        self._method(Collection, '_partner_matches', lambda answer, snapshot, project: self.add(
-            'partner_ratings', answer, repr(project.get('trainee_key'))))
+        self._method(Collection, '_sort_partners', lambda answer, snapshot: self.add('partner_ratings', answer))
         listed = [None]
 
         def edges(answer, navigator):

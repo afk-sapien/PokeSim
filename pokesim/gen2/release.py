@@ -215,12 +215,13 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None):
+          evolutions=None, last=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order. ``demand`` maps a species to the
     linked adventures missing it, which keeps that many copies and counts as trade demand. ``favor`` is
     the Favor shiny or Favor DVs setting, ``extra`` rows are rated after the PC and ``rarity``,
     ``team``, ``focus`` and ``evolutions`` are as in pcvalue.Inputs, rarity by the DV total when not
-    given. The snapshot's Pokédex is Inputs.owned, so a family keeps copies for its missing stages."""
+    given. The snapshot's Pokédex is Inputs.owned, so a family keeps copies for its missing stages.
+    ``last`` is an earlier rating, as in pcvalue.rate."""
     from collections import Counter
     from ..pcvalue import Inputs, rate
     from ..rarity import generic
@@ -228,7 +229,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
-                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned)))
+                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned)), last)
 
 
 def team_keys(party):
@@ -237,7 +238,7 @@ def team_keys(party):
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
 
 
-def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=()):
+def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
     """``rated`` with a running policy's own inputs: plan demand and partners, breeding stock, trade
     preferences, linked adventures, League reward marks and the owner's release requests.
 
@@ -257,7 +258,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
     return rated(snapshot, policy.demand, stock, preferences,
                  plan_partners(policy.collection), owners, marks, requested, names, focus=hunt_focus(policy.collection),
                  favor=favor, extra=extra, rarity=rarity(policy.data),
-                 team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data))
+                 team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
+                 last=last)
 
 
 def may_release(policy, snapshot, box, position):
@@ -302,15 +304,16 @@ def keeps_another(policy, snapshot, dex, level=5, dvs=None, gift=False):
     return found.keep
 
 
-def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0):
+def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, rated=None):
     """keeps_another's pcvalue.worth, whose reason says why a refused copy is left, with ``boxed`` party
     Pokémon counted as boxed already. Boxing one from the party takes a box slot and frees a party slot,
-    so the room a catch may fill stays as it was."""
+    so the room a catch may fill stays as it was. ``rated`` is this snapshot's rating, when the caller
+    holds it."""
     from .. import pcvalue
     owned = getattr(snapshot, 'owned', None)
     boxes = hasattr(snapshot, 'box_counts')
     # A catch before the Champion is not taken for its family alone (pcvalue.worth's story).
-    return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift), missing=owned is not None and dex not in owned,
+    return pcvalue.worth(_with_new(policy, snapshot, dex, level, dvs, gift, rated), missing=owned is not None and dex not in owned,
                          headroom=headroom(snapshot) - boxed if boxes else None,
                          active_box=getattr(snapshot, 'active_box', None), room=room(snapshot) if boxes else None,
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
@@ -356,19 +359,20 @@ def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
 def hunt_keeps(policy, snapshot):
     """keeps_worst_copy as a test of the species, and keeps_share with a ``share``, for every ask of one
     hunt scan (collection.hunt_wanted). The PC inputs are worked out at the first ask only. A deep Crystal
-    scan asked about 66 species, and each built rating_key again for the same snapshot."""
+    scan asked about 66 species, and each built rating_key again for the same snapshot. Each copy is added
+    to the rating those inputs hold, which needs no key."""
     from ..pcvalue import WORST_WILD
 
     @cache
     def pc():
         boxed, inputs = _hunt_pc(policy, snapshot)
-        return boxed, facts(policy).answer('hunt copy kept', inputs, dict)
+        return boxed, inputs[0], facts(policy).answer('hunt copy kept', inputs, dict)
 
     def keeps(dex, share=None):
-        boxed, kept = pc()
+        boxed, rated, kept = pc()
         if (dex, share) not in kept:
             dvs = WORST_WILD if share is None else families(policy.data).roll_within(dex, share)
-            kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed).keep
+            kept[dex, share] = catch_worth(policy, snapshot, dex, dvs=dvs, boxed=boxed, rated=rated).keep
         return kept[dex, share]
     return keeps
 
@@ -432,8 +436,9 @@ def reserve_allows(policy, snapshot, dex, dvs=None):
     return pcvalue.reserve_allows(_with_new(policy, snapshot, dex, dvs=dvs), room(snapshot), missing=True)
 
 
-def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
-    """The PC rated as the next release rates it, with one more copy of ``dex`` last.
+def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False, rated=None):
+    """The PC rated as the next release rates it, with one more copy of ``dex`` last, added to ``rated``
+    when the caller holds this snapshot's rating.
 
     The copy carries the group and origin release_rated will read once it is held (pcvalue.incoming). Crystal's caught data marks
     a gift, while a catch and a hatched egg carry their map. Gold and Silver keep no caught data, so
@@ -444,6 +449,8 @@ def _with_new(policy, snapshot, dex, level=5, dvs=None, gift=False):
     names = getattr(policy.data, 'species', {})
     phantom = incoming(dex, names.get(dex, {}).get('name', '?'), level, dvs=dvs,
                        gift=gift and getattr(policy.data, 'game', '') == 'crystal')
+    if rated is not None:
+        return rated.adding((phantom,))
     return (policy.pc_rated(snapshot, extra=(phantom,)) if hasattr(policy, 'pc_rated')
             else release_rated(policy, snapshot, extra=(phantom,)))
 

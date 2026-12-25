@@ -330,6 +330,23 @@ def test_a_refused_withdrawal_moves_the_kept_pick_past_the_stood_down_spare():
     assert (second.action, second.detail) == (fresh.action, fresh.detail) != ('unequip', first.detail)
 
 
+def test_only_a_spare_standing_down_drops_the_kept_pick(monkeypatch):
+    from pokesim.gen2.standdown import monitor, stand_down
+    policy = kept_units()
+    berry = mon(3, held_item=BERRY)
+    view = snapshot([BEST, berry], PARTY)
+    kept = policy.storage_units(view)
+    for species in range(1, 60):
+        stand_down(policy, f'hunt:{species}')
+    tracker = monitor(policy)
+    asked, standing = [], tracker.standing_down
+    monkeypatch.setattr(type(tracker), 'standing_down', lambda self, key, now: asked.append(key) or standing(key, now))
+    assert policy.storage_units(view) is kept and not asked, 'a hunt that stands down says nothing about the PC'
+    stand_down(policy, ledger.unequip_key(berry))
+    fresh = policy.storage_units(view)
+    assert fresh is not kept and asked
+
+
 def test_a_full_balls_pocket_moves_the_kept_pick_off_a_ball_holder():
     BALL = 5
     policy = kept_units()

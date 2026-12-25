@@ -48,6 +48,9 @@ class Regions:
         self.data = data
         self.cache = {}
         self.live = {}
+        # How often a grid changed, and what the unloaded maps were last drawn from (world.update).
+        self.changes = 0
+        self.drawn_from = None
         self.cleared_rocks = {}
         self.solids = {}
         self.slides = {}
@@ -91,6 +94,7 @@ class Regions:
     def observe(self, mid, grid):
         previous = self.live.get(mid, self.data.maps[mid]['collision'])
         if previous != grid:
+            self.changes += 1
             self.cache = {key: value for key, value in self.cache.items() if key[0] != mid}
             self.searches = {}
             self.forget_edges(mid)

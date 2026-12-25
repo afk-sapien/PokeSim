@@ -240,12 +240,24 @@ class Rating(list):
     def __init__(self, rows, inputs, copies, needed, held, unrated=False):
         super().__init__(rows)
         self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
-        # Each Unown letter keeps its own copies, so a trade may give one only past its letter's own, and
-        # the letter holding the most counts. All letters together left a peer's hunt shut with one A and
-        # one B held. The hunts ask for each species they weigh, so this is counted once.
-        self.fullest = Counter()
-        for (dex, _), count in copies.items():
-            self.fullest[dex] = max(self.fullest[dex], count)
+
+    @cached_property
+    def fullest(self):
+        """The copies held of each species. Each Unown letter keeps its own copies, so a trade may give one
+        only past its letter's own, and the letter holding the most counts. All letters together left a
+        peer's hunt shut with one A and one B held."""
+        fullest = Counter()
+        for (dex, _), count in self.copies.items():
+            fullest[dex] = max(fullest[dex], count)
+        return fullest
+
+    @cached_property
+    def places(self):
+        """The places of each group's rows, for the many species one hunt adds to the same rating."""
+        places = defaultdict(list)
+        for place, row in enumerate(self):
+            places[row.entry.group].append(place)
+        return places
 
     def short(self, dex):
         """How many more copies of ``dex`` the PC keeps whatever their rank. A hunt for a copy a linked
@@ -257,11 +269,14 @@ class Rating(list):
         species it weighs. A copy changes only its own group and, through family_need, the copies its earlier
         stages keep, so only those groups are rated again, and with no rarity every row is marked (rate)."""
         extra = list(extra)
-        held = self.held + Counter(entry.dex for entry in extra if not entry.egg)
+        copies, held = self.copies.copy(), self.held.copy()
+        copies.update(entry.group for entry in extra if not entry.egg)
+        held.update(entry.dex for entry in extra if not entry.egg)
         needed = copies_needed(held, self.inputs)
         moved = {dex for dex in self.earlier_stages({entry.dex for entry in extra}) if needed(dex) != self.needed(dex)}
         groups = {entry.group for entry in extra}
-        places = [place for place, row in enumerate(self) if row.entry.group in groups or row.entry.dex in moved]
+        places = sorted(place for group, found in self.places.items() if group in groups or group[0] in moved
+                        for place in found)
         try:
             if self.unrated:
                 raise RatingUnavailable
@@ -271,7 +286,7 @@ class Rating(list):
         rows = [*self, *fresh[len(places):]]
         for place, row in zip(places, fresh):
             rows[place] = row
-        return Rating(rows, self.inputs, self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+        return Rating(rows, self.inputs, copies, needed, held)
 
     @cached_property
     def before(self):
@@ -291,9 +306,30 @@ class Rating(list):
             todo += new
         return found
 
+    def standing(self, entries, inputs, needed):
+        """The rows of each group that ``entries`` and ``inputs`` rate as this rating did, by group. The rows
+        hand out Entry.record, which holds more than the value reads, so a changed record counts too."""
+        if self.unrated or (inputs.rarity, inputs.favor) != (self.inputs.rarity, self.inputs.favor):
+            return {}
+        before, now = defaultdict(list), defaultdict(list)
+        for row in self:
+            if not row.entry.egg:
+                before[row.entry.group].append(row)
+        for entry in entries:
+            if not entry.egg:
+                now[entry.group].append(entry)
+        wants = lambda inputs, dex: (inputs.demand.get(dex), inputs.wishes.get(dex), dex in inputs.focus)  # noqa: E731
+        team = {dex for dex, _ in inputs.team ^ self.inputs.team}
+        return {group: before[group] for group, copies in now.items()
+                if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
+                and wants(inputs, group[0]) == wants(self.inputs, group[0])
+                and all(entry.record is row.entry.record and entry == row.entry
+                        for entry, row in zip(copies, before[group]))}
 
-def rate(entries, inputs=Inputs()):
+
+def rate(entries, inputs=Inputs(), last=None):
     """Score every Pokémon and mark which ones may go. Returns Rated rows in the order given, as a Rating.
+    With ``last``, an earlier Rating, only the groups that changed since are rated again (standing).
 
     When ``inputs.rarity`` raises RatingUnavailable, every row is a floor marked UNRATED, so only an
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
@@ -302,7 +338,10 @@ def rate(entries, inputs=Inputs()):
     held = Counter(entry.dex for entry in entries if not entry.egg)
     needed = copies_needed(held, inputs)
     try:
-        return Rating(_rate(entries, inputs, needed), inputs, copies, needed, held)
+        kept = {} if last is None else {group: iter(rows) for group, rows in last.standing(entries, inputs, needed).items()}
+        fresh = iter(_rate([entry for entry in entries if entry.egg or entry.group not in kept], inputs, needed))
+        return Rating([next(fresh if entry.egg else kept.get(entry.group, fresh)) for entry in entries],
+                      inputs, copies, needed, held)
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)
@@ -691,9 +730,7 @@ def added_release(rows, needed, active_box=None):
     the ``needed``-th lowest in value, or the highest of fewer when the PC holds fewer that may go, and
     None when it holds none. The ones before it go whatever is caught, so a catch is charged with this
     one alone (pushes_out, release_bar)."""
-    chosen = releases(rows, needed, active_box) if needed > 0 else []
-    before = {id(row) for row in releases(rows, len(chosen) - 1, active_box)}
-    return next((row for row in chosen if id(row) not in before), None)
+    return next(reversed(lowest(rows, needed, active_box)), None)
 
 
 def pushes_out(rows, needed, active_box=None):
@@ -701,13 +738,10 @@ def pushes_out(rows, needed, active_box=None):
     or adds a release (added_release) it may not go for (may_go_for). A ready trade's give, a copy with
     a plan role (collection.catch_worth), is handed over at once, so the release it adds pays for the
     Pokémon the trade brings and its own rarity is not compared."""
-    if needed <= 0:
-        return False
-    new = rows[-1]
-    if any(row is new for row in releases(rows, needed, active_box)):
+    new, chosen = rows[-1], lowest(rows, needed, active_box)
+    if any(row is new for row in chosen):
         return True
-    added = added_release(rows, needed, active_box)
-    return added is not None and not may_go_for(added, None if new.entry.role else new.rarity)
+    return bool(chosen) and not may_go_for(chosen[-1], None if new.entry.role else new.rarity)
 
 
 def release_bar(rows, needed, active_box=None):
@@ -742,7 +776,7 @@ def queue(rated):
 
 def requested(rated):
     """The owner's release requests a release may take, in release order. Each one starts a PC visit."""
-    return [row for row in queue(rated) if row.entry.requested]
+    return queue(row for row in rated if row.entry.requested)
 
 
 def refill_takes(row, headroom):
@@ -754,22 +788,31 @@ def refill_takes(row, headroom):
     return bool(row.entry.requested) or row.status != 'kept' or bool(box_wanted(headroom, False))
 
 
-def releases(rated, needed, active_box=None, kept=None):
-    """The ``needed`` lowest-value releases, ordered for one PC visit.
+def lowest(rated, needed, active_box=None):
+    """The ``needed`` lowest in value of the rows that may go, lowest first.
 
     The lowest score goes first, of any species and in any box, since a release cannot be undone and
     a box change only costs frames. Only copies with the same score choose by box: the open box first,
-    then the box holding the most of them. The visit takes the owner's requests first, then
-    the open box, then the box holding the most of the chosen ones. With ``kept`` set, copies kept for
-    a plan, its family or a linked adventure fill only what is left of ``kept`` after the spares and
-    requests (refill_takes).
+    then the box holding the most of them.
     """
-    candidates = list(filter(may_go, rated))
-    tier = lambda row: (not row.entry.requested, ORDER.get(row.status, 0), row.score)  # noqa: E731
-    per_tier = Counter((tier(row), row.entry.slot[0]) for row in candidates)
-    order = lambda row: (tier(row), row.entry.slot[0] != active_box, -per_tier[tier(row), row.entry.slot[0]],  # noqa: E731
-                         _rank(row), row.entry.slot)
-    chosen = sorted(candidates, key=order)[:max(needed, 0)]
+    if needed <= 0:
+        return []
+    candidates = [((not row.entry.requested, ORDER.get(row.status, 0), row.score), row.entry.slot[0], row)
+                  for row in rated if may_go(row)]
+    per_tier = Counter((tier, box) for tier, box, _ in candidates)
+    candidates.sort(key=lambda found: (found[0], found[1] != active_box, -per_tier[found[:2]],
+                                       _rank(found[2]), found[2].entry.slot))
+    return [row for _, _, row in candidates[:needed]]
+
+
+def releases(rated, needed, active_box=None, kept=None):
+    """The ``needed`` lowest-value releases (lowest), ordered for one PC visit.
+
+    The visit takes the owner's requests first, then the open box, then the box holding the most of
+    the chosen ones. With ``kept`` set, copies kept for a plan, its family or a linked adventure fill
+    only what is left of ``kept`` after the spares and requests (refill_takes).
+    """
+    chosen = lowest(rated, needed, active_box)
     if kept is not None:
         free = [row for row in chosen if row.entry.requested or row.status != 'kept']
         held = [row for row in chosen if not row.entry.requested and row.status == 'kept']

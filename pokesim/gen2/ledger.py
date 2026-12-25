@@ -395,8 +395,11 @@ def box_units(policy, snapshot, allowed=lambda mon: True):
     return [replace(unit, value=unit.value + dearest - cheapest + 1) if unit.key in shinies else unit for unit in rows]
 
 
+UNEQUIP = 'unequip:'
+
+
 def unequip_key(mon):
-    return 'unequip:' + str(member(mon))
+    return UNEQUIP + str(member(mon))
 
 
 def unequip_step(policy, snapshot):
