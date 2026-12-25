@@ -240,12 +240,24 @@ class Rating(list):
     def __init__(self, rows, inputs, copies, needed, held, unrated=False):
         super().__init__(rows)
         self.inputs, self.copies, self.needed, self.held, self.unrated = inputs, copies, needed, held, unrated
-        # Each Unown letter keeps its own copies, so a trade may give one only past its letter's own, and
-        # the letter holding the most counts. All letters together left a peer's hunt shut with one A and
-        # one B held. The hunts ask for each species they weigh, so this is counted once.
-        self.fullest = Counter()
-        for (dex, _), count in copies.items():
-            self.fullest[dex] = max(self.fullest[dex], count)
+
+    @cached_property
+    def fullest(self):
+        """The copies held of each species. Each Unown letter keeps its own copies, so a trade may give one
+        only past its letter's own, and the letter holding the most counts. All letters together left a
+        peer's hunt shut with one A and one B held."""
+        fullest = Counter()
+        for (dex, _), count in self.copies.items():
+            fullest[dex] = max(fullest[dex], count)
+        return fullest
+
+    @cached_property
+    def places(self):
+        """The places of each group's rows, for the many species one hunt adds to the same rating."""
+        places = defaultdict(list)
+        for place, row in enumerate(self):
+            places[row.entry.group].append(place)
+        return places
 
     def short(self, dex):
         """How many more copies of ``dex`` the PC keeps whatever their rank. A hunt for a copy a linked
@@ -257,11 +269,14 @@ class Rating(list):
         species it weighs. A copy changes only its own group and, through family_need, the copies its earlier
         stages keep, so only those groups are rated again, and with no rarity every row is marked (rate)."""
         extra = list(extra)
-        held = self.held + Counter(entry.dex for entry in extra if not entry.egg)
+        copies, held = self.copies.copy(), self.held.copy()
+        copies.update(entry.group for entry in extra if not entry.egg)
+        held.update(entry.dex for entry in extra if not entry.egg)
         needed = copies_needed(held, self.inputs)
         moved = {dex for dex in self.earlier_stages({entry.dex for entry in extra}) if needed(dex) != self.needed(dex)}
         groups = {entry.group for entry in extra}
-        places = [place for place, row in enumerate(self) if row.entry.group in groups or row.entry.dex in moved]
+        places = sorted(place for group, found in self.places.items() if group in groups or group[0] in moved
+                        for place in found)
         try:
             if self.unrated:
                 raise RatingUnavailable
@@ -271,7 +286,7 @@ class Rating(list):
         rows = [*self, *fresh[len(places):]]
         for place, row in zip(places, fresh):
             rows[place] = row
-        return Rating(rows, self.inputs, self.copies + Counter(entry.group for entry in extra if not entry.egg), needed, held)
+        return Rating(rows, self.inputs, copies, needed, held)
 
     @cached_property
     def before(self):
@@ -742,7 +757,7 @@ def queue(rated):
 
 def requested(rated):
     """The owner's release requests a release may take, in release order. Each one starts a PC visit."""
-    return [row for row in queue(rated) if row.entry.requested]
+    return queue(row for row in rated if row.entry.requested)
 
 
 def refill_takes(row, headroom):

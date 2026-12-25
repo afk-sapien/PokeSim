@@ -408,6 +408,30 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
     assert list(base) == before
 
 
+def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatch):
+    # A hunt weighs dozens of species against one rating, and each ask read every row's species again.
+    base = rate([mon(dex, (dex // 20, dex % 20)) for dex in range(1, 200)])
+    phantoms = [pcvalue.incoming(dex, f'#{dex}', 5, dvs=pcvalue.WORST_WILD) for dex in (16, 60, 120)]
+    base.adding(phantoms[:1])
+    read = []
+    monkeypatch.setattr(Entry, 'dex', property(lambda entry: read.append(entry) or entry.group[0]))
+    for phantom in phantoms[1:]:
+        read.clear()
+        base.adding([phantom])
+        assert len(read) < 20
+
+
+def test_the_owners_requests_are_found_without_ranking_the_rest(monkeypatch):
+    # Every catch test counts them, and a PC holds hundreds of copies and seldom a request.
+    base = rate([mon(16, (0, place), requested='release' if place in (3, 7) else '') for place in range(20)])
+    expected = [row for row in queue(base) if row.entry.requested]
+    ranked = []
+    rank = pcvalue._rank
+    monkeypatch.setattr(pcvalue, '_rank', lambda row: ranked.append(row) or rank(row))
+    assert pcvalue.requested(base) == expected and len(expected) == 2
+    assert len(ranked) == 2
+
+
 def test_one_more_copy_marks_every_row_when_the_pc_cannot_be_rated():
     from pokesim.rarity import RatingUnavailable
 
