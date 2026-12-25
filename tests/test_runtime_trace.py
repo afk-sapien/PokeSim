@@ -1,5 +1,6 @@
 """An adventure's trace folder: segments per autosave, pruning, and failures that never stop a game."""
 import gzip
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from pokecore import trace as core  # noqa: E402
 from pokecore.emulator import Emulator, demo_rom  # noqa: E402
 
 from pokesim import config  # noqa: E402
+from pokesim.checkpoints import CheckpointStore  # noqa: E402
 from pokesim.planning.decide import NO_ROUTE, STUCK  # noqa: E402
 from pokesim.planning.pin import Pin  # noqa: E402
 from pokesim.runtime import capture, trace  # noqa: E402
@@ -41,18 +43,39 @@ def test_a_segment_links_its_autosave_as_the_start_state(tmp_path, tracer, game)
     state = game.save()
     kept = tmp_path / 'auto-v1-5.state'
     kept.write_bytes(state)
+    kept.with_suffix('.json').write_text('{"frame": 0}')
     assert tracer.begin('auto-v1-5', state, {'frame': 0}, kept=kept)
     start = tracer.folder / 'auto-v1-5' / f'{core.digest(state)}.state'
     assert os.path.samefile(start, kept)
+    # The save's manifest is linked beside it, not written into the header a second time.
+    assert os.path.samefile(start.with_suffix('.json'), kept.with_suffix('.json'))
     read = records(tracer, 'auto-v1-5')
-    assert read.header['manifest'] == {'frame': 0} and read.header['seeds'] == {'adventure': 'seed'}
+    assert 'manifest' not in read.header and read.header['seeds'] == {'adventure': 'seed'}
     assert read.state(read.header['state_sha256']) == state
+
+
+def test_a_segment_keeps_its_manifest_after_the_save_is_replaced(tmp_path, tracer, game):
+    store = CheckpointStore(tmp_path)
+    kept = store.write_checkpoint(game.save(), {'frame': 0}, name='auto-v1-5.state')
+    assert tracer.begin('auto-v1-5', game.save(), {'frame': 0}, kept=kept)
+    store.write_checkpoint(b'later', {'frame': 9}, name='auto-v1-5.state')
+    [linked] = (tracer.folder / 'auto-v1-5').glob('*.json')
+    assert json.loads(linked.read_text())['frame'] == 0
+
+
+def test_a_segment_whose_manifest_cannot_be_linked_carries_it_in_its_header(tmp_path, tracer, game):
+    state = game.save()
+    kept = tmp_path / 'auto-v1-5.state'
+    kept.write_bytes(state)
+    assert tracer.begin('auto-v1-5', state, {'frame': 0}, kept=kept)
+    assert records(tracer, 'auto-v1-5').header['manifest'] == {'frame': 0}
 
 
 def test_a_segment_with_no_autosave_keeps_its_own_start_state(tracer, game):
     assert tracer.ensure(lambda: {'frame': 0})
     assert tracer.name.startswith('start-')
     read = records(tracer, tracer.name)
+    assert read.header['manifest'] == {'frame': 0}
     assert read.state(read.header['state_sha256']) == game.save()
 
 

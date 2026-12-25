@@ -25,6 +25,25 @@ def test_saved_navigation_round_trips_without_one_list_per_tile():
     assert again.edges == nav.edges and again.visits == nav.visits
 
 
+def test_the_saved_edges_are_listed_again_only_after_an_edge_changed():
+    nav = _learned()
+    town = MAPS['PALLET_TOWN']
+    first = nav.state_dict()['edge_cells']
+    # A step over a known edge adds a visit and no edge.
+    nav.edges[(town, 4, 5)]['right'] = (town, 5, 5)
+    nav.visits[(town, 4, 5)] += 1
+    saved = nav.state_dict()
+    assert saved['edge_cells'] is first and saved['visit_cells'] != _learned().state_dict()['visit_cells']
+    for edit in (lambda: nav.edges[(town, 4, 5)].pop('down'),
+                 lambda: nav.edges.setdefault((town, 9, 5), {}).update(right=(town, 10, 5)),
+                 lambda: setattr(nav, 'edges', {(town, 2, 5): {'right': (town, 3, 5)}}),
+                 lambda: setattr(nav, 'edges', {})):
+        edit()
+        again = Navigator()
+        again.load_state_dict(json.loads(json.dumps(nav.state_dict())))
+        assert again.edges == nav.edges
+
+
 def test_older_nested_saves_still_load():
     nav = _learned()
     town = MAPS['PALLET_TOWN']

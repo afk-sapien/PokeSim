@@ -256,8 +256,9 @@ class Tracer:
 
     def begin(self, name, state, manifest, kept=None, pin=None):
         """Begin a segment named ``name`` from ``state``. ``kept`` is a file holding those bytes, linked
-        in as the start state instead of a second copy. ``pin`` is the pin in force (``pin_state``), which
-        the header carries since no save keeps it. Returns whether the segment began."""
+        in as the start state instead of a second copy. Its manifest beside it is linked too, and the header
+        carries ``manifest`` only when there is no such file. ``pin`` is the pin in force (``pin_state``),
+        which the header carries since no save keeps it. Returns whether the segment began."""
         recorder = self.recorder
         if recorder is None:
             return False
@@ -273,11 +274,14 @@ class Tracer:
                     if Path(kept).stat().st_size == len(state):
                         os.link(kept, start)
                         linked = True
+                        os.link(Path(kept).with_suffix('.json'), start.with_suffix('.json'))
             found = self.seeds() if callable(self.seeds) else self.seeds
             # A segment with no pin keeps the header it had before pins were logged.
             held = {} if pin is None else {'pin': pin}
+            if not start.with_suffix('.json').exists():
+                held['manifest'] = manifest
             recorder.begin(_Segment(folder / SEGMENT, keep_start=not linked), state, previous_head=previous,
-                           generation=self.generation, build=build_info(), seeds=found, manifest=manifest, **held)
+                           generation=self.generation, build=build_info(), seeds=found, **held)
         except Exception:
             # A begin that fails part way must not leave records going to a half-made segment.
             recorder.close()
