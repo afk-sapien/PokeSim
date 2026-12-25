@@ -501,7 +501,7 @@ class EmulatorBase:
         return 0, 0
 
     def _foe_leaves(self, snapshot):
-        """Whether the wild foe knows a move that ends a wild battle."""
+        """Whether the wild foe often flees or knows a move that ends a wild battle."""
         return False
 
     def _foe_hp(self, snapshot):
@@ -552,6 +552,10 @@ class EmulatorBase:
         if not why or caught or getattr(self, '_shiny_reported', False) or not watch['began']:
             return bool(why)
         self._shiny_reported = True
+        met_with = sum(watch['balls'])
+        if why == 'no balls' and met_with:
+            # The bag was not empty when the shiny was met, so this battle threw every ball.
+            why = 'the only ball thrown' if met_with == 1 else f'all {met_with} balls thrown'
         self._write_shiny_miss(snapshot, watch, why, f'It could not be caught: {why}. The adventure ran from it.')
         return True
 
@@ -593,9 +597,9 @@ class EmulatorBase:
         if self._catches() != watch['catches']:
             return
         if watch['leaves']:
-            why, sentence = 'it knows a move that ends the battle', ('The battle ended with no catch, no knockout of '
-                                                                    'the foe and no run by the player, and it knows a '
-                                                                    'move that ends the battle.')
+            why = 'it can leave a battle on its own'
+            sentence = ('The battle ended with no catch, no knockout of the foe and no run by the player, and it '
+                        'often flees or knows a move that ends the battle.')
         else:
             why = 'the battle ended with no catch, no knockout and no run'
             sentence = 'The battle ended with no catch, no knockout of the foe and no run by the player.'

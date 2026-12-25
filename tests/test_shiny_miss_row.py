@@ -15,7 +15,7 @@ import pytest
 
 from pokecore.gen1 import W_ENEMY_MON
 
-LEFT = 'it knows a move that ends the battle'
+LEFT = 'it can leave a battle on its own'
 QUIET = 'the battle ended with no catch, no knockout and no run'
 
 
@@ -120,6 +120,20 @@ def test_the_row_names_the_balls_by_class_when_met_and_the_battle():
     assert event.title == 'Shiny Pikachu could not be caught: only the Master Ball, kept for a legendary'
     assert 'Bag when met: 0 balls and 1 Master Ball.' in event.body
     assert 'Battle id 4321.' in event.body
+
+
+@pytest.mark.parametrize('thrown,reason', [(1, 'the only ball thrown'), (4, 'all 4 balls thrown')])
+def test_gen1_a_bag_the_battle_emptied_names_the_balls_thrown(thrown, reason):
+    # The row said "no balls" beside a bag that held 24 when the shiny was met.
+    from pokesim.strategy_data import ITEMS
+    emu = gen1_emulator()
+    met = shiny(items=((ITEMS['POKE_BALL'], thrown),))
+    emu._report_missed_shiny(begin(met))
+    assert not emu._report_missed_shiny(met)
+    assert emu._report_missed_shiny(replace(met, frame=met.frame + 600, items=()))
+    event, = rows(emu)
+    assert event.title == f'Shiny Pikachu could not be caught: {reason}'
+    assert f'It could not be caught: {reason}.' in event.body
 
 
 def test_a_battle_that_wrote_a_catch_writes_no_miss_row():
@@ -295,7 +309,7 @@ def gen2_met(data):
     emu.data, emu.tracker = data, SimpleNamespace(caught=0)
     emu.policy = Policy(data)
     emu.policy.reads = SimpleNamespace(battle=SimpleNamespace(battle_type=0),
-                                       enemy=SimpleNamespace(moves=(ends, 33, 0, 0)))
+                                       enemy=SimpleNamespace(species=1, status=0, moves=(ends, 33, 0, 0)))
     met = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=1, enemy_hp=60, frame=7000, battle_type=0,
                           bug_contest=False, all_fainted=False, pockets={'balls': [(data.items['ULTRA_BALL'], 3)]},
                           map=data.map_ids['ROUTE_34'], x=5, y=5)
@@ -321,6 +335,22 @@ def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data):
     event, = gen2_rows(emu)
     assert event.title.endswith(f'could not be caught: {LEFT}')
     assert 'Bag when met: 3 balls and 0 Master Balls.' in event.body and 'Battle id 7000.' in event.body
+
+
+@pytest.mark.parametrize('held,reason', [(3, 'all 3 balls thrown'), (0, 'no balls')])
+def test_gen2_only_a_bag_empty_from_the_start_says_no_balls(real_data, held, reason):
+    emu, met = gen2_met(real_data)
+    # The next shiny, met with the balls of the case, and the same battle once the bag is empty.
+    emu._report_missed_shiny(later(met, 600, in_battle=0, enemy_shiny=False))
+    emu._report_missed_shiny(later(met, 660, in_battle=0, enemy_shiny=False, x=6))
+    emu._event.reset_mock()
+    ball = real_data.items['ULTRA_BALL']
+    emu.policy.shiny_missed = None if held else 'no balls'
+    emu._report_missed_shiny(later(met, 1200, pockets={'balls': [(ball, held)] if held else []}))
+    emu.policy.shiny_missed = 'no balls'
+    assert emu._report_missed_shiny(later(met, 1800, pockets={'balls': []}))
+    event, = gen2_rows(emu)
+    assert event.title.endswith(f'could not be caught: {reason}')
 
 
 def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(real_data):

@@ -1,5 +1,5 @@
-"""A wild catch target that leaves a Red, Blue or Yellow battle uncaught while balls are still in the bag logs
-one line: how the battle ended, the hunt that met it, the balls thrown and the balls left by class, and
+"""A wild catch target that leaves a Red, Blue or Yellow battle uncaught when the bag held balls at its start
+logs one line: how the battle ended, the hunt that met it, the balls thrown and the balls left by class, and
 nothing that names the target. A target the PC refuses, a hunt's or not, logs one line with the class of the
 refusal, the hunt, the species and the roll."""
 import logging
@@ -69,6 +69,17 @@ def test_a_target_that_faints_flees_or_is_run_from_logs_one_line(caplog):
     assert ': fled, ' in end(watch)
     # Nothing in it names the target.
     assert SPECIES[0x99]['name'].lower() not in line.lower()
+
+
+def test_a_battle_that_empties_the_bag_logs_the_line_and_a_bag_empty_from_the_start_does_not():
+    potions = BAG[2:]
+    watch = CatchWatch()
+    battle(watch, 'item', 'run')
+    assert end(watch, items=potions) == (
+        'A wild catch target left the battle uncaught: ran, fish hunt, 7 balls thrown, '
+        'balls left poke 0, great 0, ultra 0, master 0')
+    battle(watch, 'fight', 'run', items=potions)
+    assert end(watch, items=potions) is None
 
 
 def test_the_battle_wants_the_foe_while_its_latest_decision_is_a_catch():
@@ -157,12 +168,13 @@ def test_a_catch_the_catch_rule_would_leave_anyway_is_no_limit(monkeypatch):
     assert not policy.catch_watch.battle['limit']
 
 
-def test_a_catch_an_empty_bag_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
+def test_a_catch_a_wipe_or_a_battle_with_no_catch_rule_logs_nothing():
     watch = CatchWatch()
     battle(watch, 'item')
     assert end(watch, boxed=4) is None
+    # The last ball in the bag can be the one that caught it.
     battle(watch, 'item')
-    assert end(watch, items=((ITEMS['POTION'], 3),)) is None
+    assert end(watch, boxed=4, items=BAG[2:]) is None
     battle(watch, 'fight')
     watch.observe(snap(party=(mon(hp=0),), in_battle=1, items=BAG, box_counts=(3,)), memory(30))
     assert end(watch) is None
