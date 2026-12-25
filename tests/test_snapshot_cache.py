@@ -142,6 +142,33 @@ def test_a_decode_with_unchanged_boxes_reads_work_ram_and_each_box_bank_once():
     assert len(reads) == 3, reads
 
 
+@pytest.mark.parametrize('box', [1, 7])
+def test_boxes_written_during_a_decode_are_not_kept_for_the_bytes_before_the_write(box):
+    class Torn(Memory):
+        """Another writer changes a box right after the decode has read both box banks."""
+        bank_reads = None
+
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            if isinstance(key, tuple) and self.bank_reads is not None:
+                self.bank_reads += 1
+                if self.bank_reads == 2:
+                    self.bank_reads = None
+                    boxes.write_slot(self, box, 1, entry(41, 50))
+            return value
+
+    memory = populate(Torn(), contents=((3, 148, 30),))
+    flat, banks = bytes(memory.flat), {bank: bytes(raw) for bank, raw in memory.banks.items()}
+    regions.clear_region_cache()
+    memory.bank_reads = 0
+    ram.read_snapshot(memory, 1)
+    assert memory.bank_reads is None, 'the write never happened'
+    memory.flat[:] = flat
+    for bank, raw in banks.items():
+        memory.banks[bank][:] = raw
+    assert [(mon.box, mon.species) for mon in ram.read_snapshot(memory, 2).stored_details] == [(2, 148)]
+
+
 def test_storage_rows_are_independent_and_match_dataclass_serialization():
     from dataclasses import asdict
     memory = populate(Memory(), contents=((1, 148, 30),))

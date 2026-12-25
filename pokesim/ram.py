@@ -37,6 +37,7 @@ from pokecore.gen1 import (
     BOX_CAPACITY as BOX_CAPACITY,
     BOX_COUNT as BOX_COUNT,
     BOX_DATA_SIZE as BOX_DATA_SIZE,
+    S_BOXES as S_BOXES,
     W_TOGGLE_OBJECT_FLAGS as W_TOGGLE_OBJECT_FLAGS,
     W_EVENT_FLAGS as W_EVENT_FLAGS,
     W_STATUS_FLAGS1 as W_STATUS_FLAGS1,
@@ -420,7 +421,23 @@ def _decode_storage_box(box, structs, names, yellow):
             tuple((box, position) for position in gen1_unlisted(names, len(structs) // 33, yellow)))
 
 
-def _read_storage(mem, counts=None):
+class _ReadBoxes:
+    """Work RAM and the box banks as read once, for a decode that must not read the machine again."""
+
+    def __init__(self, wram, banks):
+        self.wram, self.banks = wram, banks
+
+    def __getitem__(self, key):
+        if not isinstance(key, tuple):
+            return self.wram[key]
+        if self.banks is None:
+            raise TypeError('This memory has no cartridge RAM banks')
+        bank, key = key
+        raw = self.banks[bank - 2]
+        return raw[key.start - S_BOXES:key.stop - S_BOXES] if isinstance(key, slice) else raw[key - S_BOXES]
+
+
+def _read_storage(mem, counts=None, yellow=None):
     """Stored Pokémon, their (box, species, level, nick) rows, and the (box, position) pairs the PC
     list cannot reach without the stack pointer.
 
@@ -430,7 +447,8 @@ def _read_storage(mem, counts=None):
     """
     from .strategy_data import MOVES as MOVE_DATA
     from .yellow import YellowMemory
-    yellow = isinstance(mem, YellowMemory)
+    if yellow is None:
+        yellow = isinstance(mem, YellowMemory)
     stored, rows, unlisted = [], [], []
     for record in read_box_records(mem, counts):
         mons, box_rows, box_unlisted = region(
@@ -442,11 +460,11 @@ def _read_storage(mem, counts=None):
     return tuple(stored), tuple(rows), tuple(unlisted)
 
 
-def _storage(mem):
+def _storage(mem, yellow):
     """The box counts, then what _read_storage gives. A count, row or unlisted slot that comes out the same
     stays the same object."""
     counts = read_box_counts(mem)
-    stored, rows, unlisted = _read_storage(mem, counts)
+    stored, rows, unlisted = _read_storage(mem, counts, yellow)
     return (region('gen1 counts', counts, None, lambda: counts), stored,
             region('gen1 rows', rows, None, lambda: rows), region('gen1 unlisted', unlisted, None, lambda: unlisted))
 
@@ -558,8 +576,10 @@ def _decode_snapshot(mem, frame: int) -> Snapshot:
     decoded = read_fields(wram, party=False)
     decoded['party'] = _read_party(mem, wram, MOVE_DATA, frame, decoded['in_battle'])
     yellow = isinstance(mem, YellowMemory)
-    boxes_raw = (yellow, wram[W_CURRENT_BOX], wram[W_BOX_COUNT:W_BOX_COUNT + BOX_DATA_SIZE], box_banks(mem))
-    box_counts, stored, rows, unlisted = region('gen1 storage', boxes_raw, MOVE_DATA, lambda: _storage(mem))
+    banks = box_banks(mem)
+    boxes_raw = (yellow, wram[W_CURRENT_BOX], wram[W_BOX_COUNT:W_BOX_COUNT + BOX_DATA_SIZE], banks)
+    box_counts, stored, rows, unlisted = region('gen1 storage', boxes_raw, MOVE_DATA,
+                                                lambda: _storage(_ReadBoxes(wram, banks), yellow))
     if yellow:
         decoded['pikachu_happiness'] = mem.raw[PIKACHU_HAPPINESS]
     decoded['player_id'] = wram[W_PLAYER_ID] << 8 | wram[W_PLAYER_ID + 1]
