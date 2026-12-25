@@ -843,7 +843,7 @@ def full_notice(store, blocked, free):
     restart does not repeat it. Only a free slot clears it. A policy restored from a save starts with
     its flag clear until it next looks for room, and a Red that won the League every minute with a
     full PC journaled the notice once for each win."""
-    logged = bool(store.get('pc_deadlock_logged'))
+    logged = bool(store.read('pc_deadlock_logged'))
     if blocked and not logged:
         store.set('pc_deadlock_logged', True)
         return True

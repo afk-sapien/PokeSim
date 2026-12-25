@@ -118,7 +118,7 @@ class Losses:
         self.memory = {}
 
     def _read(self, name):
-        saved = (self.memory.get(name) if self.store is None else self.store.get(name)) or {}
+        saved = (self.memory.get(name) if self.store is None else self.store.read(name)) or {}
         values = {}
         for key, value in saved.items():
             key = RENAMED.get(key, key)

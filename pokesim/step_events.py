@@ -141,7 +141,7 @@ def observe(store, snapshot, memory, keeps=None):
     rolled in the battle, which catches only a copy the PC keeps. Blue and Yellow walked to Route 12
     for every return, knocked out the copy they met and found Snorlax back the moment they left.
     """
-    walking = store.get(STEPS) or {}
+    walking = store.read(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not walking.get('available'):
         return [], False
     from .policies.collection import champion
@@ -150,11 +150,11 @@ def observe(store, snapshot, memory, keeps=None):
     from .progress_events import frame
     every = getattr(config, 'EVENT_RETURN_STEPS', 100000)
     total = walking.get('total', 0)
-    # Each get parses its own value, so value changes below while saved keeps what is stored.
-    saved = store.get(KEY) or {'clocks': {}}
-    value = store.get(KEY) or {'clocks': {}}
+    # Every reader shares saved, so the clocks below are copies.
+    saved = store.read(KEY) or {'clocks': {}}
+    clocks = {key: dict(clock) for key, clock in saved['clocks'].items()}
+    value = {**saved, 'clocks': clocks}
     fossil, dojo = 'helix', 106
-    clocks = value['clocks']
     events, changed, now = [], False, frame(store)
     safe = not snapshot.in_battle and not snapshot.textbox and not snapshot.start_menu
     with store.transaction() as db:
@@ -253,8 +253,8 @@ def skipped(db, spec, state, events, keeps, now):
 
 def hold_closed(value, spec, memory):
     """Keep the activity's bits as they are now while it is closed, so an older checkpoint cannot reopen it."""
-    value.setdefault('guards', {})[f'{spec.key}:{spec.room}'] = {
-        'room': spec.room, 'bits': spec.bits, 'closed': [int(read(memory, bit)) for bit in spec.bits]}
+    value['guards'] = {**value.get('guards', {}), f'{spec.key}:{spec.room}': {
+        'room': spec.room, 'bits': spec.bits, 'closed': [int(read(memory, bit)) for bit in spec.bits]}}
 
 
 def population(snapshot, spec):

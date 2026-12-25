@@ -391,7 +391,7 @@ def make_emulator(**extra):
                              take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: False, recover=lambda level: recoveries.append(level),
                              hopeless_battle=lambda snapshot: False, goal=None, screen=lambda: None)
-    values = dict(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    values = dict(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                   snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 29'), frame=100000,
                   last_reload_frame=0, policy=policy, failure_streak=0, invalid_frame=None, battle_frame=None,
                   stuck_frame=100000, screen_frame=100000, progress_frame=100000,

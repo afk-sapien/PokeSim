@@ -640,7 +640,7 @@ def worker(cls, monkeypatch, stop=None):
     frame and its PlayClock, and stops once the PlayClock reaches ``stop``."""
     emu = object.__new__(cls)
     emu.commands, emu.manual = queue.Queue(), queue.Queue()
-    emu.store = Mock(get=Mock(return_value=None))
+    emu.store = Mock(get=Mock(return_value=None), read=Mock(return_value=None))
     emu.frame = emu._reward_check_frame = emu.input_epoch = 0
     emu.preparation, emu.paused, emu.manual_mode = None, False, False
     emu.fatal_error, emu.stopping = None, False

@@ -3412,7 +3412,7 @@ def test_a_phone_wait_by_the_pc_is_a_wait_not_a_frozen_screen(real_data):
 
     def guard(goal_key):
         policy.goal = replace(policy.goal, key=goal_key)
-        emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+        emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                               snapshot=here, frame=10 ** 6, last_reload_frame=0, policy=policy, failure_streak=0,
                               invalid_frame=None, battle_frame=None, stuck_frame=0, screen_frame=0, progress_frame=0,
                               play_clock=PlayClock(), progress_exempt=0, stall=SimpleNamespace(frame=5), waiting=False)

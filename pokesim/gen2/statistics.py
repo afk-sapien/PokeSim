@@ -48,7 +48,7 @@ class Statistics:
         self.money = MoneyFlow()
 
     def observe(self, snapshot):
-        if not snapshot.started or not snapshot.valid or self.store.get('trade_hold'):
+        if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
             self.previous = self.candidate = None
             self.money.reset()
             return
@@ -86,8 +86,8 @@ class Statistics:
         if snapshot is None or not snapshot.started or self.value['started_at'] is None:
             return
         now = time.time() if now is None else now
-        captures = self.store.get('capture-statistics-v1') or {}
-        self.value['counters']['steps'] = (self.store.get('cartridge-steps-v1') or {}).get('total', 0)
+        captures = self.store.read('capture-statistics-v1') or {}
+        self.value['counters']['steps'] = (self.store.read('cartridge-steps-v1') or {}).get('total', 0)
         current = {**self.value['counters'], **(self.gauges or {}),
                    'recorded_hours': round(self.value['counters']['active_frames'] / 216000, 3),
                    'captures': captures.get('total', 0)}

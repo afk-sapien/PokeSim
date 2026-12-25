@@ -130,7 +130,7 @@ def guarded(emu):
     emu.stall = SimpleNamespace(frame=None)
     emu._unstick = Mock()
     emu._check_stall = lambda: None
-    emu.store.get = lambda key: None
+    emu.store.read = lambda key: None
 
 
 def guard(emu, frame, snapshot):

@@ -40,6 +40,8 @@ def policy_for(data, **extra):
 
 
 class Store(dict):
+    read = dict.get
+
     def set(self, key, value):
         self[key] = value
 

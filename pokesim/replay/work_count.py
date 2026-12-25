@@ -20,7 +20,8 @@ import sys
 import threading
 
 PIECES = ('memory_decodes', 'observations_stored', 'goal_drafts', 'pc_ratings', 'partner_ratings',
-          'stand_down_tables', 'walk_lists', 'save_descriptions', 'database_commits')
+          'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
+          'database_commits')
 # Goal time and statistics are also written once a real minute, so a slow run commits a few times more.
 MARGIN = {'database_commits': 10}
 _CLOCKS = ('frame', 'playtime')
@@ -101,6 +102,7 @@ class WorkCount:
             self._second()
         else:
             self._first()
+        self._stored_values()
         # Both the whole PC's rating and the one that adds a few rows to it end here.
         self._function(pokesim.pcvalue, '_rate', lambda answer, entries, inputs, needed: self.add(
             'pc_ratings', (entries, inputs), frozenset(entry.group for entry in entries)))
@@ -117,6 +119,10 @@ class WorkCount:
             if tracker.seen is not before:
                 self.add('stand_down_tables', [record.get(STOOD_DOWN), record.get(STAND_DOWNS)])
         GoalTime._stand_downs = built
+
+    def _stored_values(self):
+        import pokesim.store
+        self._method(pokesim.store, '_parse', lambda answer, k, text: self.add('store_parses', text, k))
 
     def _first(self):
         import pokesim.emulator  # noqa: F401

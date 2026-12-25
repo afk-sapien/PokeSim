@@ -146,15 +146,15 @@ def label(data, item):
 def observe(store, snapshot, walking):
     """Start the walking countdowns the first time the run is seen as Champion."""
     if (snapshot.valid and snapshot.started and champion(snapshot)
-            and walking.get('available') and store.get(KEY) is None):
+            and walking.get('available') and store.read(KEY) is None):
         store.set(KEY, {name: {'next_at': walking['total'] + INTERVAL, 'purchased': 0} for name in OFFERS})
 
 
 def status(store, data, walking=None):
     """The Champion shop panel on the item statistics page."""
     from .steps import STEPS
-    value = store.get(KEY) or {}
-    walking = walking or store.get(STEPS) or {}
+    value = store.read(KEY) or {}
+    walking = walking or store.read(STEPS) or {}
     total = walking.get('total', 0)
     return {'started': bool(value), 'available': bool(walking.get('available')), 'interval': INTERVAL,
             'counter': 'Goldenrod Dept. Store: one-time TMs on 5F, supplies on 4F',

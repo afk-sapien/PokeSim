@@ -14,7 +14,7 @@ def emu(monkeypatch):
     monkeypatch.setattr('pokesim.loop_errors.time.sleep', lambda _: None)
     emu = object.__new__(Emulator)
     emu.commands, emu.manual = queue.Queue(), queue.Queue()
-    emu.store = Mock(get=Mock(return_value=None))
+    emu.store = Mock(get=Mock(return_value=None), read=Mock(return_value=None))
     emu.frame = emu._reward_check_frame = 0
     # The frame never moves here, so the guards stay one check away.
     emu.guard_frame = GUARD_FRAMES

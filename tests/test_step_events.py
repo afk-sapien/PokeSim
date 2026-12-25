@@ -1,4 +1,6 @@
+from copy import deepcopy
 from dataclasses import replace
+import json
 
 import pytest
 
@@ -64,6 +66,21 @@ def test_native_opportunity_requires_new_steps_and_consumes_once(world, key):
         events.write(memory, bit, False)
     events.observe(store, snapshot, memory)
     assert events.read(memory, spec.done[0])
+
+
+def test_an_observation_with_nothing_new_parses_no_clock_and_a_change_leaves_the_shared_one_alone(world, monkeypatch):
+    store, snapshot, memory = world
+    events.write(memory, events.activities()[0].done[0], True)
+    events.observe(store, snapshot, memory)
+    shared = store.read(events.KEY)
+    before = deepcopy(shared)
+    parsed = []
+    monkeypatch.setattr('pokesim.store._parse', lambda key, text: parsed.append(key) or json.loads(text))
+    assert events.observe(store, snapshot, memory) == ([], False)
+    assert parsed == []
+    steps(store, 5100)
+    assert events.observe(store, snapshot, memory)[1]
+    assert shared == before != store.read(events.KEY)
 
 
 @pytest.mark.parametrize('change', [{'in_battle': 1}, {'textbox': True}, {'start_menu': True},

@@ -50,46 +50,56 @@ def test_story_reuse_preserves_mutations_input_changes_and_restore(monkeypatch):
     assert state(cached) == state(reference)
 
 
-def test_scoped_reads_are_detached_and_direct_writes_invalidate(tmp_path):
+def test_a_value_is_parsed_once_until_its_text_changes(tmp_path, monkeypatch):
     store = Store(tmp_path)
     key = 'cartridge-steps-v1'
     store.set(key, {'total': 1, 'nested': [1]})
-    queries = []
-    store.db.set_trace_callback(queries.append)
-    with store.observation_reads():
-        first = store.get(key)
-        first['nested'].append(2)
-        assert store.get(key) == {'total': 1, 'nested': [1]}
-        assert sum(q.startswith('SELECT v FROM kv') for q in queries) == 1
-        with store.lock, store.db:
-            store.db.execute('UPDATE kv SET v=? WHERE k=?', (json.dumps({'total': 2}), key))
-        assert store.get(key) == {'total': 2}
-        assert store.get('mew-returns-v1', 1) == 1
-        assert store.get('mew-returns-v1', 2) == 2
+    parsed = []
+    loads = json.loads
+    monkeypatch.setattr('pokesim.store.json.loads', lambda text: parsed.append(text) or loads(text))
+    first = store.read(key)
+    assert first == {'total': 1, 'nested': [1]}
+    assert store.read(key) is first
+    store.set('trade_hold', True)
+    store.set(key, first)
+    assert store.read(key) is first and len(parsed) == 1
+    with store.lock, store.db:
+        store.db.execute('UPDATE kv SET v=? WHERE k=?', (json.dumps({'total': 2}), key))
+    assert store.read(key) == {'total': 2}
+    assert store.read('mew-returns-v1', 1) == 1
+    assert store.read('mew-returns-v1', 2) == 2
     store.close()
 
 
-def test_rollback_external_commit_and_trade_reads_remain_visible(tmp_path):
+def test_get_hands_out_a_value_of_its_own(tmp_path):
+    store = Store(tmp_path)
+    key = 'cartridge-steps-v1'
+    store.set(key, {'nested': [1]})
+    shared = store.read(key)
+    store.get(key)['nested'].append(2)
+    assert store.get(key) == shared == store.read(key) == {'nested': [1]}
+    store.close()
+
+
+def test_a_rollback_a_delete_and_another_connections_commit_show_in_the_next_read(tmp_path):
     store = Store(tmp_path)
     key = 'cartridge-steps-v1'
     store.set(key, {'total': 1})
-    with store.observation_reads():
-        assert store.get(key)['total'] == 1
-        with pytest.raises(RuntimeError), store.db:
-            store.db.execute('UPDATE kv SET v=? WHERE k=?', ('{"total":2}', key))
-            assert store.get(key)['total'] == 2
-            raise RuntimeError('rollback')
-        assert store.get(key)['total'] == 1
-        assert store.get('trade_hold') is None
-        with sqlite3.connect(tmp_path / 'pokesim.sqlite') as external:
-            external.execute('INSERT OR REPLACE INTO kv VALUES (?,?)', ('trade_hold', 'true'))
-            external.execute('UPDATE kv SET v=? WHERE k=?', ('{"total":3}', key))
-        assert store.get('trade_hold') is True
-    with store.observation_reads():
-        assert store.get(key)['total'] == 3
+    assert store.read(key)['total'] == 1
+    with pytest.raises(RuntimeError), store.db:
+        store.db.execute('UPDATE kv SET v=? WHERE k=?', ('{"total":2}', key))
+        assert store.read(key)['total'] == 2
+        raise RuntimeError('rollback')
+    assert store.read(key)['total'] == 1
+    assert store.read('trade_hold') is None
     with sqlite3.connect(tmp_path / 'pokesim.sqlite') as external:
-        external.execute('UPDATE kv SET v=? WHERE k=?', ('{"total":4}', key))
-    assert store.get(key)['total'] == 4
+        external.execute('INSERT OR REPLACE INTO kv VALUES (?,?)', ('trade_hold', 'true'))
+        external.execute('UPDATE kv SET v=? WHERE k=?', ('{"total":3}', key))
+    assert store.read('trade_hold') is True
+    assert store.read(key)['total'] == store.get(key)['total'] == 3
+    with store.transaction() as db:
+        db.execute('DELETE FROM kv WHERE k=?', (key,))
+    assert store.read(key) is None and store.read(key, {}) == {}
     store.close()
 
 

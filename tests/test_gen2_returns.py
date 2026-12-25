@@ -1,4 +1,6 @@
 """Walking returns for Gen II's one-time legendary and overworld encounters."""
+from copy import deepcopy
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -723,6 +725,24 @@ def test_a_gift_returns_after_walking_and_waits_for_the_new_copy(world):
     world.flag('EVENT_GOT_EEVEE', False)
     observe_events(world.store, snap, world.memory)
     assert world.event('EVENT_GOT_EEVEE')
+
+
+def test_an_observation_with_nothing_new_parses_no_clock_and_a_change_leaves_the_shared_one_alone(world, monkeypatch):
+    from pokesim.gen2.returns import EVENTS, observe_events
+    snap = world.snapshot
+    snap.party, snap.stored = [SimpleNamespace(species=133)], []
+    world.flag('EVENT_GOT_EEVEE')
+    world.walk(10)
+    observe_events(world.store, snap, world.memory)
+    shared = world.store.read(EVENTS)
+    before = deepcopy(shared)
+    parsed = []
+    monkeypatch.setattr('pokesim.store._parse', lambda key, text: parsed.append(key) or json.loads(text))
+    assert observe_events(world.store, snap, world.memory) == ([], False)
+    assert set(parsed) <= {'cartridge-steps-v1'}
+    world.walk(60)
+    assert observe_events(world.store, snap, world.memory)[1]
+    assert shared == before != world.store.read(EVENTS)
 
 
 def test_a_gift_flag_without_a_new_copy_opens_again_away_from_the_room(world):

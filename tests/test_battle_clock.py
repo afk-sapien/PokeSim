@@ -73,7 +73,7 @@ def test_gen2_a_throw_holds_the_battle_timeout_and_the_reload_still_goes_before_
     start = 10 ** 6
     policy = SimpleNamespace(recoveries=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: False, hopeless_battle=lambda snapshot: False)
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           frame=start, last_reload_frame=0, policy=policy, failure_streak=0, invalid_frame=None,
                           battle_frame=None, throws=None, stall=SimpleNamespace(frame=None), waiting=False,
                           play_clock=SimpleNamespace(exempt=0), progress_exempt=0,

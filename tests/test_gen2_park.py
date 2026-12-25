@@ -35,7 +35,7 @@ def hunting(**extra):
                              decisions=0, in_league=lambda snapshot: False, take_failure=lambda: None,
                              idle=lambda snapshot: False, waiting=lambda snapshot: False, recover=lambda level: None,
                              hopeless_battle=lambda snapshot: False, details=lambda: {})
-    store = SimpleNamespace(get=lambda key: None, autosaves=lambda: [SAVE], state_path=lambda name: None,
+    store = SimpleNamespace(read=lambda key: None, autosaves=lambda: [SAVE], state_path=lambda name: None,
                             checkpoint_metadata=lambda path: {'frame': 1, 'settled': True})
     values = dict(paused=False, manual_mode=False, preparation=None, store=store, policy=policy,
                   snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 32', in_battle=0, hall_of_fame_count=0),

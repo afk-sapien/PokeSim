@@ -73,7 +73,7 @@ class RecordTracker:
             store.set(KEY, self.value)
 
     def observe(self, snapshot, clock=None, *, now=None):
-        if not snapshot.valid or not snapshot.started or self.store.get('trade_hold'):
+        if not snapshot.valid or not snapshot.started or self.store.read('trade_hold'):
             self.previous = None
             return
         conditions = self.conditions(snapshot)
@@ -97,7 +97,7 @@ class RecordTracker:
     def conditions(self, snapshot):
         """Whether each milestone currently holds, in milestone order."""
         if self.generation == 2:
-            goals = self.store.get(GEN2_GOALS) or {}
+            goals = self.store.read(GEN2_GOALS) or {}
             rows = [mon for mon in tuple(snapshot.party) + tuple(snapshot.stored) if not mon.egg]
             perfect = max(goals.get('perfect_catches', 0), sum((goals.get('perfect_groups') or {}).values()))
             # A caught shiny counts even after it is traded or released before the record is seen.

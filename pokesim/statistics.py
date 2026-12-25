@@ -117,7 +117,7 @@ class StatisticsTracker:
     def observe(self, snapshot, memory=None, *, now=None, clock=None):
         from .screen import W_ENEMY_HP, W_ENEMY_MAX_HP, W_PLAYER_MON_NUMBER
         now = time.time() if now is None else now
-        if not snapshot.valid or not snapshot.started or self.store.get('trade_hold'):
+        if not snapshot.valid or not snapshot.started or self.store.read('trade_hold'):
             self.reset_baseline()
             return
         if self.value['started_at'] is None:

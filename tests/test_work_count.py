@@ -63,6 +63,20 @@ def test_a_commit_counts_when_it_wrote_and_is_the_same_with_the_same_values():
     assert work.counts['database_commits'] == {'count': 3, 'same': 1}
 
 
+def test_a_stored_value_counts_when_it_is_parsed_and_not_when_it_is_kept(tmp_path, monkeypatch):
+    from pokesim import store as stores
+    monkeypatch.setattr(stores, '_parse', stores._parse)
+    work, store = counter(), stores.Store(tmp_path)
+    store.set('trade_hold', True)
+    work._stored_values()
+    for _ in range(3):
+        assert store.read('trade_hold') is True
+    assert work.counts['store_parses'] == {'count': 1, 'same': 0}
+    assert store.get('trade_hold') is True
+    assert work.counts['store_parses'] == {'count': 2, 'same': 1}
+    store.close()
+
+
 def test_a_wrapped_static_method_still_takes_no_instance():
     class Rater:
         @staticmethod

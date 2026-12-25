@@ -74,7 +74,7 @@ def reloads(host, progress):
     frame = host.play_clock.frames
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: False, recover=lambda level: None)
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           snapshot=SimpleNamespace(valid=True, started=True), frame=frame, last_reload_frame=0,
                           policy=policy, failure_streak=0, invalid_frame=None, battle_frame=None, stuck_frame=frame,
                           screen_frame=frame, progress_frame=progress, progress_exempt=0, play_clock=host.play_clock,

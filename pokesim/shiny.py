@@ -43,7 +43,7 @@ def empty():
 
 
 def status(store, generation=1):
-    return {**empty(), **(store.get(LEDGERS[generation][0]) or {})}
+    return {**empty(), **(store.read(LEDGERS[generation][0]) or {})}
 
 
 def initialize(db, generation=1):

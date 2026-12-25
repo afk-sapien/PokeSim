@@ -18,8 +18,8 @@ CLAIM = 'gen2-gs-ball-distribution-v1'
 
 def activate(emu):
     if (emu.data.game != 'crystal' or not getattr(config, 'CELEBI_EVENT', False)
-            or emu.store.get(CLAIM) or emu.paused or emu.manual_mode or emu.preparation
-            or emu.store.get('trade_hold') or emu.policy.collection.get('tower')):
+            or emu.store.read(CLAIM) or emu.paused or emu.manual_mode or emu.preparation
+            or emu.store.read('trade_hold') or emu.policy.collection.get('tower')):
         return None
     before = read_snapshot(emu.pb.memory, emu.data, emu.frame)
     mem = Memory(emu.pb.memory, emu.data)

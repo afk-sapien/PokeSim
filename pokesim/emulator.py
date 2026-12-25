@@ -501,8 +501,7 @@ class Emulator(EmulatorBase):
 
     def _observe(self):
         self._retake_shots()
-        with self.store.observation_reads():
-            self._observe_snapshot()
+        self._observe_snapshot()
 
     def _watch_boss(self, before, snap):
         """Hold back the progress of a boss attempt, which a loss drops (Supervisor.watch_boss)."""
@@ -566,7 +565,7 @@ class Emulator(EmulatorBase):
         self._bag_wait_journal(events, snap)
         from . import store_observe
         returns = (self.rom_sha1 in config.GEN1_ROM_SHA1 and not self.manual_mode
-                   and not self.store.get('trade_hold'))
+                   and not self.store.read('trade_hold'))
         store_events, snap, restored_legendary = store_observe.observe(self, snap, self.play_clock.frames,
                                                                        returns=returns)
         events += store_events
@@ -927,7 +926,7 @@ class Emulator(EmulatorBase):
         said is kept in the store, so a restart does not repeat it, and a free bag entry clears it."""
         from .policies.progression import BAG_SLOTS
         waits = getattr(getattr(self, 'policy', None), 'story_waits', None)
-        said = self.store.get(BAG_WAIT_KEY)
+        said = self.store.read(BAG_WAIT_KEY)
         if said and len(getattr(snap, 'items', ())) < BAG_SLOTS:
             self.store.set(BAG_WAIT_KEY, None)
         elif waits and waits[0] != said:

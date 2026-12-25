@@ -10,6 +10,7 @@
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 6, "same": 0},
    "save_descriptions": {"count": 15, "same": 0},
+   "store_parses": {"count": 396, "same": 348},
    "database_commits": {"count": 384, "same": 0}
   },
   "gold": {
@@ -21,6 +22,7 @@
    "stand_down_tables": {"count": 4, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 22, "same": 0},
+   "store_parses": {"count": 288, "same": 258},
    "database_commits": {"count": 306, "same": 4}
   },
   "crystal": {
@@ -32,6 +34,7 @@
    "stand_down_tables": {"count": 1, "same": 0},
    "walk_lists": {"count": 0, "same": 0},
    "save_descriptions": {"count": 33, "same": 0},
+   "store_parses": {"count": 258, "same": 229},
    "database_commits": {"count": 404, "same": 3}
   }
  }
