@@ -15,9 +15,14 @@ def region(name, key, data, build):
     entry = _regions.get(name)
     if entry is not None and entry[0] is data and entry[1] == key:
         return entry[2]
-    value = build()
+    value = _build(name, build)
     _regions[name] = (data, key, value)
     return value
+
+
+def _build(name, build):
+    """Every build of a region goes through here, so PokeSim's work count can see it."""
+    return build()
 
 
 def clear_region_cache():

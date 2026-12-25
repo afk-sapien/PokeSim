@@ -22,7 +22,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-PIECES = ('memory_decodes', 'observations_stored', 'goal_drafts', 'pc_ratings', 'partner_ratings',
+PIECES = ('memory_decodes', 'snapshot_parts', 'observations_stored', 'goal_drafts', 'pc_ratings', 'partner_ratings',
           'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
           'database_commits')
 _CLOCKS = ('frame', 'playtime')
@@ -118,6 +118,7 @@ class WorkCount:
         else:
             self._first()
         self._stored_values()
+        self._snapshot_parts()
         # Both the whole PC's rating and the one that adds a few rows to it end here.
         self._function(pokesim.pcvalue, '_rate', lambda answer, entries, inputs, needed: self.add(
             'pc_ratings', (entries, inputs), frozenset(entry.group for entry in entries)))
@@ -138,6 +139,10 @@ class WorkCount:
     def _stored_values(self):
         import pokesim.store
         self._method(pokesim.store, '_parse', lambda answer, k, text: self.add('store_parses', text, k))
+
+    def _snapshot_parts(self):
+        import pokecore.regions
+        self._method(pokecore.regions, '_build', lambda answer, name, build: self.add('snapshot_parts', answer, name))
 
     def _first(self):
         import pokesim.emulator  # noqa: F401
