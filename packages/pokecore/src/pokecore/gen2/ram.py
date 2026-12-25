@@ -412,23 +412,22 @@ def _bag(raws, data):
     return tuple(pockets), tuple(row for _, rows in pockets for row in rows)
 
 
-def _objects(mid, structs, placed, event_flags, data):
-    """The (index, x, y) of each object on screen, then of each boulder off screen that is still there."""
+def _objects(mid, shown, placed, event_flags, data):
+    """The (index, x, y) of each object on screen, then of each boulder off screen that is still there.
+
+    ``shown`` and ``placed`` hold one string per byte read of an object, with a place for each object.
+    """
     offset = data.game != 'crystal'
-    objects = []
-    for start in range(40, 13 * 40, 40):
-        raw = structs[start:start + 40]
-        if raw[0] and not raw[4] & 1:
-            objects.append((raw[1] - offset, raw[16] - 4, raw[17] - 4))
+    objects = [(index - offset, x - 4, y - 4) for sprite, index, flags, x, y in zip(*shown) if sprite and not flags & 1]
     for index, obj in enumerate(data.maps.get(mid, {}).get('objects', []), 1):
         if obj['sprite'] != 'SPRITE_BOULDER':
             continue
         event = data.events.get(obj['event'])
         if event is not None and event_flags[event // 8] & (1 << (event % 8)):
             continue
-        raw = placed[(index + offset) * 16:][:4]
-        if raw[1] and index not in {item[0] for item in objects}:
-            objects.append((index, raw[3] - 4, raw[2] - 4))
+        sprite, y, x = (column[index + offset] for column in placed)
+        if sprite and index not in {item[0] for item in objects}:
+            objects.append((index, x - 4, y - 4))
     return tuple(objects)
 
 
@@ -502,9 +501,11 @@ def _decode_snapshot(memory, data, frame, cache):
     mid = mem.byte('wMapGroup') * 256 + mem.byte('wMapNumber')
     events_raw = mem.read('wEventFlags', 256)
     event_flags = region('events', events_raw, data, lambda: events_raw)
-    objects_raw = (mid, mem.read('wObjectStructs', 13 * 40), mem.read('wMapObjects', 17 * 16), event_flags)
+    # Only the bytes the rows come from. An object's other bytes move with every step in place.
+    structs, placed = mem.read('wObjectStructs', 13 * 40), mem.read('wMapObjects', 17 * 16)
+    objects_raw = (mid, tuple(structs[40 + byte::40] for byte in (0, 1, 4, 16, 17)),
+                   tuple(placed[byte::16] for byte in (1, 2, 3)), event_flags)
     objects = region('objects', objects_raw, data, lambda: _objects(*objects_raw, data))
-    objects = region('object rows', objects, data, lambda: objects)     # a step in place changes the bytes, not the rows
     names_raw = mem.read('wPlayerName', 11), mem.read('wRivalName', 11)
     player_name, rival_name = region('names', names_raw, data, lambda: tuple(map(data.text, names_raw)))
     dex_raw = mem.read('wPokedexSeen', 32) + mem.read('wPokedexCaught', 32)

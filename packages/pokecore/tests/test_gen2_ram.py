@@ -129,7 +129,8 @@ def test_each_part_is_the_same_object_until_its_own_bytes_change():
     assert moved.x != before.x
     assert [part for part in PARTS if getattr(moved, part) is not getattr(before, part)] == []
     for name, offset, parts in (('sBox5', 22 + 31, {'stored'}), ('wNumBalls', 2, {'items'}),
-                                ('wObjectStructs', 40 + 16, {'objects'}), ('wEventFlags', 9, {'event_flags'}),
+                                ('wObjectStructs', 40 + 16, {'objects'}),
+                                ('wEventFlags', 9, {'event_flags', 'objects'}),     # flags decide which boulders stay
                                 ('wRoamMon1', 1, {'roamers'})):
         before = read_snapshot(memory, data, 3)
         bank, address = data.symbols[name]
@@ -137,6 +138,46 @@ def test_each_part_is_the_same_object_until_its_own_bytes_change():
         after = read_snapshot(memory, data, 3)
         assert {part for part in PARTS if getattr(after, part) is not getattr(before, part)} == parts, name
         assert after == read_snapshot(memory, data, 3, cache=False)
+
+
+def test_the_objects_are_built_again_only_for_the_bytes_they_are_read_from(monkeypatch):
+    data, memory, built = synthetic_data(), BankedMemory(), []
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wObjectStructs', 7, 40)
+    write(memory, data, 'wObjectStructs', 0, 44)
+    build = ram._objects
+    monkeypatch.setattr(ram, '_objects', lambda *parts: built.append(1) or build(*parts))
+    before = read_snapshot(memory, data)
+    bank, address = data.symbols['wObjectStructs']
+    memory.banks[bank][address + 16] ^= 1       # the player's own place
+    memory.banks[bank][address + 40 + 8] ^= 1   # a person's turn or step in place
+    assert read_snapshot(memory, data).objects is before.objects and len(built) == 1
+    for offset in (0, 1, 4, 16, 17):
+        memory.banks[bank][address + 40 + offset] ^= 7
+        assert read_snapshot(memory, data).objects == read_snapshot(memory, data, cache=False).objects
+        memory.banks[bank][address + 40 + offset] ^= 7
+        assert read_snapshot(memory, data).objects == before.objects
+
+
+def test_a_boulder_off_screen_is_listed_until_its_flag_is_set():
+    data, memory = synthetic_data(), BankedMemory()
+    boulder = {'sprite': 'SPRITE_BOULDER', 'event': 'GONE'}
+    data = gen2.GameTables({**{name: getattr(data, name) for name in (
+        'game', 'species', 'moves', 'charmap', 'item_attributes', 'items', 'types', 'map_ids', 'symbols',
+        'collisions', 'permissions')}, 'events': {'GONE': 9}, 'maps': {0: {'objects': [{'sprite': 'OTHER'}, boulder]}}})
+    for offset, value in ((1, 5), (2, 30), (3, 20)):
+        write(memory, data, 'wMapObjects', value, 3 * 16 + offset)
+    ram.clear_region_cache()
+    assert read_snapshot(memory, data).objects == ((2, 16, 26),)
+    write(memory, data, 'wObjectStructs', 5, 40)
+    write(memory, data, 'wObjectStructs', 3, 41)
+    write(memory, data, 'wObjectStructs', 8, 56)
+    write(memory, data, 'wObjectStructs', 9, 57)
+    assert read_snapshot(memory, data).objects == ((2, 4, 5),)      # on screen it is listed once, where it stands
+    write(memory, data, 'wObjectStructs', 0, 40)
+    write(memory, data, 'wEventFlags', 2, 1)
+    assert read_snapshot(memory, data).objects == ()
 
 
 def test_a_view_does_not_share_the_kept_roamers():
