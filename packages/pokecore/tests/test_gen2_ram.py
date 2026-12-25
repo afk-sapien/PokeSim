@@ -289,6 +289,61 @@ def test_one_decode_asks_for_each_memory_block_once():
     assert read_snapshot(memory, data, cache=False).x == snapshot.x ^ 1
 
 
+class AskedSymbols(dict):
+    """A symbol table that counts how often a place in it is looked up."""
+    asked = 0
+
+    def __getitem__(self, name):
+        self.asked += 1
+        return super().__getitem__(name)
+
+
+def test_a_table_is_asked_where_its_fields_are_only_once():
+    data, memory = synthetic_data(), WindowMemory()
+    fill(memory, data, random.Random(6))
+    data.symbols = AskedSymbols(data.symbols)
+    read_snapshot(memory, data, cache=False)
+    asked = data.symbols.asked
+    fill(memory, synthetic_data(), random.Random(7))
+    read_snapshot(memory, data, cache=False)
+    assert asked and data.symbols.asked == asked
+    moved = copy.copy(data)
+    moved.symbols = dict(data.symbols, wXCoord=data.symbols['wYCoord'])
+    assert read_snapshot(memory, moved, cache=False).x == read_snapshot(memory, data, cache=False).y
+
+
+@pytest.mark.parametrize('name, place', (('wEventFlags', (1, 0xCFC0)), ('wPartyMonNicknames', (1, 0xCFFF))))
+def test_a_field_across_two_blocks_is_read_whole(name, place):
+    data, memory = synthetic_data(), WindowMemory()
+    data.symbols[name] = place
+    fill(memory, data, random.Random(9))
+    snapshot = read_snapshot(memory, data, cache=False)
+    if name == 'wEventFlags':
+        assert snapshot.event_flags == bytes(memory.banks[1][0xCFC0:0xD0C0])
+    memory.open = False
+    assert read_snapshot(memory, data, cache=False) == snapshot
+
+
+def test_a_block_that_is_busy_is_read_live_while_the_others_are_not():
+    data, memory = synthetic_data(), WindowMemory()
+    fill(memory, data, random.Random(10))
+    expected = read_snapshot(memory, data, cache=False)
+    serve = memory.snapshot_window
+    for busy in ((1, 0xA000), (1, 0xD000), (2, 0xA000), (3, 0xA000)):
+        memory.snapshot_window = lambda bank, address, size, busy=busy: (
+            None if (bank, address & 0xF000 if address >= 0xC000 else 0xA000) == busy else serve(bank, address, size))
+        assert read_snapshot(memory, data, cache=False) == expected
+
+
+def test_a_tile_that_is_not_one_character_is_a_space():
+    data = synthetic_data()
+    data.charmap |= {0x80: "'d", 0x81: '', 0x82: '▶'}
+    raw = bytes([0x80, 0x81, 0x82, 0x00, 0x83] + [0x84] * 355)
+    rows = ram.tile_rows(raw, data)
+    assert rows[0] == '  ▶ ' + data.charmap[0x83] + data.charmap[0x84] * 15
+    assert len(rows) == 18 and {len(row) for row in rows} == {20}
+
+
 class KeepingMemory(BankedMemory):
     """Keeps each value until the next write, as a snapshot emulator's memory does."""
 
