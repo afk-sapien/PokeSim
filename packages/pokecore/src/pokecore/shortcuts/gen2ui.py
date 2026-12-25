@@ -16,7 +16,7 @@ from ..gen2.memory_map import symbols as core_symbols
 from ..gen2.ram import Memory
 from ..gen2.tables import GameTables
 from ..textmatch import has_word
-from .screens import MAIN_MENU_WORDS, normalize, pregame_menu
+from .screens import MAIN_MENU_WORDS, normalize, pregame_menu, stack_words
 
 # Menu and battle symbols the shortcuts read, as (Gold and Silver, Crystal) addresses from the pret
 # symbol files. Bank 1 holds 0xD000 to 0xDFFF, everything else is bank 0.
@@ -71,7 +71,8 @@ def tables(version):
 
 @lru_cache(maxsize=3)
 def _glyphs(version):
-    single, wide = {}, {}
+    """Each tile's text by tile number, as one character and with its letters spelled out."""
+    single, wide = [' '] * 256, [' '] * 256
     for tile, value in charmap(version).items():
         wide[tile] = _EXPAND.get(value, value if not value.startswith('<') else ' ')
         single[tile] = value if len(value) == 1 else ' '
@@ -116,14 +117,14 @@ class View:
 def rows_of(view):
     """The tilemap as 18 strings of 20 characters, multi-letter tiles shown as spaces."""
     single = _glyphs(view.version)[0]
-    tiles = view.tiles
-    return [''.join(single.get(tile, ' ') for tile in tiles[row * 20:row * 20 + 20]) for row in range(18)]
+    text = ''.join([single[tile] for tile in view.tiles])
+    return [text[start:start + 20] for start in range(0, 360, 20)]
 
 
 def tile_text(view, x0, x1, y):
     """Text of tiles x0..x1-1 on row y, with PK MN, POKé and contractions spelled out."""
     wide = _glyphs(view.version)[1]
-    return ''.join(wide.get(view.tile(x, y), ' ') for x in range(x0, x1))
+    return ''.join([wide[tile] for tile in view.tiles[y * 20 + x0:y * 20 + x1]])
 
 
 def text_box(view):
@@ -207,12 +208,9 @@ def roster(view, rows):
 
 def quantity_box(view):
     """A framed "×NN" amount box."""
-    for y in range(1, 17):
-        for x in range(1, 17):
-            if (view.tile(x, y) == TIMES and view.tile(x + 1, y) in DIGITS and view.tile(x + 2, y) in DIGITS
-                    and view.tile(x - 1, y) == BOX_V and view.tile(x - 1, y - 1) == BOX_TL):
-                return True
-    return False
+    return any(1 <= x <= 16 and 1 <= y <= 16 and view.tile(x + 1, y) in DIGITS and view.tile(x + 2, y) in DIGITS
+               and view.tile(x - 1, y) == BOX_V and view.tile(x - 1, y - 1) == BOX_TL
+               for x, y in cursors(view, TIMES))
 
 
 def bills_list(view, rows):
@@ -389,8 +387,7 @@ def cont_wait(memory, sp):
     """
     if not 0xC000 <= sp < 0xE000:
         return False
-    returns = cont_returns(memory)
-    return any(memory[p] + 256 * memory[p + 1] in returns for p in range(sp, min(sp + 80, 0xDFFF), 2))
+    return not cont_returns(memory).isdisjoint(stack_words(memory, sp))
 
 
 def cont_returns(memory):

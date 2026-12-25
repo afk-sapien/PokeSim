@@ -16,6 +16,7 @@ stack words, so callers never press A on a menu.
 from __future__ import annotations
 
 import re
+import struct
 
 from ..gen1 import W_TILEMAP, decode_text, read_party
 from ..gen1_ui import _VISIBLE_GLYPHS, party_names_drawn, read_screen
@@ -239,6 +240,8 @@ _TEXT_WAIT = (rb'\xf0(.)\xf5\xf0(.)\xf5\xaf\xe0\1\x3e\x06\xe0\2'
               rb'\x3e\x2d\xcd..(?P<delay>)\xf0.\xe6\x03\x28.\xf1\xe0\2\xf1\xe0\1\xc9')
 _POKEDEX_WAIT = rb'\xcd..\xf0.\xe6\x03\x28\xf7\xf1\xe0.\xcd..\xcd..\xcd..\xcd..\xcd..'
 _WAIT_CACHE = {}
+# Unpacks the live stack in one call, by its number of words.
+_WORDS = [struct.Struct(f'<{words}H') for words in range(41)]
 
 
 def _wait_returns(memory):
@@ -273,6 +276,15 @@ def _wait_returns(memory):
     return result
 
 
+def stack_words(memory, sp):
+    """The live stack's words from ``sp`` in WRAM up, 40 at most, read in one call.
+
+    The games start their stack at 0xDFFF or below, so no word reaches that byte.
+    """
+    stop = min(sp + 80, 0xDFFF)
+    return _WORDS[(stop - sp) // 2].unpack_from(bytes(memory[sp:stop]))
+
+
 def continue_ready(memory, sp):
     """True when the game waits for A or B only to continue printed text.
 
@@ -287,6 +299,6 @@ def continue_ready(memory, sp):
     text, pokedex = _wait_returns(memory)
     if not text:
         return None
-    live = {memory[p] + 256 * memory[p + 1] for p in range(sp, min(sp + 80, 0xDFFF), 2)}
-    return bool(live & text or live & pokedex)
+    live = stack_words(memory, sp)
+    return not (text.isdisjoint(live) and pokedex.isdisjoint(live))
 
