@@ -70,6 +70,18 @@ def test_without_a_blackout_seen_maps_and_switches_are_not_a_new_route():
     assert 'No encounter' in c.history[-1]
 
 
+def test_the_flags_a_project_has_seen_are_merged_only_when_a_new_one_shows():
+    c = rematch()
+    off = flags('EVENT_GOT_POKEDEX')
+    on = flags('EVENT_GOT_POKEDEX', 'EVENT_VICTORY_ROAD_3_BOULDER_ON_SWITCH1')
+    merged = []
+    for turn, now in enumerate((off, off, on, off, on, off)):
+        c.observe(state(frame=120 * (turn + 1), map=CAVE, event_flags=now, hall_of_fame_count=250))
+        if not merged or c.project_flags is not merged[-1]:
+            merged.append(c.project_flags)
+    assert merged == [list(off), list(on)]
+
+
 def test_a_gift_is_not_offered_when_no_party_member_may_be_deposited(monkeypatch):
     # The strongest battler, one sole holder of each field move and Yellow's starter Pikachu:
     # nothing can go to the PC.

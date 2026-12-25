@@ -1665,8 +1665,9 @@ class Collection:
                 self.remaining -= delta
             if len(self.project_flags) != len(s.event_flags):
                 self.project_flags = list(s.event_flags)
-            new_flags = any(now & ~before for now, before in zip(s.event_flags, self.project_flags))
-            self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
+            new_flags = bool(int.from_bytes(s.event_flags) & ~int.from_bytes(self.project_flags))
+            if new_flags:
+                self.project_flags = [now | before for now, before in zip(s.event_flags, self.project_flags)]
             token = (s.owned, s.badges, s.items, s.coins,
                      tuple(sorted((p.species, p.level, p.experience) for p in s.party)))
             if project['method'] == 'train':
