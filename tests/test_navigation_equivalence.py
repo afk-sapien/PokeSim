@@ -447,6 +447,20 @@ def test_unchanged_edges_are_not_regrouped_between_searches(terrain):
     assert rekeyed == [FIELD]
 
 
+def test_a_person_walking_about_keeps_the_maps_squares(terrain):
+    # Only a standing object is a wall, so a walker's steps change no square's neighbours.
+    nav = navigation.Navigator()
+    nav.live_map, nav.live_positions = FIELD, [(1, 1), (5, 2), (0, 4)]
+    nav._search_neighbors(0)((FIELD, 0, 4))
+    kept, generation = nav._neighbor_cache[FIELD], nav._graph_generation
+    nav.live_positions = [(1, 1), (5, 2), (0, 5)]
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+    assert nav._neighbor_cache[FIELD] is kept and nav._graph_generation == generation
+    nav.live_positions = [(2, 1), (5, 2), (0, 5)]
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+    assert nav._neighbor_cache[FIELD] is not kept and nav._graph_generation > generation
+
+
 def test_rewriting_a_known_edge_keeps_its_stamp(terrain):
     nav = navigation.Navigator()
     nav.edges[(FIELD, 0, 0)] = {'right': (FIELD, 1, 0)}
