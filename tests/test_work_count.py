@@ -44,6 +44,20 @@ def test_an_object_without_its_own_text_compares_without_its_address():
     assert work.counts['goal_drafts'] == {'count': 2, 'same': 1}
 
 
+def test_an_address_in_capitals_is_left_out_too():
+    """Windows writes an address in capitals."""
+    class Kept:
+        def __init__(self, address):
+            self.address = address
+
+        def __repr__(self):
+            return f'<Kept object at {self.address}>'
+    work = counter()
+    for address in ('0x000001F2AB3C4D50', '0x000001F2AB3C4E90'):
+        work.add('goal_drafts', Kept(address))
+    assert work.counts['goal_drafts'] == {'count': 2, 'same': 1}
+
+
 def test_work_on_another_thread_does_not_count():
     work = WorkCount({'emulator'})
     work.add('goal_drafts', 1)

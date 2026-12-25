@@ -25,7 +25,7 @@ PIECES = ('memory_decodes', 'observations_stored', 'goal_drafts', 'pc_ratings', 
 # Goal time and statistics are also written once a real minute, so a slow run commits a few times more.
 MARGIN = {'database_commits': 10}
 _CLOCKS = ('frame', 'playtime')
-_ADDRESS = re.compile(r' at 0x[0-9a-f]+')
+_ADDRESS = re.compile(r' at 0x[0-9a-fA-F]+')
 
 
 def content(value):
