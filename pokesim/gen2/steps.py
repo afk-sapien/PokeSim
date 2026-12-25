@@ -39,10 +39,10 @@ def observe_mew(store, snapshot, total):
     (return_claims.py). The clock waits while the claim is open."""
     if not snapshot.valid or not snapshot.started or not snapshot.hall_of_fame_count:
         return
-    if 151 not in snapshot.owned and not store.get('gen2-mythical-gift-v1'):
+    if 151 not in snapshot.owned and not store.read('gen2-mythical-gift-v1'):
         return
     every = config.MEW_RETURN_STEPS if getattr(config, 'MEW_EVENT', False) else 0
-    stored = store.get(RETURNS)
+    stored = store.read(RETURNS)
     value = stored
     if not value:
         value = {'interval': every, 'next_at': total + every, 'armed_after_win': None}
@@ -54,7 +54,7 @@ def observe_mew(store, snapshot, total):
     if value != stored:
         store.set(RETURNS, value)
     if every and (armed := value['armed_after_win']) is not None:
-        if rewards.championship_count(store.get(rewards.KEY) or {}) > armed:
+        if rewards.championship_count(store.read(rewards.KEY) or {}) > armed:
             from ..progress_events import frame
             with store.transaction() as db:
                 return_claims.earn_mew(db, 2, frame(store))

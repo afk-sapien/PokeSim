@@ -84,7 +84,7 @@ def game(tmp_path, **extra):
     store = CheckpointStore(tmp_path / 'states')
     snapshot = SimpleNamespace(valid=True, started=True, in_battle=0, map_name='Seafoam Islands B4F', x=4, y=9,
                                party=(SimpleNamespace(name='Lapras', level=40, hp=0, status=0),))
-    store.get = lambda key: None
+    store.get = store.read = lambda key: None
     store.set = store.prune_events = store.prune_attachments = store.prune_reward_results = lambda *a: None
     store.prune_milestone_saves = store.prune_milestone_shots = lambda *a: None
     # The autosave writes the clock and the stretch in one store transaction.
@@ -163,7 +163,7 @@ def test_a_quiet_stretch_reloads_without_a_bundle_and_never_while_a_trade_holds_
     Emulator._check_stall(playing, 600)
     assert len(playing.loads) == 1 and not playing.store.stalls.exists()
     held = stalled(game(tmp_path / 'held', STALL_NOTE='', _event=lambda event, snapshot: None))
-    held.store.get = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
+    held.store.get = held.store.read = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
     Emulator._check_stall(held, 600)
     assert held.loads == [] and held.store.latest_state() is None
 

@@ -260,14 +260,14 @@ more than 10 commits touching `pokesim/` or `packages/` behind main, counted fro
 wrote the file to the head's merge base with origin/main, so a branch's own commits never count.
 
 The gate also plays one game hour of the deep Red, Gold and Crystal fixtures, from `speed-fixtures` in the
-data folder, and counts nine pieces of work: memory decodes, observations stored, goal drafts, PC and
-partner ratings, stand-down tables, walk lists, save descriptions and database commits. For each it also
-counts how many repeated the one before. It fails when a count is above `tools/ladder/work-limits.json`
+data folder, and counts ten pieces of work: memory decodes, observations stored, goal drafts, PC and
+partner ratings, stand-down tables, walk lists, save descriptions, parses of a stored value and database
+commits. For each it also counts how many repeated the one before. It fails when a count is above `tools/ladder/work-limits.json`
 and names each limit the counts are now below. It also fails when the work done falls below half its limit:
 either the counter no longer sees the work, or the same pull request lowers the limit. Counts do not depend
-on how busy the machine is, apart from database commits, which have a margin of 10. Partner ratings and walk
-lists are counted on Red only, so their 0 on Gold and Crystal says nothing. `pokesim/replay/work_count.py`
-says what counts as the same.
+on how busy the machine is: the count spaces the writes of steps, statistics and goal time by the frames
+played, where the app spaces them by seconds. Partner ratings and walk lists are counted on Red only, so
+their 0 on Gold and Crystal says nothing. `pokesim/replay/work_count.py` says what counts as the same.
 
 ## Bisecting a rung
 

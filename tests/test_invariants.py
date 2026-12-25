@@ -640,7 +640,7 @@ def worker(cls, monkeypatch, stop=None):
     frame and its PlayClock, and stops once the PlayClock reaches ``stop``."""
     emu = object.__new__(cls)
     emu.commands, emu.manual = queue.Queue(), queue.Queue()
-    emu.store = Mock(get=Mock(return_value=None))
+    emu.store = Mock(get=Mock(return_value=None), read=Mock(return_value=None))
     emu.frame = emu._reward_check_frame = emu.input_epoch = 0
     emu.preparation, emu.paused, emu.manual_mode = None, False, False
     emu.fatal_error, emu.stopping = None, False
@@ -701,7 +701,7 @@ def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_qui
     playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: None, invariants=Invariants(1))
     playing.snapshot.party = (SimpleNamespace(**vars(KAKUNA), level=40, hp=0, status=0),)
     if not saveable:
-        playing.store.get = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
+        playing.store.get = playing.store.read = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
     playing.stall.progress(0, 0)
 
     def at(frame):

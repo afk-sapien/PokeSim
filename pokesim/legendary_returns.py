@@ -26,8 +26,8 @@ def interval():
 
 
 def status(store):
-    walking = store.get(STEPS) or {}
-    value = store.get(KEY) or {}
+    walking = store.read(STEPS) or {}
+    value = store.read(KEY) or {}
     every = interval()
     total = walking.get('total', 0)
     ready, _ = claims(store)
@@ -102,15 +102,15 @@ def observe(store, snapshot, memory):
     every = interval()
     if not snapshot.valid or not snapshot.started:
         return [], False
-    steps = store.get(STEPS) or {}
+    steps = store.read(STEPS) or {}
     if not steps.get('available'):
         return [], False
     total = steps.get('total', 0)
-    saved = store.get(KEY)
-    value = saved or {'cycle': 0, 'interval': every, 'next_at': every}
+    saved = store.read(KEY)
+    value = dict(saved or {'cycle': 0, 'interval': every, 'next_at': every})
     updated = saved is None
     if not every:
-        if value['interval'] != 0 or store.get(KEY) is None:
+        if value['interval'] != 0 or saved is None:
             value.update(interval=0, next_at=0)
             store.set(KEY, value)
         return [], False

@@ -227,7 +227,7 @@ def test_a_transformed_battler_takes_the_foes_species_moves_and_pp():
 
 def guarded(hopeless_now):
     reloads = []
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           snapshot=SimpleNamespace(valid=True, started=True, map_name="Lance's Room"), frame=100000,
                           last_reload_frame=0, failure_streak=0, invalid_frame=None, battle_frame=99000,
                           stuck_frame=100000, screen_frame=100000, progress_frame=100000,
@@ -312,7 +312,7 @@ def test_a_lost_league_attempt_restarts_from_the_league_entry_save():
 def test_arriving_at_the_league_pokemon_center_keeps_the_entry_save(data):
     written = []
     emu = SimpleNamespace(data=data, _state_bytes=lambda: b'state', _manifest=lambda: {},
-                          store=SimpleNamespace(get=lambda key: None,
+                          store=SimpleNamespace(read=lambda key: None,
                                                 write_checkpoint=lambda state, manifest, name: written.append(name)))
     entry = data.map_ids['INDIGO_PLATEAU_POKECENTER_1F']
     outside, lobby = SimpleNamespace(map=data.map_ids['ROUTE_23']), SimpleNamespace(map=entry)

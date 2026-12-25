@@ -7,7 +7,6 @@ The legendaries' returns are ``legendary`` rows in the claims ledger (return_cla
 value under KEY keeps only the walking clock. The other returns are ``event`` rows, and the kv value
 under EVENTS keeps each one's walking clock and the count at the venue.
 """
-import json
 
 from .. import config, return_claims
 from ..events import Event
@@ -126,11 +125,11 @@ def observe(store, snapshot, memory, walking=None):
     """Open one claim per walking milestone and keep spent claims closed after restores."""
     data = snapshot.data
     every = interval()
-    steps = walking if walking is not None else store.get(STEPS) or {}
+    steps = walking if walking is not None else store.read(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not steps.get('available', True):
         return [], False
     total = steps.get('total', 0)
-    saved = store.get(KEY)
+    saved = store.read(KEY)
     value = dict(saved) if saved else {'cycle': 0, 'interval': every, 'next_at': every}
     if not every:
         value.update(interval=0, next_at=0)
@@ -192,14 +191,15 @@ def observe_events(store, snapshot, memory, walking=None, keeps=None):
     it is not received to be released.
     """
     data = snapshot.data
-    steps = walking if walking is not None else store.get(STEPS) or {}
+    steps = walking if walking is not None else store.read(STEPS) or {}
     if not snapshot.valid or not snapshot.started or not snapshot.hall_of_fame_count or not steps.get('available', True):
         return [], False
     every = event_interval()
     total = steps.get('total', 0)
-    saved = store.get(EVENTS)
-    value = json.loads(json.dumps(saved)) if saved else {'clocks': {}}
-    clocks = value['clocks']
+    # Every reader shares saved, so the clocks below are copies.
+    saved = store.read(EVENTS)
+    clocks = {key: dict(clock) for key, clock in saved['clocks'].items()} if saved else {}
+    value = {**(saved or {}), 'clocks': clocks}
     events, changed = [], False
     ok = safe(snapshot, memory)
     from ..progress_events import frame

@@ -5,7 +5,9 @@ import pytest
 
 from pokesim.app import watchdog
 from pokesim.gen2 import collection
+from pokesim.store import Store
 from tests.game_data import gen2_game
+from tests.shared_reads import SharedReads
 
 _SCALARS = (int, float, complex, str, bytes, bool, type(None))
 # What the watchdog reads as free on the data folder's disk in every test, well over its 10 GB alert.
@@ -29,6 +31,17 @@ def roomy_disk(monkeypatch):
     """No test reads this machine's disk. Its free space would otherwise decide whether the watchdog
     raises a disk alert in every test that ticks it. The disk alert's own test sets its reading."""
     monkeypatch.setattr(watchdog, 'free_bytes', lambda root: ROOMY_DISK_BYTES)
+
+
+@pytest.fixture(autouse=True)
+def shared_store_values_stay_as_stored(monkeypatch):
+    """No reader changes the value ``Store.read`` shares. It would show the change to every later reader
+    while the database still holds the old text. ``Store.get`` gives a caller a value of its own."""
+    shared = SharedReads(Store.read)
+    monkeypatch.setattr(Store, 'read', lambda self, *args, **kwargs: shared.read(self, *args, **kwargs))
+    yield
+    edited = shared.edited()
+    assert not edited, f'a reader edited the shared value of {edited}, where it must take a copy or use Store.get'
 
 
 def _held(policy):

@@ -71,7 +71,7 @@ def gen2_guards(policy):
     frame = 10 ** 6
     watched = SimpleNamespace(recoveries=0, take_failure=policy.take_failure, idle=lambda snapshot: False,
                               waiting=lambda snapshot: False, recover=lambda level: None, details=lambda: {})
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           snapshot=SimpleNamespace(valid=True, started=True, map_name='Route 23'), frame=frame,
                           play_clock=SimpleNamespace(frames=frame, exempt=0), progress_exempt=0, last_reload_frame=0, policy=watched, failure_streak=0, invalid_frame=None, battle_frame=None,
                           stuck_frame=frame, screen_frame=frame, progress_frame=frame,

@@ -49,6 +49,11 @@ def kept(read):
     return reader
 
 
+def _parse(k, text):
+    """The value stored under ``k``. Its own function, so the work count sees each parse."""
+    return json.loads(text)
+
+
 class Store:
     def __init__(self, data_dir: Path, *, read_only=False):
         self.dir = Path(data_dir)
@@ -67,9 +72,8 @@ class Store:
         self.lock = threading.RLock()
         # How deep the lock holder's transactions are nested. Only the holder of self.lock changes it.
         self._depth = 0
-        self._read_local = threading.local()
-        self._read_cache = {}
-        self._read_epoch = None
+        # Each value handed out by ``read``, with the text it was parsed from.
+        self._parsed = {}
         # Whole-table reads reused until the database changes (_kept).
         self._kept_reads = {}
         self._cache_reads = os.environ.get('POKESIM_EXPERIMENT_READ_CACHE', '1') != '0'
@@ -218,45 +222,24 @@ class Store:
         return {r["type"]: r["n"] for r in rows}
 
     # --- kv ---
-    @contextmanager
-    def observation_reads(self):
-        """Reuse committed observation facts within an observation phase.
-
-        External commits are checked at each scope entry. Same-connection writes
-        invalidate immediately. Trade controls and reads in transactions always
-        query SQLite. Returned objects remain detached from the cache.
-        """
-        depth = getattr(self._read_local, 'depth', 0)
-        if self._cache_reads:
-            with self.lock:
-                version = self.db.execute('PRAGMA data_version').fetchone()[0]
-                epoch = (version, self.db.total_changes)
-                if epoch != self._read_epoch:
-                    self._read_cache.clear()
-                    self._read_epoch = epoch
-        self._read_local.depth = depth + 1
-        try:
-            yield
-        finally:
-            self._read_local.depth = depth
-
     def get(self, k, default=None):
+        """A value of the caller's own, which it may change."""
         with self.lock:
-            cached = (self._cache_reads and k in domains.CACHED and getattr(self._read_local, 'depth', 0)
-                      and not self.db.in_transaction)
-            if cached:
-                epoch = (self._read_epoch[0], self.db.total_changes)
-                if epoch != self._read_epoch:
-                    self._read_cache.clear()
-                    self._read_epoch = epoch
-                # The cache keeps the stored text, so every hit parses its own detached value.
-                if k in self._read_cache:
-                    text = self._read_cache[k]
-                    return default if text is None else json.loads(text)
             r = self.db.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
-            if cached:
-                self._read_cache[k] = r["v"] if r else None
-        return json.loads(r["v"]) if r else default
+        return _parse(k, r["v"]) if r else default
+
+    def read(self, k, default=None):
+        """The stored value, parsed once until its text changes. Every reader shares it, so no caller
+        changes it or anything inside it. ``get`` gives a caller one of its own."""
+        with self.lock:
+            r = self.db.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
+            if r is None:
+                self._parsed.pop(k, None)
+                return default
+            found = self._parsed.get(k)
+            if found is None or found[0] != r["v"]:
+                found = self._parsed[k] = (r["v"], _parse(k, r["v"]))
+            return found[1]
 
     def set(self, k, v):
         with self.transaction():
@@ -379,8 +362,8 @@ class Store:
     def _kept(self, name, read):
         """``read(self.db)``, reused until this connection writes or another connection commits.
 
-        The epoch is the one observation_reads uses, so a kept value always equals a fresh read. Reads in
-        a transaction always query SQLite. ``read`` must return a value no caller changes. A Gen II PC
+        Either one moves the epoch, so a kept value always equals a fresh read. Reads in a
+        transaction always query SQLite. ``read`` must return a value no caller changes. A Gen II PC
         decision asks for the trade settings and the League marks once per boxed egg, and each read
         scans a whole table.
         """
@@ -425,7 +408,7 @@ class Store:
     def release_requests(self):
         """The owner's pending PC releases: trade identity to 'release', or pcvalue.LAST_COPY when the
         confirm named a last copy."""
-        return dict(self.get('release_requests', {}) or {})
+        return dict(self.read('release_requests') or {})
 
     def _change_release_requests(self, change):
         with self.transaction():
@@ -448,7 +431,7 @@ class Store:
 
     def pc_favor(self):
         """The Favor shiny or Favor DVs setting from the PC tab, or None."""
-        value = self.get('pc_favor')
+        value = self.read('pc_favor')
         return value if value in ('shiny', 'dvs') else None
 
     def note_floor_refusal(self, floor):

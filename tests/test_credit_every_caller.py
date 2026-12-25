@@ -7,7 +7,7 @@ import hashlib
 import io
 import json
 import threading
-from contextlib import closing, nullcontext
+from contextlib import closing
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -113,7 +113,6 @@ def red_worker(stall):
     emu.stall, emu.loop_guard, emu.supervisor, emu.mem = stall, None, Supervisor(), RunMemory()
     emu.policy = SimpleNamespace(goal=None, on_restore=lambda: None)
     emu.pb, emu.store, emu.play_clock = Mock(), Mock(), Mock(frames=0)
-    emu.store.observation_reads.return_value = nullcontext()
     emu._enforce_options, emu._handle_events, emu._state_bytes, emu._manifest = Mock(), Mock(), Mock(), Mock()
     emu.prev_snapshot, emu.pending, emu.rom_sha1, emu.lock = None, [], 'unverified-test-rom', threading.Lock()
     emu.last_pos = emu.invalid_frame = emu.battle_frame = None

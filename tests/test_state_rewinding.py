@@ -30,14 +30,14 @@ def on_a_store(func):
 
 
 def store_calls(name):
-    """Each ``get`` and ``set`` of a kv copy in a module, with the function it is in."""
+    """Each ``get``, ``read`` and ``set`` of a kv copy in a module, with the function it is in."""
     tree = ast.parse((PACKAGE / name).read_text(encoding='utf-8'))
     found = []
     for function in ast.walk(tree):
         if not isinstance(function, ast.FunctionDef):
             continue
         for node in ast.walk(function):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ('get', 'set')
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ('get', 'read', 'set')
                     and on_a_store(node.func) and node.args and isinstance(node.args[0], ast.Constant)
                     and node.args[0].value in COPIES):
                 found.append((function.name, node.func.attr, node.args[0].value))

@@ -79,7 +79,7 @@ def wait_eight_days(monkeypatch, named):
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: True, recover=lambda level: None, details=lambda: {},
                              ladder_offers=[SimpleNamespace(key='clock_wait', value=1.0 if named else 0.0, goal=named)])
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           loop_guard=None, snapshot=SimpleNamespace(valid=True, started=True, map_name='HERE'),
                           frame=0, last_reload_frame=-10 ** 9, policy=policy, failure_streak=0, invalid_frame=None,
                           battle_frame=None, stuck_frame=0, screen_frame=0, progress_frame=0, progress_exempt=0,

@@ -596,7 +596,7 @@ class Emulator(EmulatorBase):
         if hasattr(self, 'goal_time'):
             from ..goal_time import gen2_view
             self.goal_time.observe(*gen2_view(self.policy), self.frame)
-        if not self.store.get('trade_hold') and not self.preparation and not self.manual_mode:
+        if not self.store.read('trade_hold') and not self.preparation and not self.manual_mode:
             from . import store_observe
             events, changed = store_observe.observe(self, snapshot, self.play_clock.frames)
             for event in events:
@@ -668,7 +668,7 @@ class Emulator(EmulatorBase):
         can undo an attempt that ran out of attacks.
         """
         lobby = self.data.map_ids['INDIGO_PLATEAU_POKECENTER_1F']
-        if not before or before.map == lobby or snapshot.map != lobby or self.store.get('trade_hold'):
+        if not before or before.map == lobby or snapshot.map != lobby or self.store.read('trade_hold'):
             return
         try:
             self.store.write_checkpoint(self._state_bytes(), self._manifest(), name=LEAGUE_CHECKPOINT)
@@ -1009,7 +1009,7 @@ class Emulator(EmulatorBase):
 
     def _check_guards(self):
         """Escalate from a gentle policy reset, to exploratory buttons, to reloading an older save."""
-        if self.paused or self.manual_mode or self.preparation or self.store.get('trade_hold'):
+        if self.paused or self.manual_mode or self.preparation or self.store.read('trade_hold'):
             self.stuck_frame = self.screen_frame = self.progress_frame = self.frame
             self.progress_exempt = self.play_clock.exempt
             return
@@ -1150,7 +1150,7 @@ class Emulator(EmulatorBase):
                             break
                     if not running:
                         break
-                    if self.store.get('trade_hold'):
+                    if self.store.read('trade_hold'):
                         self.last_activity = time.monotonic()
                         time.sleep(0.03)
                         continue

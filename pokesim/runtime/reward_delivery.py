@@ -127,7 +127,7 @@ class Gen1(Side):
     def ready(self, emu):
         """The snapshot at a safe point, or None. It also keeps the unlocks the snapshot shows."""
         from ..ram import read_snapshot
-        preparation = emu.store.get('interaction_preparation') or {}
+        preparation = emu.store.read('interaction_preparation') or {}
         if preparation.get('phase') in {'travelling', 'storage', 'rendezvous', 'ready'}:
             return None
         before = read_snapshot(emu.pb.memory, emu.frame)
@@ -142,7 +142,7 @@ class Gen1(Side):
 
     def mew_received(self, emu):
         from ..trade.event import EVENT_KEY
-        return emu.store.get(EVENT_KEY)
+        return emu.store.read(EVENT_KEY)
 
     def space(self, before):
         return next(((box, count + 1) for box, count in enumerate(before.box_counts, 1) if count < 20), None)
@@ -271,7 +271,7 @@ def deliver_with(emu, side, *, league_rewards=False, mew_event=False):
 
     if not league_rewards and not mew_event:
         return None
-    if emu.paused or emu.manual_mode or emu.store.get('trade_hold'):
+    if emu.paused or emu.manual_mode or emu.store.read('trade_hold'):
         return None
     if (guard := getattr(emu, 'loop_guard', None)) and guard.looping(emu.store):
         # A run caught in a loop gets no gifts until it makes real progress.

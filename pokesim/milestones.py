@@ -56,7 +56,7 @@ def empty():
 
 @kept
 def status(store):
-    value = {**empty(), **(store.get(KEY) or {})}
+    value = {**empty(), **(store.read(KEY) or {})}
     value['high_quality_species'] = sorted(set(value['high_quality_species']) | set(value['perfect_species']))
     return {**value, 'perfect_collection': collection_credit(set(value['perfect_species'])),
             'perfect_found': sum(value['perfect_groups'].values()),
@@ -125,7 +125,7 @@ class MilestoneTracker:
         self._token = None
 
     def observe(self, snapshot):
-        if not snapshot.started or not snapshot.valid or self.store.get('trade_hold'):
+        if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
             self.previous = None
             return
         # The goals read only these. An unchanged box decodes to the same objects (ram._read_storage),

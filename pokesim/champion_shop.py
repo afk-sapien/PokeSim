@@ -18,16 +18,16 @@ NAMES = {ITEMS[name]: label for name, label in (
 
 
 def observe(store, snapshot):
-    walking = store.get(STEPS) or {}
-    if (store.get(KEY) is None and walking.get('available') and snapshot.valid
+    walking = store.read(STEPS) or {}
+    if (store.read(KEY) is None and walking.get('available') and snapshot.valid
             and snapshot.started and champion(snapshot)):
         store.set(KEY, {str(item): {'next_at': walking['total'] + INTERVAL, 'purchased': 0}
                         for item in OFFERS})
 
 
 def status(store):
-    value = store.get(KEY) or {}
-    walking = store.get(STEPS) or {}
+    value = store.read(KEY) or {}
+    walking = store.read(STEPS) or {}
     total = walking.get('total', 0)
     return {'started': bool(value), 'available': bool(walking.get('available')),
             'interval': INTERVAL, 'counter': 'Celadon Dept. Store: TMs and supplies at the 2F counter',

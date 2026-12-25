@@ -190,7 +190,7 @@ class Tracker:
                 kv.put(db, MILESTONES, goals)
 
     def observe(self, snapshot):
-        if not snapshot.valid or not snapshot.started or self.store.get('trade_hold'):
+        if not snapshot.valid or not snapshot.started or self.store.read('trade_hold'):
             self.candidate = None
             return
         rows = snapshot.party + snapshot.stored

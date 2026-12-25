@@ -1,7 +1,7 @@
 """Every kv key the package uses is declared once in pokesim/state/domains.py, with its life.
 
-The scan reads each key where it is used: the first argument of a store's ``get`` and ``set``, the
-key argument of the helpers in pokesim/state/kv.py, and the key placeholders and quoted keys of SQL
+The scan reads each key where it is used: the first argument of a store's ``get``, ``read``
+and ``set``, the key argument of the helpers in pokesim/state/kv.py, and the key placeholders and quoted keys of SQL
 on the kv table. A name is followed to its string
 through local assignments, loops over literal tuples, module constants, imports and subscripts of
 literal tables. A parameter is followed to the arguments of the calls in its own module.
@@ -15,9 +15,10 @@ import pytest
 from pokesim.state import claims, domains, schema
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'pokesim'
-# The store's own get and set, and the kv helpers, take any key. The calls to them are where the keys are named.
+# The store's own get, read and set, and the kv helpers, take any key. The calls to them are where the keys are named.
 KV_HELPERS = ('get', 'exists', 'put', 'update', 'add', 'delete', 'text', 'put_text', 'starting')
-GENERIC = {('pokesim.store', 'get'), ('pokesim.store', 'set')} | {('pokesim.state.kv', name) for name in KV_HELPERS}
+GENERIC = {('pokesim.store', name) for name in ('get', 'read', 'set')} | {
+    ('pokesim.state.kv', name) for name in KV_HELPERS}
 STORE = re.compile(r'(?:^|[._])store$')
 KV = re.compile(r'\bkv\b')
 KEY_BEFORE = re.compile(r'(?:INSERT(?:\s+OR\s+\w+)?\s+INTO\s+kv\s*(?:\(\s*k\s*,\s*v\s*\))?\s*VALUES\s*\(\s*'
@@ -306,7 +307,7 @@ class Module:
             if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute) or not call.args:
                 continue
             receiver = ast.unparse(call.func.value)
-            if call.func.attr in ('get', 'set') and (STORE.search(receiver) or (
+            if call.func.attr in ('get', 'read', 'set') and (STORE.search(receiver) or (
                     self.name == 'pokesim.store' and receiver == 'self')):
                 add(call.args[0], lambda node=call.args[0]: self.resolve(node))
             elif (call.func.attr in KV_HELPERS and isinstance(call.func.value, ast.Name) and len(call.args) > 1
@@ -397,17 +398,10 @@ def test_each_domain_is_declared_once_with_a_life():
         assert domain.life in domains.LIVES, domain
         assert domain.generations and set(domain.generations) <= {1, 2}, domain
         assert domain.kind in (domains.KEY, domains.PREFIX, domains.TABLE), domain
-        assert not domain.cached or domain.kind == domains.KEY, domain
         assert domain.owner.startswith('pokesim.'), domain
     assert not [key for key in domains.KEYS if any(key.startswith(prefix) for prefix in domains.PREFIXES)]
     assert domains.find('trade_offer:abc') is domains.PREFIXES['trade_offer:']
     assert domains.find('never-declared') is None
-
-
-def test_the_store_caches_the_same_keys_as_before():
-    assert domains.CACHED == {
-        'cartridge-steps-v1', 'mew-returns-v1', 'pokesim-mew-v1', 'legendary-returns-v1',
-        'step-events-v1', 'pokedex-milestones-v1', 'shiny-statistics-v1'}
 
 
 def test_the_lives_are_what_each_restart_does():

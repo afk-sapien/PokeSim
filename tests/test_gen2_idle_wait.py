@@ -12,7 +12,7 @@ def guard(*, waiting, still=False, stuck_frame=None, spared=0, kept=0):
     frame = 10 ** 6
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: still,
                              waiting=lambda snapshot: waiting, recover=lambda level: recoveries.append(level))
-    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                           snapshot=SimpleNamespace(valid=True, started=True), frame=frame, last_reload_frame=0,
                           policy=policy, failure_streak=0, invalid_frame=None, battle_frame=None,
                           stuck_frame=frame if stuck_frame is None else stuck_frame, screen_frame=frame,
@@ -71,7 +71,7 @@ def test_a_rewinding_reload_keeps_the_guards_watching_the_clock_wait():
     policy = SimpleNamespace(recoveries=0, backouts=0, take_failure=lambda: None, idle=lambda snapshot: False,
                              waiting=lambda snapshot: True, recover=lambda level: None, goal=None, screen=lambda: None)
     reloads = []
-    emu.__dict__.update(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    emu.__dict__.update(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                         snapshot=SimpleNamespace(valid=True, started=True), policy=policy, failure_streak=0)
     emu._unstick = lambda since, why: reloads.append((since, why))
     emu._check_stall = lambda: None

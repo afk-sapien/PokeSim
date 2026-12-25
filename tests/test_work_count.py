@@ -4,8 +4,13 @@ import json
 from pathlib import Path
 import sqlite3
 import threading
+import time
 from types import SimpleNamespace
 
+import pytest
+
+from pokesim import goal_time, legendary_returns, statistics
+from pokesim.gen2 import statistics as gen2_statistics, steps
 from pokesim.replay.work_count import PIECES, WorkCount, compare
 
 LIMITS = Path(__file__).resolve().parents[1] / 'tools' / 'ladder' / 'work-limits.json'
@@ -44,6 +49,20 @@ def test_an_object_without_its_own_text_compares_without_its_address():
     assert work.counts['goal_drafts'] == {'count': 2, 'same': 1}
 
 
+def test_an_address_in_capitals_is_left_out_too():
+    """Windows writes an address in capitals."""
+    class Kept:
+        def __init__(self, address):
+            self.address = address
+
+        def __repr__(self):
+            return f'<Kept object at {self.address}>'
+    work = counter()
+    for address in ('0x000001F2AB3C4D50', '0x000001F2AB3C4E90'):
+        work.add('goal_drafts', Kept(address))
+    assert work.counts['goal_drafts'] == {'count': 2, 'same': 1}
+
+
 def test_work_on_another_thread_does_not_count():
     work = WorkCount({'emulator'})
     work.add('goal_drafts', 1)
@@ -61,6 +80,20 @@ def test_a_commit_counts_when_it_wrote_and_is_the_same_with_the_same_values():
             db.execute('select * from kv').fetchall()
     db.commit()
     assert work.counts['database_commits'] == {'count': 3, 'same': 1}
+
+
+def test_a_stored_value_counts_when_it_is_parsed_and_not_when_it_is_kept(tmp_path, monkeypatch):
+    from pokesim import store as stores
+    monkeypatch.setattr(stores, '_parse', stores._parse)
+    work, store = counter(), stores.Store(tmp_path)
+    store.set('trade_hold', True)
+    work._stored_values()
+    for _ in range(3):
+        assert store.read('trade_hold') is True
+    assert work.counts['store_parses'] == {'count': 1, 'same': 0}
+    assert store.get('trade_hold') is True
+    assert work.counts['store_parses'] == {'count': 2, 'same': 1}
+    store.close()
 
 
 def test_a_wrapped_static_method_still_takes_no_instance():
@@ -88,12 +121,34 @@ def test_a_function_imported_by_name_counts_where_it_was_imported(monkeypatch):
     assert work.counts['memory_decodes'] == {'count': 1, 'same': 0}
 
 
-def test_a_slow_run_may_commit_a_few_times_more():
+@pytest.mark.parametrize('tracker', (legendary_returns.StepTracker, steps.StepTracker))
+@pytest.mark.parametrize('module', (statistics, gen2_statistics))
+def test_timed_writes_follow_the_frames_played_and_not_the_time_passed(monkeypatch, tracker, module):
+    for timed in (goal_time, module):
+        monkeypatch.setattr(timed, 'time', timed.time)
+    monkeypatch.setattr(tracker.__init__, '__defaults__', tracker.__init__.__defaults__)
+    work, writes = counter(), []
+    work._time_writes(tracker, goal_time, module)
+    # However long the real run takes, its clock does not show here.
+    passed = iter(range(0, 10**9, 1000))
+    monkeypatch.setattr(time, 'time', lambda: next(passed))
+    monkeypatch.setattr(time, 'monotonic', lambda: next(passed))
+    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: writes.append(key))
+    walked, goals = tracker(store, None), goal_time.GoalTime(store)
+    writes.clear()
+    walked.last_flush = goals.last_flush = work.seconds()
+    for frame in range(0, 2 * 3600 + 1, 30):
+        work.frames = lambda: frame
+        walked.flush()
+        goals.observe(None, {}, frame)
+    assert (writes.count(legendary_returns.STEPS), writes.count(goal_time.KEY)) == (4, 2)
+    assert module.time.time() == work.seconds()
+
+
+def test_every_count_above_its_limit_fails():
     limits = {'database_commits': {'count': 100, 'same': 0}, 'pc_ratings': {'count': 100, 'same': 0}}
-    assert compare(limits, {name: {'count': 110, 'same': 0} for name in limits}, 'red')[0] == [
-        'red work: pc_ratings done 110 times, limit 100']
-    assert compare(limits, dict(limits, database_commits={'count': 111, 'same': 0}), 'red')[0] == [
-        'red work: database_commits done 111 times, limit 100']
+    assert compare(limits, dict(limits, database_commits={'count': 101, 'same': 0}), 'red')[0] == [
+        'red work: database_commits done 101 times, limit 100']
 
 
 def test_a_counter_that_lost_its_work_fails_on_every_tracked_limit():

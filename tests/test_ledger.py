@@ -304,7 +304,7 @@ def test_a_gen2_progress_key_change_is_activity(store, clock):
 def test_gen2_idle_and_waiting_guards_reach_the_ledger(store, clock):
     supervisor = Supervisor(store)
     play(supervisor, clock, 0)
-    game = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(get=lambda key: None),
+    game = SimpleNamespace(paused=False, manual_mode=False, preparation=None, store=SimpleNamespace(read=lambda key: None),
                            snapshot=read(), frame=10 ** 6, last_reload_frame=0, supervisor=supervisor,
                            stall=SimpleNamespace(frame=1), policy=SimpleNamespace(idle=lambda snapshot: True),
                            play_clock=SimpleNamespace(exempt=0), progress_exempt=0)
