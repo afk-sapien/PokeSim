@@ -8,6 +8,8 @@ value under KEY keeps only the walking clock. The other returns are ``event`` ro
 under EVENTS keeps each one's walking clock and the count at the venue.
 """
 
+import math
+
 from .. import config, return_claims
 from ..events import Event
 from ..state import claims as ledger, kv
@@ -116,9 +118,37 @@ def celebi_spent(snapshot, data):
             and data.items['GS_BALL'] not in dict(snapshot.items))
 
 
+def gs_ball(memory, data):
+    """Crystal's save byte for the GS Ball event, 0x0b while the Goldenrod Pokémon Center may hand the ball over."""
+    return Memory(memory, data).byte('sGSBallFlag')
+
+
+def trade_flags(memory, data):
+    """The in-game trades done, a bit each."""
+    return Memory(memory, data).byte('wTradeFlags')
+
+
 def safe(snapshot, memory):
     return (snapshot.valid and snapshot.started and not snapshot.in_battle
             and not Memory(memory, snapshot.data).byte('wScriptRunning') and '┌' not in snapshot.tiles[12])
+
+
+def inputs(snapshot, memory):
+    """What ``observe`` and ``observe_events`` read beside the store and the walked steps. The cartridge
+    bytes among them are ones no snapshot holds. The species owned matter only on the step a clock is due."""
+    data = snapshot.data
+    live = Memory(memory, data)
+    return (snapshot.valid, snapshot.started, safe(snapshot, memory), snapshot.map, snapshot.hall_of_fame_count,
+            snapshot.items, snapshot.party, snapshot.stored, snapshot.event_flags, weird_tree(snapshot),
+            tuple(live.byte(f'wRoamMon{slot}') for slot, _ in ROAMERS.values()),
+            live.byte('wVariableSprites', WEIRD_TREE), trade_flags(memory, data),
+            251 in legends(data) and gs_ball(memory, data))
+
+
+def next_due(store, total):
+    """The first walked step past ``total`` that brings a clock due. One due already waits for the inputs alone."""
+    clocks = [store.read(KEY) or {}, *(store.read(EVENTS) or {}).get('clocks', {}).values()]
+    return min((clock['next_at'] for clock in clocks if clock.get('next_at', 0) > total), default=math.inf)
 
 
 def observe(store, snapshot, memory, walking=None):
@@ -153,7 +183,7 @@ def observe(store, snapshot, memory, walking=None):
                 row = found.get(dex)
                 if not row or snapshot.map in rooms(data, dex):
                     continue
-                if dex == 251 and Memory(memory, data).byte('sGSBallFlag') != 0x0b:
+                if dex == 251 and gs_ball(memory, data) != 0x0b:
                     continue
                 if row['state'] == ledger.OPEN:
                     changed |= encounter(memory, data, dex, present=True)
@@ -299,13 +329,13 @@ def offers(data):
 def _done(snapshot, memory, data, bit):
     if isinstance(bit, str):
         return bool(snapshot.event(bit))
-    return bool(Memory(memory, data).byte('wTradeFlags') >> bit & 1)
+    return bool(trade_flags(memory, data) >> bit & 1)
 
 
 def _set(memory, data, bit, value):
     if isinstance(bit, str):
         return write_flag(memory, data, bit, value)
-    flags = Memory(memory, data).byte('wTradeFlags')
+    flags = trade_flags(memory, data)
     return write_byte(memory, data, 'wTradeFlags', flags | 1 << bit if value else flags & ~(1 << bit))
 
 

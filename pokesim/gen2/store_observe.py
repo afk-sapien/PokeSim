@@ -35,6 +35,34 @@ def shop(host, snapshot):
     return purchases
 
 
+def observe_returns(host, snapshot):
+    """Move the walking returns on for ``snapshot``: ``(events, changed)``, as ``observe`` returns them.
+
+    They run only when something they read moved since a look that changed nothing (``returns.inputs``),
+    when the store did, or when the walked steps bring a clock due or were taken back."""
+    from . import returns
+    store, walking = host.store, host.steps.value
+    epoch, total = store.epoch(), walking.get('total', 0)
+    inputs = store, epoch, walking.get('available', True), returns.inputs(snapshot, host.pb.memory)
+    settled, since, due = getattr(host, 'returns_settled', None) or (None, 0, 0)
+    if epoch is not None and inputs == settled and since <= total < due:
+        return [], False
+    events, changed = _move_returns(host, snapshot)
+    quiet = not events and not changed and store.epoch() == epoch
+    host.returns_settled = (inputs, total, returns.next_due(store, total)) if quiet else None
+    return events, changed
+
+
+def _move_returns(host, snapshot):
+    from . import returns
+    from .release import keeps_another
+    store, policy, memory, walking = host.store, host.policy, host.pb.memory, host.steps.value
+    events, changed = returns.observe(store, snapshot, memory, walking)
+    activity, reopened = returns.observe_events(store, snapshot, memory, walking,
+                                                lambda dex, gift=False: keeps_another(policy, snapshot, dex, gift=gift))
+    return events + activity, changed or reopened
+
+
 def observe(host, snapshot, now):
     """Observe the returns and the legendary retries for the store of ``host``, an application emulator
     or a headless run, at PlayClock frame ``now``.
@@ -45,12 +73,8 @@ def observe(host, snapshot, now):
     from .. import return_claims
     from .emulator import Event
     from .legendary import first_notice
-    from .release import keeps_another
-    store, policy, memory, walking = host.store, host.policy, host.pb.memory, host.steps.value
-    events, changed = returns.observe(store, snapshot, memory, walking)
-    activity, reopened = returns.observe_events(store, snapshot, memory, walking,
-                                                lambda dex, gift=False: keeps_another(policy, snapshot, dex, gift=gift))
-    events = events + activity
+    store, policy, memory = host.store, host.policy, host.pb.memory
+    events, changed = observe_returns(host, snapshot)
     declined = getattr(policy, 'declined', None)
     if isinstance(declined, set):
         for dex in declined:
@@ -66,4 +90,4 @@ def observe(host, snapshot, now):
             events.append(Event('legendary_retry', f'{host.data.species[species]["name"]} can be encountered again',
                                 'The encounter ended without a catch. Used supplies and adventure progress '
                                 'are preserved.'))
-    return events, changed or reopened
+    return events, changed
