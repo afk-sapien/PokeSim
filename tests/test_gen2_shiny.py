@@ -84,6 +84,43 @@ def test_every_wild_encounter_counts_for_the_running_goal(real_data, tmp_path):
         store.close()
 
 
+def test_a_confirmed_collection_is_not_read_again_until_its_party_or_boxes_change(real_data, tmp_path):
+    from pokesim.gen2.tracking import MILESTONES, Tracker
+
+    class Rows(tuple):
+        reads = 0
+
+        def __add__(self, other):
+            Rows.reads += 1
+            return tuple(self) + tuple(other)
+
+    def mon(species, level=5):
+        return SimpleNamespace(species=species, level=level, dvs=(1, 2, 3, 4, 5), trainer_id=1, egg=False)
+
+    def look(party, stored, **more):
+        Rows.reads = 0
+        tracker.observe(SimpleNamespace(**{'valid': True, 'started': True, 'party': party, 'stored': stored, **more}))
+        return Rows.reads
+
+    store = Store(tmp_path)
+    tracker = Tracker(store, real_data, fresh=True)
+    party, stored = Rows([mon(152)]), Rows([mon(16)])
+    # Two equal looks confirm the collection, and from then on the same rows are not gone through.
+    assert [look(party, stored) for _ in range(4)] == [1, 1, 0, 0]
+    # Equal rows from another read are compared once, and are the known ones from there.
+    party = Rows(party)
+    assert [look(party, stored) for _ in range(2)] == [1, 0]
+    # A look that is not trusted leaves the confirmed collection known.
+    assert [look(party, stored, valid=False), look(party, stored)] == [0, 0]
+    grown, boxed = Rows([mon(152, 100)]), Rows([mon(16), mon(19, 100)])
+    # A change seen once, then gone, then back again is confirmed on its second look, as before.
+    assert [look(grown, stored), look(party, stored), look(grown, stored), look(grown, stored)] == [1, 0, 1, 0]
+    assert 152 in store.get(MILESTONES)['level_100']
+    assert [look(grown, boxed) for _ in range(3)] == [1, 1, 0]
+    assert 19 in store.get(MILESTONES)['level_100']
+    store.close()
+
+
 def test_gen2_ledger_counts_all_251_species_without_touching_gen1(tmp_path):
     store = Store(tmp_path)
     with store.db:

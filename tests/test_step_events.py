@@ -281,6 +281,116 @@ def test_only_the_plan_with_no_project_is_told_the_next_return(world):
     assert collection.walk is None
 
 
+@pytest.fixture
+def looks(world, monkeypatch):
+    """A host over ``world`` past its first looks, and the times the return observers ran since."""
+    from pokesim import store_observe
+    store, snapshot, memory = world
+    host = planner(store, memory)
+    store_observe.observe(host, snapshot, 0)
+    store_observe.observe(host, snapshot, 0)
+    ran, observe = [], events.observe
+
+    def counted(*args):
+        ran.append(args)
+        return observe(*args)
+    monkeypatch.setattr(events, 'observe', counted)
+    return host, ran
+
+
+def test_a_look_at_nothing_new_leaves_the_returns_alone(world, looks, monkeypatch):
+    from pokesim import store_observe
+    store, snapshot, memory = world
+    host, ran = looks
+    monkeypatch.setattr(store, 'transaction', lambda: pytest.fail('a look at nothing new opened a transaction'))
+    walk = host.policy.collection.walk
+    for now in range(3):
+        assert store_observe.observe(host, replace(snapshot, frame=now), now) == (
+            [], replace(snapshot, frame=now), False)
+    assert not ran
+    assert host.policy.collection.walk == walk
+
+
+@pytest.mark.parametrize('change', [
+    dict(playtime=(0, 61, 0)), dict(map=MAPS['ROUTE_1']), dict(in_battle=1), dict(textbox=True),
+    dict(start_menu=True), dict(hall_of_fame_count=2), dict(owned=frozenset({1, 144})),
+    dict(event_flags=b'\1' * 320), dict(hidden_objects=b'\1' * 32), dict(items=()), dict(party=()),
+    dict(stored_pokemon=((1, 1, 5, 'A'),)), dict(stored_details=(object(),))], ids=lambda change: next(iter(change)))
+def test_a_changed_input_runs_the_returns_again(world, looks, change):
+    from pokesim import store_observe
+    snapshot, (host, ran) = world[1], looks
+    assert getattr(snapshot, next(iter(change))) != next(iter(change.values()))
+    store_observe.observe(host, replace(snapshot, **change), 0)
+    assert len(ran) == 1
+
+
+def test_the_start_of_a_game_runs_the_returns_again(world, looks):
+    from pokesim import store_observe
+    snapshot, (host, ran) = world[1], looks
+    title = replace(snapshot, map=0, party=(), playtime=(0, 0, 0))
+    assert not title.started
+    for _ in range(2):
+        store_observe.observe(host, title, 0)
+    assert len(ran) == 1
+    store_observe.observe(host, replace(title, playtime=(0, 0, 1)), 0)
+    assert len(ran) == 2
+
+
+@pytest.mark.parametrize('index', [row[0] for row in events.TRADES])
+def test_a_trade_flag_runs_the_returns_again(world, looks, index):
+    from pokesim import store_observe
+    (_, snapshot, memory), (host, ran) = world, looks
+    events.write(memory, (events.TRADE_FLAGS, index), True)
+    store_observe.observe(host, snapshot, 0)
+    assert len(ran) == 1
+
+
+def test_a_write_from_either_side_runs_the_returns_again(world, looks, tmp_path):
+    from pokesim import store_observe
+    (store, snapshot, _), (host, ran) = world, looks
+    steps(store, 5001)
+    store_observe.observe(host, snapshot, 0)
+    assert len(ran) == 1
+    store_observe.observe(host, snapshot, 0)
+    assert len(ran) == 1
+    other = Store(tmp_path)
+    try:
+        steps(other, 5002)
+    finally:
+        other.close()
+    store_observe.observe(host, snapshot, 0)
+    assert len(ran) == 2
+
+
+def test_another_store_runs_the_returns_again(world, looks, tmp_path):
+    """A restart opens a new store, whose write count can equal the old one's."""
+    from pokesim import store_observe
+    (store, snapshot, _), (host, ran) = world, looks
+    host.store = Store(tmp_path / 'other')  # on the same file, opening it would move the first one's count
+    try:
+        host.store.epoch = store.epoch
+        store_observe.observe(host, snapshot, 0)
+    finally:
+        host.store.close()
+    assert len(ran) == 1
+
+
+def test_a_look_that_changed_the_cartridge_is_followed_by_another(world, looks, monkeypatch):
+    from pokesim import store_observe
+    (_, snapshot, _), (host, _) = world, looks
+    monkeypatch.setattr(store_observe, 'read_snapshot', lambda memory, frame: snapshot)
+    ran = []
+
+    def changed(*args):
+        ran.append(args)
+        return [], True
+    monkeypatch.setattr(events, 'observe', changed)
+    moved = replace(snapshot, map=MAPS['ROUTE_1'])
+    store_observe.observe(host, moved, 0)
+    store_observe.observe(host, moved, 0)
+    assert len(ran) == 2
+
+
 def test_disabled_steps_do_not_build_a_backlog(world, monkeypatch):
     store, snapshot, memory = world
     events.write(memory, events.activities()[0].done[0], True)

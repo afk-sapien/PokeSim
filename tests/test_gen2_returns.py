@@ -19,13 +19,21 @@ class Banked:
         self.raw[key[1] if isinstance(key, tuple) else key] = value
 
 
+class Scene(SimpleNamespace):
+    """A snapshot whose event flags are the ones the world's memory holds now."""
+    @property
+    def event_flags(self):
+        _, base = self.data.symbols['wEventFlags']
+        return bytes(self.memory.raw[base:base + 256])  # the length pokecore reads
+
+
 class World:
     """A cartridge RAM image with only what the walking returns read."""
     def __init__(self, data, store):
         self.data, self.store, self.memory = data, store, Banked()
-        self.snapshot = SimpleNamespace(data=data, frame=0, valid=True, started=True, in_battle=False,
-                                        map=data.map_ids['NEW_BARK_TOWN'], owned=set(), tiles=('',) * 18,
-                                        hall_of_fame_count=1, items=(), roamers=(), event=self.event)
+        self.snapshot = Scene(data=data, memory=self.memory, frame=0, valid=True, started=True, in_battle=False,
+                              map=data.map_ids['NEW_BARK_TOWN'], owned=set(), tiles=('',) * 18, party=(), stored=(),
+                              hall_of_fame_count=1, items=(), roamers=(), event=self.event)
 
     def flag(self, name, value=True):
         from pokesim.gen2.returns import write_flag
@@ -343,6 +351,194 @@ def test_a_scenario_return_survives_the_store_observe_and_a_reload(world):
     apply_gen2_edits(run, {'returned': [249]}, reload=True)
     store_observe.observe(run, snap, 9)
     assert 249 in policy.returned and not world.event('EVENT_FOUGHT_LUGIA')
+
+
+@pytest.fixture
+def looks(world, monkeypatch):
+    """A run over ``world`` past its first looks, and the times the returns ran since. Walking brings the
+    fought Sudowoodo back at step 50 and Lugia at step 100."""
+    from pokesim import config
+    from pokesim.gen2 import release, returns, store_observe
+    from pokesim.gen2.legendary import Recovery
+    monkeypatch.setattr(config, 'CELEBI_EVENT', True, raising=False)
+    monkeypatch.setattr(release, 'keeps_another', lambda *args, **kwargs: True)
+    snap = world.snapshot
+    for flag in ('EVENT_FOUGHT_SUDOWOODO', 'EVENT_ROUTE_36_SUDOWOODO',
+                 'EVENT_FOUGHT_LUGIA', 'EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA'):
+        world.flag(flag)
+    snap.owned = {249}
+    run = SimpleNamespace(store=world.store, policy=SimpleNamespace(declined=set()), data=world.data,
+                          pb=SimpleNamespace(memory=world.memory),
+                          steps=SimpleNamespace(value={'total': 0, 'available': True}),
+                          legendary_recovery=Recovery.loaded({}, 0))
+    for _ in range(2):
+        store_observe.observe(run, snap, 0)
+    ran, observe = [], returns.observe_events
+
+    def counted(*args):
+        ran.append(args)
+        return observe(*args)
+    monkeypatch.setattr(returns, 'observe_events', counted)
+    return run, ran
+
+
+def test_a_look_at_nothing_new_leaves_the_returns_alone(world, looks, monkeypatch):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    monkeypatch.setattr(world.store, 'transaction', lambda: pytest.fail('a look at nothing new opened a transaction'))
+    for now in range(3):
+        world.snapshot.frame = now
+        run.steps.value['total'] += 1
+        assert store_observe.observe(run, world.snapshot, now) == ([], False)
+    assert not ran
+
+
+def test_the_step_that_brings_a_return_due_runs_the_returns_again(world, looks):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    run.steps.value['total'] = 49
+    assert store_observe.observe(run, world.snapshot, 0) == ([], False) and not ran
+    run.steps.value['total'] = 50
+    events, changed = store_observe.observe(run, world.snapshot, 0)
+    assert changed and [event.title for event in events] == ['Sudowoodo has returned!'] and len(ran) == 1
+    store_observe.observe(run, world.snapshot, 0)
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 2
+    # Sudowoodo is out and its clock stays due, so Lugia's step is the next one that matters.
+    run.steps.value['total'] = 99
+    assert store_observe.observe(run, world.snapshot, 0) == ([], False) and len(ran) == 2
+    run.steps.value['total'] = 100
+    events, changed = store_observe.observe(run, world.snapshot, 0)
+    assert changed and [event.title for event in events] == ['Lugia has returned!'] and len(ran) == 3
+
+
+def test_a_step_count_taken_back_runs_the_returns_again(world, looks):
+    """A load can put back a count below the one the returns settled at, where an earlier clock is not yet due."""
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    run.steps.value['total'] = -1
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize('change', [
+    dict(valid=False), dict(started=False), dict(in_battle=True), dict(tiles=('┌',) * 18), dict(map=0),
+    dict(hall_of_fame_count=2), dict(items=((1, 1),)),
+    dict(party=(SimpleNamespace(species=133),)), dict(stored=(SimpleNamespace(species=133),))],
+    ids=lambda change: next(iter(change)))
+def test_a_changed_input_runs_the_returns_again(world, looks, change):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    assert getattr(world.snapshot, next(iter(change))) != next(iter(change.values()))
+    vars(world.snapshot).update(change)
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize('name, offset', [
+    ('wEventFlags', 0), ('wScriptRunning', 0), ('wTradeFlags', 0), ('wVariableSprites', 4), ('sGSBallFlag', 0),
+    ('wRoamMon1', 0), ('wRoamMon2', 0)])
+def test_a_changed_cartridge_byte_runs_the_returns_again(world, looks, name, offset):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    if name not in world.data.symbols:
+        assert world.data.game != 'crystal' and name == 'sGSBallFlag'
+        return
+    world.memory.raw[world.data.symbols[name][1] + offset] ^= 1
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize('flag', [
+    'EVENT_ROUTE_36_SUDOWOODO', 'EVENT_VERMILION_CITY_SNORLAX', 'EVENT_WHIRL_ISLAND_LUGIA_CHAMBER_LUGIA',
+    'EVENT_TIN_TOWER_ROOF_HO_OH'])
+def test_a_changed_room_flag_runs_the_returns_again(world, looks, flag):
+    """These flags sit near the end of the event region."""
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    world.flag(flag, not world.event(flag))
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+def test_walking_steps_that_cannot_be_read_run_the_returns_again(world, looks):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    run.steps.value['available'] = False
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+
+
+def test_the_walk_to_the_edge_of_route_37_runs_the_returns_again(world, looks):
+    """On one map only the height tells whether the next load needs the twins' sprite or the returned
+    Sudowoodo's."""
+    from pokesim.gen2 import store_observe
+    (run, ran), snap = looks, world.snapshot
+    run.steps.value['total'] = 50
+    snap.map, snap.y = world.data.map_ids['ROUTE_37'], 6
+    for _ in range(3):
+        store_observe.observe(run, snap, 0)
+    assert not world.event('EVENT_ROUTE_36_SUDOWOODO') and world.byte('wVariableSprites', 4) == 0x26
+    ran.clear()
+    store_observe.observe(run, snap, 0)
+    assert not ran
+    snap.y = 15
+    store_observe.observe(run, snap, 0)
+    assert len(ran) == 1 and world.byte('wVariableSprites', 4) == 0x52
+
+
+def test_a_roaming_beast_on_the_move_leaves_the_returns_alone(world, looks):
+    from pokesim.gen2 import store_observe
+    run, ran = looks
+    world.memory.raw[world.data.symbols['wRoamMon1'][1] + 3] ^= 1
+    store_observe.observe(run, world.snapshot, 0)
+    assert not ran
+
+
+def test_a_write_from_either_side_runs_the_returns_again(world, looks, tmp_path):
+    from pokesim.gen2 import store_observe
+    from pokesim.store import Store
+    run, ran = looks
+    world.store.set('anything', 1)
+    for _ in range(2):
+        store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 1
+    other = Store(tmp_path)
+    try:
+        other.set('anything', 2)
+    finally:
+        other.close()
+    store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 2
+
+
+def test_another_store_runs_the_returns_again(world, looks, tmp_path):
+    """A restart opens a new store, whose write count can equal the old one's."""
+    from pokesim.gen2 import store_observe
+    from pokesim.store import Store
+    run, ran = looks
+    run.store = Store(tmp_path / 'other')  # on the same file, opening it would move the first one's count
+    try:
+        run.store.epoch = world.store.epoch
+        store_observe.observe(run, world.snapshot, 0)
+    finally:
+        run.store.close()
+    assert len(ran) == 1
+
+
+def test_a_look_that_changed_the_cartridge_is_followed_by_another(world, looks, monkeypatch):
+    from pokesim.gen2 import returns, store_observe
+    run, _ = looks
+    ran = []
+
+    def changed(*args):
+        ran.append(args)
+        return [], True
+    monkeypatch.setattr(returns, 'observe_events', changed)
+    world.snapshot.hall_of_fame_count = 2
+    for _ in range(2):
+        store_observe.observe(run, world.snapshot, 0)
+    assert len(ran) == 2
 
 
 def test_a_reload_does_not_repeat_return_or_retry_notices(world):

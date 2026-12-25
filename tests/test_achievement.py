@@ -223,6 +223,101 @@ def test_each_table_forgets_the_pokemon_seen_longest_ago():
     assert copies.credit([first]) == []
 
 
+@pytest.fixture
+def scores(monkeypatch):
+    """The readings ``Achievements`` scored in full."""
+    ran, score = [], Achievements._score
+    monkeypatch.setattr(Achievements, '_score', lambda self, snapshot, *args: ran.append(snapshot) or score(
+        self, snapshot, *args))
+    return ran
+
+
+def gen1_reading(**changes):
+    """A Gen I reading: ``reading`` with boxes and a Day Care."""
+    snapshot = reading()
+    snapshot.stored_details, snapshot.daycare, snapshot.frame = (mon(7),), None, 0
+    vars(snapshot).update(changes)
+    return snapshot
+
+
+def test_a_reading_like_the_one_before_is_not_scored_again(scores):
+    kept = Achievements()
+    for frame in (0, 30, 60):
+        assert kept.observe(gen1_reading(frame=frame), 1, 3, 6) == []
+    assert len(scores) == 1
+    assert kept.last_frame == 60                 # the gap to the next reading counts from the last one, scored or not
+
+
+@pytest.mark.parametrize('change', [
+    dict(badges=0x01FF), dict(owned=frozenset({1, 134})), dict(event_flags=b'\x03'), dict(party=(mon(1, 21),)),
+    dict(stored_details=()), dict(daycare=mon(8))], ids=lambda change: next(iter(change)))
+def test_a_reading_with_another_part_is_scored(scores, change):
+    kept = Achievements()
+    kept.observe(gen1_reading(), 1, 3, 6)
+    kept.observe(gen1_reading(**change), 1, 3, 6)
+    assert len(scores) == 2
+
+
+@pytest.mark.parametrize('counts, reasons', [((2, 3, 6), ['areas']), ((1, 4, 6), ['wins']),
+                                             ((1, 3, 7), ['held', 'rise'])])
+def test_a_reading_with_another_count_is_scored(scores, counts, reasons):
+    kept = Achievements()
+    kept.observe(gen1_reading(), 1, 3, 6)
+    assert kept.observe(gen1_reading(), *counts) == reasons
+
+
+@pytest.mark.parametrize('stretch', ['a reload', 'a long invalid stretch'])
+def test_the_count_held_starts_again_on_an_unchanged_reading(stretch):
+    """The held count is forgotten, and the same reading must set it again, or the next rise earns nothing."""
+    kept = Achievements()
+    kept.observe(gen1_reading(), 1, 3, 9)
+    for frame in (30, 60):
+        kept.observe(gen1_reading(frame=frame), 1, 3, 6)
+    if stretch == 'a reload':
+        kept.restored()
+    else:
+        kept.observe(gen1_reading(frame=600, valid=False), 1, 3, 6)
+    assert kept.observe(gen1_reading(frame=630), 1, 3, 6) == []
+    assert kept.observe(gen1_reading(frame=660), 1, 3, 7) == ['rise']
+
+
+def test_a_changed_number_of_copies_still_settles_on_unchanged_readings():
+    """The number of copies held takes effect only once it lasted, so readings are scored until then."""
+    kept, twins = Achievements(), (mon(1, 20, 8000), mon(1, 30, 27000))
+    kept.observe(gen1_reading(party=twins), 1, 3)
+    for frame in range(30, 211, 30):
+        kept.observe(gen1_reading(party=twins[:1], frame=frame), 1, 3)
+    assert not kept.pending and list(kept.levels.values()) == [20]
+
+
+def test_an_unchanged_reading_keeps_what_a_busy_database_refused(tmp_path):
+    with closing(Store(tmp_path)) as store:
+        kept = Achievements(store)
+        kept.observe(gen1_reading(), 1, 3)
+        with held(store):
+            kept.credit([mon(5)])
+            assert kept.dirty
+        kept.observe(gen1_reading(frame=30), 1, 3)
+        assert not kept.dirty and store.get(BEST_KEY)['copies'] == list(kept.copies)
+
+
+def test_an_unchanged_reading_reads_the_flags_a_busy_database_refused(tmp_path, monkeypatch):
+    with closing(Store(tmp_path)) as store:
+        kept, stored = Achievements(store), progress_events.stored_flags
+
+        def busy(store):
+            error = sqlite3.OperationalError('database is locked')
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+
+        monkeypatch.setattr(progress_events, 'stored_flags', busy)
+        kept.observe(gen1_reading(), 1, 3)
+        assert not kept.flags
+        monkeypatch.setattr(progress_events, 'stored_flags', stored)
+        kept.observe(gen1_reading(frame=30), 1, 3)
+        assert kept.flags == b'\x01'
+
+
 def test_a_copy_is_its_trainer_dvs_and_species():
     """A Pikachu evolved for a linked adventure, then evolved again after a reload to before its last level, is the
     same copy at another level. Another catch with all four DVs the same counts nothing either, the price of that."""

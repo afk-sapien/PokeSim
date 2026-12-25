@@ -145,6 +145,8 @@ class Achievements:
         # (``ranked``), the last boxes read with their copies by key and each boxed Pokémon's keys by id, and the last
         # Day Care copy with its keys (``held_copies``).
         self.pending, self.boxes, self.day_care = {}, (None, {}, {}, {}), (None, None, None)
+        # The parts of the last scored reading and the count held after it, while scoring them again can do nothing.
+        self.settled = None
         # Whether the tables and flags wait to be kept, and the event rows of new flags that wait with them. The
         # tables of an old shape are kept at once, and the progress ledger keeps the levels and the most held under
         # its own key until they are (ledger.ProgressLedger._save).
@@ -183,7 +185,22 @@ class Achievements:
             self.flush()
             return []
         self.last_frame = frame
-        party = snapshot.party
+        flags = getattr(snapshot, 'event_flags', None)
+        parts = (snapshot.party, getattr(snapshot, 'owned', None), getattr(snapshot, 'badges', 0), flags,
+                 getattr(snapshot, 'stored_details', None), getattr(snapshot, 'daycare', None), areas, wins, held)
+        if self.settled == (parts, self.last_held):
+            self.flush()
+            return []
+        reasons = self._score(snapshot, areas, wins, held)
+        # A number of copies that has yet to last, and flags a busy database kept from the reading, wait for the next.
+        waits = self.pending or flags and not self.flags
+        self.settled = None if waits else (parts, self.last_held)
+        return reasons
+
+    def _score(self, snapshot, areas, wins, held):
+        """Score a reading against the bests and move them on. The same reading scored again achieves nothing and
+        moves nothing."""
+        frame, party = getattr(snapshot, 'frame', None), snapshot.party
         score = {'badges': (getattr(snapshot, 'badges', 0) or 0).bit_count(),
                  'owned': len(getattr(snapshot, 'owned', None) or ()), 'areas': areas,
                  'experience': sum(getattr(mon, 'experience', 0) or 0 for mon in party), 'wins': wins}

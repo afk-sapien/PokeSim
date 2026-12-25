@@ -155,7 +155,7 @@ class WorkCount:
         from pokesim.policies.collection import Collection
         from pokesim.policies.navigation import Navigator
         self._function(pokesim.ram, '_decode_snapshot', lambda answer, *args: self.add('memory_decodes', answer))
-        self._function(pokesim.store_observe, 'observe', lambda answer, host, snapshot, *args, **kwargs:
+        self._function(pokesim.store_observe, '_move_returns', lambda answer, host, snapshot:
                        self.add('observations_stored', snapshot))
         self._method(Collection, 'pick', lambda answer, *args: self.add('goal_drafts', answer))
         self._method(Collection, '_partner_matches', lambda answer, snapshot, project: self.add(
@@ -178,7 +178,7 @@ class WorkCount:
         import pokesim.goal_time
         self._time_writes(pokesim.gen2.steps.StepTracker, pokesim.goal_time, pokesim.gen2.statistics)
         self._function(pokecore.gen2.ram, '_decode_snapshot', lambda answer, *args: self.add('memory_decodes', answer))
-        self._function(pokesim.gen2.store_observe, 'observe', lambda answer, host, snapshot, *args:
+        self._function(pokesim.gen2.store_observe, '_move_returns', lambda answer, host, snapshot:
                        self.add('observations_stored', snapshot))
         # A draft does not know which rung asked for it, so the offer around it says.
         rungs, offer = [None], pokesim.gen2.collection.Rungs.offer

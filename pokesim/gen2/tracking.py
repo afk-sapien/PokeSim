@@ -82,6 +82,8 @@ class Tracker:
     def __init__(self, store, data, *, fresh):
         self.store, self.data = store, data
         self.candidate = self.confirmed = None
+        # The party and boxes ``confirmed`` was last read from. The same two objects need no second read.
+        self.read_from = (None, None)
         # Catches the hook saw since the start, so a battle can tell whether it ended in one.
         self.caught = 0
         with store.transaction() as db:
@@ -193,9 +195,12 @@ class Tracker:
         if not snapshot.valid or not snapshot.started or self.store.read('trade_hold'):
             self.candidate = None
             return
+        if snapshot.party is self.read_from[0] and snapshot.stored is self.read_from[1]:
+            return
         rows = snapshot.party + snapshot.stored
         token = tuple((mon.species, mon.level, mon.dvs, mon.trainer_id, mon.egg) for mon in rows)
         if token == self.confirmed:
+            self.read_from = snapshot.party, snapshot.stored
             return
         if token != self.candidate:
             self.candidate = token
@@ -222,6 +227,7 @@ class Tracker:
             # The progress lines for level 100 species and perfect finds follow each change.
             progress.goals_changed(db, time.time())
         self.confirmed = token
+        self.read_from = snapshot.party, snapshot.stored
 
 
 def contest_keep_hook(memory, data):

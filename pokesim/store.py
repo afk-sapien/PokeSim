@@ -359,18 +359,25 @@ class Store:
         with self.transaction():
             self.db.execute('DELETE FROM kv WHERE k=?', (domains.RESTART_PENDING,))
 
-    def _kept(self, name, read):
-        """``read(self.db)``, reused until this connection writes or another connection commits.
-
-        Either one moves the epoch, so a kept value always equals a fresh read. Reads in a
-        transaction always query SQLite. ``read`` must return a value no caller changes. A Gen II PC
-        decision asks for the trade settings and the League marks once per boxed egg, and each read
-        scans a whole table.
-        """
+    def epoch(self):
+        """A value that moves when this connection writes or another connection commits, so two equal
+        ones mean the database held the same rows. None in a transaction, and with the read cache off."""
         with self.lock:
             if not self._cache_reads or self.db.in_transaction:
+                return None
+            return self.db.execute('PRAGMA data_version').fetchone()[0], self.db.total_changes
+
+    def _kept(self, name, read):
+        """``read(self.db)``, reused until the epoch moves, so a kept value always equals a fresh read.
+
+        Reads in a transaction always query SQLite. ``read`` must return a value no caller changes. A
+        Gen II PC decision asks for the trade settings and the League marks once per boxed egg, and
+        each read scans a whole table.
+        """
+        with self.lock:
+            epoch = self.epoch()
+            if epoch is None:
                 return read(self.db)
-            epoch = (self.db.execute('PRAGMA data_version').fetchone()[0], self.db.total_changes)
             kept = self._kept_reads.get(name)
             if kept is None or kept[0] != epoch:
                 kept = self._kept_reads[name] = (epoch, read(self.db))

@@ -61,6 +61,11 @@ def write(memory, bit, value):
     return bool(update_flags(memory, ((Flag(*bit), bool(value)),)))
 
 
+def trade_flags(memory):
+    """The bytes that hold which in-game trades are done."""
+    return tuple(memory[TRADE_FLAGS + byte] for byte in sorted({index // 8 for index, _, _ in TRADES}))
+
+
 @dataclass(frozen=True)
 class Activity:
     key: str
@@ -273,7 +278,7 @@ def available(store):
     gives and when its claim was delivered."""
     if not getattr(config, 'EVENT_RETURN_STEPS', 100000):
         return {}
-    clocks = (store.get(KEY) or {}).get('clocks', {})
+    clocks = (store.read(KEY) or {}).get('clocks', {})
     rows = {}
     for key, row in return_claims.delivered(store).items():
         if (clock := clocks.get(key)) is not None:
@@ -287,20 +292,20 @@ def next_return(store, snapshot, memory):
     A clock that ended waits for a visit or a League win, not for steps. One the last game left brings
     this game nothing until it is eligible."""
     from . import legendary_returns, mew_returns
-    walking = store.get(STEPS) or {}
+    walking = store.read(STEPS) or {}
     if not walking.get('available'):
         return None
     clocks = []
     if getattr(config, 'EVENT_RETURN_STEPS', 100000):
         found = return_claims.kept_events(store)
-        for key, clock in (store.get(KEY) or {}).get('clocks', {}).items():
+        for key, clock in (store.read(KEY) or {}).get('clocks', {}).items():
             spec = next(a for a in activities(clock['choice'], clock['dojo']) if a.key == key)
             if eligible(spec, found.get(key), snapshot, memory):
                 clocks.append((clock['next_at'], spec.name))
-    if (legendary_returns.interval() and (legends := store.get(legendary_returns.KEY))
+    if (legendary_returns.interval() and (legends := store.read(legendary_returns.KEY))
             and legendary_returns.eligible(snapshot, return_claims.kept_rows(store))):
         clocks.append((legends['next_at'], 'legendary return'))
-    mew = store.get(mew_returns.KEY) if mew_returns.status(store)['enabled'] else None
+    mew = store.read(mew_returns.KEY) if mew_returns.status(store)['enabled'] else None
     if mew and mew_returns.eligible(store, snapshot) and mew['next_at'] is not None and mew['armed_after_win'] is None:
         clocks.append((mew['next_at'], 'Mew return'))
     total = walking.get('total', 0)
