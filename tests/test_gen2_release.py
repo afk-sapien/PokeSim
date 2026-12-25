@@ -590,6 +590,27 @@ def test_a_refused_hunt_starts_once_for_each_pc_change_that_lets_its_catch_pass(
     assert (starts, drops) == (len(passes), len(passes))
 
 
+def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch):
+    # A decision that picks another goal keeps the refused hunt's stand-down and not its dropped target. In
+    # a Gold soak each level the trainee gained changed the PC, which lifted the stand-down. The old target
+    # was refused again in the same decision, so one hunt stood down nine times in an hour.
+    from pokesim.gen2 import collection
+    from pokesim.gen2.standdown import hunt_key, monitor, standing_down
+    monkeypatch.setattr('pokecore.gen2.breeding.breeding_stock', lambda data, species: set())
+    policy = prerequisite_hunt('rare spares')[0]
+    target = {'species': 16, 'time': 'any', 'map': 1, 'method': 'grass', 'chance': 30, 'started': 0}
+    first = policy.clock
+    for decision, case in enumerate(['rare spares', 'last slot'] * 4):
+        policy.clock = first + 1000 * decision
+        policy.collection['target'] = dict(target)
+        view = prerequisite_hunt(case)[1]
+        assert collection.pokedex_hunt(policy, view, None, 'day') is None
+        assert monitor(policy).since(hunt_key(16)) == first
+    # A PC that lets the catch pass still ends the wait.
+    collection.lift_refusals(policy, prerequisite_hunt('roomy')[1])
+    assert not standing_down(policy, hunt_key(16))
+
+
 def test_the_probe_copy_is_the_commonest_of_the_rarest_share_and_never_shiny():
     # The battle keeps a shiny whatever its rarity, so a shiny probe would say nothing of the others.
     from pokesim.rarity import GENERIC, generic, roll_within
