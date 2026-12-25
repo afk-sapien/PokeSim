@@ -1,6 +1,7 @@
 import dataclasses
 import json
 
+from pokesim import events
 from pokesim.events import HIGH, LOW, MINIMAL, NORMAL, URGENT, Event, RunMemory, diff
 from pokesim.notify import Ntfy
 from pokesim.progress_events import mon_identity
@@ -152,6 +153,45 @@ def test_unchanged_party_does_not_look_through_the_boxes():
     prev = snap(party=(_mon(0x99, 40, dvs),), stored_details=_Unread())
     evs = diff(prev, snap(party=(_mon(0x99, 41, dvs),), stored_details=_Unread()), mem)
     assert types(evs) == ["level"] and evs[0].score == 41
+
+
+def _compared(monkeypatch):
+    """Count the reads that ``diff`` compares in full."""
+    calls = []
+    earlier = events._earlier_copies
+    monkeypatch.setattr(events, '_earlier_copies', lambda prev, cur: calls.append(cur) or earlier(prev, cur))
+    return calls
+
+
+def test_a_read_that_moved_nothing_is_not_compared(monkeypatch):
+    calls = _compared(monkeypatch)
+    mem = RunMemory(seen_maps={1})
+    prev = snap()
+    # A step, a minute of play and an open menu are no event's input.
+    assert diff(prev, snap(frame=30, x=6, playtime=(0, 6, 0), start_menu=True), mem) == []
+    assert calls == []
+
+
+def test_every_part_an_event_reads_is_compared(monkeypatch):
+    calls = _compared(monkeypatch)
+    lead = PartyMon(0x99, 19, 20, 5, "BULBASAUR")
+    moved = dict(owned=frozenset({1, 2}), seen=frozenset({1, 2}), party=(lead,), in_battle=1, badges=1,
+                 playtime=(1, 5, 0), daycare=_boxed(0x99, 5, (1, 2, 3, 4)), stored_pokemon=((0, 0x99, 5, "A"),),
+                 map=2, items=((1, 1),), hidden_objects=b"\x01", money=3001, rival_name="GREEN")
+    for name, value in moved.items():
+        calls.clear()
+        diff(snap(), snap(frame=30, **{name: value}), RunMemory(seen_maps={1, 2}))
+        assert len(calls) == 1, name
+
+
+def test_an_unchanged_read_still_ages_arrivals_and_adds_its_map():
+    mem = RunMemory(seen_maps={1}, party_arrivals=[[0, 0x99, "A", 1]])
+    diff(snap(frame=570), snap(frame=600), mem)
+    assert mem.party_arrivals == [[0, 0x99, "A", 1]]
+    diff(snap(frame=600), snap(frame=630), mem)
+    assert mem.party_arrivals == []
+    mem = RunMemory()
+    assert types(diff(snap(), snap(frame=30), mem)) == ["map"] and mem.seen_maps == {1}
 
 
 def test_two_families_with_one_trainer_and_dvs_each_get_their_own_lines():

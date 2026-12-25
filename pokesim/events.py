@@ -133,6 +133,13 @@ def _earlier_copies(prev, cur):
             if key is not None and mon.dvs and copies.get(key) is not None]
 
 
+def _parts(snapshot):
+    """Every part of a snapshot whose change can make an event in ``diff``."""
+    return (snapshot.map, snapshot.in_battle, snapshot.badges, snapshot.money, snapshot.playtime[0], snapshot.party,
+            snapshot.owned, snapshot.seen, snapshot.items, snapshot.hidden_objects, snapshot.stored_pokemon,
+            snapshot.daycare, snapshot.rival_name)
+
+
 def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
     """Compare two snapshots. Mutates `mem`. Safe to call with prev=None (only records state)."""
     events: list[Event] = []
@@ -140,6 +147,8 @@ def diff(prev: Snapshot | None, cur: Snapshot, mem: RunMemory) -> list[Event]:
         return events                       # title screen / intro / glitched: nothing to report
     if prev is None or not prev.started or not prev.valid:
         mem.seen_maps.add(cur.map)
+        return events
+    if _parts(prev) == _parts(cur) and cur.map in mem.seen_maps and not mem.party_arrivals:
         return events
 
     new_owned = cur.owned - prev.owned
