@@ -7,7 +7,9 @@ segment loads are kept beside it as ``<sha256>.state``.
 
 ``Recorder`` attaches to a Core emulator and writes every press, release, tick, write,
 load, hook registration and clock call. Writes that hooks make during a tick are kept in
-that tick's record with the hook fire they came from. The caller adds ``decide`` and
+that tick's record with the hook fire they came from. Ticks in a row with the same flags and
+no writes share one ``ticks`` record in the file, which reads back as one ``tick`` record each,
+numbered as if each had been written. The caller adds ``decide`` and
 ``input`` records. ``verify`` replays a segment with no policy, and ``redecide`` runs a
 policy again from the same start and stops at the first record that differs.
 
@@ -25,7 +27,9 @@ import os
 import zlib
 from pathlib import Path
 
-FORMAT = 1
+FORMAT = 2
+# Format 1 has one record for every tick and no ``ticks`` records. It still reads.
+READABLE = frozenset((1, FORMAT))
 BUTTONS = ("up", "down", "left", "right", "a", "b", "start", "select")
 DIGEST_RANGES = ((0xC000, 0xE000),)
 CHECK_EVERY = 3600
@@ -34,7 +38,7 @@ CLOCK_CALLS = ("lock_clock", "unlock_clock", "advance_clock", "set_rtc_registers
 BLOCKED = ("start_sequence", "run_sequence", "restore_checkpoint")
 RESERVED = frozenset(("format", "rom_sha256", "state_sha256", "frame", "emulator", "settings", "pokecore", "hooks",
                       "pending", "digest_ranges", "check_every", "clock", "previous"))
-KINDS = frozenset(("press", "release", "tick", "write", "decide", "input", "load", "check", "hook"))
+KINDS = frozenset(("press", "release", "tick", "ticks", "write", "decide", "input", "load", "check", "hook"))
 OK, DIVERGED, HARNESS = 0, 1, 2
 # A segment begins at every autosave on the game thread, and its header may carry a whole manifest. At
 # level 9 a long Gen I game's header held the game for over a second. Level 1 compresses about 20 times
@@ -149,6 +153,9 @@ class Segment:
     caller already keeps that state, such as an autosave next to its trace.
     """
 
+    # The recorder writes a run of plain ticks as one record. A sink without this gets each tick as it happens.
+    tick_runs = True
+
     def __init__(self, path, *, keep_start=False):
         self.path = Path(path)
         self.folder = self.path.parent
@@ -198,10 +205,10 @@ class Trace:
 
     def __init__(self, header, records, *, path=None, truncated=False):
         self.header = header
-        self.records = records
         self.path = Path(path) if path is not None else None
         self.truncated = truncated
         self.head = check_chain(header, records)
+        self.records = [tick for record in records for tick in _each_tick(record)]
 
     @property
     def folder(self):
@@ -246,18 +253,45 @@ class Trace:
         return bytes(data)
 
 
+def _each_tick(record):
+    """The records that ``record`` stands for: a ``ticks`` record's ticks, or the record itself."""
+    if record["kind"] != "ticks":
+        yield record
+        return
+    flags = {name: record[name] for name in ("render", "sound") if name in record}
+    index, frame = record["index"], record["frame"]
+    for frames, count in record["runs"]:
+        for _ in range(count):
+            yield {"index": index, "frame": frame, "kind": "tick", "frames": frames, **flags}
+            index += 1
+            frame += frames
+
+
+def _tick_count(record):
+    """How many ticks a ``ticks`` record stands for."""
+    runs = record.get("runs")
+    if not isinstance(runs, list) or not runs or not all(
+            isinstance(run, list) and len(run) == 2 and all(type(item) is int for item in run)
+            and run[0] >= 0 and run[1] > 0 for run in runs):
+        raise TraceError(f"record {record['index']} has no readable tick runs")
+    return sum(count for _, count in runs)
+
+
 def check_chain(header, records):
     """The head hash of a segment. Raises TraceError on the first record that breaks the chain."""
-    if not isinstance(header, dict) or header.get("format") != FORMAT:
+    if not isinstance(header, dict) or header.get("format") not in READABLE:
         raise TraceError(f"unsupported trace format {header.get('format') if isinstance(header, dict) else header!r}")
     previous = digest(encoded(header))
-    for position, record in enumerate(records):
+    following = 0
+    for record in records:
+        position = following
         if not isinstance(record, dict) or record.get("index") != position:
             raise TraceError(f"record {position} is out of order")
         if record.get("kind") not in KINDS:
             raise TraceError(f"record {position} has unknown kind {record.get('kind')!r}")
         if record.get("hash") != chain_hash(previous, record):
             raise TraceError(f"record {position} breaks the hash chain")
+        following += _tick_count(record) if record["kind"] == "ticks" else 1
         previous = record["hash"]
     return previous
 
@@ -365,7 +399,9 @@ class Recorder:
         self.digest_ranges = [list(item) for item in digest_ranges]
         self.check_every = check_every
         self.sink = None
-        self.head = None
+        self._head = None
+        # Plain ticks not written yet: their first index and frame, their flags, and [frames, count] pairs.
+        self._run = None
         self.index = 0
         self.frames = 0
         self._start = 0
@@ -450,6 +486,7 @@ class Recorder:
 
     def close(self):
         if self.sink is not None:
+            self._write_run()
             sink, self.sink = self.sink, None
             sink.close()
 
@@ -492,7 +529,7 @@ class Recorder:
         self.frames = 0
         self._since_check = 0
         text = encoded(header)
-        self.head = digest(text)
+        self._head = digest(text)
         self.sink = sink
         if isinstance(sink, Segment):
             # The head hash and the file's first line are the same text, so the header is encoded once.
@@ -506,15 +543,44 @@ class Recorder:
         """The trace's own frame: the segment's start frame plus every frame ticked since."""
         return self._start + self.frames
 
+    @property
+    def head(self):
+        """The hash of the last record, with every tick so far written."""
+        self._write_run()
+        return self._head
+
+    def _plain_tick(self, frames, flags):
+        """Add one tick that wrote nothing to the run, or start a new run when the flags changed."""
+        run = self._run
+        if run is None or run[2] != flags:
+            self._write_run()
+            self._run = (self.index, self.frame, flags, [[frames, 1]])
+        elif run[3][-1][0] == frames:
+            run[3][-1][1] += 1
+        else:
+            run[3].append([frames, 1])
+        self.index += 1
+
+    def _write_run(self):
+        """Write the ticks held back, as one record. Everything that writes or reads the chain calls this first."""
+        if self._run is None:
+            return
+        (index, frame, flags, runs), self._run = self._run, None
+        self._write({"index": index, "frame": frame, "kind": "ticks", "runs": runs, **flags})
+
     def _emit(self, kind, **fields):
         if self.sink is None:
             return None
-        record = {"index": self.index, "frame": self.frame, "kind": kind, **fields}
+        self._write_run()
+        record = self._write({"index": self.index, "frame": self.frame, "kind": kind, **fields})
+        self.index += 1
+        return record
+
+    def _write(self, record):
         # Encoded once: the chain hash is taken over this text, and the line is the same text with the
         # hash added as its last key. Readers parse each line, so the hash's place in it does not matter.
         text = encoded(record)
-        record["hash"] = self.head = digest(self.head + text)
-        self.index += 1
+        record["hash"] = self._head = digest(self._head + text)
         self.sink.record(record, f'{text[:-1]},"hash":"{record["hash"]}"}}')
         return record
 
@@ -589,7 +655,7 @@ class Recorder:
             self._emit_deferred()
             raise
         self._ticking = False
-        fields = {"frames": frames}
+        fields = {}
         if not render:
             fields["render"] = False
         if not sound:
@@ -598,7 +664,10 @@ class Recorder:
             fields["hooks"] = self._tick_writes
         if self._tick_unrecorded:
             fields["unrecorded"] = self._tick_unrecorded
-        self._emit("tick", **fields)
+        if getattr(self.sink, "tick_runs", False) and not (self._tick_writes or self._tick_unrecorded):
+            self._plain_tick(frames, fields)
+        else:
+            self._emit("tick", frames=frames, **fields)
         self.frames += frames
         self._since_check += frames
         self._emit_deferred()
@@ -891,7 +960,7 @@ class Comparator:
             self._stop(Result(OK, f"{self.position} records match", records=self.position))
         self.started = True
         logged, header = self.trace.header, _normal(header)
-        names = ["format", "rom_sha256", "state_sha256", "settings", "pending", "digest_ranges", "check_every",
+        names = ["rom_sha256", "state_sha256", "settings", "pending", "digest_ranges", "check_every",
                  "clock"]
         if self.check_emulator:
             names.append("emulator")

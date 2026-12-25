@@ -1,5 +1,6 @@
 """``input_wait``: a text prompt or a menu's input loop, read from live stack words in both generations."""
 from pokecore import yellow
+from pokecore.emulator import Memory
 from pokecore.shortcuts import input_wait
 
 SP = 0xDF00
@@ -97,6 +98,49 @@ def test_a_cartridge_with_no_known_wait_never_waits():
     raw[0x134:0x13C] = b'NOWAITS!'
     raw[SP:SP + 2] = (0x1A6C).to_bytes(2, 'little')
     assert not input_wait(raw, SP)
+
+
+def test_every_word_of_the_eighty_bytes_above_the_pointer_is_read_and_none_past_them():
+    raw = gen2_memory(b'GEN2EDGE')
+    for sp in (0xC000, 0xDEFF, SP, 0xDFAF, 0xDFB0, 0xDFF0, 0xDFFB, 0xDFFC, 0xDFFD, 0xDFFE, 0xDFFF):
+        for at in range(sp, min(sp + 84, 0xE000)):
+            raw[at:at + 2] = (0x1A6C).to_bytes(2, 'little')
+            live = (at - sp) % 2 == 0 and at - sp < 80 and at + 2 <= 0xDFFF
+            assert input_wait(raw, sp) == live, (hex(sp), hex(at))
+            raw[at:at + 2] = bytes(2)
+
+
+class Machine:
+    """The part of a Core emulator that its ``Memory`` reads, counting the reads of the cartridge."""
+
+    def __init__(self, raw):
+        self.raw, self.cartridge_reads = raw, 0
+        self._backend = self
+
+    @property
+    def memory(self):
+        return self
+
+    def __getitem__(self, key):
+        self.cartridge_reads += (key.start if isinstance(key, slice) else key) < 0x8000
+        return self.raw[key]
+
+    def _ensure_open(self):
+        pass
+
+
+def test_a_machine_looks_through_its_cartridge_once_and_another_machine_looks_for_itself():
+    first, second = Machine(gen1_memory(b'SAMENAME')), Machine(gen2_memory(b'OTHERONE'))
+    one, two = Memory(first), Memory(second)
+    first.raw[SP:SP + 2] = (0x3AEC).to_bytes(2, 'little')
+    second.raw[SP:SP + 2] = (0x1A6C).to_bytes(2, 'little')
+    assert input_wait(one, SP) and input_wait(two, SP)
+    reads = first.cartridge_reads, second.cartridge_reads
+    assert all(reads)
+    assert input_wait(one, SP) and input_wait(two, SP)
+    assert (first.cartridge_reads, second.cartridge_reads) == reads
+    first.raw[SP:SP + 2], second.raw[SP:SP + 2] = second.raw[SP:SP + 2], first.raw[SP:SP + 2]
+    assert not input_wait(one, SP) and not input_wait(two, SP)
 
 
 def test_yellow_red_layout_memory_is_read_through_to_the_raw_stack():

@@ -70,10 +70,11 @@ pokecore.trace records a run as hash-chained gzip JSON-lines segments::
 
 The recorder logs every press, release, tick with its render and sound flags,
 memory and register write, load, hook registration and clock call. Writes a
-hook makes during a tick stay in that tick's record. The caller adds decide
-and input records. The header names the ROM, the start state, the emulator
-build and settings, the queued inputs and the clock lock. States a segment
-loads are kept beside it by hash.
+hook makes during a tick stay in that tick's record. A segment keeps ticks in
+a row with the same flags and no writes as one record, and reading it gives
+each tick back. The caller adds decide and input records. The header names the
+ROM, the start state, the emulator build and settings, the queued inputs and
+the clock lock. States a segment loads are kept beside it by hash.
 
 verify replays a segment with no policy and checks the chain, each write and
 the periodic state digests. redecide runs a policy again from the same start

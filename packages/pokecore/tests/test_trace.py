@@ -276,11 +276,10 @@ def test_segments_chain_and_a_new_begin_names_the_last_head(tmp_path):
 def test_a_record_is_written_as_its_hashed_text_with_the_hash_last(tmp_path):
     path = record(tmp_path)
     lines = gzip.decompress(path.read_bytes()).decode().splitlines()
-    trace = Trace.read(path)
-    assert trace.header['format'] == FORMAT == 1
+    assert json.loads(lines[0])['format'] == FORMAT == 2
     previous = digest(lines[0])
-    for line, parsed in zip(lines[1:], trace.records, strict=True):
-        assert json.loads(line) == parsed
+    for line in lines[1:]:
+        parsed = json.loads(line)
         body = {key: value for key, value in parsed.items() if key != 'hash'}
         assert line == f'{encoded(body)[:-1]},"hash":"{parsed["hash"]}"}}'
         assert parsed['hash'] == digest(previous + encoded(body)) == chain_hash(previous, parsed)
@@ -295,10 +294,116 @@ def test_a_segment_with_every_key_sorted_still_reads_verifies_and_redecides(tmp_
     lines = gzip.decompress(path.read_bytes()).decode().splitlines()
     old = [lines[0]] + [encoded(json.loads(line)) for line in lines[1:]]
     assert old != lines
+    records = Trace.read(path).records
     path.write_bytes(gzip.compress(('\n'.join(old) + '\n').encode()))
-    assert Trace.read(path).records == [json.loads(line) for line in lines[1:]]
+    assert Trace.read(path).records == records
     assert verify(path, machine()).code == OK
     assert redecide(path, machine(), policy()).code == OK
+
+
+class EachTick(Segment):
+    """A segment that gets one record for every tick, as format 1 files have."""
+
+    tick_runs = False
+
+
+def waiting(recorder, odd=None):
+    """Ticks of mixed sizes with nothing written between them, then a press. Tick ``odd`` is a frame longer."""
+    for number, frames in enumerate([1] * 6 + [4, 4, 1, 1]):
+        recorder.emulator.tick(frames + (number == odd))
+    recorder.emulator.tick(2, render=False)
+    recorder.emulator.press('a')
+    recorder.emulator.tick(1)
+    recorder.decide('wait', 1, 2, 3)
+
+
+def waited(folder, kind, play=waiting, check_every=1000):
+    folder.mkdir()
+    path = folder / 'a.jsonl.gz'
+    with machine() as game:
+        game.tick(LEAD_IN)
+        recorder = Recorder(game, check_every=check_every)
+        recorder.begin(kind(path, keep_start=True))
+        play(recorder)
+        recorder.detach()
+    return path
+
+
+def written(path):
+    return [json.loads(line) for line in gzip.decompress(path.read_bytes()).decode().splitlines()]
+
+
+def bodies(records):
+    return [{key: value for key, value in record.items() if key != 'hash'} for record in records]
+
+
+def test_plain_ticks_in_a_row_share_a_record_and_read_back_one_by_one(tmp_path):
+    runs, each = waited(tmp_path / 'runs', Segment), waited(tmp_path / 'each', EachTick)
+    lines = written(runs)[1:]
+    assert [line['kind'] for line in lines] == ['ticks', 'ticks', 'press', 'ticks', 'decide']
+    assert lines[0]['runs'] == [[1, 6], [4, 2], [1, 2]]
+    assert lines[1]['runs'] == [[2, 1]] and lines[1]['render'] is False
+    assert [line['index'] for line in lines] == [0, 10, 11, 12, 13]
+    assert len(written(each)) == 15
+    assert bodies(Trace.read(runs).records) == bodies(Trace.read(each).records)
+    assert verify(runs, machine()).code == OK
+
+
+def test_a_segment_of_format_1_still_reads_verifies_and_redecides(tmp_path):
+    path = waited(tmp_path / 'each', EachTick)
+    trace = Trace.read(path)
+    old = rechained(trace, header={**trace.header, 'format': 1})
+    assert verify(old, machine()).code == OK
+    assert redecide(old, machine(), lambda recorder, _: waiting(recorder)).code == OK
+    with pytest.raises(TraceError, match='unsupported trace format 3'):
+        rechained(trace, header={**trace.header, 'format': 3})
+
+
+@pytest.mark.parametrize('kind', [Segment, EachTick])
+def test_a_replay_names_the_exact_tick_inside_a_run(tmp_path, kind):
+    path = waited(tmp_path / 'log', kind)
+    result = redecide(path, machine(), lambda recorder, _: waiting(recorder, odd=7))
+    assert result.code == DIVERGED
+    assert (result.details['index'], result.details['frame']) == (7, LEAD_IN + 10)
+    assert (result.details['expected']['frames'], result.details['actual']['frames']) == (4, 5)
+
+
+def test_a_check_writes_the_run_before_it_so_a_crash_loses_no_more(tmp_path):
+    path, copy = tmp_path / 'a.jsonl.gz', tmp_path / 'crashed.jsonl.gz'
+    with machine() as game:
+        game.tick(LEAD_IN)
+        recorder = Recorder(game, check_every=10)
+        recorder.begin(Segment(path, keep_start=True))
+        for _ in range(14):
+            game.tick(1)
+        shutil.copy(path, copy)
+        recorder.detach()
+    crashed = Trace.read(copy)
+    assert crashed.truncated and [record['kind'] for record in crashed.records] == ['tick'] * 10 + ['check']
+    assert [record['kind'] for record in Trace.read(path).records] == ['tick'] * 10 + ['check'] + ['tick'] * 4
+
+
+def test_the_head_covers_ticks_not_written_yet(tmp_path):
+    path = tmp_path / 'a.jsonl.gz'
+    with machine() as game:
+        recorder = Recorder(game)
+        recorder.begin(Segment(path))
+        game.tick(1)
+        first = recorder.head
+        game.tick(1)
+        assert recorder.head != first
+        head, count = recorder.head, recorder.index
+        recorder.detach()
+    trace = Trace.read(path)
+    assert (trace.head, len(trace.records)) == (head, count) == (recorder.head, 2)
+
+
+@pytest.mark.parametrize('runs', [None, [], [[1, 0]], [[-1, 2]], [[1]], [[1, True]], [['1', 2]]])
+def test_a_run_that_makes_no_sense_is_a_broken_trace(tmp_path, runs):
+    header, *records = written(waited(tmp_path / 'runs', Segment))
+    records[0]['runs'] = runs
+    with pytest.raises(TraceError, match='no readable tick runs'):
+        rechained(Trace(header, []), records=records)
 
 
 def test_a_changed_or_dropped_line_still_breaks_the_chain(tmp_path):
