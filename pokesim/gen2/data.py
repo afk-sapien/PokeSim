@@ -453,6 +453,8 @@ class GameData:
         self.fly_points = raw.get('fly_points', [])
         # The party of each boss trainer class, which the emulator reads from the cartridge (readiness.py).
         self.boss_parties = {}
+        # The wild species that flee on half their turns, read from the cartridge too (adapter.py).
+        self.often_flees = frozenset()
         self.type_names = {value: pretty(name.removesuffix('_TYPE')) for name, value in self.types.items()}
 
     def item_name(self, constant):

@@ -202,6 +202,10 @@ def trainers(rom, layout):
     return {key: trainer for key, _, trainer in trainer_sites(rom, layout)}
 
 
+def often_flees(rom, layout):
+    return list(rom[layout.often_flees:rom.index(0xFF, layout.often_flees)])
+
+
 def read(rom, layout):
     tm_count = layout.tm_count
     species, evolutions, learnsets = {}, {}, {}
@@ -221,4 +225,5 @@ def read(rom, layout):
         'fish_groups': fish_groups(rom, layout) if layout.map_groups is not None else {},
         'trainers': trainers(rom, layout),
         'starters': [rom[sites[0]] for sites in layout.starters],
+        'often_flees': often_flees(rom, layout) if layout.often_flees is not None else [],
     }

@@ -30,8 +30,8 @@ __all__ = ['GameData', 'LAYOUTS', 'Layout', 'OVERRIDE_KEYS', 'UnsupportedCartrid
            'load_cached', 'layout', 'patch_rom', 'rom_offset']
 
 FIELDS = ('species', 'evolutions', 'learnsets', 'tm_moves', 'encounters', 'fishing', 'fish_groups', 'trainers',
-          'starters')
-OPTIONAL = {'fishing': {}, 'fish_groups': {}}
+          'starters', 'often_flees')
+OPTIONAL = {'fishing': {}, 'fish_groups': {}, 'often_flees': []}
 RODS = ('old_rod', 'good_rod', 'super_rod')
 # GetFishGroupIndex swaps these fish groups for their swarm groups on a swarm day.
 SWARMS = {'qwilfish': (11, 6), 'remoraid': (12, 7)}

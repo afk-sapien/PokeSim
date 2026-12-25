@@ -49,6 +49,8 @@ class Layout:
     map_groups: int | None = None
     map_group_count: int = 0
     map_groups_end: int | None = None
+    # Gen II: the species that flee on half their turns, OftenFleeMons.
+    often_flees: int | None = None
 
 
 _RED_BLUE = dict(
@@ -81,6 +83,7 @@ _GOLD_SILVER = dict(
               (0x180138, 0x180114, 0x180116, 0x18012D)),
     fish_groups=rom_offset(0x24, 0x69F7), fish_group_count=13, time_fish_groups=rom_offset(0x24, 0x6BDE),
     map_groups=rom_offset(0x25, 0x40ED), map_group_count=26, map_groups_end=rom_offset(0x25, 0x4E11),
+    often_flees=rom_offset(0x0F, 0x455F),
 )
 
 LAYOUTS = {
@@ -113,6 +116,7 @@ LAYOUTS = {
                   (0x78CE5, 0x78CC1, 0x78CC3, 0x78CDA)),
         fish_groups=rom_offset(0x24, 0x6488), fish_group_count=13, time_fish_groups=rom_offset(0x24, 0x666F),
         map_groups=rom_offset(0x25, 0x4000), map_group_count=26, map_groups_end=rom_offset(0x25, 0x4DD8),
+        often_flees=rom_offset(0x0F, 0x45A8),
     ),
 }
 

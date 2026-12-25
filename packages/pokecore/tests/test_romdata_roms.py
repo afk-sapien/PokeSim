@@ -18,12 +18,12 @@ from pokecore.cartridges import read_header
 from pokecore.rom import rom_offset
 
 DIGESTS = {
-    'red': '7933d07df8b7f52219e174d27c9a40986284808b922dc3bee6ee52d7c6e6930b',
-    'blue': 'ca903350df3f59e11c899ea17953e6bb2f050da18440e7a7c43345ae7c9fd15c',
-    'yellow': '0d2aa270845d031c225226a95c46bbcd05b334a94e4cd01e5e4491fb2fbd1aff',
-    'gold': '3336d8c5ea452a84be9430462a33dcbdab2f6b5caf7e100e591a6c09dcec8b36',
-    'silver': '57275221d2a1e38641d8cadf0e8ce540852164f9c52e43dde2dcccac7d66f701',
-    'crystal': '58464c09856e72e7dee5751de5976d2c34a4f8106283c617303ba2b17f5ae2b9',
+    'red': '62e5344633c2de37c481106caaa715f6deb854f3d2905febaf48daa35bccfe7b',
+    'blue': '272c7cba18a414d5df4d2fea2a702b9d362d36157405348c50830ba680de8999',
+    'yellow': 'f393b7fe9c65e518cc9da22a1a6302a4535cb9f7ef77c756de662fbcb6f2ba1b',
+    'gold': '87eaa1fe75ddc9dd9102f8a22ffc03894de50c4e96461db909a6ede5b46124ee',
+    'silver': 'dac555b0992bf8ed4375e0ab439e19bd2429a56a2f3806b8355f8f3dbc974f6e',
+    'crystal': '64256aa6c301ed10300b7811899229f92679050c7f22efab294049eaa4f6a66a',
 }
 # rod tables, maps with a fish group
 FISHING = {'red': (35, 0), 'blue': (35, 0), 'yellow': (33, 0), 'gold': (39, 366), 'silver': (39, 366),
@@ -62,6 +62,19 @@ def test_tables_match_the_checked_reading(version):
     assert hashlib.sha256(data.canonical()).hexdigest() == DIGESTS[version]
     assert (len(data.species), len(data.encounters), len(data.trainers), data.starters) == COUNTS[version]
     assert (len(data.fishing), len(data.fish_groups)) == FISHING[version]
+
+
+@pytest.mark.parametrize('version', ('gold', 'silver', 'crystal'))
+def test_the_list_after_the_often_fleeing_species_is_the_roaming_beasts(version):
+    """The game tests three lists in a row. The one of species that always flee holds only the beasts that
+    roam, so Crystal's leaves out Suicune."""
+    rom = _rom(version)
+    data = romdata.load(rom)
+    assert len(data.often_flees) == 8 and set(data.often_flees) <= set(data.species)
+    start = data.layout.often_flees + len(data.often_flees) + 1
+    always = list(rom[start:rom.index(0xFF, start)])
+    assert sorted(data.species[species]['name'] for species in always) == (
+        ['ENTEI', 'RAIKOU'] if version == 'crystal' else ['ENTEI', 'RAIKOU', 'SUICUNE'])
 
 
 def _hooks(data, rod, map_id):
