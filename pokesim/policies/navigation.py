@@ -288,6 +288,8 @@ class Navigator:
         self._graph_signature = None
         self._story_squares = None
         self._map_signatures = {}
+        # The map the player was on when the maps were last compared.
+        self._live_seen = None
         self._edges_seen = None
         # Counts changes to the searched graph, so a search that found nothing is not repeated
         # until the graph it ran on changes.
@@ -685,6 +687,7 @@ class Navigator:
         # one map, so only the maps whose squares can step into that map (connected_maps) are dropped.
         story = frozenset((*((s, 'cleared') for s in self.cleared_objects), *self.tile_overrides.items(),
                            *((s, 'block') for s in self.story_blocks), *((s, 'closed') for s in self.closed_passages)))
+        touched = set()
         if signature != self._graph_signature:
             self._graph_generation += 1
             self._graph_signature = signature
@@ -714,14 +717,15 @@ class Navigator:
         for (pos, dr), until in self.blocked.items():
             if until > frame:
                 blocked.setdefault(pos[0], []).append((pos, dr))
-        # Blocks expire with the frame and live objects move, so their maps are always compared.
-        changed.update(blocked)
-        changed.update(m for m, key in self._map_signatures.items() if key[1] or key[2])
-        if self.live_map is not None:
-            changed.add(self.live_map)
+        # Blocks expire with the frame and live objects move, so their maps are always compared. So are the map
+        # the player left, where the objects count as back in place, and those with a cleared object.
+        changed.update(blocked, touched)
+        changed.update(m for m, key in self._map_signatures.items() if key[1])
+        changed.update({self.live_map, self._live_seen} - {None})
+        self._live_seen = self.live_map
         for m in changed:
             key = (edges.map_versions.get(m), tuple(blocked.get(m, ())),
-                   self._standing(m, WORLD[m]) if self.live_map == m and m in WORLD else frozenset())
+                   self._standing(m, WORLD[m]) if m in WORLD else frozenset())
             if key != self._map_signatures.get(m):
                 self._graph_generation += 1
                 self._map_signatures[m] = key
