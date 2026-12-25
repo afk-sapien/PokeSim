@@ -12,17 +12,33 @@ from ...planning.monitor import SPENT
 # a change that ``read`` does not name, such as a wait that runs out on the clock.
 LONGEST = 600
 # The parts of the snapshot the plan chooses by.
-SNAPSHOT = ('map', 'party', 'stored', 'items', 'pockets', 'money', 'coins', 'event_flags', 'owned', 'seen', 'egg_ready')
+SNAPSHOT = ('map', 'party', 'stored', 'items', 'pockets', 'money', 'coins', 'event_flags', 'owned', 'seen', 'egg_ready',
+            'roamers')
 # What the app and trading partners ask of the policy.
 REQUESTS = ('demand', 'pin', 'returned', 'peer_supply', 'peers')
 
 
-def read(policy, snapshot, mem):
-    """What the plan chooses by, as it stands now. A search writes its spent budget on every step, so the
+def beside(policy, snapshot, goal):
+    """Where the people and things at the goal's tile stand: the ones within two tiles of it, which is as far
+    as a talk over a counter reaches, and the ones whose place in the map data is, wherever they are now."""
+    objects = getattr(snapshot, 'objects', ())
+    if goal is None or not objects or policy.data.map_ids.get(goal.map_name) != snapshot.map:
+        return set()
+    homes = policy.data.maps[snapshot.map]['objects']
+
+    def near(x, y):
+        return abs(x - goal.x) + abs(y - goal.y) <= 2
+    return {(index, x, y) for index, x, y in objects
+            if near(x, y) or 0 < index <= len(homes) and near(homes[index - 1]['x'], homes[index - 1]['y'])}
+
+
+def read(policy, snapshot, mem, goal):
+    """What the plan chose ``goal`` by, as it stands now. A search writes its spent budget on every step, so the
     budgets are left out: one that runs out stands its goal down, which is in the tables."""
     errand = policy.trip.goal
     return ([getattr(snapshot, name, None) for name in SNAPSHOT], [getattr(policy, name, None) for name in REQUESTS],
-            mem.byte('wTimeOfDay'), None if errand is None else errand.key, dict(policy.completed),
+            beside(policy, snapshot, goal), mem.byte('wTimeOfDay'), mem.byte('wCurDay'),
+            None if errand is None else errand.key, dict(policy.completed),
             {name: dict(table) for name, table in policy.monitor_tables.items() if name != SPENT})
 
 
@@ -37,7 +53,7 @@ class KeptWalk:
         """Note the plan's answer. One that differs from the answer before is asked for once more, since the
         asking itself may have moved the plan on."""
         self.settled, self.goal = goal == self.goal, goal
-        self.asked, self.seen = policy.clock, read(policy, snapshot, mem) if self.settled else None
+        self.asked, self.seen = policy.clock, read(policy, snapshot, mem, goal) if self.settled else None
 
     def walked(self, policy, snapshot):
         """Note that this step walks a route, the only kind of step the next one may go on from."""
@@ -57,4 +73,4 @@ class KeptWalk:
             return False
         if here == (goal.x, goal.y) and policy.constant(snapshot) == goal.map_name:
             return False
-        return self.seen == read(policy, snapshot, mem)
+        return self.seen == read(policy, snapshot, mem, self.goal)

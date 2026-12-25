@@ -1,4 +1,5 @@
 """A walk goes on under the goal the plan gave it until something the plan reads changes (kept_walk.py)."""
+import json
 from dataclasses import fields
 from types import SimpleNamespace
 
@@ -26,7 +27,7 @@ class Walk:
         vars(snapshot).update(stored=(), pockets={}, coins=0, owned=frozenset(), seen=frozenset(), egg_ready=False,
                               event=lambda name: False, badges=0, map_name='Silver Cave', trainer_class=0,
                               enemy_species=1, enemy_level=5)
-        self.plan, self.asks, self.time = PLACE, 0, 0
+        self.plan, self.asks, self.time, self.day = PLACE, 0, 0, 0
         self.path = ['right']
 
         def journey(snapshot, mem):
@@ -52,7 +53,7 @@ class Walk:
     def step(self, moves=1, frames=16):
         self.snapshot.x += moves
         self.policy.clock += frames
-        memory = Cartridge(self.data, wMapWidth=40, wTimeOfDay=self.time)
+        memory = Cartridge(self.data, wMapWidth=40, wTimeOfDay=self.time, wCurDay=self.day)
         return self.policy.step(PolicyContext(self.snapshot, self.policy.clock, memory))[0]
 
 
@@ -81,6 +82,9 @@ CHANGES = {
     'owned': lambda walk: setattr(walk.snapshot, 'owned', frozenset({3})),
     'seen': lambda walk: setattr(walk.snapshot, 'seen', frozenset({3})),
     'egg ready': lambda walk: setattr(walk.snapshot, 'egg_ready', True),
+    'roaming beast back': lambda walk: setattr(walk.snapshot, 'roamers', (
+        {'species': 244, 'level': 40, 'map': walk.data.map_ids['ROUTE_37'], 'hp': 1},)),
+    'day': lambda walk: setattr(walk, 'day', 5),
     'story step': lambda walk: walk.policy.completed.update(ice_path=1),
     'stand-down': lambda walk: walk.policy.monitor_tables.setdefault('stood_down', {}).update(hunt=1),
     'missing route': lambda walk: walk.policy.unreachable().record('heal', 'ROUTE_36', [(1, 1)], 0),
@@ -230,26 +234,111 @@ def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, mon
 
 def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(walk):
     # A save, the stall report and the pins read the last asking's record, which the walk still runs.
+    from pokesim.gen2.policy import Policy
     from pokesim.runtime import capture
     from tests.test_gen2_kept_goal import hunting_rung
     policy = walk.policy
     hunting_rung(policy, PLACE)
-    policy.ladder_rung = policy.ladder_record = policy.ladder_pick = 'hunt'
-    asked, journey = [], policy.journey
-    policy.journey = lambda snapshot, mem: asked.append(1) or journey(snapshot, mem)
+    asked, offer = [], policy.journey
+
+    def journey(snapshot, mem):
+        # The collection stamps its pick as it answers.
+        asked.append(1)
+        goal = offer(snapshot, mem)
+        policy.ladder_rung = policy.ladder_record = 'hunt'
+        policy.ladder_pick = goal.key
+        return goal
+    policy.journey = journey
+    walk.snapshot.money = 1
     walk.step()
-    walk.step()
-    asked.clear()
+    assert asked == [1]
     for _ in range(4):
         walk.step()
-    assert not asked
-    assert policy.state_dict()['ladder_record'] == 'hunt'
+        assert policy.goal is PLACE and policy.picked == ('hunt', PLACE.key)
+        assert (policy.goal_record()['kind'], policy.goal_record()['tier']) == ('hunt', 'progress')
+    assert asked == [1]
     host = SimpleNamespace(policy=policy, snapshot=walk.snapshot, frame=policy.clock)
     ladder = capture.reload_detail(host, 'stuck', None, None)['ladder']
-    assert (ladder['record'], ladder['rung'], ladder['pick']) == ('hunt', 'hunt', 'hunt')
+    assert (ladder['record'], ladder['rung'], ladder['pick']) == ('hunt', 'hunt', PLACE.key)
+    # The save names the hunt to a new policy, and the policy that loads it asks before it walks on.
+    saved = json.loads(json.dumps(policy.state_dict()))
+    other = Policy(walk.data, seed=2, starter='cyndaquil')
+    other.load_state_dict(saved)
+    assert other.ladder_record == 'hunt' and other.goal is None
+    policy.load_state_dict(saved)
+    policy.nav.observe = lambda snapshot, interrupted=False: None
+    policy.nav.toward = lambda *args, **kwargs: walk.path
+    walk.step()
+    assert asked == [1, 1] and policy.picked == ('hunt', PLACE.key)
+    walk.step()
+    asked.clear()
+    walk.step()
+    assert not asked
     policy.pin = object()
     walk.step()
     assert asked == [1]
+
+
+@pytest.mark.parametrize('after', [((4, 30, 7),), ((4, 30, 9),), ((4, 31, 8),), ((4, 31, 7), (5, 30, 6)), ()])
+def test_a_person_who_moves_at_the_goals_place_asks(walk, after):
+    # The goal's tile and side come from where the person it walks to stands.
+    walk.snapshot.objects = ((4, 31, 7),)
+    walk.step()
+    walk.step()
+    walk.asks = 0
+    walk.step()
+    assert walk.asks == 0
+    walk.snapshot.objects = after
+    walk.step()
+    assert walk.asks == 1
+
+
+def test_a_person_who_comes_into_view_away_from_home_asks(walk):
+    # Out of view, a goal's tile comes from the person's place in the map data.
+    town = walk.data.maps[walk.data.map_ids['VIOLET_CITY']]
+    index, home = next((i, obj) for i, obj in enumerate(town['objects'], 1) if obj['x'] > 14)
+    walk.plan = Goal('story', 'Talk', 'VIOLET_CITY', home['x'] - 1, home['y'], 'right')
+    vars(walk.snapshot).update(map=walk.data.map_ids['VIOLET_CITY'], x=1, y=home['y'])
+    walk.step()
+    walk.step()
+    walk.asks = 0
+    walk.step()
+    assert walk.asks == 0
+    walk.snapshot.objects = ((index, home['x'] - 6, home['y'] - 3),)
+    walk.step()
+    assert walk.asks == 1
+
+
+def test_a_person_who_moves_elsewhere_does_not_ask(walk):
+    for x in range(10, 16):
+        walk.snapshot.objects = ((4, x, 3),)
+        walk.step()
+    assert walk.asks == 0
+
+
+def test_a_lapras_that_swims_onto_the_kept_place_is_met_where_it_is(walk, monkeypatch):
+    from pokesim.gen2 import collection
+    policy, snapshot, data = walk.policy, walk.snapshot, walk.data
+    cave = data.maps[data.map_ids['UNION_CAVE_B2F']]
+    index = next(i for i, obj in enumerate(cave['objects'], 1) if obj['script'] == 'UnionCaveLapras')
+    monkeypatch.setattr(collection, 'wanted', lambda *args: True)
+    vars(snapshot).update(map=data.map_ids['UNION_CAVE_B2F'], x=6, y=31, badges=65535, can_catch=True,
+                          pockets={'balls': ((data.items['ULTRA_BALL'], 20),)}, objects=((index, 11, 31),),
+                          event=lambda name: name == 'EVENT_GOT_HM03_SURF',
+                          party=(SimpleNamespace(egg=False, species=131, level=50, moves=(57,), held_item=0, hp=99,
+                                                 max_hp=99, status=0, pp=()),))
+    policy.nav.collision = lambda *args: cave['collision']
+    policy.nav.local = lambda snapshot, targets, *args, **kwargs: (
+        None if targets[0] in {(x, y) for _, x, y in snapshot.objects}
+        else ['right'] * (abs(targets[0][0] - snapshot.x) + abs(targets[0][1] - snapshot.y)))
+    friday = SimpleNamespace(byte=lambda name: 5 if name == 'wCurDay' else 0)
+    policy.journey = lambda snapshot, mem: collection.lapras(policy, snapshot, friday, Goal)
+    walk.step()
+    walk.step()
+    assert (policy.goal.x, policy.goal.y, policy.goal.face) == (10, 31, 'right')
+    snapshot.objects = ((index, 10, 31),)
+    walk.step()
+    assert (policy.goal.x, policy.goal.y, policy.goal.face) == (snapshot.x, 31, 'right') == (9, 31, 'right')
 
 
 def test_the_story_site_reads_no_ask_from_an_earlier_step(walk):
