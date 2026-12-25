@@ -267,6 +267,8 @@ class Navigator:
     def __init__(self):
         self.visits = {}
         self.edges = {}
+        # The edges last listed for a save: their map, its version then and the list.
+        self._edge_cells = None, None, None
         self.blocked = {}
         self.failures = {}
         self.attempt = None
@@ -456,10 +458,14 @@ class Navigator:
     def state_dict(self):
         # Flat integers, because one small list per tile made every save and every checkpoint
         # read build about 300,000 lists, and those bursts kept growing the worker (issue #111).
-        order = {dr: i for i, dr in enumerate(DIRS)}
         visits = [value for p, n in sorted(self.visits.items()) for value in (*p, n)]
-        edges = [value for p, edges in sorted(self.edges.items())
-                 for dr, q in sorted(edges.items()) for value in (*p, order[dr], *q)]
+        # A long run walks new edges rarely, so their list is kept until one changes.
+        known, version, edges = self._edge_cells
+        if known is not self.edges or version != self.edges.version:
+            order = {dr: i for i, dr in enumerate(DIRS)}
+            edges = [value for p, directions in sorted(self.edges.items())
+                     for dr, q in sorted(directions.items()) for value in (*p, order[dr], *q)]
+            self._edge_cells = self.edges, self.edges.version, edges
         # New keys, so an older release rolled back to starts a fresh map instead of failing.
         return {"visit_cells": visits, "edge_cells": edges}
 

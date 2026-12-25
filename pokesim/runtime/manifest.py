@@ -1,8 +1,8 @@
 """The manifest every checkpoint writer puts beside a save state.
 
-The application's autosaves, the named saves before a rewind or restart, the headless runs'
-saves and each trace segment's header all carry it, so a replay reads the same fields from any
-of them. ``write_checkpoint`` adds the format and the checksum of the bytes on disk.
+The application's autosaves, the named saves before a rewind or restart and the headless runs' saves all
+carry it. A trace segment links the one its start state was saved with, or carries it in its header when
+there is none, so a replay reads the same fields from any of them. ``write_checkpoint`` adds the format and the checksum of the bytes on disk.
 """
 from __future__ import annotations
 

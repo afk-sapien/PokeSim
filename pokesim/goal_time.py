@@ -42,7 +42,7 @@ class GoalTime:
         self.value = saved if isinstance(saved, dict) else {'since': None, 'current': None, 'goals': {},
                                                              'stand_downs': []}
         self.frame = self.goal = None
-        self.seen = None
+        self.seen = self._read = None
         self.last_flush = 0
 
     def observe(self, goal, record, frame, now=None):
@@ -72,6 +72,10 @@ class GoalTime:
 
     def _stand_downs(self, record, now):
         stood, counts = record.get(STOOD_DOWN) or {}, record.get(STAND_DOWNS) or {}
+        if (stood, counts) == self._read:
+            return
+        # The monitor edits its tables in place, so what was read is a copy.
+        self._read = dict(stood), dict(counts)
         seen = {key: (when, counts.get(key, 0)) for key, when in stood.items()}
         if self.seen is not None:
             for key, (when, count) in seen.items():

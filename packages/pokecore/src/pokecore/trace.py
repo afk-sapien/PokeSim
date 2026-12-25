@@ -36,7 +36,7 @@ RESERVED = frozenset(("format", "rom_sha256", "state_sha256", "frame", "emulator
                       "pending", "digest_ranges", "check_every", "clock", "previous"))
 KINDS = frozenset(("press", "release", "tick", "write", "decide", "input", "load", "check", "hook"))
 OK, DIVERGED, HARNESS = 0, 1, 2
-# A segment begins at every autosave on the game thread, and its header carries the whole manifest. At
+# A segment begins at every autosave on the game thread, and its header may carry a whole manifest. At
 # level 9 a long Gen I game's header held the game for over a second. Level 1 compresses about 20 times
 # faster and keeps a segment about 15% larger.
 COMPRESS_LEVEL = 1

@@ -64,6 +64,11 @@ and the gate stops on one more than ten commits touching pokesim/ or packages/ b
 commit that last wrote it. The runs, bundles and gate-report.json go under
 ROOT/gate/<time>.
 
+The gate also plays one game hour of each deep fixture named in tools/ladder/work-limits.json, taken from
+speed-fixtures beside ROOT, and counts the large pieces of work it did and how many of them repeated the one
+before (pokesim/replay/work_count.py). A count above its limit fails the gate, and so does work done below half
+its limit. ``--ladder`` and ``--write-baseline`` leave this out.
+
 Red, Blue and Yellow pick their game data from the cartridge, so no POKESIM_GEN1_VARIANT is needed.
 Gold, Silver and Crystal need --data-root or GEN2_DATA_DIR. Ladder folders hold private game data and
 must stay outside the checkout or under data/.
@@ -89,6 +94,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from pokesim.replay import work_count
 # Policy modules load after ``prepare``, once the cartridge has set the Gen I variant and the randomizer.
 # The gate's rung runner and its comparison live in pokesim.replay.rung, which the replay bisect shares.
 from pokesim.replay.rung import (GATE_FRAMES, GATE_PAIRED_POINTS, GATE_PAIRED_RUNGS, GATE_PAIRED_SEEDS, GATE_QUIET,
@@ -126,6 +132,9 @@ GATE_BASELINE = ROOT / 'tools' / 'ladder' / 'gate-baseline.json'
 # the play code behind main stops the gate, so a rung that drifted on main is never read against an old number.
 GATE_BASELINE_AGE = 10
 PLAY_CODE = ('pokesim', 'packages')
+# How much work a fixed stretch of play may do and repeat on each deep fixture. A pull request that saves work
+# lowers its limits. Raising one needs a named reason and a reviewer's yes in the pull request.
+WORK_LIMITS = ROOT / 'tools' / 'ladder' / 'work-limits.json'
 
 
 def private(path):
@@ -572,6 +581,37 @@ def _play(args, env, folder, ladder, rung, seed, python=sys.executable, script=P
     return {'ladder': ladder.name, 'rung': rung, 'seed': seed, 'failed': f'exit {code}, see {folder / "log.txt"}'}
 
 
+def _count_work(args, env, folder, game, frames):
+    """The work counts of ``frames`` frames on ``game``'s deep fixture, or None when the run failed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    command = ['nice', '-n', str(args.nice), sys.executable, '-m', 'pokesim.replay', 'profile-simulation', 'run',
+               '--fixture', str(args.root.parent / 'speed-fixtures' / f'{game}-deep'), '--output', str(folder / 'run'),
+               '--frames', str(frames), '--profiler', 'work']
+    data_root = args.data_root or env.get('GEN2_DATA_DIR')
+    if data_root:
+        command += ['--gen2-data', str(data_root)]
+    with open(folder / 'log.txt', 'w', encoding='utf-8') as log:
+        # A fixed hash seed keeps the order of sets, and with it each count, the same in every run.
+        code = subprocess.run(command, env=dict(env, PYTHONHASHSEED='0'), cwd=ROOT, stdout=log,
+                              stderr=subprocess.STDOUT, check=False).returncode
+    result = folder / 'run' / 'result.json'
+    return json.loads(result.read_text(encoding='utf-8'))['work'] if code == 0 and result.exists() else None
+
+
+def _judge_work(limits, counts, out):
+    """The work counts' problems. A limit the counts are now below prints, so the pull request lowers it."""
+    problems = []
+    for game, limit in limits['games'].items():
+        if counts[game] is None:
+            problems.append(f'{game} work: no counts, see {out / "work" / game / "log.txt"}')
+            continue
+        failed, under = work_count.compare(limit, counts[game], game)
+        problems += failed
+        for line in under:
+            print(line)
+    return problems
+
+
 def _merge_base():
     """The merge base of HEAD with a fresh origin/main, or None outside a checkout or when HEAD is that
     commit, as on main, since a tree paired with itself always passes."""
@@ -765,7 +805,11 @@ def gate(args):
 
     # The jobs keep each rung's seeds together, so a rung's line prints once its last seed is in.
     results, runs = [], []
+    # The work counts belong to the whole gate, so a run of one ladder or one that stores a baseline leaves them out.
+    limits = {'games': {}} if args.ladder or args.write_baseline else json.loads(WORK_LIMITS.read_text(encoding='utf-8'))
     with ThreadPoolExecutor(args.jobs) as pool:
+        counting = {game: pool.submit(_count_work, args, env, out / 'work' / game, game, limits['frames'])
+                    for game in limits['games']}
         for run in pool.map(play, jobs):
             runs.append(run)
             if len(runs) == len(args.seeds):
@@ -792,13 +836,14 @@ def gate(args):
         for name, verdict in judged.items():
             print('\n'.join(_paired_lines(name, verdict)), flush=True)
             problems += _paired_problems(name, verdict)
-    problems += missing
+    work = {game: count.result() for game, count in counting.items()}
+    problems += missing + _judge_work(limits, work, out)
     further = past_baseline(results, baseline)
     commit = _commit()
     report = {'commit': commit, 'attempt': attempt(args.root / 'gate', commit), 'frames': args.frames,
               'seeds': list(args.seeds), 'wall_seconds': round(time.monotonic() - began, 1),
               'baseline': str(baseline_path) if stored else None, 'problems': problems,
-              'past_baseline': further, 'paired': judged, 'results': results}
+              'past_baseline': further, 'paired': judged, 'work': work, 'results': results}
     out.mkdir(parents=True, exist_ok=True)
     (out / 'gate-report.json').write_text(json.dumps(report, indent=1) + '\n', encoding='utf-8')
     stalls = [result for result in results if result.get('stall')]

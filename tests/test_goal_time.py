@@ -61,6 +61,29 @@ def test_each_stand_down_is_noted_once_and_a_rewind_is_not_one(tmp_path):
                                      {'key': 'hunt:25', 'label': 'Catch Pikachu', 'at': 11, 'in_a_row': 1}]
 
 
+def test_the_stand_downs_are_read_again_only_after_a_table_changed(tmp_path):
+    class Table(dict):
+        reads = 0
+
+        def items(self):
+            self.reads += 1
+            return super().items()
+
+    with closing(Store(tmp_path)) as store:
+        tracker = goal_time.GoalTime(store)
+        stood, counts = Table(old=5), {'old': 1}
+        for frame in range(100, 400, 30):
+            tracker.observe(HUNT, {STOOD_DOWN: stood, STAND_DOWNS: counts}, frame, now=10)
+        assert stood.reads == 1
+        # The monitor edits its tables in place. A new time and a higher count are each noted.
+        stood['hunt:25'] = 400
+        tracker.observe(HUNT, {STOOD_DOWN: stood, STAND_DOWNS: counts}, 400, now=11)
+        counts['old'] = 2
+        tracker.observe(HUNT, {STOOD_DOWN: stood, STAND_DOWNS: counts}, 430, now=12)
+        assert stood.reads == 3
+    assert [(row['key'], row['at']) for row in tracker.value['stand_downs']] == [('hunt:25', 11), ('old', 12)]
+
+
 def test_only_the_largest_goals_are_kept_and_shown(tmp_path, monkeypatch):
     monkeypatch.setattr(goal_time, 'KEPT_GOALS', 3)
     monkeypatch.setattr(goal_time, 'SHOWN_GOALS', 2)

@@ -83,9 +83,15 @@ def run(args):
     with tempfile.TemporaryDirectory(prefix='simulation-', dir=output) as temporary:
         data = Path(temporary) / 'adventure'
         shutil.copytree(fixture / 'adventure', data)
+        game_data = fixture / 'game-data'
+        if args.gen2_data:
+            # A fixture's own Gen II data stops verifying once the data's schema or source moves on.
+            game_data = Path(temporary) / 'game-data'
+            shutil.copytree(fixture / 'game-data', game_data, ignore=shutil.ignore_patterns('gen2'))
+            shutil.copytree(args.gen2_data / 'gen2', game_data / 'gen2')
         settings = SimulationSettings.from_dict({**meta['settings'],
             'rom_path': str(fixture / 'rom.gb'), 'data_dir': str(data),
-            'game_data_dir': str(fixture / 'game-data'), 'speed': 0,
+            'game_data_dir': str(game_data), 'speed': 0,
             'ntfy_url': '', 'ntfy_token': '', 'seed': 12345})
         settings.install()
         from pokesim.cartridges import identify
@@ -154,6 +160,12 @@ def run(args):
             ):
                 measure(cls, name, label)
 
+        work = None
+        if args.profiler == 'work':
+            from pokesim.replay.work_count import WorkCount
+            work = WorkCount(EMULATOR_THREADS)
+            work.install(2 if cartridge is not None and cartridge.generation == 2 else 1)
+
         original_run = Emulator._run
         original_tick = Emulator._tick
         result = {}
@@ -169,6 +181,9 @@ def run(args):
         def profiled_run(emu):
             start_wall, start_cpu = time.perf_counter(), time.thread_time()
             start_frame = emu.frame
+            if work:
+                with emu.store.reading() as db:
+                    work.watch(db)
             if profiler:
                 profiler.enable()
             try:
@@ -214,6 +229,8 @@ def run(args):
                                       'in_battle': snapshot.in_battle},
                       scope='Complete autonomous loop plus final save, startup excluded. No HTTP or manager. Frame budget is exact, wall-clock-dependent behavior is not frozen.')
         runtime.close()
+        if work:
+            result['work'] = work.counts
         if profiler:
             rows = []
             for (filename, line, name), (primitive, calls, own, cumulative, callers) in pstats.Stats(profiler).stats.items():
@@ -237,12 +254,13 @@ def main(argv=None, prog=None):
     replay.add_argument('--output', type=Path, required=True)
     replay.add_argument('--frames', type=int, default=120000)
     replay.add_argument('--mode', choices=['headless', 'viewer', 'audio'], default='headless')
-    replay.add_argument('--profiler', choices=['none', 'timers', 'detailed', 'cprofile'], default='none')
+    replay.add_argument('--profiler', choices=['none', 'timers', 'detailed', 'cprofile', 'work'], default='none')
     replay.add_argument('--cpu', type=int)
+    replay.add_argument('--gen2-data', type=Path, help="a folder whose gen2 data replaces the fixture's own")
     args = parser.parse_args(argv)
     checkout = Path(__file__).resolve().parents[2]
-    if args.output.resolve().is_relative_to(checkout):
-        parser.error('Keep private profiling outputs outside the source checkout')
+    if args.output.resolve().is_relative_to(checkout) and not args.output.resolve().is_relative_to(checkout / 'data'):
+        parser.error('Keep private profiling outputs outside the source checkout or under data/')
     if args.command == 'capture':
         if args.output.resolve().is_relative_to(args.source.resolve()):
             parser.error('The capture destination must be separate from the source adventure')
