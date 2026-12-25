@@ -1,0 +1,212 @@
+"""A walk goes on under the goal the plan gave it until something the plan reads changes (kept_walk.py)."""
+from dataclasses import fields
+from types import SimpleNamespace
+
+import pytest
+
+from pokecore.gen2.ram import Snapshot
+from pokesim.gen2.policy import Goal, kept_walk
+from pokesim.planning.errand import Trip
+from pokesim.planning.monitor import SPENT
+from pokesim.runtime.policy import Action, PolicyContext
+from tests.test_gen2_battle_start import Cartridge, policy_on_route
+
+PLACE = Goal('collection_hunt', 'Hunt', 'SILVER_CAVE_ROOM_2', 30, 7)
+OTHER = Goal('collection_wait', 'Wait', 'SILVER_CAVE_ROOM_2', 2, 7)
+SHOP = Goal('buy_supplies', 'Buy capture supplies', 'VIOLET_MART', 1, 3, 'left')
+
+
+class Walk:
+    """A policy on a long straight walk, and how often it asked the plan."""
+
+    def __init__(self, data, monkeypatch):
+        self.data = data
+        self.policy, self.snapshot, _, _ = policy_on_route(data, monkeypatch)
+        policy, snapshot = self.policy, self.snapshot
+        vars(snapshot).update(stored=(), pockets={}, coins=0, owned=frozenset(), seen=frozenset(), egg_ready=False,
+                              event=lambda name: False, badges=0, map_name='Silver Cave', trainer_class=0,
+                              enemy_species=1, enemy_level=5)
+        self.plan, self.asks, self.time = PLACE, 0, 0
+        self.path = ['right']
+
+        def journey(snapshot, mem):
+            self.asks += 1
+            return self.plan
+        policy.journey = journey
+        policy.errand_allowed = lambda snapshot, mem: True
+        policy.heal.offer = lambda policy, snapshot: (None, None)
+        policy.shop.offer = lambda policy, snapshot, **kwargs: (None, None)
+        policy.level_lead = lambda snapshot: None
+        policy.in_league = lambda snapshot: False
+        policy.field_cure = lambda snapshot: False
+        policy.detour = lambda *args: (None, False)
+        policy.nav.toward = lambda *args, **kwargs: self.path
+        policy.nav.explore = lambda *args, **kwargs: None
+        policy.walk = lambda snapshot, memory, path: Action(path[0], 16, 16)
+        # The first answer is asked for once more, then the walk goes on.
+        self.step()
+        self.step()
+        assert self.asks == 2
+        self.asks = 0
+
+    def step(self, moves=1, frames=16):
+        self.snapshot.x += moves
+        self.policy.clock += frames
+        memory = Cartridge(self.data, wMapWidth=40, wTimeOfDay=self.time)
+        return self.policy.step(PolicyContext(self.snapshot, self.policy.clock, memory))[0]
+
+
+@pytest.fixture
+def walk(data, monkeypatch):
+    return Walk(data, monkeypatch)
+
+
+def test_a_walk_does_not_ask_the_plan_again(walk):
+    for _ in range(10):
+        assert walk.step().button == 'right'
+        assert walk.policy.goal is PLACE and walk.policy.picked[1] == PLACE.key
+    assert walk.asks == 0
+
+
+CHANGES = {
+    'party': lambda walk: setattr(walk.snapshot, 'party', (SimpleNamespace(
+        egg=False, species=1, level=5, moves=(), held_item=0, hp=9, max_hp=9, status=0, pp=()),)),
+    'pc': lambda walk: setattr(walk.snapshot, 'stored', (SimpleNamespace(egg=False, species=1, box=0),)),
+    'items': lambda walk: setattr(walk.snapshot, 'items', ((1, 1),)),
+    'pockets': lambda walk: setattr(walk.snapshot, 'pockets', {'balls': ((4, 1),)}),
+    'money': lambda walk: setattr(walk.snapshot, 'money', 500),
+    'coins': lambda walk: setattr(walk.snapshot, 'coins', 50),
+    'events': lambda walk: setattr(walk.snapshot, 'event_flags', b'\1' + bytes(255)),
+    'map': lambda walk: setattr(walk.snapshot, 'map', walk.data.map_ids['ROUTE_36']),
+    'owned': lambda walk: setattr(walk.snapshot, 'owned', frozenset({3})),
+    'seen': lambda walk: setattr(walk.snapshot, 'seen', frozenset({3})),
+    'egg ready': lambda walk: setattr(walk.snapshot, 'egg_ready', True),
+    'story step': lambda walk: walk.policy.completed.update(ice_path=1),
+    'stand-down': lambda walk: walk.policy.monitor_tables.setdefault('stood_down', {}).update(hunt=1),
+    'missing route': lambda walk: walk.policy.unreachable().record('heal', 'ROUTE_36', [(1, 1)], 0),
+    'time of day': lambda walk: setattr(walk, 'time', 2),
+    'request': lambda walk: setattr(walk.policy, 'demand', {25: 1}),
+    'pin': lambda walk: setattr(walk.policy, 'pin', object()),
+    'claim returned': lambda walk: setattr(walk.policy, 'returned', {150}),
+    'peer supply': lambda walk: setattr(walk.policy, 'peer_supply', {150}),
+    'peers': lambda walk: setattr(walk.policy, 'peers', 2),
+}
+
+
+@pytest.mark.parametrize('change', CHANGES)
+def test_a_change_the_plan_reads_asks_it_at_the_next_step(walk, change):
+    walk.step()
+    CHANGES[change](walk)
+    walk.plan = OTHER
+    walk.step()
+    assert walk.asks == 1 and walk.policy.goal is OTHER
+
+
+def test_the_changes_name_every_part_of_the_snapshot(walk):
+    assert set(kept_walk.SNAPSHOT) <= {field.name for field in fields(Snapshot)}
+
+
+def test_a_searchs_spent_budget_does_not_ask(walk):
+    walk.policy.monitor_tables.setdefault(SPENT, {})['hunt'] = 5
+    walk.step()
+    walk.policy.monitor_tables[SPENT]['hunt'] = 21
+    walk.step()
+    assert walk.asks == 0
+
+
+def test_the_place_reached_asks(walk):
+    walk.snapshot.x = PLACE.x - 2
+    walk.step()
+    assert walk.asks == 0
+    walk.step()
+    assert walk.asks == 1
+
+
+def test_a_step_that_did_not_move_asks(walk):
+    walk.step(moves=0)
+    assert walk.asks == 1
+
+
+def test_a_missing_route_asks(walk):
+    walk.path = None
+    walk.step()
+    assert walk.asks == 0
+    walk.step()
+    assert walk.asks == 1
+
+
+def test_a_walk_asks_after_its_longest_time(walk):
+    walk.step(frames=kept_walk.LONGEST - 17)
+    assert walk.asks == 0
+    walk.step(frames=17)
+    assert walk.asks == 1
+
+
+def test_an_answer_that_changed_is_asked_for_once_more(walk):
+    walk.snapshot.money, walk.plan = 500, OTHER
+    walk.snapshot.x = 10
+    for _ in range(4):
+        walk.step()
+    assert walk.asks == 2
+
+
+def test_an_errand_that_starts_or_ends_asks(walk):
+    walk.policy.shop.offer = lambda policy, snapshot, **kwargs: (SHOP, None)
+    walk.step()
+    assert walk.asks == 0 and walk.policy.goal is SHOP
+    walk.step()
+    assert walk.asks == 1
+    walk.step()
+    assert walk.asks == 1 and walk.policy.goal is SHOP
+    walk.policy.shop.offer = lambda policy, snapshot, **kwargs: (None, None)
+    walk.step()
+    walk.step()
+    assert walk.asks == 2 and walk.policy.goal is PLACE
+
+
+def test_the_step_after_a_menu_a_talk_or_a_battle_asks(walk):
+    policy, snapshot = walk.policy, walk.snapshot
+    policy.menu, policy.menu_step = object(), lambda snapshot, mem: 'a'
+    walk.step(moves=0)
+    policy.menu = None
+    walk.step()
+    assert walk.asks == 1
+    snapshot.script_running = 255
+    policy.unknown_yes_no = lambda snapshot: None
+    walk.step(moves=0)
+    snapshot.script_running = 0
+    walk.step()
+    assert walk.asks == 2
+    snapshot.in_battle, policy.battle = 1, lambda snapshot, mem: Action('a', 8, 8)
+    walk.step(moves=0)
+    snapshot.in_battle = 0
+    walk.step()
+    assert walk.asks == 3
+
+
+def test_a_load_and_a_goal_set_aside_ask(walk):
+    walk.policy.on_restore()
+    walk.policy.nav.observe = lambda snapshot, interrupted=False: None
+    walk.policy.nav.toward = lambda *args, **kwargs: walk.path
+    walk.step()
+    assert walk.asks == 1
+    walk.step()
+    # What the emulator does when it parks a goal that stalled.
+    walk.policy.pick = walk.policy.pick_offer = None
+    walk.step()
+    assert walk.asks == 2
+
+
+def test_a_release_is_judged_on_every_step(walk):
+    walk.plan = Goal('collection_release', 'Release a spare', 'SILVER_CAVE_ROOM_2', 30, 7)
+    walk.snapshot.money = 1
+    for _ in range(4):
+        walk.step()
+    assert walk.asks == 4
+
+
+def test_an_errand_wins_over_a_kept_goal_as_over_a_new_one(walk):
+    walk.policy.heal.offer = lambda policy, snapshot: (SHOP, None)
+    walk.step()
+    assert walk.asks == 0 and walk.policy.goal is SHOP and walk.policy.pick is PLACE
+    assert isinstance(walk.policy.trip, Trip) and walk.policy.trip.goal is SHOP

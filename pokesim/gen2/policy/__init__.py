@@ -25,6 +25,7 @@ from ..facts import Facts
 from .battle import SUBSTATUS_TRANSFORMED, BattlePart, transformed
 from .errands import ErrandPart
 from .items import ItemPart
+from .kept_walk import KeptWalk
 from .menus import MenuPart
 from .navigation import NavigationPart
 from .pins import PinPart
@@ -174,6 +175,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.goal_offer = None
         # The offer ``pick`` ran under, so a kept goal is offered again as it was picked. Never saved.
         self.pick_offer = None
+        # When a walk goes on under the plan's last answer (kept_walk.py). Never saved.
+        self.kept_walk = KeptWalk()
         # The source and goal key of the last decision's pick, which tells the stuck guard whether the
         # goal that stopped is the collection's and can be set aside. Never saved.
         self.picked = None
@@ -422,14 +425,17 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
         self.ballot = ballot = Ballot()
-        # An open menu or a talk runs to its end under the journey goal it began with. A release or an in-game
-        # trade cannot be undone, so until it is done the plan is asked on every step and menu_step reads it fresh.
+        # An open menu or a talk runs to its end under the journey goal it began with, and a walk goes on under it
+        # until something the plan reads changes. A release or an in-game trade cannot be undone, so until it is
+        # done the plan is asked on every step and menu_step reads it fresh.
         held = self.menu if gives_up(self.menu) else None
         giving_up = held is not None and held.giving_up(snapshot)
-        kept = self.goal if starting else self.under if (self.menu or talking) and not giving_up else None
+        goes_on = not giving_up and (self.menu or talking or self.kept_walk.goes_on(self, snapshot, mem))
+        kept = self.goal if starting else self.under if goes_on else None
         offered = self.goal_offer if starting else self.pick_offer
         if kept is None:
             self.goal = journey_goal = self.journey(snapshot, mem)
+            self.kept_walk.answered(self, snapshot, mem, journey_goal)
         elif offered is not None and offered.goal is kept:
             self.goal = journey_goal = ballot.resume(offered)
         else:
@@ -642,6 +648,8 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                      if fishing and self.goal.key == 'fish_surf' else self.goal.label)
         action = self.follow(snapshot, memory, path, waypoint, surf)
         if action:
+            if path and not waypoint:
+                self.kept_walk.walked(self, snapshot)
             return action
         self.stranded = 0
         if path == []:
