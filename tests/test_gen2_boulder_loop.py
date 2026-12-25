@@ -1,4 +1,5 @@
 """A pushed boulder or a Strength question is not a wall, and repeated reloads without progress are reported."""
+from copy import copy
 from types import SimpleNamespace
 
 from pokesim.gen2.navigation import Navigator
@@ -107,7 +108,8 @@ def test_training_a_new_trainee_counts_as_progress_after_a_swap():
     emu, _ = emulator(3)
     veteran = SimpleNamespace(trainer_id=1, dvs=(15, 15), species=184, experience=1_000_000)
     trainee = SimpleNamespace(trainer_id=1, dvs=(9, 9), species=168, experience=100_000)
-    party = lambda *mons: SimpleNamespace(badges=0, event_flags=b'\x00', owned=(), party=list(mons))
+    # Each reading holds rows of its own, as the game's do.
+    party = lambda *mons: SimpleNamespace(badges=0, event_flags=b'\x00', owned=(), party=[copy(mon) for mon in mons])
     emu._note_progress(party(veteran), 0.0)
     emu.supervisor.reloads = 3
     emu._note_progress(party(trainee), 1.0)  # the veteran went to the PC, the party total fell
@@ -127,7 +129,7 @@ def test_walking_an_egg_to_hatching_counts_as_progress():
     emu, _ = emulator(3)
     veteran = SimpleNamespace(trainer_id=1, dvs=(15, 15), species=184, experience=1_000_000)
     egg = SimpleNamespace(trainer_id=1, dvs=(6, 14), species=215, experience=135, egg=True, friendship=12)
-    party = lambda *mons: SimpleNamespace(badges=0, event_flags=b'\x00', owned=(), party=list(mons))
+    party = lambda *mons: SimpleNamespace(badges=0, event_flags=b'\x00', owned=(), party=[copy(mon) for mon in mons])
     emu._note_progress(party(veteran, egg), 0.0)
     emu.supervisor.reloads = 3
     egg.friendship = 12
