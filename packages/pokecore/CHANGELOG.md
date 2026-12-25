@@ -19,6 +19,8 @@
   active box, names and flags of `snapshot.read_fields`.
 - `shortcuts` reads the live stack in one call everywhere, and turns a Gen 2 screen into text with
   fewer steps. The text and the screen names are the same.
+- `gen2.ram` works out once per symbol table where its fields are, and once per charmap what each tile
+  shows. Change neither table in place after the first snapshot: give a new tables object instead.
 
 ### Added
 
