@@ -1,7 +1,7 @@
 {
- "commit": "862d4a75",
+ "commit": "ea102eb7",
  "attempt": 1,
- "taken": "2026-12-23",
+ "taken": "2026-12-25",
  "frames": 108000,
  "seeds": [
   7,
@@ -26,8 +26,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 6.18,
-   "restock": 0.38,
+   "waste": 5.26,
+   "restock": 1.33,
    "milestones": 0.0,
    "story": []
   },
@@ -71,8 +71,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.98,
-   "restock": 7.16,
+   "waste": 4.13,
+   "restock": 5.77,
    "milestones": 0.0,
    "story": []
   },
@@ -89,8 +89,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 2.47,
-   "restock": 7.8,
+   "waste": 2.23,
+   "restock": 5.68,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -102,9 +102,9 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.61,
-   "restock": 17.17,
-   "milestones": 0.33,
+   "waste": 1.28,
+   "restock": 17.63,
+   "milestones": 0.67,
    "story": [
     "cut"
    ]
@@ -114,7 +114,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 2.27,
+   "restock": 4.59,
    "milestones": 0.0,
    "story": []
   },
@@ -197,7 +197,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 4.67,
+   "waste": 2.68,
    "restock": 0.0,
    "milestones": 0.0,
    "story": []
@@ -206,8 +206,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 1.23,
-   "restock": 6.75,
+   "waste": 1.76,
+   "restock": 7.02,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -219,8 +219,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.05,
-   "restock": 0.84,
+   "waste": 0.0,
+   "restock": 0.0,
    "milestones": 0.67,
    "story": [
     "cut"
@@ -231,7 +231,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 1.65,
+   "restock": 0.72,
    "milestones": 0.0,
    "story": []
   },
@@ -303,7 +303,7 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.02,
+   "waste": 0.0,
    "restock": 0.0,
    "milestones": 1.0,
    "story": [
@@ -314,8 +314,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.7,
-   "restock": 3.1,
+   "waste": 9.17,
+   "restock": 4.26,
    "milestones": 0.0,
    "story": []
   },
@@ -323,8 +323,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.24,
-   "restock": 5.48,
+   "waste": 0.0,
+   "restock": 8.95,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -337,7 +337,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 4.52,
-   "restock": 0.72,
+   "restock": 0.0,
    "milestones": 0.0,
    "story": []
   },
@@ -423,8 +423,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 6.25,
-   "restock": 3.61,
+   "waste": 5.42,
+   "restock": 3.71,
    "milestones": 0.0,
    "story": []
   },
@@ -483,8 +483,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 3.75,
-   "restock": 7.89,
+   "waste": 3.53,
+   "restock": 4.34,
    "milestones": 3.0,
    "story": [
     "starter",
@@ -497,7 +497,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 2.52,
+   "restock": 2.63,
    "milestones": 0.67,
    "story": [
     "cut"
@@ -508,7 +508,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 0.0,
+   "restock": 0.77,
    "milestones": 0.0,
    "story": []
   },
@@ -517,7 +517,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.0,
-   "restock": 11.79,
+   "restock": 12.58,
    "milestones": 0.0,
    "story": []
   },
@@ -641,7 +641,7 @@
    "stalls": 0,
    "errors": 0.0,
    "waste": 0.06,
-   "restock": 6.86,
+   "restock": 3.8,
    "milestones": 0.0,
    "story": []
   },
@@ -660,8 +660,8 @@
    "stall": null,
    "stalls": 0,
    "errors": 0.0,
-   "waste": 0.17,
-   "restock": 2.6,
+   "waste": 0.11,
+   "restock": 2.91,
    "milestones": 0.0,
    "story": []
   },
