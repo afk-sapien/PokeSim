@@ -550,8 +550,7 @@ class Emulator(EmulatorBase):
         return getattr(getattr(self, 'tracker', None), 'caught', None)
 
     def _foe_leaves(self, snapshot):
-        reads = getattr(self.policy, 'reads', None)
-        return reads is not None and self.policy.foe_can_leave(reads.battle, reads.enemy)
+        return getattr(self.policy, 'shiny_can_leave', False)
 
     def _foe_hp(self, snapshot):
         return snapshot.enemy_hp

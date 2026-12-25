@@ -298,23 +298,38 @@ def test_gen2_a_shiny_the_reserve_refuses_names_the_reserve(real_data, monkeypat
     assert policy.shiny_missed == 'the last free slot is kept for a better copy'
 
 
-def gen2_met(data):
+def gen2_decide(emu, snapshot, moves=(33, 0, 0, 0)):
+    """One decision as the loop takes it: the policy's whole step over a memory that holds a wild foe with
+    ``moves``, then the notice. The battle's own choice is left out."""
+    from pokecore.state import read_battle
+    from pokesim.runtime.policy import Action, PolicyContext
+    from test_gen2_battle_start import Cartridge
+    memory = Cartridge(emu.data, wBattleMode=snapshot.in_battle, wEnemyMonSpecies=1, wEnemyMonLevel=20)
+    bank, start = emu.data.symbols['wEnemyMonMoves']
+    memory.values.update({(bank, start + i): move for i, move in enumerate(moves)})
+    if snapshot.in_battle:
+        assert read_battle(memory, emu.data.game).enemy.moves[:2] == moves[:2]
+    emu.policy.battle = lambda *args: Action('a')
+    emu.policy.step(PolicyContext(snapshot, snapshot.frame, memory))
+    assert emu.policy.reads is None
+    return emu._report_missed_shiny(snapshot)
+
+
+def gen2_met(data, monkeypatch):
     """A Gen II emulator with no cartridge that saw a wild battle begin and met a shiny that knows a move
     that ends the battle, and the snapshot it met the shiny in."""
     from pokesim.gen2.emulator import Emulator
-    from pokesim.gen2.policy import Policy
+    from test_gen2_battle_start import policy_on_route
     ends = min(mid for mid, move in data.moves.items() if move.get('effect') == 'EFFECT_TELEPORT')
     emu = Emulator.__new__(Emulator)
     emu.manual_mode, emu.paused, emu._event = False, False, Mock()
     emu.data, emu.tracker = data, SimpleNamespace(caught=0)
-    emu.policy = Policy(data)
-    emu.policy.reads = SimpleNamespace(battle=SimpleNamespace(battle_type=0),
-                                       enemy=SimpleNamespace(species=1, status=0, moves=(ends, 33, 0, 0)))
-    met = SimpleNamespace(in_battle=1, enemy_shiny=True, enemy_species=1, enemy_hp=60, frame=7000, battle_type=0,
-                          bug_contest=False, all_fainted=False, pockets={'balls': [(data.items['ULTRA_BALL'], 3)]},
-                          map=data.map_ids['ROUTE_34'], x=5, y=5)
+    emu.policy, route, _, _ = policy_on_route(data, monkeypatch)
+    met = later(route, 6990, in_battle=1, enemy_shiny=True, enemy_species=1, enemy_hp=60, battle_type=0,
+                bug_contest=False, all_fainted=False, pockets={'balls': [(data.items['ULTRA_BALL'], 3)]},
+                map=data.map_ids['ROUTE_34'], x=5, y=5, trainer_class=0, enemy_level=20)
     assert not emu._report_missed_shiny(later(met, -60, in_battle=0, enemy_shiny=False))
-    assert not emu._report_missed_shiny(met)
+    assert not gen2_decide(emu, met, (ends, 33, 0, 0))
     return emu, met
 
 
@@ -326,8 +341,8 @@ def gen2_rows(emu):
     return [call[0][0] for call in emu._event.call_args_list]
 
 
-def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data):
-    emu, met = gen2_met(real_data)
+def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data, monkeypatch):
+    emu, met = gen2_met(real_data, monkeypatch)
     over = later(met, 600, in_battle=0, enemy_shiny=False)
     assert not emu._report_missed_shiny(over)
     assert gen2_rows(emu) == []
@@ -337,9 +352,20 @@ def test_gen2_a_shiny_that_leaves_on_its_own_writes_one_row(real_data):
     assert 'Bag when met: 3 balls and 0 Master Balls.' in event.body and 'Battle id 7000.' in event.body
 
 
+def test_gen2_the_answer_for_one_shiny_is_not_carried_to_the_next(real_data, monkeypatch):
+    emu, met = gen2_met(real_data, monkeypatch)
+    # The next battle starts at the decision after the first one's end and its foe knows no such move.
+    emu._report_missed_shiny(later(met, 600, in_battle=0, enemy_shiny=False))
+    gen2_decide(emu, later(met, 1200, x=6))
+    emu._report_missed_shiny(later(met, 1800, in_battle=0, enemy_shiny=False, x=6))
+    emu._report_missed_shiny(later(met, 1860, in_battle=0, enemy_shiny=False, x=7))
+    first, second = gen2_rows(emu)
+    assert first.title.endswith(LEFT) and second.title.endswith(QUIET)
+
+
 @pytest.mark.parametrize('held,reason', [(3, 'all 3 balls thrown'), (0, 'no balls')])
-def test_gen2_only_a_bag_empty_from_the_start_says_no_balls(real_data, held, reason):
-    emu, met = gen2_met(real_data)
+def test_gen2_only_a_bag_empty_from_the_start_says_no_balls(real_data, monkeypatch, held, reason):
+    emu, met = gen2_met(real_data, monkeypatch)
     # The next shiny, met with the balls of the case, and the same battle once the bag is empty.
     emu._report_missed_shiny(later(met, 600, in_battle=0, enemy_shiny=False))
     emu._report_missed_shiny(later(met, 660, in_battle=0, enemy_shiny=False, x=6))
@@ -353,10 +379,10 @@ def test_gen2_only_a_bag_empty_from_the_start_says_no_balls(real_data, held, rea
     assert event.title.endswith(f'could not be caught: {reason}')
 
 
-def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(real_data):
+def test_gen2_a_blackout_after_the_battle_mode_clears_writes_no_left_row(real_data, monkeypatch):
     # The battle mode clears first, then the party's hit points show the blackout under the whited-out text,
     # then the party is healed and warped (planning.losses.LastBattle).
-    emu, met = gen2_met(real_data)
+    emu, met = gen2_met(real_data, monkeypatch)
     cleared = later(met, 600, in_battle=0, enemy_shiny=False)
     fainted = later(cleared, 60, all_fainted=True)
     healed = later(fainted, 300, all_fainted=False, map=real_data.map_ids['ROUTE_34'] + 1)
