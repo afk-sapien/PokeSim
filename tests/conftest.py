@@ -1,10 +1,12 @@
 """Checks every test runs under, and the fixtures many files share."""
 from copy import deepcopy
+import json
 
 import pytest
 
 from pokesim.app import watchdog
 from pokesim.gen2 import collection
+from pokesim.store import Store
 from tests.game_data import gen2_game
 
 _SCALARS = (int, float, complex, str, bytes, bool, type(None))
@@ -29,6 +31,22 @@ def roomy_disk(monkeypatch):
     """No test reads this machine's disk. Its free space would otherwise decide whether the watchdog
     raises a disk alert in every test that ticks it. The disk alert's own test sets its reading."""
     monkeypatch.setattr(watchdog, 'free_bytes', lambda root: ROOMY_DISK_BYTES)
+
+
+@pytest.fixture(autouse=True)
+def shared_store_values_stay_as_stored(monkeypatch):
+    """No reader changes the value ``Store.read`` shares. It would show the change to every later reader
+    while the database still holds the old text. ``Store.get`` gives a caller a value of its own."""
+    stores, read = [], Store.read
+
+    def watched(self, *args, **kwargs):
+        if not any(store is self for store in stores):
+            stores.append(self)
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(Store, 'read', watched)
+    yield
+    edited = [key for store in stores for key, (text, value) in store._parsed.items() if value != json.loads(text)]
+    assert not edited, f'a reader edited the shared value of {edited}, where it must take a copy or use Store.get'
 
 
 def _held(policy):
