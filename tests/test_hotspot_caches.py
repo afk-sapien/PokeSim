@@ -6,6 +6,7 @@ import pytest
 
 from pokesim.policies.navigation import Navigator
 from pokesim.store import Store
+from tests.shared_reads import SharedReads
 from test_events import snap
 from test_strategy import mon
 
@@ -78,6 +79,23 @@ def test_get_hands_out_a_value_of_its_own(tmp_path):
     shared = store.read(key)
     store.get(key)['nested'].append(2)
     assert store.get(key) == shared == store.read(key) == {'nested': [1]}
+    store.close()
+
+
+@pytest.mark.parametrize('stored_again', (False, True))
+def test_the_guard_names_a_shared_value_a_reader_changed(tmp_path, stored_again):
+    # The plain method, so the guard every test runs under does not see this change.
+    plain = Store.read.__closure__[0].cell_contents.plain
+    store, shared, key = Store(tmp_path), SharedReads(plain), 'cartridge-steps-v1'
+    store.set(key, {'total': 1})
+    value = shared.read(store, key)
+    assert shared.edited() == []
+    value['total'] = 2
+    if stored_again:
+        store.set(key, value)
+        assert shared.read(store, key) == {'total': 2}
+    assert shared.edited() == [key]
+    store._parsed.clear()
     store.close()
 
 

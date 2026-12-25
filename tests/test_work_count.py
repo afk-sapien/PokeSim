@@ -4,8 +4,13 @@ import json
 from pathlib import Path
 import sqlite3
 import threading
+import time
 from types import SimpleNamespace
 
+import pytest
+
+from pokesim import goal_time, legendary_returns, statistics
+from pokesim.gen2 import statistics as gen2_statistics, steps
 from pokesim.replay.work_count import PIECES, WorkCount, compare
 
 LIMITS = Path(__file__).resolve().parents[1] / 'tools' / 'ladder' / 'work-limits.json'
@@ -116,12 +121,34 @@ def test_a_function_imported_by_name_counts_where_it_was_imported(monkeypatch):
     assert work.counts['memory_decodes'] == {'count': 1, 'same': 0}
 
 
-def test_a_slow_run_may_commit_a_few_times_more():
+@pytest.mark.parametrize('tracker', (legendary_returns.StepTracker, steps.StepTracker))
+@pytest.mark.parametrize('module', (statistics, gen2_statistics))
+def test_timed_writes_follow_the_frames_played_and_not_the_time_passed(monkeypatch, tracker, module):
+    for timed in (goal_time, module):
+        monkeypatch.setattr(timed, 'time', timed.time)
+    monkeypatch.setattr(tracker.__init__, '__defaults__', tracker.__init__.__defaults__)
+    work, writes = counter(), []
+    work._time_writes(tracker, goal_time, module)
+    # However long the real run takes, its clock does not show here.
+    passed = iter(range(0, 10**9, 1000))
+    monkeypatch.setattr(time, 'time', lambda: next(passed))
+    monkeypatch.setattr(time, 'monotonic', lambda: next(passed))
+    store = SimpleNamespace(get=lambda key: None, set=lambda key, value: writes.append(key))
+    walked, goals = tracker(store, None), goal_time.GoalTime(store)
+    writes.clear()
+    walked.last_flush = goals.last_flush = work.seconds()
+    for frame in range(0, 2 * 3600 + 1, 30):
+        work.frames = lambda: frame
+        walked.flush()
+        goals.observe(None, {}, frame)
+    assert (writes.count(legendary_returns.STEPS), writes.count(goal_time.KEY)) == (4, 2)
+    assert module.time.time() == work.seconds()
+
+
+def test_every_count_above_its_limit_fails():
     limits = {'database_commits': {'count': 100, 'same': 0}, 'pc_ratings': {'count': 100, 'same': 0}}
-    assert compare(limits, {name: {'count': 110, 'same': 0} for name in limits}, 'red')[0] == [
-        'red work: pc_ratings done 110 times, limit 100']
-    assert compare(limits, dict(limits, database_commits={'count': 111, 'same': 0}), 'red')[0] == [
-        'red work: database_commits done 111 times, limit 100']
+    assert compare(limits, dict(limits, database_commits={'count': 101, 'same': 0}), 'red')[0] == [
+        'red work: database_commits done 101 times, limit 100']
 
 
 def test_a_counter_that_lost_its_work_fails_on_every_tracked_limit():

@@ -1,7 +1,8 @@
 """Counts the large pieces of work a run does, and how many of them had nothing new to work on.
 
 ``profile-simulation run --profiler work`` installs the count and ``tools/stage_ladder.py gate`` compares it
-with ``tools/ladder/work-limits.json``. It counts work done and not seconds, so a busy machine changes nothing.
+with ``tools/ladder/work-limits.json``. It counts work done and not seconds, and the writes the game spaces by
+seconds are spaced by the run's frames here, so a busy machine changes nothing.
 
 A piece counts where the work happens, below any cache, so an answer that was kept is not counted. A piece is
 the same when it repeats the last one of its kind. Where the input is small enough to compare, that is the
@@ -18,12 +19,12 @@ import inspect
 import re
 import sys
 import threading
+import time
+from types import SimpleNamespace
 
 PIECES = ('memory_decodes', 'observations_stored', 'goal_drafts', 'pc_ratings', 'partner_ratings',
           'stand_down_tables', 'walk_lists', 'save_descriptions', 'store_parses',
           'database_commits')
-# Goal time and statistics are also written once a real minute, so a slow run commits a few times more.
-MARGIN = {'database_commits': 10}
 _CLOCKS = ('frame', 'playtime')
 _ADDRESS = re.compile(r' at 0x[0-9a-fA-F]+')
 
@@ -41,6 +42,10 @@ class WorkCount:
 
     def __init__(self, threads):
         self.threads = threads
+        # The run sets this to its emulator's own count of frames.
+        self.frames = lambda: 0
+        # A whole second, so the time between two frames rounds the same in every run.
+        self._began = int(time.time())
         self.counts = {piece: {'count': 0, 'same': 0} for piece in PIECES}
         self._last = defaultdict(dict)
         self._statements = []
@@ -68,6 +73,16 @@ class WorkCount:
 
     def watch(self, db):
         db.set_trace_callback(self.statement)
+
+    def seconds(self):
+        """The time by the frames played, at the 60 a second of normal speed."""
+        return self._began + self.frames() / 60
+
+    def _time_writes(self, tracker, *modules):
+        """Space the step writes of ``tracker`` and the timed writes of ``modules`` by the frames played."""
+        tracker.__init__.__defaults__ = (self.seconds,)
+        for module in modules:
+            module.time = SimpleNamespace(time=self.seconds)
 
     def _method(self, owner, name, seen):
         """Call ``seen(answer, *args, **kwargs)`` after each call of the method ``name``."""
@@ -126,8 +141,12 @@ class WorkCount:
 
     def _first(self):
         import pokesim.emulator  # noqa: F401
+        import pokesim.goal_time
+        import pokesim.legendary_returns
         import pokesim.ram
+        import pokesim.statistics
         import pokesim.store_observe
+        self._time_writes(pokesim.legendary_returns.StepTracker, pokesim.goal_time, pokesim.statistics)
         from pokesim.policies.collection import Collection
         from pokesim.policies.navigation import Navigator
         self._function(pokesim.ram, '_decode_snapshot', lambda answer, *args: self.add('memory_decodes', answer))
@@ -148,7 +167,11 @@ class WorkCount:
         import pokecore.gen2.ram
         import pokesim.gen2.collection
         import pokesim.gen2.emulator  # noqa: F401
+        import pokesim.gen2.statistics
+        import pokesim.gen2.steps
         import pokesim.gen2.store_observe
+        import pokesim.goal_time
+        self._time_writes(pokesim.gen2.steps.StepTracker, pokesim.goal_time, pokesim.gen2.statistics)
         self._function(pokecore.gen2.ram, '_decode_snapshot', lambda answer, *args: self.add('memory_decodes', answer))
         self._function(pokesim.gen2.store_observe, 'observe', lambda answer, host, snapshot, *args:
                        self.add('observations_stored', snapshot))
@@ -176,14 +199,13 @@ def compare(limits, counts, game):
         if piece not in limits or piece not in counts:
             failed.append(f'{game} work: {piece} has no {"count" if piece in limits else "limit"}')
             continue
-        margin = MARGIN.get(piece, 0)
         for name, what in (('count', 'done'), ('same', 'repeated with nothing new')):
             found, limit = counts[piece][name], limits[piece][name]
-            if found > limit + margin:
+            if found > limit:
                 failed.append(f'{game} work: {piece} {what} {found} times, limit {limit}')
             elif name == 'count' and found < limit / 2:
                 failed.append(f'{game} work: {piece} {what} {found} times, below half its limit of {limit}. Either '
                               'the counter lost the work or this pull request must lower the limit')
-            elif found < limit - margin:
+            elif found < limit:
                 under.append(f'{game} work: {piece} {what} {found} times, so lower its limit of {limit}')
     return failed, under

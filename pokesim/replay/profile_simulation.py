@@ -156,6 +156,7 @@ def run(args):
                 (Navigator, 'route', 'route_search'),
                 (app_emulator, 'read_snapshot', 'snapshot_decode'),
                 (Store, 'get', 'database_reads'),
+                (Store, 'read', 'database_reads'),
                 (Store, 'set', 'database_writes'),
             ):
                 measure(cls, name, label)
@@ -182,6 +183,7 @@ def run(args):
             start_wall, start_cpu = time.perf_counter(), time.thread_time()
             start_frame = emu.frame
             if work:
+                work.frames = lambda: emu.executed_frames
                 with emu.store.reading() as db:
                     work.watch(db)
             if profiler:

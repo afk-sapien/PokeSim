@@ -701,7 +701,7 @@ def test_a_stall_reload_that_cannot_save_climbs_nothing_so_its_stretch_trips_qui
     playing = game(tmp_path, STALL_NOTE='', _event=lambda event, snapshot: None, invariants=Invariants(1))
     playing.snapshot.party = (SimpleNamespace(**vars(KAKUNA), level=40, hp=0, status=0),)
     if not saveable:
-        playing.store.get = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
+        playing.store.get = playing.store.read = lambda key: {'id': 'trade'} if key == 'trade_hold' else None
     playing.stall.progress(0, 0)
 
     def at(frame):
