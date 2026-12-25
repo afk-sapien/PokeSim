@@ -197,6 +197,46 @@ def test_a_load_and_a_goal_set_aside_ask(walk):
     assert walk.asks == 2
 
 
+@pytest.mark.parametrize('give_up', [False, True])
+def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, monkeypatch, give_up):
+    # The guards read the pick and the ladder's record of it from the last asking, which the walk still runs.
+    from pokesim.gen2.emulator import Emulator
+    from tests.test_gen2_kept_goal import hunting_rung
+    from tests.test_gen2_park import ZUBAT, hunting
+    policy = walk.policy
+    hunting_rung(policy, PLACE)
+    policy.ladder_rung = policy.ladder_record = 'hunt'
+    walk.snapshot.money = 1
+    for _ in range(4):
+        walk.step()
+        assert policy.picked == ('hunt', PLACE.key)
+        assert (policy.goal_record()['kind'], policy.goal_record()['tier']) == ('hunt', 'progress')
+    assert policy.kept_walk.settled
+    policy.collection['target'] = {'species': ZUBAT}
+    emu, loaded, _ = hunting(policy=policy)
+    policy.idle = policy.waiting = policy.hopeless_battle = lambda snapshot: False
+    if give_up:
+        monkeypatch.setattr('pokesim.gen2.emulator.capture.keep', lambda *args: None)
+        assert Emulator._give_up(emu, 'stuck')
+        assert policy.ladder_rung is None
+    else:
+        Emulator._check_guards(emu)
+    assert not loaded and policy.goal is None
+    asked = []
+    policy.journey = lambda snapshot, mem: asked.append(1) or OTHER
+    walk.step()
+    assert asked == [1] and policy.goal is OTHER
+
+
+def test_the_story_site_reads_no_ask_from_an_earlier_step(walk):
+    # Only the asking itself names a goal the collection's, so a kept step cannot read the last one's answer.
+    policy = walk.policy
+    policy.collection_decision, policy.collection_goal, policy.ladder_hold = policy.decisions, PLACE, None
+    assert policy.story_site(PLACE) == 'rung'
+    walk.step()
+    assert walk.asks == 0 and policy.story_site(PLACE) == 'story'
+
+
 def test_a_release_is_judged_on_every_step(walk):
     walk.plan = Goal('collection_release', 'Release a spare', 'SILVER_CAVE_ROOM_2', 30, 7)
     walk.snapshot.money = 1
