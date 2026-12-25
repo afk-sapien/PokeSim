@@ -302,14 +302,14 @@ def test_a_table_is_asked_where_its_fields_are_only_once():
     data, memory = synthetic_data(), WindowMemory()
     fill(memory, data, random.Random(6))
     data.symbols = AskedSymbols(data.symbols)
-    ram.clear_region_cache()
     read_snapshot(memory, data, cache=False)
     asked = data.symbols.asked
     fill(memory, synthetic_data(), random.Random(7))
-    again = read_snapshot(memory, data, cache=False)
+    read_snapshot(memory, data, cache=False)
     assert asked and data.symbols.asked == asked
-    ram.clear_region_cache()
-    assert read_snapshot(memory, data, cache=False) == again
+    moved = copy.copy(data)
+    moved.symbols = dict(data.symbols, wXCoord=data.symbols['wYCoord'])
+    assert read_snapshot(memory, moved, cache=False).x == read_snapshot(memory, data, cache=False).y
 
 
 @pytest.mark.parametrize('name, place', (('wEventFlags', (1, 0xCFC0)), ('wPartyMonNicknames', (1, 0xCFFF))))
@@ -317,7 +317,6 @@ def test_a_field_across_two_blocks_is_read_whole(name, place):
     data, memory = synthetic_data(), WindowMemory()
     data.symbols[name] = place
     fill(memory, data, random.Random(9))
-    ram.clear_region_cache()
     snapshot = read_snapshot(memory, data, cache=False)
     if name == 'wEventFlags':
         assert snapshot.event_flags == bytes(memory.banks[1][0xCFC0:0xD0C0])

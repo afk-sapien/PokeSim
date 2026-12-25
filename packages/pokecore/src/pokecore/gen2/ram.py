@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from codecs import charmap_decode
 from dataclasses import dataclass, field
+from functools import lru_cache
 from math import isqrt
 from operator import itemgetter
 
@@ -78,15 +79,16 @@ _FIELDS = {
 }
 
 
-def _layout(symbols):
+@lru_cache(maxsize=4)
+def _layout(data):
     """The bank blocks that hold the fields, each with its fields' names and what cuts them from its bytes.
 
     A symbol table may lack a field. One that crosses its block is a block of its own.
     """
     blocks = {}
     for name, size in _FIELDS.items():
-        if name in symbols:
-            bank, address = symbols[name]
+        if name in data.symbols:
+            bank, address = data.symbols[name]
             length = 0x1000 if address >= 0xC000 else 0x2000
             start = address & -length
             if address + size > start + length:
@@ -100,20 +102,21 @@ def _fields(memory, data):
     """The bytes of every field by name, cut from one copy of each bank block."""
     mem = Memory(memory, data)
     fields = {}
-    for block, names, cut in _region('layout', None, data, lambda: _layout(data.symbols)):
+    for block, names, cut in _layout(data):
         raw = mem.window(*block) if mem.window is not None else None
         fields.update(zip(names, cut(raw) if raw is not None else [mem.read(name, _FIELDS[name]) for name in names]))
     return fields
 
 
-def _glyphs(charmap):
+@lru_cache(maxsize=4)
+def _glyphs(data):
     """The character of each of the 256 tiles, a space for one that is not one character."""
-    return ''.join(value if len(value := charmap.get(tile, ' ')) == 1 else ' ' for tile in range(256))
+    return ''.join(value if len(value := data.charmap.get(tile, ' ')) == 1 else ' ' for tile in range(256))
 
 
 def tile_rows(raw, data):
     """The 20x18 tilemap as text rows, with tiles that are not one character shown as spaces."""
-    text = charmap_decode(raw, 'strict', _region('glyphs', None, data, lambda: _glyphs(data.charmap)))[0]
+    text = charmap_decode(raw, 'strict', _glyphs(data))[0]
     return tuple(text[row:row + 20] for row in range(0, 360, 20))
 
 
