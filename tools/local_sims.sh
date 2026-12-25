@@ -4,8 +4,8 @@
 #        sh tools/local_sims.sh start <unit> <env dir> <code dir> <data dir> <port> <revision>
 # install copies deploy/systemd/pokesim*.slice into the systemd user directory and reloads systemd, once
 # per machine. pokesim.slice caps all local PokeSim work at 12 cores and 22G. Sims share
-# pokesim-sims.slice (12G) and tools/load_gate.sh runs share pokesim-tests.slice (10G), and the slices'
-# CPU weights let a test run win the CPU over the sims.
+# pokesim-sims.slice (12G). The nightly jobs and tools/load_gate.sh runs share pokesim-tests.slice (8G and
+# 1G of swap), and the slices' CPU weights let a test run win the CPU over the sims.
 # start stops <unit> if it runs and starts it again as a transient service in pokesim-sims.slice, at
 # nice 19 with MemoryMax=12G (POKESIM_SIM_MEMORY overrides it), AUTH=none on 127.0.0.1 and no browser.
 # GEN2_DATA_DIR passes through when it is set. Stopping sends SIGTERM to the app alone, so it stops its
