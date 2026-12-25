@@ -14,6 +14,13 @@
 - A sink of your own still gets every tick as it happens, unless it sets `tick_runs = True`.
 - `shortcuts.waits.input_wait` looks for the wait loops once per machine and reads the stack in one
   call. `Memory.cartridge_memo(find)` keeps such an answer for as long as its machine lives.
+- `gen2.ram` reads each memory block once per snapshot. The bag, storage, names, objects, flags and
+  roamers of a snapshot stay the same objects until their own bytes change, as they do for the bag,
+  active box, names and flags of `snapshot.read_fields`.
+
+### Added
+
+- `storage.work_ram(memory)`, `storage.box_banks(memory)` and `gen1.bag_items(raw, capacity)`.
 
 ## 0.14.3
 

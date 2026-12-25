@@ -98,6 +98,50 @@ def test_unchanged_party_and_rows_hand_back_the_same_objects():
     assert all(a is b for a, b in zip(first.stored_details, third.stored_details))
 
 
+PARTS = ('party', 'items', 'owned', 'seen', 'stored_details', 'stored_pokemon', 'unlisted', 'box_counts',
+         'boxed_pokemon', 'daycare', 'player_name', 'rival_name', 'hidden_objects', 'event_flags')
+
+
+@pytest.mark.parametrize('address, value, changed', [
+    (ram.W_X, 9, set()),
+    (ram.W_EVENT_FLAGS + 9, 1, {'event_flags'}),
+    (ram.W_TOGGLE_OBJECT_FLAGS + 3, 1, {'hidden_objects'}),
+    (ram.W_NUM_BAG_ITEMS + 2, 7, {'items'}),
+    ((3, boxes.S_BOXES + 22 + 3), 42,{'stored_details', 'stored_pokemon'}),
+])
+def test_each_part_is_the_same_object_until_its_own_bytes_change(address, value, changed):
+    memory = populate(Memory(), contents=((1, 148, 30), (7, 41, 41)))
+    memory[ram.W_PARTY_COUNT] = 1
+    memory[ram.W_PARTY_MONS] = memory[ram.W_PARTY_SPECIES] = 148
+    memory[ram.W_PARTY_MONS + 33] = 30
+    memory[ram.W_NUM_BAG_ITEMS:ram.W_NUM_BAG_ITEMS + 3] = bytes([1, 4, 5])
+    memory[ram.W_DAY_CARE_IN_USE] = 1
+    memory[ram.W_DAY_CARE_MON:ram.W_DAY_CARE_MON + 33] = entry(148, 30).struct
+    first = ram.read_snapshot(memory, 10)
+    assert first.daycare and first.items == ((4, 5),)
+    memory[address] = value
+    second = ram.read_snapshot(memory, 11)
+    assert {name for name in PARTS if getattr(second, name) is not getattr(first, name)} == changed
+    assert {name for name in PARTS if getattr(second, name) != getattr(first, name)} == changed
+
+
+def test_a_decode_with_unchanged_boxes_reads_work_ram_and_each_box_bank_once():
+    memory = populate(Memory(), contents=((1, 148, 30), (7, 41, 41)))
+    ram.read_snapshot(memory, 10)
+    memory[ram.W_X] = 9
+    reads = []
+
+    class Counted(Memory):
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    counted = Counted()
+    counted.flat, counted.banks = memory.flat, memory.banks
+    assert ram.read_snapshot(counted, 10) == ram.read_snapshot(memory, 10)
+    assert len(reads) == 3, reads
+
+
 def test_storage_rows_are_independent_and_match_dataclass_serialization():
     from dataclasses import asdict
     memory = populate(Memory(), contents=((1, 148, 30),))

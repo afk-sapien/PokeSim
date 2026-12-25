@@ -21,6 +21,8 @@ def memory_bytes(memory, bank, start, size):
             block = window(bank, start, size)
             if block is not None:
                 return bytes(block)
+    elif (read := getattr(memory, 'read_bytes', None)) is not None:
+        return bytes(read(start, start + size))
     try:
         key = slice(start, start + size)
         values = memory[key] if bank is None else memory[bank, key]
@@ -33,6 +35,22 @@ def memory_bytes(memory, bank, start, size):
         pass
     return bytes(memory[address] if bank is None else memory[bank, address]
                  for address in range(start, start + size))
+
+
+def work_ram(memory):
+    """The unbanked work RAM as bytes indexed by address, for many reads of one moment.
+
+    Nothing below 0xC000 is read. Those addresses hold 0.
+    """
+    return bytes(0xC000) + memory_bytes(memory, None, 0xC000, 0x2000)
+
+
+def box_banks(memory):
+    """The bytes of all Gen I boxes in cartridge RAM, or None for memory without its banks."""
+    try:
+        return tuple(memory_bytes(memory, bank, S_BOXES, BOX_COUNT // 2 * BOX_DATA_SIZE) for bank in (2, 3))
+    except TypeError:
+        return None
 
 
 @dataclass(frozen=True)
