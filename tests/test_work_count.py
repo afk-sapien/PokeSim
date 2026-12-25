@@ -108,6 +108,25 @@ def test_a_part_of_a_snapshot_counts_when_it_is_built_and_not_when_it_is_kept(mo
     assert work.counts['snapshot_parts'] == {'count': 4, 'same': 1}
 
 
+def test_a_rating_counts_the_call_and_each_group_it_rates(monkeypatch):
+    from pokesim import pcvalue
+    monkeypatch.setattr(pcvalue, '_rate', pcvalue._rate)
+    work, inputs = counter(), pcvalue.Inputs()
+    work._ratings()
+    held = [pcvalue.Entry((1, place), (dex, 0), 'copy', 5) for place, dex in enumerate((19, 19, 74))]
+    first = pcvalue.rate(held, inputs)
+    assert work.counts['pc_rating_calls'] == {'count': 1, 'same': 0}
+    assert work.counts['pc_ratings'] == {'count': 2, 'same': 0}
+    # One more copy of the second species leaves the first as it was, so only its own group is rated.
+    more = [*held, pcvalue.Entry((1, 3), (74, 0), 'copy', 9)]
+    pcvalue.rate(more, inputs, first)
+    assert work.counts['pc_rating_calls'] == {'count': 2, 'same': 0}
+    assert work.counts['pc_ratings'] == {'count': 3, 'same': 0}
+    # Rated whole, the first species' group has nothing new.
+    pcvalue.rate(more, inputs)
+    assert work.counts['pc_ratings'] == {'count': 5, 'same': 2}
+
+
 def test_a_wrapped_static_method_still_takes_no_instance():
     class Rater:
         @staticmethod
