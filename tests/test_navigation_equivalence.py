@@ -2,6 +2,7 @@
 from copy import deepcopy
 import os
 from pathlib import Path
+import random
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -488,6 +489,60 @@ def test_an_object_that_came_back_from_afar_is_counted_before_the_player_arrives
     assert_graph_parity(nav, terrain['WORLD'], 0)
     nav.live_map, nav.live_positions = FIELD, [(5, 2), (5, 2)]
     assert_graph_parity(nav, terrain['WORLD'], 0)
+
+
+@pytest.mark.parametrize('seed', range(4))
+def test_random_visits_and_changes_on_the_real_maps_match_a_fresh_navigator(seed):
+    draw = random.Random(seed)
+    maps = [navigation.MAPS[name] for name in ('PALLET_TOWN', 'OAKS_LAB', 'VICTORY_ROAD_1F',
+                                               'VICTORY_ROAD_2F', 'VICTORY_ROAD_3F')]
+    worlds = {m: navigation.WORLD[m] for m in maps}
+    squares = positions(worlds)
+    objects = [(m, o[0], o[1]) for m in maps for o in worlds[m]['objects']]
+    nav, frame = navigation.Navigator(), 0
+
+    def homes(m):
+        return [(o[0], o[1]) for o in worlds[m]['objects']]
+
+    def arrive():
+        nav.live_map = draw.choice(maps)
+        nav.live_positions = homes(nav.live_map)
+
+    def leave():
+        nav.live_map, nav.live_positions = draw.choice([None, navigation.MAPS['ROUTE_1']]), []
+
+    def move():
+        if nav.live_map in worlds:
+            _, x, y = draw.choice([square for square in squares if square[0] == nav.live_map])
+            nav.live_positions[draw.randrange(len(nav.live_positions))] = x, y
+
+    def put_back():
+        if nav.live_map in worlds:
+            nav.live_positions = homes(nav.live_map)
+
+    def toggle(kept, square):
+        kept.symmetric_difference_update({square})
+
+    changes = {
+        'arrive': arrive, 'leave': leave, 'move': move, 'put back': put_back,
+        'object cleared or back': lambda: toggle(nav.cleared_objects, draw.choice(objects)),
+        'story block': lambda: toggle(nav.story_blocks, draw.choice(squares)),
+        'step blocked': lambda: nav.blocked.__setitem__((draw.choice(squares), draw.choice(list(navigation.DIRS))),
+                                                        frame + draw.randrange(1, 6)),
+        'time passes': lambda: None,
+    }
+    seen = []
+    for _ in range(80):
+        frame += 1
+        name = draw.choice(list(changes))
+        changes[name]()
+        seen.append(name)
+        # Two changes can come between searches.
+        if draw.random() < 0.25:
+            continue
+        cached, fresh = nav._search_neighbors(frame), clone(nav)._search_neighbors(frame)
+        for square in squares:
+            assert cached(square) == fresh(square), (square, seen[-6:])
 
 
 def test_rewriting_a_known_edge_keeps_its_stamp(terrain):
