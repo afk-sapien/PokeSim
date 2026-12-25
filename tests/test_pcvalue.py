@@ -454,12 +454,19 @@ def test_one_box_change_rates_one_species_again(monkeypatch):
 def test_a_pc_that_could_not_be_rated_is_rated_whole_once_it_can():
     from pokesim.rarity import RatingUnavailable
 
-    def unreadable(dex, dvs):
-        raise RatingUnavailable('The cartridge could not be read.')
-    held = [mon(16, (0, 0)), mon(16, (0, 1)), mon(17, (0, 2))]
-    marked = rate(held, Inputs(rarity=unreadable))
-    assert marked.unrated and list(rate(held, last=marked)) == list(rate(held))
-    assert list(rate(held, Inputs(rarity=unreadable), rate(held))) == list(marked)
+    readable = []
+
+    def rarity(dex, dvs):
+        if not readable:
+            raise RatingUnavailable('The cartridge could not be read.')
+        return pcvalue.generic(dex, dvs)
+    held, inputs = [mon(16, (0, 0)), mon(16, (0, 1)), mon(17, (0, 2))], Inputs(rarity=rarity)
+    marked = rate(held, inputs)
+    readable.append(True)
+    whole = rate(held, inputs)
+    assert marked.unrated and list(rate(held, inputs, marked)) == list(whole) != list(marked)
+    readable.clear()
+    assert list(rate(held, Inputs(rarity=lambda dex, dvs: rarity(dex, dvs)), whole)) == list(marked)
 
 
 def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatch):
