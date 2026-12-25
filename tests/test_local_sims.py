@@ -51,7 +51,11 @@ def test_the_slices_cap_pokesim_at_12_cores_and_let_tests_win_the_cpu():
               for name in ('pokesim.slice', 'pokesim-sims.slice', 'pokesim-tests.slice')}
     assert 'CPUQuota=1200%' in slices['pokesim.slice']
     assert 'MemoryMax=12G' in slices['pokesim-sims.slice']
-    assert 'MemoryMax=10G' in slices['pokesim-tests.slice']
+    # Without a swap limit a test run at its memory limit fills the machine's swap, and the desktop goes first.
+    tests = slices['pokesim-tests.slice'].splitlines()
+    assert 'MemoryMax=8G' in tests and 'MemorySwapMax=1G' in tests
+    overnight = (ROOT / 'deploy' / 'systemd' / 'pokesim-overnight.service').read_text(encoding='utf-8').splitlines()
+    assert 'Slice=pokesim-tests.slice' in overnight and 'OOMPolicy=continue' in overnight
     weight = {name: int(text.split('CPUWeight=')[1].split()[0])
               for name, text in slices.items() if 'CPUWeight=' in text}
     assert weight['pokesim-tests.slice'] > weight['pokesim-sims.slice']

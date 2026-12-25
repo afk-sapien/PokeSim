@@ -272,8 +272,11 @@ or fails, the test stays new for the next night and the night fails, so the fail
 hook sends it to `POKESIM_WATCH_NTFY`. Each test step syncs its clone's environment once
 and runs its tests offline after. A step whose fetch or sync fails for lack of network runs
 no tests, and the log ends with `== no network, tests not run: <steps>`, which fails the
-night without naming a test failure. Install both as systemd user units with
-`sh tools/install_watch.sh`, after writing `~/.config/pokesim-watch.env` with
+night without naming a test failure. PokeSim's suite starts with the workers that fit in the
+free memory. When two do not fit within 10 minutes the log ends with
+`== too little memory, tests not run: pokesim`, which fails the night the same way. The watch
+runs in `pokesim-tests.slice`, which `sh tools/local_sims.sh install` puts in place first.
+Install both as systemd user units with `sh tools/install_watch.sh`, after writing `~/.config/pokesim-watch.env` with
 `POKESIM_WATCH_HOST`, `POKESIM_WATCH_APP_DIR` (the app folder on that host),
 `POKESIM_WATCH_ALERT_COMMAND` and `POKESIM_WATCH_NTFY`, an ntfy topic URL that hears about a failed watch. The units run
 from the watch's own clone, never a working checkout. Add `--enable` to start the timers.

@@ -7,6 +7,8 @@
 # once, so a new failure is not left to the log.
 # Writes one log per night and keeps the newest 14. A test step that could not reach the network
 # ran no tests, and the log ends with "== no network, tests not run: <steps>" and a failed unit.
+# PokeSim's suite needs memory for two workers (tools/test_workers.sh). Without it the log ends with
+# "== too little memory, tests not run: pokesim" and a failed unit.
 # Settings come from POKESIM_WATCH_* environment variables. HOST has no default.
 # The systemd units in deploy/systemd run it from the watch's own PokeSim clone, which it
 # moves to origin/main first. The whole script is one function, so bash has read all of it
@@ -38,8 +40,8 @@ COMMAND=${POKESIM_WATCH_ALERT_COMMAND:-}
 KEEP=${POKESIM_WATCH_KEEP:-14}
 # The tests wait for the heavy lock of tools/load_gate.sh, so they never overlap a replay batch.
 GATE=${POKESIM_LOAD_GATE:-$HOME/.local/state/pokesim-load}
-# One wait covers both test steps. 20 minutes leaves about 10 for the tests inside
-# the unit's 30-minute start timeout.
+# One wait covers both test steps. 20 minutes leaves 40 for the memory wait and the tests inside
+# the unit's 1 hour start timeout.
 GATE_WAIT=${POKESIM_WATCH_GATE_WAIT:-1200}
 
 mkdir -p "$LOGS"
@@ -52,6 +54,7 @@ failed=()
 # because uv run --locked asks GitHub again for every platform's pyboy-rs wheel once its cached copy
 # goes stale.
 offline=()
+no_memory=''
 no_network=''
 NO_NETWORK='Could not resolve host|Failed to connect to|Could not connect to server|Network is unreachable|Temporary failure in name resolution|dns error|tcp connect error|failed to lookup address'
 online() {
@@ -170,16 +173,24 @@ else
     elif ! online uv --directory "$DEPLOYED" sync -q --locked --extra dev; then
       missed pokesim "could not sync the private-save worktree's environment"
     else
-      out=$(cd "$DEPLOYED" && export UV_OFFLINE=1 \
+      # /tmp may be held in memory, so the tests' files go to a folder on disk beside the worktree.
+      rm -rf "$DEPLOYED-tmp" && mkdir -p "$DEPLOYED-tmp"
+      out=$(cd "$DEPLOYED" && export UV_OFFLINE=1 TMPDIR="$DEPLOYED-tmp" \
         && nice -n 10 uv run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data \
         && DATA_DIR=$DATA GEN2_DATA_DIR=$DEPLOYED/.release-local/gen2-data GEN2_CARTRIDGE_DIR=$ROMS \
         ROM_PATH=$ROMS/red.gb BLUE_ROM_PATH=$ROMS/blue.gb YELLOW_ROM_PATH=$ROMS/yellow.gb \
         POKESIM_SCENARIO_TESTS=1 POKESIM_SCENARIOS=$DATA/scenarios \
-        nice -n 10 uv run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 10 2>&1)
+        nice -n 10 sh "$HERE/test_workers.sh" \
+        uv run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser 2>&1)
       rc=$?
+      rm -rf "$DEPLOYED-tmp"
       # Everything but the progress dots: each failure with its short traceback, the summary and the counts.
       grep -v -E '^[.sSxXFE]+ *(\[ *[0-9]+%\])?$' <<<"$out"
-      [ "$rc" -ne 0 ] && failed+=(pokesim)
+      case $rc in
+        0) ;;
+        69) no_memory=1 ;;
+        *) failed+=(pokesim) ;;
+      esac
       # A run that ended without its counts says nothing about which tests pass, so the record stays.
       if grep -q -E '[0-9]+ (passed|failed|errors?)\b' <<<"$out"; then
         failures=$(python3 "$HERE/nightly_failures.py" "$(git -C "$DEPLOYED" rev-parse --short HEAD)" <<<"$out")
@@ -232,11 +243,12 @@ fi
 
 ls -1t "$LOGS"/*.log | tail -n +$((KEEP + 1)) | xargs -r rm --
 [ ${#offline[@]} -eq 0 ] || echo "== no network, tests not run: $(printf '%s\n' "${offline[@]}" | sort -u | paste -sd ' ')"
+[ -z "$no_memory" ] || echo "== too little memory, tests not run: pokesim"
 if [ ${#failed[@]} -gt 0 ]; then
   echo "== FAILED: ${failed[*]}"
   exit 1
 fi
-[ ${#offline[@]} -eq 0 ] || exit 1
+[ ${#offline[@]} -eq 0 ] && [ -z "$no_memory" ] || exit 1
 echo "== passed"
 }
 main "$@"

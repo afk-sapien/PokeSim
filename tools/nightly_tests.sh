@@ -19,6 +19,7 @@
 #   nightly <date> <sha7>: NEW FAILURES <test ids>
 #   nightly <date> <sha7>: ended by the <stall or time> limit (<why>), <one of the three above for the tests that ran>
 #   nightly <date> <sha7>: no network, tests not run (<the step that needed it>)
+#   nightly <date> <sha7>: too little memory, tests not run (<why>), see tools/test_workers.sh
 # A known failure is a scenario replay in the baseline tools/preflight.py reads, named in
 # known-failures.txt in the scenarios folder or in a scenarios/index.toml row that expects stuck.
 # Before the tests, tools/main_checks.py reads main's required checks on GitHub. A gate that is red on
@@ -61,6 +62,8 @@ soaklog=$soakdir/soak.log
 # How long the soak waits for a suite that still runs.
 SOAK_WAIT=${POKESIM_NIGHTLY_SOAK_WAIT:-3600}
 red=''
+# Why the night ran no tests, for a cause that is not a failure of the code.
+not_run=''
 no_network=''
 # What git and uv print when the machine has no network.
 NO_NETWORK='Could not resolve host|Failed to connect to|Could not connect to server|Network is unreachable|Temporary failure in name resolution|dns error|tcp connect error|failed to lookup address'
@@ -81,8 +84,10 @@ broke() {
   local sha
   sha=$(git -C "$1" rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
   echo "-- $2"
-  if [ -n "$no_network" ]; then
-    printf 'nightly %s %s: no network, tests not run (%s)\nlog: %s\n' "$DAY" "$sha" "$2" "$log" >"$txt"
+  [ -z "$no_network" ] || not_run='no network'
+  if [ -n "$not_run" ]; then
+    printf 'nightly %s %s: %s, tests not run (%s)%s\nlog: %s\n' "$DAY" "$sha" "$not_run" "$2" \
+      "${red:+ | RED MAIN $red}" "$log" >"$txt"
   else
     printf 'nightly %s %s: NEW FAILURES (the run broke: %s)%s\nlog: %s\n' "$DAY" "$sha" "$2" \
       "${red:+ | RED MAIN $red}" "$log" >"$txt"
@@ -150,6 +155,8 @@ OnFailure=pokesim-nightly-failed.service
 [Service]
 Type=oneshot
 Slice=pokesim-tests.slice
+# A test worker ended at the slice's memory limit fails the run, which still writes its verdict.
+OOMPolicy=continue
 Nice=10
 Environment="PATH=$(dirname "$uv"):/usr/local/bin:/usr/bin:/bin"
 Environment="POKESIM_NIGHTLY_ENV=$ENV_FILE"
@@ -195,6 +202,8 @@ OnFailure=pokesim-nightly-failed.service
 [Service]
 Type=oneshot
 Slice=pokesim-tests.slice
+# A child ended at the slice's memory limit fails the soak, which still writes its verdict.
+OOMPolicy=continue
 Nice=10
 Environment="PATH=$(dirname "$uv"):/usr/local/bin:/usr/bin:/bin"
 Environment="POKESIM_NIGHTLY_ENV=$ENV_FILE"
@@ -280,11 +289,13 @@ EOF
       ROM_PATH=$ROMS/red.gb BLUE_ROM_PATH=$ROMS/blue.gb YELLOW_ROM_PATH=$ROMS/yellow.gb \
       POKESIM_SCENARIO_TESTS=1 POKESIM_SCENARIOS=$SCENARIOS POKESIM_SLOW_TESTS=1
     out=$(mktemp)
-    # The outer limit covers the wait for the heavy lock, and the inner one the tests alone. Six workers
-    # are the most one heavy run may hold on the test machine, as in the ladder gate.
-    timeout 3h sh tools/load_gate.sh heavy timeout 2h \
-      uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser -n 6 2>&1 | tee "$out"
+    # /tmp may be held in memory, so the tests' files go to a folder on disk beside the clone.
+    rm -rf "$ROOT-tmp" && mkdir -p "$ROOT-tmp"
+    # The outer limit covers the waits for the heavy lock and for memory, and the inner one the tests alone.
+    TMPDIR=$ROOT-tmp timeout 3h sh tools/load_gate.sh heavy sh tools/test_workers.sh timeout 2h \
+      uv run -q --locked --extra dev pytest -q -rfEs -p no:cacheprovider --ignore=tests/browser 2>&1 | tee "$out"
     rc=${PIPESTATUS[0]}
+    rm -rf "$ROOT-tmp"
     summary=$(grep -E '^(=+ )?[0-9]+ (passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?)\b.* in [0-9.]+s' "$out" | tail -1)
     # xdist names a test in an xdist_group with an @<group> suffix, which the ids drop.
     mapfile -t bad < <(awk '/short test summary info/ {s = 1; next} s && /^(FAILED|ERROR) [^ ]/' "$out" \
@@ -294,6 +305,7 @@ EOF
     rm -f "$out"
     case $rc in
       0 | 1) ended='' ;;
+      69) not_run='too little memory' && broke "$ROOT" "two test workers did not fit, see the log" ;;
       124) broke "$ROOT" "the run passed its time limit" ;;
       *) [ -n "$ended" ] || broke "$ROOT" "pytest exited with $rc" ;;
     esac
