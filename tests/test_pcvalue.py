@@ -667,6 +667,29 @@ def test_the_release_bar_is_the_release_the_catch_adds():
     assert pcvalue.release_bar(rows, 1) == rows[1].rarity
 
 
+@pytest.mark.parametrize('ask', [pcvalue.pushes_out, pcvalue.release_bar, pcvalue.added_release])
+def test_a_catch_question_goes_through_the_pc_once(monkeypatch, ask):
+    rows, asked = added_release_pc(), []
+    may_go = pcvalue.may_go
+    monkeypatch.setattr(pcvalue, 'may_go', lambda row: asked.append(row.entry.slot) or may_go(row))
+    ask(rows, 2)
+    assert asked == [row.entry.slot for row in rows]
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_the_added_release_is_the_one_a_visit_for_one_less_leaves(seed):
+    rows = rate(*random_pc(seed))
+    counts = set()
+    for needed in range(-1, len(rows) + 2):
+        for active in (0, 1, None):
+            chosen = pcvalue.releases(rows, needed, active)
+            before = pcvalue.releases(rows, len(chosen) - 1, active)
+            left = [row for row in chosen if not any(row is other for other in before)]
+            assert left == [row for row in [pcvalue.added_release(rows, needed, active)] if row]
+            counts.add(len(left))
+    assert counts == {0, 1}
+
+
 def test_a_catch_visit_comes_only_once_the_reserve_is_spent():
     from pokesim.planning.ledger import BOX_REFILL, BOX_RESERVE
     assert pcvalue.catch_visit(BOX_RESERVE + 1) == 0

@@ -730,9 +730,7 @@ def added_release(rows, needed, active_box=None):
     the ``needed``-th lowest in value, or the highest of fewer when the PC holds fewer that may go, and
     None when it holds none. The ones before it go whatever is caught, so a catch is charged with this
     one alone (pushes_out, release_bar)."""
-    chosen = releases(rows, needed, active_box) if needed > 0 else []
-    before = {id(row) for row in releases(rows, len(chosen) - 1, active_box)}
-    return next((row for row in chosen if id(row) not in before), None)
+    return next(reversed(lowest(rows, needed, active_box)), None)
 
 
 def pushes_out(rows, needed, active_box=None):
@@ -740,13 +738,10 @@ def pushes_out(rows, needed, active_box=None):
     or adds a release (added_release) it may not go for (may_go_for). A ready trade's give, a copy with
     a plan role (collection.catch_worth), is handed over at once, so the release it adds pays for the
     Pokémon the trade brings and its own rarity is not compared."""
-    if needed <= 0:
-        return False
-    new = rows[-1]
-    if any(row is new for row in releases(rows, needed, active_box)):
+    new, chosen = rows[-1], lowest(rows, needed, active_box)
+    if any(row is new for row in chosen):
         return True
-    added = added_release(rows, needed, active_box)
-    return added is not None and not may_go_for(added, None if new.entry.role else new.rarity)
+    return bool(chosen) and not may_go_for(chosen[-1], None if new.entry.role else new.rarity)
 
 
 def release_bar(rows, needed, active_box=None):
@@ -793,22 +788,31 @@ def refill_takes(row, headroom):
     return bool(row.entry.requested) or row.status != 'kept' or bool(box_wanted(headroom, False))
 
 
-def releases(rated, needed, active_box=None, kept=None):
-    """The ``needed`` lowest-value releases, ordered for one PC visit.
+def lowest(rated, needed, active_box=None):
+    """The ``needed`` lowest in value of the rows that may go, lowest first.
 
     The lowest score goes first, of any species and in any box, since a release cannot be undone and
     a box change only costs frames. Only copies with the same score choose by box: the open box first,
-    then the box holding the most of them. The visit takes the owner's requests first, then
-    the open box, then the box holding the most of the chosen ones. With ``kept`` set, copies kept for
-    a plan, its family or a linked adventure fill only what is left of ``kept`` after the spares and
-    requests (refill_takes).
+    then the box holding the most of them.
     """
-    candidates = list(filter(may_go, rated))
-    tier = lambda row: (not row.entry.requested, ORDER.get(row.status, 0), row.score)  # noqa: E731
-    per_tier = Counter((tier(row), row.entry.slot[0]) for row in candidates)
-    order = lambda row: (tier(row), row.entry.slot[0] != active_box, -per_tier[tier(row), row.entry.slot[0]],  # noqa: E731
-                         _rank(row), row.entry.slot)
-    chosen = sorted(candidates, key=order)[:max(needed, 0)]
+    if needed <= 0:
+        return []
+    candidates = [((not row.entry.requested, ORDER.get(row.status, 0), row.score), row.entry.slot[0], row)
+                  for row in rated if may_go(row)]
+    per_tier = Counter((tier, box) for tier, box, _ in candidates)
+    candidates.sort(key=lambda found: (found[0], found[1] != active_box, -per_tier[found[:2]],
+                                       _rank(found[2]), found[2].entry.slot))
+    return [row for _, _, row in candidates[:needed]]
+
+
+def releases(rated, needed, active_box=None, kept=None):
+    """The ``needed`` lowest-value releases (lowest), ordered for one PC visit.
+
+    The visit takes the owner's requests first, then the open box, then the box holding the most of
+    the chosen ones. With ``kept`` set, copies kept for a plan, its family or a linked adventure fill
+    only what is left of ``kept`` after the spares and requests (refill_takes).
+    """
+    chosen = lowest(rated, needed, active_box)
     if kept is not None:
         free = [row for row in chosen if row.entry.requested or row.status != 'kept']
         held = [row for row in chosen if not row.entry.requested and row.status == 'kept']
