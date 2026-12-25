@@ -158,8 +158,7 @@ class WorkCount:
         self._function(pokesim.store_observe, '_move_returns', lambda answer, host, snapshot:
                        self.add('observations_stored', snapshot))
         self._method(Collection, 'pick', lambda answer, *args: self.add('goal_drafts', answer))
-        self._method(Collection, '_partner_matches', lambda answer, snapshot, project: self.add(
-            'partner_ratings', answer, repr(project.get('trainee_key'))))
+        self._method(Collection, '_sort_partners', lambda answer, snapshot: self.add('partner_ratings', answer))
         listed = [None]
 
         def edges(answer, navigator):
