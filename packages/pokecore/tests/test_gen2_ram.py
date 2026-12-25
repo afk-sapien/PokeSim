@@ -4,6 +4,8 @@ import random
 from collections import defaultdict
 from types import SimpleNamespace
 
+import pytest
+
 from pokecore import gen2
 from pokecore.gen2 import charmap, memory_map, ram
 from pokecore.gen2.ram import read_snapshot
@@ -178,6 +180,73 @@ def test_a_boulder_off_screen_is_listed_until_its_flag_is_set():
     write(memory, data, 'wObjectStructs', 0, 40)
     write(memory, data, 'wEventFlags', 2, 1)
     assert read_snapshot(memory, data).objects == ()
+
+
+def boulder_data():
+    """The synthetic tables with maps that hold boulders, some of them behind an event flag."""
+    data = synthetic_data()
+    maps = {mid: {'objects': [{'sprite': 'SPRITE_BOULDER' if (mid + i) % 3 else 'OTHER', 'event': f'E{(mid * 7 + i) % 40}'}
+                              for i in range(15)]} for mid in range(0, 1024, 3)}
+    return gen2.GameTables({**{name: getattr(data, name) for name in (
+        'game', 'species', 'moves', 'charmap', 'item_attributes', 'items', 'types', 'map_ids', 'symbols',
+        'collisions', 'permissions')}, 'events': {f'E{i}': i * 51 for i in range(40)}, 'maps': maps})
+
+
+@pytest.mark.parametrize('name, offset, value, part', [
+    ('wMapNumber', 0, 3, 'objects'),
+    ('wMapObjects', 3 * 16 + 3, 77, 'objects'),
+    ('wNumKeyItems', 1, 99, 'items'),
+    ('wEventFlags', 200, 255, 'event_flags'),
+    ('wEventFlags', 255, 255, 'event_flags'),
+    ('wBattleMode', 0, 1, 'tiles'),
+    ('wRoamMon3', 1, 55, 'roamers'),
+    ('sBox14', 22 + 31, 42, 'stored'),
+    ('wCurBox', 0, 13, 'stored'),
+])
+def test_a_part_is_built_again_when_only_one_of_its_inputs_changes(name, offset, value, part):
+    data, memory = boulder_data(), BankedMemory()
+    fill(memory, data, random.Random(4))
+    for symbol, start, byte in (('wMapGroup', 0, 0), ('wMapNumber', 0, 0), ('wCurBox', 0, 0), ('wBattleMode', 0, 0),
+                                ('wRoamMon3', 0, 245), ('wNumKeyItems', 0, 3), ('wNumKeyItems', 1, 7),
+                                ('sBox14', 0, 1), ('sBox14', 22, 20), ('sBox14', 22 + 31, 7),
+                                ('wEventFlags', 200, 0), ('wEventFlags', 255, 0)):
+        write(memory, data, symbol, byte, start)
+    for place in range(17):
+        write(memory, data, 'wMapObjects', 9, place * 16 + 1)
+    for shown in range(13):
+        write(memory, data, 'wObjectStructs', 0, shown * 40)
+    ram.clear_region_cache()
+    before = read_snapshot(memory, data)
+    write(memory, data, name, value, offset)
+    after = read_snapshot(memory, data)
+    assert getattr(after, part) == getattr(read_snapshot(memory, data, cache=False), part) != getattr(before, part)
+
+
+def test_a_long_random_run_reads_the_same_as_a_fresh_decode():
+    """Bytes that change, change back and stay, on maps with boulders."""
+    data, rng, memory = boulder_data(), random.Random(77), BankedMemory()
+    fill(memory, data, rng)
+    ram.clear_region_cache()
+    small, undo, objects = [name for name in SYMBOLS if name != 'wCurBox'], [], set()
+    for step in range(1500):
+        if undo and rng.random() < .3:
+            bank, address, value = undo.pop()
+            memory.banks[bank][address] = value
+        changes = [(rng.choice(small), None) for _ in range(rng.choice((0, 1, 1, 3)))]
+        if rng.random() < .2:
+            changes.append((rng.choice(('wCurBox', *(f'sBox{box + 1}' for box in range(14)))), None))
+        if rng.random() < .2:
+            changes += [('wMapGroup', 0), ('wMapNumber', rng.choice((0, 3, 6))), ('wMapObjects', None)]
+        for name, value in changes:
+            bank, address = data.symbols[name]
+            address += rng.randrange(1102 if name.startswith('sBox') else SYMBOLS[name])
+            undo.append((bank, address, memory.banks[bank][address]))
+            memory.banks[bank][address] = rng.choice((0, 1, 2, 3, 20, 243, 255, rng.randrange(256))) if value is None else value
+        kept, expected = read_snapshot(memory, data, step), read_snapshot(memory, data, step, cache=False)
+        names = getattr(type(expected), '__slots__', None) or vars(expected)
+        assert {name for name in names if getattr(kept, name) != getattr(expected, name)} == set(), step
+        objects.add(expected.objects)
+    assert len(objects) > 40, 'the run changed too little'
 
 
 def test_a_view_does_not_share_the_kept_roamers():

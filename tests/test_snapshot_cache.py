@@ -1,4 +1,5 @@
 """Cached storage must follow live bytes across mutations, games, and restores."""
+import random
 from dataclasses import replace
 
 import pytest
@@ -6,6 +7,7 @@ from pokecore import regions
 
 from pokesim import ram
 from pokesim.trade import boxes
+from pokesim.yellow import YellowMemory
 from test_trade_save import Memory, entry, populate
 
 
@@ -167,6 +169,75 @@ def test_boxes_written_during_a_decode_are_not_kept_for_the_bytes_before_the_wri
     for bank, raw in banks.items():
         memory.banks[bank][:] = raw
     assert [(mon.box, mon.species) for mon in ram.read_snapshot(memory, 2).stored_details] == [(2, 148)]
+
+
+def fresh(memory, frame):
+    """The snapshot decoded with nothing kept. What was kept before it stays kept after it."""
+    kept = dict(regions._regions)
+    regions.clear_region_cache()
+    snapshot = ram.read_snapshot(memory, frame)
+    regions.clear_region_cache()
+    regions._regions.update(kept)
+    return snapshot
+
+
+def test_the_boxes_are_read_again_when_only_the_open_box_number_changes():
+    memory = populate(Memory(), contents=((2, 148, 30),))
+    assert [mon.box for mon in ram.read_snapshot(memory, 1).stored_details] == [1]
+    memory[ram.W_CURRENT_BOX] = 0x81        # box 2 is now the empty work RAM copy
+    assert ram.read_snapshot(memory, 1).stored_details == () == fresh(memory, 1).stored_details
+
+
+def test_the_boxes_are_read_again_when_only_the_open_box_changes():
+    memory = populate(Memory(), contents=((1, 148, 30),))
+    assert ram.read_snapshot(memory, 1).stored_details[0].level == 30
+    memory[ram.W_BOX_COUNT + 22 + 3] = 42
+    assert ram.read_snapshot(memory, 1).stored_details[0].level == 42
+
+
+def test_yellow_never_gets_the_boxes_kept_for_red_with_the_same_bytes():
+    red, yellow = Memory(), YellowMemory(Memory())
+    for memory in (red, yellow):
+        populate(memory, contents=((3, 148, 30),))
+        command = entry(41, 50)
+        boxes.write_slot(memory, 3, 2, replace(command, nickname=b'\x49' + command.nickname[1:]))
+    assert ram.read_snapshot(red, 1).unlisted == ((2, 1),)
+    assert ram.read_snapshot(yellow, 1).unlisted == ((2, 0), (2, 1))
+    assert ram.read_snapshot(red, 1).unlisted == ((2, 1),)
+
+
+def test_a_long_random_run_reads_the_same_as_a_fresh_decode():
+    """Red and Yellow in turn, with bytes that change, change back and stay."""
+    rng, machines = random.Random(78), []
+    for wrap in (Memory, lambda: YellowMemory(Memory())):
+        view = wrap()
+        raw = getattr(view, 'raw', view)
+        raw.flat[0xC000:0xE000] = rng.randbytes(0x2000)
+        populate(view, active=rng.randrange(1, 13), contents=((1, 148, 30), (3, 41, 41), (9, 38, 7)))
+        machines.append((raw, view))
+    spots = [(ram.W_PARTY_COUNT, 404), (ram.W_NUM_BAG_ITEMS, 42), (ram.W_BOX_COUNT, 1122), (ram.W_CURRENT_BOX, 1),
+             (ram.W_EVENT_FLAGS, 320), (ram.W_TOGGLE_OBJECT_FLAGS, 32), (ram.W_DAY_CARE_IN_USE, 70),
+             (ram.W_PLAYER_NAME, 11), (ram.W_RIVAL_NAME, 11), (ram.W_DEX_OWNED, 38), (ram.W_TILEMAP, 360)]
+    undo, seen = [], set()
+    regions.clear_region_cache()
+    for step in range(1500):
+        raw, view = rng.choice(machines)
+        if undo and rng.random() < .3:
+            buffer, address, value = undo.pop()
+            buffer[address] = value
+        for _ in range(rng.choice((0, 1, 1, 3))):
+            if rng.random() < .3:
+                buffer = raw.banks[rng.choice((2, 3))]
+                address = rng.randrange(6) * 1122 + rng.choice((0, 1, 22, 25, rng.randrange(1000)))
+            else:
+                start, size = rng.choice(spots)
+                buffer, address = raw.flat, start + rng.choice((0, rng.randrange(size)))
+            undo.append((buffer, address, buffer[address]))
+            buffer[address] = rng.choice((0, 1, 2, 6, 20, 148, 0x80, 0x86, 255, rng.randrange(256)))
+        kept, expected = ram.read_snapshot(view, step), fresh(view, step)
+        assert {name for name in vars(expected) if getattr(kept, name) != getattr(expected, name)} == set(), step
+        seen.add((len(expected.stored_details), expected.unlisted, expected.box_counts))
+    assert len(seen) > 100, 'the run changed too little'
 
 
 def test_storage_rows_are_independent_and_match_dataclass_serialization():
