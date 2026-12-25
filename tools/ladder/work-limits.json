@@ -3,6 +3,7 @@
  "games": {
   "red": {
    "memory_decodes": {"count": 15696, "same": 10964},
+   "snapshot_parts": {"count": 2061, "same": 5},
    "observations_stored": {"count": 7200, "same": 4206},
    "goal_drafts": {"count": 3926, "same": 2634},
    "pc_ratings": {"count": 1665, "same": 200},
@@ -15,6 +16,7 @@
   },
   "gold": {
    "memory_decodes": {"count": 13689, "same": 6632},
+   "snapshot_parts": {"count": 8873, "same": 362},
    "observations_stored": {"count": 7200, "same": 2196},
    "goal_drafts": {"count": 14226, "same": 13823},
    "pc_ratings": {"count": 3584, "same": 1098},
@@ -27,6 +29,7 @@
   },
   "crystal": {
    "memory_decodes": {"count": 13868, "same": 6720},
+   "snapshot_parts": {"count": 7340, "same": 300},
    "observations_stored": {"count": 7200, "same": 2076},
    "goal_drafts": {"count": 5601, "same": 5511},
    "pc_ratings": {"count": 5275, "same": 3204},

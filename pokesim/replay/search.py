@@ -208,8 +208,9 @@ def first_bad(items, is_bad, jobs=1, pool=None):
 def twice(first, second):
     """Whether two runs of one commit played the same way, with why.
 
-    The same head passes. So do two traces whose records differ only in the time their clock
-    inputs read, since commits before the frame clock work read the wall clock in Gen II.
+    The same head passes. So do two traces with the same records, since a kept run may be in an
+    older trace format, which gives another head. So do two whose records differ only in the time
+    their clock inputs read, since commits before the frame clock work read the wall clock in Gen II.
     """
     out = {'same_head': first.ok and second.ok and first.head == second.head}
     if out['same_head']:
@@ -217,6 +218,8 @@ def twice(first, second):
     if not (first.ok and second.ok):
         return out | {'same': False, 'reason': 'a run failed'}
     out['diverge'] = diverge.compare(first.folder, second.folder)
+    if out['diverge']['same_records']:
+        return out | {'same': True, 'reason': 'every record agrees'}
     if out['diverge']['clock_only']:
         return out | {'same': True, 'reason': 'only wall-clock readings differ'}
     return out | {'same': False, 'reason': 'heads differ'}

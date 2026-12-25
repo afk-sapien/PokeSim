@@ -260,7 +260,7 @@ more than 10 commits touching `pokesim/` or `packages/` behind main, counted fro
 wrote the file to the head's merge base with origin/main, so a branch's own commits never count.
 
 The gate also plays one game hour of the deep Red, Gold and Crystal fixtures, from `speed-fixtures` in the
-data folder, and counts ten pieces of work: memory decodes, observations stored, goal drafts, PC and
+data folder, and counts eleven pieces of work: memory decodes, snapshot parts built, observations stored, goal drafts, PC and
 partner ratings, stand-down tables, walk lists, save descriptions, parses of a stored value and database
 commits. For each it also counts how many repeated the one before. It fails when a count is above `tools/ladder/work-limits.json`
 and names each limit the counts are now below. It also fails when the work done falls below half its limit:

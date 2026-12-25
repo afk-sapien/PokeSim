@@ -96,6 +96,18 @@ def test_a_stored_value_counts_when_it_is_parsed_and_not_when_it_is_kept(tmp_pat
     store.close()
 
 
+def test_a_part_of_a_snapshot_counts_when_it_is_built_and_not_when_it_is_kept(monkeypatch):
+    from pokecore import regions
+    monkeypatch.setattr(regions, '_build', regions._build)
+    monkeypatch.setattr(regions, '_regions', {})
+    work = counter()
+    work._snapshot_parts()
+    for raw in (b'\x01', b'\x01', b'\x02', b'\x03'):
+        assert regions.region('bag', raw, None, lambda: raw[0] > 2) is (raw[0] > 2)
+    regions.region('party', b'\x01', None, lambda: False)
+    assert work.counts['snapshot_parts'] == {'count': 4, 'same': 1}
+
+
 def test_a_wrapped_static_method_still_takes_no_instance():
     class Rater:
         @staticmethod
