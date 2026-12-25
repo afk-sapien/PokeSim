@@ -1,6 +1,7 @@
 """Durable Pokédex goals, independent of emulator checkpoints and box positions."""
 from collections import Counter
 from functools import lru_cache
+from operator import is_
 import time
 
 from . import progress
@@ -121,7 +122,7 @@ class MilestoneTracker:
         self.store = store
         self.previous = None
         self.confirmed = None
-        self._seen = None
+        self._seen = (None, None, None)
         self._inputs = None
         self._token = None
 
@@ -129,10 +130,9 @@ class MilestoneTracker:
         if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
             self.previous = None
             return
-        # The goals read only these. An unchanged party or box decodes to the same objects
-        # (ram._read_storage), so comparing them costs one identity check each.
+        # The goals read only these, and an unchanged party or box decodes to the same object.
         seen = (snapshot.party, snapshot.stored_pokemon, snapshot.stored_details)
-        if self.previous is not None and self.previous == self.confirmed and seen == self._seen:
+        if self.previous is not None and self.previous == self.confirmed and all(map(is_, seen, self._seen)):
             return
         self._seen = seen
         # A fight moves the party's HP and PP on, which no goal reads.
