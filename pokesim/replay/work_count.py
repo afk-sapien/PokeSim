@@ -155,7 +155,7 @@ class WorkCount:
         from pokesim.policies.collection import Collection
         from pokesim.policies.navigation import Navigator
         self._function(pokesim.ram, '_decode_snapshot', lambda answer, *args: self.add('memory_decodes', answer))
-        self._function(pokesim.store_observe, 'observe', lambda answer, host, snapshot, *args, **kwargs:
+        self._function(pokesim.store_observe, '_move_returns', lambda answer, host, snapshot:
                        self.add('observations_stored', snapshot))
         self._method(Collection, 'pick', lambda answer, *args: self.add('goal_drafts', answer))
         self._method(Collection, '_partner_matches', lambda answer, snapshot, project: self.add(

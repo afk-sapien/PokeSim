@@ -44,6 +44,35 @@ def settle(tracker, snapshot):
     tracker.observe(replace(snapshot, frame=snapshot.frame + 30))
 
 
+def test_a_confirmed_party_and_boxes_are_not_read_again(tracking, monkeypatch):
+    from pokesim import milestones
+    _, tracker = tracking
+    read = Mock(side_effect=milestones._party_rows)
+    monkeypatch.setattr(milestones, '_party_rows', read)
+    boxed = snapshot([stored(0, species=species(134), level=100, trainer_id=123)], party=(partner(),))
+    settle(tracker, boxed)
+    assert read.call_count == 2
+    settle(tracker, boxed)
+    assert read.call_count == 2
+    tracker.observe(replace(boxed, party=(partner(6),)))
+    assert read.call_count == 3
+    settle(tracker, boxed)
+    read.reset_mock()
+    tracker.observe(replace(boxed, stored_pokemon=(), stored_details=()))
+    assert read.call_count == 1
+
+
+def test_a_confirmed_party_is_confirmed_anew_after_a_title_screen(tracking, monkeypatch):
+    from pokesim import milestones
+    _, tracker = tracking
+    current = snap(party=(partner(),))
+    settle(tracker, current)
+    tracker.observe(replace(current, map=0, party=(), playtime=(0, 0, 0)))
+    assert tracker.previous is None
+    settle(tracker, current)
+    assert tracker.previous == tracker.confirmed
+
+
 def test_terminal_evolution_stars_only_its_own_line():
     assert level_credit(species(3)) == {1, 2, 3}
     assert level_credit(species(2)) == {2}

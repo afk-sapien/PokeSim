@@ -121,6 +121,7 @@ class MilestoneTracker:
         self.store = store
         self.previous = None
         self.confirmed = None
+        self._seen = None
         self._inputs = None
         self._token = None
 
@@ -128,8 +129,13 @@ class MilestoneTracker:
         if not snapshot.started or not snapshot.valid or self.store.read('trade_hold'):
             self.previous = None
             return
-        # The goals read only these. An unchanged box decodes to the same objects (ram._read_storage),
-        # so comparing the stored parts costs one identity check per Pokémon.
+        # The goals read only these. An unchanged party or box decodes to the same objects
+        # (ram._read_storage), so comparing them costs one identity check each.
+        seen = (snapshot.party, snapshot.stored_pokemon, snapshot.stored_details)
+        if self.previous is not None and self.previous == self.confirmed and seen == self._seen:
+            return
+        self._seen = seen
+        # A fight moves the party's HP and PP on, which no goal reads.
         party = _party_rows(snapshot.party)
         inputs = (party, snapshot.stored_pokemon, snapshot.stored_details)
         if inputs != self._inputs:
