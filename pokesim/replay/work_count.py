@@ -161,18 +161,23 @@ class WorkCount:
 
 
 def compare(limits, counts, game):
-    """The lines that fail ``game``, one for each count above its limit and each piece without a limit or a
-    count, and the lines that name a limit the counts are now below."""
-    over, under = [], []
+    """The lines that fail ``game`` and the lines that name a limit the counts are now below.
+
+    A count above its limit fails, and so does a piece without a limit or a count. Work done below half its
+    limit fails too, since a counter whose function moved finds none. Repeats may fall to nothing."""
+    failed, under = [], []
     for piece in sorted(limits.keys() | counts.keys()):
         if piece not in limits or piece not in counts:
-            over.append(f'{game} work: {piece} has no {"count" if piece in limits else "limit"}')
+            failed.append(f'{game} work: {piece} has no {"count" if piece in limits else "limit"}')
             continue
         margin = MARGIN.get(piece, 0)
         for name, what in (('count', 'done'), ('same', 'repeated with nothing new')):
             found, limit = counts[piece][name], limits[piece][name]
             if found > limit + margin:
-                over.append(f'{game} work: {piece} {what} {found} times, limit {limit}')
+                failed.append(f'{game} work: {piece} {what} {found} times, limit {limit}')
+            elif name == 'count' and found < limit / 2:
+                failed.append(f'{game} work: {piece} {what} {found} times, below half its limit of {limit}. Either '
+                              'the counter lost the work or this pull request must lower the limit')
             elif found < limit - margin:
                 under.append(f'{game} work: {piece} {what} {found} times, so lower its limit of {limit}')
-    return over, under
+    return failed, under

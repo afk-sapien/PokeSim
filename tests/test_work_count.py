@@ -96,6 +96,24 @@ def test_a_slow_run_may_commit_a_few_times_more():
         'red work: database_commits done 111 times, limit 100']
 
 
+def test_a_counter_that_lost_its_work_fails_on_every_tracked_limit():
+    for game, limits in json.loads(LIMITS.read_text(encoding='utf-8'))['games'].items():
+        failed, _ = compare(limits, {piece: {'count': 0, 'same': 0} for piece in PIECES}, game)
+        assert [line.split()[2] for line in failed] == sorted(
+            piece for piece in PIECES if limits[piece]['count'])
+
+
+def test_a_count_below_half_its_limit_fails_and_fewer_repeats_never_do():
+    limits = {'goal_drafts': {'count': 101, 'same': 90}}
+    assert compare(limits, {'goal_drafts': {'count': 50, 'same': 40}}, 'red')[0] == [
+        'red work: goal_drafts done 50 times, below half its limit of 101. Either the counter lost the work '
+        'or this pull request must lower the limit']
+    failed, lower = compare(limits, {'goal_drafts': {'count': 51, 'same': 0}}, 'red')
+    assert failed == [] and lower == [
+        'red work: goal_drafts done 51 times, so lower its limit of 101',
+        'red work: goal_drafts repeated with nothing new 0 times, so lower its limit of 90']
+
+
 def test_the_tracked_limits_name_every_piece_on_the_three_deep_saves():
     games = json.loads(LIMITS.read_text(encoding='utf-8'))['games']
     assert set(games) == {'red', 'gold', 'crystal'}
