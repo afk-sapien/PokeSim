@@ -10,7 +10,7 @@
 # Every gated command runs at nice 10 or lower priority, so callers need not remember to add it.
 # Where the PokeSim slices are installed (sh tools/local_sims.sh install), every gated command runs as a
 # systemd scope in POKESIM_LOAD_GATE_SLICE, by default pokesim-tests.slice, so test runs and the sims
-# together stay inside the 12 core cap and test runs stay under 10G. An empty value runs without a scope.
+# together stay inside the 12 core cap and test runs stay under 8G. An empty value runs without a scope.
 # When the command ends, for any reason, the gate stops its scope, so nothing the command started outlives
 # it, not even a process that left its session. The scope is $POKESIM_LOAD_GATE_SCOPE-<gate pid>.scope,
 # pokesim-gate-<pid>.scope by default. To end a gated run from outside, such as a memory guard, stop its

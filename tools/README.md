@@ -30,6 +30,7 @@ and `summarize-soak`.
 | Tool | Purpose |
 | --- | --- |
 | `load_gate.sh` | Share the machine's test and play slots between local agents and the nightly watch |
+| `test_workers.sh` | Run a whole suite with the pytest workers that fit in the free memory |
 | `nightly_tests.sh` | Run the whole suite on a fresh `origin/main` with the private replays and slow tests on |
 | `nightly_soak.py` | Play the deep postgame fixtures for 90 minutes and fail the night on any invariant class |
 | `stage_ladder.py` | Keep a save for each stage of the game and gate a change on replaying them all |

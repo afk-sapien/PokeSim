@@ -32,9 +32,17 @@ case "$*" in
     fi
     printf '%s' "${FAKE_SOAK:-}"; exit "${FAKE_SOAK_EXIT:-0}" ;;
   *main_checks.py*) printf '%s' "${FAKE_MAIN_CHECKS:-}"; exit "${FAKE_MAIN_CHECKS_EXIT:-0}" ;;
-  *pytest*) printf '%s' "$FAKE_PYTEST"; exit "${FAKE_PYTEST_EXIT:-1}" ;;
+  *pytest*)
+    printf 'TMPDIR=%s\\n' "$TMPDIR" >>"$FAKE_UV_CALLS"
+    ls "$TMPDIR" >>"$FAKE_UV_CALLS"
+    : >"$TMPDIR/left-by-pytest"
+    printf '%s' "$FAKE_PYTEST"; exit "${FAKE_PYTEST_EXIT:-1}" ;;
   'run -q --locked python -c '*) shift 4; exec "$FAKE_PYTHON" "$@" ;;
 esac
+'''
+FREE = '''#!/bin/sh
+echo '               total        used        free      shared  buff/cache   available'
+echo "Mem:           30985           0           0           0           0 ${FAKE_AVAILABLE_MB:-16000}"
 '''
 SUITE = 'nightly day abc1234: 9 passed, none failed\nlog: day.log\n9 passed in 1.00s\n'
 
@@ -44,9 +52,11 @@ def scripts(tmp_path):
     and the environment."""
     clone = tmp_path / 'clone'
     (clone / 'tools').mkdir(parents=True, exist_ok=True)
-    for name in ('nightly_tests.sh', 'load_gate.sh', 'preflight.py', 'nightly_soak.py'):
+    for name in ('nightly_tests.sh', 'load_gate.sh', 'test_workers.sh', 'preflight.py', 'nightly_soak.py'):
         shutil.copy(ROOT / 'tools' / name, clone / 'tools' / name)
     (tmp_path / 'bin').mkdir(exist_ok=True)
+    (tmp_path / 'bin' / 'free').write_text(FREE, encoding='utf-8')
+    (tmp_path / 'bin' / 'free').chmod(0o755)
     (tmp_path / 'bin' / 'uv').write_text(UV, encoding='utf-8')
     (tmp_path / 'bin' / 'uv').chmod(0o755)
     return clone, dict(os.environ, PATH=f'{tmp_path / "bin"}{os.pathsep}{os.environ["PATH"]}',
@@ -162,6 +172,31 @@ def test_a_run_stopped_by_something_else_is_still_broken(tmp_path):
     verdict, _, code = suite(tmp_path, FAKE_PYTEST_EXIT='2')
     assert 'NEW FAILURES (the run broke: pytest exited with 2)' in verdict[0]
     assert code == 1
+
+
+@pytest.mark.parametrize('available, workers', [('16000', 6), ('11500', 4), ('8800', 2)])
+def test_the_suite_starts_only_the_workers_that_fit_in_the_free_memory(tmp_path, available, workers):
+    # Six workers beside a full desktop left the machine without memory, and the kernel ended the session.
+    _, calls, _ = suite(tmp_path, FAKE_AVAILABLE_MB=available)
+    assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
+
+
+def test_a_night_without_the_memory_for_two_workers_runs_no_tests_and_says_so(tmp_path):
+    verdict, calls, code = suite(tmp_path, FAKE_AVAILABLE_MB='8700', POKESIM_TEST_MEMORY_WAIT='0')
+    assert not [call for call in calls if ' pytest ' in call]
+    assert ': too little memory, tests not run (' in verdict[0]
+    assert code == 1
+
+
+def test_the_suites_test_files_go_to_a_fresh_folder_on_disk(tmp_path):
+    # /tmp is held in memory on the test machine, so test files there count against the run.
+    folder = tmp_path / 'clone-tmp'
+    folder.mkdir()
+    (folder / 'left-by-the-night-before').write_bytes(b'')
+    _, calls, _ = suite(tmp_path)
+    assert f'TMPDIR={folder}' in calls
+    assert 'left-by-the-night-before' not in calls
+    assert not folder.exists()
 
 
 GREEN = 'nightly day abc1234: 9 passed, none failed'
@@ -396,6 +431,10 @@ def test_install_writes_the_soak_units_and_enables_nothing(tmp_path):
     assert f'ExecStart=/bin/bash "{tmp_path / "night"}/tools/nightly_tests.sh" soak' in service
     assert 'OnFailure=pokesim-nightly-failed.service' in service
     assert 'Slice=pokesim-tests.slice' in service
+    # The slice holds the memory limit. A worker the kernel ends there must not end the run without a verdict.
+    nightly = (units / 'pokesim-nightly.service').read_text(encoding='utf-8').splitlines()
+    assert 'Slice=pokesim-tests.slice' in nightly
+    assert 'OOMPolicy=continue' in nightly and 'OOMPolicy=continue' in service
     assert 'OnCalendar=*-*-* 04:00:00' in (units / 'pokesim-soak.timer').read_text(encoding='utf-8').splitlines()
     calls = (tmp_path / 'systemctl.txt').read_text(encoding='utf-8').splitlines()
     assert calls and all(call.startswith('--user show ') for call in calls)

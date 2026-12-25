@@ -14,7 +14,9 @@ UV = '''#!/bin/sh
 printf '%s | UV_OFFLINE=%s\\n' "$*" "${UV_OFFLINE:-}" >>"$FAKE_UV_CALLS"
 case "$*" in
   *' sync '*) [ -z "${FAKE_SYNC_ERROR:-}" ] || { printf '%s\\n' "$FAKE_SYNC_ERROR" >&2; exit 2; } ;;
-  *pytest*) echo '9 passed in 1.00s' ;;
+  *pytest*)
+    printf '%s: %s\\n' "${TMPDIR:-}" "$(ls "${TMPDIR:-/dev/null/none}" 2>/dev/null)" >>"${FAKE_UV_CALLS%/*}/tmpdir.txt"
+    echo '9 passed in 1.00s' ;;
 esac
 '''
 GIT = '''#!/bin/sh
@@ -53,6 +55,7 @@ def watch(tmp_path, **extra):
     tool(bin_, 'uv', UV)
     tool(bin_, 'git', GIT.replace('REAL_GIT', shutil.which('git')))
     tool(bin_, 'ssh', '#!/bin/sh\nexit 0\n')
+    tool(bin_, 'free', '#!/bin/sh\necho "Mem: 30985 0 0 0 0 ${FAKE_AVAILABLE_MB:-16000}"\n')
     # No dev instance: the unit is not loaded, so the tests run at origin/main and no quality hunt is read.
     tool(bin_, 'systemctl', '#!/bin/sh\nexit 0\n')
     (tmp_path / 'data' / 'scenarios').mkdir(parents=True)
@@ -82,11 +85,29 @@ def test_each_test_step_syncs_once_and_runs_offline_after(tmp_path):
         ' | UV_OFFLINE=1',
         f'--directory {tmp_path / "deployed"} sync -q --locked --extra dev | UV_OFFLINE=',
         'run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data | UV_OFFLINE=1',
-        'run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 10'
+        'run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 6'
         ' | UV_OFFLINE=1',
     ]
     assert log[-1] == '== passed'
     assert code == 0
+
+
+def test_a_night_without_the_memory_for_two_workers_leaves_the_suite_out_and_says_so(tmp_path):
+    log, calls, code = watch(tmp_path, FAKE_AVAILABLE_MB='8700', POKESIM_TEST_MEMORY_WAIT='0')
+    assert not [call for call in calls if '--ignore=tests/browser' in call]
+    assert log[-1] == '== too little memory, tests not run: pokesim'
+    assert not [line for line in log if line.startswith('== FAILED')]
+    assert code == 1
+
+
+def test_the_suites_test_files_go_to_a_fresh_folder_on_disk(tmp_path):
+    # /tmp is held in memory on the test machine, so test files there count against the run.
+    folder = tmp_path / 'deployed-tmp'
+    folder.mkdir()
+    (folder / 'left-by-the-night-before').write_bytes(b'')
+    watch(tmp_path)
+    assert (tmp_path / 'tmpdir.txt').read_text(encoding='utf-8').splitlines()[-1] == f'{folder}: '
+    assert not folder.exists()
 
 
 @pytest.mark.parametrize('fetch', [FETCH_OFFLINE, ''], ids=['fetch-and-sync', 'sync-only'])

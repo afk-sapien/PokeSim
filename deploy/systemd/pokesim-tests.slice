@@ -4,5 +4,8 @@ Description=Local PokeSim test runs from tools/load_gate.sh, inside pokesim.slic
 [Slice]
 # The local nightly (tools/nightly_tests.sh) runs here too, under the same heavy lock as other test runs.
 # Turn it off with systemctl --user disable --now pokesim-nightly.timer.
+# The nightly soak and the overnight watch run here as well, so every test job shares one memory limit.
 CPUWeight=100
-MemoryMax=10G
+MemoryMax=8G
+# Without this a run at its memory limit goes on into the machine's swap, and the desktop is ended for it.
+MemorySwapMax=1G
