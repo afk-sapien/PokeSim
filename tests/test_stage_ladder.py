@@ -21,6 +21,15 @@ CARTRIDGES = Path(os.environ.get('GEN2_CARTRIDGE_DIR', ROOT / 'roms'))
 GEN2_DATA = os.environ.get('GEN2_DATA_DIR')
 
 
+@pytest.fixture(autouse=True)
+def no_work_limits(tmp_path_factory, monkeypatch):
+    """The gate's work counts have their own test."""
+    path = tmp_path_factory.mktemp('limits') / 'work-limits.json'
+    path.write_text(json.dumps({'frames': 216000, 'games': {}}), encoding='utf-8')
+    monkeypatch.setattr(stage_ladder, 'WORK_LIMITS', path)
+    return path
+
+
 def gen1(**fields):
     return SimpleNamespace(**{'map': 0, 'badges': 0, 'hall_of_fame_count': 0, **fields})
 
@@ -486,6 +495,58 @@ def test_the_gate_fails_and_names_a_baseline_rung_whose_save_is_missing(tmp_path
     (root / 'red' / 'badges_4').mkdir()
     (root / 'red' / 'badges_4' / 'start.state').write_bytes(b'state')
     assert main(args + ['--ladder', 'red']) == 0
+
+
+def test_the_gate_fails_when_a_deep_save_does_or_repeats_more_work_than_its_limit(tmp_path, monkeypatch, capsys,
+                                                                                  no_work_limits):
+    root = tmp_path / 'ladders'
+    _ladder(root, 'red', 1, '', ['badges_2'])
+    rung = {'stall': None, 'stalls': 0, 'errors': 0, 'waste': 10.0, 'restock': 5.0, 'milestones': 0, 'story': []}
+    (root / 'gate-baseline.json').write_text(json.dumps({
+        'frames': stage_ladder.GATE_FRAMES, 'seeds': [7, 8, 9], 'rungs': {'red/badges_2': rung}}), encoding='utf-8')
+    limit = {'memory_decodes': {'count': 100, 'same': 40}}
+    no_work_limits.write_text(json.dumps({'frames': 216000, 'games': {'red': limit}}), encoding='utf-8')
+    counts = dict(limit)
+    played = []
+
+    def fake(command, env, **_):
+        if 'gate-rung' in command:
+            at = command.index('gate-rung')
+            summary = dict(_result(command[at + 2], ladder='red'), frames=stage_ladder.GATE_FRAMES)
+            Path(command[at + 3], 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
+            return SimpleNamespace(returncode=0)
+        played.append((command[command.index('--fixture') + 1], command[command.index('--frames') + 1],
+                       env['PYTHONHASHSEED']))
+        if not counts:
+            return SimpleNamespace(returncode=1)
+        output = Path(command[command.index('--output') + 1])
+        output.mkdir()
+        (output / 'result.json').write_text(json.dumps({'work': counts}), encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(stage_ladder.subprocess, 'run', fake)
+    monkeypatch.setattr(stage_ladder, 'GATE_BASELINE', root / 'gate-baseline.json')
+    monkeypatch.setenv(stage_ladder.GATE_HELD, '1')
+
+    def gate(name):
+        code = main(['gate', str(tmp_path / 'roms'), str(root), '--out', str(tmp_path / name)])
+        return code, capsys.readouterr().out
+    assert gate('level')[0] == 0
+    assert played == [(str(tmp_path / 'speed-fixtures' / 'red-deep'), '216000', '0')]
+    counts['memory_decodes'] = {'count': 100, 'same': 41}
+    code, out = gate('repeats')
+    assert code == 1 and 'red work: memory_decodes repeated with nothing new 41 times, limit 40' in out
+    assert json.loads((tmp_path / 'repeats' / 'gate-report.json').read_text(encoding='utf-8'))['work'] == {'red': counts}
+    counts['memory_decodes'] = {'count': 90, 'same': 40}
+    code, out = gate('fewer')
+    assert code == 0 and 'red work: memory_decodes done 90 times, so lower its limit of 100' in out
+    counts['goal_drafts'] = {'count': 1, 'same': 0}
+    code, out = gate('unknown')
+    assert code == 1 and 'red work: goal_drafts has no limit' in out
+    # A run that fails, for a lost fixture or an error, never passes for want of counts.
+    counts.clear()
+    code, out = gate('failed')
+    assert code == 1 and 'red work: no counts' in out
 
 
 def _git(root, *command):

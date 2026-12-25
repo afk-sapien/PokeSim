@@ -80,7 +80,7 @@ One adventure setting, `nuzlocke`, holds the preset and the options, for example
 
 1. `validate_adventure_settings` checks it (`app/manager.py:188-244`) and the create form offers it (`web/static/library.js:939-1021`).
 2. `SimulationSettings` carries it to the worker as `config.NUZLOCKE` (`runtime/settings.py:40`). It is not a play setting, and PATCH refuses it once the adventure has played a frame.
-3. Every save manifest (`runtime/manifest.py:14-43`) and every trace header (`runtime/trace.py:252`) stamps it, so a replay plays by the same rules.
+3. Every save manifest (`runtime/manifest.py:14-43`) stamps it, and every trace segment links or carries one (`Tracer.begin` in `runtime/trace.py`), so a replay plays by the same rules.
 4. The coordinator's trade gates (`app/coordinator.py:700-702`, `:1186-1194`) read it for choice 2.
 
 ### 3.2 The ledger

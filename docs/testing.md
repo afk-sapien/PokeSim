@@ -259,6 +259,13 @@ point with its cause, so small steps cannot add up unseen across rewrites. The g
 more than 10 commits touching `pokesim/` or `packages/` behind main, counted from the commit that last
 wrote the file to the head's merge base with origin/main, so a branch's own commits never count.
 
+The gate also plays one game hour of the deep Red, Gold and Crystal fixtures, from `speed-fixtures` in the
+data folder, and counts nine pieces of work: memory decodes, observations stored, goal drafts, PC and
+partner ratings, stand-down tables, walk lists, save descriptions and database commits. For each it also
+counts how many repeated the one before. It fails when a count is above `tools/ladder/work-limits.json`
+and names each limit the counts are now below. Counts do not depend on how busy the machine is, apart from
+database commits, which have a margin of 10. `pokesim/replay/work_count.py` says what counts as the same.
+
 ## Bisecting a rung
 
 `python -m pokesim.replay` finds the pull request that made a rung worse. It plays the rung as the

@@ -1,0 +1,38 @@
+{
+ "frames": 216000,
+ "games": {
+  "red": {
+   "memory_decodes": {"count": 15696, "same": 10964},
+   "observations_stored": {"count": 7200, "same": 4206},
+   "goal_drafts": {"count": 3926, "same": 2634},
+   "pc_ratings": {"count": 1665, "same": 200},
+   "partner_ratings": {"count": 2011, "same": 1809},
+   "stand_down_tables": {"count": 1, "same": 0},
+   "walk_lists": {"count": 6, "same": 0},
+   "save_descriptions": {"count": 15, "same": 0},
+   "database_commits": {"count": 384, "same": 0}
+  },
+  "gold": {
+   "memory_decodes": {"count": 13689, "same": 6632},
+   "observations_stored": {"count": 7200, "same": 2196},
+   "goal_drafts": {"count": 14226, "same": 13823},
+   "pc_ratings": {"count": 3584, "same": 1098},
+   "partner_ratings": {"count": 0, "same": 0},
+   "stand_down_tables": {"count": 4, "same": 0},
+   "walk_lists": {"count": 0, "same": 0},
+   "save_descriptions": {"count": 22, "same": 0},
+   "database_commits": {"count": 306, "same": 4}
+  },
+  "crystal": {
+   "memory_decodes": {"count": 13868, "same": 6720},
+   "observations_stored": {"count": 7200, "same": 2076},
+   "goal_drafts": {"count": 5601, "same": 5511},
+   "pc_ratings": {"count": 5275, "same": 3204},
+   "partner_ratings": {"count": 0, "same": 0},
+   "stand_down_tables": {"count": 1, "same": 0},
+   "walk_lists": {"count": 0, "same": 0},
+   "save_descriptions": {"count": 33, "same": 0},
+   "database_commits": {"count": 404, "same": 3}
+  }
+ }
+}
