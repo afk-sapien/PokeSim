@@ -1,4 +1,5 @@
 import random
+from collections import Counter
 from dataclasses import replace
 
 import pytest
@@ -365,7 +366,6 @@ SPECIES = (7, 8, 9, 16, 17, 19, 43, 44, 45, 182, 133, 134, 135, 196, pcvalue.UNO
 def random_pc(seed):
     """A PC with evolution families, Unown letters, eggs, party, team, Keep, plan, stock, trade, request and
     trained rows, and the Inputs a release reads it with."""
-    from collections import Counter
     rng = random.Random(seed)
     # Some species are not held, so a copy of a later stage changes what its earlier stages keep.
     present = rng.sample(SPECIES, rng.randint(3, 10))
@@ -406,6 +406,60 @@ def test_one_more_copy_is_rated_as_rating_the_whole_pc_again(seed):
         assert [short.needed(each) for each in range(1, 252)] == [full.needed(each) for each in range(1, 252)]
     # The short way shares the base's rows and writes none of them.
     assert list(base) == before
+
+
+@pytest.mark.parametrize('seed', range(12))
+def test_a_changed_pc_is_rated_as_a_new_one(seed):
+    import copy
+    from dataclasses import fields
+    entries, inputs = random_pc(seed)
+    other, wanted = random_pc(seed + 100)
+    last = rate(entries, inputs)
+    before = copy.deepcopy(list(last))
+    boxed = next(index for index, entry in enumerate(entries) if entry.slot)
+    changed = [entries[:-1], entries[1:], [*entries, pcvalue.incoming(7, '#7', 5, dvs=SHINY)], entries[::-1], other, [],
+               [*entries[:boxed], replace(entries[boxed], level=101), *entries[boxed + 1:]],
+               [*entries[:boxed], replace(entries[boxed], egg=not entries[boxed].egg), *entries[boxed + 1:]]]
+    asks = [(rows, inputs) for rows in (entries, *changed)]
+    # Each input on its own, then the PC and every input at once.
+    asks += [(entries, replace(inputs, **{each.name: getattr(wanted, each.name)})) for each in fields(Inputs)]
+    asks += [(entries, replace(inputs, demand={8: 2})), (entries, replace(inputs, focus=frozenset({7, 19}))),
+             (entries, replace(inputs, wishes=Counter({16: 1}))), (entries, replace(inputs, evolutions={})),
+             (entries, replace(inputs, owned=None)), (other, wanted)]
+    for rows, asked in asks:
+        again, new = rate(rows, asked, last), rate(rows, asked)
+        assert list(again) == list(new) and again.inputs is asked
+        assert (again.copies, again.held, again.unrated) == (new.copies, new.held, new.unrated)
+        assert [again.needed(each) for each in range(1, 252)] == [new.needed(each) for each in range(1, 252)]
+        assert all(row.entry is entry for row, entry in zip(again, rows) if entry.slot)
+    assert list(last) == before
+
+
+def test_one_box_change_rates_one_species_again(monkeypatch):
+    # A Crystal hunt's catch moved one or two of its PC's 226 groups, and every group was rated again.
+    held = [mon(dex, (dex // 20, dex % 20), record=object()) for dex in range(1, 200)]
+    last = rate(held)
+    rated, work = [], pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: rated.append(list(entries)) or work(entries, *args))
+    caught = mon(60, (10, 0), level=30)
+    after = rate([*held, caught], last=last)
+    assert rated == [[held[59], caught]] and after[59].reason != last[59].reason
+    # A held item is no part of the value, but the rows hand out the Pokémon as it is now (Entry.record).
+    rated.clear()
+    item = replace(held[4], record=object())
+    assert rate([*held[:4], item, *held[5:]], last=last)[4].entry.record is item.record
+    assert rated == [[item]]
+
+
+def test_a_pc_that_could_not_be_rated_is_rated_whole_once_it_can():
+    from pokesim.rarity import RatingUnavailable
+
+    def unreadable(dex, dvs):
+        raise RatingUnavailable('The cartridge could not be read.')
+    held = [mon(16, (0, 0)), mon(16, (0, 1)), mon(17, (0, 2))]
+    marked = rate(held, Inputs(rarity=unreadable))
+    assert marked.unrated and list(rate(held, last=marked)) == list(rate(held))
+    assert list(rate(held, Inputs(rarity=unreadable), rate(held))) == list(marked)
 
 
 def test_a_hunt_scan_reads_the_whole_pc_once_and_not_once_per_species(monkeypatch):

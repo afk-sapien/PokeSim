@@ -306,9 +306,30 @@ class Rating(list):
             todo += new
         return found
 
+    def standing(self, entries, inputs, needed):
+        """The rows of each group that ``entries`` and ``inputs`` rate as this rating did, by group. The rows
+        hand out Entry.record, which holds more than the value reads, so a changed record counts too."""
+        if self.unrated or (inputs.rarity, inputs.favor) != (self.inputs.rarity, self.inputs.favor):
+            return {}
+        before, now = defaultdict(list), defaultdict(list)
+        for row in self:
+            if not row.entry.egg:
+                before[row.entry.group].append(row)
+        for entry in entries:
+            if not entry.egg:
+                now[entry.group].append(entry)
+        wants = lambda inputs, dex: (inputs.demand.get(dex), inputs.wishes.get(dex), dex in inputs.focus)  # noqa: E731
+        team = {dex for dex, _ in inputs.team ^ self.inputs.team}
+        return {group: before[group] for group, copies in now.items()
+                if len(copies) == len(before[group]) and group[0] not in team and needed(group[0]) == self.needed(group[0])
+                and wants(inputs, group[0]) == wants(self.inputs, group[0])
+                and all(entry.record is row.entry.record and entry == row.entry
+                        for entry, row in zip(copies, before[group]))}
 
-def rate(entries, inputs=Inputs()):
+
+def rate(entries, inputs=Inputs(), last=None):
     """Score every Pokémon and mark which ones may go. Returns Rated rows in the order given, as a Rating.
+    With ``last``, an earlier Rating, only the groups that changed since are rated again (standing).
 
     When ``inputs.rarity`` raises RatingUnavailable, every row is a floor marked UNRATED, so only an
     owner's request may release and no new copy is kept but a missing entry, a shiny or the only copy.
@@ -317,7 +338,10 @@ def rate(entries, inputs=Inputs()):
     held = Counter(entry.dex for entry in entries if not entry.egg)
     needed = copies_needed(held, inputs)
     try:
-        return Rating(_rate(entries, inputs, needed), inputs, copies, needed, held)
+        kept = {} if last is None else {group: iter(rows) for group, rows in last.standing(entries, inputs, needed).items()}
+        fresh = iter(_rate([entry for entry in entries if entry.egg or entry.group not in kept], inputs, needed))
+        return Rating([next(fresh if entry.egg else kept.get(entry.group, fresh)) for entry in entries],
+                      inputs, copies, needed, held)
     except RatingUnavailable:
         reason = lambda entry: ('Egg' if entry.egg else 'Keep' if entry.locked else 'In the party' if entry.slot is None  # noqa: E731
                                 else 'Only copy' if copies[entry.group] == 1 else UNRATED)

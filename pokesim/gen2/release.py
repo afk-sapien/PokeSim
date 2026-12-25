@@ -215,12 +215,13 @@ def rarity(data):
 
 def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners=None, rewards=frozenset(),
           requested=None, names=None, focus=frozenset(), favor=None, extra=(), rarity=None, team=frozenset(),
-          evolutions=None):
+          evolutions=None, last=None):
     """Every Pokémon scored with pcvalue.rate, in party then box order. ``demand`` maps a species to the
     linked adventures missing it, which keeps that many copies and counts as trade demand. ``favor`` is
     the Favor shiny or Favor DVs setting, ``extra`` rows are rated after the PC and ``rarity``,
     ``team``, ``focus`` and ``evolutions`` are as in pcvalue.Inputs, rarity by the DV total when not
-    given. The snapshot's Pokédex is Inputs.owned, so a family keeps copies for its missing stages."""
+    given. The snapshot's Pokédex is Inputs.owned, so a family keeps copies for its missing stages.
+    ``last`` is an earlier rating, as in pcvalue.rate."""
     from collections import Counter
     from ..pcvalue import Inputs, rate
     from ..rarity import generic
@@ -228,7 +229,7 @@ def rated(snapshot, demand=None, stock=(), preferences=None, partners=(), owners
     owned = getattr(snapshot, 'owned', None)
     return rate(rows, Inputs(demand=dict(demand or {}), focus=frozenset(focus), wishes=Counter(demand or {}),
                              favor=favor, rarity=rarity or generic, team=frozenset(team),
-                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned)))
+                             evolutions=evolutions or {}, owned=None if owned is None else frozenset(owned)), last)
 
 
 def team_keys(party):
@@ -237,7 +238,7 @@ def team_keys(party):
                      if not getattr(mon, 'egg', False) and len(getattr(mon, 'dvs', ())) == 5)
 
 
-def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=()):
+def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset(), extra=(), last=None):
     """``rated`` with a running policy's own inputs: plan demand and partners, breeding stock, trade
     preferences, linked adventures, League reward marks and the owner's release requests.
 
@@ -257,7 +258,8 @@ def release_rated(policy, snapshot, keep=(), preferences=None, marks=frozenset()
     return rated(snapshot, policy.demand, stock, preferences,
                  plan_partners(policy.collection), owners, marks, requested, names, focus=hunt_focus(policy.collection),
                  favor=favor, extra=extra, rarity=rarity(policy.data),
-                 team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data))
+                 team=getattr(getattr(policy, 'visit_team', None), 'keys', frozenset()), evolutions=evolutions(policy.data),
+                 last=last)
 
 
 def may_release(policy, snapshot, box, position):

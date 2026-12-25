@@ -815,9 +815,12 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     ratings, rate = [], release.release_rated
 
     def counted(policy, snapshot, **extra):
-        ratings.append(bool(extra))
+        ratings.append(bool(extra.get('extra') or extra.get('marks')))
         return rate(policy, snapshot, **extra)
     monkeypatch.setattr(release, 'release_rated', counted)
+    scored, score = [], pcvalue._rate
+    monkeypatch.setattr(pcvalue, '_rate', lambda entries, *args: scored.append(
+        [entry.dex for entry in entries]) or score(entries, *args))
     added, adding = [], pcvalue.Rating.adding
     monkeypatch.setattr(pcvalue.Rating, 'adding', lambda rating, extra: added.append(extra) or adding(rating, extra))
     noted = []
@@ -844,6 +847,12 @@ def test_a_wild_battle_rates_the_pc_with_its_catch_once_and_notes_it_every_step(
     release.keeps_another(policy, view, 16, dvs=even(2))
     release.keeps_another(policy, snapshot([mon(16, dvs=even(9))]), 16, dvs=even(2))
     assert ratings == [False, False] and len(added) == 3 and len(noted) == 5
+    # A box that gained one Pokémon rates that species again and keeps the rows of the rest.
+    stored = [*view.stored, mon(19, position=1)]
+    policy.pc_rated(snapshot(stored))
+    scored.clear()
+    assert [row.entry.dex for row in policy.pc_rated(snapshot([*stored, mon(21, position=2)]))] == [16, 19, 21]
+    assert scored == [[21]]
 
 
 def test_a_better_dv_hunt_keeps_only_a_copy_the_pc_keeps(monkeypatch):
