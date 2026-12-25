@@ -57,6 +57,30 @@ class Memory:
         return tile_rows(self.read('wTilemap', 360), self.data)
 
 
+class _Blocks(Memory):
+    """Memory for one decode: each whole bank block is taken once and read from there.
+
+    A block the snapshot window cannot serve is read live, field by field.
+    """
+
+    def __init__(self, memory, data):
+        super().__init__(memory, data)
+        self.blocks = {}
+
+    def raw(self, bank, address, size):
+        length = 0x1000 if address >= 0xC000 else 0x2000
+        start = address & -length
+        if self.window is None or address + size > start + length:
+            return super().raw(bank, address, size)
+        block = self.blocks.get((bank, start))
+        if block is None:
+            block = self.window(bank, start, length)
+            if block is None:
+                return super().raw(bank, address, size)
+            self.blocks[bank, start] = block
+        return block[address - start:address - start + size]
+
+
 def tile_rows(raw, data):
     """The 20x18 tilemap as text rows, with tiles that are not one character shown as spaces."""
     return tuple(''.join(value if len(value := data.charmap.get(tile, ' ')) == 1 else ' '
@@ -343,7 +367,7 @@ class Snapshot:
                 'hall_of_fame_count': self.hall_of_fame_count,
                 'daycare': {'parents': [mon.to_dict(egg_view) if mon else None for mon in self.daycare],
                             'egg_ready': self.egg_ready, 'compatible': self.breeding_compatible},
-                'roamers': list(self.roamers),
+                'roamers': [dict(row) for row in self.roamers],
                 'storage': {'active_box': self.active_box + 1, 'count': len(self.stored), 'capacity': 20,
                             'box_counts': self.box_counts, 'can_catch': self.can_catch,
                             'pokemon': [mon.to_dict(egg_view) for mon in self.stored]}}
@@ -369,6 +393,48 @@ def _box(raw, box, data):
         if mon:
             stored.append(mon)
     return count, tuple(stored)
+
+
+def _storage(raws, data, region):
+    """Every box's count, and all stored Pokémon in one row. An unchanged box keeps its Pokémon."""
+    boxes = [region(f'box{box}', raw, data, lambda: _box(raw, box, data)) for box, raw in enumerate(raws)]
+    counts = tuple(count for count, _ in boxes)
+    return region('box counts', counts, data, lambda: counts), tuple(mon for _, mons in boxes for mon in mons)
+
+
+def _bag(raws, data):
+    """The (name, entries) rows of the four pockets, and all their entries in one row."""
+    items, balls, key, machines = raws
+    pockets = [(name, tuple((raw[i], raw[i + 1]) for i in range(1, 1 + 2 * min(raw[0], capacity), 2) if raw[i] != 0xFF))
+               for name, raw, capacity in (('items', items, 20), ('balls', balls, 12))]
+    pockets += [('key', tuple((item, 1) for item in key[1:1 + min(key[0], 26)] if item != 0xFF)),
+                ('machines', _machines(machines, data))]
+    return tuple(pockets), tuple(row for _, rows in pockets for row in rows)
+
+
+def _objects(mid, structs, placed, event_flags, data):
+    """The (index, x, y) of each object on screen, then of each boulder off screen that is still there."""
+    offset = data.game != 'crystal'
+    objects = []
+    for start in range(40, 13 * 40, 40):
+        raw = structs[start:start + 40]
+        if raw[0] and not raw[4] & 1:
+            objects.append((raw[1] - offset, raw[16] - 4, raw[17] - 4))
+    for index, obj in enumerate(data.maps.get(mid, {}).get('objects', []), 1):
+        if obj['sprite'] != 'SPRITE_BOULDER':
+            continue
+        event = data.events.get(obj['event'])
+        if event is not None and event_flags[event // 8] & (1 << (event % 8)):
+            continue
+        raw = placed[(index + offset) * 16:][:4]
+        if raw[1] and index not in {item[0] for item in objects}:
+            objects.append((index, raw[3] - 4, raw[2] - 4))
+    return tuple(objects)
+
+
+def _roamers(raws):
+    return tuple({'species': raw[0], 'level': raw[1], 'map': raw[2] * 256 + raw[3], 'hp': raw[4]}
+                 for raw in raws if raw[0] in (243, 244, 245))
 
 
 def _machines(raw, data):
@@ -420,7 +486,7 @@ def read_snapshot(memory, data, frame=0, *, cache=True):
 
 
 def _decode_snapshot(memory, data, frame, cache):
-    mem = Memory(memory, data)
+    mem = _Blocks(memory, data)
     region = _region if cache else (lambda name, key, data, build: build())
     count = mem.byte('wPartyCount')
     party_raw = (bytes([count]) + mem.read('wPartySpecies', 6) + mem.read('wPartyMons', 288)
@@ -429,59 +495,38 @@ def _decode_snapshot(memory, data, frame, cache):
     active_box = mem.byte('wCurBox') & 0x7F
     valid = count <= 6 and active_box < 14 and len(party) == count
     active_box = min(active_box, 13)
-    stored, box_counts = [], []
-    for box in range(14):
-        raw = mem.read('sBox' if box == active_box else f'sBox{box + 1}', 1102)
-        count_box, mons = region(f'box{box}', raw, data, lambda: _box(raw, box, data))
-        box_counts.append(count_box)
-        stored.extend(mons)
-    pockets = {}
-    for pocket, symbol, capacity in [('items', 'wNumItems', 20), ('balls', 'wNumBalls', 12)]:
-        size = min(mem.byte(symbol), capacity)
-        raw = mem.read(symbol, size * 2, 1)
-        pockets[pocket] = tuple((raw[i], raw[i + 1]) for i in range(0, len(raw), 2) if raw[i] != 0xFF)
-    pockets['key'] = tuple((item, 1) for item in mem.read('wNumKeyItems', min(mem.byte('wNumKeyItems'), 26), 1) if item != 0xFF)
-    machines_raw = mem.read('wTMsHMs', 57)
-    pockets['machines'] = region('machines', machines_raw, data, lambda: _machines(machines_raw, data))
-    objects = []
-    for slot in range(1, 13):
-        raw = mem.read('wObjectStructs', 40, slot * 40)
-        if raw[0] and not raw[4] & 1:
-            objects.append((raw[1] - (data.game != 'crystal'), raw[16] - 4, raw[17] - 4))
+    boxes_raw = tuple(mem.read('sBox' if box == active_box else f'sBox{box + 1}', 1102) for box in range(14))
+    box_counts, stored = region('storage', boxes_raw, data, lambda: _storage(boxes_raw, data, region))
+    bag_raw = (mem.read('wNumItems', 41), mem.read('wNumBalls', 25), mem.read('wNumKeyItems', 27), mem.read('wTMsHMs', 57))
+    bag, items = region('bag', bag_raw, data, lambda: _bag(bag_raw, data))
     mid = mem.byte('wMapGroup') * 256 + mem.byte('wMapNumber')
-    for index, obj in enumerate(data.maps.get(mid, {}).get('objects', []), 1):
-        if obj['sprite'] != 'SPRITE_BOULDER':
-            continue
-        event = data.events.get(obj['event'])
-        if event is not None and mem.byte('wEventFlags', event // 8) & (1 << (event % 8)):
-            continue
-        raw = mem.read('wMapObjects', 4, (index + (data.game != 'crystal')) * 16)
-        if raw[1] and index not in {item[0] for item in objects}:
-            objects.append((index, raw[3] - 4, raw[2] - 4))
+    events_raw = mem.read('wEventFlags', 256)
+    event_flags = region('events', events_raw, data, lambda: events_raw)
+    objects_raw = (mid, mem.read('wObjectStructs', 13 * 40), mem.read('wMapObjects', 17 * 16), event_flags)
+    objects = region('objects', objects_raw, data, lambda: _objects(*objects_raw, data))
+    objects = region('object rows', objects, data, lambda: objects)     # a step in place changes the bytes, not the rows
+    names_raw = mem.read('wPlayerName', 11), mem.read('wRivalName', 11)
+    player_name, rival_name = region('names', names_raw, data, lambda: tuple(map(data.text, names_raw)))
     dex_raw = mem.read('wPokedexSeen', 32) + mem.read('wPokedexCaught', 32)
     seen, owned = region('dex', dex_raw, data, lambda: _dex(dex_raw))
     daycare_raw = (mem.read('wDayCareMan', 1) + mem.read('wDayCareLady', 1)
                    + b''.join(mem.read(f'wBreedMon{i}', 32) + mem.read(f'wBreedMon{i}Nickname', 11) for i in (1, 2)))
     daycare = region('daycare', daycare_raw, data, lambda: _daycare(daycare_raw, data))
-    roamers = []
-    for index in (1, 2, 3):
-        raw = mem.read(f'wRoamMon{index}', 7)
-        if raw[0] in (243, 244, 245):
-            roamers.append({'species': raw[0], 'level': raw[1], 'map': raw[2] * 256 + raw[3], 'hp': raw[4]})
+    roamers_raw = tuple(mem.read(f'wRoamMon{index}', 7) for index in (1, 2, 3))
+    roamers = region('roamers', roamers_raw, data, lambda: _roamers(roamers_raw))
     battle = mem.byte('wBattleMode')
     tilemap = mem.read('wTilemap', 360)
     screen_tiles = region('screen', (battle, tilemap), data, lambda: _screen(tilemap, battle, data))
-    return Snapshot(frame, mem.byte('wMapGroup') * 256 + mem.byte('wMapNumber'), mem.byte('wXCoord'), mem.byte('wYCoord'),
-                    mem.text('wPlayerName'), mem.text('wRivalName'), tuple(party), tuple(stored), tuple(box_counts), active_box,
-                    owned, seen, mem.byte('wJohtoBadges') | (mem.byte('wKantoBadges') << 8),
-                    tuple(row for rows in pockets.values() for row in rows), pockets,
+    return Snapshot(frame, mid, mem.byte('wXCoord'), mem.byte('wYCoord'),
+                    player_name, rival_name, party, stored, box_counts, active_box,
+                    owned, seen, mem.byte('wJohtoBadges') | (mem.byte('wKantoBadges') << 8), items, dict(bag),
                     int.from_bytes(mem.read('wMoney', 3), 'big'), mem.word('wCoins'),
                     mem.byte('wBattleMode'), mem.byte('wEnemyMonSpecies'), mem.byte('wEnemyMonLevel'),
                     mem.word('wEnemyMonHP'), mem.word('wEnemyMonMaxHP'), mem.byte('wTrainerClass'), mem.byte('wBattleType'),
                     (mem.word('wGameTimeHours'), mem.byte('wGameTimeMinutes'), mem.byte('wGameTimeSeconds')),
-                    mem.byte('wHallOfFameCount'), mem.read('wEventFlags', 256), screen_tiles, tuple(objects), valid, data,
+                    mem.byte('wHallOfFameCount'), event_flags, screen_tiles, objects, valid, data,
                     daycare=daycare, egg_ready=bool(mem.byte('wDayCareMan') & 64),
-                    breeding_compatible=bool(mem.byte('wDayCareMan') & 32), roamers=tuple(roamers),
+                    breeding_compatible=bool(mem.byte('wDayCareMan') & 32), roamers=roamers,
                     step_count=mem.byte('wStepCount'), happiness_cycle=mem.byte('wHappinessStepCount'),
                     enemy_shiny=_enemy_shiny(mem, battle), bug_contest=bool(mem.byte('wStatusFlags2') & 4),
                     script_running=bool(mem.byte('wScriptRunning')), wild_pending=mem.byte('wTempWildMonSpecies'),

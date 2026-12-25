@@ -70,6 +70,11 @@ def fill(memory, data, rng):
         memory.banks[bank][address + slot * 48 + 31] = rng.randrange(1, 101)
 
 
+def write(memory, data, name, value, offset=0):
+    bank, address = data.symbols[name]
+    memory.banks[bank][address + offset] = value
+
+
 def test_cached_regions_equal_a_fresh_decode():
     data, rng, memory = synthetic_data(), random.Random(21), BankedMemory()
     ram.clear_region_cache()
@@ -104,6 +109,74 @@ def test_unchanged_regions_reuse_their_decoded_objects():
     assert third == read_snapshot(memory, data, cache=False)
     assert [mon for mon in third.stored if mon.box != 4] == [mon for mon in first.stored if mon.box != 4]
     assert all(a is b for a, b in zip(first.party, third.party))
+
+
+PARTS = ('party', 'stored', 'box_counts', 'items', 'objects', 'event_flags', 'owned', 'seen', 'daycare', 'roamers',
+         'tiles', 'player_name', 'rival_name')
+
+
+def test_each_part_is_the_same_object_until_its_own_bytes_change():
+    data, memory = synthetic_data(), BankedMemory()
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wRoamMon1', 243)
+    write(memory, data, 'wObjectStructs', 7, 40)
+    write(memory, data, 'wObjectStructs', 0, 44)
+    write(memory, data, 'wNumBalls', 2)
+    before = read_snapshot(memory, data, 1)
+    write(memory, data, 'wXCoord', before.x ^ 1)
+    moved = read_snapshot(memory, data, 2)
+    assert moved.x != before.x
+    assert [part for part in PARTS if getattr(moved, part) is not getattr(before, part)] == []
+    for name, offset, parts in (('sBox5', 22 + 31, {'stored'}), ('wNumBalls', 2, {'items'}),
+                                ('wObjectStructs', 40 + 16, {'objects'}), ('wEventFlags', 9, {'event_flags'}),
+                                ('wRoamMon1', 1, {'roamers'})):
+        before = read_snapshot(memory, data, 3)
+        bank, address = data.symbols[name]
+        memory.banks[bank][address + offset] ^= 1
+        after = read_snapshot(memory, data, 3)
+        assert {part for part in PARTS if getattr(after, part) is not getattr(before, part)} == parts, name
+        assert after == read_snapshot(memory, data, 3, cache=False)
+
+
+def test_a_view_does_not_share_the_kept_roamers():
+    data, memory = synthetic_data(), BankedMemory()
+    ram.clear_region_cache()
+    fill(memory, data, random.Random(4))
+    write(memory, data, 'wRoamMon1', 243)
+    snapshot = read_snapshot(memory, data)
+    snapshot.to_dict()['roamers'][0]['level'] = -1
+    assert read_snapshot(memory, data).roamers[0]['level'] >= 0
+
+
+class WindowMemory(BankedMemory):
+    """Serves bank windows as a snapshot emulator's memory does, and counts them."""
+
+    def __init__(self, open_=True):
+        super().__init__()
+        self.open, self.windows = open_, []
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple) and isinstance(key[1], slice):
+            return list(self.banks[key[0]][key[1]])
+        return super().__getitem__(key)
+
+    def snapshot_window(self, bank, address, size):
+        self.windows.append((bank, address))
+        return bytes(self.banks[bank][address:address + size]) if self.open else None
+
+
+def test_one_decode_asks_for_each_memory_block_once():
+    data, memory = synthetic_data(), WindowMemory()
+    fill(memory, data, random.Random(6))
+    snapshot = read_snapshot(memory, data, cache=False)
+    assert sorted(memory.windows) == [(1, 0xA000), (1, 0xD000), (2, 0xA000), (3, 0xA000)]
+    memory.open = False
+    assert read_snapshot(memory, data, cache=False) == snapshot
+    bank, address = data.symbols['wXCoord']
+    memory.open = True
+    memory[bank, address] = snapshot.x ^ 1
+    assert read_snapshot(memory, data, cache=False).x == snapshot.x ^ 1
 
 
 class KeepingMemory(BankedMemory):
