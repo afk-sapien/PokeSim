@@ -37,7 +37,7 @@ class KeptWalk:
         """Note the plan's answer. One that differs from the answer before is asked for once more, since the
         asking itself may have moved the plan on."""
         self.settled, self.goal = goal == self.goal, goal
-        self.asked, self.seen = policy.clock, read(policy, snapshot, mem)
+        self.asked, self.seen = policy.clock, read(policy, snapshot, mem) if self.settled else None
 
     def walked(self, policy, snapshot):
         """Note that this step walks a route, the only kind of step the next one may go on from."""

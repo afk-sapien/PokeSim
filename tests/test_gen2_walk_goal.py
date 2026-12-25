@@ -228,6 +228,30 @@ def test_a_hunt_the_stuck_guard_sets_aside_on_a_kept_walk_is_the_hunts(walk, mon
     assert asked == [1] and policy.goal is OTHER
 
 
+def test_a_save_a_stall_report_and_a_pin_on_a_kept_walk_name_the_goal_it_runs(walk):
+    # A save, the stall report and the pins read the last asking's record, which the walk still runs.
+    from pokesim.runtime import capture
+    from tests.test_gen2_kept_goal import hunting_rung
+    policy = walk.policy
+    hunting_rung(policy, PLACE)
+    policy.ladder_rung = policy.ladder_record = policy.ladder_pick = 'hunt'
+    asked, journey = [], policy.journey
+    policy.journey = lambda snapshot, mem: asked.append(1) or journey(snapshot, mem)
+    walk.step()
+    walk.step()
+    asked.clear()
+    for _ in range(4):
+        walk.step()
+    assert not asked
+    assert policy.state_dict()['ladder_record'] == 'hunt'
+    host = SimpleNamespace(policy=policy, snapshot=walk.snapshot, frame=policy.clock)
+    ladder = capture.reload_detail(host, 'stuck', None, None)['ladder']
+    assert (ladder['record'], ladder['rung'], ladder['pick']) == ('hunt', 'hunt', 'hunt')
+    policy.pin = object()
+    walk.step()
+    assert asked == [1]
+
+
 def test_the_story_site_reads_no_ask_from_an_earlier_step(walk):
     # Only the asking itself names a goal the collection's, so a kept step cannot read the last one's answer.
     policy = walk.policy
