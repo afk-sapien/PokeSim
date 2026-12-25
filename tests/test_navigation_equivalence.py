@@ -461,6 +461,35 @@ def test_a_person_walking_about_keeps_the_maps_squares(terrain):
     assert nav._neighbor_cache[FIELD] is not kept and nav._graph_generation > generation
 
 
+def test_walking_onto_a_map_and_off_it_keeps_its_squares(terrain):
+    # The same objects stand on a map whether the player is there or not, unless one was seen elsewhere.
+    nav = navigation.Navigator()
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+    kept, generation = nav._neighbor_cache[FIELD], nav._graph_generation
+    for live, seen in ((FIELD, [(1, 1), (5, 2), (0, 5)]), (ROOM, []), (FIELD, [(1, 1), (5, 2)])):
+        nav.live_map, nav.live_positions = live, seen
+        assert_graph_parity(nav, terrain['WORLD'], 0)
+        assert nav._neighbor_cache[FIELD] is kept and nav._graph_generation == generation
+    # One who stands elsewhere drops the squares, and so does leaving the map again.
+    for live, seen in ((FIELD, [(2, 1), (5, 2)]), (ROOM, [])):
+        kept = nav._neighbor_cache[FIELD]
+        nav.live_map, nav.live_positions = live, seen
+        assert_graph_parity(nav, terrain['WORLD'], 0)
+        assert nav._neighbor_cache[FIELD] is not kept
+
+
+def test_an_object_that_came_back_from_afar_is_counted_before_the_player_arrives(terrain):
+    # The object is back before the visit, and the player then sees it stand where the other one does.
+    # What stands is the same as while it was gone, and the squares worked out in between are not.
+    nav = navigation.Navigator()
+    nav.cleared_objects.add((FIELD, 1, 1))
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+    nav.cleared_objects.clear()
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+    nav.live_map, nav.live_positions = FIELD, [(5, 2), (5, 2)]
+    assert_graph_parity(nav, terrain['WORLD'], 0)
+
+
 def test_rewriting_a_known_edge_keeps_its_stamp(terrain):
     nav = navigation.Navigator()
     nav.edges[(FIELD, 0, 0)] = {'right': (FIELD, 1, 0)}
