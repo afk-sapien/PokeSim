@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `trace.FORMAT` is 2. `trace.Segment` keeps ticks in a row with the same flags and no writes as one
+  `ticks` record. `Trace.read` gives them back as one `tick` record each, with the index and frame
+  each had before, but those records carry no `hash` of their own. This version still reads, verifies
+  and redecides format 1 segments.
+- **Readers need this version for format 2 segments.** pokecore 0.14.3 and older refuse them with
+  `unsupported trace format 2`. A reader that parses the file itself must learn the `ticks` record.
+- A segment cut short by a crash can lose the plain ticks after its last written record.
+- A sink of your own still gets every tick as it happens, unless it sets `tick_runs = True`.
+- `shortcuts.waits.input_wait` looks for the wait loops once per machine and reads the stack in one
+  call. `Memory.cartridge_memo(find)` keeps such an answer for as long as its machine lives.
+
 ## 0.14.3
 
 ### Added

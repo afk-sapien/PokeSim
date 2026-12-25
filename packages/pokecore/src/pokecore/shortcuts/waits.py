@@ -2,8 +2,8 @@
 
 ``input_wait`` is true while the game waits at a continue-only text prompt (``continue_ready`` in
 Gen 1, ``cont_wait`` in Gen 2) or inside a menu's input loop, and its last joypad read saw every
-button up. The loops are found in the home bank once per cartridge header, so no generation byte
-is read:
+button up. The loops are found in the home bank once per cartridge header, and a Core machine keeps
+what was found for its own cartridge, so no generation byte is read:
 
 - Red, Blue and Yellow poll every menu in HandleMenuInput_, whose loop calls AnimatePartyMon,
   JoypadLowSensitivity and HandleDownArrowBlinkTiming.
@@ -19,6 +19,7 @@ read, which gives its address.
 from __future__ import annotations
 
 import re
+import struct
 
 from .gen2ui import cont_returns
 from .screens import _wait_returns
@@ -34,6 +35,8 @@ _GEN2_MENU = rb'\x21..\x3e\x09\xcf(?P<back>)\xcd..\xc9'
 # jr z, +2 / ldh a, [held] / ldh [out], a. The held byte is hJoyHeld in Gen 1 and hJoyDown in Gen 2.
 _HELD = rb'\xcd..\xf0.\xa7\xf0.\x28\x02\xf0(?P<held>.)\xe0'
 _CACHE = {}
+# Unpacks the live stack in one call, by its number of words.
+_WORDS = [struct.Struct(f'<{words}H') for words in range(41)]
 
 
 def _waits(memory):
@@ -70,8 +73,9 @@ def input_wait(memory, sp):
     if not 0xC000 <= sp < 0xE000:
         return False
     memory = getattr(memory, 'raw', memory)
-    returns, held = _waits(memory)
+    keep = getattr(memory, 'cartridge_memo', None)
+    returns, held = keep(_waits) if keep else _waits(memory)
     if not returns or memory[held]:
         return False
-    raw = bytes(memory[sp:min(sp + 80, 0xDFFF)])
-    return any(raw[i] | raw[i + 1] << 8 in returns for i in range(0, len(raw) - 1, 2))
+    stop = min(sp + 80, 0xDFFF)
+    return not returns.isdisjoint(_WORDS[(stop - sp) // 2].unpack_from(bytes(memory[sp:stop])))

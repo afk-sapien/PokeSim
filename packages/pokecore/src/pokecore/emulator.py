@@ -63,10 +63,18 @@ class Memory:
 
     def __init__(self, owner):
         self._owner = owner
+        self._cartridge = {}
 
     def __getitem__(self, key):
         self._owner._ensure_open()
         return self._owner._backend.memory[key]
+
+    def cartridge_memo(self, find):
+        """``find(memory)``, kept for as long as this machine lives. A machine never changes its
+        cartridge, so ``find`` must read nothing but the cartridge's home bank."""
+        if find not in self._cartridge:
+            self._cartridge[find] = find(self)
+        return self._cartridge[find]
 
     def read_bytes(self, start, stop):
         """Return detached bytes from the current address-space mapping."""
