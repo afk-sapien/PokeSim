@@ -174,9 +174,10 @@ def test_a_run_stopped_by_something_else_is_still_broken(tmp_path):
     assert code == 1
 
 
-@pytest.mark.parametrize('available, workers', [('16000', 6), ('11500', 4), ('8800', 2)])
+@pytest.mark.parametrize('available, workers', [('16000', 5), ('11500', 4), ('8800', 2)])
 def test_the_suite_starts_only_the_workers_that_fit_in_the_free_memory(tmp_path, available, workers):
     # Six workers beside a full desktop left the machine without memory, and the kernel ended the session.
+    # Six alone filled the 8G and the swap of pokesim-tests.slice, so five is the most.
     _, calls, _ = suite(tmp_path, FAKE_AVAILABLE_MB=available)
     assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
 

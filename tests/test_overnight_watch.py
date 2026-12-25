@@ -85,7 +85,7 @@ def test_each_test_step_syncs_once_and_runs_offline_after(tmp_path):
         ' | UV_OFFLINE=1',
         f'--directory {tmp_path / "deployed"} sync -q --locked --extra dev | UV_OFFLINE=',
         'run -q --locked python tools/prepare_gen2_test_data.py .release-local/gen2-data | UV_OFFLINE=1',
-        'run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 6'
+        'run -q --locked --extra dev pytest -q -rfE --tb=short -p no:cacheprovider --ignore=tests/browser -n 5'
         ' | UV_OFFLINE=1',
     ]
     assert log[-1] == '== passed'

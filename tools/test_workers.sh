@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs a whole test suite with as many pytest workers as fit in the memory that is available now, 6 at most.
+# Runs a whole test suite with as many pytest workers as fit in the memory that is available now, 5 at most.
 # Usage: sh tools/test_workers.sh <pytest command>...
 # It adds -n <workers> to the command. Start it under the heavy lock of tools/load_gate.sh, so the memory
 # of the run before it is free by then.
@@ -7,7 +7,7 @@
 # desktop and every other program. pokesim-tests.slice holds the hard limit for a run that needs more.
 # While fewer than two workers fit it waits. After POKESIM_TEST_MEMORY_WAIT seconds, by default 600, it
 # exits with 69 and runs nothing.
-MOST=6
+MOST=5
 WORKER_MB=1300
 RESERVE_MB=6144
 limit=${POKESIM_TEST_MEMORY_WAIT:-600}

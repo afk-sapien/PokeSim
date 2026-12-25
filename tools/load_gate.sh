@@ -2,7 +2,7 @@
 # Shared load gate for local agents and the nightly watch on one machine.
 # Usage: sh load_gate.sh pytest <command...>   one of five test slots (run pytest at -n 2)
 #        sh load_gate.sh heavy <command...>    replay batch, full suite or docker build, alone
-# Five slots at -n 2 fill 10 processes. A heavy run, itself at most 6 worker processes (pytest -n 6,
+# Five slots at -n 2 fill 10 processes. A heavy run, itself at most 6 worker processes (pytest -n 5,
 # or the ladder gate's six rungs), takes the heavy lock and then all five slots, so no test runs beside it.
 # The lock files live in POKESIM_LOAD_GATE, by default ~/.local/state/pokesim-load.
 # A heavy run exports POKESIM_LOAD_GATE_HEAVY=1, and a load gate inside it runs its command at once,
