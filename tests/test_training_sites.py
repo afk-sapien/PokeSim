@@ -30,7 +30,7 @@ def outside_the_route_32_center(data, *party):
     """Where a Gold run blacked out to after losing to the rival in Azalea Town, with the Zephyr and Hive
     Badges and the Sudowoodo still on Route 36."""
     return SimpleNamespace(data=data, map=data.map_ids['ROUTE_32'], x=11, y=74, badges=3, party=party, stored=(),
-                           items=(), event=lambda name: False, in_battle=0)
+                           items=(), event=lambda name: False, event_flags=b'', in_battle=0)
 
 
 def at_mr_pokemons_house(data, *party):
