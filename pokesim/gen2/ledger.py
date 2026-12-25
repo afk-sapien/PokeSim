@@ -627,15 +627,18 @@ CASH_RESERVE = 400
 DAYCARE_MARGIN = 1000
 # Money a Day Care pairing needs before it starts.
 BREEDING_FUNDS = 3000
-# Balls a hunt needs on hand to start, the Master Ball aside. The shop restocks below the same count, to
+# Balls a hunt needs on hand to start, the Master Ball aside. Below the same count the shop restocks first of all, to
 # a full stock for a legendary or a one-time encounter. With the floor at four and the Master Ball
 # counted, a Silver Champion holding it and four other balls had a hunt that could not start and a shop
 # with nothing to buy.
 HUNT_BALLS = 5
 BALL_REFILL, BALL_STOCK_REFILL = 20, 40
 BALL_STOCK = 20
+# The shop refills early below EARLY_BALLS (early_refill), as three shinies emptied bags of 5, 7 and 9 balls. Such a
+# trip buys at least EARLY_LEAST, so it always ends above the floor and never leads to the next one.
+EARLY_BALLS = EARLY_LEAST = 10
 # The shop's ball rows (supplies), which the breeding funds hold money from (buy_reserve).
-BALL_ROWS = ('balls', 'ultras')
+BALL_ROWS = ('balls', 'ultras', 'early_balls')
 POTIONS = ('FULL_RESTORE', 'MAX_POTION', 'HYPER_POTION')
 POTION_LOW, POTION_FULL = 8, 12
 REVIVE_LOW, REVIVE_FULL = 3, 5
@@ -862,7 +865,22 @@ def supplies(policy, snapshot):
             rows.append(('revives', ('REVIVE',), REVIVE_FULL - revives))
     if cure_wanted(policy, snapshot):
         rows.append(('cures', CURE_NAMES, CURE_STOCK))
+    if not stocking and not (legendary and ultras < ULTRA_STOCK) and early_refill(policy, snapshot):
+        rows.append(('early_balls', ball_names(snapshot), BALL_REFILL))
     return rows
+
+
+def early_refill(policy, snapshot):
+    """Whether the bag may be refilled before the hunts run short: it holds enough to hunt with but fewer than
+    EARLY_BALLS, and no hunt is under way. A hunt is under way on the map it searches, so one still on its way
+    there refills first, and a ball trip already chosen is not dropped when it crosses that map."""
+    if not snapshot.can_catch or not HUNT_BALLS <= hunt_balls(policy, snapshot) < EARLY_BALLS:
+        return False
+    goal, data = policy.goal, policy.data
+    if goal is None or goal.kind is not HUNT and goal.species is None or data.map_ids.get(goal.map_name) != snapshot.map:
+        return True
+    chosen = policy.shop.location
+    return chosen is not None and chosen[2] in {data.items[name] for name in ball_names(snapshot)}
 
 
 def spare_throw(policy, snapshot, species):
