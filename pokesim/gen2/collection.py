@@ -501,10 +501,11 @@ def stand_down_refused(policy, snapshot, species):
 
 
 def lift_refusals(policy, snapshot):
-    """Forget each refused hunt's stand-down once the PC it was refused on changes, since the refusal reads
-    only that PC. The draw still asks hunt_refused, so a change that leaves the copy refused starts
-    nothing, and the hunt starts once for each change that lets its catch pass. A row whose key stood down
-    again for another reason, or whose wait ran out, is dropped and lifts nothing."""
+    """Forget each refused hunt's stand-down once the PC it was refused on changes and the battle would keep
+    its catch (hunt_refused). A change that leaves the copy refused, such as a trainee's new level, keeps
+    the wait and is asked about once. Lifted then, a target whose drop had not landed was refused and stood
+    down again in the same decision. A row whose key stood down again for another reason, or whose wait ran
+    out, is dropped and lifts nothing."""
     rows = policy.monitor_tables.get(REFUSED_HUNTS)
     if not rows:
         return
@@ -514,6 +515,9 @@ def lift_refusals(policy, snapshot):
         if tracker.since(key) == since and tracker.standing_down(key, policy.clock):
             digest = digest or pc_digest(policy, snapshot)
             if digest == refused_on:
+                continue
+            if hunt_refused(policy, snapshot, int(key.partition(':')[2])):
+                rows[key] = [since, digest]
                 continue
             tracker.clear(key)
         del rows[key]
