@@ -606,6 +606,12 @@ def test_a_pc_change_that_leaves_a_hunt_refused_keeps_its_stand_down(monkeypatch
         view = prerequisite_hunt(case)[1]
         assert collection.pokedex_hunt(policy, view, None, 'day') is None
         assert monitor(policy).since(hunt_key(16)) == first
+    # A changed PC is asked about once, however many decisions look at it.
+    asked, refused = [], collection.hunt_refused
+    monkeypatch.setattr(collection, 'hunt_refused', lambda *args: asked.append(args) or refused(*args))
+    for _ in range(3):
+        collection.lift_refusals(policy, prerequisite_hunt('rare spares')[1])
+    assert len(asked) == 1
     # A PC that lets the catch pass still ends the wait.
     collection.lift_refusals(policy, prerequisite_hunt('roomy')[1])
     assert not standing_down(policy, hunt_key(16))
