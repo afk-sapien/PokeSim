@@ -43,7 +43,7 @@ def test_a_segment_links_its_autosave_as_the_start_state(tmp_path, tracer, game)
     state = game.save()
     kept = tmp_path / 'auto-v1-5.state'
     kept.write_bytes(state)
-    kept.with_suffix('.json').write_text('{"frame": 0}')
+    kept.with_suffix('.json').write_text('{"frame": 0}', encoding='utf-8')
     assert tracer.begin('auto-v1-5', state, {'frame': 0}, kept=kept)
     start = tracer.folder / 'auto-v1-5' / f'{core.digest(state)}.state'
     assert os.path.samefile(start, kept)
@@ -60,7 +60,7 @@ def test_a_segment_keeps_its_manifest_after_the_save_is_replaced(tmp_path, trace
     assert tracer.begin('auto-v1-5', game.save(), {'frame': 0}, kept=kept)
     store.write_checkpoint(b'later', {'frame': 9}, name='auto-v1-5.state')
     [linked] = (tracer.folder / 'auto-v1-5').glob('*.json')
-    assert json.loads(linked.read_text())['frame'] == 0
+    assert json.loads(linked.read_text(encoding='utf-8'))['frame'] == 0
 
 
 def test_a_segment_whose_manifest_cannot_be_linked_carries_it_in_its_header(tmp_path, tracer, game):

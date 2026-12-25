@@ -182,7 +182,8 @@ def run(args):
             start_wall, start_cpu = time.perf_counter(), time.thread_time()
             start_frame = emu.frame
             if work:
-                work.watch(emu.store.db)
+                with emu.store.reading() as db:
+                    work.watch(db)
             if profiler:
                 profiler.enable()
             try:
