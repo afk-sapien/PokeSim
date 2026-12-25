@@ -36,6 +36,15 @@ CATCH_REFUSED = decide.Failure(decide.NOT_NOW, 'the PC would keep almost no copy
 REFUSED_HUNTS = 'refused_hunts'
 
 
+def weekday(mem):
+    """The cartridge clock's day of the week, counted from Sunday."""
+    return mem.byte('wCurDay') % 7
+
+
+def time_of_day(mem):
+    return ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))]
+
+
 def matching_time(value, current):
     return value in {'any', 'rare trees'} or current in value.split('/')
 
@@ -50,7 +59,7 @@ def clock_wait(policy, snapshot, mem, current_time):
     wait = waiting_for_day(policy, snapshot, mem)
     if wait:
         return wait
-    if wanted(policy, snapshot, LAPRAS) and mem.byte('wCurDay') % 7 != FRIDAY:
+    if wanted(policy, snapshot, LAPRAS) and weekday(mem) != FRIDAY:
         return 'Lapras waits for Friday'
     # Each (time, species) pair once, kept in the facts since the tables never change. The tables repeat a
     # pair about ten times, and on a deep Silver save walking every row took 8% of the run.
@@ -118,8 +127,7 @@ def while_waiting(policy, snapshot, mem, goal):
     hatching and training. The wait itself is passive and never changes which goal runs."""
     if goal is None or mem is None or not hasattr(mem, 'byte'):
         return goal
-    current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))]
-    return labelled(goal, named_wait(policy, snapshot, mem, current_time))
+    return labelled(goal, named_wait(policy, snapshot, mem, time_of_day(mem)))
 
 
 def labelled(goal, wait):
@@ -668,7 +676,7 @@ def deferred(policy, snapshot, species):
 
 def lapras(policy, snapshot, mem, Goal):
     """Meet the Union Cave Lapras, which surfaces on Fridays until the day's battle sets its flag."""
-    if (not wanted(policy, snapshot, LAPRAS) or mem.byte('wCurDay') % 7 != FRIDAY
+    if (not wanted(policy, snapshot, LAPRAS) or weekday(mem) != FRIDAY
             or mem.byte('wDailyFlags2') & 2 or not snapshot.badges & 8
             or not snapshot.event('EVENT_GOT_HM03_SURF') or not snapshot.can_catch):
         policy.collection.pop('lapras', None)
@@ -1432,7 +1440,7 @@ def journey(policy, snapshot, mem, Goal):
         policy.ladder_record = None
         state['phase'] = 'held'
         return goal
-    current_time = ('morning', 'day', 'night')[min(2, mem.byte('wTimeOfDay'))] if hasattr(mem, 'byte') else 'day'
+    current_time = time_of_day(mem) if hasattr(mem, 'byte') else 'day'
     rungs = Rungs(policy, snapshot)
     # The hunts the floor refuses while the rungs are asked, for the floor check after the pick (floored).
     policy.floored = set()
