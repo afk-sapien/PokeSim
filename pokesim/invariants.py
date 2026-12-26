@@ -386,14 +386,15 @@ class Repeats:
 
     ``unexcused`` counts only the picks since the last progress whose own draw held no excuse (excused), and
     ``strikes`` is the most one key has of them, as [picks, method]. That is what trips (look_repeats).
-    ``excuses`` holds the excuse of each key's newest pick until its goal row is read, and ``drawn`` the
-    excuse at the last decision.
+    ``excuses`` holds the excuse of each key's newest pick, which a new pick of the key writes over, so one
+    whose goal row never came lends it to no later pick. ``seen`` is the goal watch's key at the last decision
+    and ``drawn`` the excuse then.
     """
 
     def __init__(self, seed=None):
         self.picks, self.since, self.worst, self.levels, self.seed = Counter(), [0, None], [0, None], {}, seed
         self.unexcused, self.strikes = Counter(), [0, None]
-        self.excuses, self.drawn = {}, False
+        self.excuses, self.seen, self.drawn = {}, None, False
         self.after = self.key = self.purse = self.last = None
         self.failed = False
         # The goal rows taken, the goal count at each Pokémon's last new best, and whether a progress row
@@ -411,7 +412,7 @@ class Repeats:
                 self.since = [self.picks[goal], method(goal)]
                 if self.since[0] > self.worst[0]:
                     self.worst = list(self.since)
-            if not self.excuses.pop(goal, False):
+            if not self.excuses.get(goal, False):
                 self.unexcused[goal] += 1
                 if self.unexcused[goal] > self.strikes[0]:
                     self.strikes = [self.unexcused[goal], method(goal)]
@@ -530,10 +531,12 @@ def look_picks(host, snapshot, repeats):
         return
     repeats.store = store
     drawn, repeats.drawn = repeats.drawn, excused(host.policy)
+    if watch.key != repeats.seen:
+        # A new pick, noted before the read below, which can fail and come again for the same pick.
+        repeats.seen = watch.key
+        repeats.excuses[watch.key] = drawn
     if repeats.after is not None and watch.key == repeats.key:
         return
-    # A read that failed comes here again for the same pick, which keeps the excuse of its own draw.
-    repeats.excuses.setdefault(watch.key, drawn)
     trusted = snapshot is not None and getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
     repeats.now = host.play_clock.frames
     after = repeats.reading(lambda db: last_progress_id(db) if repeats.after is None else repeats.read(db, repeats.after))

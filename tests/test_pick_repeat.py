@@ -242,6 +242,57 @@ def test_two_projects_do_not_share_an_excuse(excused, rematch):
     assert f'one {named} project was picked 15 times' in worker.invariants.tripped['pick_repeat']
 
 
+def test_the_same_project_again_and_again_keeps_the_excuse_of_each_pick(excused):
+    # A lap ends, no project runs for a decision, and the next draw starts the lap again.
+    worker, _, flag = excused
+
+    def laps(times, held):
+        for _ in range(times):
+            setattr(worker.policy.collection, flag, held)
+            decide(worker, REMATCH)
+            decide(worker, None)
+        decide(worker, None)
+
+    laps(92, True)
+    assert worker.invariants.repeats.since == [92, 'rematch'] and worker.invariants.repeats.strikes == [0, None]
+    laps(REPEAT_LIMIT, False)
+    assert worker.invariants.tripped == {}
+    laps(1, False)
+    assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+
+
+def test_a_project_key_that_never_changes_is_one_pick(excused):
+    # The goal watch writes a goal row only as its key changes, so laps with nothing between are one row.
+    worker, _, flag = excused
+    for held in (True, False):
+        setattr(worker.policy.collection, flag, held)
+        for _ in range(92):
+            decide(worker, REMATCH)
+    decide(worker, MARATHON)
+    decide(worker, MARATHON)
+    assert worker.invariants.repeats.picks == {REMATCH: 1} and worker.invariants.repeats.strikes == [0, None]
+
+
+@pytest.mark.parametrize('held', [True, False])
+def test_a_pick_with_no_goal_row_lends_its_excuse_to_no_later_pick(excused, held):
+    worker, pick, flag = excused
+    collection = worker.policy.collection
+    pick(1, True)
+    setattr(collection, flag, held)
+    decide(worker, REMATCH)
+    decide(worker, MARATHON)
+    # A reload rewinds the goal row before it is read, so the count never takes it.
+    with worker.store.transaction() as db:
+        db.execute('UPDATE progress_events SET rewound = 1 WHERE id = (SELECT MAX(id) FROM progress_events)')
+    pick(REPEAT_LIMIT + 1, not held)
+    strikes = worker.invariants.repeats.strikes
+    if held:
+        assert strikes == [REPEAT_LIMIT + 1, 'rematch'] and 'pick_repeat' in worker.invariants.tripped
+    else:
+        assert strikes[0] <= 1 and worker.invariants.tripped == {}
+        assert worker.invariants.repeats.unexcused[REMATCH] == 0
+
+
 def test_gen2_counts_pick_repeat_with_no_limit(tmp_path):
     worker = host(tmp_path, 2)
     past_the_limit(worker)
