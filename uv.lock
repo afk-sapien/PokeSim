@@ -831,7 +831,7 @@ wheels = [
 
 [[package]]
 name = "pokecore"
-version = "0.14.3"
+version = "0.15.0"
 source = { editable = "packages/pokecore" }
 
 [package.optional-dependencies]
