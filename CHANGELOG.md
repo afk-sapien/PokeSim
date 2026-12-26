@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.18
+
+- On Windows, a trade between two adventures no longer freezes when it starts. The trade worker watched for the app closing with a read that waits, and on Windows the first load of a library behind such a read never came back. Both games stayed locked for up to 16 minutes. The freeze is fixed and tested on Windows. A full trade there has not been tested from start to finish, since the Windows tests have no real cartridge.
+- On every system, a trade that stops responding for 2 minutes ends by itself and frees both games. Below normal speed the wait grows with the slower speed. Both games keep their Pokémon, the trade history says that the trade stopped responding, and the pair is tried again later.
+- The Pokédex window is shorter and has one layout for every game. "Where to look" has one entry per place with its times, methods and rods together. A long list opens with its best 8 places, or fewer when those are long, and "Show all" opens the rest. "How the sim gets it" has one line for wild encounters instead of the whole list again. A move without accuracy reads "N/A".
+- In Gold, Silver and Crystal, the bot throws a ball at once at a wanted wild Pokémon of a kind that flees on half its turns. It used its first turn to weaken it, and most fled first. In replays of two such battles, 24 of 79 were caught, against 8 of 79 with the old rule. One that sleeps, is frozen or is held is weakened as before.
+- In Gold, Silver and Crystal, the bot buys balls between hunts once it has fewer than 10, when the money pays for at least 10 more. This starts after Red is beaten. Before that a trip still starts below 5.
+- In Gold, Silver and Crystal, the notice about a shiny that got away says how many balls were thrown when the bag ran empty. It said only "no balls", as if there had been none.
+- In Gold, Silver and Crystal, the bot never answers yes to releasing a Pokémon or trading it away unless it opened that question itself. A question left open by a save, a restart or a person is closed with no. A release that was called off can no longer be confirmed by accident.
+- In Gold, Silver and Crystal, a team that wants to train on ground without wild Pokémon walks to the grass or cave floor. It could stand still under "Wait for the training map to finish loading", for example on the ledge by the ladder in Silver Cave. A walk that finds someone standing on the first ledge or door now tries the next one.
+- In Gold, Silver and Crystal, a hunt for a Pokémon the PC would not keep no longer starts and stops each time something else in the PC changes, and no longer raises a false help request.
+- In Gold, Silver and Crystal, a hunt that enters a cave walks straight to ground it can reach. It could pick floor behind the cave's wall and lose its first attempt at the door.
+- In Gold, Silver and Crystal, eggs come out at the PC the bot already stands at, before the next shopping trip.
+- Adventures use less CPU in all six games. The bot keeps a goal while a walk, a menu or a talk goes on, and keeps other answers until something they read changes. One game hour of a deep Gold save took 12.3% less CPU and one of a deep Crystal save 6.4% less from keeping the goal on walks alone, the medians of 5 pairs. It can notice a small change a few steps later than before. Long Red, Blue and Yellow adventures also save with less work.
+- Trace files, which a stall report carries, use format 2 and are smaller. PokeSim 0.7.17 and older, and pokecore 0.14.3 and older, refuse them with a plain error. Format 1 files still read.
+- For hosts who deploy with `tools/deploy_host.sh`: `BACKUP_COPIES` is a new setting that a deploy needs, a folder on a data drive of the machine that deploys. It starts with an empty `collected.json`. The host keeps its 2 newest backups instead of 5, and an older one is removed only after its copy in that folder matched by sha256. `sh tools/deploy_host.sh --check-space` says in seconds if there is room for a deploy.
+- For contributors: pokecore moves to 0.15.0, which writes trace format 2 and adds `storage.work_ram`, `storage.box_banks`, `gen1.bag_items` and the `often_flees` table. The ladder gate counts pieces of work in one game hour of three deep saves and fails above the limits in `tools/ladder/work-limits.json`. The nightly test jobs share one memory limit.
+
 ## 0.7.17
 
 - The PC, the party, the All Pokémon view and the Pokédex no longer flicker. One changed Pokémon made every 5 second refresh empty the whole grid and draw it again. A refresh now changes only the cards that changed, and keeps the scroll position, the focus and a name you are typing.

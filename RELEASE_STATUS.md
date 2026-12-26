@@ -1,14 +1,15 @@
-# Release status: 0.7.17 prepared for publication
+# Release status: 0.7.18 prepared for publication
 
-PokeSim 0.7.17 gets whole games past the places where they could stop for good, trains and heals
-in a smarter order, keeps adventures that have reached every goal hunting, stops the PC's flicker
-and gives shiny and perfect Pokémon names that show it. No schema version change, so 0.7.16 can
-open what 0.7.17 writes. pokecore moves to 0.14.3 and PyBoy RS stays at 0.2.0. See the
+PokeSim 0.7.18 fixes the freeze that stopped trades between adventures on Windows, ends a trade
+that stops responding on every system, uses less CPU, catches more shiny Pokémon in Gold, Silver
+and Crystal, and shortens the Pokédex window. A full trade on Windows has not been tested from
+start to finish. The schema versions do not change. Trace files use format 2, which 0.7.17 cannot
+read. pokecore moves to 0.15.0 and PyBoy RS stays at 0.2.0. See the
 [release notes](docs/release-notes.md).
 The publication workflow must verify the exact tagged commit, build the packages and both
 container images, and verify the uploaded assets before making the release public. The
-publication receipt is recorded after that succeeds. PokeSim 0.7.16 was published on
-December 23, 2026 ([notes](docs/release-0.7.16.md)).
+publication receipt is recorded after that succeeds. PokeSim 0.7.17 was published on
+December 24, 2026 ([notes](docs/release-0.7.17.md)).
 
 0.5.0 moves every adventure to the Rust emulator (PyBoy RS 0.1.2 through Core 0.7.0) and adds
 Gold, Silver and Crystal. See the [0.5.0 release notes](docs/release-0.5.0.md). Core and PyBoy RS
