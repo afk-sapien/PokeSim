@@ -91,8 +91,8 @@ tracking was enabled. Older unrecorded shinies cannot be reconstructed.
 The adventure does not pause for a shiny. Balls cannot be bought and storage cannot be
 freed during a battle, so a pause would only look like a stall. Instead the player keeps
 at least 10 balls in stock (restocking at a shop when affordable, but not in the middle of a
-hunt, which goes on down to 5) and keeps free storage
-slots, switching to an open box or releasing a spare duplicate when needed. A shiny is
+hunt, which goes on down to 5, and in Gold, Silver and Crystal only below 5 until Red is
+beaten) and keeps free storage slots, switching to an open box or releasing a spare duplicate when needed. A shiny is
 caught with a Master Ball when there is one, and otherwise with the normal ball routine.
 If a shiny still cannot be caught, the player runs, and the journal and notifications
 record "Shiny <species> could not be caught: no balls" or "no storage space". When the
