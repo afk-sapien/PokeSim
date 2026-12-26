@@ -190,6 +190,7 @@ def run_session(plan: CableSessionPlan, output_dir, progress=None, cancelled=Non
 
 
 def main(argv=None):
+    from pokesim.runtime.parent_watch import watch_parent
     from pokesim.runtime.worker import restore_worker_streams
     restore_worker_streams()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -201,16 +202,8 @@ def main(argv=None):
     if args.watch_parent and args.plan == '-':
         parser.error('--watch-parent requires a plan file')
     cancelled, finished = threading.Event(), threading.Event()
-    def watch_parent():
-        try:
-            while sys.stdin.read(1):
-                pass
-        finally:
-            cancelled.set()
-            if not finished.wait(45):
-                os._exit(2)
     if args.watch_parent:
-        threading.Thread(target=watch_parent, name='link-parent-liveness', daemon=True).start()
+        watch_parent(sys.stdin, cancelled, finished)
     try:
         raw = sys.stdin.read() if args.plan == '-' else Path(args.plan).read_text(encoding='utf-8')
         plan = CableSessionPlan.from_dict(json.loads(raw))
