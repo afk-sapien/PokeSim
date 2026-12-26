@@ -15,9 +15,9 @@ Eight classes of waste each have a counter.
   member goes out first, so the egg pays no one.
 - pick_repeat: the picks of one project since the last progress (docs/design/finished-adventures.md
   section 2.f), from the progress rows a live worker's store holds (Repeats). The planner reads the same
-  count for its filler cooldown and its party_first expiry (sections 2.b and 2.c). An adventure the
-  planner finds finished (section 2.e) is reported as finished in place of a trip, and one whose last
-  draw offered only filler as only_filler.
+  count for its filler cooldown and its party_first expiry (sections 2.b and 2.c). A pick started by a
+  draw that found the adventure finished (section 2.e) or offered only filler never counts towards a
+  trip. The adventure is reported as finished or only_filler while its last draw says so.
 - idle_finished: a finished adventure with nothing to do, in game minutes of one stretch (idle_when_finished).
 
 quiet_unclimbed finds an adventure that is stuck, and pick_repeat finds waste. A stuck adventure gains
@@ -383,10 +383,17 @@ class Repeats:
     project changes (look_picks), so ``after`` is the last row read, ``key`` the project then and ``purse``
     the purse then. A project's goal row is read after the next draw, so the draw cools a dry project
     itself (began and ended) from the ``store`` look_picks attaches.
+
+    ``unexcused`` counts only the picks since the last progress whose own draw held no excuse (excused), and
+    ``strikes`` is the most one key has of them, as [picks, method]. That is what trips (look_repeats).
+    ``excuses`` holds the excuse of each key's newest pick until its goal row is read, and ``drawn`` the
+    excuse at the last decision.
     """
 
     def __init__(self, seed=None):
         self.picks, self.since, self.worst, self.levels, self.seed = Counter(), [0, None], [0, None], {}, seed
+        self.unexcused, self.strikes = Counter(), [0, None]
+        self.excuses, self.drawn = {}, False
         self.after = self.key = self.purse = self.last = None
         self.failed = False
         # The goal rows taken, the goal count at each Pokémon's last new best, and whether a progress row
@@ -404,6 +411,10 @@ class Repeats:
                 self.since = [self.picks[goal], method(goal)]
                 if self.since[0] > self.worst[0]:
                     self.worst = list(self.since)
+            if not self.excuses.pop(goal, False):
+                self.unexcused[goal] += 1
+                if self.unexcused[goal] > self.strikes[0]:
+                    self.strikes = [self.unexcused[goal], method(goal)]
             if self.fresh:
                 self.dry.pop(goal, None)
             else:
@@ -424,7 +435,8 @@ class Repeats:
 
     def clear(self):
         self.picks.clear()
-        self.since = [0, None]
+        self.unexcused.clear()
+        self.since, self.strikes = [0, None], [0, None]
 
     def paid(self, money):
         """Note the purse at a pick, ``money`` or None when the read is not one to trust. A rise is read
@@ -493,8 +505,19 @@ def progress_after(db, after):
     return False
 
 
+def excused(policy):
+    """Whether the last draw found the adventure finished or offered only filler (Collection.finished and
+    only_filler), so the picks it starts are not waste."""
+    collection = getattr(policy, 'collection', None)
+    return bool(getattr(collection, 'finished', False) or getattr(collection, 'only_filler', False))
+
+
 def look_picks(host, snapshot, repeats):
     """Feed ``repeats`` the progress rows ``host`` wrote since its project last changed, then the purse.
+
+    The goal watch takes a new project after this count, so a changed key is the pick of the decision
+    before, and the excuse of its draw is the one noted then (Repeats.drawn). This decision may have drawn
+    again already.
 
     The goal watch writes a project's goal row as the project ends, so it is read at the next decision.
     The rows come first, since they were written before the purse rose. The first read only takes the
@@ -506,8 +529,11 @@ def look_picks(host, snapshot, repeats):
     if watch is None or not hasattr(store, 'reading'):
         return
     repeats.store = store
+    drawn, repeats.drawn = repeats.drawn, excused(host.policy)
     if repeats.after is not None and watch.key == repeats.key:
         return
+    # A read that failed comes here again for the same pick, which keeps the excuse of its own draw.
+    repeats.excuses.setdefault(watch.key, drawn)
     trusted = snapshot is not None and getattr(snapshot, 'valid', True) and getattr(snapshot, 'started', True)
     repeats.now = host.play_clock.frames
     after = repeats.reading(lambda db: last_progress_id(db) if repeats.after is None else repeats.read(db, repeats.after))
@@ -859,21 +885,21 @@ class Invariants:
                       f'{self.limits["idle_minutes"]:g} game minutes', found)
 
     def look_repeats(self, policy, found):
-        """Trip pick_repeat past its limit, unless the planner found the adventure finished (its finished
-        test, docs/design/finished-adventures.md section 2.e) or its last draw offered only filler, the same
-        state seen from the draw. Either is reported in place of a trip."""
-        picks, key = self.repeats.since
-        if not self.over('pick_repeat', picks):
+        """Trip pick_repeat once the picks with no excuse (Repeats.strikes) pass its limit. The draw that starts a
+        pick excuses it when the planner found the adventure finished (its finished test,
+        docs/design/finished-adventures.md section 2.e) or it offered only filler, the same state seen from the
+        draw. While the last draw holds either excuse, the count of every pick past the limit is reported."""
+        if not self.over('pick_repeat', self.repeats.since[0]):
             return
         collection = getattr(policy, 'collection', None)
         if getattr(collection, 'finished', False):
-            self.finished = [picks, key]
-            return
-        if getattr(collection, 'only_filler', False):
-            self.only_filler = [picks, key]
-            return
-        self.trip('pick_repeat', f'one {key} project was picked {picks} times since the last progress, more than '
-                  f'{self.limits["pick_repeat"]}', found)
+            self.finished = list(self.repeats.since)
+        elif getattr(collection, 'only_filler', False):
+            self.only_filler = list(self.repeats.since)
+        picks, key = self.repeats.strikes
+        if self.over('pick_repeat', picks):
+            self.trip('pick_repeat', f'one {key} project was picked {picks} times since the last progress, more than '
+                      f'{self.limits["pick_repeat"]}', found)
 
     def look_egg(self, policy, snapshot, found):
         """Count a battle the training walk begins (its goal owns the lead as 'train', Goal.lead) while the
