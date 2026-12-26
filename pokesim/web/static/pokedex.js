@@ -126,19 +126,143 @@ function chip(step, direction) {
     <span><span class="micro">${direction}</span><strong>${esc(step.name)}</strong><small>${esc(step.label)}</small></span></button>`
 }
 
-function placeLine(place) {
-  const extra = [place.level_range, place.rod ? `${place.rod}` : null,
-                 place.gives ? `Trade a ${place.gives}` : null, place.item ? `From the ${place.item}` : null,
-                 place.detail || null]
-  return `<li><span class="tag place-method ${esc(place.method)}">${esc(place.method_label)}</span>
-    <strong>${esc(place.map_name)}</strong><small>${extra.filter(Boolean).map(esc).join(', ')}</small></li>`
+const STAT_LABELS = {'Special Attack': 'Sp. Atk', 'Special Defense': 'Sp. Def'}
+const DAY_TIMES = ['morning', 'day', 'night']
+// A long list opens with this many places, or fewer when they pass this many lines.
+const PLACES_SHOWN = 8
+const PLACE_LINES = 24
+
+// The server sends one row for each place, method and time. A place is one entry here: under each
+// method, rows that say the same share a line and only their times add up.
+function placesOf(locations) {
+  const places = new Map()
+  for (const row of locations) {
+    const key = JSON.stringify([row.map ?? null, row.map_name])
+    // A gift or a trade has no chance, because it is certain, so it goes first.
+    if (!places.has(key)) places.set(key, {name: row.map_name, best: 0, methods: new Map()})
+    const place = places.get(key)
+    place.best = Math.max(place.best, row.chance ?? 101)
+    if (!place.methods.has(row.method_label)) place.methods.set(row.method_label, {method: row.method, label: row.method_label, lines: new Map()})
+    const lines = place.methods.get(row.method_label).lines
+    const named = (row.time || 'any').split('/')
+    const times = named[0] === 'any' ? DAY_TIMES : named.filter(time => DAY_TIMES.includes(time))
+    // Gen II levels end with the time and the chance, which have fields of their own.
+    const ending = row.time ? `, ${row.time}, ${row.chance}%` : ''
+    const levels = ending && row.level_range?.endsWith(ending) ? row.level_range.slice(0, -ending.length) : row.level_range
+    // "rare trees" is a condition, not a time of day, so it stays a fact of its own.
+    const before = [row.rod, levels].filter(Boolean)
+    const after = [times.length ? null : row.time, row.gives ? `Trade a ${row.gives}` : null, row.item ? `From the ${row.item}` : null, row.detail].filter(Boolean)
+    const facts = JSON.stringify([before, row.chance, after])
+    if (!lines.has(facts)) lines.set(facts, {before, chance: row.chance, after, times: new Set()})
+    times.forEach(time => lines.get(facts).times.add(time))
+  }
+  for (const place of places.values()) for (const method of place.methods.values()) method.lines = lineTexts(method.lines.values())
+  return [...places.values()].sort((a, b) => b.best - a.best)
+}
+
+// Two chances at the same levels and times are two slots of one place, so they share a line.
+function lineTexts(lines) {
+  const merged = new Map()
+  for (const {before, chance, after, times} of lines) {
+    const ending = [...after, ...(times.size < DAY_TIMES.length ? DAY_TIMES.filter(time => times.has(time)) : [])]
+    const key = JSON.stringify([before, ending])
+    if (!merged.has(key)) merged.set(key, {before, chances: [], ending})
+    if (Number.isFinite(chance)) merged.get(key).chances.push(`${chance}%`)
+  }
+  return [...merged.values()].map(({before, chances, ending}) => [...before, chances.join(' and '), ...ending].filter(Boolean).join(', ')).filter(Boolean)
+}
+
+function placeEntry(place) {
+  return `<li><strong>${esc(place.name)}</strong>${[...place.methods.values()].map(({method, label, lines}) =>
+    `<span class="tag place-method ${esc(method)}">${esc(label)}</span><span class="place-facts">${lines.map(text => `<small>${esc(text)}</small>`).join('')}</span>`).join('')}</li>`
+}
+
+// Whether the long list of places is open. It lasts until another species or the popup's end.
+let placesOpen = false
+const placesKeyText = total => placesOpen ? 'Show fewer places' : `Show all ${total} places`
+function placesList(places) {
+  const list = (rows, extra = '') => `<ul class="place-list"${extra}>${rows.map(placeEntry).join('')}</ul>`
+  const lines = shown => places.slice(0, shown).reduce((sum, {methods}) => [...methods.values()].reduce((total, method) => total + method.lines.length, sum), 0)
+  // Pairs, because a wide list sets them two abreast.
+  let shown = PLACES_SHOWN
+  while (shown > 4 && lines(shown) > PLACE_LINES) shown -= 2
+  if (places.length <= shown) return list(places)
+  // The key sits above what it opens, so it never moves under the pointer or out of view.
+  return `${list(places.slice(0, shown))}<div class="places-more"><button type="button" class="key" id="show-places" data-total="${places.length}" aria-expanded="${placesOpen}" aria-controls="more-places">${placesKeyText(places.length)}</button></div>${list(places.slice(shown),` id="more-places"${placesOpen ? '' : ' hidden'}`)}`
+}
+
+function togglePlaces(key) {
+  placesOpen = !placesOpen
+  key.setAttribute('aria-expanded', String(placesOpen))
+  key.textContent = placesKeyText(key.dataset.total)
+  $('#more-places').hidden = !placesOpen
+}
+
+// "Where to look" lists the wild places, so here they are one line with their number. A planned one keeps its name.
+function sourceRows(sources) {
+  const counted = source => source.kind === 'wild' && source.label === 'Wild encounter' && !source.planned
+  // The detail reads "Place, method (times)", and a place can hold a comma itself.
+  const names = new Set(sources.filter(counted).map(({detail}) => String(detail || '').replace(/ \([^)]*\)$/, '').replace(/, [^,]*$/, '')))
+  const first = sources.find(counted)
+  return sources.filter(source => source === first || !counted(source))
+    .map(source => source === first ? {...source, detail: `${names.size} place${names.size === 1 ? '' : 's'}`} : source)
 }
 
 function sourceLine(source) {
   const flag = source.planned ? '<span class="tag tag--signal">Planned</span>' : source.external ? '<span class="tag">Outside this cartridge</span>' : ''
   return `<li><span class="tag place-method ${esc(source.kind)}">${esc(source.kind.replace(/_/g, ' '))}</span>
-    <strong>${esc(source.label)} ${flag}</strong><small>${esc(source.detail || '')}</small></li>`
+    <span class="place-facts"><strong>${esc(source.label)} ${flag}</strong><small>${esc(source.detail || '')}</small></span></li>`
 }
+
+// Where each card goes: 0 left, 1 right, 2 the whole row below. It takes the two columns that end
+// closest together, and a card leaves its usual side or its column only when that helps.
+function arrange(cards) {
+  let best = null
+  for (let code = 0; code < 3 ** cards.length; code++) {
+    const spots = cards.map((_, i) => Math.floor(code / 3 ** i) % 3)
+    if (cards.some((card, i) => card.wide && spots[i] !== 2)) continue
+    if (spots.includes(0) !== spots.includes(1)) continue
+    const end = side => cards.reduce((sum, card, i) => sum + (spots[i] === side ? card.height : 0), 0)
+    // One item across the whole row leaves half of it bare. Of two equal swaps, the later card moves.
+    const cost = Math.abs(end(0) - end(1)) + cards.reduce((sum, card, i) => sum + (card.wide || spots[i] === card.home ? 0
+      : spots[i] < 2 ? 20 - i : card.items > 1 ? 40 : 90), 0)
+    if (!best || cost < best.cost) best = {cost, spots}
+  }
+  return best.spots
+}
+
+const CARD_SIDES = {copies: 0, sources: 0, family: 0, base: 1, places: 0}
+const twoColumns = globalThis.matchMedia?.('(min-width: 641px)')
+function layOutCards() {
+  const grid = $('#detail-body .pc-detail-grid')
+  const found = new Map([...(grid?.querySelectorAll('.pc-card') || [])].map(card => [card.className.match(/pc-card-(\w+)/)[1], card]))
+  if (!found.size) return
+  // Moving a card takes the focus from a key inside it.
+  const focused = document.activeElement
+  const names = Object.keys(CARD_SIDES).filter(name => found.has(name))
+  // One flat list in reading order first: the whole layout on a phone, and what the heights are read from.
+  grid.replaceChildren(...names.map(name => found.get(name)), found.get('learns'))
+  for (const name of names) found.get(name).classList.remove('pc-card--wide')
+  if (twoColumns?.matches) {
+    const spots = arrange(names.map(name => {
+      const card = found.get(name)
+      return {name, height: card.offsetHeight, home: CARD_SIDES[name], wide: Boolean(card.querySelector('#show-places')),
+        items: name === 'base' ? 2 : card.querySelectorAll('li, .evo-chip').length}
+    }))
+    const columns = [0, 1].map(side => names.filter((_, i) => spots[i] === side)).filter(column => column.length).map(column => {
+      const node = document.createElement('div')
+      node.className = 'dex-column'
+      node.append(...column.map(name => found.get(name)))
+      return node
+    })
+    const wide = names.filter((_, i) => spots[i] === 2)
+    for (const name of wide) found.get(name).classList.add('pc-card--wide')
+    const cards = list => list.map(name => found.get(name))
+    grid.replaceChildren(...cards(wide.filter(name => name === 'copies')), ...columns, ...cards(wide.filter(name => name !== 'copies')), found.get('learns'))
+  }
+  if (focused !== document.activeElement && grid.contains(focused)) focused.focus({preventScroll: true})
+}
+twoColumns?.addEventListener('change', layOutCards)
 
 function renderDetail(dex, refresh = false) {
   const entry = byDex.get(dex)
@@ -146,6 +270,8 @@ function renderDetail(dex, refresh = false) {
   if (openDex === null) detailTrigger = document.activeElement
   const dialog = $('#detail')
   const previousScroll = dialog.scrollTop
+  const onPlacesKey = document.activeElement?.id === 'show-places'
+  if (openDex !== dex) placesOpen = false
   openDex = dex
   const state = record(dex)
   const project = plan.get(dex)
@@ -157,41 +283,40 @@ function renderDetail(dex, refresh = false) {
   const pcCount = copies.filter(copy => copy.where.startsWith('Box ')).length
   const dayCareCount = copies.filter(copy => copy.box === 'daycare').length
   const moves = entry.moves.map((move) => `<tr><td>${move.level ? `Lv. ${move.level}` : 'Start'}</td><td>${esc(move.name)}</td>
-    <td>${typeTags([move.type])}</td><td>${move.power || 'N/A'}</td><td>${move.accuracy ?? 'N/A'}%</td><td>${move.pp ?? 'N/A'}</td></tr>`).join('')
+    <td>${typeTags([move.type])}</td><td>${move.power || 'N/A'}</td><td>${move.accuracy ? `${move.accuracy}%` : 'N/A'}</td><td>${move.pp ?? 'N/A'}</td></tr>`).join('')
   const card = MonGrid.detailCard
   const cell = (label, value) => `<div class="pc-sum pc-readout"><dt class="micro">${label}</dt><dd>${value}</dd></div>`
-  // Side by side on a wide screen: where it comes from, and its base stats. The rest is full width below.
-  const origin = [
-    copies.length ? card('copies', 'With you right now', '', `<ul class="copy-list">${copies.map((copy, index) => copyRow(copy, index, entry)).join('')}</ul>`) : '',
-    project?.sources?.length ? card('sources', 'How the sim gets it', '', `<ul class="place-list source-list">${project.sources.map(sourceLine).join('')}</ul>`) : '',
-    entry.evolves_from.length || entry.evolves_to.length ? card('family', 'Family', '', `<div class="dex-card-body evo-row">${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div>`) : '',
-  ].join('')
+  const fact = (label, value) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`
+  // In reading order. layOutCards puts them side by side on a wide screen.
   const cards = [
-    origin ? `<div class="dex-column">${origin}</div>` : '',
-    card('base', 'Base stats', `<span class="pc-card-note">Total ${entry.total}</span>`, `<div class="dex-card-body">${Object.entries(entry.stats).map(([label, value]) => statRow(label, value)).join('')}
-      <p class="detail-meta">${dexTotal === 251 ? 'Separate Special Attack and Special Defense' : 'Generation I shares one Special stat'}</p>
-      <p class="detail-meta">Catch rate ${entry.catch_rate} of 255, ${esc(entry.growth)} level curve${entry.hms.length ? `, Field moves: ${entry.hms.map(esc).join(', ')}` : ''}</p></div>`),
-    card('places', 'Where to look', '', entry.locations.length ? `<ul class="place-list">${entry.locations.map(placeLine).join('')}</ul>`
+    copies.length ? card('copies', 'With you right now', '', `<ul class="copy-list">${copies.map((copy, index) => copyRow(copy, index, entry)).join('')}</ul>`) : '',
+    project?.sources?.length ? card('sources', 'How the sim gets it', '', `<ul class="place-list source-list">${sourceRows(project.sources).map(sourceLine).join('')}</ul>`) : '',
+    entry.evolves_from.length || entry.evolves_to.length ? card('family', 'Family', '', `<div class="dex-card-body evo-row">${entry.evolves_from.map((step) => chip(step, 'Evolves from')).join('')}${entry.evolves_to.map((step) => chip(step, 'Evolves into')).join('')}</div>`) : '',
+    card('base', 'Base stats', `<span class="pc-card-note">Total ${entry.total}</span>`, `<div class="dex-card-body"><div class="stat-rows">${Object.entries(entry.stats).map(([label, value]) => statRow(STAT_LABELS[label] || label, value)).join('')}</div>
+      <dl class="pc-facts">${fact('Catch rate', `${entry.catch_rate} of 255`)}${fact('Level curve', entry.growth)}${entry.hms.length ? fact('Field moves', entry.hms.join(', ')) : ''}</dl></div>`),
+    card('places', 'Where to look', '', entry.locations.length ? placesList(placesOf(entry.locations))
       : '<p class="detail-meta pc-card-empty">No encounters in this version. Evolution, a trade, or another cartridge is the way in.</p>'),
     card('learns', 'Moves it learns on its own', '', `<div class="move-scroll" tabindex="0" role="region" aria-label="Moves it learns on its own"><table class="move-table"><thead><tr><th>When</th><th>Move</th><th>Type</th><th>Power</th><th>Acc.</th><th>PP</th></tr></thead><tbody>${moves}</tbody></table></div>`),
-    Object.keys(entry.links).length ? card('links', 'Read more', '', `<div class="dex-card-body link-row">
-      <a class="key" href="${esc(entry.links.bulbapedia)}" target="_blank" rel="noreferrer">Bulbapedia</a>
-      <a class="key" href="${esc(entry.links.serebii)}" target="_blank" rel="noreferrer">Serebii</a>
-      <a class="key" href="${esc(entry.links.wikipedia)}" target="_blank" rel="noreferrer">Wikipedia</a></div>`) : '',
   ]
+  const links = Object.keys(entry.links).length ? `<nav class="pc-detail-links dex-links" aria-label="Read more"><span class="micro" aria-hidden="true">Read more</span>
+    <a class="key" href="${esc(entry.links.bulbapedia)}" target="_blank" rel="noreferrer">Bulbapedia</a>
+    <a class="key" href="${esc(entry.links.serebii)}" target="_blank" rel="noreferrer">Serebii</a>
+    <a class="key" href="${esc(entry.links.wikipedia)}" target="_blank" rel="noreferrer">Wikipedia</a></nav>` : ''
   $('#detail-body').innerHTML = `
     <div class="pc-detail-head"><div class="plate plate--bay ${PokemonTypes.portraitClass(entry.types)}"><img src="${PokeSim.sprite(dex)}" alt="${esc(entry.name)}" width="56" height="56"></div>
       <div class="pc-detail-id"><p class="micro">No. ${num(dex)}</p><h2 id="detail-name">${esc(entry.name)}</h2>
         <p class="pc-detail-line"><i class="lamp"${RECORD_LAMPS[state] ? ` data-on="${RECORD_LAMPS[state]}"` : ''} aria-hidden="true"></i> ${RECORD_LABELS[state]}${entry.dex === hunting ? ', current expedition' : ''}</p></div>
       <div class="pc-tags pc-detail-tags"><span class="type-tags">${typeTags(entry.types)}</span>${milestoneBadges(dex)}</div></div>
     <div class="pc-detail-summary"><dl class="pc-readouts">${cell('Catches and gifts', caughtCount(dex) ?? 'Unavailable')}${cell('Held', copies.length)}${cell('Party', partyCount)}${cell('PC', pcCount)}${dayCareCount ? cell('Day Care', dayCareCount) : ''}</dl></div>
-    <p class="detail-meta dex-tracking">${esc(trackingNote())}</p>
+    ${catches?.complete_history && catchesAvailable() ? '' : `<p class="detail-meta dex-tracking">${esc(trackingNote())}</p>`}
     ${project && state !== 'caught' ? `<p class="plan-note"><b>${esc(PLAN_LABELS[project.status] || 'Status')}</b> ${esc(project.reason || '')}</p>` : ''}
-    <div class="pc-detail-grid">${cards.join('')}</div>`
+    <div class="pc-detail-grid">${cards.join('')}</div>${links}`
   $('#dex-in-pc').href = `${PokeSim.base}/pc?scope=all&q=%23${num(dex)}&sort=power&order=desc`
   if (!refresh && !dialog.open) dialog.showModal()
+  layOutCards()
   fitSprites($('#detail-body'))
   dialog.scrollTop = refresh ? previousScroll : 0
+  if (onPlacesKey && refresh) $('#show-places')?.focus({preventScroll: true})
   // Drawing again can take away the key that had focus, such as a family member's.
   if (document.activeElement === document.body) $('#close-detail').focus({preventScroll: true})
   history.replaceState(null, '', `#${num(dex)}`)
@@ -401,6 +526,8 @@ async function refreshStatus(pending = fetchStatus(), saved = false) {
 document.addEventListener('click', (event) => {
   const row = event.target.closest('[data-copy]')
   if (row) return openCopy(Number(row.dataset.copy))
+  const places = event.target.closest('#show-places')
+  if (places) return togglePlaces(places)
   const card = event.target.closest('[data-dex]')
   if (card && card.dataset.dex) renderDetail(Number(card.dataset.dex))
 })

@@ -105,26 +105,113 @@ def test_where_to_look_shows_the_detail_of_a_gift_or_prize(page, game):
 def test_the_entry_leaves_no_empty_column(page, game):
     url, _, _, _ = game
     page.set_viewport_size({'width': 1440, 'height': 1000})
-    boxes = """() => Object.fromEntries([...document.querySelectorAll('#detail-body .pc-detail-grid > *')].map(card => {
-        const box = card.getBoundingClientRect()
-        return [card.className.split(' ').pop(), {top: box.top, left: box.left, width: box.width}]}))"""
+    layout = """() => {
+        const grid = document.querySelector('#detail-body .pc-detail-grid')
+        const columns = [...grid.querySelectorAll('.dex-column')]
+        const body = document.querySelector('.pc-card-base .dex-card-body')
+        return {ends: columns.map(column => column.lastElementChild.getBoundingClientRect().bottom),
+            tops: columns.map(column => column.getBoundingClientRect().top),
+            loose: [...grid.children].filter(card => !card.matches('.dex-column'))
+                .map(card => grid.clientWidth - card.getBoundingClientRect().width),
+            order: [...grid.querySelectorAll('.pc-card')].map(card => card.className.match(/pc-card-(\\w+)/)[1]),
+            stretch: body.parentElement.clientHeight - body.previousElementSibling.offsetHeight - body.offsetHeight}}"""
     page.goto(url + '/pokedex#001')
     expect(page.locator('#detail-body .copy-open').first).to_be_visible()
-    cards = page.evaluate(boxes)
-    assert list(cards) == ['dex-column', 'pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
-    assert cards['dex-column']['top'] == cards['pc-card-base']['top']
-    assert cards['dex-column']['left'] < cards['pc-card-base']['left']
-    full = cards['pc-card-places']['width']
-    assert cards['pc-card-base']['width'] < full / 2
-    assert cards['pc-card-learns']['width'] == cards['pc-card-links']['width'] == full
+    # With copies and a family, a family alone, and nothing but stats and places.
+    for name in ['Bulbasaur', 'Ivysaur', 'Tauros']:
+        if name != 'Bulbasaur':
+            page.keyboard.press('Escape')
+            page.locator('.dex-card', has_text=name).click()
+        expect(page.locator('#detail-name')).to_have_text(name)
+        found = page.evaluate(layout)
+        assert len(found['ends']) in (0, 2), name
+        if found['ends']:
+            assert found['tops'][0] == found['tops'][1], name
+            assert abs(found['ends'][0] - found['ends'][1]) <= 100, name
+        # A card outside the two columns takes the whole row, less the popup's side padding.
+        assert max(found['loose']) <= 32, name
+        assert abs(found['stretch']) <= 1, name
+        assert found['order'][-1] == 'learns', name
 
-    # Tauros has no family, and with no copy and no plan nothing goes beside its stats.
+    # A phone has one column, in reading order.
     page.keyboard.press('Escape')
-    page.locator('.dex-card[data-dex="128"]').click()
-    expect(page.locator('#detail-name')).to_have_text('Tauros')
-    cards = page.evaluate(boxes)
-    assert list(cards) == ['pc-card-base', 'pc-card-places', 'pc-card-learns', 'pc-card-links']
-    assert cards['pc-card-base']['width'] == full
+    page.locator('.dex-card[data-dex="1"]').click()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    expect(page.locator('#detail-body .dex-column')).to_have_count(0)
+    assert page.evaluate(layout)['order'] == ['copies', 'family', 'base', 'places', 'learns']
+
+
+def test_the_links_are_one_small_row_at_the_house_key_size(page, game):
+    url, _, _, _ = game
+    page.goto(url + '/pokedex#001')
+    links = page.locator('#detail-body .dex-links .key')
+    expect(links).to_have_count(3)
+    boxes = links.evaluate_all('keys => keys.map(key => key.getBoundingClientRect().toJSON())')
+    assert {box['height'] for box in boxes} == {page.locator('#next-mon').bounding_box()['height']}
+    assert len({box['top'] for box in boxes}) == 1
+    expect(page.locator('#detail-body .pc-card-links')).to_have_count(0)
+
+
+@pytest.mark.parametrize('width,columns', [(1280, 2), (390, 1), (320, 1)])
+def test_show_all_places_opens_by_keyboard_and_stays_open_through_a_live_refresh(page, game, width, columns):
+    url, _, _, _ = game
+    sightings = []
+
+    def with_places(route):
+        body = route.fetch().json()
+        body['entries'][1]['locations'] = [
+            {'map': i, 'map_name': f'Mount Mortar {i}F Outside', 'method': 'fish', 'method_label': 'Fishing',
+             'rod': rod, 'time': time, 'chance': 30 - i, 'level_range': f'Lv. 10, {time}, {30 - i}%'}
+            for i in range(20) for rod, time in (('Old Rod', 'any'), ('Good Rod', 'morning/day'), ('Good Rod', 'night'))]
+        route.fulfill(json=body)
+
+    def with_sightings(route):
+        body = route.fetch().json()
+        body['shiny'] = {**(body.get('shiny') or {}), 'seen_species': list(sightings)}
+        route.fulfill(json=body)
+
+    page.set_viewport_size({'width': width, 'height': 900})
+    page.clock.install()
+    page.route(re.compile(r'/api/pokedex(\?|$)'), with_places)
+    page.route(re.compile(r'/api/pokedex/status(\?|$)'), with_sightings)
+    page.goto(url + '/pokedex#002')
+    places = page.locator('#detail-body .pc-card-places li:visible')
+    key = page.locator('#show-places')
+    expect(places).to_have_count(8)
+    expect(key).to_have_text('Show all 20 places')
+    expect(key).to_have_attribute('aria-expanded', 'false')
+    # Names line up in each column, and so do the stamps under them.
+    for selector in ('strong', '.tag'):
+        lefts = page.locator(f'#detail-body .pc-card-places li:visible {selector}').evaluate_all(
+            'nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left))')
+        assert len(set(lefts)) == columns, selector
+    assert page.locator('#detail').evaluate('node => node.scrollWidth - node.clientWidth') == 0
+
+    key.focus()
+    before = key.bounding_box()['y']
+    page.keyboard.press('Enter')
+    expect(places).to_have_count(20)
+    expect(key).to_have_text('Show fewer places')
+    expect(key).to_have_attribute('aria-expanded', 'true')
+    expect(key).to_be_focused()
+    assert key.bounding_box()['y'] == before
+
+    sightings.append(2)
+    page.clock.fast_forward('00:13')
+    expect(page.locator('#detail-body .shiny-seen-badge')).to_be_visible()
+    expect(places).to_have_count(20)
+    expect(key).to_be_focused()
+    page.keyboard.press('Space')
+    expect(places).to_have_count(8)
+    expect(key).to_be_focused()
+
+    # Another species, or the popup opened again, starts with the short list.
+    page.keyboard.press('Enter')
+    expect(places).to_have_count(20)
+    page.keyboard.press('ArrowRight')
+    expect(page.locator('#detail-name')).to_have_text('Venusaur')
+    page.keyboard.press('ArrowLeft')
+    expect(places).to_have_count(8)
 
 
 def test_pokedex_detail_lists_how_the_sim_gets_a_species(page, game):
