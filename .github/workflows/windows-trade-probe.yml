@@ -38,7 +38,7 @@ jobs:
       - run: uv run --locked python tools/check_install.py prepare-data
       - name: The new tests
         continue-on-error: true
-        run: uv run --locked pytest -q --tb=short -n 0 tests/test_parent_watch.py --durations=5
+        run: uv run --locked pytest -v --tb=short -n 0 tests/test_parent_watch.py tests/test_pair_backoff.py --durations=5
       - name: Run the link worker with the demo cartridge
         shell: bash
         run: |
