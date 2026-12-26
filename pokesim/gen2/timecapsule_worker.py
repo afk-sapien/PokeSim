@@ -71,6 +71,9 @@ def run_session(plan, output_dir, progress=None, cancelled=None):
                 checked(sendable(listed(side, i == second), side.spec.party_slot, side.spec.selected_key),
                         'The selected individual is ambiguous')
         driver = CableDriver([classic], plan, cancelled=cancelled)
+        if progress:
+            # The Gen I game walks to the attendant and back alone, which takes minutes at a slow speed.
+            driver.preview = lambda phase, steps: progress({'phase': phase, 'steps': steps, 'sides': {}})
         driver.enter()
         classic.attach(1)
         modern.attach(2)

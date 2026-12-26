@@ -236,7 +236,8 @@ def failure_backoff(history, now=None):
     return out
 
 
-SESSION_FAILURES = ('Cable Club session failed', 'Cable Club session exceeded its deadline')
+SESSION_SILENT = 'Cable Club session stopped responding'
+SESSION_FAILURES = ('Cable Club session failed', 'Cable Club session exceeded its deadline', SESSION_SILENT)
 
 
 def pair_backoff(history, now=None):
@@ -350,6 +351,9 @@ class Coordinator:
         self.prepare_timeout = PREPARE_SECONDS
         self.prepare_poll = 1
         self.session_timeout = 960
+        # The longest a session may go without a progress report. Below normal speed the reports, and so
+        # this limit, stretch with it.
+        self.session_silence = 120
         self.display_species = None
         self.gen2_species = None
         self.display_cache = {}
@@ -543,6 +547,8 @@ class Coordinator:
         if FILE_FAILURE in error:
             return ('The link cable session could not read or write its working files, so it stopped. '
                     'Both adventures kept their Pokémon.')
+        if SESSION_SILENT in error:
+            return 'The trade stopped responding, so PokeSim ended it. Both adventures kept their Pokémon.'
         if ABNORMAL in error:
             return ('Gold, Silver or Crystal rejected the Pokémon from Red, Blue or Yellow as abnormal, '
                     'because its saved types do not match its species. Both adventures kept their Pokémon.')
@@ -950,6 +956,8 @@ class Coordinator:
         if not getattr(sys, 'frozen', False):
             env['PYTHONPATH'] = str(Path(__file__).parents[2]) + os.pathsep + env.get('PYTHONPATH', '')
         messages = deque(maxlen=100)
+        silence = self.session_silence / min(1, session_plan.get('speed') or 1)
+        reported = time.monotonic()
         with self.process_guard:
             if self.closed.is_set():
                 raise Refused('PokeSim is shutting down')
@@ -957,6 +965,7 @@ class Coordinator:
                                        stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)
             self.process = process
         def read():
+            nonlocal reported
             while line := process.stdout.readline(8193):
                 if len(line) > 8192:
                     continue
@@ -964,6 +973,8 @@ class Coordinator:
                 try:
                     progress = json.loads(line)
                     phase = progress.get('phase')
+                    if isinstance(phase, str):
+                        reported = time.monotonic()
                     for aid, preview in (progress.get('sides') or {}).items():
                         if aid not in row['plan']['participants'] or not isinstance(preview, dict) or 'preview_path' not in preview:
                             continue
@@ -990,6 +1001,8 @@ class Coordinator:
                     raise Refused('Cable Club session was cancelled')
                 if time.monotonic() >= deadline:
                     raise TimeoutError('Cable Club session exceeded its deadline')
+                if time.monotonic() - reported >= silence:
+                    raise TimeoutError(SESSION_SILENT)
                 self.closed.wait(0.2)
             reader.join(timeout=2)
             if process.returncode:
