@@ -59,6 +59,7 @@ and `summarize-soak`.
 | Tool | Purpose |
 | --- | --- |
 | `deploy_host.sh` | Deploy the image a passing image trial ran, or build one for a rollback, to the managed app on a Docker host |
+| `host_backups.py` | Keep the 2 newest backups on the Docker host and checked copies of the older ones on this machine |
 | `push_static.sh` | Put a pushed commit's pages and assets on the managed app in seconds, with no restart, or undo that |
 | `web_only.py` | Say whether two commits differ only in pages, for `push_static.sh` and for CI |
 | `image_trial.py` | Gate a deploy on 10 minutes of its image, 30 for a public release, as a container on a copy of a cold backup |
