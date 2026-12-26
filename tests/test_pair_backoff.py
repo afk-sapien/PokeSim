@@ -154,6 +154,48 @@ def test_a_cable_worker_that_outlives_its_kill_leaves_the_session_result(setup, 
     assert c.process is None
 
 
+REPORT = 'print(json.dumps({"phase": "connecting", "steps": 0}), flush=True)'
+
+
+@pytest.mark.parametrize('worker', [
+    'time.sleep(60)',
+    # What Windows showed: the session says nothing of its own, and only a library's lines arrive.
+    'while True: print("a warning", json.dumps({"level": "info"}), 7, flush=True); time.sleep(0.05)',
+    f'{REPORT}; time.sleep(60)',
+])
+def test_a_session_that_stops_reporting_frees_both_games_and_counts_as_failed(setup, monkeypatch, worker):  # noqa: F811
+    from pokesim.app import coordinator as module
+    popen = module.subprocess.Popen
+    monkeypatch.setattr(module.subprocess, 'Popen', lambda command, **kwargs: popen(
+        [sys.executable, '-c', f'import json, time\n{worker}'], **kwargs))
+    c = setup.coordinator
+    c._run_cable = lambda row, plan: Coordinator._run_cable(c, row, plan)
+    c.session_timeout, c.session_silence = 20, 1
+    started = time.monotonic()
+    done = c.execute(c.propose(setup.data)['id'])
+    assert time.monotonic() - started < 15
+    assert (done['phase'], done['error']) == ('aborted', 'Cable Club session stopped responding')
+    assert c.process is None
+    assert c._failure_reason(done) == (
+        'The trade stopped responding, so PokeSim ended it. Both adventures kept their Pokémon.')
+    now = 10_000
+    assert pair_backoff([row(now - 400, error=done['error']), row(now - 10, error=done['error'])], now)
+
+
+def test_a_session_that_keeps_reporting_runs_past_the_silence_limit(setup, monkeypatch):  # noqa: F811
+    from pokesim.app import coordinator as module
+    popen = module.subprocess.Popen
+    worker = ('import json, pathlib, sys, time\n'
+              f'for _ in range(35): {REPORT}; time.sleep(0.2)\n'
+              'out = pathlib.Path(sys.argv[1]); out.mkdir()\n'
+              '(out / "manifest.json").write_text(json.dumps({"status": "verified"}))\n')
+    monkeypatch.setattr(module.subprocess, 'Popen', lambda command, **kwargs: popen(
+        [sys.executable, '-c', worker, command[command.index('--out') + 1]], **kwargs))
+    c = setup.coordinator
+    c.session_silence = 5
+    assert Coordinator._run_cable(c, c.propose(setup.data), {}) == {'status': 'verified'}
+
+
 def test_closing_with_a_cable_worker_that_outlives_its_kill_still_ends_the_scheduler(setup, unkillable):  # noqa: F811
     c = setup.coordinator
     c.process = unkillable([])
