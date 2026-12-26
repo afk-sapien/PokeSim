@@ -216,12 +216,16 @@
 .dex-tracking { margin: var(--s2) var(--pad) 0; }
 .dex-column { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .dex-card-body { padding: var(--s3); }
-.dex-card-body .detail-meta { margin-top: var(--s2); }
-/* Base stats takes the full width when there is nothing to put beside it. */
-.pc-card-base:first-child, .pc-card-places, .pc-card-learns, .pc-card-links { grid-column: 1 / -1; }
-
-.link-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.link-row .key { font-size: var(--f-legend); }
+/* A card is as tall as what it holds. pokedex.js picks the side of each card and
+   gives a card the whole row when the two columns end closer without it. */
+.dex-detail .pc-detail-grid { align-items: start; }
+.pc-card--wide, .pc-card-learns { grid-column: 1 / -1; }
+.pc-card-base .dex-card-body { display: grid; gap: var(--s3); }
+.stat-rows { min-width: 0; }
+/* The third fact is a list of moves, so it takes a row of its own. */
+.dex-detail .pc-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dex-detail .pc-facts > :nth-child(3) { grid-column: 1 / -1; }
+.dex-links .micro { margin-right: var(--s1); }
 
 .plan-note {
   margin: var(--s3) var(--pad) 0;
@@ -265,9 +269,19 @@
 .copy-open:hover .copy-go, .copy-open:focus-visible .copy-go { color: var(--ink); }
 .copy-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .copy-open:active { box-shadow: var(--well-inset); }
-.place-list li { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
-.place-list .place-method { grid-row: span 2; align-self: center; }
+/* Every stamp in a list shares one column, so what follows them starts on one line. */
+.place-list { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--s3); }
+.place-list li { grid-template-columns: subgrid; grid-column: span 2; align-content: start; align-items: baseline; }
+.place-list:not(.source-list) strong { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.place-list .place-method { justify-self: start; }
+.place-facts { display: grid; gap: 2px; min-width: 0; }
+/* Two short facts share a line, and a long one keeps its own. */
+.place-list:not(.source-list) .place-facts { display: flex; flex-wrap: wrap; gap: 2px var(--s3); }
+.place-list:not(.source-list) .place-facts small { min-width: 132px; }
 .place-list small:empty { display: none; }
+.places-more { padding: var(--s2) var(--s3); border-block: var(--hair) solid var(--rule-faint); background: var(--panel-2); }
+.places-more:has(+ [hidden]) { border-bottom: 0; }
+.places-more .key { min-height: 32px; padding: 0 var(--s3); font-size: 14px; }
 
 /* Base stats: label, nineteen cells of ten, reading. One grid for all rows so
    the meters start and end on the same pixel. */
@@ -317,11 +331,20 @@
   color: var(--ink-3);
   text-align: left;
 }
-.move-table td { padding: var(--s2) var(--s3); border-top: var(--hair) solid var(--rule-faint); white-space: nowrap; }
+.move-table td { padding: var(--s1) var(--s3); border-top: var(--hair) solid var(--rule-faint); white-space: nowrap; }
 .move-table td:first-child, .move-table td:nth-child(n + 4) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .move-table td:nth-child(2) { color: var(--ink); font-weight: 600; }
 
 /* ---- responsive -------------------------------------------------------- */
+/* A card across the whole row sets its list, or its stats and facts, two abreast. */
+@media (min-width: 641px) {
+  .pc-card--wide .place-list { grid-template-columns: repeat(2, max-content minmax(0, 1fr)); }
+  .pc-card--wide .copy-list,
+  .pc-card--wide.pc-card-base .dex-card-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-card--wide .place-list li:nth-child(2),
+  .pc-card--wide .copy-list li:nth-child(2) { border-top: 0; }
+}
+
 @media (max-width: 1100px) {
   .bank { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .bank-cell { grid-column: span 2; }
@@ -355,7 +378,11 @@
   .dex-body { padding: var(--s2); }
   .card-counts { padding: var(--s2); }
 
-  .detail-hint { display: none; }
+  .detail-hint, .dex-links .micro { display: none; }
+  .places-more .key { width: 100%; min-height: 44px; }
+  /* The "Outside this cartridge" stamp needs the width, so the kind goes above the name. */
+  .source-list { grid-template-columns: minmax(0, 1fr); }
+  .source-list li { grid-column: 1; }
 }
 
 /* Two cards side by side on a 320px phone leave about 75px for the note, so

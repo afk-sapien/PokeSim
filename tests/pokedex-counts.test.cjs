@@ -92,8 +92,7 @@ test('new adventures with complete history identify the total as tracked from th
   await settle()
   assert.equal(view.element('#catch-tracking-note').textContent, 'Catches and gifts tracked from the start of this adventure.')
   view.context.renderDetail(25)
-  assert.match(view.element('#detail-body').innerHTML, /Catches and gifts tracked from the start of this adventure/)
-  assert.doesNotMatch(view.element('#detail-body').innerHTML, /Catches and gifts tracked since/)
+  assert.doesNotMatch(view.element('#detail-body').innerHTML, /Catches and gifts tracked/)
 })
 
 test('missing catch history is not inferred from the registered species or held copies', async () => {
