@@ -25,6 +25,9 @@
 ### Added
 
 - `storage.work_ram(memory)`, `storage.box_banks(memory)` and `gen1.bag_items(raw, capacity)`.
+- `romdata` reads `often_flees`, the species that flee on half their turns in Gold, Silver and Crystal.
+  It is empty for Red, Blue and Yellow. `GameData.canonical()` holds it too, so its bytes change for
+  every game.
 
 ## 0.14.3
 

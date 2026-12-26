@@ -1,5 +1,5 @@
-"""A wild catch target that leaves a battle uncaught while balls are still in the bag, logged as one line, the
-same for Red, Blue and Yellow as for Gold, Silver and Crystal.
+"""A wild catch target that leaves a battle uncaught when the bag held balls at its start, logged as one line,
+the same for Red, Blue and Yellow as for Gold, Silver and Crystal.
 
 The watch starts at the battle's first decision from a catch rule (Decision.catch). At the first step out of
 battle the line says how the battle ended (the target fainted, the battle was run from, or the target fled),
@@ -7,9 +7,9 @@ or 'limit' when the catch rule's ball limit gave the catch up first, however the
 that limit the battle meets the foe as any other wild foe, so a knockout there is no catch lost by mistake.
 In Gold, Silver and Crystal that limit is the ball floor (planning/throws.py). The foe's HP is the one read
 at the battle's last step. The line gives the hunt that met it, the balls thrown and the balls left by
-class. It never names the target. A catch, an empty bag and a lost battle log nothing, the loss read in the
-battle or at its first step out. A park battle and the
-Bug-Catching Contest throw their own balls, so neither is ever watched.
+class. It never names the target. A catch, a bag empty from the start and a lost battle log nothing, the
+loss read in the battle or at its first step out. A park battle and the Bug-Catching Contest throw their own
+balls, so neither is ever watched.
 
 A target the PC refuses (Collection.repeat_target, or the Gold, Silver and Crystal keep rule
 release.keeps_another) is told with the class of the refusal, the species and the roll, the met copy's DV
@@ -210,7 +210,7 @@ class CatchWatch:
 
     def observe(self, snapshot, mem):
         """Each step. Logs and returns the line once the watched battle has ended with its target uncaught
-        and a ball still in the bag, and returns None otherwise. Writes the refusal counts once the hunt
+        and a ball in the bag at its start, and returns None otherwise. Writes the refusal counts once the hunt
         they were counted under has ended."""
         if self.counts and abs(snapshot.frame - self.checked) >= TALLY_CHECK:
             self.checked = snapshot.frame
@@ -229,7 +229,7 @@ class CatchWatch:
             return None
         battle, self.battle = self.battle, None
         left = self.balls(snapshot)
-        if battle['wiped'] or held(snapshot) > battle['held'] or not any(left.values()):
+        if battle['wiped'] or held(snapshot) > battle['held'] or not battle['balls']:
             return None
         end = ('limit' if battle['limit'] else 'fainted' if battle['hp'] == 0
                else 'ran' if battle['last'] == 'run' else 'fled')

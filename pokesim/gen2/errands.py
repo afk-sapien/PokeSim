@@ -284,6 +284,7 @@ class Shop(Errand):
         choices = []
         for priority, (key, names, amount) in enumerate(requests):
             reserve = ledger.buy_reserve(policy, snapshot, key)
+            least = ledger.EARLY_LEAST if key == 'early_balls' else 1
             for mid, entry in data.maps.items():
                 if entry['region'] != policy.travel_region(snapshot) or not entry['shops']:
                     continue
@@ -304,7 +305,7 @@ class Shop(Errand):
                     # The purchase shortcut refuses an item the bag has no entry for, so none is chosen.
                     item = next((data.items[name] for name in names
                                  if data.items[name] in shop['items']
-                                 and data.item_attributes[data.items[name]]['price'] <= snapshot.money - reserve
+                                 and data.item_attributes[data.items[name]]['price'] * least <= snapshot.money - reserve
                                  and ledger.fits(data, snapshot, data.items[name])), None)
                     if (item and self.held and key in ledger.BALL_ROWS and self.location != (mid, shop['script'], item)
                             and (snapshot.money - max(reserve, ledger.BREEDING_FUNDS))
@@ -334,8 +335,8 @@ class Shop(Errand):
             self.location = (mid, script, item)
             self.purchase = (item, min(amount, count))
             # Only the breeding funds hold more than the reservations (ledger.held_money). A ball buy they do
-            # not cut ends the hold.
-            if key in ledger.BALL_ROWS:
+            # not cut ends the hold. An early refill is never short of its floor, so it leaves the hold as it is.
+            if key in ledger.BALL_ROWS and key != 'early_balls':
                 self.held = count < amount and (snapshot.money - ledger.held_money(data, snapshot, key)) // price > count
         return policy.person(snapshot, 'buy_balls', 'Restock adventure supplies', data.maps[mid]['constant'], script), buy
 

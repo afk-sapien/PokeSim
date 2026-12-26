@@ -102,11 +102,14 @@ def gen2_cartridge():
     rom.set_word(map_groups, rom.put(headers))
     rom.set_word(map_groups + 2, rom.put([0] * 8 + [1]))
     map_groups_end = rom.at
+    # The next list, of the species that always flee, starts right after the end byte.
+    often_flees = rom.put([2, 0xFF, 1, 0xFF])
     found = Layout('gold', 2, base_stats=base_stats, species_count=2, names=names, evos_moves=evos_moves,
                    tm_moves=tm_moves, tm_count=60, wild=(('johto_grass', grass), ('johto_water', water)),
                    trainers=trainers, trainer_classes=3, trainers_end=trainers_end, starters=((starter, starter),),
                    fish_groups=fish_groups, fish_group_count=1, time_fish_groups=time_fish_groups,
-                   map_groups=map_groups, map_group_count=2, map_groups_end=map_groups_end)
+                   map_groups=map_groups, map_group_count=2, map_groups_end=map_groups_end,
+                   often_flees=often_flees)
     return bytes(rom.data), found
 
 
@@ -137,6 +140,7 @@ def test_gen1_tables(red):
     assert red.encounters['grass:0']['slots'][:2] == [[3, 1], [4, 2]]
     assert red.encounters['water:1'] == {'kind': 'water', 'map': 1, 'rate': 5, 'slots': [[20, 2]] * gen1.SLOTS}
     assert red.starters == [1]
+    assert red.often_flees == []
 
 
 def test_gen1_trainers_skip_classes_without_parties(red):
@@ -168,6 +172,7 @@ def test_gen2_tables(gold):
     assert '2:1' not in gold.trainers
     assert gold.trainers['3:1']['party'] == [{'level': 30, 'species': 2, 'item': 4}]
     assert gold.starters == [2]
+    assert gold.often_flees == [2]
 
 
 def test_gen1_fishing(red):

@@ -130,6 +130,9 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.rescue = deque()
         # Why the wild shiny in this battle cannot be caught, read by the emulator for its notice.
         self.shiny_missed = None
+        # Whether the wild shiny of the last decision can end the battle itself, read by the emulator for the
+        # same notice after the decision's reads are gone.
+        self.shiny_can_leave = False
         # Run menu presses so far, read by the emulator to tell a run from a foe that left on its own.
         self.runs = 0
         # The catch lines of a wild battle (policies/catch_watch.py). Never saved.
@@ -333,6 +336,7 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def _step(self, snapshot, memory, sp=None):
         self.memory, self.sp = memory, sp
         self.reads = Reads(memory, self.data.game)
+        self.shiny_can_leave = self.wild_shiny(snapshot) and self.foe_can_leave(self.reads.battle, self.reads.enemy)
         self.decisions += 1
         from ..release import team_keys
         self.visit_team.observe(snapshot.map, team_keys(snapshot.party))

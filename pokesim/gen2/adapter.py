@@ -16,13 +16,17 @@ def new_history():
 
 
 def cartridge_game_data(rom, game, data_root):
-    """The game data a run of ``game`` plays with, its encounter rows and boss parties read from the cartridge."""
-    from ..planning.cost import gen2_cartridge_rows
+    """The game data a run of ``game`` plays with. Its encounter rows, boss parties and often fleeing species
+    are read from the cartridge."""
+    from ..planning.cost import game_data, gen2_cartridge_rows
     from .data import GameData
     from .readiness import boss_parties
     data = GameData.load(data_root, game)
     data.encounters = gen2_cartridge_rows(rom, game, data.encounters)
     data.boss_parties = boss_parties(rom, game)
+    tables = game_data(rom, game)
+    if tables is not None:
+        data.often_flees = frozenset(tables.often_flees)
     return data
 
 

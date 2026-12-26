@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from ...planning.ledger import LEARN_KEPT
 from ...planning.stance import FLEE, FLEE_TRIES, STORY, Encounter, stance
+from ...planning.throws import SLEEP_OR_FREEZE
 from ...runtime.policy import Action
 from pokecore.gen2.battle_power import CHARGING, HITS, NO_DIRECT_DAMAGE, fixed_damage, move_power
 from pokecore.gen2.screens import ScreenText, mask_roster
@@ -175,9 +176,9 @@ class BattlePart:
         # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
         self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
                              if shiny and not catch and not snapshot.bug_contest else None)
-        # A catch target other than a legendary whose foe can end the battle on its own turn, by leaving or
-        # by knocking itself out, gets a ball first, since a weakening hit, a switch or a status move each
-        # gives it that turn.
+        # A catch target other than a legendary that can end the battle on its own turn, by fleeing, by a
+        # move or by knocking itself out, gets a ball first, since a weakening hit, a switch or a status
+        # move each gives it that turn. The roaming beasts have their own rule in capture_move.
         leaves = catch and catch_species not in LEGENDARY_DEX and (self.foe_can_leave(battle, enemy) or enemy is not None and any(
             self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER for move in enemy.moves if move))
         weaken = self.capture_move(snapshot) if catch and not leaves else None
@@ -392,9 +393,15 @@ class BattlePart:
         return getattr(snapshot, 'in_battle', 0) == 1 and bool(getattr(snapshot, 'enemy_shiny', False))
 
     def foe_can_leave(self, battle, enemy):
-        """Whether the wild foe knows a move that ends the battle on its own turn. The battle types that
-        forbid escape make those moves fail."""
-        return enemy is not None and battle.battle_type not in NO_ESCAPE and any(
+        """Whether the wild foe can end the battle on its own turn. Some species flee on half their turns,
+        unless they sleep, are frozen or are held by Mean Look or Spider Web. Others know a move that ends
+        it, which fails in the battle types that forbid escape."""
+        if enemy is None:
+            return False
+        if (enemy.species in self.data.often_flees and not enemy.status & SLEEP_OR_FREEZE
+                and not self.reads.player.holds_foe):
+            return True
+        return battle.battle_type not in NO_ESCAPE and any(
             self.data.moves.get(move, {}).get('effect') in LEAVING for move in enemy.moves if move)
 
     def shiny_miss_reason(self, snapshot, refused=False):

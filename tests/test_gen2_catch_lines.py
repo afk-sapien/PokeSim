@@ -1,6 +1,6 @@
 """Gold, Silver and Crystal log the same two catch lines as Red, Blue and Yellow, through the same watch
 (policies/catch_watch.py): a hunt's own target that the PC refuses, and a wild catch target that leaves
-the battle uncaught while balls are still in the bag."""
+the battle uncaught when the bag held balls at its start."""
 import logging
 from types import SimpleNamespace
 
@@ -98,6 +98,13 @@ def test_a_catch_target_that_leaves_uncaught_logs_how_it_ended_and_the_balls_lef
     assert line == ('A wild catch target left the battle uncaught: fainted, no hunt, 1 balls thrown, '
                     'balls left poke 0, great 0, ultra 19, master 0, apricorn 1')
     assert [record.getMessage() for record in caplog.records] == [line]
+
+
+def test_a_battle_that_empties_the_bag_logs_every_ball_thrown(data):
+    policy, mem = catching(data, [(data.items['ULTRA_BALL'], 20), (data.items['LEVEL_BALL'], 4)])
+    policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, []), mem)
+    assert policy.catch_watch.observe(wild(data, SENTRET, {RAIKOU}, [], in_battle=0), mem).endswith(
+        'no hunt, 24 balls thrown, balls left poke 0, great 0, ultra 0, master 0, apricorn 0')
 
 
 def test_a_run_and_the_ball_floor_keep_their_own_end_class(data, monkeypatch):
