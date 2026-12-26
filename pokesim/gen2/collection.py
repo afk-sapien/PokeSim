@@ -2018,6 +2018,23 @@ def patrol(policy, snapshot, Goal, label):
     return Goal('collection_idle', label, PATROL_MAP, x, y)
 
 
+def joined(regions, snapshot, mid, points):
+    """The ``points`` of ``mid`` in the region the route to them ends in, in their order.
+
+    A cave's floor outside its walls counts as an encounter tile too, and aiming there walks nowhere. Nothing
+    can be judged while the player is between tiles, so all of them stay until the player lands.
+    """
+    if regions.between(snapshot, True, True):
+        return points
+    route = regions.route(snapshot, mid, [point[:2] for point in points], cut=True, surf=True)
+    if route is None:
+        return []
+    # An empty route means the player is already in a region that has the tiles.
+    wanted = {route[-1][1][1]} if route else regions.memberships(snapshot.map, (snapshot.x, snapshot.y), True, True,
+                                                                 arrive=True)
+    return [point for point in points if wanted & regions.memberships(mid, point[:2], True, True)]
+
+
 def hunt(policy, snapshot, Goal, target=None, label=None):
     """Walk an encounter row. ``target`` is a postgame search, which ``label`` names, instead of the
     Pokédex hunt target. A postgame search that cannot go on ends and gives None."""
@@ -2042,7 +2059,8 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
             if (x, y) == (snapshot.x, snapshot.y) and method in {'grass', 'surf'}:
                 continue
             path = policy.nav.local(snapshot, [(x, y)], policy.memory, surf=True)
-            if path is not None:
+            # The steps leave a door on any side, the walk only by its own regions.
+            if path is not None and joined(policy.nav.regions, snapshot, mid, [(x, y, face)]):
                 visits = policy.nav.visits.get((mid, x, y), 0)
                 candidates.append((len(path), visits, x, y, face))
                 if len(candidates) >= 4:
@@ -2050,22 +2068,7 @@ def hunt(policy, snapshot, Goal, target=None, label=None):
         if candidates:
             _, _, x, y, face = min(candidates, key=lambda row: row[:4])
     if mid != snapshot.map or not candidates:
-        # Only a tile in a region the route reaches will do. A cave's floor outside its walls counts as an
-        # encounter tile too, and aiming there walks nowhere.
-        regions = policy.nav.regions
-        if regions.between(snapshot, True, True):
-            # Nothing can be judged until the player lands, so the walk aims at the first tile for now.
-            point = points[0]
-        else:
-            route = regions.route(snapshot, mid, [point[:2] for point in points], cut=True, surf=True)
-            if route:
-                wanted = {route[-1][1][1]}
-            elif route is None:
-                wanted = set()
-            else:
-                # Already in a region that has the tiles.
-                wanted = regions.memberships(snapshot.map, (snapshot.x, snapshot.y), True, True, arrive=True)
-            point = next((point for point in points if wanted & regions.memberships(mid, point[:2], True, True)), None)
+        point = next(iter(joined(policy.nav.regions, snapshot, mid, points)), None)
         if point is None:
             if postgame:
                 return unavailable(policy, snapshot, Goal)
