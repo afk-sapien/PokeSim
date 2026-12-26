@@ -286,32 +286,46 @@ def prepare(args):
     return 0
 
 
-def fetch(args):
-    """Copy the host's newest backup and its json into the soak's backups folder under a fixed partial name, check
-    the copy's sha256 against the host's, then give it its name, mark it as the soak's own and prune older copies.
-    A copy already there under that name is left as it is. Prints the copy's path last."""
-    def ssh(command):
-        return subprocess.run(['ssh', args.host, command], capture_output=True, text=True, check=True).stdout.strip()
+def _ssh(host, command):
+    return subprocess.run(['ssh', '-o', 'BatchMode=yes', host, command], capture_output=True, text=True, check=True).stdout.strip()
 
-    newest = ssh(f"cd '{args.folder}' && ls -t backups/*.tar.gz | grep -v '^backups/rewind-undo-' | head -1")
+
+def host_sha256(host, path):
+    return _ssh(host, f"sha256sum '{path}'").split()[0]
+
+
+def pull(host, source, names, to):
+    """Copy the files ``names`` of the host's folder ``source`` into ``to`` under fixed partial names, and check the
+    first one's sha256 against the host's. Returns that sha256 and the partial path of each name. The next pull
+    overwrites a partial copy that a failed one left."""
+    there = host_sha256(host, f'{source}/{names[0]}')
+    partials = {name: Path(to) / f'.fetch-partial{Path(name).suffix}' for name in names}
+    for name, partial in partials.items():
+        subprocess.run(['scp', '-o', 'BatchMode=yes', '-q', f'{host}:{source}/{name}', str(partial)], check=True)
+    if checksum(partials[names[0]]) != there:
+        raise SystemExit("fetch: the copy's sha256 differs from the host's")
+    return there, partials
+
+
+def fetch(args):
+    """Copy the host's newest backup and its json into the soak's backups folder, checked against the host's sha256,
+    then mark the copy as the soak's own and prune older copies. A copy already there under that name is left as it
+    is. Prints the copy's path last."""
+    newest = _ssh(args.host, f"cd '{args.folder}' && ls -t backups/*.tar.gz | grep -v '^backups/rewind-undo-' | head -1")
     if not newest:
         raise SystemExit('fetch: the host has no backup')
     backups = soak_root() / 'backups'
     backups.mkdir(parents=True, exist_ok=True)
-    copy, there = backups / Path(newest).name, ssh(f"sha256sum '{args.folder}/{newest}'").split()[0]
+    copy = backups / Path(newest).name
     if copy.exists():
-        if checksum(copy) != there:
+        if checksum(copy) != host_sha256(args.host, f'{args.folder}/{newest}'):
             raise SystemExit(f"fetch: {copy} is there and its sha256 differs from the host's, kept it")
         print(copy)
         return 0
-    # The next fetch overwrites a partial copy that a failed one left.
-    pairs = [(newest, '.fetch-partial.tar.gz'), (f'{newest.removesuffix(".tar.gz")}.json', '.fetch-partial.json')]
-    for source, partial in pairs:
-        subprocess.run(['scp', '-q', f'{args.host}:{args.folder}/{source}', str(backups / partial)], check=True)
-    if checksum(backups / pairs[0][1]) != there:
-        raise SystemExit("fetch: the copy's sha256 differs from the host's")
-    for source, partial in pairs:
-        (backups / partial).replace(backups / Path(source).name)
+    names = [copy.name, f'{copy.name.removesuffix(".tar.gz")}.json']
+    there, partials = pull(args.host, f'{args.folder}/backups', names, backups)
+    for name, partial in partials.items():
+        partial.replace(backups / name)
     hold(copy.with_name(f'{copy.name}.{MARKER}'), kind='backup', source=copy.name, sha256=there)
     prune('backup')
     print(copy)

@@ -311,13 +311,17 @@ a new app. `GET /api/v1/settings` tells an admin both commits: `app_revision` fo
 
 ### Deploying a commit to a hosted app
 
-A deploy has four steps, in this order:
+A deploy has five steps, in this order:
 
-1. Take a fresh cold backup of the app folder: stop the app, archive the folder and start it again.
-2. Run `tools/live_soak.py smoke` on the commit with inputs prepared from that backup (see
+1. Run `tools/deploy_host.sh --check-space` with the settings of step 5 and the `LIVE_SOAK_ROOT` of step 2. It
+   says at once whether the host, the folder of the older backups and the copy of step 2 have room, and changes
+   nothing in the app folder.
+2. Copy the host's newest backup here with `tools/live_soak.py fetch`. It lands in `LIVE_SOAK_ROOT` on this
+   machine, takes no space on the host and leaves the app running.
+3. Run `tools/live_soak.py smoke` on the commit with inputs prepared from that backup (see
    [testing](testing.md#live-soak-before-a-deploy)).
-3. Run the image trial on the commit and that backup, described below.
-4. Run `tools/deploy_host.sh`, then check the session endpoint at once, before the post-deploy watch.
+4. Run the image trial on the commit and that backup, described below.
+5. Run `tools/deploy_host.sh`, then check the session endpoint at once, before the post-deploy watch.
 
 `python3 tools/image_trial.py run --candidate <full commit sha> --backup <cold backup .tar.gz> --work <folder>`
 takes an empty folder, or one a failed trial left (it holds the trial's `commit` file), which it empties
@@ -338,7 +342,7 @@ The trial's known gaps against production: the trusted-proxy value is a placehol
 reverse proxy, and it boots in setup mode with no auth.sqlite. So the session check right after the
 switch, which must show the same accounts mode and sign-in methods as before, carries accounts mode.
 
-`DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> sh tools/deploy_host.sh <full commit sha>` ships the
+`DEPLOY_HOST=<ssh alias> DEPLOY_DIR=<app folder> BACKUP_COPIES=<folder here> sh tools/deploy_host.sh <full commit sha>` ships the
 image a passing trial under a day old ran, without building it again. It copies `app/` (without
 `app/backups` and the databases), `compose.yaml` and `.env` into `backups/` while the games play, stops
 the app, copies what changed and every database, and starts the new image. Once the smoke check passes, it archives
@@ -399,9 +403,26 @@ deploy's line in `deploy.log`:
 
 Each backup has a
 json file beside it that names the image that wrote its data, the one running before the
-deploy. Restore a backup with that image or a newer one. It keeps the 5 newest backups and
-the images that wrote them. One deploy at a time holds a lock on the app folder, so a second one
-is refused while it runs, and a deploy that reaches the host after another one changed the running
+deploy. Restore a backup with that image or a newer one.
+
+The host keeps the 2 newest backups and the images that wrote them. `BACKUP_COPIES`, a folder on a data drive
+of the machine that deploys, keeps a copy of those and the 3 newest older ones. After a deploy whose archive
+passed its test, `tools/host_backups.py keep` copies what is missing and checks each copy's sha256. It then
+writes the copies out to the drive, reads them again from there and removes an older backup on the host only
+when its copy is equal and the newest backup's copy is equal too and passes `gzip -t`. An image goes at the
+first deploy after its backup left the host. A failure here leaves the backups on the host and prints a
+warning. Fix what it names, then run
+`BACKUP_COPIES=<folder here> python3 tools/host_backups.py keep <ssh alias> <app folder>`.
+
+The folder holds `collected.json`, the record of the files the tool copied. It never removes any other file, so
+a backup placed there by hand stays. Start a new folder with an empty `collected.json`, made by hand. Without
+that file the drive counts as not mounted: a deploy is refused, a rollback goes on, nothing is written there
+and nothing is removed on the host. The record names the host and app folder of the first copy, and the tool
+refuses any other, so give each app a folder of its own. A rollback also goes on without `BACKUP_COPIES`.
+
+One deploy at a time holds a lock on the app folder, so a second one
+is refused while it runs. `keep` holds that lock while it removes older backups on the host, and a deploy or
+rollback waits up to 10 minutes for it. A deploy that reaches the host after another one changed the running
 commit is refused too, since its checks read the old commit. Run that one again. While it runs,
 `deploy.lock` in the app folder keeps the alert watch quiet for up to 15 minutes. Each deploy adds
 a line to `deploy.log`. Once the new image is healthy, it removes the smoke and image trial work

@@ -52,6 +52,21 @@ def repo(tmp_path):
     return repo, shas
 
 
+def copies_folder(tmp_path):
+    """The folder of this machine's backup copies, with the empty record that says its drive is mounted."""
+    folder = tmp_path / 'copies'
+    folder.mkdir(exist_ok=True)
+    (folder / 'collected.json').touch()
+    return folder
+
+
+def fake_live(bin_dir, revision, schema):
+    """An ssh to a host that runs ``revision`` on data of ``schema`` and has no backups."""
+    (bin_dir / 'ssh').write_text('#!/bin/sh\ncat >/dev/null\ncase "$*" in *"\'room\'"* | *" room "*) exit 0 ;; esac\n'
+                                 f'printf "%s\\n%s\\n" {revision} {schema}\n', encoding='utf-8')
+    (bin_dir / 'ssh').chmod(0o755)
+
+
 def fake_gate(bin_dir, code):
     """A python3 on PATH that logs each tools/release.py check-gates call to bin_dir/gate and exits with
     ``code``, or LATE_GATE for the look after a deploy, and runs the real python3 for anything else."""
@@ -68,12 +83,11 @@ def deploy(tmp_path, repo, revision, schema, *args, version=None):
     """Runs the script against a fake host that runs `revision` on data of `schema`, with a failing gate."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} {schema}\n',
-                                 encoding='utf-8')
-    (bin_dir / 'ssh').chmod(0o755)
+    fake_live(bin_dir, revision, schema)
     fake_gate(bin_dir, 1)
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
-           'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app', **({'VERSION': version} if version else {})}
+           'DEPLOY_HOST': 'host', 'DEPLOY_DIR': '/srv/app', 'BACKUP_COPIES': str(copies_folder(tmp_path)),
+           **({'VERSION': version} if version else {})}
     return subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -273,12 +287,11 @@ def soaked(tmp_path, repo, revision, sha, report, *args, trial=None):
     past every check stops at the image check or the build."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir(exist_ok=True)
-    (bin_dir / 'ssh').write_text(f'#!/bin/sh\ncat >/dev/null\nprintf "%s\\n%s\\n" {revision} 1\n', encoding='utf-8')
+    fake_live(bin_dir, revision, 1)
     fake_gate(bin_dir, 0)
     (bin_dir / 'docker').write_text('#!/bin/sh\nif [ "$1 $2" = "image inspect" ]; then echo sha256:built; exit 0; fi\n'
                                     'echo "docker reached" >&2\nexit 1\n', encoding='utf-8')
-    for tool in ('ssh', 'docker'):
-        (bin_dir / tool).chmod(0o755)
+    (bin_dir / 'docker').chmod(0o755)
     reports = tmp_path / 'reports'
     import json
     for kind, body in (('smoke', report), ('image-trial', trial)):
@@ -287,7 +300,8 @@ def soaked(tmp_path, repo, revision, sha, report, *args, trial=None):
         if body is not None:
             (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
-           'DEPLOY_DIR': '/srv/app', 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0'}
+           'DEPLOY_DIR': '/srv/app', 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0',
+           'BACKUP_COPIES': str(copies_folder(tmp_path))}
     return subprocess.run(['sh', str(SCRIPT), *args, sha], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -425,7 +439,9 @@ def fake_host(tmp_path, shas, running=None):
         '  [ -z "${FAIL_BACKUP:-}" ] || ! echo " $* " | grep -q " tar czf " || exit 1\n'
         '  while [ "$1" != pokesim-deploy-rsync:1 ]; do shift; done\n'
         '  shift; exec "$@"\nfi\nexit 0\n', encoding='utf-8')
-    for tool in ('ssh', 'docker', 'rsync'):
+    (bin_dir / 'scp').write_text('#!/bin/sh\necho "scp $*" >> "$CALLS"\n[ -z "${FAIL_SCP:-}" ] || exit 1\n'
+                                 'while [ $# -gt 2 ]; do shift; done\nexec cp "${1#*:}" "$2"\n', encoding='utf-8')
+    for tool in ('ssh', 'docker', 'rsync', 'scp'):
         (bin_dir / tool).chmod(0o755)
     host = tmp_path / 'host'
     (host / 'backups').mkdir(parents=True)
@@ -441,6 +457,7 @@ def fake_host(tmp_path, shas, running=None):
         (reports / kind / f'{sha}.json').write_text(json.dumps(body), encoding='utf-8')
     env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'DEPLOY_HOST': 'host',
            'DEPLOY_DIR': str(host), 'LIVE_SOAK_REPORTS': str(reports), 'MIN_FREE_GB': '0', 'CALLS': str(calls),
+           'BACKUP_COPIES': str(copies_folder(tmp_path)),
            'RUNNING': running or shas['base'], 'WAL_SAFE_FROM': shas['base']}
     return env, host
 
@@ -562,9 +579,8 @@ def test_the_host_needs_no_internet_since_the_copy_helper_is_built_here_and_ship
     assert [call for call in there if call.split()[1] in ('build', 'pull')] == []
     assert [call for call in there if call.split()[1] == 'run' and ' alpine ' in f' {call} '] == []
     # Every ssh call fails rather than asks for a password.
-    ssh = [call for call in calls if call.startswith('ssh ')]
-    assert len(ssh) == 3
-    assert all(call.startswith('ssh -o BatchMode=yes ') for call in ssh), ssh
+    ssh = [call for call in calls if call.startswith(('ssh ', 'scp '))]
+    assert all(call.split(' ', 1)[1].startswith('-o BatchMode=yes ') for call in ssh), ssh
 
 
 def test_the_archive_takes_only_the_app_folder_compose_file_and_env(tmp_path, repo):
@@ -665,24 +681,148 @@ def archives(host, *names):
         os.utime(path, (time.time() - age * 86400,) * 2)
 
 
-def test_a_deploy_keeps_the_5_newest_archives_of_every_kind_and_the_rewind_undo_copy(tmp_path, repo):
-    """Only pre-* archives were pruned, so cold backups and rollback copies piled up and were pruned by hand."""
+SIX = ('pre-local-1111111-20261101T000000Z.tar.gz', 'cold-20261102T000000Z.tar.gz',
+       'rollback-from-2222222-20261103T000000Z.tar.gz', 'pre-local-3333333-20261104T000000Z.tar.gz',
+       'cold-20261105T000000Z.tar.gz', 'pre-local-4444444-20261106T000000Z.tar.gz')
+UNDO = 'rewind-undo-abcdef01-20261001T000000Z.tar.gz'
+
+
+def archive_names(folder):
+    return sorted(path.name for path in folder.glob('*.tar.gz'))
+
+
+def test_a_deploy_leaves_2_archives_on_the_host_and_the_3_newest_older_ones_here(tmp_path, repo):
     repo, shas = repo
     env, host = fake_host(tmp_path, shas)
-    archives(host, 'rewind-undo-abcdef01-20261001T000000Z.tar.gz', 'pre-local-1111111-20261101T000000Z.tar.gz',
-             'cold-20261102T000000Z.tar.gz', 'rollback-from-2222222-20261103T000000Z.tar.gz',
-             'pre-local-3333333-20261104T000000Z.tar.gz', 'cold-20261105T000000Z.tar.gz',
-             'pre-local-4444444-20261106T000000Z.tar.gz')
+    archives(host, UNDO, *SIX)
     result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
-    kept = sorted(path.name for path in (host / 'backups').iterdir())
-    new = [name for name in kept if name.startswith(f'pre-local-{shas["main"][:7]}-')]
-    assert len(new) == 2
-    assert kept == sorted(new + ['cold-20261105T000000Z.tar.gz', 'pre-local-3333333-20261104T000000Z.json',
-                                 'pre-local-3333333-20261104T000000Z.tar.gz', 'pre-local-4444444-20261106T000000Z.json',
-                                 'pre-local-4444444-20261106T000000Z.tar.gz',
-                                 'rewind-undo-abcdef01-20261001T000000Z.tar.gz',
-                                 'rollback-from-2222222-20261103T000000Z.tar.gz'])
+    new, = (host / 'backups').glob(f'pre-local-{shas["main"][:7]}-*.tar.gz')
+    assert archive_names(host / 'backups') == sorted([UNDO, SIX[-1], new.name])
+    assert archive_names(tmp_path / 'copies') == sorted([*SIX[-4:], new.name])
+    for folder in (host / 'backups', tmp_path / 'copies'):
+        jsons = {path.name for path in folder.glob('pre-*.json')}
+        assert jsons == {name.replace('.tar.gz', '.json') for name in archive_names(folder) if name.startswith('pre-')}
+
+
+@pytest.mark.parametrize('case', ['the copy fails', 'the archive fails its test'])
+def test_a_deploy_without_an_equal_copy_of_its_new_archive_removes_nothing_on_the_host(tmp_path, repo, case):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, *SIX)
+    env['FAIL_SCP' if case == 'the copy fails' else 'FAIL_BACKUP'] = '1'
+    result = subprocess.run(['sh', str(SCRIPT), shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == (0 if case == 'the copy fails' else 1), result.stdout + result.stderr
+    assert set(SIX) <= set(archive_names(host / 'backups'))
+    assert archive_names(tmp_path / 'copies') == []
+
+
+@pytest.mark.parametrize('flags', [[], ['--rollback-to']], ids=['deploy', 'rollback'])
+def test_without_the_copies_drive_a_deploy_is_refused_and_a_rollback_goes_on_and_removes_nothing(tmp_path, repo, flags):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, *SIX)
+    (tmp_path / 'copies' / 'collected.json').unlink()
+    result = subprocess.run(['sh', str(SCRIPT), *flags, shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == (0 if flags else 1), result.stdout + result.stderr
+    assert 'is its drive mounted?' in result.stderr
+    assert ('docker compose stop -t 120' in (tmp_path / 'calls').read_text(encoding='utf-8')) == bool(flags)
+    assert set(SIX) <= set(archive_names(host / 'backups'))
+    assert list((tmp_path / 'copies').iterdir()) == []
+
+
+@pytest.mark.parametrize('flags', [[], ['--check-space'], ['--rollback-to']], ids=['deploy', 'check', 'rollback'])
+def test_only_a_rollback_goes_on_without_a_folder_for_the_copies(tmp_path, repo, flags):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, *SIX)
+    del env['BACKUP_COPIES']
+    result = subprocess.run(['sh', str(SCRIPT), *flags, shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    rollback = flags == ['--rollback-to']
+    assert (result.returncode == 0) == rollback, result.stdout + result.stderr
+    assert 'set BACKUP_COPIES to the folder' in result.stderr
+    if rollback:
+        assert 'deployed, backup backups/' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert set(SIX) <= set(archive_names(host / 'backups'))
+
+
+def test_check_space_counts_the_backup_that_fetch_copies_here(tmp_path, repo):
+    """The check runs before tools/live_soak.py fetch, the deploy after it."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['LIVE_SOAK_ROOT'] = str(tmp_path / 'soak')
+    calls = tmp_path / 'room'
+    python = tmp_path / 'bin' / 'python3'
+    python.write_text(python.read_text(encoding='utf-8').replace(
+        '#!/bin/sh\n', f'#!/bin/sh\ncase "$1" in *host_backups.py) echo "$2 $3" >> "{calls}" ;; esac\n', 1), encoding='utf-8')
+    for args in (['--check-space'], [shas['main']]):
+        subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True, check=True)
+    assert calls.read_text(encoding='utf-8').splitlines() == ['room --before-fetch', 'room host', 'keep host']
+
+
+@pytest.mark.parametrize('ends', [True, False])
+def test_a_deploy_waits_for_a_removal_of_older_backups_on_the_host(tmp_path, repo, ends):
+    """host_backups.py keep holds the deploy's lock while it hashes, and a rollback was refused in that moment."""
+    import fcntl
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    if not ends:
+        # The wait runs out at once.
+        real = shutil.which('flock')
+        (tmp_path / 'bin' / 'flock').write_text(f'#!/bin/sh\n[ "$1" = -w ] && exit 1\nexec "{real}" "$@"\n', encoding='utf-8')
+        (tmp_path / 'bin' / 'flock').chmod(0o755)
+    held = os.open(host, os.O_RDONLY)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    process = subprocess.Popen(['sh', str(SCRIPT), '--rollback-to', shas['main']], cwd=repo, env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = []
+    try:
+        for line in process.stdout:
+            lines.append(line)
+            if 'waiting up to 10 minutes' in line:
+                break
+        if ends:
+            assert not (host / 'deploy.lock').exists()
+            fcntl.flock(held, fcntl.LOCK_UN)
+        lines += process.stdout
+        code = process.wait(timeout=60)
+    finally:
+        os.close(held)
+        process.kill()
+    out = ''.join(lines)
+    assert 'waiting up to 10 minutes' in out
+    assert code == (0 if ends else 1), out
+    assert ends or 'still removing older backups after 10 minutes' in out
+
+
+@pytest.mark.parametrize('free_gb, passes', [(7, False), (8, True)])
+def test_check_space_uses_the_deploys_sum_and_a_gb_for_the_image_and_changes_nothing(tmp_path, repo, free_gb, passes):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    # An app folder of 5 GB with a floor of 2 GB, and the image's 1 GB.
+    env['MIN_FREE_GB'] = '2'
+    free_kb = free_gb * 2**20
+    (tmp_path / 'bin' / 'df').write_text('#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+                                         f'echo "fake 99999999 1 {free_kb} 50% /"\n', encoding='utf-8')
+    (tmp_path / 'bin' / 'du').write_text('#!/bin/sh\n[ "$*" = "-sk app" ] && echo "5242880 app"\nexit 0\n', encoding='utf-8')
+    for tool in ('df', 'du'):
+        (tmp_path / 'bin' / tool).chmod(0o755)
+    before = sorted(str(path) for path in host.rglob('*'))
+    result = subprocess.run(['sh', str(SCRIPT), '--check-space'], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == (0 if passes else 1), result.stdout + result.stderr
+    assert ('the host has room' if passes else 'refused: 7 GB free, 8 GB needed') in result.stdout
+    assert sorted(str(path) for path in host.rglob('*')) == before
+    assert 'compose' not in (tmp_path / 'calls').read_text(encoding='utf-8')
+
+
+def test_check_space_refuses_when_the_copies_drive_is_not_there(tmp_path, repo):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['BACKUP_COPIES'] = str(tmp_path / 'gone')
+    result = subprocess.run(['sh', str(SCRIPT), '--check-space'], cwd=repo, env=env, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'is its drive mounted?' in result.stderr
+    assert not (tmp_path / 'gone').exists()
 
 
 def test_the_space_check_sizes_the_backup_from_the_newest_archive_of_any_kind(tmp_path, repo):
