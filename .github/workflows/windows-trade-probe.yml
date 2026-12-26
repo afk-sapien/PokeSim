@@ -1,0 +1,44 @@
+name: Windows trade probe
+# Issue #960. Runs only on this branch and is not meant for main.
+on:
+  push:
+    branches: [probe/windows-trade-hang]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: probe (${{ matrix.os }}, ${{ matrix.wheel }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        wheel: ['0.7.17']
+        include:
+          - os: windows-latest
+            wheel: '0.7.15'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: 0.12.18
+      - name: Install the released wheel as the README says
+        shell: bash
+        run: |
+          uv tool install --python 3.12 --managed-python "https://github.com/afk-sapien/PokeSim/releases/download/v${{ matrix.wheel }}/pokesim-${{ matrix.wheel }}-py3-none-any.whl"
+          uv tool install py-spy
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+      - name: Run the link worker with the demo cartridge
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/run"
+          cp tools/windows_trade_probe.py "$RUNNER_TEMP/run/"
+          cd "$RUNNER_TEMP/run"
+          tool="$(uv tool dir)/pokesim"
+          python="$tool/bin/python"
+          if [ "$RUNNER_OS" = Windows ]; then python="$tool/Scripts/python.exe"; fi
+          mkdir -p data
+          GAME_DATA_DIR="$PWD/data" PYTHONUTF8=1 "$python" windows_trade_probe.py --limit 40
