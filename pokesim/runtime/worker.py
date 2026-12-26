@@ -10,6 +10,7 @@ import sys
 import threading
 from dataclasses import dataclass, field
 
+from .parent_watch import watch_parent
 from .settings import SimulationSettings, validate_speed
 
 PROTOCOL = 1
@@ -82,25 +83,9 @@ def serve(bootstrap, parent_stream, ready_stream):
     from .simulation import SimulationRuntime
     from ..web.app import create_app
 
-    # Load numpy before the liveness thread blocks reading stdin. With the Rust emulator nothing
-    # else imports it this early, and on Windows its first import stalled behind that blocked read.
-    import numpy  # noqa: F401
-
     parent_gone = threading.Event()
     finished = threading.Event()
-
-    def watch_parent():
-        try:
-            while parent_stream.read(1):
-                pass
-        finally:
-            parent_gone.set()
-            # A native emulator can hang during startup or shutdown. The manager
-            # also supervises deadlines, but an orphan must eventually exit.
-            if not finished.wait(45):
-                os._exit(2)
-
-    threading.Thread(target=watch_parent, name='parent-liveness', daemon=True).start()
+    watch_parent(parent_stream, parent_gone, finished)
     runtime = SimulationRuntime(bootstrap.settings, frozen=bootstrap.frozen)
     server = None
     try:
