@@ -170,6 +170,129 @@ def test_a_last_draw_of_only_filler_is_reported_in_place_of_a_trip(tmp_path):
     assert worker.invariants.reported() == {'only_filler': [REPEAT_LIMIT + 1, 'rematch']}
 
 
+@pytest.fixture(params=['finished', 'only_filler'])
+def excused(request, tmp_path):
+    """A worker, and a call that picks the rematch and then the marathon ``times`` times, each pick from a
+    draw that did or did not hold the excuse. Every pick lasts one decision, so the next draw has already
+    changed the flags when a goal row is read, and the last call reads the last rematch's row."""
+    worker = host(tmp_path)
+    collection = SimpleNamespace(finished=False, only_filler=False)
+    worker.policy = SimpleNamespace(collection=collection)
+
+    def pick(times, rematch, marathon=True):
+        for _ in range(times):
+            setattr(collection, request.param, rematch)
+            decide(worker, REMATCH)
+            setattr(collection, request.param, marathon)
+            decide(worker, MARATHON)
+        decide(worker, MARATHON)
+
+    return worker, pick, request.param
+
+
+def test_picks_past_the_limit_do_not_trip_once_their_excuse_ends(excused):
+    worker, pick, flag = excused
+    pick(92, True)
+    assert worker.invariants.reported() == {flag: [92, 'rematch']}
+    # A peer's request, say, ends the finished state. The picks before it stay excused.
+    pick(REPEAT_LIMIT, False)
+    assert worker.invariants.tripped == {}
+    pick(1, False)
+    assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+    # The full count keeps every pick, the excused ones too.
+    assert worker.invariants.report()['pick_repeat'] == [92 + REPEAT_LIMIT + 1, 'rematch']
+
+
+def test_excused_picks_below_the_limit_do_not_count_either(excused):
+    worker, pick, _ = excused
+    pick(10, True)
+    pick(5, False, False)
+    assert worker.invariants.repeats.since == [REPEAT_LIMIT + 1, 'rematch']
+    assert worker.invariants.tripped == {}
+
+
+def test_progress_clears_the_excused_and_the_unexcused_picks(excused):
+    worker, pick, _ = excused
+    pick(92, True)
+    pick(REPEAT_LIMIT, False)
+    write(worker.store, 'dex', MARATHON, net=1)
+    pick(REPEAT_LIMIT, False)
+    assert worker.invariants.tripped == {}
+    # An old excused count hides no new picks.
+    pick(1, False)
+    assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+
+
+def test_unexcused_picks_split_by_excused_draws_still_trip_at_the_limit(excused):
+    worker, pick, _ = excused
+    for _ in range(REPEAT_LIMIT):
+        pick(1, False)
+        pick(2, True)
+    assert worker.invariants.tripped == {}
+    # The draw after the 15th is excused, and that hides nothing.
+    pick(1, False)
+    assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+
+
+@pytest.mark.parametrize('rematch', [True, False])
+def test_two_projects_do_not_share_an_excuse(excused, rematch):
+    worker, pick, _ = excused
+    pick(REPEAT_LIMIT + 2, rematch, not rematch)
+    named = 'marathon' if rematch else 'rematch'
+    assert f'one {named} project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+
+
+def test_the_same_project_again_and_again_keeps_the_excuse_of_each_pick(excused):
+    # A lap ends, no project runs for a decision, and the next draw starts the lap again.
+    worker, _, flag = excused
+
+    def laps(times, held):
+        for _ in range(times):
+            setattr(worker.policy.collection, flag, held)
+            decide(worker, REMATCH)
+            decide(worker, None)
+        decide(worker, None)
+
+    laps(92, True)
+    assert worker.invariants.repeats.since == [92, 'rematch'] and worker.invariants.repeats.strikes == [0, None]
+    laps(REPEAT_LIMIT, False)
+    assert worker.invariants.tripped == {}
+    laps(1, False)
+    assert 'rematch project was picked 15 times' in worker.invariants.tripped['pick_repeat']
+
+
+def test_a_project_key_that_never_changes_is_one_pick(excused):
+    # The goal watch writes a goal row only as its key changes, so laps with nothing between are one row.
+    worker, _, flag = excused
+    for held in (True, False):
+        setattr(worker.policy.collection, flag, held)
+        for _ in range(92):
+            decide(worker, REMATCH)
+    decide(worker, MARATHON)
+    decide(worker, MARATHON)
+    assert worker.invariants.repeats.picks == {REMATCH: 1} and worker.invariants.repeats.strikes == [0, None]
+
+
+@pytest.mark.parametrize('held', [True, False])
+def test_a_pick_with_no_goal_row_lends_its_excuse_to_no_later_pick(excused, held):
+    worker, pick, flag = excused
+    collection = worker.policy.collection
+    pick(1, True)
+    setattr(collection, flag, held)
+    decide(worker, REMATCH)
+    decide(worker, MARATHON)
+    # A reload rewinds the goal row before it is read, so the count never takes it.
+    with worker.store.transaction() as db:
+        db.execute('UPDATE progress_events SET rewound = 1 WHERE id = (SELECT MAX(id) FROM progress_events)')
+    pick(REPEAT_LIMIT + 1, not held)
+    strikes = worker.invariants.repeats.strikes
+    if held:
+        assert strikes == [REPEAT_LIMIT + 1, 'rematch'] and 'pick_repeat' in worker.invariants.tripped
+    else:
+        assert strikes[0] <= 1 and worker.invariants.tripped == {}
+        assert worker.invariants.repeats.unexcused[REMATCH] == 0
+
+
 def test_gen2_counts_pick_repeat_with_no_limit(tmp_path):
     worker = host(tmp_path, 2)
     past_the_limit(worker)
