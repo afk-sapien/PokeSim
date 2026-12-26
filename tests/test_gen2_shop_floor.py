@@ -1,8 +1,8 @@
-"""The shop refills the balls below ten, while a hunt still starts with five.
+"""The shop refills the balls below ten once Red is beaten, while a hunt still starts with five.
 
-Six shinies emptied the bag, and three of them were met with 5, 7 and 9 balls. A refill from five balls or more is
-taken only when the money buys ten more, outside a hunt that is under way, and after everything else the shop
-restocks.
+Six shinies emptied the bag, and three of them were met with 5, 7 and 9 balls, all late in the game. A refill from
+five balls or more is taken only after Red, when the money buys ten more, outside a hunt that is under way, and after
+everything else the shop restocks.
 """
 from types import SimpleNamespace
 
@@ -17,8 +17,9 @@ PIDGEY = 16
 
 @pytest.fixture
 def town(real_data, monkeypatch):
-    """A run in Ecruteak City after the fourth badge, with nine balls and one mart in reach that sells Poké Balls."""
+    """A run in Ecruteak City with Red beaten, nine balls and one mart in reach that sells Poké Balls."""
     policy = Policy(real_data)
+    policy.completed['red'] = True
     ids, items = real_data.map_ids, real_data.items
     mart = ids['ECRUTEAK_MART']
     policy.travel_region = lambda snapshot: real_data.maps[mart]['region']
@@ -55,6 +56,18 @@ def hunt(name):
 
 @pytest.mark.parametrize('balls, amount', [(4, 20), (5, 20), (9, 20), (10, None), (19, None)])
 def test_the_shop_refills_below_ten_balls(town, balls, amount):
+    town.hold(balls)
+    assert town.trip() == (None if amount is None else (town.poke, amount))
+
+
+@pytest.mark.parametrize('balls, amount', [(0, 20), (4, 20), (5, None), (9, None), (10, None)])
+@pytest.mark.parametrize('champion', [False, True])
+def test_before_red_the_shop_refills_only_below_five_balls(town, balls, amount, champion):
+    """The refill at five balls ran in the story too, where a new game left for a shop right after its first five."""
+    del town.policy.completed['red']
+    if champion:
+        town.policy.completed['champion'] = True
+        town.snapshot.hall_of_fame_count = 1
     town.hold(balls)
     assert town.trip() == (None if amount is None else (town.poke, amount))
 
@@ -141,11 +154,9 @@ def test_the_stock_for_a_legendary_is_the_same_as_before(town):
     assert town.trip() == (town.poke, 3)
 
 
-def test_an_early_refill_comes_after_the_potions_and_never_before_the_first_league(town):
+def test_before_red_the_balls_under_five_come_before_the_potions(town):
+    del town.policy.completed['red']
     town.snapshot.badges, town.snapshot.hall_of_fame_count = 65535, 1
-    town.hold(9)
-    keys = [row[0] for row in ledger.supplies(town.policy, town.snapshot)]
-    assert keys.index('potions') < keys.index('early_balls') and 'balls' not in keys
     town.hold(4)
     keys = [row[0] for row in ledger.supplies(town.policy, town.snapshot)]
     assert keys.index('balls') < keys.index('potions')
@@ -160,7 +171,6 @@ def test_a_legendary_short_of_ultra_balls_keeps_the_money_for_them(town, monkeyp
     town.snapshot.badges = 127
     monkeypatch.setattr(quests, 'static_wanted', lambda policy, snapshot: True)
     monkeypatch.setattr(quests, 'reserved_ultras', lambda policy, snapshot: 0)
-    town.policy.completed['red'] = True
     town.hold(9, 6000)
     assert ledger.supplies(town.policy, town.snapshot) == []
     monkeypatch.setattr(quests, 'static_wanted', lambda policy, snapshot: False)

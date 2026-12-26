@@ -634,8 +634,8 @@ BREEDING_FUNDS = 3000
 HUNT_BALLS = 5
 BALL_REFILL, BALL_STOCK_REFILL = 20, 40
 BALL_STOCK = 20
-# The shop refills early below EARLY_BALLS (early_refill), as three shinies emptied bags of 5, 7 and 9 balls. Such a
-# trip buys at least EARLY_LEAST, so it always ends above the floor and never leads to the next one.
+# Once Red is beaten the shop refills early below EARLY_BALLS (early_refill), as three shinies emptied bags of 5, 7
+# and 9 balls. Such a trip buys at least EARLY_LEAST, so it always ends above the floor and never leads to the next one.
 EARLY_BALLS = EARLY_LEAST = 10
 # The shop's ball rows (supplies), which the breeding funds hold money from (buy_reserve).
 BALL_ROWS = ('balls', 'ultras', 'early_balls')
@@ -872,9 +872,12 @@ def supplies(policy, snapshot):
 
 def early_refill(policy, snapshot):
     """Whether the bag may be refilled before the hunts run short: it holds enough to hunt with but fewer than
-    EARLY_BALLS, and no hunt is under way. A hunt is under way on the map it searches, so one still on its way
-    there refills first, and a ball trip already chosen is not dropped when it crosses that map."""
-    if not snapshot.can_catch or not HUNT_BALLS <= hunt_balls(policy, snapshot) < EARLY_BALLS:
+    EARLY_BALLS, Red is beaten, and no hunt is under way. In the story the same trip was mostly more shopping: a new
+    game left for a shop right after its first five balls. A hunt is under way on the map it searches, so one still
+    on its way there refills first, and a ball trip already chosen is not dropped when it crosses that map."""
+    if 'red' not in policy.completed or not snapshot.can_catch:
+        return False
+    if not HUNT_BALLS <= hunt_balls(policy, snapshot) < EARLY_BALLS:
         return False
     goal, data = policy.goal, policy.data
     if goal is None or goal.kind is not HUNT and goal.species is None or data.map_ids.get(goal.map_name) != snapshot.map:
