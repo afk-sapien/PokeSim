@@ -1,5 +1,6 @@
 name: Windows trade probe
 # Issue #960. Runs only on this branch and is not meant for main.
+# "main" runs the workers as they are on main, "fix" with the shared parent watch.
 on:
   push:
     branches: [probe/windows-trade-hang]
@@ -7,39 +8,42 @@ permissions:
   contents: read
 jobs:
   probe:
-    name: probe (${{ matrix.os }}, ${{ matrix.wheel }})
-    timeout-minutes: 15
+    name: probe (${{ matrix.os }}, ${{ matrix.code }})
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        wheel: ['0.7.17']
-        include:
-          - os: windows-latest
-            wheel: '0.7.15'
+        os: [windows-latest]
+        code: [main, fix]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Take the two workers from main
+        if: matrix.code == 'main'
+        shell: bash
+        run: git checkout 48f573ba -- pokesim/runtime/worker.py pokesim/interactions/link_worker.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: 0.12.18
-      - name: Install the released wheel as the README says
-        shell: bash
-        run: |
-          uv tool install --python 3.12 --managed-python "https://github.com/afk-sapien/PokeSim/releases/download/v${{ matrix.wheel }}/pokesim-${{ matrix.wheel }}-py3-none-any.whl"
-          uv tool install py-spy
-          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+          enable-cache: false
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --extra dev
+      - run: uv run --locked python tools/check_install.py prepare-data
+      - name: The new tests
+        continue-on-error: true
+        run: uv run --locked pytest -q --tb=short -n 0 tests/test_parent_watch.py --durations=5
       - name: Run the link worker with the demo cartridge
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/run"
-          cp tools/windows_trade_probe.py "$RUNNER_TEMP/run/"
-          cd "$RUNNER_TEMP/run"
-          tool="$(uv tool dir)/pokesim"
-          python="$tool/bin/python"
-          if [ "$RUNNER_OS" = Windows ]; then python="$tool/Scripts/python.exe"; fi
-          export GAME_DATA_DIR="$PWD/data" PYTHONUTF8=1
-          "$python" -m pokesim.prepare_data --download --output "$GAME_DATA_DIR"
-          "$python" windows_trade_probe.py --limit 40
+          uv tool install py-spy
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+          export GAME_DATA_DIR="$RUNNER_TEMP/data" PYTHONUTF8=1
+          uv run --locked python -m pokesim.prepare_data --download --output "$GAME_DATA_DIR"
+          uv run --locked python tools/windows_trade_probe.py --limit 40
