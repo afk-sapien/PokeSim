@@ -61,7 +61,9 @@ def test_every_link_worker_publishes_both_sides_pictures(module, refused, tmp_pa
         def enter(self):
             if hasattr(self, 'preview'):
                 self.preview('entering', 1)
-                raise Ended
+                # The Time Capsule's Gen I game walks in alone, before either side has a picture.
+                if not module.startswith('pokesim.gen2'):
+                    raise Ended
 
         def snapshot(self, side):
             return SimpleNamespace(map=1, x=3, y=4)
@@ -97,6 +99,9 @@ def test_every_link_worker_publishes_both_sides_pictures(module, refused, tmp_pa
     sent = []
     with pytest.raises(Ended):
         worker.run_session(plan, tmp_path / 'out', progress=sent.append)
+    if module.endswith('timecapsule_worker'):
+        # The app ends a session that sends no reports, so the walk in must report too.
+        assert sent[0] == {'phase': 'entering', 'steps': 1, 'sides': {}}
     if refused:
         assert set(sent[-1]['sides']) == {'left-game', 'right-game'}
         assert not list((tmp_path / 'out').glob('*.jpg*'))
