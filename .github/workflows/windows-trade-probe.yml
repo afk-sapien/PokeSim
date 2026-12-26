@@ -40,5 +40,6 @@ jobs:
           tool="$(uv tool dir)/pokesim"
           python="$tool/bin/python"
           if [ "$RUNNER_OS" = Windows ]; then python="$tool/Scripts/python.exe"; fi
-          mkdir -p data
-          GAME_DATA_DIR="$PWD/data" PYTHONUTF8=1 "$python" windows_trade_probe.py --limit 40
+          export GAME_DATA_DIR="$PWD/data" PYTHONUTF8=1
+          "$python" -m pokesim.prepare_data --download --output "$GAME_DATA_DIR"
+          "$python" windows_trade_probe.py --limit 40
