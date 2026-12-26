@@ -313,9 +313,11 @@ a new app. `GET /api/v1/settings` tells an admin both commits: `app_revision` fo
 
 A deploy has five steps, in this order:
 
-1. Run `tools/deploy_host.sh --check-space` with the settings of step 5. It says at once whether the host
-   and the folder of the older backups have room, and changes nothing in the app folder.
-2. Take a fresh cold backup of the app folder: stop the app, archive the folder and start it again.
+1. Run `tools/deploy_host.sh --check-space` with the settings of step 5 and the `LIVE_SOAK_ROOT` of step 2. It
+   says at once whether the host, the folder of the older backups and the copy of step 2 have room, and changes
+   nothing in the app folder.
+2. Copy the host's newest backup here with `tools/live_soak.py fetch`. It lands in `LIVE_SOAK_ROOT` on this
+   machine, takes no space on the host and leaves the app running.
 3. Run `tools/live_soak.py smoke` on the commit with inputs prepared from that backup (see
    [testing](testing.md#live-soak-before-a-deploy)).
 4. Run the image trial on the commit and that backup, described below.
@@ -406,18 +408,21 @@ deploy. Restore a backup with that image or a newer one.
 The host keeps the 2 newest backups and the images that wrote them. `BACKUP_COPIES`, a folder on a data drive
 of the machine that deploys, keeps a copy of those and the 3 newest older ones. After a deploy whose archive
 passed its test, `tools/host_backups.py keep` copies what is missing and checks each copy's sha256. It then
-reads the copies again and removes an older backup on the host only when its copy is equal and the newest
-backup's copy is equal too. An image goes at the first deploy after its backup left the host. A failure here
-leaves the backups on the host and prints a warning. Fix what it names, then run
+writes the copies out to the drive, reads them again from there and removes an older backup on the host only
+when its copy is equal and the newest backup's copy is equal too and passes `gzip -t`. An image goes at the
+first deploy after its backup left the host. A failure here leaves the backups on the host and prints a
+warning. Fix what it names, then run
 `BACKUP_COPIES=<folder here> python3 tools/host_backups.py keep <ssh alias> <app folder>`.
 
 The folder holds `collected.json`, the record of the files the tool copied. It never removes any other file, so
 a backup placed there by hand stays. Start a new folder with an empty `collected.json`, made by hand. Without
 that file the drive counts as not mounted: a deploy is refused, a rollback goes on, nothing is written there
-and nothing is removed on the host.
+and nothing is removed on the host. The record names the host and app folder of the first copy, and the tool
+refuses any other, so give each app a folder of its own. A rollback also goes on without `BACKUP_COPIES`.
 
 One deploy at a time holds a lock on the app folder, so a second one
-is refused while it runs, and a deploy that reaches the host after another one changed the running
+is refused while it runs. `keep` holds that lock while it removes older backups on the host, and a deploy or
+rollback waits up to 10 minutes for it. A deploy that reaches the host after another one changed the running
 commit is refused too, since its checks read the old commit. Run that one again. While it runs,
 `deploy.lock` in the app folder keeps the alert watch quiet for up to 15 minutes. Each deploy adds
 a line to `deploy.log`. Once the new image is healthy, it removes the smoke and image trial work

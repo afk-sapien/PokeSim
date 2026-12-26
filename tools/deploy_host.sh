@@ -7,10 +7,11 @@
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --before-release <full commit sha>
 #        DEPLOY_HOST=<ssh alias> sh tools/deploy_host.sh --check-space
 #   --check-space only says whether the host and this machine have room for a deploy and its backup, with the
-#   calculation the deploy itself runs before it stops the app. Run it before the smoke and the image trial.
+#   calculation the deploy itself runs before it stops the app, plus the backup tools/live_soak.py fetch copies
+#   to LIVE_SOAK_ROOT here. Run it before that fetch, the smoke and the image trial.
 #   DEPLOY_DIR    app folder on the host with compose.yaml and .env, required
-#   BACKUP_COPIES folder here for the host's backups, on a mounted data drive (tools/host_backups.py), required.
-#                 A deploy is refused without it or without room there. A rollback goes on.
+#   BACKUP_COPIES folder here for the host's backups, on a mounted data drive (tools/host_backups.py), one for
+#                 each app. A deploy is refused without it or without room there. A rollback goes on.
 #   VERSION       image tag version, by default the version in pyproject.toml at that commit; the release
 #                 checks always read that commit's own version
 #   MIN_FREE_GB   free space the host and this machine must keep, by default 10
@@ -51,11 +52,12 @@
 # deploy, since only that image or a newer one can open it.
 # After a healthy deploy, tools/host_backups.py keep copies the host's .tar.gz archives to BACKUP_COPIES, leaves
 # the 2 newest on the host and keeps the 3 newest older ones here. It removes one on the host only when the copy
-# here has the same sha256, and never a rewind-undo copy. The deploy keeps the images that wrote the pre-*
-# backups on the host and the running one, and removes every other pokesim, pokesim-local and
+# here has the same sha256 and the newest one passes gzip -t, and never a rewind-undo copy. The deploy keeps
+# the images that wrote the pre-* backups on the host and the running one, and removes every other pokesim, pokesim-local and
 # ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the json files
 # keeps the image it is named after and the one the backup before it is named after.
-# The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. Under it, a
+# The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. It waits up to 10
+# minutes for tools/host_backups.py keep, which holds that flock while it removes older backups. Under it, a
 # deploy is refused when the host no longer runs the commit its schema and ancestry checks read, and
 # the stores' journal modes are read for the WAL_SAFE_FROM check.
 # While it runs, DEPLOY_DIR/deploy.lock names the commit, so the alert watch stays quiet. Each deploy
@@ -79,7 +81,8 @@ while :; do
 done
 HOST=${DEPLOY_HOST:?set DEPLOY_HOST to the SSH alias of the Docker host}
 DIR=${DEPLOY_DIR:?set DEPLOY_DIR to the app folder on the host}
-export BACKUP_COPIES="${BACKUP_COPIES:?set BACKUP_COPIES to the folder here that keeps the older backups}"
+[ -n "$ROLLBACK" ] || : "${BACKUP_COPIES:?set BACKUP_COPIES to the folder here that keeps the older backups}"
+export BACKUP_COPIES="${BACKUP_COPIES:-}"
 export MIN_FREE_GB="${MIN_FREE_GB:-10}"
 WAL_SAFE_FROM=${WAL_SAFE_FROM:-b555ea75c143c78f348f7948c0350101986d67bf}
 REPO=afk-sapien/PokeSim
@@ -125,7 +128,7 @@ space_refusal() {
 SPACE
 
 if [ -n "$CHECK_SPACE" ]; then
-  python3 "$(dirname "$0")/host_backups.py" room "$HOST" "$DIR" || { echo "deploy: no room for the backups here, refusing" >&2; exit 1; }
+  python3 "$(dirname "$0")/host_backups.py" room --before-fetch "$HOST" "$DIR" || { echo "deploy: no room for the backups here, refusing" >&2; exit 1; }
   build_helper
   send_images "$RSYNC"
   { space_code; cat <<'CHECK'; } | ssh -o BatchMode=yes "$HOST" "sh -s -- $(quote "$DIR" "$MIN_FREE_GB" "$RSYNC")"
@@ -312,11 +315,16 @@ cd "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 log() { echo "$TS $SHA $TAG $1" >> deploy.log; echo "deploy: $1"; }
 # A flock on the folder lets in one deploy at a time and lasts until it exits, however long it runs.
-# deploy.lock names its commit for the alert watch.
+# deploy.lock names its commit for the alert watch. tools/host_backups.py keep takes the same flock without that
+# file while it removes older backups, so that one is waited for.
 exec 9<.
 if ! flock -n 9; then
-  echo "deploy: another deploy is running in $DIR: $(cat deploy.lock)" >&2
-  exit 1
+  if [ -e deploy.lock ]; then
+    echo "deploy: another deploy is running in $DIR: $(cat deploy.lock)" >&2
+    exit 1
+  fi
+  echo "deploy: older backups are being removed in $DIR, waiting up to 10 minutes" >&2
+  flock -w 600 9 || { echo "deploy: still removing older backups after 10 minutes, refusing" >&2; exit 1; }
 fi
 echo "$SHA $TS" > deploy.lock
 trap 'rm -f "$DIR/deploy.lock"' EXIT

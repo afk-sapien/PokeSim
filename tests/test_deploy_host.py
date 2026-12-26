@@ -731,6 +731,70 @@ def test_without_the_copies_drive_a_deploy_is_refused_and_a_rollback_goes_on_and
     assert list((tmp_path / 'copies').iterdir()) == []
 
 
+@pytest.mark.parametrize('flags', [[], ['--check-space'], ['--rollback-to']], ids=['deploy', 'check', 'rollback'])
+def test_only_a_rollback_goes_on_without_a_folder_for_the_copies(tmp_path, repo, flags):
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    archives(host, *SIX)
+    del env['BACKUP_COPIES']
+    result = subprocess.run(['sh', str(SCRIPT), *flags, shas['main']], cwd=repo, env=env, capture_output=True, text=True)
+    rollback = flags == ['--rollback-to']
+    assert (result.returncode == 0) == rollback, result.stdout + result.stderr
+    assert 'set BACKUP_COPIES to the folder' in result.stderr
+    if rollback:
+        assert 'deployed, backup backups/' in (host / 'deploy.log').read_text(encoding='utf-8')
+    assert set(SIX) <= set(archive_names(host / 'backups'))
+
+
+def test_check_space_counts_the_backup_that_fetch_copies_here(tmp_path, repo):
+    """The check runs before tools/live_soak.py fetch, the deploy after it."""
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    env['LIVE_SOAK_ROOT'] = str(tmp_path / 'soak')
+    calls = tmp_path / 'room'
+    python = tmp_path / 'bin' / 'python3'
+    python.write_text(python.read_text(encoding='utf-8').replace(
+        '#!/bin/sh\n', f'#!/bin/sh\ncase "$1" in *host_backups.py) echo "$2 $3" >> "{calls}" ;; esac\n', 1), encoding='utf-8')
+    for args in (['--check-space'], [shas['main']]):
+        subprocess.run(['sh', str(SCRIPT), *args], cwd=repo, env=env, capture_output=True, text=True, check=True)
+    assert calls.read_text(encoding='utf-8').splitlines() == ['room --before-fetch', 'room host', 'keep host']
+
+
+@pytest.mark.parametrize('ends', [True, False])
+def test_a_deploy_waits_for_a_removal_of_older_backups_on_the_host(tmp_path, repo, ends):
+    """host_backups.py keep holds the deploy's lock while it hashes, and a rollback was refused in that moment."""
+    import fcntl
+    repo, shas = repo
+    env, host = fake_host(tmp_path, shas)
+    if not ends:
+        # The wait runs out at once.
+        real = shutil.which('flock')
+        (tmp_path / 'bin' / 'flock').write_text(f'#!/bin/sh\n[ "$1" = -w ] && exit 1\nexec "{real}" "$@"\n', encoding='utf-8')
+        (tmp_path / 'bin' / 'flock').chmod(0o755)
+    held = os.open(host, os.O_RDONLY)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    process = subprocess.Popen(['sh', str(SCRIPT), '--rollback-to', shas['main']], cwd=repo, env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = []
+    try:
+        for line in process.stdout:
+            lines.append(line)
+            if 'waiting up to 10 minutes' in line:
+                break
+        if ends:
+            assert not (host / 'deploy.lock').exists()
+            fcntl.flock(held, fcntl.LOCK_UN)
+        lines += process.stdout
+        code = process.wait(timeout=60)
+    finally:
+        os.close(held)
+        process.kill()
+    out = ''.join(lines)
+    assert 'waiting up to 10 minutes' in out
+    assert code == (0 if ends else 1), out
+    assert ends or 'still removing older backups after 10 minutes' in out
+
+
 @pytest.mark.parametrize('free_gb, passes', [(7, False), (8, True)])
 def test_check_space_uses_the_deploys_sum_and_a_gb_for_the_image_and_changes_nothing(tmp_path, repo, free_gb, passes):
     repo, shas = repo

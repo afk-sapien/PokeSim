@@ -1,6 +1,8 @@
 """tools/host_backups.py removes a backup on the host only when this machine holds an equal copy it made itself."""
+import gzip
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -32,6 +34,8 @@ def host(tmp_path, monkeypatch):
         if command[0] == 'scp':
             shutil.copyfile(command[-2].split(':', 1)[1], command[-1])
             return SimpleNamespace(returncode=0)
+        if command[0] == 'gzip':
+            return real(command, **kwargs)
         assert command[0] == 'ssh'
         return real(['sh', '-c', command[-1]], **kwargs)
 
@@ -43,7 +47,8 @@ def host(tmp_path, monkeypatch):
 
 def add(host, number):
     path = host.backups / f'b{number}.tar.gz'
-    path.write_bytes(f'{number:<100}'.encode())
+    # Stored, not compressed: 77 bytes in a gzip file of 100.
+    path.write_bytes(gzip.compress(f'{number:<77}'.encode(), 0))
     path.with_name(f'b{number}.json').write_text('{}', encoding='utf-8')
     os.utime(path, (number * 86400,) * 2)
 
@@ -58,7 +63,12 @@ def archives(folder):
 
 def recorded(host):
     record = json.loads((host.copies / 'collected.json').read_text(encoding='utf-8'))
-    return ' '.join(sorted(name.removesuffix('.tar.gz') for name in record))
+    return ' '.join(sorted(name.removesuffix('.tar.gz') for name in record['copies']))
+
+
+def removal(command):
+    """Whether this command is the one that removes b1 on the host."""
+    return command[0] == 'ssh' and command[-1].startswith('sh -s') and 'b1.tar.gz' in command[-1]
 
 
 def test_the_host_keeps_2_and_this_machine_those_and_the_3_newest_older_ones(host):
@@ -101,7 +111,7 @@ def test_a_copy_that_differs_from_the_hosts_file_is_not_taken(host, monkeypatch)
 
 def test_the_host_keeps_a_file_that_changed_there_before_the_removal(host):
     def before(command):
-        if command[-1].startswith('sh -s') and 'b1.tar.gz' in command[-1]:
+        if removal(command):
             (host.backups / 'b1.tar.gz').write_bytes(b'new')
             os.utime(host.backups / 'b1.tar.gz', (86400, 86400))
     host.before = before
@@ -201,3 +211,162 @@ def test_room_counts_the_backups_not_held_yet_and_one_more(host, monkeypatch):
     assert room_with(100) == 0
     with pytest.raises(SystemExit, match='GB needed'):
         room_with(99)
+
+
+@pytest.mark.parametrize('command', ['keep', 'room'])
+@pytest.mark.parametrize('other', ['app', 'host'])
+def test_the_copies_of_one_app_are_refused_for_another(host, command, other):
+    """With a second app on the same folder, every copy of the first looked gone from its host and was removed."""
+    run('keep', host)
+    second = host.app.with_name('second')
+    shutil.copytree(host.app, second)
+    name, folder = ('host', second) if other == 'app' else ('second', host.app)
+    with pytest.raises(SystemExit, match='holds the copies of'):
+        host_backups.main([command, name, str(folder)])
+    assert archives(host.copies) == recorded(host) == 'b1 b2 b3 b4'
+    assert archives(second / 'backups') == archives(host.backups) == 'b3 b4'
+    # A slash at the end names the same folder.
+    assert host_backups.main([command, 'host', f'{host.app}/']) == 0
+
+
+@pytest.mark.parametrize('case', ['the listing fails', 'the listing lacks the newest'])
+def test_a_second_listing_that_cannot_be_right_removes_no_copy_here(host, monkeypatch, case):
+    """An empty listing read as a host without backups, so the copies here were pruned to 3."""
+    listings = []
+
+    def before(command):
+        if command[-1].startswith('sh -s'):
+            listings.append(command)
+            if len(listings) == 2:
+                if case == 'the listing fails':
+                    # A backups that is no folder fails ls for root too, which a mode does not.
+                    host.backups.rename(host.app / 'away')
+                    host.backups.touch()
+                else:
+                    (host.backups / 'b5.tar.gz').unlink()
+    add(host, 5)
+    host.before = before
+    with pytest.raises(SystemExit, match='could not be read' if case == 'the listing fails' else 'no longer lists'):
+        run('keep', host)
+    assert archives(host.copies) == recorded(host) == 'b1 b2 b3 b4 b5'
+
+
+def test_a_host_without_a_backups_folder_is_no_host_without_backups(host):
+    shutil.rmtree(host.backups)
+    with pytest.raises(SystemExit, match='could not be read'):
+        run('room', host)
+    host.backups.mkdir()
+    assert run('room', host) == 0
+
+
+def test_everything_is_on_this_machines_drive_before_the_host_removes_a_file(host, monkeypatch):
+    """A crash of this machine after the removal must find each copy, its json and the record whole."""
+    synced, real, removals = {}, os.fsync, []
+
+    def state(path):
+        return sorted(os.listdir(path)) if os.path.isdir(path) else Path(path).read_bytes()
+
+    def fsync(descriptor):
+        real(descriptor)
+        synced[os.fstat(descriptor).st_ino] = state(os.readlink(f'/proc/self/fd/{descriptor}'))
+
+    def before(command):
+        if removal(command):
+            removals.append(command)
+            for name in ('.', 'collected.json', 'b1.tar.gz', 'b1.json', 'b2.tar.gz', 'b2.json', 'b4.tar.gz', 'b4.json'):
+                path = host.copies / name
+                assert synced.get(path.stat().st_ino) == state(path), f'{name} is not on the drive yet'
+    monkeypatch.setattr(os, 'fsync', fsync)
+    host.before = before
+    assert run('keep', host) == 0
+    assert len(removals) == 1
+
+
+def test_a_copy_is_read_from_the_drive_and_not_from_memory(host, monkeypatch):
+    """fsync leaves the bytes in memory, so without the second call the sha256 says nothing about the drive."""
+    calls = []
+    monkeypatch.setattr(os, 'fsync', lambda descriptor: calls.append('fsync'))
+    monkeypatch.setattr(os, 'posix_fadvise', lambda descriptor, start, size, advice: calls.append(advice))
+    monkeypatch.setattr(host_backups, 'checksum', lambda path: calls.append('read') or 'x')
+    host_backups.equal(host.backups, {'b1.tar.gz': {'sha256': 'x'}}, 'b1.tar.gz')
+    assert calls == ['fsync', os.POSIX_FADV_DONTNEED, 'read']
+
+
+def test_a_newest_backup_that_does_not_pass_gzip_removes_nothing(host):
+    """keep run by hand, with no deploy before it that tested the archive."""
+    add(host, 5)
+    run('keep', host)
+    add(host, 6)
+    whole = (host.backups / 'b6.tar.gz').read_bytes()
+    (host.backups / 'b6.tar.gz').write_bytes(whole[:50])
+    with pytest.raises(SystemExit, match='does not pass gzip -t'):
+        run('keep', host)
+    assert archives(host.backups) == 'b4 b5 b6'
+    assert archives(host.copies) == 'b1 b2 b3 b4 b5 b6'
+
+
+def test_the_host_never_removes_one_of_its_2_newest(host):
+    """b1 becomes the newest between the listing and the removal, with the same bytes."""
+    def before(command):
+        if removal(command):
+            os.utime(host.backups / 'b1.tar.gz', (9 * 86400,) * 2)
+    host.before = before
+    run('keep', host)
+    assert archives(host.backups) == 'b1 b3 b4'
+
+
+def test_a_copy_is_recorded_before_it_gets_its_name(host, monkeypatch):
+    """A run cut off between the two must leave no file here that the next run takes for one placed by hand."""
+    def cut_off(folder, record):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as patch:
+        patch.setattr(host_backups, 'write_record', cut_off)
+        with pytest.raises(KeyboardInterrupt):
+            run('keep', host)
+    assert not list(host.copies.glob('b*'))
+    run('keep', host)
+    assert archives(host.copies) == recorded(host) == 'b1 b2 b3 b4'
+
+
+def test_a_backup_with_an_odd_name_stops_the_run(host):
+    (host.backups / 'b 9.tar.gz').write_bytes(b'odd')
+    with pytest.raises(SystemExit, match='a name this tool does not take'):
+        run('keep', host)
+    assert archives(host.backups) == 'b 9 b1 b2 b3 b4'
+    assert archives(host.copies) == ''
+
+
+def test_a_copy_that_is_a_link_is_no_copy(host, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(host_backups, 'ON_HOST', 4)
+        run('keep', host)
+    copy = host.copies / 'b1.tar.gz'
+    copy.rename(host.copies.parent / 'elsewhere')
+    copy.symlink_to(host.copies.parent / 'elsewhere')
+    run('keep', host)
+    assert archives(host.backups) == 'b1 b3 b4'
+
+
+@pytest.mark.parametrize('same_drive', [True, False])
+def test_the_check_before_a_deploy_counts_the_backup_that_fetch_copies_here(host, monkeypatch, same_drive):
+    """tools/live_soak.py fetch copies the newest backup into LIVE_SOAK_ROOT after the check, so the check passed
+    and the deploy then refused at the swap."""
+    soak = host.app.with_name('soak')
+    monkeypatch.setenv('LIVE_SOAK_ROOT', str(soak))
+    if not same_drive:
+        monkeypatch.setattr(host_backups, 'drive', lambda place: str(place))
+    run('keep', host)
+
+    def room_with(copies, root):
+        monkeypatch.setattr(shutil, 'disk_usage', lambda place: SimpleNamespace(
+            free=copies if Path(place) == host.copies else root))
+        return host_backups.main(['room', '--before-fetch', 'host', str(host.app)])
+    enough = (200, 0) if same_drive else (100, 100)
+    assert room_with(*enough) == 0
+    for short in ([(199, 0)] if same_drive else [(99, 100), (100, 99)]):
+        with pytest.raises(SystemExit, match='GB needed'):
+            room_with(*short)
+    # fetch leaves a copy that is there, so nothing more lands.
+    (soak / 'backups').mkdir(parents=True)
+    (soak / 'backups' / 'b4.tar.gz').touch()
+    assert room_with(100, 0) == 0
