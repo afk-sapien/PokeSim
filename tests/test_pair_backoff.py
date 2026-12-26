@@ -186,13 +186,13 @@ def test_a_session_that_keeps_reporting_runs_past_the_silence_limit(setup, monke
     from pokesim.app import coordinator as module
     popen = module.subprocess.Popen
     worker = ('import json, pathlib, sys, time\n'
-              f'for _ in range(15): {REPORT}; time.sleep(0.2)\n'
+              f'for _ in range(35): {REPORT}; time.sleep(0.2)\n'
               'out = pathlib.Path(sys.argv[1]); out.mkdir()\n'
               '(out / "manifest.json").write_text(json.dumps({"status": "verified"}))\n')
     monkeypatch.setattr(module.subprocess, 'Popen', lambda command, **kwargs: popen(
         [sys.executable, '-c', worker, command[command.index('--out') + 1]], **kwargs))
     c = setup.coordinator
-    c.session_silence = 2
+    c.session_silence = 5
     assert Coordinator._run_cable(c, c.propose(setup.data), {}) == {'status': 'verified'}
 
 

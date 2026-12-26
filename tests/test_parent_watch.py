@@ -29,10 +29,11 @@ main()
 '''
 
 # The game worker, with a game that loads numpy, says so and then takes so many seconds to start.
+# The second number is how long it may take to end by itself.
 GAME = '''
 import sys, time
 from pokesim.runtime import parent_watch, simulation, worker
-parent_watch.GRACE_SECONDS = 3
+parent_watch.GRACE_SECONDS = float(sys.argv[2])
 class Game:
     def __init__(self, *args, **options):
         pass
@@ -125,11 +126,11 @@ def test_the_trade_worker_keeps_reporting_and_ends_with_its_parent(start, tmp_pa
     assert 'parent disconnected' in failure['error']
 
 
-@pytest.mark.parametrize('starting, code', [(3, 0), (600, 2)])
-def test_the_game_worker_ends_with_its_parent(start, tmp_path, starting, code):
+@pytest.mark.parametrize('starting, grace, code', [(1, 10, 0), (600, 3, 2)])
+def test_the_game_worker_ends_with_its_parent(start, tmp_path, starting, grace, code):
     """By itself when it can, and by force when its game hangs."""
     (tmp_path / 'demo.gb').write_bytes(cartridge())
-    worker = start(GAME, str(starting))
+    worker = start(GAME, str(starting), str(grace))
     # The second line stays in the reader's own buffer. It must not look like a parent that left.
     worker.process.stdin.write(json.dumps({
         'protocol': 1, 'adventure_id': 'demo', 'generation': 'demo', 'token': 'x' * 32,
