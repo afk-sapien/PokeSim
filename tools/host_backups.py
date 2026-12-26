@@ -43,8 +43,8 @@ RECORD = 'collected.json'
 # A line of HOST_STEP: the time and size of an archive, whether a json is beside it, and its name.
 ROW = re.compile(r'(\d+) (\d+) ([01]) ([A-Za-z0-9][\w.-]*\.tar\.gz)', re.ASCII)
 # Removes the archives named with their sha256, then lists what is left, the newest first. For room it only lists,
-# since the deploy itself says best why it cannot start. Each ls stands alone, so set -e ends the step when it
-# fails and a folder that cannot be read never counts as one without backups.
+# since the deploy itself says best why it cannot start. The ls in look stands alone, so set -e ends the step when
+# it fails and a folder that cannot be read never counts as one without backups.
 HOST_STEP = r'''
 set -eu
 cd "$1"
@@ -60,8 +60,9 @@ if [ "$mode" = keep ]; then
     fi
   done
 fi
+look() { listed=$(ls -t backups/); }
 archives() { echo "$listed" | grep '\.tar\.gz$' | grep -v '^rewind-undo-' || true; }
-listed=$(ls -t backups/)
+look
 newest=$(archives | head -n "$keep")
 while [ $# -gt 1 ]; do
   old=backups/$1
@@ -73,7 +74,7 @@ while [ $# -gt 1 ]; do
   fi
   shift 2
 done
-listed=$(ls -t backups/)
+look
 archives | while read -r name; do
   json=0
   if [ -f "backups/${name%.tar.gz}.json" ]; then json=1; fi

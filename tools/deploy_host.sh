@@ -53,9 +53,9 @@
 # After a healthy deploy, tools/host_backups.py keep copies the host's .tar.gz archives to BACKUP_COPIES, leaves
 # the 2 newest on the host and keeps the 3 newest older ones here. It removes one on the host only when the copy
 # here has the same sha256 and the newest one passes gzip -t, and never a rewind-undo copy. The deploy keeps
-# the images that wrote the pre-* backups on the host and the running one, and removes every other pokesim, pokesim-local and
-# ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the json files
-# keeps the image it is named after and the one the backup before it is named after.
+# the images that wrote the pre-* backups on the host and the running one, and removes every other pokesim,
+# pokesim-local and ghcr.io/afk-sapien/pokesim tag. Other images are never touched. A backup from before the
+# json files keeps the image it is named after and the one the backup before it is named after.
 # The host step holds a flock on DEPLOY_DIR, so a second deploy is refused while one runs. It waits up to 10
 # minutes for tools/host_backups.py keep, which holds that flock while it removes older backups. Under it, a
 # deploy is refused when the host no longer runs the commit its schema and ancestry checks read, and
