@@ -184,8 +184,11 @@ Tokens and webhook URLs are stored in your library database and included in
 backups. They are never returned to the settings page. Use **Replace token** or
 **Replace webhook URL** to change a credential. An ntfy integration can also switch to
 **Use no access token**. Delete the integration to remove its destination and credentials.
-Notification delivery is best effort. Rate limits and provider outages can prevent
-an event from arriving. The journal retains the event. Tests report acceptance
+An alert that asks for your attention goes out first. When the provider refuses it, it is kept
+and sent again until it is accepted, for up to two days. A kind of event that keeps coming, such as
+League wins, is counted and sent as one summary at most once an hour for each adventure.
+Other notifications are best effort: rate limits and provider outages can prevent one
+from arriving. The journal retains the event. Tests report acceptance
 by the provider, which does not guarantee that your phone displays an alert.
 
 ### Event choices
