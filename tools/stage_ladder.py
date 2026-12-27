@@ -699,10 +699,23 @@ def play_parent(args, env, commit):
     return parent_report(args.root / 'gate', commit)
 
 
+def report_to_equal(args, env):
+    """The gate report ``--same-as`` compares with, played now when no kept one fits, or None without that option."""
+    if not args.same_as:
+        return None
+    if args.ladder or args.write_baseline or args.frames != GATE_FRAMES or args.seeds != GATE_SEEDS:
+        raise SystemExit('--same-as compares whole gates, so leave out --ladder, --frames, --seeds and --write-baseline')
+    parent = parent_report(args.root / 'gate', args.same_as) or play_parent(args, env, args.same_as)
+    if parent is None:
+        raise SystemExit(f'the gate at {args.same_as[:8]} left no whole report to compare with')
+    print(f'comparing with the gate report of {parent["commit"]}', flush=True)
+    return parent
+
+
 def refactor_problems(results, work, parent):
-    """Every number that differs from the parent's report. Better counts too, since a refactor changes no play. Only the
-    work it takes may go down."""
-    return _play_differences(results, parent) + _work_rises(work, parent)
+    """Every number that differs from the parent's report, none without one. Better counts too, since a refactor changes
+    no play. Only the work it takes may go down."""
+    return _play_differences(results, parent) + _work_rises(work, parent) if parent else []
 
 
 def _play_differences(results, parent):
@@ -868,14 +881,7 @@ def gate(args):
     out = args.out or args.root / 'gate' / time.strftime('%Y%m%d-%H%M%S')
     # Each rung sets its own Gen I variant and share code.
     env = {key: value for key, value in os.environ.items() if key not in ('POKESIM_GEN1_VARIANT', 'RANDOMIZER', 'ROM_PATH')}
-    parent = None
-    if args.same_as:
-        if args.ladder or args.write_baseline or args.frames != GATE_FRAMES or args.seeds != GATE_SEEDS:
-            raise SystemExit('--same-as compares whole gates, so leave out --ladder, --frames, --seeds and --write-baseline')
-        parent = parent_report(args.root / 'gate', args.same_as) or play_parent(args, env, args.same_as)
-        if parent is None:
-            raise SystemExit(f'the gate at {args.same_as[:8]} left no whole report to compare with')
-        print(f'comparing with the gate report of {parent["commit"]}', flush=True)
+    parent = report_to_equal(args, env)
     began = time.monotonic()
 
     def play(job):
@@ -916,9 +922,7 @@ def gate(args):
             print('\n'.join(_paired_lines(name, verdict)), flush=True)
             problems += _paired_problems(name, verdict)
     work = {game: count.result() for game, count in counting.items()}
-    problems += missing + _judge_work(limits, work, out)
-    if parent is not None:
-        problems += refactor_problems(results, work, parent)
+    problems += missing + _judge_work(limits, work, out) + refactor_problems(results, work, parent)
     further = past_baseline(results, baseline)
     commit = _commit()
     report = {'commit': commit, 'attempt': attempt(args.root / 'gate', commit), 'frames': args.frames,

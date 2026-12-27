@@ -194,7 +194,7 @@ def judge(gate_code, pytest_code, outcomes, known, slow, untils=None, same=None)
         if gate_code is None:
             summary = f'slow set only, {passed}'
         else:
-            summary = (f'{"same play, " if same else ""}gate passed, {len(by["passed"])} replays passed, '
+            summary = (f'{"same play, " * bool(same)}gate passed, {len(by["passed"])} replays passed, '
                        f'{len(by["failed"])} known failures, {passed}')
         if untils is not None:
             summary += f', {untils} of {len(outcomes)} have an until'
