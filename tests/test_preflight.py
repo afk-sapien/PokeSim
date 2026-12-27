@@ -202,13 +202,22 @@ def fake_run(tmp_path, monkeypatch):
         def slow_set(roms, env, path):
             path.write_text(slow, encoding='utf-8')
             return 0
-        monkeypatch.setattr(preflight, 'run_gate', lambda roms, env: gate)
+        monkeypatch.setattr(preflight, 'run_gate', lambda roms, env, parent=None: start.parents.append(parent) or gate)
         monkeypatch.setattr(preflight, 'run_replays', replays)
         monkeypatch.setattr(preflight, 'run_slow', slow_set)
         return preflight.main([str(tmp_path / 'roms'), *flags]), posted, json.loads(
             (data / 'preflight' / f'{"a" * 40}.json').read_text(encoding='utf-8'))
-    start.posted = posted
+    start.posted, start.parents = posted, []
     return start
+
+
+def test_the_gate_of_a_refactor_is_told_the_commit_it_must_equal(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(preflight.subprocess, 'run',
+                        lambda command, **_: asked.append(command) or subprocess.CompletedProcess(command, 0))
+    preflight.run_gate(tmp_path, {})
+    preflight.run_gate(tmp_path, {}, 'b' * 40)
+    assert '--same-as' not in asked[0] and asked[1][-2:] == ['--same-as', 'b' * 40]
 
 
 def test_a_passing_run_posts_pending_then_success(fake_run):
@@ -262,11 +271,16 @@ def test_a_refactor_passes_only_when_every_rung_plays_the_same(fake_run, monkeyp
         return subprocess.CompletedProcess(command, exits.get(command[command.index('--rung') + 1], 0))
     monkeypatch.setattr(preflight, 'start_of_branch', lambda sha: base)
     monkeypatch.setattr(preflight.subprocess, 'run', played)
-    code, posted, report = fake_run(0, JUNIT, SLOW_JUNIT, '--same-play')
+    junit = JUNIT.replace('<error message="raised"/>', '').replace('<skipped message="no cartridge"/>', '')
+    code, posted, report = fake_run(0, junit, SLOW_JUNIT, '--same-play')
     assert code == (problem is not None) and report['passed'] == (problem is None)
     assert posted == [('pending', 'comparing the play with bbbbbbb'),
-                      ('failure', problem) if problem else ('success', 'same play on 9 rungs, 2 slow tests passed')]
-    assert report['base'] == base and report['gate_exit'] is None and report['replays'] == {}
+                      ('failure', problem) if problem else
+                      ('success', 'same play, gate passed, 3 replays passed, 1 known failures, 2 slow tests passed, '
+                                  '0 of 4 have an until')]
+    # The gate and the replays wait for equal rungs, and the gate then compares with the same commit.
+    assert report['base'] == base and report['gate_exit'] == (None if problem else 0)
+    assert fake_run.parents == ([] if problem else [base]) and bool(report['replays']) == (problem is None)
     assert report['same_play'] == {rung: exits.get(rung, 0) for rung in preflight.SAME_PLAY}
     for command in asked:
         assert 'heavy' in command and '--require-same' in command
@@ -326,7 +340,7 @@ def test_a_failing_run_posts_failure_with_the_first_problem(fake_run):
 
 
 def test_a_run_that_raises_posts_an_error(fake_run, monkeypatch):
-    def broken(roms, env):
+    def broken(roms, env, parent):
         raise KeyboardInterrupt
     monkeypatch.setattr(preflight, 'run_gate', broken)
     with pytest.raises(KeyboardInterrupt):
