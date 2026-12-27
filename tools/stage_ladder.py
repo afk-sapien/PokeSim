@@ -702,6 +702,10 @@ def play_parent(args, env, commit):
 def refactor_problems(results, work, parent):
     """Every number that differs from the parent's report. Better counts too, since a refactor changes no play. Only the
     work it takes may go down."""
+    return _play_differences(results, parent) + _work_rises(work, parent)
+
+
+def _play_differences(results, parent):
     problems = []
     now, before = ({f'{result["ladder"]}/{result["rung"]}': {run['seed']: run for run in result.get('runs', ())}
                     for result in rows} for rows in (results, parent['results']))
@@ -714,6 +718,11 @@ def refactor_problems(results, work, parent):
             fields = sorted(key for key in {*new, *old} if new.get(key) != old.get(key))
             if fields:
                 problems.append(f'{name} seed {seed}: not as on the parent in {", ".join(fields)}')
+    return problems
+
+
+def _work_rises(work, parent):
+    problems = []
     for game in sorted({*work, *parent['work']}):
         new, old = work.get(game) or {}, parent['work'].get(game) or {}
         for kind in sorted({*new, *old}):

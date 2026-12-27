@@ -107,8 +107,10 @@ def cmd_diverge(args):
     label = f'{a[:12]}' + ('' if a_pyboy == options.pyboy else f'-pyboy-{a_pyboy}')
     _write(_folder(options, args.rung) / f'diverge-{label}-{b[:12]}', report,
            diverge.markdown(report, f'{args.rung}: {label} against {b[:12]}'))
-    if not args.require_same:
-        return 0
+    return _same_play_code(report) if args.require_same else 0
+
+
+def _same_play_code(report):
     cut = [name.upper() for name in 'ab' if report[name]['truncated'] or not report[name]['records']]
     if cut:
         print(f'the recording of {" and ".join(cut)} is cut off or empty, so it proves nothing', file=sys.stderr)
