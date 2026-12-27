@@ -26,10 +26,10 @@ git push origin "$release:refs/heads/full-run"
 gh workflow run python-install.yml --repo afk-sapien/PokeSim --ref full-run
 GH_TOKEN=$(gh auth token) python tools/release.py check-gates --repo afk-sapien/PokeSim --sha "$release" --rerun
 git push origin --delete full-run
-git tag v0.7.18 "$release"
-git push origin v0.7.18
-gh release create v0.7.18 --verify-tag --draft --title "PokeSim 0.7.18" --notes-file docs/release-notes.md
-gh workflow run release.yml --ref main -f tag=v0.7.18
+git tag v0.7.19 "$release"
+git push origin v0.7.19
+gh release create v0.7.19 --verify-tag --draft --title "PokeSim 0.7.19" --notes-file docs/release-notes.md
+gh workflow run release.yml --ref main -f tag=v0.7.19
 ```
 
 Use the actual next version when following these examples. A tag push alone does
@@ -47,7 +47,7 @@ there and adds one for each user-visible pull request merged since the last tag 
 
 ```sh
 gh pr list --state merged --base main --limit 300 --json number,title,body,mergedAt \
-  --search "merged:>$(git log -1 --format=%cI v0.7.18)"
+  --search "merged:>$(git log -1 --format=%cI v0.7.19)"
 ```
 
 An entry says what changed for a player, a host or a contributor, and why, in the voice of
@@ -119,7 +119,7 @@ exposes draft releases to identities with push access. All other jobs retain rea
 To rehearse the whole workflow without publishing, start it with the dry run input:
 
 ```sh
-gh workflow run release.yml --ref main -f tag=v0.7.18 -f dry_run=true
+gh workflow run release.yml --ref main -f tag=v0.7.19 -f dry_run=true
 ```
 
 A dry run validates the tag, runs the gate, and runs the full build and image checks. The
@@ -253,7 +253,7 @@ A fresh build is not byte-identical, so a rerun after the image was pushed must
 publish the earlier run's tested images:
 
 ```sh
-gh workflow run release.yml --ref main -f tag=v0.7.18 -f images_from_run=<run id>
+gh workflow run release.yml --ref main -f tag=v0.7.19 -f images_from_run=<run id>
 ```
 
 The publish job checks that those images were built from the tag's revision. Its

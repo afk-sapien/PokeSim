@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.19
+
+- Automatic trading between two separate PokeSim installations is gone, with its broker, its trader and their two Compose files. Trading between adventures inside one PokeSim stays the same, and past trades still show. If such a trade is under way, let the old version finish it before you upgrade. A game that an old trade left on hold stays paused and loses nothing, and the self-hosting guide says how to finish the trade with 0.7.18.
+- For hosts of a single game outside a Library: PokeSim ignores `TRADING_URL`, `TRADING_INSTANCE` and `BROKER_*` and names them in one warning at the start. `/trading` opens the PC. League and Mew gifts are no longer delivered there, since only the removed trader brought them. Gifts already earned stay recorded.
+- Saving a setting while a backup runs no longer freezes every page of the Library. The save waited for the backup on the thread that answers all pages. Saving how many adventures may run now says that PokeSim is busy with a backup, as the other settings do. Two saves at the same time both keep their change.
+- Each Library card shows its measured speed again, after the hours. It reads like 4.0× below 10 and like 293× from there on, and a dash stands there while a game is stopped, paused, in a trade or played by hand. Memory of 1,000 MiB or more reads in GiB.
+- In Red, Blue and Yellow, a game that has reached every goal no longer asks for help with "keeps repeating work" when another game asks it for a Pokémon. Picks made while there was nothing better to do no longer count towards that alarm.
+- The statistics page no longer offers "Sampled steps (legacy)" and "Sampled game hours (legacy)". The saved numbers and the statistics API are unchanged, and "Steps walked" stays in Gold, Silver and Crystal.
+- The old desktop app for a single adventure is gone. Nothing had opened it since the Library replaced it.
+- For contributors: CI stops new copied code, new functions over a complexity of 15, new long comments and new imports from game code into the app. The lists of what is there today only shrink. `tools/preflight.py --same-play` checks that a refactor plays the same as the commit it starts from, in every number of the ladder gate.
+- For contributors: a release needs one full install run on its exact commit, Apple Silicon included, started from a temporary branch. Pushes to `main` no longer wait for an Apple Silicon runner.
+
 ## 0.7.18
 
 - On Windows, a trade between two adventures no longer freezes when it starts. The trade worker watched for the app closing with a read that waits, and on Windows the first load of a library behind such a read never came back. Both games stayed locked for up to 16 minutes. The freeze is fixed and tested on Windows. A full trade there has not been tested from start to finish, since the Windows tests have no real cartridge.
