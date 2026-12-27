@@ -386,8 +386,7 @@ Its report goes to `reports/<commit>.json` in the soak root. `rejudge` scores a 
 
 ## Build identity and packages
 
-`/api/state` and `/desktop/status` include `build.version`, `build.revision`, and
-`build.dirty`. Source checkouts report their Git revision and whether the tree is dirty.
+`/api/state` includes `build.version`, `build.revision`, and `build.dirty`. Source checkouts report their Git revision and whether the tree is dirty.
 Wheels, source distributions, and desktop bundles retain a build-time identity.
 A missing revision or unknown dirty state is represented as `null`.
 

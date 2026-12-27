@@ -129,6 +129,8 @@ def test_library_upload_reuse_same_version_and_stopped_page(client, monkeypatch)
     headers = login(client, manager)
     raw = b'private-test-rom'
     monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Pokémon Red')
+    oversize = client.post('/api/v1/assets/rom', content=b'x' * (desktop_setup.MAX_ROM + 1), headers=headers)
+    assert oversize.status_code == 413 and 'too large' in oversize.json()['detail']
     rom = client.post('/api/v1/assets/rom', content=raw, headers=headers).json()
     created = []
     for name in ('Red A', 'Red B'):
