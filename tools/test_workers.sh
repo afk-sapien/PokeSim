@@ -3,7 +3,7 @@
 # Usage: sh tools/test_workers.sh <pytest command>...
 # It adds -n <workers> to the command. Start it under the heavy lock of tools/load_gate.sh, so the memory
 # of the run before it is free by then.
-# A worker of the full suite takes about 0.9G and is given WORKER_MB. RESERVE_MB stays free for the
+# A worker of the full suite takes about 1.3G on average, the largest 1.8G, and is given WORKER_MB. RESERVE_MB stays free for the
 # desktop, every other program and the replays' own processes.
 # The workers must also fit in what is left under the memory limit of every control group the run is in, such
 # as pokesim-tests.slice. REPLAYS_MB of that is for the replays when POKESIM_SCENARIO_TESTS is 1.

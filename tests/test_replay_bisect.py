@@ -13,11 +13,18 @@ from pokesim.replay import diverge, envs, search, shim
 from pokesim.replay.search import STALL, WASTE, Bisect, Options, Run, first_bad, predicate
 
 
-@pytest.mark.parametrize('same_records, clock_only, code', [(True, False, 0), (False, True, 0), (False, False, 1)])
-def test_diverge_asked_for_the_same_play_exits_1_on_any_other_difference(monkeypatch, tmp_path, same_records, clock_only, code):
+WHOLE, CUT, EMPTY = ({'truncated': cut, 'records': count} for cut, count in ((False, 9), (True, 9), (False, 0)))
+
+
+@pytest.mark.parametrize('same_records, clock_only, a, b, code', [
+    (True, False, WHOLE, WHOLE, 0), (False, True, WHOLE, WHOLE, 0), (False, False, WHOLE, WHOLE, 1),
+    (True, False, CUT, CUT, 2), (True, False, CUT, WHOLE, 2), (False, False, WHOLE, CUT, 2), (True, False, EMPTY, EMPTY, 2)])
+def test_diverge_asked_for_the_same_play_passes_only_whole_equal_recordings(
+        monkeypatch, tmp_path, same_records, clock_only, a, b, code):
     monkeypatch.setattr(cli, 'resolve', lambda ref: ref * 40)
     monkeypatch.setattr(cli, 'record', lambda options, rung, sha, **kw: SimpleNamespace(ok=sha[0] != 'x', folder=tmp_path, commit=sha))
-    monkeypatch.setattr(cli.diverge, 'compare', lambda a, b: {'same_records': same_records, 'clock_only': clock_only})
+    monkeypatch.setattr(cli.diverge, 'compare', lambda first, second: {
+        'a': a, 'b': b, 'same_records': same_records, 'clock_only': clock_only})
     monkeypatch.setattr(cli.diverge, 'markdown', lambda report, title: title)
 
     def ask(b, *flags):
