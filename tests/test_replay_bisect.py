@@ -13,6 +13,21 @@ from pokesim.replay import diverge, envs, search, shim
 from pokesim.replay.search import STALL, WASTE, Bisect, Options, Run, first_bad, predicate
 
 
+@pytest.mark.parametrize('same_records, clock_only, code', [(True, False, 0), (False, True, 0), (False, False, 1)])
+def test_diverge_asked_for_the_same_play_exits_1_on_any_other_difference(monkeypatch, tmp_path, same_records, clock_only, code):
+    monkeypatch.setattr(cli, 'resolve', lambda ref: ref * 40)
+    monkeypatch.setattr(cli, 'record', lambda options, rung, sha, **kw: SimpleNamespace(ok=sha[0] != 'x', folder=tmp_path, commit=sha))
+    monkeypatch.setattr(cli.diverge, 'compare', lambda a, b: {'same_records': same_records, 'clock_only': clock_only})
+    monkeypatch.setattr(cli.diverge, 'markdown', lambda report, title: title)
+
+    def ask(b, *flags):
+        args = cli.parse(['diverge', 'a', b, '--rung', 'red/badges_2', '--roms', str(tmp_path), '--out', str(tmp_path), *flags])
+        return args.action(args)
+    assert ask('b', '--require-same') == code
+    assert ask('b') == 0
+    assert ask('x', '--require-same') == 2
+
+
 # The search over commits.
 
 @pytest.mark.parametrize('jobs', [1, 3, 4])

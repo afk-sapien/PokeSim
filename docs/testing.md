@@ -311,6 +311,11 @@ or is skipped, or a slow set with a failure or no test passed, does. The run als
 `data/preflight/<commit>.json`. Pass `--no-post` to try it without a status. A storage, UI,
 tooling or docs change passes `--slow-only`, which plays only the slow set.
 
+A refactor of that code passes `--same-play` instead. It plays 8 rungs of both generations at the commit
+the branch starts from and at HEAD, then the slow set. It fails on the first thing the bot saw, decided or
+pressed that differs, and prints where. An unexplained difference blocks the refactor, and a wanted change of
+play goes in its own pull request through the whole preflight.
+
 Every pull request merges through the same tool once CI passes:
 
 ```sh
