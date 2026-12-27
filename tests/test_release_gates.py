@@ -1004,13 +1004,15 @@ def test_a_public_release_without_an_apple_silicon_run_stops_and_names_the_comma
     # One more round first, since GitHub takes a moment to list a run that was just started.
     code, out = ask_gate(monkeypatch, capsys, rounds=[lambda: None])
     assert code == f'Gate failed for {FULL} at {SHA}.'
-    assert 'gh workflow run python-install.yml --repo o/r --ref main' in out and '--ref v<version>' in out
+    assert f'git push origin {SHA}:refs/heads/full-run-{SHA[:12]}\n' in out
+    assert f'gh workflow run python-install.yml --repo o/r --ref full-run-{SHA[:12]}\n' in out
     assert ask_gate(monkeypatch, capsys, '--ordinary-deploy') == (None, out.split(FULL)[0]
                                                                  + f'All required checks passed for {SHA}\n')
 
 
 @pytest.mark.parametrize('extra', [[], ['--release', 'v0.7.14']])
-@pytest.mark.parametrize('event, branch', [('schedule', 'main'), ('workflow_dispatch', 'main'), ('workflow_dispatch', 'v0.7.14')])
+@pytest.mark.parametrize('event, branch', [('schedule', 'main'), ('workflow_dispatch', 'main'), ('workflow_dispatch', 'v0.7.14'),
+                                           ('workflow_dispatch', 'full-run-of-the-release')])
 def test_a_nightly_or_manual_run_of_the_exact_commit_passes_a_public_release(monkeypatch, capsys, event, branch, extra):
     github = on_main(monkeypatch, run_of(9, 'python-install.yml', event, branch))
     github.published = {'draft': False}
@@ -1036,6 +1038,27 @@ def test_a_full_run_that_lacks_or_failed_an_apple_silicon_job_does_not_pass(monk
         github.logs = {11: ['FAILED tests/test_x.py::test_y']}
         code, out = ask_gate(monkeypatch, capsys)
         assert code == f'Gate failed for {FULL} at {SHA}.' and 'FAILED tests/test_x.py::test_y' in out
+
+
+def test_the_newest_passed_full_run_counts_and_a_newer_failure_is_named(monkeypatch, capsys):
+    older, newer = (run_of(number, 'python-install.yml', 'workflow_dispatch', ended=0) for number in (8, 9))
+    github = on_main(monkeypatch, older, newer)
+    github.jobs[8] = complete('python-install.yml')
+    code, out = ask_gate(monkeypatch, capsys)
+    assert code is None and f'{FULL}: ok: run 9 attempt 1: ' in out and 'a newer run failed' not in out
+    github.jobs[9] = installs(off_linux(ran_and_failed(MAC, 11)))
+    code, out = ask_gate(monkeypatch, capsys)
+    assert code is None and f'{FULL}: ok: run 8 attempt 1: ' in out
+    assert 'a newer run failed: run 9 attempt 1: ' in out and MAC in out and 'https://example.test/runs/9' in out
+
+
+def test_with_no_passed_full_run_the_newest_failure_decides(monkeypatch, capsys):
+    github = on_main(monkeypatch, *(run_of(number, 'python-install.yml', 'workflow_dispatch', ended=0) for number in (8, 9)))
+    github.jobs.update({8: installs(off_linux(ran_and_failed(SILICON[0], 11))), 9: installs(off_linux(ran_and_failed(MAC, 12)))})
+    github.logs = {11: ['FAILED tests/test_old.py::test_x'], 12: ['FAILED tests/test_new.py::test_y']}
+    code, out = ask_gate(monkeypatch, capsys)
+    assert code == f'Gate failed for {FULL} at {SHA}.'
+    assert 'run 9 attempt 1' in out and 'FAILED tests/test_new.py::test_y' in out and 'run 8' not in out
 
 
 def test_a_full_run_still_going_is_awaited_and_one_with_no_runner_is_rerun_once(monkeypatch, capsys):

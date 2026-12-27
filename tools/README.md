@@ -13,6 +13,8 @@ and `summarize-soak`.
 | Tool | Purpose |
 | --- | --- |
 | `preflight.py` | Run the local checks a bot behaviour pull request needs, and post the result on its commit |
+| `code_checks.py` | Fail on new copied code, complicated functions and long comments. `code-limits.json` lists what was there before |
+| `vulture_whitelist.py` | Names the report of unused code leaves out |
 | `check_docs.py` | Check local Markdown link destinations without network access |
 | `check_web.py` | Check every browser script and run all Node browser tests |
 | `check_install.py` | Check the built packages, the installers and an installed PokeSim outside the checkout |

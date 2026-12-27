@@ -57,6 +57,8 @@ checkouts that might not load this file automatically.
 ## Project conventions
 
 - Never use em dashes or semicolons in authored output.
+- Comment only on a non-obvious reason or a hardware or game fact the code cannot show. No history, no restating the code, no justifying a workaround. If a rule can be a test or a check, make it one.
+- `tools/code_checks.py` fails in CI on new copied code, a new or more complicated function and a new or longer comment block. `tools/code-limits.json` and the import list in `pyproject.toml` hold what was there before and only shrink. After removing some, run it with `--write`.
 - Pull requests do not edit `CHANGELOG.md`. Say in the description what a user sees. The release pull request writes the version's changelog section from the pull requests merged since the last tag, as [the release guide](docs/publishing.md#the-changelog) says.
 
 ## pokecore
@@ -85,7 +87,7 @@ checkouts that might not load this file automatically.
 - A behaviour PR, one that changes bot, planner, policy, strategy, battle, overworld or game loop code, runs `uv run --locked --extra dev python tools/preflight.py <cartridge folder>` once per bundle, never per push. It plays the ladder gate, every private replay and the slow set in about 20 minutes, and posts the `preflight` commit status. Any other change that is not only pages passes `--slow-only`, which plays only the slow set.
 - A replay that also fails on main goes into `known-failures.txt` in the scenarios folder once, and the work goes on. Do not rerun it to prove it.
 - Every release runs `tools/stage_ladder.py gate` before the release soak, and a release with a gate failure does not ship. The gate takes the load gate's heavy lock on its own, so never wrap it in a `flock` of those lock files or a script that takes them. A gate inside its own lock waits forever.
-- A push to `main` runs no Apple Silicon job (`macos-15`). Every public release needs them green on its exact commit, so start them with `gh workflow run python-install.yml --ref main` right after the release merge. `tools/release.py check-gates` stops without that run, or a nightly one, on the commit.
+- A push to `main` runs no Apple Silicon job (`macos-15`). Every public release needs them green on its exact commit, so start `python-install.yml` from a temporary branch at the release commit right after the release merge, as [the release guide](docs/publishing.md) shows. `tools/release.py check-gates` stops without that run, or a nightly one, on the commit.
 - Every public release also runs `uv run --locked --extra acceleration python tools/fresh_pass.py <cartridge folder> <new folder outside the checkout>` once on the release commit. It plays 44 whole games in about 31 minutes, prints the stalls per goal and fails when a game gives up. It takes the heavy lock on its own too.
 - Run every long local job in the background under `timeout`, and look at it when it runs past twice its usual time. A full gate plays every rung on 3 seeds and takes about 10 minutes, so run it under `timeout 30m`. A job at 0% CPU for that long is stuck, so report it.
 - For a behavior change, the gate replaces long full-sim batches. Run full-sim batches only when the change targets late-game play the 30 game minutes from each rung cannot reach.

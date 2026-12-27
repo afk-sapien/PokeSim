@@ -1,0 +1,211 @@
+"""Fail on new copied code, new or worse complicated functions, and new or longer comment blocks.
+
+`tools/code-limits.json` lists what the code holds today. The list only shrinks: an entry that is gone or smaller
+must be written back with --write, and with --base an entry the base commit does not list fails.
+"""
+import argparse
+import ast
+from collections import Counter
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tokenize
+import tomllib
+
+ROOT = Path(__file__).resolve().parent.parent
+LIMITS = 'tools/code-limits.json'
+CODE = ('pokesim', 'packages/pokecore/src', 'tools')
+COMMENTED = (*CODE, 'packages/pokecore/tests', 'tests', 'conftest.py')
+MAX_COMPLEXITY, MAX_COMMENT, MAX_DOCSTRING = 15, 5, 10
+COMPLEXIPY = ('uvx', 'complexipy==9.0.0')
+JSCPD = ('npx', '--no-install', 'jscpd')
+DIRECTIVE = re.compile(r'#\s*(noqa|type: ignore|ruff:|fmt:|pragma:)')
+LICENCE = re.compile(r'copyright|licen[cs]e|SPDX', re.IGNORECASE)
+WHAT = {
+    'complexity': 'complicated function',
+    'comments': f'comment over {MAX_COMMENT} lines',
+    'docstrings': f'docstring over {MAX_DOCSTRING} lines',
+    'copies': 'copied code',
+}
+FIX = {
+    'complexity': 'split it, or keep it as simple as it was',
+    'comments': 'shorten it, or make the rule a test',
+    'docstrings': 'shorten it',
+    'copies': 'share one copy',
+}
+
+
+def comment_blocks(source):
+    """[(first line, line number, length)] of each run of comment lines too long to keep."""
+    runs, end = [], None
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type != tokenize.COMMENT or token.line[:token.start[1]].strip() or DIRECTIVE.match(token.string):
+            continue
+        if token.start[0] == end:
+            runs[-1].append(token)
+        else:
+            runs.append([token])
+        end = token.start[0] + 1
+    return [(run[0].string, run[0].start[0], len(run)) for run in runs if len(run) > MAX_COMMENT
+            and not (run[0].start[0] <= 3 and LICENCE.search(' '.join(token.string for token in run)))]
+
+
+def docstrings(source):
+    """The same for docstrings. One that the file prints as a command's help may be as long as it needs."""
+    tree, found = ast.parse(source), []
+    prints_own = '__doc__' in re.sub(r'\.__doc__', '', source)
+    prints_functions = '.__doc__' in source
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if ast.get_docstring(node, clean=False) is None:
+            continue
+        if prints_own if isinstance(node, ast.Module) else prints_functions and node in tree.body:
+            continue
+        text = node.body[0]
+        length = text.end_lineno - text.lineno + 1
+        if length > MAX_DOCSTRING:
+            first = next(line.strip() for line in text.value.value.splitlines() if line.strip())
+            found.append((first, text.lineno, length))
+    return found
+
+
+def python_files(root):
+    listed = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *COMMENTED],
+                            cwd=root, capture_output=True, text=True, check=True).stdout
+    return sorted({name for name in listed.split('\0') if name.endswith('.py') and (root / name).is_file()})
+
+
+def text_blocks(root, find):
+    return [(first, size, f'{name}:{line}') for name in python_files(root)
+            for first, line, size in find((root / name).read_text(encoding='utf-8'))]
+
+
+def complicated(root):
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / 'complexity.json'
+        done = subprocess.run([*COMPLEXIPY, *CODE, '--max-complexity-allowed', str(MAX_COMPLEXITY), '--quiet',
+                               '--output-format', 'json', '--output', str(report)],
+                              cwd=root, capture_output=True, text=True)
+        if not report.is_file():
+            raise SystemExit(f'complexipy wrote no report: {(done.stderr or done.stdout).strip()}')
+        rows = json.loads(report.read_text(encoding='utf-8'))
+    return [(row['function_name'].rsplit('::', 1)[-1], row['complexity'], row['path'])
+            for row in rows if row['complexity'] > MAX_COMPLEXITY]
+
+
+def copies(root):
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([*JSCPD, *CODE, '--format', 'python,javascript,css', '--ignore', '**/*.min.js',
+                               '--reporters', 'json', '--output', folder, '--silent'],
+                              cwd=root, capture_output=True, text=True)
+        report = Path(folder) / 'jscpd-report.json'
+        if not report.is_file():
+            raise SystemExit(f'jscpd wrote no report, run npm ci first: {(done.stderr or done.stdout).strip()}')
+        rows = json.loads(report.read_text(encoding='utf-8'))['duplicates']
+    return [(row['fragment'].strip().splitlines()[0].strip(), row['tokens'],
+             ' and '.join(f"{row[side]['name']}:{row[side]['start']}" for side in ('firstFile', 'secondFile')))
+            for row in rows]
+
+
+def scan(root=ROOT):
+    """{kind: [(name, size, place)]}. A name leaves out the file, so code can move unchanged."""
+    return {'complexity': complicated(root), 'comments': text_blocks(root, comment_blocks),
+            'docstrings': text_blocks(root, docstrings), 'copies': copies(root)}
+
+
+def sizes(rows):
+    """{name: [sizes, largest first]}"""
+    found = {}
+    for name, size, _ in rows:
+        found.setdefault(name, []).append(size)
+    return {name: sorted(found[name], reverse=True) for name in sorted(found)}
+
+
+def grown(now, before):
+    """[(name, size)] of what ``before`` has no room for, each old entry making room for one no larger."""
+    extra = []
+    for name, held in now.items():
+        room = before.get(name, [])
+        extra += [(name, size) for place, size in enumerate(held) if place >= len(room) or size > room[place]]
+    return extra
+
+
+def renamed(extra, now, before):
+    """``extra`` without functions that only changed their name, so an old name went with the same size."""
+    gone = Counter(size for name, held in before.items() if name not in now for size in held)
+    left = []
+    for name, size in extra:
+        if name not in before and gone[size]:
+            gone[size] -= 1
+        else:
+            left.append((name, size))
+    return left
+
+
+def problems(found, before):
+    """What the scan holds that ``before`` does not allow."""
+    lines = []
+    for kind, rows in found.items():
+        now, held = sizes(rows), before.get(kind, {})
+        extra = grown(now, held)
+        if kind == 'complexity':
+            extra = renamed(extra, now, held)
+        for name, size in extra:
+            places = ', '.join(place for row, length, place in rows if (row, length) == (name, size))
+            was = f', at most {max(held[name])} before' if name in held else ''
+            lines.append(f'New {WHAT[kind]} ({size}{was}) at {places}: {name[:80]}. Please {FIX[kind]}.')
+    return lines
+
+
+def upward_imports(text):
+    contracts = tomllib.loads(text).get('tool', {}).get('importlinter', {}).get('contracts', [])
+    return {line for contract in contracts for line in contract.get('ignored_imports', [])}
+
+
+def at(commit, path):
+    """The file as ``commit`` has it, or None when it has none."""
+    done = subprocess.run(['git', 'show', f'{commit}:{path}'], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    if done.returncode and subprocess.run(['git', 'cat-file', '-e', commit], cwd=ROOT, capture_output=True).returncode:
+        raise SystemExit(f'Commit {commit} is not here, so there is nothing to compare with')
+    return None if done.returncode else done.stdout
+
+
+def as_text(limits):
+    """The list as JSON with one name on each line, so two branches that shrink it rarely conflict."""
+    kinds = (f' {json.dumps(kind)}: {{\n' + ',\n'.join(
+        f'  {json.dumps(name, ensure_ascii=False)}: {json.dumps(held)}' for name, held in rows.items()) + '\n }'
+        for kind, rows in limits.items())
+    return '{\n' + ',\n'.join(kinds) + '\n}\n'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--write', action='store_true', help='write the list again, after the code got better')
+    parser.add_argument('--base', default='origin/main', help='the commit whose list this one may not add to')
+    options = parser.parse_args(argv)
+    found = scan()
+    now = {kind: sizes(rows) for kind, rows in found.items()}
+    listed = at(options.base, LIMITS)
+    failed = problems(found, json.loads(listed)) if listed else []
+    if listed:
+        added = upward_imports((ROOT / 'pyproject.toml').read_text(encoding='utf-8')) - upward_imports(
+            at(options.base, 'pyproject.toml'))
+        failed += [f'New upward import {line}. Move the shared part down instead of listing it.' for line in sorted(added)]
+    path = ROOT / LIMITS
+    if options.write:
+        path.write_text(as_text(now), encoding='utf-8')
+    elif not failed and json.loads(path.read_text(encoding='utf-8')) != now:
+        failed.append(f'{LIMITS} is not what the code holds now. Run python tools/code_checks.py --write and commit it.')
+    for line in failed:
+        print(line)
+    print(', '.join(f'{sum(map(len, rows.values()))} {WHAT[kind]} entries' for kind, rows in now.items()))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

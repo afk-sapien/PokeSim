@@ -85,7 +85,7 @@ include = ["pokesim*"]
 
 [tool.ruff]
 line-length = 130
-extend-exclude = [".reference", "build"]
+extend-exclude = [".reference", "build", "tools/vulture_whitelist.py"]
 
 [tool.ruff.lint]
 # Pyflakes and syntax errors: the checks that find real mistakes without restyling the code.
@@ -94,6 +94,44 @@ select = ["E9", "F"]
 [tool.ruff.lint.per-file-ignores]
 # pytest fixtures are imported and then named as test parameters.
 "tests/*" = ["F811", "F401"]
+
+[tool.importlinter]
+root_package = "pokesim"
+
+[[tool.importlinter.contracts]]
+id = "game-code-below-the-app"
+name = "Game code does not import the web pages or the Library app"
+type = "forbidden"
+source_modules = [
+  "pokesim.policies",
+  "pokesim.gen2",
+  "pokesim.runtime",
+  "pokesim.state",
+  "pokesim.interactions",
+  "pokesim.planning",
+]
+forbidden_modules = ["pokesim.web", "pokesim.app"]
+allow_indirect_imports = true
+# Today's upward imports. This list only shrinks, and tools/code_checks.py fails on a new line.
+ignored_imports = [
+  "pokesim.gen2.timecapsule_worker -> pokesim.web.pokedex",
+  "pokesim.gen2.trading -> pokesim.app.registry",
+  "pokesim.interactions.link_worker -> pokesim.web.pokedex",
+  "pokesim.policies.team -> pokesim.web.pokedex",
+  "pokesim.runtime.participant -> pokesim.app.manager",
+  "pokesim.runtime.participant -> pokesim.app.registry",
+  "pokesim.runtime.participant -> pokesim.web.pokedex",
+  "pokesim.runtime.preparation -> pokesim.web.pokedex",
+  "pokesim.runtime.simulation -> pokesim.web.app",
+  "pokesim.runtime.worker -> pokesim.web.app",
+  "pokesim.state.schema -> pokesim.app.errors",
+]
+
+[tool.vulture]
+# A report of code nothing seems to use, never a gate. The whitelist holds what it named on the day it was added:
+# uvx vulture==2.16 --make-whitelist | sed 's/  # .*//' | sort -u > tools/vulture_whitelist.py
+paths = ["pokesim", "packages/pokecore", "tools", "tests", "conftest.py"]
+ignore_decorators = ["@app.*", "@with_accounts", "@pytest.fixture", "@*.setter"]
 
 [tool.uv]
 # pyboy-rs ships abi3 wheels for exactly these platforms, so the lock covers exactly these.

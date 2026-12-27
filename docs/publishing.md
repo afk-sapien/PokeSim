@@ -15,14 +15,18 @@ commands in the docs. Then run `uv lock --check`, write the release notes and wr
 version's changelog section. CI and the
 release workflow both fail while any pin differs from the package version, so a missed
 file cannot ship. Commit and merge the reviewed changes to `main`. Start the full Python
-install run on that commit, since its push run has no Apple Silicon jobs. Wait for the release
+install run on that commit, since its push run has no Apple Silicon jobs. Start it from a temporary branch,
+since `--ref main` tests another commit once `main` has moved. Wait for the release
 gate to pass, then push a new `v<version>` tag for that exact commit, create a draft release
 and start the publishing workflow:
 
 ```sh
-gh workflow run python-install.yml --repo afk-sapien/PokeSim --ref main
-GH_TOKEN=$(gh auth token) python tools/release.py check-gates --repo afk-sapien/PokeSim --sha "$(git rev-parse origin/main)" --rerun
-git tag v0.7.18 origin/main
+release=$(git rev-parse origin/main)
+git push origin "$release:refs/heads/full-run"
+gh workflow run python-install.yml --repo afk-sapien/PokeSim --ref full-run
+GH_TOKEN=$(gh auth token) python tools/release.py check-gates --repo afk-sapien/PokeSim --sha "$release" --rerun
+git push origin --delete full-run
+git tag v0.7.18 "$release"
 git push origin v0.7.18
 gh release create v0.7.18 --verify-tag --draft --title "PokeSim 0.7.18" --notes-file docs/release-notes.md
 gh workflow run release.yml --ref main -f tag=v0.7.18
@@ -78,8 +82,9 @@ and ARM, macOS Intel and all four Windows shards, the fresh installs on the same
 platforms, and the acceleration job). The gate also requires a nightly or manual run of the
 Python install workflow on the exact commit in which every job succeeded, the Apple Silicon
 ones included. When there is none it stops within a minute and prints the command that starts
-one: with `--ref main` while the commit is the head of `main`, or with `--ref v<version>` once
-the tag is pushed. The job list in `tools/release.py` is
+one from a temporary branch at the release commit. The gate looks at the commit of the run and
+not at its branch. When a newer full run of the same commit failed, it still passes and names that
+failure. The job list in `tools/release.py` is
 compared with the workflow files by `tests/test_release_gates.py`, so adding, renaming or
 removing a job in a workflow fails the tests until the gate agrees. The gate reads the list
 from the commit it judges, so a rollback to a commit from before a job was added passes. It waits for runs
