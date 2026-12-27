@@ -202,35 +202,42 @@
       permissions() }
   }
   // A meter is full at one processor core or 1 GiB on every card, so cards can be compared.
+  // Speed has no meter, since a game without a speed limit has no full mark.
   const METER_CELLS = 10
   const RESOURCES = {
-    cpu: {label: 'CPU', field: 'cpu_percent', full: 100, unit: '%', text: value => value.toFixed(1),
+    speed: {label: 'Speed', field: 'observed_speed', text: value => [value < 9.95 ? value.toFixed(1) : Math.round(value).toLocaleString(), '×'],
+      title: 'Measured speed: game seconds played per real second. The speed limit is in Settings.'},
+    cpu: {label: 'CPU', field: 'cpu_percent', full: 100, text: value => [value.toFixed(1), '%'],
       title: '100% CPU is one full processor core, where the meter is full.'},
-    memory: {label: 'Memory', field: 'memory_bytes', full: 1024 ** 3, unit: ' MiB', text: value => Math.round(value / 1048576).toLocaleString(),
+    memory: {label: 'Memory', field: 'memory_bytes', full: 1024 ** 3,
+      text: value => value < 999.5 * 1024 ** 2 ? [Math.round(value / 1024 ** 2), ' MiB'] : [(value / 1024 ** 3).toFixed(1), ' GiB'],
       title: "The meter is full at 1 GiB. Memory is this simulation's own, without the shared library process."},
   }
   // The readings each card on the page shows. A redrawn card is a new element, so it is filled in again.
   const shownResources = new WeakMap()
-  // Only a worker has a reading. Without one the value is a dash and the meter is unlit.
+  // Only a worker has a reading. Without one the value is a dash and the meter is unlit. A game that is
+  // paused, trading or driven by hand has no speed either, since its worker would report one near 0.
   function updateResources(container, game) {
     if (!container) return
     const measured = running(game) || transitionalStates.includes(game.state)
-    const values = Object.values(RESOURCES).map(({field}) => measured ? game.resources?.[field] : null)
+    const values = Object.entries(RESOURCES).map(([key, {field}]) =>
+      measured && !(key === 'speed' && liveState(game)) ? game.resources?.[field] : null)
     const reading = values.join()
     if (shownResources.get(container) === reading) return
     shownResources.set(container, reading)
-    for (const [index, [key, {full, unit, text}]] of Object.entries(RESOURCES).entries()) {
+    for (const [index, [key, {full, text}]] of Object.entries(RESOURCES).entries()) {
       const node = container.querySelector(`[data-usage="${key}"]`)
       if (!node) continue
       const value = values[index]
       const known = Number.isFinite(value)
-      node.innerHTML = known ? `${text(value)}<span class="unit">${unit}</span>` : '—'
+      const [number, unit] = known ? text(value) : []
+      node.innerHTML = known ? `${number}<span class="unit">${unit}</span>` : '—'
       // Any use at all lights the first cell.
       const lit = known && value > 0 ? Math.max(1, Math.round(value / full * METER_CELLS)) : 0
       container.querySelectorAll(`[data-meter="${key}"] i`).forEach((cell, place) => cell.classList.toggle('on', place < lit))
     }
   }
-  const resourceCell = ([key, {label, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd><dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd></div>`
+  const resourceCell = ([key, {label, full, title}]) => `<div class="card-usage"><dt class="micro"><span title="${title}">${label}</span></dt><dd class="readout" data-usage="${key}">—</dd>${full ? `<dd class="meter" data-level="signal" data-meter="${key}" aria-hidden="true">${'<i></i>'.repeat(METER_CELLS)}</dd>` : ''}</div>`
   // The icons on each card's action row, drawn in the text colour.
   const ICON = {
     stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -247,7 +254,7 @@
     const active = running(game)
     const transitional = transitionalStates.includes(game.state)
     const summary = game.summary || {}
-    // The Stats page's play clock in whole hours, then CPU and memory. A stopped adventure keeps its
+    // The Stats page's play clock in whole hours, then speed, CPU and memory. A stopped adventure keeps its
     // last hours. The strip has the same cells in every state, so the keys never move. The card list
     // announces its changes, and a reading that moves every few seconds must not be one of them.
     const {played_hours: hours, played_at_least: atLeast} = summary.collection || {}

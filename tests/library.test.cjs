@@ -117,8 +117,12 @@ test('adventure cards show the hours played and CPU and memory, and no other rea
   assert.match(cards[3], new RegExp(`<div class="card-message"><p class="card-note">${waiting}</p></div></div><div class="card-body">`))
   assert.doesNotMatch(cards[1], new RegExp(waiting))
   assert.doesNotMatch(cards.join(''), /Recent activity|Route 24|registered|League win|Adventure in progress|waiting here/)
-  // CPU and memory are always in view, on a running card and a stopped one alike. No speed.
-  for (const html of cards) assert.deepEqual([...html.matchAll(/data-(?:usage|meter)="(\w+)"/g)].map(match => match[1]), ['cpu', 'cpu', 'memory', 'memory'])
+  // Speed, CPU and memory follow the hours on a running card and a stopped one alike. Speed has no full mark, so no meter.
+  for (const html of cards) {
+    assert.deepEqual([...html.matchAll(/data-(usage|meter)="(\w+)"/g)].map(match => `${match[1]} ${match[2]}`),
+      ['usage speed', 'usage cpu', 'meter cpu', 'usage memory', 'meter memory'])
+    assert.match(html, /<span title="Measured speed: game seconds played per real second\. The speed limit is in Settings\.">Speed<\/span>/)
+  }
   assert.doesNotMatch(cards.join(''), /card-technical|<details/)
 })
 
@@ -1013,13 +1017,32 @@ test('settings shows every slot and a wrong-slot upload reports where it went', 
   assert.match(grid.innerHTML, /went into the Blue slot/)
 })
 
-test('a paused or trading card reads CPU and memory and no speed', async () => {
+test('a playing card reads its measured speed, and a card that is not playing reads a dash', async () => {
   const resources = {cpu_percent: 2.1, memory_bytes: 160 * 1048576, observed_speed: 0, speed_status: 'ready'}
-  const games = [
-    {id: 'a'.repeat(32), name: 'Trading', version: 'silver', state: 'running', resources, summary: {paused: true}},
-    {id: 'b'.repeat(32), name: 'Held', version: 'red', state: 'waiting_for_trade', resources, summary: {}},
-    {id: 'c'.repeat(32), name: 'Walking', version: 'gold', state: 'running', resources: {...resources, observed_speed: 2.3}, summary: {paused: false}},
+  const playing = speed => ({state: 'running', resources: {...resources, observed_speed: speed}, summary: {paused: false}})
+  const cases = [
+    // Paused, held for a trade or driven by hand, the worker reports a speed near 0 that says nothing.
+    [{state: 'running', resources, summary: {paused: true}}, '—'],
+    [{state: 'paused', resources, summary: {}}, '—'],
+    [{state: 'waiting_for_trade', resources, summary: {}}, '—'],
+    [{state: 'held', resources, summary: {}}, '—'],
+    [{state: 'running', resources, summary: {trading: true}}, '—'],
+    [{state: 'running', resources, summary: {manual_mode: true}}, '—'],
+    [{state: 'stopped', resources: {...resources, observed_speed: 4}, summary: {}}, '—'],
+    [playing(null), '—'],
+    [playing(undefined), '—'],
+    [playing(2.3), '2.3×'],
+    [playing(4), '4.0×'],
+    [playing(9.9), '9.9×'],
+    [playing(9.96), '10×'],
+    [playing(10.4), '10×'],
+    [playing(293.4), '293×'],
+    [playing(1234.4), '1,234×'],
   ]
+  cases[9][0].resources.memory_bytes = 999.4 * 1048576
+  cases[10][0].resources.memory_bytes = 999.6 * 1048576
+  cases[11][0].resources.memory_bytes = 1244 * 1048576
+  const games = cases.map(([game], index) => ({...game, id: index.toString(16).repeat(32), name: `Game ${index}`, version: 'red'}))
   const view = library({respond: path => path === '/api/v1/adventures' ? {ok: true, json: async () => ({adventures: games})} : null})
   const labels = {}
   view.element('#adventure-list').querySelector = selector => {
@@ -1033,12 +1056,12 @@ test('a paused or trading card reads CPU and memory and no speed', async () => {
   await settle()
   view.poll()
   await settle()
-  // The card reads CPU and memory only. A paused or trading game says so on its state chip.
-  assert.equal(labels['a-cpu'], '2.1%')
-  assert.equal(labels['a-memory'], '160 MiB')
-  assert.equal(labels['b-cpu'], '2.1%')
-  assert.equal(labels['c-memory'], '160 MiB')
-  assert.deepEqual(Object.keys(labels).filter(key => key.endsWith('-speed')), [])
+  assert.deepEqual(games.map(game => labels[`${game.id[0]}-speed`]), cases.map(([, speed]) => speed))
+  // A paused or trading worker still has its CPU and memory.
+  assert.equal(labels['0-cpu'], '2.1%')
+  assert.equal(labels['2-memory'], '160 MiB')
+  // A fourth digit would not fit, so memory goes over to GiB.
+  assert.deepEqual(['9', 'a', 'b'].map(id => labels[`${id}-memory`]), ['999 MiB', '1.0 GiB', '1.2 GiB'])
 })
 
 

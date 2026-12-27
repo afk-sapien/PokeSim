@@ -12,13 +12,13 @@ MIB = 1048576
 LONG = 'The Long Way Round Kanto With Every Badge Every Gift And A Full Box Of Friends To Bring Home Before The Next Trip Begins'
 # Name, state, hours played, whether they are a lower bound, and the worker's reading.
 CARDS = [
-    ('Running', 'running', 9412, False, {'cpu_percent': 47.1, 'memory_bytes': 251 * MIB}),
+    ('Running', 'running', 9412, False, {'cpu_percent': 47.1, 'memory_bytes': 251 * MIB, 'observed_speed': 4.0}),
     (LONG, 'running', 100000, True,
-     {'cpu_percent': 143.2, 'memory_bytes': 999 * MIB}),
-    ('Full', 'running', 100000, True, {'cpu_percent': 143.2, 'memory_bytes': 1024 * MIB}),
-    ('Measuring', 'running', 12, False, {'cpu_percent': None, 'memory_bytes': None}),
+     {'cpu_percent': 143.2, 'memory_bytes': 999 * MIB, 'observed_speed': 1234.4}),
+    ('Full', 'running', 100000, True, {'cpu_percent': 143.2, 'memory_bytes': 1024 * MIB, 'observed_speed': 293.4}),
+    ('Measuring', 'running', 12, False, {'cpu_percent': None, 'memory_bytes': None, 'observed_speed': None}),
     ('Stopped', 'stopped', 46003, False, None),
-    ('Unread', 'running', None, False, {'cpu_percent': 0.4, 'memory_bytes': 160 * MIB}),
+    ('Unread', 'running', None, False, {'cpu_percent': 0.4, 'memory_bytes': 160 * MIB, 'observed_speed': 0.4}),
 ]
 
 
@@ -53,10 +53,10 @@ def lit(reading, key):
     return reading.locator(f'[data-meter="{key}"] i.on')
 
 
-# A phone, the two card widths where the strip changes, the narrowest desktop card, and two desktop pages.
-# A card width sets the grid's own.
-@pytest.mark.parametrize('width, card_width', [(320, None), (390, None), (1280, 337), (1280, 338), (1280, 340),
-                                               (1280, None), (1600, None)])
+# Two phones, a tablet with the narrowest desktop card, the two card widths where the strip changes, and three
+# desktop pages. A card width sets the grid's own.
+@pytest.mark.parametrize('width, card_width', [(320, None), (390, None), (768, None), (1600, 413), (1600, 414),
+                                               (1280, None), (1440, None), (1600, None)])
 def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, monkeypatch, width, card_width):
     serve_screens(page)
     with serve(library(tmp_path, monkeypatch, CARDS)) as url:
@@ -69,17 +69,17 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
         stopped, unread = strip(page, 'Stopped'), strip(page, 'Unread')
 
         # The label shows "Hours". Its tooltip and a screen reader say "Hours played".
-        expect(running.locator('dt')).to_have_text(['Hours played', 'CPU', 'Memory'])
+        expect(running.locator('dt')).to_have_text(['Hours played', 'Speed', 'CPU', 'Memory'])
         expect(running.locator('dt [title="Hours played"]')).to_have_count(1)
         unseen = running.locator('dt .vh')
         expect(unseen).to_have_text(' played')
         assert unseen.bounding_box()['width'] <= 1 and unseen.bounding_box()['height'] <= 1
-        expect(running.locator('dd.readout')).to_have_text(['9,412', '47.1%', '251 MiB'])
-        expect(large.locator('dd.readout')).to_have_text(['100,000+', '143.2%', '999 MiB'])
-        expect(full.locator('dd.readout')).to_have_text(['100,000+', '143.2%', '1,024 MiB'])
-        expect(measuring.locator('dd.readout')).to_have_text(['12', '—', '—'])
-        expect(stopped.locator('dd.readout')).to_have_text(['46,003', '—', '—'])
-        expect(unread.locator('dd.readout')).to_have_text(['—', '0.4%', '160 MiB'])
+        expect(running.locator('dd.readout')).to_have_text(['9,412', '4.0×', '47.1%', '251 MiB'])
+        expect(large.locator('dd.readout')).to_have_text(['100,000+', '1,234×', '143.2%', '999 MiB'])
+        expect(full.locator('dd.readout')).to_have_text(['100,000+', '293×', '143.2%', '1.0 GiB'])
+        expect(measuring.locator('dd.readout')).to_have_text(['12', '—', '—', '—'])
+        expect(stopped.locator('dd.readout')).to_have_text(['46,003', '—', '—', '—'])
+        expect(unread.locator('dd.readout')).to_have_text(['—', '0.4×', '0.4%', '160 MiB'])
 
         # Ten cells each. CPU is full at one core and memory at 1 GiB, and any use at all lights one cell.
         cells = {'Running': (5, 2), 'Measuring': (0, 0), 'Stopped': (0, 0), 'Unread': (1, 2)}
@@ -104,7 +104,7 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             for edge in ('top', 'keys'):
                 assert max(card[edge] for card in row) - min(card[edge] for card in row) < 1, edge
 
-        # The name is the largest text on the card, the labels are the smallest, and the three values share a size.
+        # The name is the largest text on the card, the labels are the smallest, and the four values share a size.
         for card in page.locator('.adventure-card').all():
             sizes = card.evaluate('''card => {
                 const size = element => parseFloat(getComputedStyle(element).fontSize)
@@ -118,10 +118,10 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
             assert sizes['name'] > max(sizes['others']) and max(sizes['labels']) == min(sizes['others']), sizes
             assert sizes['name'] == 24 and set(sizes['values']) == {16}, sizes
 
-        # Three across from a 338px card up. A narrower card has hours on a row of its own over CPU and memory.
+        # Four across from a 414px card up. A narrower card has hours and speed over CPU and memory.
         # Labels and values in a row each share a line, and no cell moves with its value.
-        across = page.locator('.adventure-card').first.bounding_box()['width'] >= 338
-        assert across == (width > 320 and card_width != 337)
+        across = page.locator('.adventure-card').first.bounding_box()['width'] >= 414
+        assert across == (width >= 1440 and card_width != 413)
         cells = page.locator('.card-strip').evaluate_all("""strips => strips.map(strip => {
             const place = element => element.getBoundingClientRect()
             const {left, top} = place(strip)
@@ -130,43 +130,42 @@ def test_card_readings_keep_one_height_and_line_up_across_a_row(page, tmp_path, 
                     edges: [...strip.children].map(cell => Math.round(place(cell).left - left))}
         })""")
         assert all(cell == cells[0] for cell in cells), cells
-        for hours, cpu, memory in (cells[0]['labels'], cells[0]['values']):
-            assert cpu == memory and (hours == cpu if across else hours < cpu), cells
-        assert len(set(cells[0]['edges'])) == (3 if across else 2), cells
+        for hours, speed, cpu, memory in (cells[0]['labels'], cells[0]['values']):
+            assert hours == speed and cpu == memory and (hours == cpu if across else hours < cpu), cells
+        assert len(set(cells[0]['edges'])) == (4 if across else 2), cells
 
         # The same hairline and space lie over each row, and a rule has 8px on both sides.
         rules = page.locator('.card-strip').first.evaluate("""strip => {
             const place = element => element.getBoundingClientRect()
-            const [hours, cpu, memory] = strip.children
+            const [hours, speed, cpu, memory] = strip.children
             const text = cell => place(cell.querySelector('dt'))
             return {over: [text(hours).top - place(strip).top, text(cpu).top - (place(hours).bottom - 1)],
-                    beside: [[hours, cpu], [cpu, memory]].map(([one, two]) =>
+                    beside: [[hours, speed], [cpu, memory], [speed, cpu]].map(([one, two]) =>
                         [place(two).left - text(one).right, text(two).left - place(two).left - 1])}
         }""")
         assert rules['over'][0] == pytest.approx(13, abs=0.1)
         if not across:
             assert rules['over'][1] == pytest.approx(13, abs=0.1)
-        for beside in rules['beside'] if across else rules['beside'][1:]:
+        for beside in rules['beside'] if across else rules['beside'][:2]:
             assert beside == pytest.approx([8, 8], abs=0.1)
 
-        # Every label and number is whole inside its own cell, clear of the rule beside it. Only 1,024 MiB, which
-        # is rare, may run into the card's right padding, and it stays inside the card.
+        # Every label and number is whole inside its own cell, 8px clear of the rule beside it. Only 1,234×,
+        # which is rare, may use that space, and it stays 3px clear of the rule.
         spill = page.locator('.card-strip dt, .card-strip dd.readout').evaluate_all('''values => values.map(value => {
             const text = document.createRange()
             text.selectNodeContents(value)
             const unseen = value.querySelector('.vh')
             if (unseen) text.setEndBefore(unseen)
             const {right} = text.getBoundingClientRect()
-            return {text: value.textContent, over: right - value.getBoundingClientRect().right,
-                    room: value.closest('.card-body').getBoundingClientRect().right - right}
-        }).filter(({text, over, room}) => text === '1,024 MiB' ? room < 2 : over > 0)''')
+            return {text: value.textContent, over: right - value.getBoundingClientRect().right}
+        }).filter(({text, over}) => over > (text === '1,234×' ? 5 : 0))''')
         assert spill == []
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 # Zoomed out, a hairline is a whole device pixel and so wider than 1px, which leaves less room inside the card.
 @pytest.mark.parametrize('zoom', [1, 0.9, 0.75, 0.5])
-def test_the_narrowest_desktop_card_stays_three_across_when_zoomed_out(browser, tmp_path, monkeypatch, zoom):
+def test_the_widest_row_of_cards_stays_four_across_when_zoomed_out(browser, tmp_path, monkeypatch, zoom):
     # Only a browser started at the scale rounds borders as its own zoom does.
     zoomed = browser.browser_type.launch(args=[f'--force-device-scale-factor={zoom}'])
     try:
@@ -174,7 +173,7 @@ def test_the_narrowest_desktop_card_stays_three_across_when_zoomed_out(browser, 
         serve_screens(page)
         with serve(library(tmp_path, monkeypatch, CARDS[:1])) as url:
             page.goto(url)
-            page.add_style_tag(content='.adventure-grid { grid-template-columns: 340px }')
+            page.add_style_tag(content='.adventure-grid { grid-template-columns: 416px }')
             assert page.evaluate('devicePixelRatio') == pytest.approx(zoom)
             tops = strip(page, 'Running').evaluate(
                 'strip => [...strip.children].map(cell => cell.getBoundingClientRect().top)')
@@ -200,7 +199,7 @@ def test_the_hours_label_shows_its_tooltip_under_the_pointer(page, tmp_path, mon
         }""") == 'Hours played'
 
 
-@pytest.mark.parametrize('spot', ['.card-played .readout', '[data-usage="cpu"]', '[data-meter="cpu"]',
+@pytest.mark.parametrize('spot', ['.card-played .readout', '[data-usage="speed"]', '[data-usage="cpu"]', '[data-meter="cpu"]',
                                   '[data-usage="memory"]', '[data-meter="memory"]'])
 def test_a_click_on_a_reading_opens_the_adventure(page, tmp_path, monkeypatch, spot):
     serve_screens(page)

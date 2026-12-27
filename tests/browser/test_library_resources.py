@@ -27,8 +27,9 @@ def check_card(page, card, buttons, width):
         box = card.locator(spot).bounding_box()
         assert card.evaluate('(card, [x, y]) => document.elementFromPoint(x, y)?.closest("a")?.className',
                              [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2]) == 'card-link', (width, spot)
-    # The CPU and memory labels each say their meter's scale in a tooltip, so they sit above the link and a hover reaches them.
-    for label, scale in zip(card.locator('.card-usage dt span').all(), ('one full processor core', '1 GiB'), strict=True):
+    # The speed, CPU and memory labels each say their scale in a tooltip, so they sit above the link and a hover reaches them.
+    scales = ('game seconds played per real second', 'one full processor core', '1 GiB')
+    for label, scale in zip(card.locator('.card-usage dt span').all(), scales, strict=True):
         assert scale in label.get_attribute('title')
         label.scroll_into_view_if_needed()
         box = label.bounding_box()
@@ -93,12 +94,12 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         page.set_viewport_size({'width': widths[0], 'height': 1000})
         page.goto(url)
         card = page.locator('.adventure-card')
-        # Hours played, CPU and memory are one size, always in view.
+        # Hours played, speed, CPU and memory are one size, always in view.
         played = page.locator('.card-played .readout')
         expect(played).to_have_text('9,412')
         readings = card.locator('.card-usage .readout')
-        expect(readings).to_have_text(['83.4%', '244 MiB'])
-        expect(page.locator('.card-technical, [data-usage="speed"], .card-stats, .card-more, .card-log')).to_have_count(0)
+        expect(readings).to_have_text(['2.3×', '83.4%', '244 MiB'])
+        expect(page.locator('.card-technical, .card-stats, .card-more, .card-log')).to_have_count(0)
         expect(page.get_by_role('menuitem')).to_have_count(0)
         expect(card.get_by_role('link')).to_have_count(1)
         expect(page.get_by_role('link', name='Open adventure')).to_have_count(0)
@@ -122,7 +123,7 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(8)
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(2)
         usage.update(cpu_percent=47.1, memory_bytes=410 * 1048576, observed_speed=18.7)
-        expect(readings).to_have_text(['47.1%', '410 MiB'], timeout=10000)
+        expect(readings).to_have_text(['19×', '47.1%', '410 MiB'], timeout=10000)
         expect(card.locator('[data-meter="cpu"] i.on')).to_have_count(5)
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         assert page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
@@ -135,7 +136,7 @@ def test_library_usage_updates_without_replacing_cards(page, tmp_path, monkeypat
         assert not page.evaluate('window.originalCard === document.querySelector(".adventure-card")')
         expect(buttons[1]).to_be_focused()
         # The new copy gets the unchanged reading too.
-        expect(readings).to_have_text(['47.1%', '410 MiB'])
+        expect(readings).to_have_text(['19×', '47.1%', '410 MiB'])
         expect(card.locator('[data-meter="memory"] i.on')).to_have_count(4)
         for width in widths:
             resize(page, width, 1000)
