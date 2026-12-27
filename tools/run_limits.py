@@ -6,7 +6,7 @@ has run, and the Python stacks of every thread in the main process and in each x
 the run as Ctrl-C would. 0 turns a limit off.
 
 When an xdist worker crashes, it also prints the last tests that worker finished, since the crash text shows
-only the test it was running.
+only the test it was running, and at the end how many tests never ran.
 
 A crashed worker is not replaced (--max-worker-restart=0 in pyproject), so a segfault ends the run with its
 crash text. One test has no time limit of its own: the private replays play in one fixture setup of about 11
@@ -73,6 +73,7 @@ class Limits:
         self.running = {}
         self.recent = {}
         self.workers = False
+        self.collected, self.reported, self.lost = 0, set(), []
         self.lock = threading.Lock()
         threading.Thread(target=self.watch, name='run limits', daemon=True).start()
 
@@ -83,6 +84,7 @@ class Limits:
     def pytest_xdist_node_collection_finished(self, node, ids):
         # Under xdist the main process collects nothing, and each worker collects for itself.
         self.progress = monotonic()
+        self.collected = len(ids)
 
     def pytest_runtest_logstart(self, nodeid):
         with self.lock:
@@ -91,6 +93,7 @@ class Limits:
     def pytest_runtest_logreport(self, report):
         worker = getattr(report, 'worker_id', 'main')
         with self.lock:
+            self.reported.add(report.nodeid)
             if report.when == 'setup' and report.nodeid in self.running:
                 self.running[report.nodeid] = (self.running[report.nodeid][0], worker)
             if report.when == 'teardown':
@@ -114,8 +117,13 @@ class Limits:
             worker = node.gateway.id
             with self.lock:
                 recent = list(self.recent.get(worker, ()))
+                self.lost.append(worker)
             self.write(f'run limits: {worker} went down. The last {len(recent)} tests it finished, oldest first:',
                        *recent)
+
+    def pytest_sessionfinish(self):
+        if self.lost and (missing := self.collected - len(self.reported)) > 0:
+            self.write(f'run limits: {missing} of {self.collected} tests did not run, since {" and ".join(self.lost)} went down')
 
     def watch(self):
         while True:

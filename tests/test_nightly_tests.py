@@ -61,7 +61,7 @@ def scripts(tmp_path):
     (tmp_path / 'bin' / 'uv').chmod(0o755)
     return clone, dict(os.environ, PATH=f'{tmp_path / "bin"}{os.pathsep}{os.environ["PATH"]}',
                        FAKE_UV_CALLS=str(tmp_path / 'uv.txt'), FAKE_PYTHON=sys.executable,
-                       POKESIM_NIGHTLY_ENV=str(tmp_path / 'none.env'),
+                       POKESIM_NIGHTLY_ENV=str(tmp_path / 'none.env'), POKESIM_TEST_CGROUP=str(tmp_path / 'no-limit'),
                        POKESIM_NIGHTLY_RESULTS=str(tmp_path / 'results'), POKESIM_NIGHTLY_DAY='day',
                        POKESIM_NIGHTLY_DATA=str(tmp_path / 'data'))
 
@@ -168,6 +168,16 @@ def test_a_run_ended_by_a_limit_says_so(tmp_path, reason, limit, failed, summary
     assert code == 1
 
 
+@pytest.mark.parametrize('failed, counts', [
+    ('FAILED tests/test_new.py::test_new - broken\n', 'NEW FAILURES tests/test_new.py::test_new'), ('', '9 passed, none failed')])
+def test_a_run_that_lost_a_worker_says_how_many_tests_did_not_run(tmp_path, failed, counts):
+    # A night named two failures and nothing else while a fifth of the suite never ran.
+    output = f'run limits: 2159 of 10800 tests did not run, since gw1 went down\nshort test summary info\n{failed}9 passed in 1.00s\n'
+    verdict, _, code = suite(tmp_path, FAKE_PYTEST=output, FAKE_PYTEST_EXIT='1')
+    assert verdict[0].endswith(f': 2159 of 10800 tests did not run, since gw1 went down, {counts}')
+    assert code == 1
+
+
 def test_a_run_stopped_by_something_else_is_still_broken(tmp_path):
     verdict, _, code = suite(tmp_path, FAKE_PYTEST_EXIT='2')
     assert 'NEW FAILURES (the run broke: pytest exited with 2)' in verdict[0]
@@ -182,8 +192,41 @@ def test_the_suite_starts_only_the_workers_that_fit_in_the_free_memory(tmp_path,
     assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
 
 
-def test_a_night_without_the_memory_for_two_workers_runs_no_tests_and_says_so(tmp_path):
-    verdict, calls, code = suite(tmp_path, FAKE_AVAILABLE_MB='8700', POKESIM_TEST_MEMORY_WAIT='0')
+def limited(tmp_path, slice_mb, used_mb=0, cache_mb=0, outer_mb='max'):
+    """A job's folder in a fake control group tree whose slice holds ``slice_mb``, as systemd lays it out."""
+    outer = tmp_path / 'limited'
+    job = outer / 'tests.slice' / 'nightly.service'
+    job.mkdir(parents=True)
+    for folder, most, used in ((outer, outer_mb, used_mb), (job.parent, slice_mb, used_mb), (job, 'max', 0)):
+        (folder / 'memory.max').write_text(f'{most if most == "max" else most * 1048576}\n', encoding='utf-8')
+        (folder / 'memory.current').write_text(f'{(used + cache_mb) * 1048576}\n', encoding='utf-8')
+        (folder / 'memory.stat').write_text(f'anon 5\ninactive_file {cache_mb * 1048576}\nactive_file 7\n', encoding='utf-8')
+    return str(job)
+
+
+@pytest.mark.parametrize('slice_mb, used_mb, cache_mb, outer_mb, workers', [
+    (8192, 0, 0, 'max', 3), (8192, 360, 0, 'max', 3), (8192, 0, 3000, 'max', 3), (8192, 1500, 0, 'max', 2),
+    (20000, 0, 0, 'max', 5), (20000, 0, 0, 7000, 3)])
+def test_the_workers_and_the_replays_fit_in_what_the_slice_has_left(tmp_path, slice_mb, used_mb, cache_mb, outer_mb, workers):
+    # Five workers were picked from 21 GB of free memory. With the replays beside them they passed the slice's
+    # 8 GB, and the kernel ended one.
+    group = limited(tmp_path, slice_mb, used_mb, cache_mb, outer_mb)
+    _, calls, _ = suite(tmp_path, FAKE_AVAILABLE_MB='21311', POKESIM_TEST_CGROUP=group)
+    assert [call.split()[-1] for call in calls if ' pytest ' in call] == [str(workers)]
+
+
+def test_a_suite_without_the_replays_leaves_them_no_room_in_the_slice(tmp_path):
+    _, env = scripts(tmp_path)
+    env.update(FAKE_AVAILABLE_MB='21311', POKESIM_TEST_CGROUP=limited(tmp_path, 8192), POKESIM_SCENARIO_TESTS='')
+    done = subprocess.run(['sh', str(ROOT / 'tools' / 'test_workers.sh'), 'echo', 'pytest'], env=env,
+                          check=True, capture_output=True, text=True)
+    assert done.stdout == 'pytest -n 5\n'
+
+
+@pytest.mark.parametrize('available, used', [('8700', 0), ('21311', 3000)])
+def test_a_night_without_the_memory_for_two_workers_runs_no_tests_and_says_so(tmp_path, available, used):
+    verdict, calls, code = suite(tmp_path, FAKE_AVAILABLE_MB=available, POKESIM_TEST_MEMORY_WAIT='0',
+                                 POKESIM_TEST_CGROUP=limited(tmp_path, 8192, used))
     assert not [call for call in calls if ' pytest ' in call]
     assert ': too little memory, tests not run (' in verdict[0]
     assert code == 1

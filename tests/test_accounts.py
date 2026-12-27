@@ -1041,26 +1041,27 @@ def test_a_save_and_a_new_admins_first_login_do_not_wait_for_each_other(
     now = int(time.time())
     provider.claims = {'iss': provider.issuer, 'sub': 'u-3', 'aud': 'pokesim', 'exp': now + 300, 'iat': now,
                        'nonce': query['nonce'][0], 'preferred_username': 'erin', 'groups': ['pokesim-admins']}
-    saving, logging_in, answers = threading.Event(), threading.Event(), {}
+    logging_in, answers = threading.Event(), {}
     rebind = manager.auth.rebind_library_owner
 
     def rebound(*args):
         logging_in.set()
-        assert saving.wait(10)
         return rebind(*args)
     monkeypatch.setattr(manager.auth, 'rebind_library_owner', rebound)
 
-    def both_hold_one():
-        saving.set()
-        assert logging_in.wait(10)
-    second_check(manager, monkeypatch, both_hold_one)
-    requests = {
-        'save': lambda: saver.request(method, path.format(aid=people.red), json=body),
-        'login': lambda: browser.get(f'/auth/oidc/callback?state={query["state"][0]}&code=abc', follow_redirects=False)}
-    threads = [threading.Thread(target=lambda key=key, send=send: answers.update({key: send()}), daemon=True)
-               for key, send in requests.items()]
-    for thread in threads:
+    def ask(key, send):
+        thread = threading.Thread(target=lambda: answers.update({key: send()}), daemon=True)
         thread.start()
+        return thread
+    threads = []
+
+    def log_in():
+        # Only now, since the save needs the accounts' lock itself until it holds the registry's.
+        threads.append(ask('login', lambda: browser.get(
+            f'/auth/oidc/callback?state={query["state"][0]}&code=abc', follow_redirects=False)))
+        assert logging_in.wait(10)
+    second_check(manager, monkeypatch, log_in)
+    ask('save', lambda: saver.request(method, path.format(aid=people.red), json=body)).join(20)
     for thread in threads:
         thread.join(20)
     assert {key: answer.status_code for key, answer in answers.items()} == {'save': 200, 'login': 200}
