@@ -475,6 +475,7 @@ def install(app, manager):
         if role is None:
             auth.audit('login', target=subject, result='refused', ip=ip)
             return message_page('Log in', 'Your account is not in a PokeSim group. Ask an admin to add you.', 403)
+        owns = False
         with auth.lock:
             user = auth.identity_user('oidc', issuer, subject)
             if user is None:
@@ -486,7 +487,10 @@ def install(app, manager):
                 auth.link_identity(user['id'], 'oidc', issuer, subject)
                 auth.audit('user.create', user_id=user['id'], target='oidc', ip=ip)
                 if role == 'admin':
-                    manager.bind_library_owner(user['id'])
+                    auth.rebind_library_owner(user['id'])
+                    owns = True
+        if owns:
+            manager.bind_library_owner()
         # Outside `auth.lock`, since the recheck after a role change takes adventure turns.
         if user['role'] != role:
             from . import ownership
