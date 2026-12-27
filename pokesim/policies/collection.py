@@ -871,6 +871,52 @@ def seat_reference(project):
 
 
 
+PLATEAU_MAPS = frozenset(MAPS[name] for name in ('INDIGO_PLATEAU', 'INDIGO_PLATEAU_LOBBY', 'ROUTE_23',
+                                                 'VICTORY_ROAD_1F', 'VICTORY_ROAD_2F', 'VICTORY_ROAD_3F'))
+
+
+class Draw:
+    """What one draw of the next project has found so far (Collection.offers), shared by the methods that each
+    add one kind of project."""
+
+    def __init__(self, s, nav, skipped, rated):
+        self.s, self.nav, self.skipped = s, nav, skipped
+        # The PC as the next release rates it, rated once a draw.
+        self.rated = rated
+        self.bag = dict(s.items)
+        self.individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
+        self.distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
+        self.candidates, self.travel, self.labels = [], {}, {}
+        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
+        self.hunted, self.kept = {}, {}
+        self.leaves = {}
+        # A quality hunt is valued by the species' best copy as the PC rates it (investment.rarity).
+        self.best_tails = {}
+        for mon in self.individuals:
+            tail = rarity(mon)
+            if tail is not None:
+                self.best_tails[mon['species']] = min(self.best_tails.get(mon['species'], 100), tail * 100)
+
+    @property
+    def bars(self):
+        return {sid: bar for sid, (_, bar) in self.hunted.items() if bar is not None}
+
+    def skip(self, project, failure):
+        if self.skipped is not None:
+            self.skipped.setdefault(kinds.rules(project['method']).key(project), (project, failure, None))
+
+    def catch_rated(self, extra):
+        """The PC with a wild copy's row, rated as the battle's catch rule rates it (improves): only what the
+        copy changes (Rating.adding)."""
+        return self.rated().adding(extra)
+
+    def hopeless(self, sid, source):
+        key = (sid, source['level'], source['map'] == MAPS['POWER_PLANT'])
+        if key not in self.leaves:
+            self.leaves[key] = leaves_wild(self.s.party, self.s.items, sid, source['level'], source['map'])
+        return self.leaves[key]
+
+
 class Collection:
     # trade_gives' inputs and answer.
     _gives = (None, frozenset())
@@ -2135,286 +2181,238 @@ class Collection:
         out. The goal catalogue passes one and a decision passes none. A source the game will not offer
         again, or one the dojo choice closed, is left out of it too.
         """
-        from ..trade.preferences import identity
-        bag = dict(s.items)
-        held = [(p.species,p.level,None) for p in s.party] + [(sid,level,box) for box,sid,level,nick in s.stored_pokemon]
-        candidates = []
-        travel = {}
-        labels = {}
-        def skip(project, failure):
-            if skipped is not None:
-                skipped.setdefault(kinds.rules(project['method']).key(project), (project, failure, None))
-        def add(project):
-            key = kinds.rules(project['method']).key(project)
-            if self.director.waiting(key, self.clock):
-                skip(project, decide.FAILURES.get(self.director.monitor.failure(key, self.clock), decide.STOOD_DOWN))
-                return
-            goal = self.goal(s, project)
-            if not goal or not goal.targets:
-                skip(project, NO_STEP)
-                return
-            distance = distance_to(goal.targets)
-            if distance is None:
-                skip(project, decide.NO_ROUTE)
-                return
-            if project['method'] == 'train':
-                work_distance = distance_to(training_targets(self.version, project['initial_level']))
-                if work_distance is None:
-                    skip(project, decide.NO_ROUTE)
-                    return
-                preparation = distance + 80 if project.get('box') is not None else 0
-                project['travel_distance'] = work_distance + preparation
-            travel[key] = project.get('travel_distance', distance)
-            labels[key] = goal.title
-            candidates.append({**project,'key':key})
-        sources = self.sources()
-        leaves = {}
-
-        def hopeless(sid, source):
-            key = (sid, source['level'], source['map'] == MAPS['POWER_PLANT'])
-            if key not in leaves:
-                leaves[key] = leaves_wild(s.party, s.items, sid, source['level'], source['map'])
-            return leaves[key]
-
-        # Each DV hunt species' hunt_rating, and each requested species' keeps_worst_copy, by species.
-        hunted, kept = {}, {}
-
-        rated = cache(partial(self.pc_rated, s))
-
-        def catch_rated(extra):
-            # The PC with a wild copy's row, rated as the battle's catch rule rates it (improves): the PC
-            # once a pass, then only what the copy changes (Rating.adding).
-            return rated().adding(extra)
-
-        held_individuals = [asdict(mon) for mon in s.party] + s.storage_entries()
-        # A quality hunt is valued by the species' best copy as the PC rates it (investment.rarity).
-        best_tails = {}
-        for mon in held_individuals:
-            tail = rarity(mon)
-            if tail is not None:
-                best_tails[mon['species']] = min(best_tails.get(mon['species'], 100), tail * 100)
-        searched = set()
-        world = CollectionWorld(s, nav)
-        from .ledger import ledger
-        books = ledger()
-        books.snapshot(s, kinds=(MONEY,))
-        distance_to = nav.distance_lookup((s.map, s.x, s.y), s.frame)
-        plateau_maps = {MAPS[n] for n in ('INDIGO_PLATEAU', 'INDIGO_PLATEAU_LOBBY',
-                        'ROUTE_23', 'VICTORY_ROAD_1F', 'VICTORY_ROAD_2F', 'VICTORY_ROAD_3F')}
-        if (s.map in plateau_maps
+        draw = Draw(s, nav, skipped, cache(partial(self.pc_rated, s)))
+        if (s.map in PLATEAU_MAPS
                 and any(70 in mon.moves for mon in s.party)
-                and distance_to(((MAPS['ROUTE_23'], 8, 138),)) is None):
+                and draw.distance_to(((MAPS['ROUTE_23'], 8, 138),)) is None):
             # At a project boundary, reopen the route instead of endlessly selecting
             # only the few species reachable from the League side of Victory Road. The policy plans
             # the pushes inside, including the one out of the east corridor, so the goal is the exit.
             return Goal('collect_passage', 'Return to Kanto for more hunting grounds',
                         'Open the Victory Road passage before selecting another expedition',
                         ((MAPS['ROUTE_23'], 8, 138),))
-        partners = self.partners_wanted(s, sources, lambda sid, source: bool(feasible(
-            source_requires(source, dex(sid) in s.owned), world, books, key='collection')))
-        for sid,rows in sources.items():
-            if dex(sid) in s.owned:
-                rows = [source for source in rows if source['method'] in REPEATABLE
-                        or self.returned_event(sid, source)
-                        or source['method'] == 'fossil' and self.available(s, source)
-                        or legendary_project(source) and dex(sid) in getattr(self, 'returned_legendaries', ())
-                        or source['method'] == 'gift'
-                        and dex(sid) in (106, 107) and dex(sid) == self.dojo_choice]
-            for source in rows:
-                if not self.available(s,source):
-                    continue
-                mode = source['method']
-                selected_dojo = getattr(self, 'returned_events', {}).get('dojo', {}).get('dex', self.dojo_choice)
-                if mode == 'gift' and dex(sid) in (106, 107) and dex(sid) != selected_dojo:
-                    continue
-                found = feasible(source_requires(source, dex(sid) in s.owned), world, books, key='collection')
-                if not found:
-                    skip(dict(source, species=sid), needs(found))
-                    continue
-                offered = self.trade_candidate(s, source) if mode == 'trade' else None
-                if mode == 'trade' and offered is None:
-                    skip(dict(source, species=sid), NO_PARTNER)
-                    continue
-                if mode == 'grass' and source.get('level',100) > max(p.level for p in s.party)+3:
-                    skip(dict(source, species=sid), TOO_STRONG)
-                    continue
-                # A catch the battle would only run from waits too, judged before the trip
-                # (planning.throws), as Gold, Silver and Crystal do.
-                if mode in ('grass', 'surf', 'fish') and (self.deferred(s, sid) or hopeless(sid, source)):
-                    skip(dict(source, species=sid), DEFERRED)
-                    continue
-                search_key = (sid,source['map'],mode,source.get('rod'))
-                if search_key in searched:
-                    continue
+        # A Day Care errand not yet done whose seat is in a box now, so the party is a member short (pick).
+        lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
+        self._draw_sources(draw)
+        self._draw_evolutions(draw)
+        waiting = self._draw_training(draw, lent)
+        from .ledger import funds_short
+        short = funds_short(s) or waiting
+        self._draw_errands(draw, lent, short)
+        self._draw_items(draw)
+        self._draw_places(draw, rng)
+        return self._weigh(draw, short)
+
+    def _add(self, draw, project):
+        """Put ``project`` in the draw when it is due and a walk reaches it."""
+        key = kinds.rules(project['method']).key(project)
+        if self.director.waiting(key, self.clock):
+            draw.skip(project, decide.FAILURES.get(self.director.monitor.failure(key, self.clock), decide.STOOD_DOWN))
+            return
+        goal = self.goal(draw.s, project)
+        if not goal or not goal.targets:
+            draw.skip(project, NO_STEP)
+            return
+        distance = draw.distance_to(goal.targets)
+        if distance is not None and project['method'] == 'train':
+            preparation = distance + 80 if project.get('box') is not None else 0
+            distance = draw.distance_to(training_targets(self.version, project['initial_level']))
+            if distance is not None:
+                distance = project['travel_distance'] = distance + preparation
+        if distance is None:
+            draw.skip(project, decide.NO_ROUTE)
+            return
+        draw.travel[key] = project.get('travel_distance', distance)
+        draw.labels[key] = goal.title
+        draw.candidates.append({**project, 'key': key})
+
+    def _draw_sources(self, draw):
+        """Every catch, gift, fossil, legend and in-game trade that is open now."""
+        s, sources = draw.s, self.sources()
+        world = CollectionWorld(s, draw.nav)
+        from .ledger import ledger
+        books = ledger()
+        books.snapshot(s, kinds=(MONEY,))
+
+        def reach(sid, source):
+            return feasible(source_requires(source, dex(sid) in s.owned), world, books, key='collection')
+
+        partners = self.partners_wanted(s, sources, lambda sid, source: bool(reach(sid, source)))
+        searched = set()
+        for sid, source in self._open_sources(s, sources):
+            search_key = (sid, source['map'], source['method'], source.get('rod'))
+            refusal = self._source_refusal(draw, sid, source, reach(sid, source))
+            if refusal is not None:
+                draw.skip(dict(source, species=sid), refusal)
+            elif search_key not in searched:
                 searched.add(search_key)
-                project = dict(source,species=sid)
-                event_key = self.returned_event(sid, source)
-                if event_key:
-                    project.update(event_return=event_key, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                   needed_capture=dex(sid) not in s.owned,
-                                   **returned(s, sid, self.returned_events[event_key].get('delivered_at')))
-                elif mode == 'fossil' and dex(sid) in s.owned:
-                    project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
-                if mode in REPEATABLE:
-                    # A copy a linked adventure lacks is hunted only while the battle would keep the worst copy
-                    # the hunt may meet (keeps_worst_copy), so it keeps every copy it meets. Counting the demand
-                    # alone opened it with the adventure's own copy and the peer's both held, and the battle
-                    # then ran from each copy no rarer than the held ones.
-                    if dex(sid) in s.owned and self.demand().get(dex(sid)) and sid not in kept:
-                        kept[sid] = self.keeps_worst_copy(s, sid, catch_rated)
-                    project['needed_capture'] = dex(sid) not in s.owned or kept.get(sid, False)
-                if mode in REPEATABLE and dex(sid) in s.owned:
-                    # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
-                    # copy must pass that one's tail and the next draw prices it so (candidate).
-                    project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                   dv_hunt=not project['needed_capture'])
-                    if project['dv_hunt'] and sid in partners:
-                        # The species a ready trade asks for while no held copy may go (partners_wanted). Its
-                        # battles keep a copy as the trade's give (catch_worth), with no held best to beat,
-                        # and it is never a comeback, so the trade never waits for a League lap.
-                        project['partner'] = True
-                    if project['dv_hunt']:
-                        # A hunt no met copy can pass has no chance to price, so it is left out. Read at
-                        # each draw, it comes back once the held best leaves or loses its rank. With no
-                        # copy held there is no best to beat, so the PC keeps none at all, as when every
-                        # box is full, and the hunt says so.
-                        if sid not in hunted:
-                            hunted[sid] = hunt_rating(s, sid, catch_rated, sid in partners)
-                        if not hunted[sid][0]:
-                            skip(project, KEEPS_NONE if best_tails.get(sid) is None else NO_BETTER)
-                            continue
-                    if (project['dv_hunt'] and not project.get('partner')
-                            and self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET):
-                        # A species gets SEARCH_BUDGET searches for a better copy in all, wherever it is
-                        # found, as in Gen II (gen2/postgame.py). Each place keeps its own budget and
-                        # stand-down, so without this a hunt whose hooked copies never beat the held ones
-                        # moved from one Safari Zone area to the next with no catch, and Blue stopped
-                        # making progress. Past it the species comes back, and only in a League lap's turn
-                        # (passing_hunts, comeback_turn).
-                        project['comeback'] = True
-                if offered is not None:
-                    project.update(parent=source['give'], box=offered.get('box'),
-                                   give_key=identity(offered))
-                if legendary_project(project):
-                    project['legendary'] = True
-                    if dex(sid) in getattr(self, 'returned_legendaries', ()):
-                        project.update(legendary_return=True, repeat=True, initial_count=held_count(s, sid), catch_goal=1,
-                                       needed_capture=dex(sid) not in s.owned,
-                                       **returned(s, sid, getattr(self, 'returned_at', {}).get(dex(sid))))
-                goal = kinds.rules(project['method']).target(kinds.View(self, s), project)
-                if not goal or not goal.targets:
-                    skip(project, NO_STEP)
-                    continue
-                if distance_to(goal.targets) is None:
-                    skip(project, decide.NO_ROUTE)
-                    continue
-                add(project)
-        individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
-        preferences = self.trade_preferences()
-        best_potential = {}
-        for mon in individuals:
-            best_potential[mon['species']] = max(best_potential.get(mon['species'], -1), potential_power(mon) or -1)
-        for sid in dict.fromkeys(mon['species'] for mon in individuals):
-            copies = [mon for mon in individuals if mon['species'] == sid
+                project = self._source_project(s, sid, source)
+                refusal = self._rate_repeat(draw, project, sid in partners) or self._target_refusal(draw, project)
+                if refusal is not None:
+                    draw.skip(project, refusal)
+                else:
+                    self._add(draw, project)
+
+    def _open_sources(self, s, sources):
+        """(species, source) for each source the game still offers and the run has a use for."""
+        returned_legendaries = getattr(self, 'returned_legendaries', ())
+        dojo = getattr(self, 'returned_events', {}).get('dojo', {}).get('dex', self.dojo_choice)
+        for sid, rows in sources.items():
+            number = dex(sid)
+            for source in rows:
+                mode = source['method']
+                again = (mode in REPEATABLE or mode == 'fossil' or self.returned_event(sid, source)
+                         or legendary_project(source) and number in returned_legendaries
+                         or mode == 'gift' and number in (106, 107) and number == self.dojo_choice)
+                if ((again or number not in s.owned) and self.available(s, source)
+                        and not (mode == 'gift' and number in (106, 107) and number != dojo)):
+                    yield sid, source
+
+    def _source_refusal(self, draw, sid, source, found):
+        """Why ``source`` waits, or None. ``found`` says whether its needs are met."""
+        s, mode = draw.s, source['method']
+        if not found:
+            return needs(found)
+        if mode == 'trade' and self.trade_candidate(s, source) is None:
+            return NO_PARTNER
+        if mode == 'grass' and source.get('level', 100) > max(p.level for p in s.party) + 3:
+            return TOO_STRONG
+        # A catch the battle would only run from waits too, judged before the trip
+        # (planning.throws), as Gold, Silver and Crystal do.
+        if mode in ('grass', 'surf', 'fish') and (self.deferred(s, sid) or draw.hopeless(sid, source)):
+            return DEFERRED
+        return None
+
+    def _source_project(self, s, sid, source):
+        project, number, mode = dict(source, species=sid), dex(sid), source['method']
+        again = dict(repeat=True, initial_count=held_count(s, sid), catch_goal=1)
+        event_key = self.returned_event(sid, source)
+        if event_key:
+            project.update(again, event_return=event_key, needed_capture=number not in s.owned,
+                           **returned(s, sid, self.returned_events[event_key].get('delivered_at')))
+        elif mode == 'fossil' and number in s.owned:
+            project.update(again)
+        elif mode == 'trade':
+            from ..trade.preferences import identity
+            offered = self.trade_candidate(s, source)
+            project.update(parent=source['give'], box=offered.get('box'), give_key=identity(offered))
+        if legendary_project(project):
+            project['legendary'] = True
+            if number in getattr(self, 'returned_legendaries', ()):
+                project.update(again, legendary_return=True, needed_capture=number not in s.owned,
+                               **returned(s, sid, getattr(self, 'returned_at', {}).get(number)))
+        return project
+
+    def _rate_repeat(self, draw, project, partner):
+        """Say what a hunt that can be repeated is for, and return why it waits, or None."""
+        if project['method'] not in REPEATABLE:
+            return None
+        s, sid = draw.s, project['species']
+        project['needed_capture'] = dex(sid) not in s.owned
+        if project['needed_capture']:
+            return None
+        # A copy a linked adventure lacks is hunted only while the battle would keep the worst copy
+        # the hunt may meet (keeps_worst_copy), so it keeps every copy it meets. Counting the demand
+        # alone opened it with the adventure's own copy and the peer's both held, and the battle
+        # then ran from each copy no rarer than the held ones.
+        if self.demand().get(dex(sid)):
+            if sid not in draw.kept:
+                draw.kept[sid] = self.keeps_worst_copy(s, sid, draw.catch_rated)
+            project['needed_capture'] = draw.kept[sid]
+        # A DV hunt ends at its first copy that passes, as Gen II's search does, since a second
+        # copy must pass that one's tail and the next draw prices it so (candidate).
+        project.update(repeat=True, initial_count=held_count(s, sid), catch_goal=1,
+                       dv_hunt=not project['needed_capture'])
+        if not project['dv_hunt']:
+            return None
+        # A hunt no met copy can pass has no chance to price, so it is left out. Read at
+        # each draw, it comes back once the held best leaves or loses its rank. With no
+        # copy held there is no best to beat, so the PC keeps none at all, as when every
+        # box is full, and the hunt says so.
+        if sid not in draw.hunted:
+            draw.hunted[sid] = hunt_rating(s, sid, draw.catch_rated, partner)
+        if partner:
+            # The species a ready trade asks for while no held copy may go (partners_wanted). Its
+            # battles keep a copy as the trade's give (catch_worth), with no held best to beat,
+            # and it is never a comeback, so the trade never waits for a League lap.
+            project['partner'] = True
+        elif self.quality_searches.get(str(sid), 0) >= SEARCH_BUDGET:
+            # A species gets SEARCH_BUDGET searches for a better copy in all, wherever it is found, as in
+            # Gen II (gen2/postgame.py). Each place keeps its own budget and stand-down, so without this a hunt
+            # whose hooked copies never beat the held ones moved from one Safari Zone area to the next with no
+            # catch, and Blue stopped making progress. Past it the species comes back, and only in a League
+            # lap's turn (passing_hunts, comeback_turn).
+            project['comeback'] = True
+        if draw.hunted[sid][0]:
+            return None
+        return KEEPS_NONE if draw.best_tails.get(sid) is None else NO_BETTER
+
+    def _target_refusal(self, draw, project):
+        """Why no walk leads to the source itself, whatever comes before it, or None."""
+        goal = kinds.rules(project['method']).target(kinds.View(self, draw.s), project)
+        if not goal or not goal.targets:
+            return NO_STEP
+        return decide.NO_ROUTE if draw.distance_to(goal.targets) is None else None
+
+    def _draw_evolutions(self, draw):
+        """The evolutions the best copy of each species can still make."""
+        from ..trade.preferences import identity
+        s, preferences = draw.s, self.trade_preferences()
+        for sid in dict.fromkeys(mon['species'] for mon in draw.individuals):
+            copies = [mon for mon in draw.individuals if mon['species'] == sid
                       and preferences.get(identity(mon), {}).get('state') != 'offered']
-            if not copies:
+            if (not copies or dex(sid) in REFUSES_EVOLUTION
+                    or held_count(s, sid) <= self.demand().get(dex(sid), 0)):
                 continue
             mon = max(copies, key=quality)
-            level, box, key = mon['level'], mon.get('box'), identity(mon)
-            if held_count(s, sid) <= self.demand().get(dex(sid), 0):
+            if mon.get('box') is not None and not partner_exchange_possible(s):
                 continue
-            for evo in EVOS.get(sid, []):
-                if evo['method'] == 'trade' or dex(sid) in REFUSES_EVOLUTION:
-                    continue
-                registered = dex(evo['species']) in s.owned
-                evolved = dict(mon, species=evo['species'])
-                upgrade = (key and potential_power(evolved) is not None
-                           and potential_power(evolved) > best_potential.get(evo['species'], -1)
-                           and training_investment(evolved, individuals))
-                if registered and not upgrade:
-                    continue
-                if (dex(sid) == 133 and self.eevee_choice not in s.owned
-                        and dex(evo['species']) != self.eevee_choice):
-                    continue
-                # The counter sells no Moon Stone, and another stone only to a purse and bag it accepts.
-                if (evo['method'] == 'item' and not bag.get(ITEMS[evo['requirement']])
-                        and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
-                    continue
-                if evo['method'] == 'level' and level >= 100:
-                    continue
-                if box is not None and not partner_exchange_possible(s):
-                    continue
+            for evo in filter(partial(self._can_evolve, draw, mon), EVOS.get(sid, [])):
                 project = {'species': evo['species'], 'parent': sid, 'method': 'evolve',
-                           'evolution': evo, 'box': box, 'trainee_key': key,
+                           'evolution': evo, 'box': mon.get('box'), 'trainee_key': identity(mon),
                            'family': [sid, evo['species']], 'trainee_nick': mon.get('nick', ''),
-                           'scoped_partner': True, 'upgrade_evolution': bool(registered),
+                           'scoped_partner': True, 'upgrade_evolution': dex(evo['species']) in s.owned,
                            'perfect_partner': is_perfect(mon)}
-                if key and len(self.partner_matches(s, project)) != 1:
-                    continue
-                add(project)
-        bars = {sid: bar for sid, (_, bar) in hunted.items() if bar is not None}
+                if not project['trainee_key'] or len(self.partner_matches(s, project)) == 1:
+                    self._add(draw, project)
+
+    def _can_evolve(self, draw, mon, evo):
+        """Whether ``mon`` can make the evolution ``evo`` now, and the run gains an entry or a better copy."""
+        from ..trade.preferences import identity
+        s, evolved = draw.s, dict(mon, species=evo['species'])
+        if evo['method'] == 'trade' or evo['method'] == 'level' and mon['level'] >= 100:
+            return False
+        # The counter sells no Moon Stone, and another stone only to a purse and bag it accepts.
+        if (evo['method'] == 'item' and not draw.bag.get(ITEMS[evo['requirement']])
+                and (evo['requirement'] == 'MOON_STONE' or not kinds.stone_sold(s))):
+            return False
+        if (dex(mon['species']) == 133 and self.eevee_choice not in s.owned
+                and dex(evo['species']) != self.eevee_choice):
+            return False
+        if dex(evo['species']) not in s.owned:
+            return True
+        best = max((potential_power(other) or -1 for other in draw.individuals if other['species'] == evo['species']),
+                   default=-1)
+        return bool(identity(mon) and (potential_power(evolved) or -1) > best
+                    and training_investment(evolved, draw.individuals))
+
+    def _draw_training(self, draw, lent):
+        """The members and stored partners worth training. True when one waits for the purse to cover its TM,
+        which keeps the rematch's prize worth winning, since the purse grows only from prizes."""
+        s = draw.s
         # A copy waits for a better one only while a hunt for one is offered (training_investment), so a hunt
         # the floor leaves out counts as none. A comeback comes only past the search budget, where nothing
         # waits for it, and a partner hunt's copy is the trade's give.
-        huntable = {p['species'] for p in candidates if p.get('dv_hunt') and not p.get('comeback') and not p.get('partner')
-                    and self.hunt_refusal(p, travel.get(p['key']), best_tails, bars,
-                                          hunt_bound(p, travel.get(p['key']), self.wild)) is None}
-        counts = Counter(sid for sid, level, box in held)
-        individuals = [dict(asdict(mon), box=None) for mon in s.party] + s.storage_entries()
-        preferences = self.trade_preferences()
-        # A stronger stored copy that cannot be withdrawn must not keep the party copy from training.
-        exchange = partner_exchange_possible(s)
-        # A copy whose attacks hold too few uses trains once a machine lets it (teach_plan). One no
-        # machine can help must not keep a weaker copy from training, while one waiting for the purse does.
-        ready = [True if can_train(mon) else self.teach_plan(s, mon) for mon in individuals]
-        keys = [identity(mon) for mon in individuals]
-        raised = self.raised_kept(s, rated())
-        # A copy the PC would let go once raised must not keep one it would keep from training.
-        ready = [plan if plan is None or mon['level'] >= 100 or raised(i) else None
-                 for i, (mon, plan) in enumerate(zip(individuals, ready))]
-        reachable_best, leading = {}, {}
-        for i, (mon, plan, key) in enumerate(zip(individuals, ready, keys)):
-            if (exchange or mon['box'] is None) and plan is not None:
-                reachable_best[mon['species']] = max(reachable_best.get(mon['species'], -1), potential_power(mon) or -1)
-                first = leading.get(key)
-                if key and (first is None or copy_order(mon, i) < copy_order(individuals[first], first)):
-                    leading[key] = i
+        huntable = {p['species'] for p in draw.candidates
+                    if p.get('dv_hunt') and not p.get('comeback') and not p.get('partner')
+                    and self.hunt_refusal(p, draw.travel.get(p['key']), draw.best_tails, draw.bars,
+                                          hunt_bound(p, draw.travel.get(p['key']), self.wild)) is None}
         waiting = False
-        # A Day Care errand not yet done whose seat is in a box now, so the party is a member short (pick).
-        lent = self.day_care_errand is not None and self.seat_home(s, self.day_care_errand) is not None
-        for i, (mon, plan, key) in enumerate(zip(individuals, ready, keys)):
-            sid, level, box = mon['species'], mon['level'], mon.get('box')
-            family = training_family(sid)
-            if counts[sid] <= self.demand().get(dex(sid), 0):
-                continue
-            if (potential_power(mon) or -1) < reachable_best.get(sid, -1):
-                continue
-            # Copies of one Pokémon (one trainer, DVs and family) tie on potential, and each took turns training.
-            # Only the first by copy_order trains, so the pick never moves between them.
-            if key and leading.get(key, i) != i:
-                continue
-            if level >= 100 or preferences.get(key, {}).get('state') == 'offered':
-                continue
-            reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''), 'scoped_partner': True}
-            if (key and len(self.partner_matches(s, reference)) != 1
-                    or not key and sum(counts[relative] for relative in family) != 1):
-                continue
-            if box is not None and not partner_exchange_possible(s):
-                continue
-            if plan is None:
-                continue
-            # Prefer missing evolutions before a general level milestone for this partner. A stone
-            # counts too: a Weepinbell was being trained to level 100 with Victreebel unregistered.
-            # A Pokémon that refuses to evolve counts as fully evolved: Yellow's Pikachu stayed at level
-            # 44 while Raichu was unregistered, since no evolve goal takes it either.
-            if dex(sid) not in REFUSES_EVOLUTION and any(evo['method'] != 'trade' and dex(evo['species']) not in s.owned
-                                                         for evo in EVOS.get(sid, [])):
-                continue
-            if not training_investment(mon, individuals, hunt_available=sid in huntable,
+        for mon, plan, reference in self._trainable(draw):
+            sid, level, family = mon['species'], mon['level'], reference['family']
+            if not training_investment(mon, draw.individuals, hunt_available=sid in huntable,
                                        searches=self.quality_searches.get(str(sid), 0)):
                 continue
-            # A copy that would train once the purse covers its TM keeps the rematch's prize worth
-            # winning (below), since the purse grows only from prizes.
             if plan == 'wait':
                 waiting = True
                 continue
@@ -2425,103 +2423,176 @@ class Collection:
             # Aim for the next ten rather than the whole climb. Training to 100 in one project
             # held a partner for hundreds of game hours while trades and unregistered species
             # waited; a ten level step finishes, hands the turn back, and resumes later.
-            add({**reference, 'method': 'train', 'parent': sid, 'family': family,
-                 'trainee_key': key, 'box': box, 'initial_level': level,
-                 'target_level': min(100, level - level % 10 + 10),
-                 'perfect_partner': is_perfect(mon),
-                 'mastery_needed': self.credit_short(family, s)})
+            self._add(draw, {**reference, 'method': 'train', 'parent': sid, 'box': mon.get('box'),
+                             'initial_level': level, 'target_level': min(100, level - level % 10 + 10),
+                             'perfect_partner': is_perfect(mon), 'mastery_needed': self.credit_short(family, s)})
+        return waiting
+
+    def _trainable(self, draw):
+        """(copy, its teach_plan or True, how the project names it) for the best copy of each species that can
+        train here and has no evolution left to make."""
+        from ..trade.preferences import identity
+        s, individuals, preferences = draw.s, draw.individuals, self.trade_preferences()
+        counts = Counter(mon['species'] for mon in individuals)
+        ready = self._ready(draw)
+        best, leading = {}, {}
+        for i in sorted(ready, key=lambda i: copy_order(individuals[i], i)):
+            sid = individuals[i]['species']
+            best[sid] = max(best.get(sid, -1), potential_power(individuals[i]) or -1)
+            # Copies of one Pokémon (one trainer, DVs and family) tie on potential, and each took turns training.
+            # Only the first by copy_order trains, so the pick never moves between them.
+            leading.setdefault(identity(individuals[i]), i)
+        for i, plan in ready.items():
+            mon = individuals[i]
+            sid, key = mon['species'], identity(mon)
+            leads = not key or leading[key] == i
+            spare = (counts[sid] > self.demand().get(dex(sid), 0)
+                     and preferences.get(key, {}).get('state') != 'offered')
+            if (mon['level'] < 100 and (potential_power(mon) or -1) >= best[sid] and leads and spare
+                    and not self._evolves_first(s, sid)):
+                family = training_family(sid)
+                reference = {'trainee_key': key, 'family': family, 'trainee_nick': mon.get('nick', ''),
+                             'scoped_partner': True}
+                if (len(self.partner_matches(s, reference)) if key else sum(counts[other] for other in family)) == 1:
+                    yield mon, plan, reference
+
+    def _ready(self, draw):
+        """The teach_plan, or True, of each copy that could train, by its place in ``draw.individuals``. A copy
+        left out must not keep a weaker one of its species from training: one no withdrawal reaches, one no
+        machine can help (teach_plan), and one the PC would let go once raised. One waiting for the purse does."""
+        exchange = partner_exchange_possible(draw.s)
+        raised = self.raised_kept(draw.s, draw.rated())
+        ready = {}
+        for i, mon in enumerate(draw.individuals):
+            plan = True if can_train(mon) else self.teach_plan(draw.s, mon)
+            if plan is not None and (mon['level'] >= 100 or raised(i)) and (exchange or mon['box'] is None):
+                ready[i] = plan
+        return ready
+
+    @staticmethod
+    def _evolves_first(s, sid):
+        """Prefer missing evolutions before a general level milestone for this partner. A stone counts too: a
+        Weepinbell was being trained to level 100 with Victreebel unregistered. A Pokémon that refuses to evolve
+        counts as fully evolved: Yellow's Pikachu stayed at level 44 while Raichu was unregistered, since no
+        evolve goal takes it either."""
+        return dex(sid) not in REFUSES_EVOLUTION and any(
+            evo['method'] != 'trade' and dex(evo['species']) not in s.owned for evo in EVOS.get(sid, []))
+
+    def _draw_errands(self, draw, lent, short):
+        """The Day Care, the marathon and a League lap."""
+        s = draw.s
         if self.day_care_errand is None:
-            errand = self.day_care_offer(s, preferences)
+            errand = self.day_care_offer(s, self.trade_preferences())
             if errand is not None:
-                add(errand)
-        if self.marathon_due(s, nav):
-            add(marathon.candidate())
-        from .ledger import funds_short
-        short = funds_short(s) or waiting
+                self._add(draw, errand)
+        if self.marathon_due(s, draw.nav):
+            self._add(draw, marathon.candidate())
         rematch = {'method': 'rematch', 'hof_count': s.hall_of_fame_count}
         if not short:
             # At the cap the prize funds nothing, so the rematch is worth only the experience it pays, and
             # a party with nobody to take it gains nothing from one.
             rematch['league_gain'] = self.league_gain(s)
         if not lent and (short or rematch['league_gain']):
-            add(rematch)
-        porygon = next(sid for sid,mon in SPECIES.items() if mon['dex']==137)
+            self._add(draw, rematch)
+
+    def _draw_items(self, draw):
+        """Porygon, the rods, the amber and a returned fossil."""
+        s, bag = draw.s, draw.bag
         if 137 not in s.owned and (s.money >= 20000 or s.coins >= PORYGON_COINS.get(self.version, 9999)):
-            add({'method':'prize','species':porygon,'map':MAPS['GAME_CORNER_PRIZE_ROOM']})
-        for trainer in DATA.get('trainers',[]):
-            if trainer['map'] in LEAGUE or event_set(s.event_flags,trainer['flag']):
-                continue
-            if trainer['map'] == s.map:
-                add(dict(trainer,method='trainer'))
-        unseen = []
-        visited = {m for m,x,y in nav.visits}
-        for m,w in WORLD.items():
-            if m in visited or m in LEAGUE or m==s.map or not w['warps']:
-                continue
-            warp = w['warps'][0]
-            target = (m,warp[0],max(0,warp[1]-1))
-            unseen.append((m,target))
-        rng.shuffle(unseen)
-        for m,target in unseen[:8]:
-            if distance_to((target,)) is not None:
-                add({'method':'explore','map':m,'target':target})
-                break
-        for rod,room in RODS.items():
+            porygon = next(sid for sid, mon in SPECIES.items() if mon['dex'] == 137)
+            self._add(draw, {'method': 'prize', 'species': porygon, 'map': MAPS['GAME_CORNER_PRIZE_ROOM']})
+        for rod, room in RODS.items():
             if not bag.get(ITEMS[rod]):
-                add({'method':'rod','item':rod,'map':MAPS[room],'room':room})
-        if not bag.get(ITEMS['OLD_AMBER']) and 142 not in s.owned:
-            if not event_set(s.event_flags,'EVENT_GOT_OLD_AMBER'):
-                add({'method':'amber','item':'OLD_AMBER','map':MAPS['MUSEUM_1F']})
+                self._add(draw, {'method': 'rod', 'item': rod, 'map': MAPS[room], 'room': room})
+        if (not bag.get(ITEMS['OLD_AMBER']) and 142 not in s.owned
+                and not event_set(s.event_flags, 'EVENT_GOT_OLD_AMBER')):
+            self._add(draw, {'method': 'amber', 'item': 'OLD_AMBER', 'map': MAPS['MUSEUM_1F']})
         fossil = getattr(self, 'returned_events', {}).get('fossil')
         if fossil and not bag.get(ITEMS[fossil['item']]):
-            add({'method': 'return_fossil', 'map': fossil['room'], 'item': fossil['item'],
-                 'event_return': 'fossil'})
+            self._add(draw, {'method': 'return_fossil', 'map': fossil['room'], 'item': fossil['item'],
+                             'event_return': 'fossil'})
+
+    def _draw_places(self, draw, rng):
+        """The trainers left on this map and one map the run has never seen."""
+        s = draw.s
+        for trainer in DATA.get('trainers', []):
+            if trainer['map'] == s.map and s.map not in LEAGUE and not event_set(s.event_flags, trainer['flag']):
+                self._add(draw, dict(trainer, method='trainer'))
+        seen = {m for m, x, y in draw.nav.visits} | LEAGUE | {s.map}
+        unseen = [(m, (m, w['warps'][0][0], max(0, w['warps'][0][1] - 1)))
+                  for m, w in WORLD.items() if m not in seen and w['warps']]
+        rng.shuffle(unseen)
+        for m, target in unseen[:8]:
+            if draw.distance_to((target,)) is not None:
+                self._add(draw, {'method': 'explore', 'map': m, 'target': target})
+                break
+
+    def _weigh(self, draw, short):
+        """What ``offers`` returns: the drawn projects priced, with the ones left out that wait their turn."""
+        s, candidates, travel, best_tails, bars = draw.s, draw.candidates, draw.travel, draw.best_tails, draw.bars
         projects = {project['key']: project for project in candidates}
         priced = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)
                   for project in candidates]
-        offered, refused = priced, {}
-        if any(project.get('dv_hunt') for project in candidates):
-            gain = self.league_gain(s, floor=0) if any(project.get('comeback') for project in candidates) else 0
-            offered = self.passing_hunts(priced, projects, travel, best_tails, gain, bars, refused)
+        refused = {}
+        offered = self._worth_hunting(draw, priced, projects, refused)
         repeats = self.repeats
         options = party_first(offered, projects, () if repeats is None else self.stale_trainees(s, repeats))
         unblocked = {option.key for option in options}
         dry = None if repeats is None else repeats.dry
-        # A partner hunt waits while the draw keeps training, a League lap or a Day Care errand in its tier,
-        # where its value would beat them (PARTNER_WAITS), unless the cooldown sets them aside (cooled). It
-        # waits before the comebacks are judged, so a waiting catch cannot take a League lap's turn from them.
-        rest = [option for option in options if not projects[option.key].get('comeback')]
-        waits = set()
-        if any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER
-               for option in (rest if dry is None else cooled(rest, dry, self.clock))):
-            waits = {option.key for option in options if projects[option.key].get('partner')}
-            options = [option for option in options if option.key not in waits]
-        options = comeback_turn(options, projects, dry, self.clock, self.dry_comeback,
-                                None if self.pin is None else self.pin.key)
+        waits = self._partners_waiting(options, projects, dry)
+        options = comeback_turn([option for option in options if option.key not in waits], projects, dry, self.clock,
+                                self.dry_comeback, None if self.pin is None else self.pin.key)
         options = options or self.last_resort(s, priced, candidates, projects, travel, best_tails, bars, dry, refused)
-        if not options and self.marathon_open(s, nav):
-            # With no hunt left either, the marathon comes before its turn, unless its last run was dry.
-            drawn = len(candidates)
-            add(marathon.candidate())
-            for project in candidates[drawn:]:
-                if dry is not None and self.clock < dry.get(project['key'], -math.inf) + marathon.INTERVAL:
-                    continue
-                projects[project['key']] = project
-                options = [candidate(project, travel.get(project['key']), best_tails, short, s.owned, self.wild, bars)]
+        if not options and self.marathon_open(s, draw.nav):
+            options = self._early_marathon(draw, projects, dry, short)
         # A comeback was spent before it came back, and a refused hunt is never drawn, so the finished test
         # reads the draw without them.
         self.finished = self.finished_test(s, [option for option in offered if not projects[option.key].get('comeback')],
                                            projects)
         self.only_filler = bool(options) and all(option.tier == Tier.FILLER for option in options)
-        if skipped is not None:
-            kept = {option.key for option in options}
+        if draw.skipped is not None:
+            drawn = {option.key for option in options}
             for option in priced:
-                if option.key not in kept:
-                    why = (refused[option.key] if option.key in refused else TRAINS_FIRST if option.key not in unblocked
-                           else PARTNER_WAITS if option.key in waits
-                           else LAP_ONLY if projects[option.key].get('comeback') else COOLING)
-                    skipped.setdefault(option.key, (projects[option.key], why, option))
-        return options, projects, travel, labels
+                if option.key not in drawn:
+                    why = refused.get(option.key) or self._why_left_out(projects[option.key], unblocked, waits)
+                    draw.skipped.setdefault(option.key, (projects[option.key], why, option))
+        return options, projects, travel, draw.labels
+
+    def _worth_hunting(self, draw, priced, projects, refused):
+        """``priced`` through passing_hunts when a DV hunt is among them."""
+        if not any(project.get('dv_hunt') for project in draw.candidates):
+            return priced
+        gain = self.league_gain(draw.s, floor=0) if any(p.get('comeback') for p in draw.candidates) else 0
+        return self.passing_hunts(priced, projects, draw.travel, draw.best_tails, gain, draw.bars, refused)
+
+    @staticmethod
+    def _why_left_out(project, unblocked, waits):
+        if project['key'] not in unblocked:
+            return TRAINS_FIRST
+        if project['key'] in waits:
+            return PARTNER_WAITS
+        return LAP_ONLY if project.get('comeback') else COOLING
+
+    def _early_marathon(self, draw, projects, dry, short):
+        """With no hunt left either, the marathon comes before its turn, unless its last run was dry."""
+        drawn = len(draw.candidates)
+        self._add(draw, marathon.candidate())
+        for project in draw.candidates[drawn:]:
+            key = project['key']
+            if dry is None or self.clock >= dry.get(key, -math.inf) + marathon.INTERVAL:
+                projects[key] = project
+                return [candidate(project, draw.travel.get(key), draw.best_tails, short, draw.s.owned, self.wild, draw.bars)]
+        return []
+
+    def _partners_waiting(self, options, projects, dry):
+        """A partner hunt waits while the draw keeps training, a League lap or a Day Care errand in its tier,
+        where its value would beat them (PARTNER_WAITS), unless the cooldown sets them aside (cooled). It
+        waits before the comebacks are judged, so a waiting catch cannot take a League lap's turn from them."""
+        rest = [option for option in options if not projects[option.key].get('comeback')]
+        due = rest if dry is None else cooled(rest, dry, self.clock)
+        if not any(projects[option.key]['method'] in WAITED_FOR and option.tier == HUNT_TIER for option in due):
+            return set()
+        return {option.key for option in options if projects[option.key].get('partner')}
 
     def stale_trainees(self, s, repeats):
         """stale_keys for the party in ``s``."""
