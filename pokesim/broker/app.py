@@ -7,12 +7,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 
 from . import inventory, negotiation, routine
 from ..rewards import mew_enabled
-
-STATIC = Path(__file__).parent / 'static'
 
 
 def placeholder(dex: int) -> Response:
@@ -45,7 +42,6 @@ def trading_status():
 def create_app(read=inventory.read, urls: dict[str, str] | None = None, level_bar: int | None = None,
                sprite=inventory.sprite) -> FastAPI:
     app = FastAPI(title='pokesim trade broker')
-    app.mount('/static', StaticFiles(directory=STATIC), name='static')
     targets = urls if urls is not None else inventory.instances()
     bar = level_bar if level_bar is not None else int(os.environ.get('BROKER_PREMIUM_LEVEL', negotiation.PREMIUM_LEVEL))
 

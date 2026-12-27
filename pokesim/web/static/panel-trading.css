@@ -240,13 +240,10 @@ main.shell { padding-bottom: var(--s7); }
 @media (max-width: 640px) {
   .trade-overview { padding: var(--s4); }
   .trade-overview .headline { font-size: var(--f-legend); line-height: 1.35; }
-  .trade-pc-link { width: 100%; white-space: normal; text-align: center; line-height: 1.2; padding-block: var(--s2); }
   .view-switch { width: 100%; }
   .view-switch button { padding: 0 var(--s2); min-height: 44px; }
   .view-switch button[aria-pressed="true"]::before { display: none; }
   .offer { padding: var(--s3); }
-  .offer-actions .partner-actions { width: 100%; }
-  .offer-actions .partner-actions button { flex: 1 1 auto; min-height: 44px; }
 }
 @media (max-width: 400px) {
   .view-switch { flex-wrap: wrap; }
@@ -254,7 +251,7 @@ main.shell { padding-bottom: var(--s7); }
 }
 
 @media (forced-colors: active) {
-  .trade-overview, .offer, .deal, .view-switch button, .offer-actions .partner-actions button { border: 1px solid CanvasText; }
+  .trade-overview, .offer, .deal, .view-switch button { border: 1px solid CanvasText; }
   .view-switch button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 
@@ -318,50 +315,7 @@ main.shell { padding-bottom: var(--s7); }
 .trade-panel > .trade-section:not([hidden]) ~ .trade-section { margin-top: var(--s6) }
 .builder-slot .legend { font-size: var(--f-legend) }
 
-/* ---- game and Cable Club lists ------------------------------------------ */
-.pick-search { display: grid }
-.pick-search[hidden] { display: none }
-.pick-search { gap: var(--s1) }
-.pick-search { margin: var(--s2) 0 var(--s3) }
-.pick-search { max-width: 420px }
-.pick-search input { min-height: 44px }
-.pick-search input { padding: 0 var(--s3) }
-.pick-search input { background: var(--well) }
-.pick-search input { color: var(--ink) }
-.pick-search input { border: var(--hair) solid var(--rule) }
-.pick-search input { font: 16px / 1.2 var(--font-mono) }
-.pick-list { display: grid }
-.pick-list { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) }
-.pick-list { gap: var(--s2) }
-.pick-list { max-height: 420px }
-.pick-list { overflow-y: auto }
-.pick-list { padding: 2px }
-.pick-item { display: flex }
-.pick-item { align-items: center }
-.pick-item { gap: var(--s3) }
-.pick-item { min-height: 56px }
-.pick-item { padding: var(--s2) var(--s3) }
-.pick-item { text-align: left }
-.pick-item { color: var(--ink) }
-.pick-item { background: var(--panel-2) }
-.pick-item { border: var(--hair) solid var(--rule) }
-.pick-item { cursor: pointer }
-.pick-item:hover:not(:disabled), .pick-item:focus-visible { border-color: var(--signal) }
-.pick-item[aria-checked="true"] { border-color: var(--signal) }
-.pick-item[aria-checked="true"] { box-shadow: inset 4px 0 0 var(--signal) }
-.pick-item:disabled { cursor: not-allowed }
-.pick-item:disabled { color: var(--ink-3) }
-.pick-item:disabled { background: var(--panel) }
-.pick-item:disabled { border-style: dashed }
-a.pick-item { text-decoration: none }
-.pick-item.is-unavailable { cursor: not-allowed }
-.pick-item.is-unavailable { color: var(--ink-3) }
-.pick-item.is-unavailable { background: var(--panel) }
-.pick-item.is-unavailable { border-style: dashed }
-.pick-read { display: grid }
-.pick-read { gap: 2px }
-.pick-read { min-width: 0 }
-.pick-read b { overflow-wrap: anywhere }
+/* ---- why the chosen game cannot trade ----------------------------------- */
 .pick-reason { font-size: 13px }
 .pick-reason { color: var(--warn) }
 
@@ -403,11 +357,6 @@ a.pick-item { text-decoration: none }
 
 @media (max-width: 640px) {
   .auto-switch { width: 100% }
-  .pick-list { grid-template-columns: minmax(0, 1fr) }
-  .pick-search { max-width: none }
-}
-@media (forced-colors: active) {
-  .pick-item[aria-checked="true"] { outline: 2px solid Highlight }
 }
 
 /* ---- trade setting saved note ------------------------------------------ */
@@ -419,8 +368,7 @@ a.pick-item { text-decoration: none }
 
 /* ---- Pokémon cards on the Trading page (the PC page's cards, mon-grid.css) ---- */
 .mon-toolbar { margin: var(--s3) 0; }
-.trade-search-row[hidden] { display: none; }
-.pick-grid, .auto-list, .auto-grid { margin-top: var(--s2); }
+.pick-grid { margin-top: var(--s2); }
 
 /* The chosen card: a signal edge, like a pressed key. */
 .pc-mon.is-chosen {
@@ -459,8 +407,6 @@ a.pick-item { text-decoration: none }
 /* The popup's reason, setting and Choose another key sit under its head. */
 .trade-detail-action { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
 .trade-detail-action .key { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.trade-detail-setting { display: grid; gap: var(--s1); }
-.trade-detail-setting .trade-setting select { min-height: 44px; min-width: 180px; }
 .pick-blocked-reason {
   display: grid;
   gap: var(--s1);
@@ -468,10 +414,6 @@ a.pick-item { text-decoration: none }
   border-left: 3px solid var(--warn-lamp);
   color: var(--ink);
 }
-
-/* Legacy page: each card keeps its setting under it. */
-.auto-card { display: grid; gap: var(--s2); align-content: start; }
-.auto-card .trade-setting select { width: 100%; }
 
 /* A long section name wraps onto clean lines on a phone. */
 .section-head .legend { line-height: 1.3; }
@@ -486,7 +428,6 @@ a.pick-item { text-decoration: none }
 
 @media (max-width: 640px) {
   .trade-detail-action > * { flex: 1 1 100%; }
-  .trade-detail-setting .trade-setting select { width: 100%; }
 }
 @media (forced-colors: active) {
   .pc-mon.is-chosen { outline: 2px solid Highlight; }
