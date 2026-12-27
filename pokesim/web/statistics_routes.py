@@ -47,12 +47,22 @@ def recent_moments(game, periods):
     return periods
 
 
-def gen1_statistics(served, since):
-    from ..statistics import status, recent, overview, highlights, type_view
+def shared_statistics(game, since):
+    """The parts both generations read from the store in the same way."""
+    from ..statistics import status, recent
     from ..adventure_records import status as record_status
     from ..adventure_counters import status as tallies
     from ..money_flow import status as money_flow
     from ..goal_time import status as goal_time
+    store, generation = game.store, 2 if game.gen2 else 1
+    return {**status(store), 'milestone_records': record_status(store, generation),
+            'recent': recent_moments(game, recent(store, since=since, generation=generation)),
+            'hunt': current_hunt(game), 'tallies': tallies(store),
+            'money_flow': money_flow(store), 'goal_time': goal_time(store)}
+
+
+def gen1_statistics(served, since):
+    from ..statistics import overview, highlights, type_view
     from ..catch_rates import status as catch_rates
     from ..legendary_returns import status as returns_status
     from ..battle_power import REFERENCE_TYPES, type_outcomes, type_powers
@@ -69,9 +79,7 @@ def gen1_statistics(served, since):
     returns = returns_status(store)
     summary, catches = overview(current, records, returns), catch_status(store)
     shinies = shiny_records(served, records['shiny'])
-    return {**status(store), 'overview': summary,
-            'milestone_records': record_status(store), 'recent': recent_moments(served, recent(store, since=since)),
-            'hunt': current_hunt(served),
+    return {**shared_statistics(served, since), 'overview': summary,
             'highlights': highlights(current.get('game')), 'legendary_returns': returns,
             'types': type_view(current.get('game'), type_outcomes, type_powers,
                                lambda: [TYPES[kind] for kind in REFERENCE_TYPES], SPECIES),
@@ -83,16 +91,11 @@ def gen1_statistics(served, since):
                                    'shiny': shinies,
                                    # Off means wild grass, cave and water DVs keep the cartridge's limits.
                                    'fair_wild_dvs': getattr(config, 'FAIR_WILD_DVS', False) is True},
-            'marathon': collection.get('marathon', {}), 'tallies': tallies(store),
-            'money_flow': money_flow(store), 'goal_time': goal_time(store)}
+            'marathon': collection.get('marathon', {})}
 
 
 def gen2_statistics(served, since):
-    from ..statistics import status, recent, overview, highlights, type_view
-    from ..adventure_records import status as record_status
-    from ..adventure_counters import status as tallies
-    from ..money_flow import status as money_flow
-    from ..goal_time import status as goal_time
+    from ..statistics import overview, highlights, type_view
     from ..catch_rates import status as catch_rates
     from ..gen2.steps import STEPS, status as mew_status
     from ..gen2 import returns as gen2_returns
@@ -115,11 +118,8 @@ def gen2_statistics(served, since):
     summary = overview(current, {'milestones': goals}, {
         'steps': walked.get('total'), 'available': bool(walked), 'started_at': walked.get('started_at')})
     catches = store.get(CAPTURES) or {'available': False}
-    return {**status(store), 'generation': 2,
+    return {**shared_statistics(served, since), 'generation': 2,
             'overview': summary,
-            'milestone_records': record_status(store, 2),
-            'recent': recent_moments(served, recent(store, since=since, generation=2)),
-            'hunt': current_hunt(served),
             'legendary_returns': gen2_returns.status(store), 'event_returns': gen2_returns.event_status(store),
             'highlights': highlights(game, (lambda mon: gen2_power(mon, emu.data),
                                             lambda mon: None if mon.get('egg') else mon.get('dv_total')),
@@ -134,9 +134,8 @@ def gen2_statistics(served, since):
                                    'perfect_found': goals['perfect_found'],
                                    'perfect_count_is_minimum': goals['perfect_count_is_minimum'],
                                    'shiny': shinies},
-            'mew_returns': mew_status(store), 'tallies': tallies(store),
-            'marathon': ((current.get('strategy') or {}).get('collection') or {}).get('marathon', {}),
-            'money_flow': money_flow(store), 'goal_time': goal_time(store)}
+            'mew_returns': mew_status(store),
+            'marathon': ((current.get('strategy') or {}).get('collection') or {}).get('marathon', {})}
 
 
 def install(app, game):

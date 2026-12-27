@@ -57,7 +57,7 @@ def create_app(emu, store, *, base_path: str = '', adventure_id: str = '', adven
     for install in (page_routes.install, statistics_routes.install, pokemon_routes.install_trading_page,
                     pokemon_routes.install_pokedex, pokemon_routes.install_trading, pokemon_routes.install_pc,
                     pokemon_routes.install_sprites, state_routes.install_state, state_routes.install_events,
-                    state_routes.install_goals, control_routes.install, stream_routes.install,
-                    state_routes.install_journal):
+                    state_routes.install_goals, control_routes.install_trade, control_routes.install_control,
+                    control_routes.install_export, stream_routes.install, state_routes.install_journal):
         install(app, game)
     return app

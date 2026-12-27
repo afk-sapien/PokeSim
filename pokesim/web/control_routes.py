@@ -174,32 +174,24 @@ def exporter(game, name):
     return capture, make
 
 
-def install(app, game):
-    emu, store = game.emu, game.store
+def exported(game, name):
+    emu = game.emu
+    try:
+        capture, make = exporter(game, name)
+        if game.frozen:
+            from ..save_export import export_stopped
+            return export_stopped(emu, make)
+        return make(emu.call(lambda: capture(emu), timeout=5))
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    except CAPABILITY_ERRORS as error:
+        raise HTTPException(501, str(error)) from error
+    except (TimeoutError, RuntimeError) as error:
+        raise HTTPException(503, 'The adventure is busy. Try exporting again in a moment.') from error
+
+
+def install_export(app, game):
     export_lock = threading.Lock()
-    controls = Controls(game)
-
-    @app.post('/api/trade')
-    def trade(c: Control, authorization: str = Header(default='')):
-        if not config.TRADE_TOKEN or not hmac.compare_digest(authorization, 'Bearer ' + config.TRADE_TOKEN):
-            raise HTTPException(403, 'Trading is disabled or the peer is not authorized')
-        if c.action not in ('prepare', 'load', 'release', 'abort') or not isinstance(c.value, str) or not c.value.isdigit():
-            raise HTTPException(400, 'Invalid trade command')
-        try:
-            return emu.trade(c.action, c.value)
-        except ValueError as error:
-            raise HTTPException(409, str(error)) from error
-
-    @app.post("/api/control")
-    def control(c: Control, lease: str = Header(default='', alias=LEASE_HEADER)):
-        if store.get("trade_hold") and c.action != "speed":
-            raise HTTPException(409, "An exchange is holding this adventure")
-        if not control_allowed(c.action):
-            raise HTTPException(403, "This instance is view-only" if view_only() and ROLE.get() != 'player'
-                                else "Your role on this adventure does not allow this")
-        if not isinstance(lease, str) or not lease.isdigit():
-            return controls.run(c)
-        return controls.under_lease(c, int(lease))
 
     @app.post('/api/export-save')
     def export_save():
@@ -209,18 +201,7 @@ def install(app, game):
             raise HTTPException(409, 'A save export is already being prepared.')
         name = re.sub(r'[^A-Za-z0-9_-]+', '-', game.adventure_name).strip('-')[:64] or 'pokesim'
         try:
-            capture, make = exporter(game, name)
-            if game.frozen:
-                from ..save_export import export_stopped
-                data = export_stopped(emu, make)
-            else:
-                data = make(emu.call(lambda: capture(emu), timeout=5))
-        except ValueError as error:
-            raise HTTPException(409, str(error)) from error
-        except CAPABILITY_ERRORS as error:
-            raise HTTPException(501, str(error)) from error
-        except (TimeoutError, RuntimeError) as error:
-            raise HTTPException(503, 'The adventure is busy. Try exporting again in a moment.') from error
+            data = exported(game, name)
         finally:
             export_lock.release()
         extension, media_type = ('zip', 'application/zip') if game.gen2 else ('sav', 'application/octet-stream')
@@ -228,3 +209,31 @@ def install(app, game):
             'Cache-Control': 'no-store',
             'Content-Disposition': 'attachment' + chr(59) + f' filename="{name}.{extension}"',
         })
+
+
+def install_trade(app, game):
+    @app.post('/api/trade')
+    def trade(c: Control, authorization: str = Header(default='')):
+        if not config.TRADE_TOKEN or not hmac.compare_digest(authorization, 'Bearer ' + config.TRADE_TOKEN):
+            raise HTTPException(403, 'Trading is disabled or the peer is not authorized')
+        if c.action not in ('prepare', 'load', 'release', 'abort') or not isinstance(c.value, str) or not c.value.isdigit():
+            raise HTTPException(400, 'Invalid trade command')
+        try:
+            return game.emu.trade(c.action, c.value)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+
+def install_control(app, game):
+    controls = Controls(game)
+
+    @app.post("/api/control")
+    def control(c: Control, lease: str = Header(default='', alias=LEASE_HEADER)):
+        if game.store.get("trade_hold") and c.action != "speed":
+            raise HTTPException(409, "An exchange is holding this adventure")
+        if not control_allowed(c.action):
+            raise HTTPException(403, "This instance is view-only" if view_only() and ROLE.get() != 'player'
+                                else "Your role on this adventure does not allow this")
+        if not isinstance(lease, str) or not lease.isdigit():
+            return controls.run(c)
+        return controls.under_lease(c, int(lease))

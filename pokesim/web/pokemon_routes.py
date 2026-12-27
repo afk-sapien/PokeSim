@@ -102,34 +102,64 @@ def pokedex_status(game, plan=True, records=True):
     return preferences.apply(milestones(payload, store), store.trade_preferences())
 
 
-def install_pokedex(app, game):
-    emu = game.emu
-    if game.gen2:
-        from ..gen2.web import Reference
-        reference_json = Reference(emu.data).json
-        DEFAULT_VERSION = emu.data.game
-        VERSIONS = (DEFAULT_VERSION,)
-    else:
-        from .pokedex import DEFAULT_VERSION, VERSIONS, reference_json
+def page_view(game, payload, view, values):
+    """What the page that asked for ``view`` draws of the Pokédex status."""
+    if view == 'party':
+        # The Live page's popup draws one party member as the PC does, lock included, never the boxes.
+        return {**{key: value for key, value in payload.items() if key not in ('plan', 'storage', 'daycare')},
+                'viewer_only': view_only()}
+    if view == 'pc':
+        # The PC draws party and boxes in full but never the collection plan. It hides the lock for watchers.
+        return {**pc_values(game, {key: value for key, value in payload.items() if key != 'plan'}, values),
+                'viewer_only': view_only()}
+    if view == 'dex':
+        # The Pokédex lists who holds each species, never their moves or stats.
+        storage = payload.get('storage')
+        if isinstance(storage, dict):
+            storage = {**storage, 'pokemon': [pick(mon, HOLDER_FIELDS) for mon in storage.get('pokemon') or []]}
+        return {**payload, 'party': [pick(mon, HOLDER_FIELDS) for mon in payload.get('party') or []],
+                'storage': storage, 'daycare': payload.get('daycare') and pick(payload['daycare'], HOLDER_FIELDS)}
+    return payload
 
-    @lru_cache(maxsize=8)
-    def reference(version):
+
+class ReferenceData:
+    """The Pokédex reference of each version this game can show, with the version it shows by default."""
+
+    def __init__(self, game):
+        self.emu = game.emu
+        if game.gen2:
+            from ..gen2.web import Reference
+            self.json, self.default = Reference(self.emu.data).json, self.emu.data.game
+            self.versions = (self.default,)
+        else:
+            from .pokedex import DEFAULT_VERSION, VERSIONS, reference_json
+            self.json, self.default, self.versions = reference_json, DEFAULT_VERSION, VERSIONS
         # Species reference data never changes while the adventure runs, so it is built,
         # and given a validator, once per version.
-        body = reference_json(version)
+        self.answer = lru_cache(maxsize=8)(self.build)
+
+    def build(self, version):
+        body = self.json(version)
         return body, '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+
+    def shown(self, version):
+        if version is None and len(self.versions) == 1:
+            # A Gen II adventure only ever has its own cartridge's Pokédex.
+            version = self.default
+        if version is None:
+            collection = (self.emu.status().get("strategy") or {}).get("collection") or {}
+            version = collection.get("version") or self.default
+        if version not in self.versions:
+            raise HTTPException(400, "Unknown game version")
+        return version
+
+
+def install_pokedex(app, game):
+    reference = ReferenceData(game)
 
     @app.get("/api/pokedex")
     def pokedex_reference(version: str | None = Query(None), if_none_match: str | None = Header(None)):
-        if version is None and len(VERSIONS) == 1:
-            # A Gen II adventure only ever has its own cartridge's Pokédex.
-            version = DEFAULT_VERSION
-        if version is None:
-            collection = (emu.status().get("strategy") or {}).get("collection") or {}
-            version = collection.get("version") or DEFAULT_VERSION
-        if version not in VERSIONS:
-            raise HTTPException(400, "Unknown game version")
-        body, etag = reference(version)
+        body, etag = reference.answer(reference.shown(version))
         headers = {'ETag': etag, 'Cache-Control': 'private, no-cache'}
         if if_none_match and etag in (tag.strip().removeprefix('W/') for tag in if_none_match.split(',')):
             return Response(status_code=304, headers=headers)
@@ -139,22 +169,7 @@ def install_pokedex(app, game):
     def pokedex_route(view: Literal['pc', 'dex', 'party'] | None = Query(None), values: bool = Query(True)):
         # The popup never draws a boxed Pokémon and the Pokédex only who holds each species.
         payload = pokedex_status(game, plan=view not in ('pc', 'party'), records=view not in ('party', 'dex'))
-        if view == 'party':
-            # The Live page's popup draws one party member as the PC does, lock included, never the boxes.
-            return fast_json({**{key: value for key, value in payload.items() if key not in ('plan', 'storage', 'daycare')},
-                              'viewer_only': view_only()})
-        if view == 'pc':
-            # The PC draws party and boxes in full but never the collection plan. It hides the lock for watchers.
-            return fast_json({**pc_values(game, {key: value for key, value in payload.items() if key != 'plan'}, values),
-                              'viewer_only': view_only()})
-        if view == 'dex':
-            # The Pokédex lists who holds each species, never their moves or stats.
-            storage = payload.get('storage')
-            if isinstance(storage, dict):
-                storage = {**storage, 'pokemon': [pick(mon, HOLDER_FIELDS) for mon in storage.get('pokemon') or []]}
-            return fast_json({**payload, 'party': [pick(mon, HOLDER_FIELDS) for mon in payload.get('party') or []],
-                              'storage': storage, 'daycare': payload.get('daycare') and pick(payload['daycare'], HOLDER_FIELDS)})
-        return fast_json(payload)
+        return fast_json(page_view(game, payload, view, values))
 
 
 def install_trading_page(app, game):
@@ -198,6 +213,18 @@ def install_trading(app, game):
                             'holding': bool(store.get('trade_hold'))})
 
 
+def cancel_release(game, choice):
+    """Drop every saved request that names this copy, such as one saved while it had a twin."""
+    store, payload = game.store, pokedex_status(game, plan=False)
+    rows = [*(payload.get('party') or []), *((payload.get('storage') or {}).get('pokemon') or [])]
+    spot = next((index for index, mon in enumerate(rows) if mon.get('trade_key') == choice.key
+                 and (mon.get('box'), mon.get('position')) == (choice.box, choice.position)), None)
+    roots = [preferences.base(mon.get('trade_key')) for mon in rows]
+    for key in store.release_requests():
+        if key == choice.key or spot in preferences.answering(key, roots, rows.__getitem__):
+            store.set_release_request(key, '')
+
+
 def install_pc(app, game):
     emu, store = game.emu, game.store
 
@@ -207,15 +234,7 @@ def install_pc(app, game):
         if view_only():
             raise HTTPException(403, 'This instance is view-only')
         if choice.cancel:
-            # Every saved request that names this copy goes, such as one saved while it had a twin.
-            payload = pokedex_status(game, plan=False)
-            rows = [*(payload.get('party') or []), *((payload.get('storage') or {}).get('pokemon') or [])]
-            spot = next((index for index, mon in enumerate(rows) if mon.get('trade_key') == choice.key
-                         and (mon.get('box'), mon.get('position')) == (choice.box, choice.position)), None)
-            roots = [preferences.base(mon.get('trade_key')) for mon in rows]
-            for key in store.release_requests():
-                if key == choice.key or spot in preferences.answering(key, roots, rows.__getitem__):
-                    store.set_release_request(key, '')
+            cancel_release(game, choice)
             return {'ok': True, 'request': None}
         try:
             value = emu.request_release(choice.box - 1, choice.position - 1, choice.key, choice.confirm)
