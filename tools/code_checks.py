@@ -32,7 +32,7 @@ WHAT = {
     'copies': 'copied code',
 }
 FIX = {
-    'complexity': 'split it, or keep it as simple as it was',
+    'complexity': 'split it, or keep it as simple as it was. New ones may only take what listed ones gave up',
     'comments': 'shorten it, or make the rule a test',
     'docstrings': 'shorten it',
     'copies': 'share one copy',
@@ -135,16 +135,46 @@ def grown(now, before):
     return extra
 
 
-def renamed(extra, now, before):
-    """``extra`` without functions that only changed their name, so an old name went with the same size."""
-    gone = Counter(size for name, held in before.items() if name not in now for size in held)
-    left = []
-    for name, size in extra:
-        if name not in before and gone[size]:
-            gone[size] -= 1
+def pairs(now, before):
+    """(shrunk, gone, added) of one name: [(old size, new size)], and the sizes left without a partner."""
+    added = sorted((Counter(now) - Counter(before)).elements(), reverse=True)
+    gone, shrunk = [], []
+    for old in sorted((Counter(before) - Counter(now)).elements(), reverse=True):
+        smaller = next((size for size in added if size < old), None)
+        if smaller is None:
+            gone.append(old)
         else:
-            left.append((name, size))
-    return left
+            added.remove(smaller)
+            shrunk.append((old, smaller))
+    return shrunk, gone, added
+
+
+def tangled(now, before):
+    """[(name, size)] of the functions that grew, or that take more than others gave up in the same change.
+
+    So a function can be split into named parts, each smaller than the largest that gave something up.
+    """
+    bad, new, gone, gave = [], [], [], []
+    for name in sorted({*now, *before}):
+        shrunk, left, added = pairs(now.get(name, ()), before.get(name, ()))
+        gave += [(old, old - size) for old, size in shrunk]
+        if left and added:
+            bad += [(name, size) for size in added]
+        else:
+            gone += left
+            new += [(name, size) for size in added]
+    for name, size in list(new):
+        if size in gone:  # It only changed its name.
+            gone.remove(size)
+            new.remove((name, size))
+    gave += [(size, size) for size in gone]
+    largest, room = max((old for old, _ in gave), default=0), sum(part for _, part in gave)
+    for name, size in sorted(new, key=lambda row: -row[1]):
+        if size < largest and size <= room:
+            room -= size
+        else:
+            bad.append((name, size))
+    return bad
 
 
 def problems(found, before):
@@ -152,9 +182,7 @@ def problems(found, before):
     lines = []
     for kind, rows in found.items():
         now, held = sizes(rows), before.get(kind, {})
-        extra = grown(now, held)
-        if kind == 'complexity':
-            extra = renamed(extra, now, held)
+        extra = (tangled if kind == 'complexity' else grown)(now, held)
         for name, size in extra:
             places = ', '.join(place for row, length, place in rows if (row, length) == (name, size))
             was = f', at most {max(held[name])} before' if name in held else ''

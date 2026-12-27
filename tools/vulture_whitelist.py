@@ -9,7 +9,6 @@ collect_ignore
 _.compress_type
 _cursor
 dex_status
-_.dismiss
 _.do_GET
 dojo_preference
 _.draw_bag
@@ -106,15 +105,14 @@ pytest_plugins
 _.pytest_runtest_logfinish
 _.pytest_runtest_logreport
 _.pytest_runtest_logstart
+_.pytest_sessionfinish
 _.pytest_testnodedown
 _.pytest_testnodeready
 _.pytest_xdist_node_collection_finished
-QUALITY_WEIGHT
 real_gen2
 reg
 require_rtc
 RESTORATIVE_ITEMS
-_.review
 route_31_walk
 _.row_factory
 screen_words
@@ -127,7 +125,6 @@ _.subtotal
 _.text_has
 _._thunks
 _.total_tokens
-TradeRequests
 # unreachable code after 'raise' (packages/pokecore/src/pokecore/shortcuts/machine.py:221)
 # unreachable code after 'raise' (tests/test_gen1_flight.py:36)
 # unreachable code after 'raise' (tests/test_progress_events.py:411)

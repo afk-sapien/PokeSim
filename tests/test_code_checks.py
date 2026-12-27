@@ -53,11 +53,40 @@ def listed(**kinds):
 def test_a_new_or_larger_entry_fails_and_the_same_or_a_smaller_one_passes(kind):
     before = listed(**{kind: [('a', 20), ('a', 30)]})
     for now, bad in (([('a', 30), ('a', 20)], 0), ([('a', 25)], 0), ([], 0), ([('a', 31), ('a', 20)], 1),
-                     ([('a', 30), ('a', 21)], 1), ([('a', 30), ('a', 20), ('a', 16)], 1), ([('a', 30), ('b', 19)], 1)):
+                     ([('a', 30), ('a', 21)], 1), ([('a', 30), ('a', 20), ('a', 16)], 1),
+                     ([('a', 30), ('a', 20), ('b', 19)], 1)):
         lines = code_checks.problems(found(**{kind: now}), before)
         assert len(lines) == bad, (now, lines)
-    line, = code_checks.problems(found(**{kind: [('b', 19)]}), before)
+    line, = code_checks.problems(found(**{kind: [('a', 30), ('a', 20), ('b', 19)]}), before)
     assert f'{kind}.py:1' in line and 'b' in line and '19' in line
+
+
+@pytest.mark.parametrize('now, bad', [
+    # One of 396 split into one of 200 and three of 40 to 70, which take 170 of the 196 it gave up.
+    ([('big', 200), ('part', 70), ('part2', 60), ('part3', 40)], []),
+    ([('big', 200), ('part', 70), ('part2', 60), ('part3', 40), ('tangled', 27)], ['tangled']),
+    ([('part', 200), ('part2', 196)], []),
+    ([('part', 200), ('part2', 197)], ['part2']),
+    # A part may share its name with a function elsewhere, which keeps its own size.
+    ([('big', 200), ('same', 50), ('same', 60)], []),
+    ([('big', 200), ('same', 51)], ['same']),
+    # No part is as large as what it came from, and nothing outgrows its own entry.
+    ([('part', 397)], ['part']),
+    ([('small', 16), ('part', 395)], []),
+    ([('big', 300), ('small', 21)], ['small']),
+])
+def test_a_split_may_add_functions_that_take_no_more_than_was_given_up(now, bad):
+    before = listed(complexity=[('big', 396), ('small', 20), ('same', 50)])
+    held = [name for name, _ in now]
+    now = now + [(name, size) for name, size in (('small', 20), ('same', 50)) if name not in held]
+    lines = code_checks.problems(found(complexity=now), before)
+    assert [line.split(': ')[1].split('.')[0] for line in lines] == bad, lines
+
+
+def test_a_new_function_is_smaller_than_the_largest_that_gave_something_up():
+    before = listed(complexity=[('a', 40), ('b', 40)])
+    assert not code_checks.problems(found(complexity=[('c', 39), ('d', 39)]), before)
+    assert len(code_checks.problems(found(complexity=[('c', 60)]), before)) == 1
 
 
 def test_a_renamed_function_keeps_its_size_and_a_renamed_comment_is_a_new_comment():
