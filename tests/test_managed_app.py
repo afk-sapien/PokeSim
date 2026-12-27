@@ -754,6 +754,69 @@ def test_a_slow_game_trade_history_does_not_stall_the_library(client, monkeypatc
     assert slow.status_code == 200 and slow.json()['adventure']['id'] == row['id']
 
 
+class Watched:
+    """The registry's lock, counting the threads that come to take it."""
+    def __init__(self, lock):
+        self.lock, self.waiting = lock, threading.Semaphore(0)
+
+    def __enter__(self):
+        if not self.lock._is_owned():
+            self.waiting.release()
+        return self.lock.__enter__()
+
+    def __exit__(self, *error):
+        return self.lock.__exit__(*error)
+
+    def __getattr__(self, name):
+        return getattr(self.lock, name)
+
+
+def during_a_backup(client, manager, monkeypatch, *requests, meanwhile=lambda: None):
+    """Send ``requests``, each (method, path, body), while another thread holds the registry's lock as a backup
+    does. Once each waits for the lock, ask for another page, run ``meanwhile`` in the thread that holds the
+    lock, and let go. Returns the answers, and fails when the other page had to wait too."""
+    import asyncio
+    import httpx
+    headers, cookies = dict(client.headers) | login(client, manager), dict(client.cookies)
+    locked, release, held, lock = threading.Event(), threading.Event(), [], Watched(manager.registry.lock)
+
+    def backup():
+        with lock.lock:
+            locked.set()
+            # True when the test let it go, after the other page answered.
+            held.append(release.wait(5))
+            meanwhile()
+
+    async def run():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://testserver', headers=headers,
+                                     cookies=cookies) as browser:
+            writes = [asyncio.create_task(browser.request(method, path, json=body)) for method, path, body in requests]
+            for _ in writes:
+                assert await asyncio.to_thread(lock.waiting.acquire, timeout=60)
+            other = await browser.get('/health/live')
+            release.set()
+            return other, await asyncio.gather(*writes)
+
+    holder = threading.Thread(target=backup)
+    holder.start()
+    assert locked.wait(60)
+    monkeypatch.setattr(manager.registry, 'lock', lock)
+    other, answers = asyncio.run(run())
+    holder.join()
+    assert other.status_code == 200 and held == [True]
+    return answers
+
+
+@pytest.fixture
+def adventure(client, monkeypatch):
+    """The Library's client and manager, and one stopped Red adventure in it. Starts change the registry only."""
+    client, manager = client
+    manager.registry.add_rom('fixture-rom', 'sha1', 'red')
+    monkeypatch.setattr(manager, 'background', lambda function, *args: None)
+    return SimpleNamespace(client=client, manager=manager, id=manager.registry.create('Red', 'fixture-rom', {}, identifier())['id'])
+
+
 @pytest.mark.parametrize('method, path, body', [
     ('PUT', '/api/v1/running-caps', {'server': 2}),
     ('PATCH', '/api/v1/settings', {'nickname_prefixes': ['SIR'], 'nickname_suffixes': []}),
@@ -763,57 +826,105 @@ def test_a_slow_game_trade_history_does_not_stall_the_library(client, monkeypatc
     ('PATCH', '/api/v1/adventures/{aid}/speed', {'speed': 2}),
     ('POST', '/api/v1/adventures/{aid}/start', {}),
     ('POST', '/api/v1/adventures/{aid}/stop', {}),
+    ('POST', '/api/v1/portraits/community', {}),
+    ('POST', '/api/v1/item-artwork/install', {}),
 ])
-def test_a_write_that_waits_for_a_backup_does_not_stall_the_library(client, monkeypatch, method, path, body):
+def test_a_write_that_waits_for_a_backup_does_not_stall_the_library(adventure, monkeypatch, method, path, body):
     """A backup holds the registry's lock until it is done, and may take it just after a request passed the check."""
+    # An installed pack is only switched on, which is one saved setting.
+    monkeypatch.setattr('pokesim.app.portrait_packs.PortraitPacks.installed', lambda self: True)
+    write, = during_a_backup(adventure.client, adventure.manager, monkeypatch, (method, path.format(aid=adventure.id), body))
+    assert write.status_code == 200, write.text
+
+
+@pytest.mark.parametrize('action, held_by_a_trade', [('start', False), ('stop', False), ('stop', True)])
+def test_start_and_stop_write_nothing_on_the_event_loop(adventure, monkeypatch, action, held_by_a_trade):
+    """Each write after the first can wait for a backup too."""
     import asyncio
+    registry, wrote = adventure.manager.registry, []
+    monkeypatch.setattr(adventure.manager.coordinator, 'reserved', lambda aid: held_by_a_trade)
+
+    def off_the_loop(name, write):
+        def checked(*args, **kwargs):
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            wrote.append(name)
+            return write(*args, **kwargs)
+        return checked
+    for name in ('request_lifecycle', 'transition', 'update'):
+        monkeypatch.setattr(registry, name, off_the_loop(name, getattr(registry, name)))
+    answer = adventure.client.post(f'/api/v1/adventures/{adventure.id}/{action}', json={},
+                                   headers=login(adventure.client, adventure.manager))
+    assert answer.status_code == 200
+    assert wrote == ['request_lifecycle', *(['transition'] if action == 'start' else ['update'] if held_by_a_trade else [])]
+    if held_by_a_trade:
+        assert answer.json()['summary']['message'] == 'Will stop after the pending trade is resolved'
+
+
+def test_stop_answers_while_starts_and_trades_fill_the_background_pool(adventure):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
     import httpx
-    client, manager = client
-    manager.registry.add_rom('fixture-rom', 'sha1', 'red')
-    row = manager.registry.create('Red', 'fixture-rom', {}, identifier())
-    monkeypatch.setattr(manager, 'background', lambda function, *args: None)
-    headers, cookies = login(client, manager), dict(client.cookies)
-    locked, waiting, release, held = threading.Event(), threading.Event(), threading.Event(), []
-
-    class Watched:
-        """The registry's lock, telling when someone comes to wait for it."""
-        def __init__(self, lock):
-            self.lock = lock
-
-        def __enter__(self):
-            waiting.set()
-            return self.lock.__enter__()
-
-        def __exit__(self, *error):
-            return self.lock.__exit__(*error)
-
-        def __getattr__(self, name):
-            return getattr(self.lock, name)
-
-    def backup(lock):
-        with lock:
-            locked.set()
-            # True when the test let it go, after the other page answered.
-            held.append(release.wait(5))
+    client, manager = adventure.client, adventure.manager
+    headers, cookies, release = login(client, manager), dict(client.cookies), threading.Event()
 
     async def run():
-        transport = httpx.ASGITransport(app=client.app)
-        async with httpx.AsyncClient(transport=transport, base_url='http://testserver', headers=headers,
-                                     cookies=cookies) as browser:
-            write = asyncio.create_task(browser.request(method, path.format(aid=row['id']), json=body))
-            assert await asyncio.to_thread(waiting.wait, 60)
-            other = await browser.get('/health/live')
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(1))
+        busy = loop.run_in_executor(None, release.wait, 60)
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url='http://testserver',
+                                         headers=headers, cookies=cookies) as browser:
+                async with asyncio.timeout(20):
+                    return await browser.post(f'/api/v1/adventures/{adventure.id}/stop', json={})
+        finally:
             release.set()
-            return other, await write
+            await busy
+    assert asyncio.run(run()).status_code == 200
 
-    holder = threading.Thread(target=backup, args=(manager.registry.lock,))
-    holder.start()
-    assert locked.wait(60)
-    monkeypatch.setattr(manager.registry, 'lock', Watched(manager.registry.lock))
-    other, write = asyncio.run(run())
-    holder.join()
-    assert other.status_code == 200 and held == [True]
-    assert write.status_code == 200, write.text
+
+def test_two_settings_saved_at_once_are_both_kept(adventure, monkeypatch):
+    path = f'/api/v1/adventures/{adventure.id}'
+    answers = during_a_backup(adventure.client, adventure.manager, monkeypatch, ('PATCH', path + '/speed', {'speed': 2}),
+                              ('PATCH', path + '/play', {'nicknames': False}),
+                              ('PATCH', path, {'settings': {'auto_start': True}}))
+    assert [answer.status_code for answer in answers] == [200, 200, 200]
+    settings = adventure.manager.registry.adventure(adventure.id)['settings']
+    assert (settings['speed'], settings.get('nicknames'), settings.get('auto_start')) == (2, False, True)
+
+
+def test_two_nickname_lists_saved_at_once_are_both_kept(adventure, monkeypatch):
+    from pokesim.nicknames import saved_parts
+    base = {'nickname_prefixes': [], 'nickname_suffixes': []}
+    answers = during_a_backup(adventure.client, adventure.manager, monkeypatch,
+                              ('PATCH', '/api/v1/settings', {**base, 'nickname_names': ['PEBBLE']}),
+                              ('PATCH', '/api/v1/settings', {**base, 'nickname_excluded_names': ['ROCKY']}))
+    assert [answer.status_code for answer in answers] == [200, 200]
+    parts = saved_parts(adventure.manager.registry)
+    assert parts['nickname_names'] == ['PEBBLE'] and parts['nickname_excluded_names'] == ['ROCKY']
+
+
+@pytest.mark.parametrize('path, body', [('', {'name': 'Renamed'}), ('/play', {'nicknames': False}), ('/speed', {'speed': 2})])
+def test_a_trade_that_starts_while_a_save_waits_still_freezes_the_settings(adventure, monkeypatch, path, body):
+    before = adventure.manager.registry.adventure(adventure.id)
+    trades = []
+    monkeypatch.setattr(adventure.manager.coordinator, 'reserved', lambda aid: bool(trades))
+    answer, = during_a_backup(adventure.client, adventure.manager, monkeypatch,
+                              ('PATCH', f'/api/v1/adventures/{adventure.id}{path}', body), meanwhile=lambda: trades.append(True))
+    assert answer.status_code == 409 and 'frozen' in answer.json()['detail']
+    after = adventure.manager.registry.adventure(adventure.id)
+    assert (after['name'], after['settings']) == (before['name'], before['settings'])
+
+
+def test_an_adventure_that_starts_while_its_settings_wait_keeps_them(adventure, monkeypatch):
+    registry = adventure.manager.registry
+
+    def started():
+        registry.transition(adventure.id, 'starting', 'test')
+        registry.transition(adventure.id, 'running', 'test')
+    answer, = during_a_backup(adventure.client, adventure.manager, monkeypatch,
+                              ('PATCH', f'/api/v1/adventures/{adventure.id}', {'settings': {'starter': 'squirtle'}}), meanwhile=started)
+    assert answer.status_code == 409 and 'Stop the adventure' in answer.json()['detail']
 
 
 def test_running_caps_do_not_change_during_a_backup(client):

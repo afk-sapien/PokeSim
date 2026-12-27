@@ -275,8 +275,28 @@ def test_a_new_owner_disabled_during_a_deletion_leaves_nothing_half_done(quiet, 
                          json={'adventures': {second: 'archive', people.red: people.bob['id']}})
     assert done.status_code == 200, done.text
     registry = quiet.manager.registry
+    assert set(moved) == {second, people.red} and auth.user(people.bob['id'])['disabled']
     assert auth.user(people.alice['id']) is None
     assert registry.adventure(second)['archived'] and registry.adventure(people.red)['owner_id'] == people.bob['id']
+
+
+@pytest.mark.parametrize('path, body', [('', {'name': 'Mine'}), ('/play', {'nicknames': False}), ('/speed', {'speed': 2})])
+def test_a_save_that_waited_out_a_transfer_is_refused(quiet, people, monkeypatch, path, body):  # noqa: F811
+    from pokesim.app import ownership
+    manager, alice = quiet.manager, quiet.login('alice')
+    before, checks, check = manager.registry.adventure(people.red), [], manager.check_available
+
+    def transferred():
+        # The first check comes as the request arrives, and the second once it holds the registry's lock.
+        checks.append(True)
+        if len(checks) == 2:
+            ownership.transfer(manager, people.red, people.bob['id'], manager.actor_for(people.admin))
+        check()
+    monkeypatch.setattr(manager, 'check_available', transferred)
+    answer = alice.patch(f'/api/v1/adventures/{people.red}{path}', json=body)
+    assert answer.status_code in {403, 404} and len(checks) == 2
+    after = manager.registry.adventure(people.red)
+    assert after['owner_id'] == people.bob['id'] and (after['name'], after['settings']) == (before['name'], before['settings'])
 
 
 def test_background_work_runs_with_no_loop_to_take_it(library):  # noqa: F811
