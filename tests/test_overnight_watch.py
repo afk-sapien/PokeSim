@@ -69,7 +69,8 @@ def watch(tmp_path, **extra):
                POKESIM_WATCH_POKESIM=str(tmp_path / 'pokesim'), POKESIM_WATCH_DEPLOYED=str(tmp_path / 'deployed'),
                POKESIM_WATCH_DATA=str(tmp_path / 'data'), POKESIM_WATCH_ROMS=str(tmp_path / 'roms'),
                POKESIM_CORE_SHORTCUT_STATES=str(tmp_path / 'shortcuts'), POKESIM_WATCH_LOGS=str(tmp_path / 'logs'),
-               POKESIM_LOAD_GATE=str(tmp_path / 'gate'), POKESIM_WATCH_ALERT_COMMAND='cat >/dev/null', **extra)
+               POKESIM_LOAD_GATE=str(tmp_path / 'gate'), POKESIM_WATCH_ALERT_COMMAND='cat >/dev/null',
+               POKESIM_TEST_CGROUP=str(tmp_path / 'no-limit'), **extra)
     done = subprocess.run(['bash', str(ROOT / 'tools' / 'overnight_watch.sh')], env=env, check=False, timeout=60)
     log = next((tmp_path / 'logs').glob('*.log')).read_text(encoding='utf-8').splitlines()
     calls = tmp_path / 'uv.txt'
