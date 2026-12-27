@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager, suppress
 
+import errno
 import hashlib
 import json
+import lzma
 import math
 from pathlib import Path, PurePosixPath
 import shutil
@@ -12,9 +14,10 @@ import sqlite3
 import tempfile
 import time
 import zipfile
+import zlib
 
 from ..state import schema
-from .errors import Conflict, Refused
+from .errors import Conflict, Damaged, Refused
 from .registry import identifier
 
 MAX_EXPANDED = 16 * 1024**3
@@ -46,6 +49,23 @@ def size_text(size):
     return f'{size / 1024:.1f} KiB'
 
 
+@contextmanager
+def readable_zip():
+    """Everything zipfile and its unpackers raise for a wrong, damaged or encrypted ZIP, as one refusal."""
+    message = 'This file is not a complete, valid ZIP. Choose an undamaged copy.'
+    try:
+        yield
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, UnicodeError,
+            NotImplementedError, RuntimeError) as error:
+        raise Damaged(message) from error
+    except OSError as error:
+        # A broken bzip2 stream has no error number and a broken offset is an invalid seek. The rest is the disk.
+        if error.errno not in (None, errno.EINVAL):
+            raise
+        raise Damaged(message) from error
+
+
+@readable_zip()
 def extract_archive(archive, destination, max_expanded=MAX_EXPANDED, copies=lambda name: 1):
     """`copies(name)` is how many copies of a member the caller keeps on disk at once; 0 skips it."""
     destination = Path(destination).resolve()
@@ -293,7 +313,7 @@ def _verified_backup(manager, archive, copies):
         with tempfile.TemporaryDirectory(prefix='.pokesim-verify-', dir=manager.root) as temporary:
             root = restore_backup(archive, Path(temporary) / 'verified', copies)
             yield root
-    except (zipfile.BadZipFile, sqlite3.DatabaseError, FileNotFoundError, UnicodeError) as error:
+    except (Damaged, sqlite3.DatabaseError, FileNotFoundError, UnicodeError) as error:
         raise Conflict('Choose a complete, valid PokeSim backup ZIP') from error
     except OSError as error:
         raise Conflict(f'The backup could not be checked or loaded: {refusal(error)}') from error
