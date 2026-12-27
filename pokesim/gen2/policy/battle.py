@@ -1,7 +1,7 @@
 """Fight, catch and switch in Generation II battles."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import logging
 import math
 import re
@@ -82,6 +82,26 @@ class Wanted(NamedTuple):
     ball: int | None
 
 
+@dataclass
+class Turn:
+    """What a battle turn is for (BattlePart._judge_turn)."""
+    # What the party's moves are scored against.
+    opponent: object
+    # The species a throw catches.
+    species: int
+    # Whether the foe learns the field move the story needs.
+    partner: bool
+    shiny: bool
+    catch: bool
+    # Whether a catch can end the battle on its own turn, so it gets a ball first.
+    leaves: bool
+    # The move slot that weakens a catch, or None.
+    weaken: int | None
+    roaming: bool
+    trapped: bool
+    can_escape: bool
+
+
 class BattlePart:
     """Battle choices, catches, switches and move scores."""
 
@@ -99,260 +119,327 @@ class BattlePart:
         text = ScreenText(snapshot.text)
         if snapshot.tiles and '\n'.join(snapshot.tiles) == text:
             text = ScreenText('\n'.join(mask_roster(snapshot.tiles)))
-        reads = self.reads
-        battle, player, enemy = reads.battle, reads.player, reads.enemy
-        opponent = self.battle_target(snapshot, measured=bool(self.collection.get('tower')))
-        catch_species = self.wild_species(snapshot)
-        needed = self.needed_move(snapshot)
-        partner = (not any(needed in self.data.species[mon.species]['machines'] for mon in snapshot.party if not mon.egg)
-                   and needed in self.data.species.get(catch_species, {}).get('machines', []))
-        # A linked adventure's request asks keeps_another below, which counts held copies per letter and DVs.
-        requested = bool(self.demand.get(catch_species))
-        requested |= (catch_species in self.collection.get('prerequisites', ())
-                      and not any(mon.species == catch_species and not mon.egg
-                                  for mon in snapshot.party + snapshot.stored))
-        own_rule = False
-        if snapshot.in_battle == 1:
-            # A wild carrier is caught only for the trade item it holds, never as one more copy.
-            from ..collection import item_hunts
-            carried = item_hunts(self, snapshot).get(catch_species)
-            own_rule = bool(carried) and enemy.held_item == carried
-        if catch_species == 201:
-            # Each Unown letter counts separately in the Unown Pokédex, so catch every missing letter.
-            from ..collection import unown_letter, unown_missing
-            own_rule |= unown_letter(enemy.shown_dvs) in unown_missing(self, snapshot)
-        # A wild shiny is always caught, an owned species too. Trainers' Pokémon never count.
-        shiny = self.wild_shiny(snapshot)
-        # A peer's request, a postgame better-DV hunt and a returned Pokémon catch an owned species only
-        # when the PC would keep the copy (release.keeps_another, the one catch rule). A missing entry,
-        # a field-move partner, a shiny, a missing Unown letter and an item carrier keep their own rules.
-        from ..postgame import quality_species
-        from ..release import keeps_another
-        asked = (snapshot.in_battle == 1 and catch_species in snapshot.owned and not (partner or shiny or own_rule)
-                 and bool(requested or catch_species == quality_species(self) or catch_species in self.returned))
-        kept = asked and keeps_another(self, snapshot, catch_species, dvs=enemy.dvs)
-        upgrade = kept
-        from ..quests import LEGEND_TRIPS
-        from ...pcvalue import LEGENDARY_DEX
-        if upgrade and getattr(self.goal, 'key', None) in LEGEND_TRIPS and catch_species not in LEGENDARY_DEX:
-            # On a trip to a static legendary, a better copy of an owned species is left for later. It could
-            # fill the party or the box, and the storage goal that follows walked back to a PC through more
-            # wild battles before the legendary was met.
-            upgrade = False
-        if (snapshot.in_battle == 1 and catch_species in self.returned and catch_species in {243, 244, 245, 249, 250, 251}
-                and catch_species in snapshot.owned and not (upgrade or partner or shiny or own_rule)):
-            # Close the return so neither the plan nor the retry timers bring back a refused legendary.
-            self.declined = getattr(self, 'declined', set()) | {catch_species}
-            self.returned = self.returned - {catch_species}
-        catch = (snapshot.in_battle == 1 and (catch_species not in snapshot.owned or partner or own_rule or shiny or upgrade)
-                 and snapshot.can_catch)
-        if catch:
-            labels = {label.casefold() for label in self.ball_labels(snapshot)}
-            catch = any(self.data.item_names.get(item, '').casefold() in labels
-                        for item, count in snapshot.pockets['balls'] if count)
-        from ..ledger import spare_throw
-        floor = catch and not partner and not shiny and not spare_throw(self, snapshot, catch_species)
-        if floor:
-            catch = False
-        from ..collection import box_switch
-        if catch and upgrade and catch_species not in LEGENDARY_DEX and box_switch(self, snapshot) is not None:
-            # The active box's last slot is kept for a shiny or a missing entry until the PC visit that
-            # switches boxes (collection.holds). A better copy waits for the next box, a legendary does not.
-            catch = False
-        refused = False
-        if catch and not upgrade:
-            # The last free slot is kept for an upgrade. Any other catch takes it only when a release can
-            # follow, and a missing entry refused asks the owner for help (boxes_full).
-            from ..release import reserve_allows
-            # A transformed Ditto shows its copy's DVs, and a catch keeps its own (enemy.dvs).
-            catch = reserve_allows(self, snapshot, catch_species, lambda: enemy.dvs)
-            refused = not catch
-            self.boxes_full = not catch and catch_species not in snapshot.owned
-        elif catch:
-            self.boxes_full = False
-        if snapshot.in_battle == 1:
-            self.watch_catch(snapshot, catch_species, catch and not snapshot.bug_contest, asked and not kept, floor)
-        # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
-        # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
-        self.shiny_missed = (self.shiny_miss_reason(snapshot, refused)
-                             if shiny and not catch and not snapshot.bug_contest else None)
-        # A catch target other than a legendary that can end the battle on its own turn, by fleeing, by a
-        # move or by knocking itself out, gets a ball first, since a weakening hit, a switch or a status
-        # move each gives it that turn. The roaming beasts have their own rule in capture_move.
-        leaves = catch and catch_species not in LEGENDARY_DEX and (self.foe_can_leave(battle, enemy) or enemy is not None and any(
-            self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER for move in enemy.moves if move))
-        weaken = self.capture_move(snapshot) if catch and not leaves else None
-        roaming = self.roamer(snapshot)
-        trapped = battle.trapped
-        # Scripted trap, red Gyarados, Celebi and Suicune battles forbid escape even without Mean Look.
-        can_escape = not trapped and battle.battle_type not in NO_ESCAPE
-        # Core shortcuts pick moves, balls and switches. Any pack or party submenu still open
-        # here belongs to no running shortcut, so it is closed.
-        if 'SWITCH' in text and 'STATS' in text:
-            return Action('b', 8, 32)
-        # The screen state costs more than the screen text, so the pocket is read last.
-        if ('QUIT' in text or '×' in text
-                or ('CANCEL' in text or '▶' in text or '▷' in text)
-                and (any(re.match(r'(?:H[1-7]|\d{2})[ ▶▷]', row[5:]) for row in snapshot.tiles)
-                     and reads.ui.pocket == 'tms_hms'
-                     or any(self.data.item_names.get(item, '').upper() in text
-                            for item, _ in snapshot.pockets.get('key', ()))
-                     and reads.ui.pocket == 'key_items')
-                or 'CANCEL' in text and '/' not in text and 'ABLE' not in text):
-            return Action('b')
-        if any(row.startswith('ぐげござ') for row in snapshot.tiles[:2]):
-            return Action('b', 8, 64)
-        if 'already out' in text:
-            return Action('b', 8, 24)
-        if 'no will' in text:
-            return Action('b', 8, 48)
+        turn = self._judge_turn(snapshot)
+        action = self._close_submenu(snapshot, text)
+        if action:
+            return action
         if 'CANCEL' in text and '/' in text and 'TYPE' not in text:
-            active = min(battle.player_slot, max(0, len(snapshot.party) - 1))
-            if snapshot.party and snapshot.party[active].hp:
-                return Action('b')
-            living = [i for i, mon in enumerate(snapshot.party) if mon.hp and not mon.egg]
-            scores = [max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
-                      if i in living else 0 for i, mon in enumerate(snapshot.party)]
-            target = self.walk_send(snapshot, scores, living)
-            if target is None:
-                target = 0
-            action = self.battle_task(Send(target), snapshot, mem)
-            if action:
-                return action
-            cursor = reads.ui.menu_cursor[1]
-            return Action('a' if target + 1 == cursor else 'down' if cursor < target + 1 else 'up')
+            return self._send_next(snapshot, mem, turn)
         if 'FIGHT' in text and 'TYPE' not in text:
-            action = self.stance_flee(snapshot, mem, catch=catch, shiny=shiny, escape=can_escape)
-            if action:
-                return action
-            active = battle.player_slot
-            switch = None
-            # A static legendary only ever calls for the sleeper, and only while it is awake and
-            # unguarded: a switch costs a sleep turn that a ball would use better.
-            static = self.static_legend(snapshot)
-            sleepable = static and not enemy.status and 'safeguard' not in battle.enemy_screens
-            if (catch and not leaves and not roaming and not trapped
-                    and (partner or shiny or catch_species in {245, 249, 250, 251})
-                    and weaken is None and (sleepable if static else snapshot.enemy_hp > snapshot.enemy_max_hp // 2)):
-                candidates = [(self.capture_move(snapshot, slot=i), i)
-                              for i, mon in enumerate(snapshot.party)
-                              if i != active and not mon.egg and mon.hp > mon.max_hp // 2
-                              and (partner or mon.level * 2 >= snapshot.enemy_level)]
-                if static:
-                    # A sleeper that faints before it can land sleep only spends a turn and a Pokémon.
-                    from ..quests import sleep_chance
-                    candidates = [row for row in candidates if row[0] is not None and self.data.moves.get(
-                        snapshot.party[row[1]].moves[row[0]], {}).get('effect') == 'EFFECT_SLEEP'
-                        and sleep_chance(self, snapshot.party[row[1]], snapshot.enemy_species, snapshot.enemy_level) > 0]
-                switch = next((i for move, i in candidates if move is not None), None)
-            if catch and not leaves and weaken is None and switch is None and not (partner or trapped):
-                odds = self.long_odds(snapshot, catch_species, active, escape=can_escape)
-                if odds == LEAVE:
-                    # Nobody can weaken it, so the balls are kept and the species waits for a new
-                    # move, member or ball (planning.throws). A refused run fights the battle out.
-                    from ..collection import defer
-                    defer(self, snapshot, catch_species)
-                    catch = False
-                    action = self.battle_task(Flee(), snapshot, mem)
-                    if action:
-                        return action
-                else:
-                    switch = odds
-            if switch is None and not catch and not trapped and self.collection.get('tower'):
-                switch = self.tower_switch(snapshot, active)
-            fighters = [transformed(player, mon) if index == active else mon for index, mon in enumerate(snapshot.party)]
-            scores = [max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
-                      if mon.hp and not mon.egg else 0 for mon in fighters]
-            if (switch is None and not catch and not trapped and scores
-                    and scores[min(active, len(scores) - 1)] == 0 and max(scores) > 0):
-                switch = self.walk_send(snapshot, scores, range(len(scores)))
-            from ..training import walk_top
-            if (switch is None and not catch and can_escape and snapshot.in_battle == 1 and not battle.from_script
-                    and scores and max(scores) == 0 and self.flee_tries < FLEE_TRIES and walk_top(self) is not None):
-                # On the training walk a foe no member can damage pays no experience, so the party runs rather than
-                # spend PP and HP on it. A trainee that cannot damage it gives way to a member that can (above).
-                action = self.run_away(snapshot, mem)
-                if action:
-                    return action
-            if switch is None and not catch and not trapped and not self.collection.get('tower'):
-                switch = self.trainee_switch(snapshot, active)
-            action = switch is not None and self.battle_task(Send(switch), snapshot, mem)
-            if action:
-                return action
-            if (not leaves and self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM'
-                    and self.remedy(snapshot, active=battle.player_slot)):
-                return Action(None, 0, 24)
-            self.learning = False
-            if (roaming and not catch and can_escape and snapshot.in_battle == 1
-                    and (catch_species not in snapshot.owned or catch_species in self.returned)):
-                # A fainted roaming beast never returns, so leave it for a visit with room and balls.
-                action = self.battle_task(Flee(), snapshot, mem)
-                if action:
-                    return action
-            answer = self.wanted(snapshot, catch, weaken)
-            if answer is not None and answer.ball is not None:
-                # A refused Throw never falls through to an attack on the foe it was for.
-                return (self.battle_task(Throw(answer.ball), snapshot, mem)
-                        or self.throw_refused(snapshot, mem, answer.ball, catch_species, shiny, can_escape))
-            mon = transformed(player, snapshot.party[min(active, len(snapshot.party) - 1)]) if snapshot.party else None
-            move = answer.move if answer is not None else self.move_choice(snapshot, mon, opponent, None) if mon else None
-            if move is None and mon and not any(mon.pp):
-                move = 0  # FIGHT with no PP left is Struggle, which the Core shortcut runs.
-            action = move is not None and self.battle_task(Attack(move), snapshot, mem)
-            if action:
-                return action
-            # No move has PP (Struggle) or the game refused the shortcut, so FIGHT is pressed and
-            # the move list below picks the move. The cartridge remembers this cursor between turns.
-            column, row = reads.ui.menu_cursor
-            if column > 1:
-                return Action('left')
-            if row > 1:
-                return Action('up')
-            return Action('a')
-        if any(phrase in text for phrase in ('trying to learn', 'Which move', 'HM moves', 'Forget an')):
-            self.learning = True
-            if snapshot.party:
-                action = self.battle_task(Learn(self.learn_slot(snapshot.party[min(
-                    reads.ui.party_slot, len(snapshot.party) - 1)])), snapshot, mem)
-                if action:
-                    return action
+            return self._fight_menu(snapshot, mem, turn)
+        action = self._learn_move(snapshot, mem, text)
+        if action:
+            return action
         if 'no PP left' in text or 'DISABLED!' in text:
             # The game refuses a move with no PP ("There's no PP left for this move!") or the disabled one ("The
             # move is DISABLED!") in a text box over the move list, with the move's info box still drawn above it.
             # The box waits for A or B and the arrows do nothing there, so the move list's answer below pressed
             # Down at it for good. B closes it and the game draws the move list again.
             return Action('b', 8, 24)
-        if ('TYPE/' in text or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text
-                or self.learning and '▶' in text and 'Which move' in text):
-            # The forget list says "Which move should be forgotten?" and draws no info box. The learn flag alone
-            # does not make a list the forget list: it is saved with the policy and only the FIGHT menu's answer
-            # cleared it, so after a battle fled from that menu it outlived the learn and turned the battle's own
-            # list into the forget list, whose target is the weakest move whatever its PP. The battle's own list
-            # ends the flag.
-            self.learning = self.learning and 'Which move' in text
-            slot = min(reads.ui.party_slot if self.learning else battle.player_slot, max(0, len(snapshot.party) - 1))
-            if snapshot.party:
-                mon = snapshot.party[slot]
-                if self.learning:
-                    # The Core shortcut was refused, so the move list is answered directly.
-                    forget = self.learn_slot(mon)
-                    if forget == 'keep':
-                        return Action('b')
-                    target = forget + 1
-                else:
-                    answer = self.wanted(snapshot, catch, weaken)
-                    if answer is not None and answer.ball is not None:
-                        # The list opened under a foe that gets a ball, as a blind A on a blank box lands on FIGHT
-                        # unseen. B goes back to the menu, which throws it.
-                        return Action('b', 8, 24)
-                    move = (answer.move if answer is not None
-                            else self.move_choice(snapshot, transformed(player, mon), opponent, None))
-                    target = 1 if move is None else move + 1
-                cursor = reads.ui.menu_cursor[1]
-                if cursor != target:
-                    return Action('down' if cursor < target else 'up', 8, 40)
-            return Action('a', 8, 40)
+        forgets = self.learning and '▶' in text and 'Which move' in text
+        if forgets or 'Disabled!' in text or 'No PP' in text or 'TYPE' in text and '/' in text:
+            return self._move_list(snapshot, text, turn)
         return Action('a', 8, 24)
+
+    def _learn_move(self, snapshot, mem, text):
+        """The Core shortcut that answers a new move, or None."""
+        if not any(phrase in text for phrase in ('trying to learn', 'Which move', 'HM moves', 'Forget an')):
+            return None
+        self.learning = True
+        if not snapshot.party:
+            return None
+        learner = snapshot.party[min(self.reads.ui.party_slot, len(snapshot.party) - 1)]
+        return self.battle_task(Learn(self.learn_slot(learner)), snapshot, mem)
+
+    def _judge_turn(self, snapshot):
+        """What this turn is for: whether the foe is caught, and how."""
+        from ...pcvalue import LEGENDARY_DEX
+        battle, enemy, species = self.reads.battle, self.reads.enemy, self.wild_species(snapshot)
+        partner, shiny = self._brings_needed_move(snapshot, species), self.wild_shiny(snapshot)
+        catch = self._judge_catch(snapshot, species, partner, shiny, species in LEGENDARY_DEX)
+        # A catch target other than a legendary that can end the battle on its own turn, by fleeing, by a
+        # move or by knocking itself out, gets a ball first, since a weakening hit, a switch or a status
+        # move each gives it that turn. The roaming beasts have their own rule in capture_move.
+        leaves = (catch and species not in LEGENDARY_DEX
+                  and (self.foe_can_leave(battle, enemy) or self._knocks_itself_out(enemy)))
+        return Turn(opponent=self.battle_target(snapshot, measured=bool(self.collection.get('tower'))),
+                    species=species, partner=partner, shiny=shiny, catch=catch, leaves=leaves,
+                    weaken=self.capture_move(snapshot) if catch and not leaves else None,
+                    roaming=self.roamer(snapshot), trapped=battle.trapped,
+                    # Scripted trap, red Gyarados, Celebi and Suicune battles forbid escape even without Mean Look.
+                    can_escape=not battle.trapped and battle.battle_type not in NO_ESCAPE)
+
+    def _judge_catch(self, snapshot, species, partner, shiny, legendary):
+        """Whether the foe is caught, with what the choice leaves behind: the catch lines, a refused return and why
+        a shiny is missed. A wild shiny is always caught, an owned species too. Trainers' Pokémon never count."""
+        wild = snapshot.in_battle == 1
+        own_rule = partner or shiny or self._missing_carrier(snapshot, species)
+        # A peer's request, a postgame better-DV hunt and a returned Pokémon catch an owned species only
+        # when the PC would keep the copy (release.keeps_another, the one catch rule). A missing entry,
+        # a field-move partner, a shiny, a missing Unown letter and an item carrier keep their own rules.
+        asked = wild and species in snapshot.owned and not own_rule and self._asked_for(snapshot, species)
+        kept, upgrade = self._judge_copy(snapshot, species, legendary) if asked else (False, False)
+        catch = (wild and (species not in snapshot.owned or own_rule or upgrade) and snapshot.can_catch
+                 and self._holds_ball(snapshot))
+        from ..ledger import spare_throw
+        floor = catch and not partner and not shiny and not spare_throw(self, snapshot, species)
+        allowed = catch and not floor and self._room_for(snapshot, species, upgrade, legendary)
+        if wild:
+            self.watch_catch(snapshot, species, allowed and not snapshot.bug_contest, asked and not kept, floor)
+        # A shiny that cannot be caught is run from, as Red, Blue and Yellow do, never knocked out.
+        # The Bug-Catching Contest uses Park Balls and has its own rules in contest.control.
+        self.shiny_missed = (self.shiny_miss_reason(snapshot, catch)
+                             if shiny and not allowed and not snapshot.bug_contest else None)
+        return allowed
+
+    def _judge_copy(self, snapshot, species, legendary):
+        """Whether the PC would keep one more copy of an owned species, and whether this battle catches it."""
+        from ..quests import LEGEND_TRIPS
+        from ..release import keeps_another
+        kept = keeps_another(self, snapshot, species, dvs=self.reads.enemy.dvs)
+        # On a trip to a static legendary, a better copy of an owned species is left for later. It could
+        # fill the party or the box, and the storage goal that follows walked back to a PC through more
+        # wild battles before the legendary was met.
+        upgrade = kept and (legendary or getattr(self.goal, 'key', None) not in LEGEND_TRIPS)
+        if not upgrade and species in self.returned and species in {243, 244, 245, 249, 250, 251}:
+            # Close the return so neither the plan nor the retry timers bring back a refused legendary.
+            self.declined = getattr(self, 'declined', set()) | {species}
+            self.returned = self.returned - {species}
+        return kept, upgrade
+
+    def _knocks_itself_out(self, enemy):
+        return any(self.data.moves.get(move, {}).get('effect') == KNOCKS_OUT_USER for move in enemy.moves if move)
+
+    def _brings_needed_move(self, snapshot, species):
+        """Whether ``species`` learns the field move the story needs, which no member can."""
+        needed = self.needed_move(snapshot)
+        return (not any(needed in self.data.species[mon.species]['machines'] for mon in snapshot.party if not mon.egg)
+                and needed in self.data.species.get(species, {}).get('machines', []))
+
+    def _missing_carrier(self, snapshot, species):
+        """Whether the foe is caught for what it alone brings: a trade item it holds, or a missing Unown letter."""
+        from ..collection import item_hunts, unown_letter, unown_missing
+        if snapshot.in_battle == 1:
+            # A wild carrier is caught only for the trade item it holds, never as one more copy.
+            carried = item_hunts(self, snapshot).get(species)
+            if carried and self.reads.enemy.held_item == carried:
+                return True
+        # Each Unown letter counts separately in the Unown Pokédex, so catch every missing letter.
+        return species == 201 and unown_letter(self.reads.enemy.shown_dvs) in unown_missing(self, snapshot)
+
+    def _asked_for(self, snapshot, species):
+        """Whether something wants one more copy of an owned ``species``. A linked adventure's request asks
+        keeps_another too, which counts held copies per letter and DVs."""
+        from ..postgame import quality_species
+        return bool(self.demand.get(species) or species == quality_species(self) or species in self.returned
+                    or species in self.collection.get('prerequisites', ())
+                    and not any(mon.species == species and not mon.egg for mon in snapshot.party + snapshot.stored))
+
+    def _holds_ball(self, snapshot):
+        labels = {label.casefold() for label in self.ball_labels(snapshot)}
+        return any(self.data.item_names.get(item, '').casefold() in labels
+                   for item, count in snapshot.pockets['balls'] if count)
+
+    def _room_for(self, snapshot, species, upgrade, legendary):
+        """Whether a slot may go to the catch."""
+        from ..collection import box_switch
+        from ..release import reserve_allows
+        if upgrade:
+            # The active box's last slot is kept for a shiny or a missing entry until the PC visit that
+            # switches boxes (collection.holds). A better copy waits for the next box, a legendary does not.
+            if not legendary and box_switch(self, snapshot) is not None:
+                return False
+            self.boxes_full = False
+            return True
+        # The last free slot is kept for an upgrade. Any other catch takes it only when a release can
+        # follow, and a missing entry refused asks the owner for help (boxes_full).
+        # A transformed Ditto shows its copy's DVs, and a catch keeps its own (enemy.dvs).
+        room = reserve_allows(self, snapshot, species, lambda: self.reads.enemy.dvs)
+        self.boxes_full = not room and species not in snapshot.owned
+        return room
+
+    def _close_submenu(self, snapshot, text):
+        """The B that closes a screen no answer below reads. Core shortcuts pick moves, balls and switches, so any
+        pack or party submenu still open here belongs to no running shortcut."""
+        if 'SWITCH' in text and 'STATS' in text:
+            return Action('b', 8, 32)
+        if ('QUIT' in text or '×' in text or 'CANCEL' in text and '/' not in text and 'ABLE' not in text
+                or self._other_pocket(snapshot, text)):
+            return Action('b')
+        if any(row.startswith('ぐげござ') for row in snapshot.tiles[:2]):
+            return Action('b', 8, 64)
+        if 'already out' in text:
+            return Action('b', 8, 24)
+        return Action('b', 8, 48) if 'no will' in text else None
+
+    def _other_pocket(self, snapshot, text):
+        """Whether the pack shows the machines or the key items. The screen state costs more than the screen
+        text, so the pocket is read last."""
+        if not any(mark in text for mark in ('CANCEL', '▶', '▷')):
+            return False
+        machines = any(re.match(r'(?:H[1-7]|\d{2})[ ▶▷]', row[5:]) for row in snapshot.tiles)
+        keys = any(self.data.item_names.get(item, '').upper() in text for item, _ in snapshot.pockets.get('key', ()))
+        return machines and self.reads.ui.pocket == 'tms_hms' or keys and self.reads.ui.pocket == 'key_items'
+
+    def _best_scores(self, fighters, opponent):
+        """Each fighter's best move against ``opponent``, 0 for one that cannot fight."""
+        return [max((self.move_score(move, mon, opponent) for move, pp in zip(mon.moves, mon.pp) if pp), default=0)
+                if mon.hp and not mon.egg else 0 for mon in fighters]
+
+    def _send_next(self, snapshot, mem, turn):
+        """Answer the party list a faint opens."""
+        active = min(self.reads.battle.player_slot, max(0, len(snapshot.party) - 1))
+        if snapshot.party and snapshot.party[active].hp:
+            return Action('b')
+        living = [i for i, mon in enumerate(snapshot.party) if mon.hp and not mon.egg]
+        target = self.walk_send(snapshot, self._best_scores(snapshot.party, turn.opponent), living) or 0
+        action = self.battle_task(Send(target), snapshot, mem)
+        if action:
+            return action
+        cursor = self.reads.ui.menu_cursor[1]
+        return Action('a' if target + 1 == cursor else 'down' if cursor < target + 1 else 'up')
+
+    def _fight_menu(self, snapshot, mem, turn):
+        """The turn's choice: run, switch, use an item, throw or attack."""
+        active = self.reads.battle.player_slot
+        action = (self.stance_flee(snapshot, mem, catch=turn.catch, shiny=turn.shiny, escape=turn.can_escape)
+                  or self._switch(snapshot, mem, turn, active))
+        if action:
+            return action
+        if (not turn.leaves and self.constant(snapshot) != 'BATTLE_TOWER_BATTLE_ROOM'
+                and self.remedy(snapshot, active=active)):
+            return Action(None, 0, 24)
+        self.learning = False
+        return self._leave_roamer(snapshot, mem, turn) or self._attack(snapshot, mem, turn, active)
+
+    def _switch(self, snapshot, mem, turn, active):
+        """Send the member the turn needs, or run from a foe nobody can deal with. None to stay in."""
+        switch = self._catch_switch(snapshot, turn, active)
+        if switch == LEAVE:
+            # Nobody can weaken it, so the balls are kept and the species waits for a new
+            # move, member or ball (planning.throws). A refused run fights the battle out.
+            from ..collection import defer
+            defer(self, snapshot, turn.species)
+            turn.catch, switch = False, None
+            action = self.battle_task(Flee(), snapshot, mem)
+            if action:
+                return action
+        if switch is None and not turn.catch and not turn.trapped:
+            switch = self._fight_switch(snapshot, turn, active)
+            action = self.run_away(snapshot, mem) if switch == LEAVE else None
+            if action:
+                return action
+            if switch in (None, LEAVE):
+                switch = None if self.collection.get('tower') else self.trainee_switch(snapshot, active)
+        return None if switch is None else self.battle_task(Send(switch), snapshot, mem)
+
+    def _catch_switch(self, snapshot, turn, active):
+        """The member that comes in to weaken a catch, LEAVE when the catch waits for another day, or None."""
+        if not turn.catch or turn.leaves or turn.trapped or turn.weaken is not None:
+            return None
+        switch = self._weakener(snapshot, turn, active)
+        if switch is not None or turn.partner:
+            return switch
+        return self.long_odds(snapshot, turn.species, active, escape=turn.can_escape)
+
+    def _weakener(self, snapshot, turn, active):
+        """The first healthy member with a move that weakens a catch worth a switch, or None."""
+        # A static legendary only ever calls for the sleeper, and only while it is awake and
+        # unguarded: a switch costs a sleep turn that a ball would use better.
+        static = self.static_legend(snapshot)
+        due = (not self.reads.enemy.status and 'safeguard' not in self.reads.battle.enemy_screens if static
+               else snapshot.enemy_hp > snapshot.enemy_max_hp // 2)
+        if not due or turn.roaming or not (turn.partner or turn.shiny or turn.species in {245, 249, 250, 251}):
+            return None
+        for i, mon in enumerate(snapshot.party):
+            if (i != active and not mon.egg and mon.hp > mon.max_hp // 2
+                    and (turn.partner or mon.level * 2 >= snapshot.enemy_level)):
+                move = self.capture_move(snapshot, slot=i)
+                if move is not None and (not static or self._puts_to_sleep(snapshot, mon, move)):
+                    return i
+        return None
+
+    def _puts_to_sleep(self, snapshot, mon, slot):
+        """Whether ``mon`` can land the sleep move in ``slot``. A sleeper that faints before it can only spends a
+        turn and a Pokémon."""
+        from ..quests import sleep_chance
+        return (self.data.moves.get(mon.moves[slot], {}).get('effect') == 'EFFECT_SLEEP'
+                and sleep_chance(self, mon, snapshot.enemy_species, snapshot.enemy_level) > 0)
+
+    def _fight_switch(self, snapshot, turn, active):
+        """The member that comes in against a foe that is not caught, LEAVE to run from it, or None."""
+        switch = self.tower_switch(snapshot, active) if self.collection.get('tower') else None
+        fighters = [transformed(self.reads.player, mon) if index == active else mon
+                    for index, mon in enumerate(snapshot.party)]
+        scores = self._best_scores(fighters, turn.opponent)
+        if switch is not None or not scores or scores[min(active, len(scores) - 1)]:
+            return switch
+        if max(scores) > 0:
+            return self.walk_send(snapshot, scores, range(len(scores)))
+        # On the training walk a foe no member can damage pays no experience, so the party runs rather than
+        # spend PP and HP on it. A trainee that cannot damage it gives way to a member that can (above).
+        from ..training import walk_top
+        runs = (turn.can_escape and snapshot.in_battle == 1 and not self.reads.battle.from_script
+                and self.flee_tries < FLEE_TRIES and walk_top(self) is not None)
+        return LEAVE if runs else None
+
+    def _leave_roamer(self, snapshot, mem, turn):
+        """Run from a roaming beast that is not caught now. One that faints never returns, so it is left for a
+        visit with room and balls."""
+        if (turn.roaming and not turn.catch and turn.can_escape and snapshot.in_battle == 1
+                and (turn.species not in snapshot.owned or turn.species in self.returned)):
+            return self.battle_task(Flee(), snapshot, mem)
+        return None
+
+    def _attack(self, snapshot, mem, turn, active):
+        answer = self.wanted(snapshot, turn.catch, turn.weaken)
+        if answer is not None and answer.ball is not None:
+            # A refused Throw never falls through to an attack on the foe it was for.
+            return (self.battle_task(Throw(answer.ball), snapshot, mem)
+                    or self.throw_refused(snapshot, mem, answer.ball, turn.species, turn.shiny, turn.can_escape))
+        move = None if answer is None else answer.move
+        if answer is None and snapshot.party:
+            mon = transformed(self.reads.player, snapshot.party[min(active, len(snapshot.party) - 1)])
+            move = self.move_choice(snapshot, mon, turn.opponent, None)
+            if move is None and not any(mon.pp):
+                move = 0  # FIGHT with no PP left is Struggle, which the Core shortcut runs.
+        action = move is not None and self.battle_task(Attack(move), snapshot, mem)
+        if action:
+            return action
+        # No move has PP (Struggle) or the game refused the shortcut, so FIGHT is pressed and
+        # _move_list picks the move. The cartridge remembers this cursor between turns.
+        column, row = self.reads.ui.menu_cursor
+        return Action('left' if column > 1 else 'up' if row > 1 else 'a')
+
+    def _move_list(self, snapshot, text, turn):
+        """Answer an open list of moves, the battle's own or the forget list.
+
+        The forget list says "Which move should be forgotten?" and draws no info box. The learn flag alone
+        does not make a list the forget list: it is saved with the policy, so after a battle fled from the
+        FIGHT menu it outlived the learn. The battle's own list ends the flag.
+        """
+        ui = self.reads.ui
+        self.learning = self.learning and 'Which move' in text
+        if not snapshot.party:
+            return Action('a', 8, 40)
+        mon = snapshot.party[min(ui.party_slot if self.learning else self.reads.battle.player_slot,
+                                 len(snapshot.party) - 1)]
+        answer = None if self.learning else self.wanted(snapshot, turn.catch, turn.weaken)
+        if self.learning:
+            # The Core shortcut was refused, so the move list is answered directly.
+            move = self.learn_slot(mon)
+        elif answer is None:
+            move = self.move_choice(snapshot, transformed(self.reads.player, mon), turn.opponent, None)
+        elif answer.ball is None:
+            move = answer.move
+        else:
+            # The list opened under a foe that gets a ball, as a blind A on a blank box lands on FIGHT
+            # unseen. B goes back to the menu, which throws it.
+            return Action('b', 8, 24)
+        if move == 'keep':
+            return Action('b')
+        target, cursor = (move or 0) + 1, ui.menu_cursor[1]
+        return Action('a' if cursor == target else 'down' if cursor < target else 'up', 8, 40)
 
     def running_hunt(self):
         """The running hunt as the counted refusal line names it (policies.catch_watch.hunt_name), or None."""
