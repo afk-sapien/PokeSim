@@ -294,7 +294,7 @@ def test_the_runner_never_flies_or_surfs_past_the_starting_line(data, monkeypatc
     assert marathon.racing(policy)
     source = open(flight.__file__.replace('flight.py', 'policy/__init__.py'), encoding='utf-8').read()
     assert "running = self.goal.key == 'collection_marathon' and racing(self)" in source
-    assert 'flight = None if running else shortcut(' in source and 'surf = not running and' in source
+    assert 'flight = None if running else shortcut(' in source and 'surf=not running and' in source
 
 
 def test_a_reload_to_a_mid_race_save_writes_no_row_of_that_race_again(data, monkeypatch, tmp_path):

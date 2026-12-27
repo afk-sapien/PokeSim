@@ -40,6 +40,16 @@ __all__ = ['Goal', 'Memory', 'Policy', 'SAVE_VERSION', 'SUBSTATUS_TRANSFORMED', 
 
 # Cut, Strength and Whirlpool, the field moves the Move Deleter removes, in the order it picks them.
 DELETED = (15, 70, 250)
+# The event that gives each field move's machine, in the order the team learns them.
+HM_EVENTS = {15: 'EVENT_GOT_HM01_CUT', 19: 'EVENT_GOT_HM02_FLY', 57: 'EVENT_GOT_HM03_SURF', 70: 'EVENT_GOT_HM04_STRENGTH',
+             250: 'EVENT_GOT_HM06_WHIRLPOOL', 127: 'EVENT_GOT_HM07_WATERFALL', FLASH: 'EVENT_GOT_HM05_FLASH'}
+MENU_MODES = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage Pokémon storage',
+              ChangeBox: 'Choose a receiving box', Use: 'Use an item', Register: 'Register the Bicycle',
+              ShowPartner: 'Show a Pokémon', DayCare: 'Manage the Day Care partners', Lead: 'Prepare the lead Pokémon',
+              Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
+              FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
+              PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
+              Toss: 'Toss a spare item'}
 
 
 def back_out(policy):
@@ -336,6 +346,20 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
     def _step(self, snapshot, memory, sp=None):
         self.memory, self.sp = memory, sp
         self.reads = Reads(memory, self.data.game)
+        self._observe(snapshot, memory)
+        mem = Memory(memory, self.data)
+        mem.sp = sp
+        action = (self._first_screen(snapshot, mem) or self._facility(snapshot, mem) or self._stray_menu(snapshot)
+                  or self._battle_menu(snapshot, mem))
+        if action:
+            return action
+        if snapshot.in_battle:
+            self.mode = 'battle'
+            return still.watch(self, snapshot, mem, self.battle(snapshot, mem))
+        return self._overworld(snapshot, memory, mem)
+
+    def _observe(self, snapshot, memory):
+        """What each part of the policy learns from a read before anything is pressed."""
         self.shiny_can_leave = self.wild_shiny(snapshot) and self.foe_can_leave(self.reads.battle, self.reads.enemy)
         self.decisions += 1
         from ..release import team_keys
@@ -358,6 +382,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.battle_still.left()
         elif self.battle_began is None:
             self.battle_began = self.clock
+
+    def _first_screen(self, snapshot, mem):
+        """The answer to a screen that comes before all play: a question that ends a task, a rescue under way, the
+        puzzle, a name, the credits and the opening."""
         if asks_to_give_up(self.menu, snapshot):
             # Before every other press, and as often as the question comes back.
             self.mode, self.backing_out = 'Close a menu', True
@@ -366,8 +394,6 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             self.mode = 'finding another approach'
             self.backing_out = True
             return Action(self.rescue.popleft(), 8, 24)
-        mem = Memory(memory, self.data)
-        mem.sp = sp
         from ..ruins import control
         puzzle = control(snapshot, mem) if snapshot.started and snapshot.valid else None
         if puzzle:
@@ -384,6 +410,10 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if not snapshot.started or self.unloaded(snapshot):
             self.mode = 'opening'
             return Action('start' if self.decisions % 20 == 1 else 'a', 8, 52)
+        return None
+
+    def _facility(self, snapshot, mem):
+        """The answer of the Bug-Catching Contest or the Battle Tower, while one runs."""
         from ..contest import control as contest_control
         contest_button = contest_control(self, snapshot, mem)
         if contest_button:
@@ -394,27 +424,37 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if tower_button:
             self.mode = 'Choose the Battle Tower challenge'
             return Action(tower_button, 6, 26)
-        if self.menu is None and not snapshot.in_battle and self.constant(snapshot).endswith('POKECENTER_1F'):
-            if 'TURN OFF' in snapshot.text:
-                self.mode, self.backing_out = 'Close the PC', True
-                return Action(close_pc(snapshot), 8, 36)
-            if 'CHANGE BOX' in snapshot.text or 'Choose a' in snapshot.text:
-                self.mode, self.backing_out = 'Close the PC', True
-                return Action('b', 8, 36)
-        if self.menu is None and snapshot.started and not snapshot.in_battle and ('CANCEL' in snapshot.text or 'PACK' in snapshot.text and 'SAVE' in snapshot.text or 'Teach ' in snapshot.text and 'POKéMON?' in snapshot.text):
+        return None
+
+    def _stray_menu(self, snapshot):
+        """The B that closes a menu no task of ours opened."""
+        text = snapshot.text
+        if self.menu is not None or snapshot.in_battle:
+            return None
+        pc = any(words in text for words in ('TURN OFF', 'CHANGE BOX', 'Choose a'))
+        if pc and self.constant(snapshot).endswith('POKECENTER_1F'):
+            self.mode, self.backing_out = 'Close the PC', True
+            return Action(close_pc(snapshot) if 'TURN OFF' in text else 'b', 8, 36)
+        if 'CANCEL' in text or 'PACK' in text and 'SAVE' in text or 'Teach ' in text and 'POKéMON?' in text:
             self.mode, self.backing_out = 'Close a menu', True
             return Action('b', 8, 28)
-        if getattr(self.menu, 'battle', False):
-            # Remedies run in and out of battle. The other battle shortcuts end with the battle.
-            button = self.menu_step(snapshot, mem)
-            if button:
-                self.mode = 'Heal the team' if isinstance(self.menu, Remedy) else 'battle'
-                action = Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
-                return still.watch(self, snapshot, mem, action) if snapshot.in_battle else action
+        return None
+
+    def _battle_menu(self, snapshot, mem):
+        """The next press of a running battle shortcut. Remedies run in and out of battle, and the others end with
+        the battle."""
+        if not getattr(self.menu, 'battle', False):
+            return None
+        button = self.menu_step(snapshot, mem)
+        if not button:
             self.menu = None
-        if snapshot.in_battle:
-            self.mode = 'battle'
-            return still.watch(self, snapshot, mem, self.battle(snapshot, mem))
+            return None
+        self.mode = 'Heal the team' if isinstance(self.menu, Remedy) else 'battle'
+        action = Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
+        return still.watch(self, snapshot, mem, action) if snapshot.in_battle else action
+
+    def _overworld(self, snapshot, memory, mem):
+        """The step outside a battle: a menu or a talk to its end, then the team, then the walk to the goal."""
         # Textboxes cover the bottom six rows.
         talking = '┌' in snapshot.tiles[12] or snapshot.script_running
         if not talking:
@@ -423,8 +463,21 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         self.nav.observe(snapshot, interrupted=movement_ignored(memory, self.data.game) is not None)
         if self.resetting_puzzle is not None and self.resetting_puzzle != snapshot.map:
             self.resetting_puzzle = None
-        releasing = self.goal is not None and self.goal.key == 'collection_release'
         starting = self.goal is not None and self.battle_starting(snapshot)
+        journey_goal = self._pick_goal(snapshot, mem, talking, starting)
+        action = self._open_menu(snapshot, mem) if self.menu else self._question(snapshot)
+        if action:
+            return action
+        # Scripted walking is allowed to finish.
+        if talking:
+            return self._talk(snapshot, mem, starting)
+        if self._team_step(snapshot):
+            return Action(None, 0, 24)
+        return self._travel(snapshot, memory, mem, journey_goal)
+
+    def _pick_goal(self, snapshot, mem, talking, starting):
+        """Set the goal of the step and return the journey goal behind any errand."""
+        releasing = self.goal is not None and self.goal.key == 'collection_release'
         # Each site that sets the goal from here on offers it on the step's ballot, and the goal is the
         # ballot's pick (gen2/pipeline.py). A site writes its state only when its goal is picked (rule A).
         from ..pipeline import Ballot
@@ -451,25 +504,23 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             # The plan never replaces a release or trade that is open. It ends or backs out first.
             self.menu = held
         self.pick, self.pick_offer = self.goal, ballot.running
+        return journey_goal
+
+    def _open_menu(self, snapshot, mem):
+        """The next press of the running menu task."""
         if isinstance(self.menu, Storage) and (self.menu.box_full or 'BOX is full' in snapshot.text):
             box = next((box for box, count in enumerate(snapshot.box_counts) if count < 20), None)
             if box is not None:
                 self.menu = ChangeBox(box)
-        if self.menu:
-            button = self.menu_step(snapshot, mem)
-            if button:
-                labels = {Buy: 'Buy supplies', Sell: 'Sell a spare item', Storage: 'Manage Pokémon storage',
-                          ChangeBox: 'Choose a receiving box', Use: 'Use an item', Register: 'Register the Bicycle',
-                          ShowPartner: 'Show a Pokémon',
-                          DayCare: 'Manage the Day Care partners', Lead: 'Prepare the lead Pokémon',
-                          Give: 'Give a held item', Take: 'Take a held item', Fly: 'Fly to the next destination',
-                          FieldMove: 'Use a field move', Radio: 'Tune the radio', Teach: 'Teach a move',
-                          PutAway: 'Store a spare item in the PC', StoreOne: 'Store one copy of a full stack in the PC',
-                          Toss: 'Toss a spare item'}
-                self.mode = labels.get(type(self.menu), 'Manage the team')
-                return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
+        button = self.menu_step(snapshot, mem)
+        if not button:
             self.menu = None
             return Action(None, 0, 24)
+        self.mode = MENU_MODES.get(type(self.menu), 'Manage the team')
+        return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 28)
+
+    def _question(self, snapshot):
+        """The answer to a question with one right choice."""
         if self.data.game == 'crystal' and snapshot.map == self.data.map_ids['DRAGON_SHRINE']:
             for label in ('Pal', 'Strategy', 'Anybody', 'Love', 'Both'):
                 action = choose(snapshot.tiles, label, exact=True)
@@ -482,132 +533,153 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
         if self.goal.key == 'radio_card' and 'YES' in snapshot.text and 'NO' in snapshot.text:
             negative = any(word in snapshot.text for word in ('FLASH', 'CHARMANDER', 'APRIKORN', 'MARIE'))
             return Action(choose(snapshot.tiles, 'NO' if negative else 'YES', exact=True) or 'a', 8, 28)
-        # Scripted walking is allowed to finish.
-        if talking:
-            self.mode = 'conversation'
-            # The nurse and every other talk on the way run under the heal, not the journey goal, so one
-            # trip stays one goal and the restore lands inside it.
-            if not starting and self.errand_allowed(snapshot, mem):
-                heal, _ = self.heal.offer(self, snapshot)
-                if heal:
-                    self.goal = ballot.errand(heal, 'talk_heal')
-            if self.talk_progress(snapshot):
-                return Action('b', 8, 36)
-            answer = self.unknown_yes_no(snapshot)
-            if answer:
-                return Action(answer, 8, 36)
-            return Action('a', 8, 36)
-        lead = self.level_lead(snapshot)
-        if lead and self.allowed(lead, snapshot):
-            # A refused reorder is retried later rather than holding up the journey.
-            self.menu = lead
-            return Action(None, 0, 24)
-        hms = [('EVENT_GOT_HM01_CUT', 15), ('EVENT_GOT_HM02_FLY', 19), ('EVENT_GOT_HM03_SURF', 57),
-               ('EVENT_GOT_HM04_STRENGTH', 70), ('EVENT_GOT_HM06_WHIRLPOOL', 250), ('EVENT_GOT_HM07_WATERFALL', 127),
-               ('EVENT_GOT_HM05_FLASH', FLASH)]
-        deleting = 'ice_path' in self.completed
-        if deleting:
-            # The Move Deleter frees a slot only for a move it keeps, so those are taught first and the
-            # freed slot goes to the move it was freed for.
-            hms.sort(key=lambda hm: hm[1] == FLASH or hm[1] in DELETED)
-        for event, move in ([] if self.collection.get('tower') or self.collection.get('contest') or self.collection.get('time_capsule_restore') else hms):
-            if snapshot.event(event) and not any(move in mon.moves for mon in snapshot.party):
-                protected = FIELD_MOVES
-                ace = ace_slot(snapshot.party, self.move_power)
-                # Flash only lights a cave and is never forgotten once known, so it never takes one of the
-                # ace's battle slots. A later member that can learn it gets it instead.
-                slot = min((i for i, mon in enumerate(snapshot.party)
-                            if not mon.egg and move in self.data.species[mon.species]['machines']
-                            and not all(known in protected for known in mon.moves)
-                            and not (move == FLASH and i == ace)),
-                           key=lambda i: (i == ace, len(protected.intersection(snapshot.party[i].moves)), i), default=None)
-                if slot is not None:
-                    teach = Teach(move, slot)
-                    if not self.allowed(teach, snapshot):
-                        # A refused lesson is retried later rather than asked for at every step.
-                        continue
-                    self.menu = teach
-                    return Action(None, 0, 24)
-                compatible = [mon for mon in snapshot.party if not mon.egg
-                              and move in self.data.species[mon.species]['machines']]
-                if not compatible and move in FETCHED and not self.no_room(snapshot):
-                    # The trip fishes on the shore for this move, and the move it is for is written only when
-                    # the trip runs.
-                    partner = self.partner_goal(snapshot, move, shore=move)
-                    if partner is not None:
-                        def commit(move=move):
-                            self.partner_move = move
-                        self.goal = ballot.errand(partner, 'partner', commit=commit)
-                        break
-                if deleting and move != FLASH and move not in DELETED:
-                    # A dark cave is walkable without Flash, so no field move is deleted to make room for it.
-                    # Nor is one deleted for a move the deleter would remove next, which only trades one for
-                    # the other.
-                    candidates = [i for i, mon in enumerate(snapshot.party) if not mon.egg
-                                  and move in self.data.species[mon.species]['machines']]
-                    if candidates:
-                        goal = self.person(snapshot, f'delete_hm_{candidates[0]}', f'Make room for {self.data.moves[move]["name"]}',
-                                           'MOVE_DELETERS_HOUSE', 'MoveDeleter')
-                        if goal is not None:
-                            self.goal = ballot.errand(goal, 'delete_hm')
-                        break
+        return None
+
+    def _talk(self, snapshot, mem, starting):
+        self.mode = 'conversation'
+        # The nurse and every other talk on the way run under the heal, not the journey goal, so one
+        # trip stays one goal and the restore lands inside it.
+        if not starting and self.errand_allowed(snapshot, mem):
+            heal, _ = self.heal.offer(self, snapshot)
+            if heal:
+                self.goal = self.ballot.errand(heal, 'talk_heal')
+        return Action('b' if self.talk_progress(snapshot) else self.unknown_yes_no(snapshot) or 'a', 8, 36)
+
+    def _start(self, task, snapshot):
+        """Open the menu ``task``. A refused one is retried later rather than holding up the journey."""
+        if not task or not self.allowed(task, snapshot):
+            return False
+        self.menu = task
+        return True
+
+    def _team_step(self, snapshot):
+        """Start the next task that readies the team. True when one starts."""
+        if self._start(self.level_lead(snapshot), snapshot) or self._teach_field_move(snapshot):
+            return True
         flash = flash_task(self, snapshot)
         if flash is not None:
             self.menu = flash
-            return Action(None, 0, 24)
+            return True
+        if self._wants_iron_tail(snapshot) and self._start(Teach(231, 0), snapshot):
+            return True
+        if self.in_league(snapshot):
+            return bool(self.league_items(snapshot) or self.remedy(snapshot, cures=True))
+        if self.collection.get('tower') or self.collection.get('contest'):
+            return False
+        from ..champion_shop import use as champion_use
+        return self._start(champion_use(self, snapshot), snapshot) or bool(self.field_cure(snapshot))
+
+    def _wants_iron_tail(self, snapshot):
+        """The lead has only Normal and Grass attacks and can learn the machine in the bag."""
         lead = snapshot.party[0] if snapshot.party else None
-        iron_tail = Teach(231, 0)
-        if (lead and not lead.egg and snapshot.badges & 128 and self.data.items['TM23'] in dict(snapshot.items)
-                and 231 in self.data.species[lead.species]['machines']
-                and all(self.data.moves.get(move, {}).get('type', 0) in (0, 22) for move in lead.moves)
-                and self.allowed(iron_tail, snapshot)):
-            self.menu = iron_tail
-            return Action(None, 0, 24)
-        if not self.in_league(snapshot) and not self.collection.get('tower') and not self.collection.get('contest'):
-            from ..champion_shop import use as champion_use
-            task = champion_use(self, snapshot)
-            if task is not None and self.allowed(task, snapshot):
-                self.menu = task
-                return Action(None, 0, 24)
-            if self.field_cure(snapshot):
-                return Action(None, 0, 24)
-        if self.in_league(snapshot) and (self.league_items(snapshot) or self.remedy(snapshot, cures=True)):
-            return Action(None, 0, 24)
+        return bool(lead and not lead.egg and snapshot.badges & 128 and self.data.items['TM23'] in dict(snapshot.items)
+                    and 231 in self.data.species[lead.species]['machines']
+                    and all(self.data.moves.get(move, {}).get('type', 0) in (0, 22) for move in lead.moves))
+
+    def _teach_field_move(self, snapshot):
+        """Teach the next field move no member knows, or set the errand that makes it possible. True when a lesson
+        starts."""
+        if any(self.collection.get(key) for key in ('tower', 'contest', 'time_capsule_restore')):
+            return False
+        # The Move Deleter frees a slot only for a move it keeps, so those are taught first and the
+        # freed slot goes to the move it was freed for.
+        deleting = 'ice_path' in self.completed
+        moves = sorted(HM_EVENTS, key=lambda move: move == FLASH or move in DELETED) if deleting else HM_EVENTS
+        ace = ace_slot(snapshot.party, self.move_power)
+        for move in moves:
+            if not snapshot.event(HM_EVENTS[move]) or any(move in mon.moves for mon in snapshot.party):
+                continue
+            able = [i for i, mon in enumerate(snapshot.party)
+                    if not mon.egg and move in self.data.species[mon.species]['machines']]
+            # Flash only lights a cave and is never forgotten once known, so it never takes one of the
+            # ace's battle slots. A later member that can learn it gets it instead.
+            slot = min((i for i in able if not FIELD_MOVES.issuperset(snapshot.party[i].moves)
+                        and (move, i) != (FLASH, ace)),
+                       key=lambda i: (i == ace, len(FIELD_MOVES.intersection(snapshot.party[i].moves)), i), default=None)
+            if slot is None:
+                if self._make_room(snapshot, move, able, deleting):
+                    return False
+            elif self._start(Teach(move, slot), snapshot):
+                return True
+        return False
+
+    def _make_room(self, snapshot, move, able, deleting):
+        """Set the errand that lets the team learn ``move``: the trip for a partner that can, or the visit to the
+        Move Deleter for a member that can (``able``). True when the later moves wait for it."""
+        if not able and move in FETCHED and not self.no_room(snapshot):
+            # The trip fishes on the shore for this move, and the move it is for is written only when
+            # the trip runs.
+            partner = self.partner_goal(snapshot, move, shore=move)
+            if partner is not None:
+                def commit():
+                    self.partner_move = move
+                self.goal = self.ballot.errand(partner, 'partner', commit=commit)
+                return True
+        # A dark cave is walkable without Flash, so no field move is deleted to make room for it.
+        # Nor is one deleted for a move the deleter would remove next, which only trades one for
+        # the other.
+        if not able or not deleting or move == FLASH or move in DELETED:
+            return False
+        goal = self.person(snapshot, f'delete_hm_{able[0]}', f'Make room for {self.data.moves[move]["name"]}',
+                           'MOVE_DELETERS_HOUSE', 'MoveDeleter')
+        if goal is not None:
+            self.goal = self.ballot.errand(goal, 'delete_hm')
+        return True
+
+    def _pick_errand(self, snapshot, mem, empty):
+        """Put the heal or the shop trip before the goal when one is due. ``empty`` says no ball is left for it."""
+        errand, shops, commit = (self._due_errand(snapshot, empty) if self.errand_allowed(snapshot, mem)
+                                 else (None, False, None))
+        self.trip.end()
+        if errand is not None:
+            self.goal = self.ballot.errand(errand, 'shop' if shops else 'heal', commit=commit)
+            if self.goal is errand:
+                self.trip.start(errand, self.ballot.running)
+
+    def _due_errand(self, snapshot, empty):
+        """The heal or the shop trip due now, whether it shops, and what the trip writes once picked."""
+        heal, _ = self.heal.offer(self, snapshot)
+        # A heal that waits for a route does not hide the shop from an empty hunt. With no trip to be had
+        # it parks (_leave_dead_route), as it does for any other goal.
+        waits = bool(empty and heal) and self.no_route_waiting(heal)
+        if (heal and not waits or self.goal.key in
+                {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}):
+            return heal, False, None
+        trip, commit = self.shop.offer(self, snapshot, **({'empty': True} if empty else {}))
+        return (heal, False, None) if trip is None else (trip, True, commit)
+
+    def _leave_dead_route(self, snapshot, memory, journey_goal):
+        """A goal that found no route lately (no_route): an errand gives way to what the ballot picks without it,
+        and a goal with nothing to run instead looks around rather than walk the same missing route again."""
+        if self.trip.goal is not None and not self.no_route_waiting(journey_goal):
+            self.goal = self.ballot.park(self.trip.goal) or journey_goal
+            self.trip.end()
+        if not self.no_route_waiting(self.goal):
+            return None
+        self.decided = True
+        self.mode = 'finding another approach'
+        path = self.nav.explore(snapshot, memory, surf=self._surfs(snapshot))
+        return self.walk(snapshot, memory, path) if path else Action(None, 0, 24)
+
+    @staticmethod
+    def _surfs(snapshot):
+        return bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
+
+    def _toward(self, goal, snapshot, memory, surf):
+        return self.nav.toward(snapshot, self.data.map_ids[goal.map_name], [(goal.x, goal.y)], memory, surf=surf)
+
+    def _travel(self, snapshot, memory, mem, journey_goal):
+        """Pick the errand on the way, if any, and take the next step to the goal."""
         # A hunt with no ball it may throw goes on only as a trip to buy balls (collection.Rungs.unarmed).
         hunt = empty_hunt(self, snapshot, self.goal)
         # A trip for a field-move partner the story needs fishes on when no trip buys balls.
         fishing = self.goal.key == 'fish_surf' and no_ball(self, snapshot, None)
-        empty = {'empty': True} if hunt or fishing and self.shop.restocks(self, snapshot) else {}
-        if self.errand_allowed(snapshot, mem):
-            prize_errand = self.goal.key in {'collection_coin_case', 'collection_coins', 'collection_prize', 'collection_slots'}
-            heal, _ = self.heal.offer(self, snapshot)
-            # A heal that waits for a route does not hide the shop from an empty hunt. With no trip to be had
-            # it parks below, as it does for any other goal.
-            waits = bool(empty and heal) and self.no_route_waiting(heal)
-            errand, commit = ((heal, None) if heal and not waits or prize_errand
-                              else self.shop.offer(self, snapshot, **empty))
-            if waits and errand is None:
-                errand = heal
-            self.trip.end()
-            if errand is not None:
-                self.goal = ballot.errand(errand, 'heal' if errand is heal else 'shop', commit=commit)
-                if self.goal is errand:
-                    self.trip.start(errand, ballot.running)
-        else:
-            self.trip.end()
+        empty = bool(hunt or fishing and self.shop.restocks(self, snapshot))
+        self._pick_errand(snapshot, mem, empty)
         if self.no_route_waiting(self.goal):
-            # The goal found no route lately (no_route). An errand gives way to what the ballot picks
-            # without it, and a goal with nothing to run instead looks around rather than walk the same
-            # missing route again.
-            if self.trip.goal is not None and not self.no_route_waiting(journey_goal):
-                self.goal = ballot.park(self.trip.goal) or journey_goal
-                self.trip.end()
-            if self.no_route_waiting(self.goal):
-                self.decided = True
-                self.mode = 'finding another approach'
-                surf = bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
-                path = self.nav.explore(snapshot, memory, surf=surf)
-                return self.walk(snapshot, memory, path) if path else Action(None, 0, 24)
+            action = self._leave_dead_route(snapshot, memory, journey_goal)
+            if action:
+                return action
         self.decided = True
         if hunt and empty_hunt(self, snapshot, self.goal):
             # No trip buys balls after all, so the hunt does not walk. The next decision reads the note and
@@ -616,38 +688,36 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
             note_empty(self, snapshot, self.goal)
             self.mode = 'waiting for balls to hunt with'
             return Action(None, 0, 24)
-        target =self.data.map_ids[self.goal.map_name]
         # A marathon runner covers the course on foot, so neither Fly nor Surf shortens a leg. The way
         # to the starting line is not timed, and from Kanto it needs both.
         from ..marathon import racing
         running = self.goal.key == 'collection_marathon' and racing(self)
         from ..flight import shortcut
-        flight = None if running else shortcut(self, snapshot, mem, target)
+        flight = None if running else shortcut(self, snapshot, mem, self.data.map_ids[self.goal.map_name])
         if flight:
             self.menu = flight
             self.mode = 'Fly to the next destination'
             return Action(None, 0, 24)
-        surf = not running and bool(snapshot.badges & 8) and any(57 in mon.moves for mon in snapshot.party)
-        path = self.nav.toward(snapshot, target, [(self.goal.x, self.goal.y)], memory, surf=surf)
-        if path is None and self.goal is not journey_goal:
-            # A side goal that cannot be reached from here must not hide the main objective. It gives way to
-            # what the ballot picks without it, and so on down to the journey goal.
-            fallback = self.nav.toward(snapshot, self.data.map_ids[journey_goal.map_name],
-                                       [(journey_goal.x, journey_goal.y)], memory, surf=surf)
-            if empty and (hunt or self.goal is self.trip.goal) and fallback is not None:
+        return self._walk_to_goal(snapshot, memory, mem, journey_goal, surf=not running and self._surfs(snapshot),
+                                  stays=empty and bool(hunt or self.goal is self.trip.goal), fishing=fishing)
+
+    def _walk_to_goal(self, snapshot, memory, mem, journey_goal, surf, stays, fishing):
+        """The next step to the goal. ``stays`` says a goal with no path here gives way to nothing, and ``fishing``
+        that a trip for a partner fishes with no ball."""
+        path = self._toward(self.goal, snapshot, memory, surf)
+        fallback = (self._toward(journey_goal, snapshot, memory, surf)
+                    if path is None and self.goal is not journey_goal else None)
+        if fallback is not None:
+            if stays:
                 # The hunt with no ball must not walk in the errand's place. The next decision reads the wait: a
                 # heal then no longer hides the shop, and a buy trip lets the hunt stand down.
                 return self.no_route(snapshot)
-            while fallback is not None and path is None and self.goal is not journey_goal:
-                goal = ballot.park(self.goal) or journey_goal
-                self.goal = journey_goal if goal is self.goal else goal
-                path = fallback if self.goal is journey_goal else self.nav.toward(
-                    snapshot, self.data.map_ids[self.goal.map_name], [(self.goal.x, self.goal.y)], memory, surf=surf)
+            path = self._give_way(snapshot, memory, journey_goal, fallback, surf)
         waypoint = False
         if path is None:
-            path, waypoint = self.detour(snapshot, mem, memory, target, surf)
+            path, waypoint = self.detour(snapshot, mem, memory, self.data.map_ids[self.goal.map_name], surf)
         # The goal's arrival reads what its site wrote, so the pick writes now (rule A).
-        ballot.commit()
+        self.ballot.commit()
         self.mode = ('Fishing for a field-move partner with no ball and no way to buy one'
                      if fishing and self.goal.key == 'fish_surf' else self.goal.label)
         action = self.follow(snapshot, memory, path, waypoint, surf)
@@ -656,64 +726,84 @@ class Policy(MenuPart, PinPart, StoryPart, StoragePart, ErrandPart, NavigationPa
                 self.kept_walk.walked(self, snapshot)
             return action
         self.stranded = 0
-        if path == []:
-            if self.goal.key == 'return_from_cable':
-                action = self.step_off(snapshot, memory, surf)
-                if action:
-                    return action
-            if self.goal.key.startswith('collection_'):
-                from ..collection import arrive
-                if self.goal.face and self.reads.ui.facing != self.goal.face:
-                    return Action(self.goal.face, 8, 16)
-                button = arrive(self, snapshot)
-                if button:
-                    return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 36)
-            if self.goal.key == 'snorlax' and snapshot.map_music != 0x40:
-                self.menu = Radio()
-                return Action(None, 0, 24)
-            if self.goal.key.startswith('delete_hm_') and self.interaction == self.goal.key:
-                slot = int(self.goal.key.rsplit('_', 1)[1])
-                move = next((move for move in DELETED if move in snapshot.party[slot].moves), snapshot.party[slot].moves[0])
-                self.menu = Forget(slot, move)
-                return Action('a', 8, 36)
-            if self.goal.key == 'storage' and self.interaction == self.goal.key:
-                candidates = [mon for mon in snapshot.stored if not mon.egg
-                              and self.needed_move(snapshot) in self.data.species[mon.species]['machines']]
-                box = (next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
-                       if snapshot.box_counts[snapshot.active_box] == 20 else None)
-                if len(snapshot.party) < 6 and candidates:
-                    box = candidates[0].box if candidates[0].box != snapshot.active_box else None
-                if box is not None:
-                    self.menu = ChangeBox(box)
-                elif len(snapshot.party) == 6:
-                    from ..breeding import put_away_rank
-                    party, owned = snapshot.party, fetched(snapshot)
-                    slot = min(range(1, len(party)), key=lambda i:
-                               (put_away_rank(self, snapshot, party, party[i], owned),
-                                bool(FIELD_MOVES.intersection(party[i].moves)), party[i].egg, party[i].level))
-                    self.menu = Storage('DEPOSIT', slot, len(snapshot.party))
-                else:
-                    mon = next((mon for mon in snapshot.stored if not mon.egg and mon.box == snapshot.active_box
-                                and self.needed_move(snapshot) in self.data.species[mon.species]['machines']), None)
-                    if mon is None:
-                        return Action('b', 8, 36)
-                    self.menu = Storage('WITHDRAW', mon.position, len(snapshot.party))
-                return Action('a', 8, 36)
-            if self.goal.key.startswith('push_') and snapshot.strength:
-                self.nav.issued(snapshot, self.goal.face)
-                return Action(self.goal.face, 16, 32)
-            if self.goal.key == 'fish_surf' and self.interaction == self.goal.key:
-                self.menu = Use(self.data.items['GOOD_ROD'])
-                return Action(None, 0, 24)
-            action = self.shop.act(self, snapshot)
-            if action:
-                return action
-            if self.goal.face and self.interaction != self.goal.key:
-                self.interaction = self.goal.key
-                return Action(self.goal.face, 8, 8)
-            from ..quests import gift_goal, pressed
-            if gift_goal(self.goal.key):
-                # Each press here is a try at the gift, so a gift that never comes is set aside.
-                pressed(self, self.goal.key, self.goal.map_name)
+        return self._arrive(snapshot, memory, surf) if path == [] else Action(None, 0, 24)
+
+    def _give_way(self, snapshot, memory, journey_goal, fallback, surf):
+        """A side goal that cannot be reached from here must not hide the main objective. It gives way to what the
+        ballot picks without it, and so on down to the journey goal, whose path is ``fallback``."""
+        path = None
+        while path is None and self.goal is not journey_goal:
+            goal = self.ballot.park(self.goal) or journey_goal
+            self.goal = journey_goal if goal is self.goal else goal
+            path = fallback if self.goal is journey_goal else self._toward(self.goal, snapshot, memory, surf)
+        return path
+
+    def _arrive(self, snapshot, memory, surf):
+        """What the goal asks for on its own tile."""
+        goal = self.goal
+        action = self.step_off(snapshot, memory, surf) if goal.key == 'return_from_cable' else None
+        if goal.key.startswith('collection_'):
+            from ..collection import arrive
+            if goal.face and self.reads.ui.facing != goal.face:
+                return Action(goal.face, 8, 16)
+            button = arrive(self, snapshot)
+            if button:
+                return Action(None, 0, 24) if button == 'wait' else Action(button, 8, 36)
+        action = action or self._use_place(snapshot, goal) or self.shop.act(self, snapshot)
+        if action:
+            return action
+        if goal.face and self.interaction != goal.key:
+            self.interaction = goal.key
+            return Action(goal.face, 8, 8)
+        from ..quests import gift_goal, pressed
+        if gift_goal(goal.key):
+            # Each press here is a try at the gift, so a gift that never comes is set aside.
+            pressed(self, goal.key, goal.map_name)
+        return Action('a', 8, 36)
+
+    def _use_place(self, snapshot, goal):
+        """The task a goal opens where it stands, or None."""
+        if goal.key == 'snorlax' and snapshot.map_music != 0x40:
+            self.menu = Radio()
+            return Action(None, 0, 24)
+        if goal.key.startswith('push_') and snapshot.strength:
+            self.nav.issued(snapshot, goal.face)
+            return Action(goal.face, 16, 32)
+        if self.interaction != goal.key:
+            return None
+        if goal.key == 'fish_surf':
+            self.menu = Use(self.data.items['GOOD_ROD'])
+            return Action(None, 0, 24)
+        if goal.key == 'storage':
+            return self._use_storage(snapshot)
+        if goal.key.startswith('delete_hm_'):
+            slot = int(goal.key.rsplit('_', 1)[1])
+            moves = snapshot.party[slot].moves
+            self.menu = Forget(slot, next((move for move in DELETED if move in moves), moves[0]))
             return Action('a', 8, 36)
-        return Action(None, 0, 24)
+        return None
+
+    def _use_storage(self, snapshot):
+        """Withdraw a stored partner that learns the needed field move, or make room for one."""
+        party, active = snapshot.party, snapshot.active_box
+        needed = self.needed_move(snapshot)
+        partners = [mon for mon in snapshot.stored
+                    if not mon.egg and needed in self.data.species[mon.species]['machines']]
+        box = (next((i for i, count in enumerate(snapshot.box_counts) if count < 20), None)
+               if snapshot.box_counts[active] == 20 else None)
+        if len(party) < 6 and partners:
+            box = partners[0].box if partners[0].box != active else None
+        if box is not None:
+            self.menu = ChangeBox(box)
+        elif len(party) == 6:
+            from ..breeding import put_away_rank
+            owned = fetched(snapshot)
+            slot = min(range(1, len(party)), key=lambda i:
+                       (put_away_rank(self, snapshot, party, party[i], owned),
+                        bool(FIELD_MOVES.intersection(party[i].moves)), party[i].egg, party[i].level))
+            self.menu = Storage('DEPOSIT', slot, len(party))
+        elif partners:
+            self.menu = Storage('WITHDRAW', partners[0].position, len(party))
+        else:
+            return Action('b', 8, 36)
+        return Action('a', 8, 36)
