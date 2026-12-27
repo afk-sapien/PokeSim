@@ -31,6 +31,7 @@ import tarfile
 import tempfile
 import time
 import tomllib
+from typing import NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import zipfile
@@ -733,6 +734,9 @@ REQUIRED = {
         'install (macos-15-intel)', 'install (macos-15)', 'acceleration', 'install gate',
     ],
 }
+# The jobs a push to main leaves to the nightly run and to one started by hand, since GitHub often has no Apple
+# Silicon runner free. Every gate but an ordinary deploy's needs such a run of the exact commit too.
+NOT_ON_PUSH = {'python-install.yml': ['native tests (macos-15, 1/1)', 'install (macos-15)']}
 # A step that must have succeeded somewhere in the run, so a gate cannot be satisfied by renaming it away.
 REQUIRED_STEPS = {
     'ci.yml': ['Exercise real browser flows', 'Reject fixable high and critical image vulnerabilities'],
@@ -814,18 +818,25 @@ def off_linux(job):
     return any(label.startswith(('macos-', 'windows-')) for label in job.get('labels') or [])
 
 
+class Lists(NamedTuple):
+    """What the runs of one commit need. ``push`` is what judge takes for a push run. ``full`` has the whole job
+    list of each workflow whose push run leaves some jobs out."""
+    push: tuple
+    full: dict
+
+
 def own_lists(repo, sha, token):
-    """REQUIRED, REQUIRED_STEPS and WEB_SKIPS as a commit's own copy of this file has them, or None.
+    """The Lists a commit's own copy of this file gives, or None.
 
     A run holds the jobs its commit's workflow files had, so a rollback to a commit from before a job was
     added is judged by that commit's lists, which its tests kept in step with those files. A commit from
-    before WEB_SKIPS let no job be skipped.
+    before WEB_SKIPS let no job be skipped, and one from before NOT_ON_PUSH ran every job on its push.
     """
     try:
         text = base64.b64decode(api(f'repos/{repo}/contents/tools/release.py?ref={sha}', token)['content'])
         lists = {node.targets[0].id: ast.literal_eval(node.value) for node in ast.parse(text).body
                  if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
-                 and node.targets[0].id in ('REQUIRED', 'REQUIRED_STEPS', 'WEB_SKIPS')}
+                 and node.targets[0].id in ('REQUIRED', 'REQUIRED_STEPS', 'WEB_SKIPS', 'NOT_ON_PUSH')}
     except HTTPError as error:
         if error.code != 404:
             raise
@@ -834,13 +845,16 @@ def own_lists(repo, sha, token):
         return None
     if not all(lists.get(name, {}).get(workflow) for name in ('REQUIRED', 'REQUIRED_STEPS') for workflow in REQUIRED):
         return None
-    return lists['REQUIRED'], lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})
+    required, left_out = lists['REQUIRED'], lists.get('NOT_ON_PUSH', {})
+    pushed = {workflow: [job for job in jobs if job not in left_out.get(workflow, [])] for workflow, jobs in required.items()}
+    return Lists((pushed, lists['REQUIRED_STEPS'], lists.get('WEB_SKIPS', {})),
+                 {workflow: jobs for workflow, jobs in required.items() if left_out.get(workflow)})
 
 
 def judge(workflow, jobs, pull_request=False, lists=None, failed=None):
     """Return (state, reason, failed jobs that ran) for one run's newest attempt.
 
-    ``lists`` is what own_lists read for the run's commit, by default this file's own. ``failed`` is given
+    ``lists`` is the jobs, steps and skips the run's commit asks for, by default this file's own. ``failed`` is given
     only for an ordinary deploy: the names of the jobs that ran and failed in any attempt or run of the
     commit. Such a deploy passes without a macOS or Windows job that got no runner, or that is still going,
     when it is not among them, and the reason names it. The gate job that waits for one still going is not
@@ -895,14 +909,20 @@ class Gate:
     """One commit's CI and Python install gate, kept across polls so each run is rerun at most once a call.
 
     Push mode counts only the commit's push runs on main. Pull request mode counts only its pull request runs.
-    Tag, nightly, manual, Dependabot and other workflows' runs are never evidence that a job passed.
+    Tag, Dependabot and other workflows' runs are never evidence that a job passed, and a nightly or manual run
+    is evidence only in full_run, for the jobs a push leaves out.
     """
 
     def __init__(self, repo, sha, token, pull_request=False, rerun=False, ordinary=False, wait_all=False):
         self.repo, self.sha, self.token, self.pull_request, self.rerun = repo, sha, token, pull_request, rerun
         self.ordinary, self.wait_all = ordinary, wait_all
         self.event = 'pull_request' if pull_request else 'push'
-        self.reran, self.lists = {}, {}
+        self.reran, self.lists, self.looked = {}, {}, False
+
+    def own_lists(self, sha):
+        if sha not in self.lists:
+            self.lists[sha] = own_lists(self.repo, sha, self.token)
+        return self.lists[sha]
 
     def runs(self, workflow, sha):
         """The counted runs of one workflow for a commit, newest first. A pull request counts only its newest, since
@@ -968,9 +988,9 @@ class Gate:
         return reason if state == 'ok' else None
 
     def grace(self, run, attempts=1):
-        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request or once the run is
-        past the attempts it reruns."""
-        if self.pull_request or run['run_attempt'] > attempts:
+        """The seconds Rerun failed main still has to rerun this run, 0 for a pull request, a run started by hand
+        or once the run is past the attempts it reruns."""
+        if self.pull_request or run['event'] == 'workflow_dispatch' or run['run_attempt'] > attempts:
             return 0
         ended = datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00'))
         return max(0, MAIN_RERUN_GRACE - (utcnow() - ended).total_seconds())
@@ -986,11 +1006,10 @@ class Gate:
         if not runs:
             where = '' if self.pull_request else ' on main'
             return 'wait', f'no {self.event} run of {workflow} for {sha[:12]}{where} yet', None
-        if not self.pull_request and sha not in self.lists:
-            self.lists[sha] = own_lists(self.repo, sha, self.token)
-        lists = self.lists.get(sha)
-        if not self.pull_request and lists is None:
+        own = None if self.pull_request else self.own_lists(sha)
+        if not self.pull_request and own is None:
             return 'stop', f'tools/release.py at {sha[:12]} does not say which jobs its runs need', runs[0]['html_url']
+        lists = own and own.push
         judged = []
         for run in runs:
             label = f"run {run['id']} attempt {run['run_attempt']}"
@@ -1011,7 +1030,43 @@ class Gate:
                 state, earlier, url = self.workflow(workflow, before)
                 return state, f'{label}: {reason}, and {before[:7]} before it: {earlier}', url or run['html_url']
             judged.append((run, state, f'{label}: {reason}', failed))
-        run, state, reason, failed = judged[0]
+        return self.settle(*judged[0])
+
+    def full_run(self, workflow):
+        """Return (state, reason, url) for the jobs a push run of this commit leaves out.
+
+        A nightly run or one started by hand on the exact commit must have every job of the workflow. When there
+        is none it stops on the second look, since GitHub takes a moment to list a run just started.
+        """
+        own = self.own_lists(self.sha)
+        if own is None:
+            return 'stop', f'tools/release.py at {self.sha[:12]} does not say which jobs its runs need', None
+        if workflow not in own.full:
+            return 'ok', 'the push run of this commit had every job', None
+        runs = sorted((run for run in self.every_run(workflow, self.sha)
+                       if run['event'] in ('schedule', 'workflow_dispatch') and run['path'] == f'.github/workflows/{workflow}'
+                       and run['head_repository']['full_name'] == self.repo), key=lambda run: run['id'], reverse=True)
+        if not runs:
+            looked, self.looked = self.looked, True
+            return 'stop' if looked else 'wait', (
+                f'no nightly or manual run of {workflow} for {self.sha[:12]}. Start one with\n'
+                f'  gh workflow run {workflow} --repo {self.repo} --ref main\n'
+                '  while the commit is the head of main, or with --ref v<version> once its tag is pushed'), None
+        judged = []
+        for run in runs:
+            label = f"run {run['id']} attempt {run['run_attempt']}"
+            if run['status'] != 'completed':
+                judged.append((run, 'wait', f"{label} {run['status']}", []))
+                continue
+            state, reason, failed = judge(workflow, jobs_of(self.repo, run['id'], self.token),
+                                          lists=(own.full, own.push[1], {}))
+            if state == 'ok':
+                return 'ok', f'{label}: {reason}', run['html_url']
+            judged.append((run, state, f'{label}: {reason}', failed))
+        return self.settle(*judged[0])
+
+    def settle(self, run, state, reason, failed):
+        """Return (state, reason, url) for a run that did not pass: wait for it or for its rerun, or stop."""
         url = run['html_url']
         if state == 'wait':
             return 'wait', reason, url
@@ -1068,15 +1123,17 @@ def check_release_gates(arguments):
     only the commit's push runs on main of this repository's workflow files: every job must have succeeded
     (a skipped or cancelled job is not a pass), and every job and step the commit's own copy of this file
     requires be present, so a rollback to an older commit is not held to a newer job. A commit of only
-    pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. With
+    pages may skip the jobs in WEB_SKIPS when the commit before it passes this same check. A push leaves out
+    the Apple Silicon jobs in NOT_ON_PUSH, so a nightly run or one started by hand on the exact commit must
+    also have passed, with every job. Without one the gate stops and prints the command that starts it. With
     --event pull_request only the newest pull request run of each workflow counts, and only the gate jobs the
     ruleset requires must pass, all of them in the same round of asking. Runs still going are awaited. With
     --release the release must also be published. With --ordinary-deploy, which only tools/deploy_host.sh
-    passes, a macOS or Windows job that got no runner or is still going is named, and is neither refused nor
-    awaited. Every Linux job must still pass, and so must that job have never run and failed in another attempt
-    or run of the commit. Here too all workflows must pass in the same round of asking. With --wait-all beside
-    it, which the script passes after such a deploy, only the newest run counts and the jobs still going are
-    named and awaited, so a late failure shows.
+    passes, no such run is asked for, and a macOS or Windows job that got no runner or is still going is named,
+    and is neither refused nor awaited. Every Linux job must still pass, and so must that job have never run
+    and failed in another attempt or run of the commit. Here too all workflows must pass in the same round of
+    asking. With --wait-all beside it, which the script passes after such a deploy, only the newest run counts
+    and the jobs still going are named and awaited, so a late failure shows.
 
     It stops at once on a job that ran and failed, printing its step, URL and first FAILED line; on a runner
     fault still there after one rerun (--rerun lets the gate ask for that rerun); on a commit that is not on
@@ -1104,7 +1161,8 @@ def check_release_gates(arguments):
         else:
             if problem:
                 sys.exit(f'Gate failed: {problem}, so no main push run will come.')
-    pending = required = sorted(REQUIRED) + ([f'release {arguments.release}'] if arguments.release else [])
+    full = [] if gate.pull_request or gate.ordinary else [f'full {workflow}' for workflow in sorted(NOT_ON_PUSH)]
+    pending = required = sorted(REQUIRED) + full + ([f'release {arguments.release}'] if arguments.release else [])
     shown = {}
     while True:
         # A pull request that leaves draft starts new runs, and a job an ordinary deploy left can still fail, so
@@ -1112,7 +1170,10 @@ def check_release_gates(arguments):
         asked, pending = required if gate.pull_request or gate.ordinary else pending, []
         for item in asked:
             try:
-                state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
+                if item in full:
+                    state, reason, url = gate.full_run(item.removeprefix('full '))
+                else:
+                    state, reason, url = gate.release(arguments.release) if item.startswith('release ') else gate.workflow(item)
             except URLError as error:
                 state, reason, url = 'wait', f"GitHub API returned {getattr(error, 'code', None) or error}", None
             head, _, rest = reason.partition('\n')
@@ -1412,7 +1473,8 @@ def main(argv=None):
     kind = sub.add_mutually_exclusive_group()
     kind.add_argument('--release', metavar='TAG', help='also require this GitHub release to be published')
     kind.add_argument('--ordinary-deploy', action='store_true',
-                      help='pass without a macOS or Windows job that got no runner or is still going, and name it')
+                      help='ask for no full run beside the push run, and pass without a macOS or Windows job that got '
+                           'no runner or is still going, and name it')
     sub.add_argument('--wait-all', action='store_true',
                      help='with --ordinary-deploy, wait for the jobs still going, for the look after the deploy')
 

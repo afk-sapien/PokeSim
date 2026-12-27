@@ -27,9 +27,10 @@
 # It lists the main commits the commit lacks, and refuses when one of them is over a day old, so a fix
 # on main cannot sit outside production. --behind-main deploys it anyway. A rollback skips this check.
 # The commit must pass `tools/release.py check-gates`: its push runs on main of ci.yml and
-# python-install.yml passed, and a release version's GitHub release is published. A commit after its version's
-# release, when the tag v<version> on GitHub names another commit, is an ordinary deploy without that last
-# check. A macOS or Windows job that got no runner does not refuse it, and one still going is awaited only
+# python-install.yml passed, and for a release version so did a nightly or manual run of python-install.yml
+# with the Apple Silicon jobs, and its GitHub release is published. A commit after its version's release, when
+# the tag v<version> on GitHub names another commit, is an ordinary deploy without those last two checks.
+# A macOS or Windows job that got no runner does not refuse it, and one still going is awaited only
 # after the app runs, where a late failure is told and changes nothing. --before-release drops only the
 # published release check, so the owner can look at a release version on the host before it is public. It is
 # refused for a dev version and once the tag exists, and it says UNRELEASED on its output and in its
@@ -240,9 +241,10 @@ if [ -z "$ROLLBACK" ]; then
 fi
 
 # Only a commit whose push runs on main passed the release gate, the one merge, tag and publish run, is
-# deployed. A public or waiting one also needs its GitHub release published, unless --before-release. An
-# ordinary one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it
-# and one still going is not awaited here. The end of this script looks at those once more.
+# deployed. A public or waiting one also needs a nightly or manual run with the Apple Silicon jobs, which a push
+# leaves out, and its GitHub release published. --before-release drops only the published release. An ordinary
+# one ships only the Linux image, so a macOS or Windows job that got no runner does not refuse it and one still
+# going is not awaited here. The end of this script looks at those once more.
 ORDINARY=
 [ "$KIND" != ordinary ] || ORDINARY=--ordinary-deploy
 set --

@@ -14,11 +14,13 @@ Compose files including `compose.quickstart.yaml`, `.env.example`, and the insta
 commands in the docs. Then run `uv lock --check`, write the release notes and write the
 version's changelog section. CI and the
 release workflow both fail while any pin differs from the package version, so a missed
-file cannot ship. Commit and merge the reviewed changes to `main`. Wait for that commit's
-push runs on `main` to pass the release gate, then push a new `v<version>` tag for that exact
-commit, create a draft release and start the publishing workflow:
+file cannot ship. Commit and merge the reviewed changes to `main`. Start the full Python
+install run on that commit, since its push run has no Apple Silicon jobs. Wait for the release
+gate to pass, then push a new `v<version>` tag for that exact commit, create a draft release
+and start the publishing workflow:
 
 ```sh
+gh workflow run python-install.yml --repo afk-sapien/PokeSim --ref main
 GH_TOKEN=$(gh auth token) python tools/release.py check-gates --repo afk-sapien/PokeSim --sha "$(git rev-parse origin/main)" --rerun
 git tag v0.7.18 origin/main
 git push origin v0.7.18
@@ -52,8 +54,9 @@ It refuses a version whose final image download is already attached, so inspect 
 failure during the final upload before retrying. Never move a published tag.
 
 The workflow does not repeat the verification matrix. The CI and Python install
-workflows run the full matrix on every push to `main`, every night and when started by hand.
-A tag push runs neither, since the tag names a `main` commit whose push runs already passed.
+workflows run the full matrix every night and when started by hand. A push to `main` runs all of
+it but the two Apple Silicon jobs (`macos-15`), since GitHub often has no such runner free.
+A tag push runs neither, since the tag names a `main` commit whose runs already passed.
 A pull request or a feature branch push runs Linux x86 and Python 3.12 only. So a platform
 failure shows on the `main` commit that caused it, well before a tag, and a red full run on
 `main` is fixed before the next release.
@@ -62,8 +65,8 @@ A pull request or a push to `main` that changes only `pokesim/web/static`, Markd
 pictures in docs, the browser tests or the Node tests, with at least one page among them, runs lint, the web checks, the
 browser tests and the container build, and skips every other job. `tools/web_only.py` from the
 parent commit decides that. The gate takes such a `main` commit only when the commit before it
-passes too, back to one with a full run. A release changes `pyproject.toml`, so it always has
-a full run of its own.
+passes too, back to one that skipped nothing. A release changes `pyproject.toml`, so its push
+runs never skip those jobs.
 
 The `gate` job runs `tools/release.py check-gates`,
 the same gate the merge, the tag step above and the deploy run, and requires push runs on
@@ -71,22 +74,26 @@ the same gate the merge, the tag step above and the deploy run, and requires pus
 required job is present by its exact name, and none was skipped or cancelled. Required jobs are the whole CI workflow (the
 comparison with the parent commit, lint, the web checks, the dependency audit, tests on Python 3.11, 3.12 and 3.14, the four browser shards, and both
 container jobs) and the whole Python install workflow (the native test shards on Linux x86
-and ARM, macOS Intel and ARM and all four Windows shards, the fresh installs on the same
-platforms, and the acceleration job). The job list in `tools/release.py` is
+and ARM, macOS Intel and all four Windows shards, the fresh installs on the same
+platforms, and the acceleration job). The gate also requires a nightly or manual run of the
+Python install workflow on the exact commit in which every job succeeded, the Apple Silicon
+ones included. When there is none it stops within a minute and prints the command that starts
+one: with `--ref main` while the commit is the head of `main`, or with `--ref v<version>` once
+the tag is pushed. The job list in `tools/release.py` is
 compared with the workflow files by `tests/test_release_gates.py`, so adding, renaming or
 removing a job in a workflow fails the tests until the gate agrees. The gate reads the list
 from the commit it judges, so a rollback to a commit from before a job was added passes. It waits for runs
-that are still in progress, up to 35 minutes, and for a missing run. It stops at once on a
+that are still in progress, up to 35 minutes, and for a missing push run. It stops at once on a
 job that ran and failed, printing its failed step, its URL and the first `FAILED` line of
 its log; on a commit that is not on `main`; and on a job that got no runner, a job cancelled
 or failed with no runner name and no steps, as GitHub does when a hosted pool is out of
 capacity. With `--rerun`, as the tag step and the merge pass it, the gate reruns such a job
 once, after leaving `Rerun failed main` 120 seconds to do it on `main`, and stops only when
 it is still there after that rerun. The publishing workflow only reads, so it never reruns.
-Only an [ordinary deploy](operations.md) passes without a macOS or Windows job that got no runner
-or is still going.
-The gate passes on the newest push run on `main` of the exact commit in which every required
-job succeeded. The tag must still be pushed before the workflow starts, because the workflow
+Only an [ordinary deploy](operations.md) passes without the nightly or manual run, and without a
+macOS or Windows job that got no runner or is still going.
+Of several runs of the exact commit, the gate takes the newest one in which every required job
+succeeded. The tag must still be pushed before the workflow starts, because the workflow
 checks out the tag. The script comes from the commit that dispatched the workflow, not from
 the release revision.
 
