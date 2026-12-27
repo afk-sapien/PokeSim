@@ -107,7 +107,7 @@ def cmd_diverge(args):
     label = f'{a[:12]}' + ('' if a_pyboy == options.pyboy else f'-pyboy-{a_pyboy}')
     _write(_folder(options, args.rung) / f'diverge-{label}-{b[:12]}', report,
            diverge.markdown(report, f'{args.rung}: {label} against {b[:12]}'))
-    return 0
+    return 1 if args.require_same and not (report['same_records'] or report['clock_only']) else 0
 
 
 def cmd_bisect(args):
@@ -143,6 +143,7 @@ def parse(argv=None):
     two.add_argument('a')
     two.add_argument('b')
     two.add_argument('--a-pyboy', choices=(CURRENT, OWN), help='pyboy-rs for A alone, such as its own')
+    two.add_argument('--require-same', action='store_true', help='exit 1 when the two do not play the same')
     two.set_defaults(action=cmd_diverge)
     search = commands.add_parser('bisect', parents=[common], help='the first bad pull request on the rung')
     search.add_argument('--good', required=True)
