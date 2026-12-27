@@ -289,10 +289,10 @@ def test_gen2_catches_hand_the_nickname_prompt_to_core_only_when_naming(monkeypa
 
 @pytest.mark.parametrize('mode', ('off', 'empty'))
 def test_rewards_keep_the_species_name_without_nicknames(monkeypatch, mode):
-    from pokesim.trade import event
+    from pokesim.trade.gifts import gift_slot
     nickname_mode(monkeypatch, 'unsaved')
-    named = event.gift_slot('reward-name', random_name=True)
+    named = gift_slot('reward-name', random_name=True)
     nickname_mode(monkeypatch, mode)
-    plain = event.gift_slot('reward-name', random_name=True)
-    assert plain == event.gift_slot('reward-name')
+    plain = gift_slot('reward-name', random_name=True)
+    assert plain == gift_slot('reward-name')
     assert plain.nick == 'MEW' and named.nick != 'MEW'

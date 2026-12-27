@@ -48,13 +48,8 @@ def test_pc_popup_locks_a_pokemon_and_the_lock_persists_even_when_trading_is_off
     assert all(value['state'] != 'locked' for value in store.trade_preferences().values())
 
 
-def test_trading_page_is_one_page_and_viewers_cannot_lock(page, game, monkeypatch):
+def test_viewers_cannot_lock(page, game, monkeypatch):
     url, store, emu, _ = game
-    # Old Trading addresses, the Auto view among them, open the one page.
-    page.goto(url + '/trading?view=block')
-    expect(page.locator('#trade-connection-note')).to_contain_text('not connected')
-    expect(page.get_by_role('tablist')).to_have_count(0)
-    expect(page.locator('#trade-setting, .trade-setting')).to_have_count(0)
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)
     page.goto(url + '/pc?scope=all')
     page.locator('#pc-grid .pc-mon').filter(has_text='FERN').click()

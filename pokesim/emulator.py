@@ -1016,7 +1016,10 @@ class Emulator(EmulatorBase):
         elif action == 'abort':
             if self.store.get('trade_barrier') == transaction:
                 raise ValueError('A committed exchange cannot be cancelled')
-            source = self.store.state_path(hold['source']) if hold.get('source') else self.store.latest_state()
+            # From here on only the removed coordinator's records say whether the other game committed.
+            if self.store.state_path(f'auto-v1-trade-{transaction}.state'):
+                raise ValueError('The other game may have traded already, so PokeSim 0.7.18 must finish this exchange')
+            source =self.store.state_path(hold['source']) if hold.get('source') else self.store.latest_state()
             if source:
                 self._load_state_file(source)
         else:

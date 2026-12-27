@@ -1,7 +1,8 @@
 # First-trade review history
 
-Historical proposals and approvals from September 14 and 15, 2026. For current
-installation and eligibility rules, see [automatic trading](automatic-trading.md), [making a trade](trading.md#make-a-trade), and [locks](trading.md#locks).
+Historical proposals and approvals from September 14 and 15, 2026. The pair
+coordinator they describe was removed. For current
+rules, see [automatic trading](trading.md#automatic-trading), [making a trade](trading.md#make-a-trade), and [locks](trading.md#locks).
 Version and live-status statements below
 describe the original review, not a fresh observation.
 
@@ -34,7 +35,7 @@ initially blocked activation. The owner has now explicitly approved automatic tr
 
 The owner subsequently requested and explicitly authorized automatic trading. This older
 last-copy proposal remains unexecuted because automatic trading protects last copies.
-See [automatic trading](automatic-trading.md) for current behavior.
+See [automatic trading](trading.md#automatic-trading) for current behavior.
 
 # First exchange ready for review
 

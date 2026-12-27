@@ -33,7 +33,6 @@ These open `pokesim.sqlite` outside the worker's `Store`:
 | `app/coordinator.py:289`, `app/progress_sweep.py:92`, `app/legacy_import.py:31`, `app/migration.py:34` | Read | `trade_hold`, progress, import checks |
 | `app/migration.py:50` | Write | Integrity check of the staged copy |
 | `stall_truth.py:124` | Write | A lifecycle row from the app supervisor (`app/supervisor.py:495`) |
-| `trade/service.py:63`, `trade/pair.py:70`, `:79`, `:133`, `trade/event.py:53`, `:71`, `:81`, `:147` | Read and write | The legacy two-container pair trade (`deploy/compose.trading.yaml`) |
 
 ## 3. Design
 
@@ -163,5 +162,5 @@ The lead approved this note on 2026-11-10 with these rulings.
 
 1. **Section 4.** All five rows reset on restart, as proposed. S3 carries one condition. A test proves that resetting the Mew, mythical gift and GS Ball markers cannot hand out a second gift while the first one survives in the adventure's storage or its collection. If it can, S3 stops and the case goes to the lead before Gen I changes.
 2. **Who writes the slices.** pokesim-app writes every slice, including those in the emulators, `pokesim/gen2` and the trackers. Before each PR that touches a file in table 6.1, it tells the pokesim session in one line. Rule 4 of section 6.2 holds: the state store slice waits and rebases, and phase 1 never does.
-3. **The legacy pair trade** (`trade/service.py`, `trade/pair.py`, `trade/event.py`, `deploy/compose.trading.yaml`) keeps working through `state.connect`. Retiring it is not part of this work.
+3. **The legacy pair trade** was removed after this work. Its `completed_trades` and `completed_events` rows stay readable.
 4. **Preflight.** A slice that changes behaviour carries the `preflight` commit status before it merges. S3 is one. The others say in their PR whether they change behaviour.

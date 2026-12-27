@@ -602,8 +602,6 @@ PINS = [
     ('compose.yaml', IMAGE),
     ('compose.quickstart.yaml', IMAGE),
     ('.env.example', IMAGE),
-    ('deploy/compose.broker.yaml', IMAGE),
-    ('deploy/compose.trading.yaml', IMAGE),
     ('docs/licensing.md', IMAGE),
     ('docs/self-hosting.md', IMAGE),
     ('docs/self-hosting.md', r'`download/v' + VERSION + '`'),

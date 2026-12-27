@@ -251,8 +251,7 @@ settings in the browser.
 | `EVENT_ATTACHMENT_KEEP` | `500` | routine journal entries that keep their screenshot and save, newest first, with `0` keeping all. Milestones (notable entries of priority 4 or 5, such as badges, the League, new Pokédex entries and evolutions) follow the two settings below, and every entry keeps its text |
 | `EVENT_MILESTONE_SAVE_KEEP` | `1000` | repeat milestones that keep their save, newest first, with `0` keeping all. The oldest save of each kind of milestone stays forever: each badge, each new Pokédex entry, the first win over each trainer, the first evolution of each species and the first League victory. Every evolution of one species into the next is one kind, whatever the Pokémon's nickname. A repeat past the cap keeps its text and loses its rewind |
 | `EVENT_MILESTONE_SHOT_KEEP` | `1000` | repeat milestones that keep their screenshot, newest first, with `0` keeping all. The oldest screenshot of each kind of milestone stays forever, as with saves. A repeat past the cap keeps its text, and the journal shows it with no screen. Older repeats lose theirs at the next autosave |
-| `TRADING_URL` / `TRADING_INSTANCE` | empty | broker URL and instance key for [trading](trading.md#connecting-an-installation) |
-| `TRADE_TOKEN` | empty | scoped peer authentication for [automatic exchanges](automatic-trading.md) |
+| `TRADE_TOKEN` | empty | token for `POST /api/trade`, kept for a single game that the removed pair trading left on hold. Read [what to do with a held game](self-hosting.md#a-single-game-an-old-exchange-holds) first. Empty turns it off |
 | `STREAM_FPS` | `15` | MJPEG frame rate |
 
 ## Event priorities
@@ -514,7 +513,7 @@ It compares level, stat experience, move usefulness, and progress toward the nex
 before using DVs as a tie-breaker. A better boxed copy is retained alongside an established
 party member. Exact ties favor the party member, then the first stored copy. Older snapshots
 without individual stats retain the level-only selection rule. Protected species and the
-last copy of a species are never released. The trade broker uses the same spare selection.
+last copy of a species are never released. Automatic trading uses the same spare selection.
 This does not add perfect-DV hunts or replace party members for small DV differences.
 
 The GUI has four pages:
@@ -589,15 +588,6 @@ The replay restores policy state as well as game state. It advances two simulate
 without rewinds and reports new Pokédex entries, experience changes, journal achievements,
 policy recoveries, and input fingerprints. It does not claim to replace live endurance
 validation, whose guard timers use wall time.
-
-## Read-only proposals for a live pair
-
-Set `GAME_DATA_DIR` to a prepared game-data directory and run
-`docker compose -f deploy/compose.broker.yaml up -d`. The board is available on port 8950
-and polls Red on port 8930 and Blue on port 8940 through the host gateway. It mounts only
-read-only game data and has no access to saves or ROMs. It cannot execute an exchange.
-Each actual exchange requires approval of its specific participants before live saves
-are stopped, backed up, validated, and exchanged.
 
 ## Ongoing collecting
 

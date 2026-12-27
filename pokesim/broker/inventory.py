@@ -4,22 +4,13 @@ Spare duplicates come from the same PC value score the player releases by (pcval
 """
 from __future__ import annotations
 
-import os
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cached_property
-
-import httpx
 
 from ..investment import automatic_trade_protected
 from ..shiny import is_shiny
 from ..milestones import is_perfect
-
-DEFAULT_INSTANCES = 'red=http://127.0.0.1:8930,blue=http://127.0.0.1:8940'
-STATUS_PATH = '/api/pokedex/status'
-# Newer instances serve portraits from a route that draws a placeholder when the file is missing;
-# older ones only expose the packaged files. Deployed pairs can be of either lineage.
-SPRITE_PATHS = ('/sprites/{dex}.png', '/static/sprites/{dex}.png')
 
 
 @dataclass(frozen=True)
@@ -63,11 +54,6 @@ class Inventory:
     instance: str
     url: str
     started: bool
-    player_name: str = ''
-    version: str = ''
-    phase: str = ''
-    owned: frozenset[int] = frozenset()
-    seen: frozenset[int] = frozenset()
     party: tuple[dict, ...] = ()
     stored: tuple[Copy, ...] = ()
     spares: tuple[Copy, ...] = ()
@@ -77,13 +63,6 @@ class Inventory:
     # that is also what keeps HM carriers safe, because the policy keeps HM users in the party and
     # never calls on a boxed Pokémon for a field move.
     tradeable: tuple[Copy, ...] = ()
-    hunting: int | None = None
-    error: str | None = None
-    missing: tuple[int, ...] = field(default=(), repr=False)
-
-    @property
-    def reachable(self) -> bool:
-        return self.error is None
 
     # The fields never change, so each derived view is built once, on first use.
     @cached_property
@@ -94,32 +73,6 @@ class Inventory:
     def held(self) -> Counter:
         """How many of each species this run has anywhere — the party included."""
         return Counter(mon['species'] for mon in self.party) + Counter(copy.species for copy in self.stored)
-
-    @cached_property
-    def pc(self) -> dict:
-        """The party and boxes as trade/worth.py rates an offer against them."""
-        return {'owned': self.owned, 'version': self.version, 'party': list(self.party),
-                'storage': {'pokemon': [{**copy.as_side(), 'trade_preference': copy.trade_preference}
-                                        for copy in self.stored]}}
-
-    def summary(self) -> dict:
-        return {'instance': self.instance, 'url': self.url, 'started': self.started,
-                'player_name': self.player_name, 'version': self.version, 'phase': self.phase,
-                'owned': len(self.owned), 'seen': len(self.seen), 'party': len(self.party),
-                'stored': len(self.stored), 'spares': [copy.as_side() for copy in self.spares],
-                'tradeable': len(self.tradeable), 'hunting': self.hunting,
-                'missing': list(self.missing), 'error': self.error}
-
-
-def instances(raw: str | None = None) -> dict[str, str]:
-    """Parse BROKER_INSTANCES ("red=http://host:8930,blue=...") into name → base URL."""
-    raw = os.environ.get('BROKER_INSTANCES', DEFAULT_INSTANCES) if raw is None else raw
-    parsed = {}
-    for entry in raw.split(','):
-        name, _, url = entry.partition('=')
-        if name.strip() and url.strip():
-            parsed[name.strip()] = url.strip().rstrip('/')
-    return parsed
 
 
 def placed(stored) -> list[dict]:
@@ -136,19 +89,17 @@ def placed(stored) -> list[dict]:
 
 
 def normalise(instance: str, url: str, payload: dict, protected=(), demand=None, gives=None) -> Inventory:
-    """The board's view of one payload. Spares are the boxed copies a trade may give (trade/worth.py):
+    """One adventure's copies. Spares are the boxed copies a trade may give (trade/worth.py):
     ``gives`` holds their (box, position) slots from the adventure's own PC rows, or without it the
     payload is rated here with the linked adventures' ``demand``."""
     if not payload.get('started'):
-        return Inventory(instance=instance, url=url, started=False,
-                         version=payload.get('version', ''), phase=payload.get('phase', ''))
+        return Inventory(instance=instance, url=url, started=False)
     party = [{**mon, 'species': mon['species'], 'level': mon['level'], 'dex': mon.get('dex'),
               'nick': mon.get('nick', ''), 'name': mon.get('name', ''), 'slot': mon.get('slot')}
              for mon in payload.get('party') or ()]
     stored = [{**mon, 'species': mon['species'], 'level': mon['level'], 'dex': mon.get('dex'),
                'box': mon.get('box', 1), 'nick': mon.get('nick', ''), 'name': mon.get('name', '')}
               for mon in (payload.get('storage') or {}).get('pokemon') or ()]
-    owned = frozenset(payload.get('owned') or ())
     hunting = payload.get('hunting')
     off_limits = frozenset(protected) | frozenset(payload.get('protected_species', ())) | ({hunting} if hunting else frozenset())
     to_copy = lambda mon: Copy(instance=instance, dex=mon.get('dex'), species=mon['species'],
@@ -173,34 +124,7 @@ def normalise(instance: str, url: str, payload: dict, protected=(), demand=None,
              else spares(party, boxes, payload, demand))
     return Inventory(
         instance=instance, url=url, started=True,
-        player_name=payload.get('player_name', ''), version=payload.get('version', ''),
-        phase=payload.get('phase', ''), owned=owned, seen=frozenset(payload.get('seen') or ()),
         party=tuple(party), stored=tuple(to_copy(mon) for mon in boxes),
         spares=tuple(to_copy(mon) for mon in given
                      if mon['species'] not in off_limits and (mon['box'], mon['position']) in available_slots),
-        tradeable=tuple(to_copy(mon) for mon in available if mon['species'] not in off_limits),
-        hunting=hunting,
-        missing=tuple(dex for dex in range(1, int(payload.get('dex_total', 151)) + 1) if dex not in owned))
-
-
-def read(instance: str, url: str, timeout: float = 5.0, protected=()) -> Inventory:
-    """Poll one instance. Read-only by construction: the broker issues GETs and nothing else."""
-    try:
-        response = httpx.get(f'{url}{STATUS_PATH}', timeout=timeout)
-        response.raise_for_status()
-        return normalise(instance, url, response.json(), protected)
-    except (httpx.HTTPError, ValueError, KeyError) as error:
-        # An instance that is down or mid-restart must not take the board down with it.
-        return Inventory(instance=instance, url=url, started=False, error=f'{type(error).__name__}: {error}')
-
-
-def sprite(url: str, dex: int, timeout: float = 5.0) -> tuple[bytes, str] | None:
-    """One portrait, from whichever path this instance's lineage serves."""
-    for path in SPRITE_PATHS:
-        try:
-            response = httpx.get(f'{url}{path.format(dex=dex)}', timeout=timeout)
-        except httpx.HTTPError:
-            return None
-        if response.status_code == 200:
-            return response.content, response.headers.get('content-type', 'image/png')
-    return None
+        tradeable=tuple(to_copy(mon) for mon in available if mon['species'] not in off_limits))
