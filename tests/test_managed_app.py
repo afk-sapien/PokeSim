@@ -752,3 +752,76 @@ def test_a_slow_game_trade_history_does_not_stall_the_library(client, monkeypatc
     other, slow = asyncio.run(run())
     assert other.status_code == 200 and held == [True]
     assert slow.status_code == 200 and slow.json()['adventure']['id'] == row['id']
+
+
+@pytest.mark.parametrize('method, path, body', [
+    ('PUT', '/api/v1/running-caps', {'server': 2}),
+    ('PATCH', '/api/v1/settings', {'nickname_prefixes': ['SIR'], 'nickname_suffixes': []}),
+    ('POST', '/api/v1/adventures', {'name': 'Blue', 'rom_id': 'fixture-rom'}),
+    ('PATCH', '/api/v1/adventures/{aid}', {'name': 'Renamed'}),
+    ('PATCH', '/api/v1/adventures/{aid}/play', {'nicknames': False}),
+    ('PATCH', '/api/v1/adventures/{aid}/speed', {'speed': 2}),
+    ('POST', '/api/v1/adventures/{aid}/start', {}),
+    ('POST', '/api/v1/adventures/{aid}/stop', {}),
+])
+def test_a_write_that_waits_for_a_backup_does_not_stall_the_library(client, monkeypatch, method, path, body):
+    """A backup holds the registry's lock until it is done, and may take it just after a request passed the check."""
+    import asyncio
+    import httpx
+    client, manager = client
+    manager.registry.add_rom('fixture-rom', 'sha1', 'red')
+    row = manager.registry.create('Red', 'fixture-rom', {}, identifier())
+    monkeypatch.setattr(manager, 'background', lambda function, *args: None)
+    headers, cookies = login(client, manager), dict(client.cookies)
+    locked, waiting, release, held = threading.Event(), threading.Event(), threading.Event(), []
+
+    class Watched:
+        """The registry's lock, telling when someone comes to wait for it."""
+        def __init__(self, lock):
+            self.lock = lock
+
+        def __enter__(self):
+            waiting.set()
+            return self.lock.__enter__()
+
+        def __exit__(self, *error):
+            return self.lock.__exit__(*error)
+
+        def __getattr__(self, name):
+            return getattr(self.lock, name)
+
+    def backup(lock):
+        with lock:
+            locked.set()
+            # True when the test let it go, after the other page answered.
+            held.append(release.wait(5))
+
+    async def run():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url='http://testserver', headers=headers,
+                                     cookies=cookies) as browser:
+            write = asyncio.create_task(browser.request(method, path.format(aid=row['id']), json=body))
+            assert await asyncio.to_thread(waiting.wait, 60)
+            other = await browser.get('/health/live')
+            release.set()
+            return other, await write
+
+    holder = threading.Thread(target=backup, args=(manager.registry.lock,))
+    holder.start()
+    assert locked.wait(60)
+    monkeypatch.setattr(manager.registry, 'lock', Watched(manager.registry.lock))
+    other, write = asyncio.run(run())
+    holder.join()
+    assert other.status_code == 200 and held == [True]
+    assert write.status_code == 200, write.text
+
+
+def test_running_caps_do_not_change_during_a_backup(client):
+    client, manager = client
+    headers = login(client, manager)
+    manager.suspended = True
+    try:
+        assert client.put('/api/v1/running-caps', json={'server': 2}, headers=headers).status_code == 409
+    finally:
+        manager.suspended = False
+    assert client.put('/api/v1/running-caps', json={'server': 2}, headers=headers).json()['server'] == 2

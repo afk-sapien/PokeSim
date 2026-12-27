@@ -263,13 +263,14 @@ def test_a_new_owner_disabled_during_a_deletion_leaves_nothing_half_done(quiet, 
     admin = quiet.login('admin')
     second = quiet.adventure('Red 2', people.alice)
     from pokesim.app import ownership
-    release = ownership.release
+    end_trades, moved = ownership.end_trades, []
 
-    def disabling(*args):
+    def disabling(manager, aid, actor):
         # Bob is disabled once the adventures start moving, after every check passed.
         auth.update_user(people.bob['id'], disabled=True)
-        return release(*args)
-    monkeypatch.setattr(ownership, 'release', disabling)
+        moved.append(aid)
+        return end_trades(manager, aid, actor)
+    monkeypatch.setattr(ownership, 'end_trades', disabling)
     done = admin.request('DELETE', f'/api/v1/users/{people.alice["id"]}',
                          json={'adventures': {second: 'archive', people.red: people.bob['id']}})
     assert done.status_code == 200, done.text

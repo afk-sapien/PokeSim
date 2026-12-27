@@ -1100,7 +1100,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             'dojo_preference': data.get('dojo_preference', 'auto'),
         })
         # The registry refuses a ROM that is not on the Library shelf.
-        return manager.registry.create(data.get('name', ''), data.get('rom_id', ''), settings,
+        return await asyncio.to_thread(manager.registry.create, data.get('name', ''), data.get('rom_id', ''), settings,
                                        data.get('request_id', identifier()), owner=owner_of(request))
 
     @app.post('/api/v1/adventures/{aid}/start')
@@ -1115,10 +1115,12 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             # One start at a time passes the cap check, so two starts cannot both take the last place.
             with manager.cap_lock:
                 manager.check_running_cap(aid)
-                return manager.registry.request_lifecycle(aid, 'start', data.get('request_id', identifier()),
-                                                          owner=owner_of(request))
+                accepted = manager.registry.request_lifecycle(aid, 'start', data.get('request_id', identifier()),
+                                                              owner=owner_of(request))
+            if accepted:
+                manager.registry.transition(aid, 'starting', 'its owner pressed Start', error=None)
+            return accepted
         if await run_in_threadpool(admit):
-            manager.registry.transition(aid, 'starting', 'its owner pressed Start', error=None)
             manager.background(manager.start_adventure, aid)
         return manager.registry.adventure(aid)
 
@@ -1127,10 +1129,12 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         manager.check_available()
         manager.registry.adventure(aid)
         data = await json_body(request)
-        if not manager.registry.request_lifecycle(aid, 'stop', data.get('request_id', identifier()), owner=owner_of(request)):
+        if not await asyncio.to_thread(manager.registry.request_lifecycle, aid, 'stop', data.get('request_id', identifier()),
+                                       owner=owner_of(request)):
             return manager.registry.adventure(aid)
         if manager.coordinator.reserved(aid):
-            return manager.registry.update(aid, summary={'message': 'Will stop after the pending trade is resolved'})
+            return await asyncio.to_thread(manager.registry.update, aid,
+                                           summary={'message': 'Will stop after the pending trade is resolved'})
         manager.background(manager.start_adventure, aid)
         return manager.registry.adventure(aid)
 
@@ -1195,7 +1199,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
             result = await asyncio.to_thread(write_archived, manager, aid, values,
                                              'Archive state can only change while stopped')
         else:
-            result = manager.registry.update(aid, **values) if values else adventure
+            result = await asyncio.to_thread(manager.registry.update, aid, **values) if values else adventure
         if 'speed' in data.get('settings', {}):
             result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         if 'palette' in data.get('settings', {}):
@@ -1214,7 +1218,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         if manager.coordinator.reserved(aid):
             raise Conflict('Settings are frozen until the trade is resolved')
         settings = manager.validate_adventure_settings({**adventure['settings'], **changes})
-        result = manager.registry.update(aid, settings=settings)
+        result = await asyncio.to_thread(manager.registry.update, aid, settings=settings)
         result['play_pending'] = await asyncio.to_thread(manager.supervisor.push_play, aid)
         return result
 
@@ -1229,7 +1233,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         if manager.coordinator.reserved(aid):
             raise Conflict('Settings are frozen until the trade is resolved')
         settings = manager.validate_adventure_settings({**adventure['settings'], 'speed': data['speed']})
-        result = manager.registry.update(aid, settings=settings)
+        result = await asyncio.to_thread(manager.registry.update, aid, settings=settings)
         result['pace_pending'] = await asyncio.to_thread(manager.supervisor.push_speed, aid)
         return result
 
@@ -1249,7 +1253,7 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
         from .validation import validate_parts
         changes = validate_parts(await json_body(request))
         parts = validate_parts({**nickname_defaults(), **saved_parts(manager.registry), **changes})
-        save_parts(manager.registry, parts)
+        await asyncio.to_thread(save_parts, manager.registry, parts)
         pending = await asyncio.to_thread(manager.supervisor.update_nicknames)
         return {**settings(request), 'pending': pending}
 
@@ -1328,15 +1332,20 @@ def create_app(manager, shutdown=lambda: None, stopping=lambda: False):
 
     @app.put('/api/v1/running-caps')
     async def set_running_caps(request: Request):
+        manager.check_available()
         data = await json_body(request)
         if not isinstance(data, dict) or not data or set(data) - {'server', 'member'}:
             raise HTTPException(422, 'Send server, member or both')
         for value in data.values():
             if value is not None and (type(value) is not int or not 1 <= value <= 1000):
                 raise HTTPException(422, 'A cap is a whole number from 1 to 1000, or null for no cap')
-        manager.registry.set_setting('running_caps', {**manager.running_caps(), **data})
-        manager.auth.audit('caps.update', user_id=request.state.actor.id, target=json.dumps(data, sort_keys=True))
-        return running_caps(request)
+
+        def write():
+            with manager.registry.lock:
+                manager.registry.set_setting('running_caps', {**manager.running_caps(), **data})
+            manager.auth.audit('caps.update', user_id=request.state.actor.id, target=json.dumps(data, sort_keys=True))
+            return running_caps(request)
+        return await asyncio.to_thread(write)
 
     @app.get('/api/v1/notifications')
     def notifications():
