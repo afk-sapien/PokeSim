@@ -69,12 +69,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # With the parent commit, which is the base of a pull request's merge commit. Its list is what may not grow.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.12.18'
       # packages/pokecore keeps its own ruff settings in its pyproject.toml, at this same ruff version.
       - run: uvx ruff==0.16.9 check pokesim tests tools conftest.py packages/pokecore
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Fail on new copied code, complicated functions and long comments
+        run: python3 tools/code_checks.py --base HEAD^1
+      - name: Fail on new imports from game code into the app or its pages
+        run: PYTHONPATH=. uvx import-linter==2.18 lint --no-cache
+      - name: Report code nothing seems to use and commented-out code
+        run: |
+          uvx vulture==2.16 || true
+          uvx ruff==0.16.9 check --select ERA001 --exit-zero pokesim tests tools conftest.py packages/pokecore
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

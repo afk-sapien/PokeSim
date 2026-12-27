@@ -437,18 +437,20 @@ def test_members_see_only_their_own_and_granted_adventures(library, people):
 def test_a_member_gets_no_comparison_row_or_figures_for_an_adventure_they_cannot_watch(library, people):
     # The Statistics comparison is this same list, so an adventure left out has no row and no figures.
     library.manager.registry.update(people.red, summary={'collection': {'registered': 12, 'dex_total': 151, 'as_of': 3600}})
-    library.manager.registry.update(people.blue, summary={'collection': {
-        'registered': 98765, 'dex_total': 151, 'shinies_held': 4321, 'league_wins': 8642, 'level100_species': 5309, 'as_of': 7200}})
+    # Long enough that no random id holds one. An id once began with 4321, which stood here.
+    figures = {'registered': 987650000001, 'shinies_held': 987650000002, 'league_wins': 987650000003,
+               'level100_species': 987650000004}
+    library.manager.registry.update(people.blue, summary={'collection': {**figures, 'dex_total': 151, 'as_of': 7200}})
     alice = library.login('alice')
     listing = alice.get('/api/v1/adventures')
     assert [row['id'] for row in listing.json()['adventures']] == [people.red]
     assert listing.json()['adventures'][0]['summary']['collection']['registered'] == 12
-    for leaked in (people.blue, 'Blue', '98765', '4321', '8642', '5309'):
+    for leaked in (people.blue, 'Blue', *map(str, figures.values())):
         assert leaked not in listing.text
     # A share brings the row and its figures in, and nothing else.
     library.manager.auth.grant(people.blue, people.alice['id'], 'viewer', people.bob['id'])
     rows = {row['id']: row['summary']['collection'] for row in alice.get('/api/v1/adventures').json()['adventures']}
-    assert rows[people.blue]['registered'] == 98765
+    assert rows[people.blue]['registered'] == figures['registered']
 
 
 def test_a_member_hears_only_about_problems_with_adventures_they_can_watch(library, people):
@@ -1041,26 +1043,27 @@ def test_a_save_and_a_new_admins_first_login_do_not_wait_for_each_other(
     now = int(time.time())
     provider.claims = {'iss': provider.issuer, 'sub': 'u-3', 'aud': 'pokesim', 'exp': now + 300, 'iat': now,
                        'nonce': query['nonce'][0], 'preferred_username': 'erin', 'groups': ['pokesim-admins']}
-    saving, logging_in, answers = threading.Event(), threading.Event(), {}
+    logging_in, answers = threading.Event(), {}
     rebind = manager.auth.rebind_library_owner
 
     def rebound(*args):
         logging_in.set()
-        assert saving.wait(10)
         return rebind(*args)
     monkeypatch.setattr(manager.auth, 'rebind_library_owner', rebound)
 
-    def both_hold_one():
-        saving.set()
-        assert logging_in.wait(10)
-    second_check(manager, monkeypatch, both_hold_one)
-    requests = {
-        'save': lambda: saver.request(method, path.format(aid=people.red), json=body),
-        'login': lambda: browser.get(f'/auth/oidc/callback?state={query["state"][0]}&code=abc', follow_redirects=False)}
-    threads = [threading.Thread(target=lambda key=key, send=send: answers.update({key: send()}), daemon=True)
-               for key, send in requests.items()]
-    for thread in threads:
+    def ask(key, send):
+        thread = threading.Thread(target=lambda: answers.update({key: send()}), daemon=True)
         thread.start()
+        return thread
+    threads = []
+
+    def log_in():
+        # Only now, since the save needs the accounts' lock itself until it holds the registry's.
+        threads.append(ask('login', lambda: browser.get(
+            f'/auth/oidc/callback?state={query["state"][0]}&code=abc', follow_redirects=False)))
+        assert logging_in.wait(10)
+    second_check(manager, monkeypatch, log_in)
+    ask('save', lambda: saver.request(method, path.format(aid=people.red), json=body)).join(20)
     for thread in threads:
         thread.join(20)
     assert {key: answer.status_code for key, answer in answers.items()} == {'save': 200, 'login': 200}

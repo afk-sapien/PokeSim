@@ -13,6 +13,8 @@ and `summarize-soak`.
 | Tool | Purpose |
 | --- | --- |
 | `preflight.py` | Run the local checks a bot behaviour pull request needs, and post the result on its commit |
+| `code_checks.py` | Fail on new copied code, complicated functions and long comments. `code-limits.json` lists what was there before |
+| `vulture_whitelist.py` | Names the report of unused code leaves out |
 | `check_docs.py` | Check local Markdown link destinations without network access |
 | `check_web.py` | Check every browser script and run all Node browser tests |
 | `check_install.py` | Check the built packages, the installers and an installed PokeSim outside the checkout |
@@ -30,7 +32,7 @@ and `summarize-soak`.
 | Tool | Purpose |
 | --- | --- |
 | `load_gate.sh` | Share the machine's test and play slots between local agents and the nightly watch |
-| `test_workers.sh` | Run a whole suite with the pytest workers that fit in the free memory |
+| `test_workers.sh` | Run a whole suite with the pytest workers that fit in the free memory and under the slice's limit |
 | `nightly_tests.sh` | Run the whole suite on a fresh `origin/main` with the private replays and slow tests on |
 | `nightly_soak.py` | Play the deep postgame fixtures for 90 minutes and fail the night on any invariant class |
 | `stage_ladder.py` | Keep a save for each stage of the game and gate a change on replaying them all |
