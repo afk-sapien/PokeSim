@@ -549,7 +549,7 @@ def copies_short(policy, snapshot):
 
 def hunt_wanted(policy, snapshot):
     """``wanted`` for the Pokédex hunt, as a function of the species. A copy only linked adventures ask
-    for is hunted while the battle would keep the worst copy the hunt may meet (release.keeps_worst_copy).
+    for is hunted while the battle would keep the worst copy the hunt may meet (release.hunt_keeps).
     Once copies kept for trade filled the boxes, each such catch released another kept copy, and that
     copy's own hunt opened next. A Crystal run caught and released Slowpoke, Weedle and Goldeen twice
     each that way in under an hour. A copy the adventure wants for itself is hunted unless the battle

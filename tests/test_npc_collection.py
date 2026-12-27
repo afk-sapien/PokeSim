@@ -45,7 +45,8 @@ def test_npc_project_retrieves_selected_boxed_partner_then_visits_npc(target, gi
     assert p.collection.project['give_key'] == identity(asdict(reserve))
     p.goal = goal
     p.pc.operation = 'withdraw'
-    assert p._pc_target(replace(s, active_box=2, boxed_pokemon=((reserve.species, reserve.level),))) == 0
+    opened = replace(s, active_box=2, boxed_pokemon=((reserve.species, reserve.level),))
+    assert p.pc.target(opened, goal.key, p.collection.project, {}, p.collection) == 0
     partner = mon(species=reserve.species, level=reserve.level, dvs=reserve.dvs,
                   trainer_id=reserve.trainer_id)
     s = replace(s, map=p.collection.project['map'], party=s.party + (partner,),
@@ -122,7 +123,7 @@ def test_full_party_deposit_keeps_locks_field_moves_and_chosen_trade_reserve():
     p.collection.project = trade(p.collection, 122)
     p.goal = p.collection.goal(s)
     p.pc.operation = 'deposit'
-    assert p._pc_target(s) == 4
+    assert p.pc.target(s, p.goal.key, p.collection.project, p.trade_preferences(), p.collection) == 4
     assert p.collection.trade_candidate(replace(s, party=party[:4] + (locked, offered)), p.collection.project) is None
 
 

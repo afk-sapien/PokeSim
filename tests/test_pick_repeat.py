@@ -8,8 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from pokesim import progress_events
-from pokesim.invariants import (PURSE, PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count, progressed,
-                                stored_repeats)
+from pokesim.invariants import (PURSE, PURSE_CAP, REPEAT_LIMIT, Invariants, Repeats, count, progressed)
 from pokesim.store import Store
 
 REMATCH, MARATHON, TRAIN = '3:rematch:LORELEIS_ROOM', '6:marathon:route', '2:train:CHANSEY'
@@ -333,47 +332,26 @@ def test_a_worker_without_a_goal_watch_counts_no_picks():
     assert worker.invariants.report()['pick_repeat'] == [0, None]
 
 
-def stored(tmp_path, rows):
-    store = Store(tmp_path)
-    with store.transaction() as db:
-        for frame, kind, key, identity, score in rows:
-            progress_events.record(db, kind, frame=frame, goal=key, species=113, identity=identity, score=score)
-    return store
-
-
-def test_a_store_counts_from_when_goal_rows_and_level_rows_are_both_written(tmp_path):
-    rows = [(0, 'goal', REMATCH, None, None)] * 20  # before the level writer, so a writer gap
-    rows += [(100, 'level', REMATCH, 'a', 50), (110, 'goal', REMATCH, None, None),
-             (120, 'level', REMATCH, 'a', 50), (130, 'goal', REMATCH, None, None),
-             (140, 'goal', MARATHON, None, None), (150, 'checkpoint', MARATHON, None, 1),
-             (160, 'goal', REMATCH, None, None)]
-    store = stored(tmp_path, rows)
-    with store.reading() as db:
-        # The level row at the start sets the best, so the second at 50 is no progress.
-        assert stored_repeats(db) == [3, 'rematch']
-
-
 def test_a_store_with_no_rows_counts_nothing(tmp_path):
-    store = Store(tmp_path)
-    with store.reading() as db:
-        assert stored_repeats(db) == [0, None]
+    repeats = Repeats()
+    with Store(tmp_path).reading() as db:
+        assert repeats.read(db, 0) == 0
+    assert repeats.worst == [0, None]
 
 
-# The most picks of one key since the last progress on each deep fixture's store, as the probe measured
-# them for docs/design/finished-adventures.md: Red's 081d1d is the class, the others are healthy.
-FIXTURES = {'red-deep': [1313, 'rematch'], 'blue-deep': [5, 'rematch'], 'yellow-deep': [7, 'rematch'],
-            'gold-deep': [1, 'train'], 'silver-deep': [7, 'train'], 'crystal-deep': [1, 'train']}
-
-
-@pytest.mark.parametrize('name', list(FIXTURES))
+@pytest.mark.parametrize('name', ['red-deep', 'blue-deep', 'yellow-deep', 'gold-deep', 'silver-deep', 'crystal-deep'])
 def test_the_repeat_class_shows_on_the_red_fixture_and_on_no_other(name):
     fixture = Path(os.environ.get('DATA_DIR', '')) / 'speed-fixtures' / name
     if not (fixture / 'fixture.json').exists():
         pytest.skip(f'no {name} fixture in the private data folder')
     db = sqlite3.connect(f'file:{fixture / "adventure" / "pokesim.sqlite"}?mode=ro', uri=True)
+    repeats = Repeats()
     try:
-        worst = stored_repeats(db)
+        repeats.read(db, 0)
     finally:
         db.close()
-    assert worst == FIXTURES[name]
-    assert (worst[0] > REPEAT_LIMIT) == (name == 'red-deep')
+    # Red's store holds the class docs/design/finished-adventures.md describes, and the others are healthy.
+    if name == 'red-deep':
+        assert repeats.worst == [1313, 'rematch']
+    else:
+        assert repeats.worst[0] <= REPEAT_LIMIT

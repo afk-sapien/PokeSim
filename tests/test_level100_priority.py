@@ -157,7 +157,7 @@ def test_exact_boxed_duplicate_is_withdrawn_and_not_its_level100_peer():
     policy.goal = policy.collection.goal(snapshot)
     policy.pc.operation = 'withdraw'
     assert policy.goal.key == 'party_collection'
-    assert policy._pc_target(snapshot) == 1
+    assert policy.pc.target(snapshot, policy.goal.key, policy.collection.project, {}, policy.collection) == 1
     assert policy.collection.goal(replace(snapshot, stored_pokemon=(), stored_details=())) is None
 
 
