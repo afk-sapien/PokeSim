@@ -846,203 +846,230 @@ class StrategicPolicy(Policy):
         return actions
 
     def _dispatch(self, s, scr, kind, mem):
+        """Answer the screen that is open (SCREENS), or take a step when none is."""
         if kind in ('dialogue', 'yes_no') and self.goal is not None and self.goal.key == 'collect_day_care':
             actions = self._day_care(s, scr, kind)
             if actions is not None:
                 return actions
-        text = ScreenText(scr.text.upper())
-        active = min(mem[W_PLAYER_MON_NUMBER], max(0, len(s.party) - 1))
-        if kind == "yes_no":
-            decision = self.pc.confirmation(s, scr, text, self.goal.key, self.collection.project,
-                                            self._preferences(), self.menu_context, self.collection)
-            if decision is not None:
-                return self._menu_decision(decision, s)
-            if self.goal.key == 'collect_trade' and getattr(self, 'pending_trade_key', None):
-                choices = self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
-                if choices.get(self.pending_trade_key, {}).get('state') in ('locked', 'offered'):
-                    return self._select(scr, 1)
-            if "CHANGE" in text and "MON" in text:
-                return self._select(scr, 1)
-            if "ABANDON" in text or "STOP LEARNING" in text:
-                return self._select(scr, 0)
-            if "DELETE" in text or "FORGET" in text or "LEARN" in text:
-                learner = min(mem[W_WHICH_POKEMON], max(0, len(s.party) - 1))
-                slot = replacement_slot(s.party[learner], mem[W_MOVE_NUM]) if s.party else None
-                return self._learn(s, slot) or self._select(scr, 0 if slot is not None else 1)
-            return self._select(scr, 0)
-        if kind == 'prize':
-            return self._select(scr,2) if self.goal.key == 'collect_prize' else tap('b')
-        if kind == "heal":
-            self.reason = "Restore the whole party at the Pokémon Center"
-            return self._select(scr, 0)
-        if kind == "learn_move":
-            learner = min(mem[W_WHICH_POKEMON], max(0, len(s.party) - 1))
-            slot = replacement_slot(s.party[learner], mem[W_MOVE_NUM]) if s.party else None
-            self.reason = "Keep useful coverage and protect HM moves"
-            return self._learn(s, slot) or (tap("b") if slot is None else self._select(scr, slot))
         if not s.in_battle:
-            self.used_status.clear()
+            self._forget_battle()
             self.battle_key = None
             self.turns = 0
-            self.catch_attempts = 0
             self.last_switch_turn = -5
-            self.flee_tries, self.fleeing = 0, False
-            self.reserve_refused = False
-        if kind == "safari":
-            missing = SPECIES.get(s.enemy_species, {}).get('dex') not in s.owned
-            targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
-                                                     self.catch_rating(s), self.goal_watch) == s.enemy_species
-            self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
-                                            self.collection.refusal, self.collection.refusal_roll)
-            if targeted and s.can_catch:
-                self.catch_watch.target_kept(s)
-            if not s.can_catch or not ((s.enemy_shiny or missing) and self._reserve(s, s.enemy_species, mem)() or targeted
-                                       or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
-                self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
-                               else 'Leave the encounter because the last free slot is kept for a better copy'
-                               if s.enemy_shiny or missing else 'Leave an unnecessary duplicate already covered by the collection')
-                if scr.top_x != 13:
-                    return tap('right')
-                return self._select(scr, 1)
-            self.reason = "Use Safari Balls in the Safari Zone"
-            if scr.top_x != 1:
-                return tap("left")
-            return self._select(scr, 0)
-        if kind == "battle":
-            me, enemy = read_battler(mem, W_BATTLE_MON), read_battler(mem, W_ENEMY_MON)
-            if s.in_battle == 1 and not s.enemy_shiny and SPECIES.get(enemy.species, {}).get('dex') in getattr(self.collection, 'closed_legendaries', ()):
-                self.reason = 'This legendary return was already caught. Wait for the next walking milestone'
-                return self._run(s) or self._fight(s, me, enemy)
-            key = (s.enemy_species, s.enemy_level, enemy.max_hp)
-            if key != self.battle_key:
-                self.used_status.clear()
-                self.catch_attempts = 0
-                self.battle_key = key
-                self.flee_tries, self.fleeing = 0, False
-                self.reserve_refused = False
-            if self.last_kind not in ("battle", None):
-                self.intent = None
-                self.turns += 1
-            if self.intent and self.intent.kind == "fight" and not me.pp[self.intent.index]:
-                self.intent = None
-            if self.intent is None and self.fleeing:
-                # The battle menu came back after a stance run, so the escape failed.
-                self.fleeing = False
-                self.flee_tries += 1
-                self.flees['failures'] += 1
-            if self.intent is None:
-                repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
-                                                       self.catch_rating(s), self.goal_watch)
-                def decide(attempts):
-                    return choose_battle(s, me, enemy, active, self.used_status,
-                                         self.turns - self.last_switch_turn >= 3, attempts,
-                                         {'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key), collect_missing=True,
-                                         capture_species=self.collection.project['species']
-                                         if legendary_project(self.collection.project) else None,
-                                         repeat_species=repeat,
-                                         training_index=self.collection.trainee(s, self.collection.project)
-                                         if self.collection.project and self.collection.project['method'] == 'train' else None,
-                                         kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
-                                         keeps=self._keeps(s, enemy.species, mem),
-                                         reserve=self._reserve(s, enemy.species, mem),
-                                         pick=mem[W_PLAYER_SELECTED_MOVE])
-                self.intent = decide(self.catch_attempts)
-                # The ball limit alone gave the catch up when the same battle with no ball thrown would still try
-                # to catch. A run from a catch rule, the throw band's safety run or a long shot's, gives it up anyway.
-                probe = decide(0) if self.catch_attempts and not self.intent.catch else None
-                limit = probe is not None and probe.catch and probe.kind != 'run'
-                self.catch_watch.decided(s, self.intent, hunt_label(self.collection.project, enemy.species),
-                                         self.collection.refusal, kept=repeat == enemy.species, limit=limit,
-                                         roll=self.collection.refusal_roll, species=enemy.species)
-                self.intent_since = s.frame
-                if self.intent.defer:
-                    # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
-                    # new move, member or ball, and a hunt that came for it ends (planning.throws).
-                    self.collection.defer(s, enemy.species)
-                    project = self.collection.project
-                    if project and project.get('species') == enemy.species and kinds.rules(project['method']).own_balls:
-                        self.collection.abandon('Leave a catch nobody here can weaken for a new move, member or ball',
-                                                stand_down=False)
-            self.mode = f"battle: {self.intent.kind}"
-            self.reason = self.intent.reason
-            return self._battle_shortcut(s, me, enemy)
-        if kind in ("moves", "item_moves", "pause", "item_action", "quantity"):
-            # Core shortcuts open these menus themselves. One left open is closed before the next request.
-            return tap("b")
-        if kind == "party":
-            project = self.collection.project
-            if (not s.in_battle and self.goal.key == 'collect_trade' and project
-                    and s.map == project['map'] and self.intent is None):
-                from ..trade.preferences import identity
-                partner = self.collection.trade_candidate(s, project)
-                target = partner.get('party_index') if partner else None
-                if target is None:
-                    return tap('b')
-                actions = self._select(scr, target)
-                if actions[0].button == 'a':
-                    self.pending_trade_key = identity(asdict(s.party[target]))
-                return actions
-            if not s.in_battle:
-                return tap("b")
-            # A partner that can hurt the foe comes before one that cannot, then the most HP.
-            foe = read_battler(mem, W_ENEMY_MON)
-            alive = [(hurts(p, foe), p.hp, i) for i, p in enumerate(s.party) if p.hp and i != active]
-            if not alive and s.party and s.party[active].hp:
-                # The last partner standing cannot switch to itself. The game answers
-                # "is already out!" and reopens this menu, so close it and fight on.
-                self.reason = "No other partner can battle, so keep fighting"
-                self.intent = None
-                return tap("b")
-            target = max(alive)[2] if alive else active
-            actions = self._start_shortcut(s, SwitchPokemon(target), ('switch', target, self.battle_key, self.turns),
-                                           'Replace the fainted active Pokémon')
-            if actions:
-                self.last_switch_turn = self.turns
-                return actions
-            # The game cannot leave a forced switch with B, so pick the partner by hand when Core declines.
-            return self._select(scr, target)
-        if kind == "party_action":
-            # Only the forced-switch fallback above reaches this menu, where SWITCH is the first entry.
-            return self._select(scr, 0) if s.in_battle else tap("b")
-        if kind == 'shop':
-            self.menu_context = 'shop'
-            self.intent = None
-            return self._menu_decision(self.shop.step(s, self.goal.key, self.collection.project), s)
-        if kind == "elevator":
-            target = {"B4F": 2, "B2F": 1}.get(self.elevator_floor, 0)
-            if scr.menu_index + scr.scroll == target:
-                self.elevator_exit = True
-            return self._select(scr, target, scroll=True)
-        if kind == "vending":
-            return self._select(scr, 0) if self.goal.key == "guard_drink" else tap("b")
-        if kind == 'reading':
-            # Nothing the run wants is in these pages. A random A press while recovering opens one.
-            self.reason = 'Close the reading menu'
-            return tap('b')
-        if kind == "list":
-            if self.goal.key == 'collect_fossil' and self.menu_context != 'shop':
-                fossils = [item for item in ('DOME_FOSSIL','HELIX_FOSSIL','OLD_AMBER') if dict(s.items).get(ITEMS[item])]
-                desired = self.collection.project.get('item') if self.collection.project else None
-                return self._select(scr,fossils.index(desired) if desired in fossils else 0,scroll=True)
-            return tap("b")
-        if kind in ('pc_root', 'change_box', 'pc'):
-            self.menu_context = 'pc'
-            return self._menu_decision(self.pc.step(s, scr, kind, self.goal.key,
-                                                  self.collection.project, self._preferences(), self.collection), s)
-        if kind == "dialogue":
-            if self.intent and self.intent.kind == "fight" and ("DISABLED" in text or "NO PP" in text):
-                self.intent = None
-            if self.goal.key.startswith('collect_') or self.collection.completed_champion and s.map in LEAGUE:
-                self.reason = 'Advance the collection interaction'
-                return tap('a',6,24)
-            self.reason = "Advance dialogue and wait for the next decision"
-            accepting = scr.shop or any(row.strip("? ") == "HEAL" for row in scr.rows)
-            return tap("a" if accepting or self.shop.selling or self.intent or s.in_battle or s.playtime_seconds == 0 or "EVOLV" in text or "WHAT?" in text else "b", 6, 24)
+        if kind in SCREENS:
+            return SCREENS[kind](self, s, scr, kind, mem)
         if s.in_battle:
             return wait()
         if not s.started or (s.playtime_seconds == 0 and not s.party):
             return tap("a", 6, 24)
         return self._overworld(s, mem)
+
+    def _forget_battle(self):
+        self.used_status.clear()
+        self.catch_attempts = 0
+        self.flee_tries, self.fleeing = 0, False
+        self.reserve_refused = False
+
+    def _on_yes_no(self, s, scr, kind, mem):
+        text = ScreenText(scr.text.upper())
+        decision = self.pc.confirmation(s, scr, text, self.goal.key, self.collection.project,
+                                        self._preferences(), self.menu_context, self.collection)
+        if decision is not None:
+            return self._menu_decision(decision, s)
+        if self.goal.key == 'collect_trade' and getattr(self, 'pending_trade_key', None):
+            if self._preferences().get(self.pending_trade_key, {}).get('state') in ('locked', 'offered'):
+                return self._select(scr, 1)
+        if "CHANGE" in text and "MON" in text:
+            return self._select(scr, 1)
+        if "ABANDON" in text or "STOP LEARNING" in text:
+            return self._select(scr, 0)
+        if "DELETE" in text or "FORGET" in text or "LEARN" in text:
+            slot = self._forgotten_slot(s, mem)
+            return self._learn(s, slot) or self._select(scr, 0 if slot is not None else 1)
+        return self._select(scr, 0)
+
+    def _on_learn_move(self, s, scr, kind, mem):
+        slot = self._forgotten_slot(s, mem)
+        self.reason = "Keep useful coverage and protect HM moves"
+        return self._learn(s, slot) or (tap("b") if slot is None else self._select(scr, slot))
+
+    @staticmethod
+    def _forgotten_slot(s, mem):
+        """The move the learner gives up for the new one, or None to keep its moves."""
+        learner = min(mem[W_WHICH_POKEMON], max(0, len(s.party) - 1))
+        return replacement_slot(s.party[learner], mem[W_MOVE_NUM]) if s.party else None
+
+    def _on_prize(self, s, scr, kind, mem):
+        return self._select(scr, 2) if self.goal.key == 'collect_prize' else tap('b')
+
+    def _on_heal(self, s, scr, kind, mem):
+        self.reason = "Restore the whole party at the Pokémon Center"
+        return self._select(scr, 0)
+
+    def _on_safari(self, s, scr, kind, mem):
+        missing = SPECIES.get(s.enemy_species, {}).get('dex') not in s.owned
+        targeted = self.collection.repeat_target(s.enemy_species, s.map, s, enemy_dvs(mem),
+                                                 self.catch_rating(s), self.goal_watch) == s.enemy_species
+        self.catch_watch.target_refused(s, hunt_label(self.collection.project, s.enemy_species),
+                                        self.collection.refusal, self.collection.refusal_roll)
+        if targeted and s.can_catch:
+            self.catch_watch.target_kept(s)
+        own_rule = s.enemy_shiny or missing
+        if s.can_catch and (own_rule and self._reserve(s, s.enemy_species, mem)() or targeted
+                            or useful_capture(s, s.enemy_species, s.enemy_level, keeps=self._keeps(s, s.enemy_species, mem))):
+            self.reason = "Use Safari Balls in the Safari Zone"
+            return tap("left") if scr.top_x != 1 else self._select(scr, 0)
+        self.reason = ('Leave the encounter because the party and active box are full' if not s.can_catch
+                       else 'Leave the encounter because the last free slot is kept for a better copy' if own_rule
+                       else 'Leave an unnecessary duplicate already covered by the collection')
+        return tap('right') if scr.top_x != 13 else self._select(scr, 1)
+
+    def _on_battle(self, s, scr, kind, mem):
+        me, enemy = read_battler(mem, W_BATTLE_MON), read_battler(mem, W_ENEMY_MON)
+        if s.in_battle == 1 and not s.enemy_shiny and SPECIES.get(enemy.species, {}).get('dex') in getattr(self.collection, 'closed_legendaries', ()):
+            self.reason = 'This legendary return was already caught. Wait for the next walking milestone'
+            return self._run(s) or self._fight(s, me, enemy)
+        key = (s.enemy_species, s.enemy_level, enemy.max_hp)
+        if key != self.battle_key:
+            self._forget_battle()
+            self.battle_key = key
+        if self.last_kind not in ("battle", None):
+            self.intent = None
+            self.turns += 1
+        if self.intent and self.intent.kind == "fight" and not me.pp[self.intent.index]:
+            self.intent = None
+        if self.intent is None:
+            if self.fleeing:
+                # The battle menu came back after a stance run, so the escape failed.
+                self.fleeing = False
+                self.flee_tries += 1
+                self.flees['failures'] += 1
+            self._choose_turn(s, me, enemy, mem)
+        self.mode = f"battle: {self.intent.kind}"
+        self.reason = self.intent.reason
+        return self._battle_shortcut(s, me, enemy)
+
+    def _choose_turn(self, s, me, enemy, mem):
+        """Set the intent for this turn (choose_battle), and note what it means for a catch."""
+        project = self.collection.project
+        repeat = self.collection.repeat_target(enemy.species, s.map, s, enemy_dvs(mem),
+                                               self.catch_rating(s), self.goal_watch)
+        decide = partial(choose_battle, s, me, enemy, self._active(s, mem), self.used_status,
+                         self.turns - self.last_switch_turn >= 3,
+                         required_move={'catch_cut': 15, 'catch_surf': 57, 'catch_strength': 70}.get(self.goal.key),
+                         collect_missing=True,
+                         capture_species=project['species'] if legendary_project(project) else None,
+                         repeat_species=repeat,
+                         training_index=self.collection.trainee(s, project) if project and project['method'] == 'train' else None,
+                         kind=getattr(self.goal, 'kind', STORY), flee_tries=self.flee_tries,
+                         keeps=self._keeps(s, enemy.species, mem), reserve=self._reserve(s, enemy.species, mem),
+                         pick=mem[W_PLAYER_SELECTED_MOVE])
+        self.intent = decide(catch_attempts=self.catch_attempts)
+        # The ball limit alone gave the catch up when the same battle with no ball thrown would still try
+        # to catch. A run from a catch rule, the throw band's safety run or a long shot's, gives it up anyway.
+        probe = decide(catch_attempts=0) if self.catch_attempts and not self.intent.catch else None
+        limit = probe is not None and probe.catch and probe.kind != 'run'
+        self.catch_watch.decided(s, self.intent, hunt_label(project, enemy.species),
+                                 self.collection.refusal, kept=repeat == enemy.species, limit=limit,
+                                 roll=self.collection.refusal_roll, species=enemy.species)
+        self.intent_since = s.frame
+        if self.intent.defer:
+            # Nobody here can weaken a catch under 1 in 10 a throw, so its species waits for a
+            # new move, member or ball, and a hunt that came for it ends (planning.throws).
+            self.collection.defer(s, enemy.species)
+            if project and project.get('species') == enemy.species and kinds.rules(project['method']).own_balls:
+                self.collection.abandon('Leave a catch nobody here can weaken for a new move, member or ball',
+                                        stand_down=False)
+
+    @staticmethod
+    def _active(s, mem):
+        """The party index of the Pokémon that is out."""
+        return min(mem[W_PLAYER_MON_NUMBER], max(0, len(s.party) - 1))
+
+    def _close_menu(self, s, scr, kind, mem):
+        """Core shortcuts open these menus themselves. One left open is closed before the next request."""
+        return tap("b")
+
+    def _on_party(self, s, scr, kind, mem):
+        if s.in_battle:
+            return self._replace_fainted(s, scr, mem)
+        project = self.collection.project
+        if self.goal.key != 'collect_trade' or not project or s.map != project['map'] or self.intent is not None:
+            return tap("b")
+        from ..trade.preferences import identity
+        partner = self.collection.trade_candidate(s, project)
+        target = partner.get('party_index') if partner else None
+        if target is None:
+            return tap('b')
+        actions = self._select(scr, target)
+        if actions[0].button == 'a':
+            self.pending_trade_key = identity(asdict(s.party[target]))
+        return actions
+
+    def _replace_fainted(self, s, scr, mem):
+        # A partner that can hurt the foe comes before one that cannot, then the most HP.
+        foe, active = read_battler(mem, W_ENEMY_MON), self._active(s, mem)
+        alive = [(hurts(p, foe), p.hp, i) for i, p in enumerate(s.party) if p.hp and i != active]
+        if not alive and s.party and s.party[active].hp:
+            # The last partner standing cannot switch to itself. The game answers
+            # "is already out!" and reopens this menu, so close it and fight on.
+            self.reason = "No other partner can battle, so keep fighting"
+            self.intent = None
+            return tap("b")
+        target = max(alive)[2] if alive else active
+        actions = self._start_shortcut(s, SwitchPokemon(target), ('switch', target, self.battle_key, self.turns),
+                                       'Replace the fainted active Pokémon')
+        if actions:
+            self.last_switch_turn = self.turns
+            return actions
+        # The game cannot leave a forced switch with B, so pick the partner by hand when Core declines.
+        return self._select(scr, target)
+
+    def _on_party_action(self, s, scr, kind, mem):
+        """Only the forced switch of _replace_fainted reaches this menu, where SWITCH is the first entry."""
+        return self._select(scr, 0) if s.in_battle else tap("b")
+
+    def _on_shop(self, s, scr, kind, mem):
+        self.menu_context = 'shop'
+        self.intent = None
+        return self._menu_decision(self.shop.step(s, self.goal.key, self.collection.project), s)
+
+    def _on_elevator(self, s, scr, kind, mem):
+        target = {"B4F": 2, "B2F": 1}.get(self.elevator_floor, 0)
+        if scr.menu_index + scr.scroll == target:
+            self.elevator_exit = True
+        return self._select(scr, target, scroll=True)
+
+    def _on_vending(self, s, scr, kind, mem):
+        return self._select(scr, 0) if self.goal.key == "guard_drink" else tap("b")
+
+    def _on_reading(self, s, scr, kind, mem):
+        """Nothing the run wants is in these pages. A random A press while recovering opens one."""
+        self.reason = 'Close the reading menu'
+        return tap('b')
+
+    def _on_list(self, s, scr, kind, mem):
+        if self.goal.key != 'collect_fossil' or self.menu_context == 'shop':
+            return tap("b")
+        fossils = [item for item in ('DOME_FOSSIL', 'HELIX_FOSSIL', 'OLD_AMBER') if dict(s.items).get(ITEMS[item])]
+        desired = self.collection.project.get('item') if self.collection.project else None
+        return self._select(scr, fossils.index(desired) if desired in fossils else 0, scroll=True)
+
+    def _on_pc(self, s, scr, kind, mem):
+        self.menu_context = 'pc'
+        return self._menu_decision(self.pc.step(s, scr, kind, self.goal.key, self.collection.project,
+                                                self._preferences(), self.collection), s)
+
+    def _on_dialogue(self, s, scr, kind, mem):
+        text = ScreenText(scr.text.upper())
+        if self.intent and self.intent.kind == "fight" and ("DISABLED" in text or "NO PP" in text):
+            self.intent = None
+        if self.goal.key.startswith('collect_') or self.collection.completed_champion and s.map in LEAGUE:
+            self.reason = 'Advance the collection interaction'
+            return tap('a', 6, 24)
+        self.reason = "Advance dialogue and wait for the next decision"
+        accepting = scr.shop or any(row.strip("? ") == "HEAL" for row in scr.rows)
+        return tap("a" if accepting or self.shop.selling or self.intent or s.in_battle or s.playtime_seconds == 0 or "EVOLV" in text or "WHAT?" in text else "b", 6, 24)
 
     def note_boss_loss(self, s):
         """Remember the best fighter level that lost to the boss the goal names, which raises its bar.
@@ -2495,3 +2522,16 @@ class StrategicPolicy(Policy):
                 self.nav.blocked[(pos, button)] = s.frame + 600 * self.failures[key]
                 self.nav.path.clear()
         self.reason = message
+
+
+# What answers each kind of screen (Screen.kind). No row means no screen is open.
+SCREENS = {
+    'yes_no': StrategicPolicy._on_yes_no, 'prize': StrategicPolicy._on_prize, 'heal': StrategicPolicy._on_heal,
+    'learn_move': StrategicPolicy._on_learn_move, 'safari': StrategicPolicy._on_safari,
+    'battle': StrategicPolicy._on_battle, 'party': StrategicPolicy._on_party,
+    'party_action': StrategicPolicy._on_party_action, 'shop': StrategicPolicy._on_shop,
+    'elevator': StrategicPolicy._on_elevator, 'vending': StrategicPolicy._on_vending,
+    'reading': StrategicPolicy._on_reading, 'list': StrategicPolicy._on_list, 'dialogue': StrategicPolicy._on_dialogue,
+    **dict.fromkeys(('pc_root', 'change_box', 'pc'), StrategicPolicy._on_pc),
+    **dict.fromkeys(('moves', 'item_moves', 'pause', 'item_action', 'quantity'), StrategicPolicy._close_menu),
+}
