@@ -265,7 +265,7 @@ def test_a_refactor_passes_only_when_every_rung_plays_the_same(fake_run, monkeyp
     code, posted, report = fake_run(0, JUNIT, SLOW_JUNIT, '--same-play')
     assert code == (problem is not None) and report['passed'] == (problem is None)
     assert posted == [('pending', 'comparing the play with bbbbbbb'),
-                      ('failure', problem) if problem else ('success', 'same play on 8 rungs, 2 slow tests passed')]
+                      ('failure', problem) if problem else ('success', 'same play on 9 rungs, 2 slow tests passed')]
     assert report['base'] == base and report['gate_exit'] is None and report['replays'] == {}
     assert report['same_play'] == {rung: exits.get(rung, 0) for rung in preflight.SAME_PLAY}
     for command in asked:

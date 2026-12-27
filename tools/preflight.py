@@ -39,12 +39,15 @@ REPLAY = 'test_the_player_gets_going_again'
 GATE_TIMEOUT = '30m'
 REPLAY_MINUTES = 40
 SLOW_TIMEOUT = '20m'
-# Free memory in MB each part waits for in the load gate. Their peaks were 1,035 MB and 2,954 MB.
+# Free memory in MB each part waits for in the load gate. The peaks were 1,035 MB for the gate, 2,954 MB for the replays
+# and 2,271 MB for a refactor's rungs and slow set.
 GATE_MEMORY = '2000'
 REPLAY_MEMORY = '4000'
-# What a refactor plays before and after: the story and the postgame of both generations, on all six games.
-SAME_PLAY = ('red/badges_2', 'blue/badges_6', 'gold/badges_4', 'silver/badges_6', 'red-deep/post_game',
+# What a refactor plays before and after: the story and the postgame of both generations, on all six games. With both heal
+# lines 5 points higher, only blue/badges_4 and yellow/badges_4 of 15 Gen I rungs played differently.
+SAME_PLAY = ('red/badges_2', 'blue/badges_4', 'yellow/badges_4', 'gold/badges_4', 'silver/badges_6', 'red-deep/post_game',
              'yellow-deep/post_game', 'gold-deep/post_game', 'crystal-deep/post_game')
+SAME_PLAY_MEMORY = '3000'
 SAME_PLAY_TIMEOUT = '10m'
 CARTRIDGES = {'ROM_PATH': 'red.gb', 'BLUE_ROM_PATH': 'blue.gb', 'YELLOW_ROM_PATH': 'yellow.gb'}
 
@@ -241,7 +244,7 @@ def start_of_branch(sha):
 
 def run_same_play(roms, env, base, sha):
     """Plays each SAME_PLAY rung at both commits under the heavy load gate. Returns each rung's exit code."""
-    env = {'POKESIM_LOAD_GATE_MEMORY': GATE_MEMORY, **env}
+    env = {'POKESIM_LOAD_GATE_MEMORY': SAME_PLAY_MEMORY, **env}
     found = {}
     for rung in SAME_PLAY:
         command = ['timeout', SAME_PLAY_TIMEOUT, 'sh', str(ROOT / 'tools' / 'load_gate.sh'), 'heavy', sys.executable, '-m',
