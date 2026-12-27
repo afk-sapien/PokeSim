@@ -41,6 +41,9 @@ container is removed at the end, and its log stays in the work folder beside the
 names the commit and the image id the tag has now. tools/deploy_host.sh runs it with no dependencies and
 refuses the deploy when the host's compose.yaml has another sha256.
 
+A commit with the git tree of one that passed a trial this long under a day ago, such as the merge of the
+head that played, is built and takes over that report. It does not play again.
+
 `clean` removes the work folders the commit's smoke and trial reports name, and keeps the reports, the
 cold backup and the smoke's inputs. tools/deploy_host.sh runs it once the new image is healthy on the host.
 """
@@ -295,6 +298,24 @@ def _under_heavy_gate(args):
     return subprocess.run(command, check=False).returncode
 
 
+def took_over(args):
+    """Build the commit and give it the passing report of one with its git tree that played this long under a day
+    ago. False when there is none, so the commit plays its own trial."""
+    sha = git('rev-parse', '--verify', f'{args.candidate}^{{commit}}').strip()
+    twin = same_tree_report(reports_dir(), sha)
+    report = _read(reports_dir() / f'{twin}.json') if twin else None
+    if (not report or time.time() - float(report.get('finished') or 0) > MAX_AGE_SECONDS
+            or report.get('seconds', 0) < args.minutes * 60):
+        return False
+    tag, version, schema = image_tag(sha)
+    # The work folder stays the twin's, so this report names none.
+    report.update(commit=sha, tag=tag, image_id=build(sha, tag, version, schema), work=None, same_tree_as=twin)
+    (reports_dir() / f'{sha}.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print(f'image trial: passed, {twin[:7]} has the same tree and played {report["seconds"] // 60} minutes',
+          file=sys.stderr)
+    return True
+
+
 def run(args):
     gated = _under_heavy_gate(args)
     if gated is not None:
@@ -507,6 +528,8 @@ def main(argv=None):
     cleaning.add_argument('tag', help='the image that removes them')
     args = parser.parse_args(argv)
     args.argv = argv
+    if args.command == 'run' and took_over(args):
+        return 0
     return {'run': run, 'check': check, 'clean': clean}[args.command](args)
 
 

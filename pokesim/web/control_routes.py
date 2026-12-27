@@ -95,7 +95,7 @@ class Controls:
         elif c.action == "pin_goal":
             return {"ok": True, "pin": self.pin_goal(c.value)}
         elif c.action == "unpin_goal":
-            self.emu.call(self.emu.unpin_goal, timeout=10)
+            self.ask_about_goal(self.emu.unpin_goal)
         else:
             raise HTTPException(400, "unknown action")
         if isinstance(reason, str):
@@ -152,10 +152,13 @@ class Controls:
     def pin_goal(self, key):
         if not isinstance(key, str) or not key.strip():
             raise HTTPException(400, "Choose a goal from the list")
+        return self.ask_about_goal(lambda: self.emu.pin_goal(key))
+
+    def ask_about_goal(self, change):
         try:
-            return self.emu.call(lambda: self.emu.pin_goal(key), timeout=10)
+            return self.emu.call(change, timeout=10)
         except (ValueError, RuntimeError, TimeoutError) as error:
-            raise HTTPException(409, str(error)) from error
+            raise HTTPException(409, str(error) or 'The game is busy. Try again in a moment.') from error
 
 
 def exporter(game, name):
