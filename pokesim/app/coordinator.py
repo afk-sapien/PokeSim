@@ -322,6 +322,86 @@ def end_cable_worker(process):
             log.warning('A cable worker is still running after it was killed')
 
 
+class TradePass:
+    """What one pass of the automatic trader knows of the adventures and their past trades."""
+
+    def __init__(self, registry, history):
+        self.history = history
+        # When each adventure last took part in a trade.
+        self.last = {}
+        for row in history:
+            for aid in row['plan']['participants']:
+                self.last[aid] = max(self.last.get(aid, 0), row['updated_at'])
+        self.games = sorted(registry.adventures(), key=lambda game: (self.last.get(game['id'], 0), game['id']))
+        self.campaigns = {game['id']: game['campaign_id'] for game in self.games}
+        self.owners = {game['id']: game.get('owner_id') for game in self.games}
+        self.visits = registry.completed_trade_visits()
+        self.pairs = recent_pairs(history, time.time())
+        self.recent_species = self._recent_species()
+        # Each adventure's trading switches, and the pairs whose sessions keep failing.
+        self.settings, self.apart = {}, set()
+
+    def _recent_species(self):
+        """How often each adventure traded each species in its last eight trades, by adventure and dex number."""
+        species, trades = Counter(), Counter()
+        for row in sorted(self.history, key=lambda item: item['updated_at'], reverse=True):
+            if row['phase'] != 'completed' or row['decision'] != 'COMMIT':
+                continue
+            plan = row['plan']
+            display = (row.get('result') or {}).get('display', {})
+            offers = plan.get('display_offers', {})
+            for aid in plan['participants']:
+                if plan.get('campaign_ids', {}).get(aid) != self.campaigns.get(aid) or trades[aid] >= 8:
+                    continue
+                trades[aid] += 1
+                peer = next(other for other in plan['participants'] if other != aid)
+                details = display.get(aid) or {}
+                traded = {(details.get('sent') or offers.get(aid) or {}).get('dex'),
+                          (details.get('received') or offers.get(peer) or {}).get('dex')}
+                species.update((aid, dex) for dex in traded if dex is not None)
+        return species
+
+    def linked(self):
+        """The adventures that can take part in a trade now."""
+        return [game['id'] for game in self.games
+                if game['state'] == 'running' and game['desired_state'] == 'running' and not game['archived']
+                and game['version'] in LINKABLE and not (game.get('provenance') or {}).get('trading_blocked')]
+
+    def paired(self, left_id, right_id):
+        """Adventures of two different people trade automatically only when both owners opted in, and two whose
+        sessions keep failing wait, so neither counts the other's offers as supply."""
+        left, right = self.settings[left_id], self.settings[right_id]
+        return (frozenset((left_id, right_id)) not in self.apart and left['enabled'] and right['enabled']
+                and (self.owners[left_id] == self.owners[right_id]
+                     or left['across_owners'] and right['across_owners']))
+
+    def repeats(self, left_id, right_id, give, take, theirs, mine, refused):
+        """Whether the exchange only does again what a recent one did or a partner refused. A newly available
+        Pokédex entry, worth 100, always justifies it. ``refused`` holds each species a game would release."""
+        # Do not circulate the same individual for repeat quality gains.
+        if (visited(self.visits, left_id, self.campaigns[left_id], take.get('trade_key')) and mine < 100
+                or visited(self.visits, right_id, self.campaigns[right_id], give.get('trade_key')) and theirs < 100):
+            return True
+        # Nor trade the same two species again soon, unless one completes a Pokédex entry.
+        if mine < 100 and theirs < 100 and pair_key(left_id, right_id, give, take) in self.pairs:
+            return True
+        # Nor offer a game a species it said it would release, whatever its partner gains.
+        return (mine < 100 and (left_id, arrived(take)) in refused
+                or theirs < 100 and (right_id, arrived(give)) in refused)
+
+    def rank(self, left_id, right_id, give, take, theirs, mine):
+        """The sort key of an exchange, the best one highest."""
+        repetition = sum(self.recent_species[aid, dex] for aid, dex in {
+            (left_id, give.get('dex')), (left_id, take.get('arrived_dex', take.get('dex'))),
+            (right_id, take.get('dex')), (right_id, give.get('arrived_dex', give.get('dex')))})
+        # Pokémon the owners set to Prefer to trade come first.
+        first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
+        return (first, mine + theirs, bool(mine and theirs), -repetition,
+                -max(self.last.get(left_id, 0), self.last.get(right_id, 0)),
+                -(give.get('level', 0) + take.get('level', 0)),
+                give.get('trade_key') or '', take.get('trade_key') or '')
+
+
 class Coordinator:
     def __init__(self, manager):
         self.manager = manager
@@ -1287,17 +1367,7 @@ class Coordinator:
             return None
         pending = self.registry.transactions(unresolved=True)
         if pending:
-            if pending[0]['phase'] != 'recovering':
-                return None
-            if time.monotonic() >= self.next_recovery_at:
-                tid = pending[0]['id']
-                self.next_recovery_at = time.monotonic() + self.recovery_delay(tid)
-                failures = self.recovery_failures.get(tid, 0)
-                self.last_message = ('Finishing an interrupted trade. Your progress is saved.' if failures < 3 else
-                                     'An interrupted trade is not finishing. Both adventures keep their saves, '
-                                     'and it will keep trying more slowly. Check the logs.')
-                return self.recover_one(tid)
-            return None
+            return self._retry_recovery(pending[0])
         if self.manual_waiting():
             last = self.drain_manual()
             if last is not None or not self.manual_waiting() or self.execution.locked() or self.registry.transactions(unresolved=True):
@@ -1305,98 +1375,80 @@ class Coordinator:
             # The next chosen trade waits for an adventure that is still held. Others may trade meanwhile.
         # A chosen trade that waits comes before any new automatic trade for its two adventures.
         chosen = self._manual_waiting_ids()
-        history = self.registry.transactions()
-        last = {}
-        for row in history:
-            for aid in row['plan']['participants']:
-                last[aid] = max(last.get(aid, 0), row['updated_at'])
-        inventories = []
-        blocked = {}
-        games = sorted(self.registry.adventures(), key=lambda game: (last.get(game['id'], 0), game['id']))
-        campaigns = {game['id']: game['campaign_id'] for game in games}
-        owners = {game['id']: game.get('owner_id') for game in games}
-        visits = self.registry.completed_trade_visits()
-        recent_species = Counter()
-        recent_games = Counter()
-        pairs = recent_pairs(history, time.time())
-        for row in sorted(history, key=lambda item: item['updated_at'], reverse=True):
-            if row['phase'] != 'completed' or row['decision'] != 'COMMIT':
-                continue
-            plan = row['plan']
-            display = (row.get('result') or {}).get('display', {})
-            for aid in plan['participants']:
-                if (plan.get('campaign_ids', {}).get(aid) != campaigns.get(aid)
-                        or recent_games[aid] >= 8):
-                    continue
-                recent_games[aid] += 1
-                peer = next(other for other in plan['participants'] if other != aid)
-                details = display.get(aid) or {}
-                offers = plan.get('display_offers', {})
-                species = {(details.get('sent') or offers.get(aid) or {}).get('dex'),
-                           (details.get('received') or offers.get(peer) or {}).get('dex')}
-                recent_species.update((aid, dex) for dex in species if dex is not None)
-        linked = [game['id'] for game in games
-                  if game['state'] == 'running' and game['desired_state'] == 'running' and not game['archived']
-                  and game['version'] in LINKABLE and not (game.get('provenance') or {}).get('trading_blocked')]
-
-        def read(aid):
-            try:
-                return self.inventory(aid)
-            except (RuntimeError, OSError):
-                return None
-        for aid, inventory in zip(linked, together(read, linked)):
-            if inventory is None:
-                continue
-            blocked[aid] = inventory.get('trade_blocked') or ''
-            if not inventory.get('holding'):
-                inventories.append((aid, inventory))
-        self.trade_blocked = blocked
+        this = TradePass(self.registry, self.registry.transactions())
+        inventories = self._read_inventories(this.linked())
         # Auto trading switched off stops only automatic trades. The game still counts towards
         # what the others are asked to collect, and hand-picked trades still reach it.
-        settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
-
-        apart = self.pairs_apart(aid for aid, _ in inventories)
-
-        def paired(left_id, right_id):
-            # Adventures of two different people trade automatically only when both owners opted in,
-            # and two whose sessions keep failing wait, so neither counts the other's offers as supply.
-            return (frozenset((left_id, right_id)) not in apart
-                    and settings[left_id]['enabled'] and settings[right_id]['enabled']
-                    and (owners[left_id] == owners[right_id]
-                         or settings[left_id]['across_owners'] and settings[right_id]['across_owners']))
-        reserved = self.hand_picked_keys()
-        # Automatic trading stops picking a Pokémon whose trades keep failing the same way.
-        reserved = reserved | set(failure_backoff(history))
-        # A stalled game whose trade just ran out its travel deadline waits until the flag clears or
-        # two hours pass. Live, a game stuck in a battle that never ended was picked for three trades
-        # in under an hour, and each one ran out its travel deadline. A trade the owner chooses still runs.
-        late = travel_failures(history)
-        reserved = reserved | {(game['id'], WHOLE_GAME) for game in games if stalled(game) and game['id'] in late}
-        # And one whose offer vanished before its exchange began. No exchange is recorded for it,
-        # so the history above never sees it, and the same pick used to fail every time it scored best.
+        this.settings = trade_settings.many(self.registry, [aid for aid, _ in inventories])
+        this.apart = self.pairs_apart(aid for aid, _ in inventories)
         now = time.monotonic()
-        self.ineligible = {side: until for side, until in self.ineligible.items() if until > now}
-        reserved = reserved | set(self.ineligible)
+        reserved = self._held_back(this, now)
         # A game whose every offer waits, as after its trades kept running out their travel deadline,
         # cannot take what the others collect for it. Live, a postgame Gold run spent two game hours
         # catching the same species for a stuck Red that never traded, and each copy left in a trade
         # with another game instead.
         inventories = [self._auto_offers(aid, inv, reserved) for aid, inv in inventories]
-        self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, paired)
+        self._refresh_collection_demand(inventories, {aid for aid, key in reserved if key == WHOLE_GAME}, this.paired)
         self.refused_species = {side: until for side, until in self.refused_species.items() if until > now}
-        refused = self.refused_species
         waiting = {aid for entry in self._manual_entries() if entry['state'] in MANUAL_WAITING
                    for aid in (entry['left_id'], entry['right_id'])}
         inventories = [(aid, inv) for aid, inv in inventories
-                       if settings[aid]['enabled'] and time.time() - last.get(aid, 0) >= COOLDOWN_SECONDS
+                       if this.settings[aid]['enabled'] and time.time() - this.last.get(aid, 0) >= COOLDOWN_SECONDS
                        and aid not in waiting]
+        candidates = self._score_exchanges(this, inventories)
+        if candidates and self._manual_waiting_ids() - chosen:
+            # A trade the owner chose arrived while automatic candidates were scored.
+            return self.drain_manual()
+        candidates = self._kept_candidates(sorted(candidates, key=lambda item: item[0], reverse=True), now)
+        if candidates:
+            return self._start_automatic(this, candidates[0])
+        self.last_message = 'Your adventures are playing. They will trade when a useful exchange is ready.'
+        return None
+
+    def _retry_recovery(self, row):
+        """Try an interrupted trade again once its wait is over."""
+        if row['phase'] != 'recovering' or time.monotonic() < self.next_recovery_at:
+            return None
+        tid = row['id']
+        self.next_recovery_at = time.monotonic() + self.recovery_delay(tid)
+        self.last_message = ('Finishing an interrupted trade. Your progress is saved.'
+                             if self.recovery_failures.get(tid, 0) < 3 else
+                             'An interrupted trade is not finishing. Both adventures keep their saves, '
+                             'and it will keep trying more slowly. Check the logs.')
+        return self.recover_one(tid)
+
+    def _read_inventories(self, linked):
+        """(adventure, inventory) of each linked adventure that answers and holds no trade already."""
+        def read(aid):
+            try:
+                return self.inventory(aid)
+            except (RuntimeError, OSError):
+                return None
+        found = [(aid, inventory) for aid, inventory in zip(linked, together(read, linked)) if inventory is not None]
+        self.trade_blocked = {aid: inventory.get('trade_blocked') or '' for aid, inventory in found}
+        return [(aid, inventory) for aid, inventory in found if not inventory.get('holding')]
+
+    def _held_back(self, this, now):
+        """(adventure, trade key) of each Pokémon automatic trading leaves alone, WHOLE_GAME for all of a game's."""
+        # A stalled game whose trade just ran out its travel deadline waits until the flag clears or
+        # two hours pass. Live, a game stuck in a battle that never ended was picked for three trades
+        # in under an hour, and each one ran out its travel deadline. A trade the owner chooses still runs.
+        late = travel_failures(this.history)
+        # A Pokémon whose offer vanished before its exchange began waits too. No exchange is recorded for it,
+        # so the history never shows it, and the same pick used to fail every time it scored best.
+        self.ineligible = {side: until for side, until in self.ineligible.items() if until > now}
+        return (self.hand_picked_keys() | set(failure_backoff(this.history)) | set(self.ineligible)
+                | {(game['id'], WHOLE_GAME) for game in this.games if stalled(game) and game['id'] in late})
+
+    def _score_exchanges(self, this, inventories):
+        """Every exchange worth making between two of the adventures, with its rank first."""
         candidates = []
         # Each gain rates an offer's line of a PC (trade/worth.py), so read each PC once per pass and
         # score every offer once per pair rather than once per combination.
         receivers = {aid: Receiver(inv) for aid, inv in inventories}
         for index, (left_id, left) in enumerate(inventories):
             for right_id, right in inventories[index + 1:]:
-                if not paired(left_id, right_id):
+                if not this.paired(left_id, right_id):
                     continue
                 gives = [self._offer_for(offer, right) for offer in left.get('offers', [])]
                 takes = [self._offer_for(offer, left) for offer in right.get('offers', [])]
@@ -1404,67 +1456,38 @@ class Coordinator:
                 mine_by_take = [receivers[left_id].gain(take).points for take in takes]
                 self.pass_rated.update(side.get('cartridge_generation', 1) for side, offers in
                                        ((right, gives), (left, takes)) for _ in offers)
-                for give, theirs in zip(gives, theirs_by_give):
-                    for take, mine in zip(takes, mine_by_take):
-                        if not self._compatible_pair(left, right, give, take):
-                            continue
-                        if not mine + theirs or not self._last_copies_useful(give, take, mine, theirs):
-                            continue
-                        # Do not circulate the same individual for repeat quality gains.
-                        # A newly available Pokédex entry still justifies its return.
-                        if (visited(visits, left_id, campaigns[left_id], take.get('trade_key')) and mine < 100
-                                or visited(visits, right_id, campaigns[right_id], give.get('trade_key')) and theirs < 100):
-                            continue
-                        # Nor trade the same two species again soon, unless one completes a Pokédex entry.
-                        if mine < 100 and theirs < 100 and pair_key(left_id, right_id, give, take) in pairs:
-                            continue
-                        # Nor offer a game a species it said it would release, whatever its partner gains.
-                        if (mine < 100 and (left_id, arrived(take)) in refused
-                                or theirs < 100 and (right_id, arrived(give)) in refused):
-                            continue
-                        repetition = sum(recent_species[aid, dex] for aid, dex in {
-                            (left_id, give.get('dex')), (left_id, take.get('arrived_dex', take.get('dex'))),
-                            (right_id, take.get('dex')), (right_id, give.get('arrived_dex', give.get('dex')))})
-                        # Pokémon the owners set to Prefer to trade come first.
-                        first = sum(mon.get('trade_preference') == FIRST for mon in (give, take))
-                        rank = (first, mine + theirs, bool(mine and theirs), -repetition,
-                                -max(last.get(left_id, 0), last.get(right_id, 0)),
-                                -(give.get('level', 0) + take.get('level', 0)),
-                                give.get('trade_key') or '', take.get('trade_key') or '')
-                        candidates.append((rank, left_id, right_id, give['trade_key'], take['trade_key'],
-                                           (give, theirs), (take, mine)))
-        if candidates and self._manual_waiting_ids() - chosen:
-            # A trade the owner chose arrived while automatic candidates were scored.
-            return self.drain_manual()
-        candidates = self._kept_candidates(sorted(candidates, key=lambda item: item[0], reverse=True), now)
-        if candidates:
-            _, left_id, right_id, left_key, right_key, *_ = candidates[0]
-            pair = (left_id, right_id)
-            try:
-                row = self.propose({'left_id': left_id, 'right_id': right_id,
-                                    'left_key': left_key, 'right_key': right_key, 'request_id': identifier()},
-                                   owners={aid: owners[aid] for aid in pair},
-                                   across=all(settings[aid]['across_owners'] for aid in pair))
-            except Waiting as error:
-                # An owner or a trading switch changed during the scan. The next pass scores again.
-                log.info('Automatic trade skipped: %s', error)
-                return None
-            except Ineligible as error:
-                # Offers change while inventories are read (a release, a League visit), so this
-                # is expected now and then. The next pass picks something else.
-                self.ineligible[(error.aid, error.key)] = time.monotonic() + INELIGIBLE_SECONDS
-                log.info('Automatic trade skipped: Pokémon %s of adventure %s left its offers before the exchange',
-                         error.key, error.aid)
-                return None
-            except NoLongerUseful as error:
-                # The same rules passed on the inventories scored above. A catch or a trade since then
-                # can change a Pokédex or a last copy, and the next pass scores the fresh ones.
-                log.info('Automatic trade skipped: %s', error)
-                return None
-            self.last_message = 'A useful exchange is preparing at the Cable Club.'
-            return self.execute(row['id'])
-        self.last_message = 'Your adventures are playing. They will trade when a useful exchange is ready.'
-        return None
+                candidates += [
+                    (this.rank(left_id, right_id, give, take, theirs, mine), left_id, right_id,
+                     give['trade_key'], take['trade_key'], (give, theirs), (take, mine))
+                    for give, theirs in zip(gives, theirs_by_give) for take, mine in zip(takes, mine_by_take)
+                    if self._compatible_pair(left, right, give, take)
+                    and mine + theirs and self._last_copies_useful(give, take, mine, theirs)
+                    and not this.repeats(left_id, right_id, give, take, theirs, mine, self.refused_species)]
+        return candidates
+
+    def _start_automatic(self, this, candidate):
+        """Propose and run the exchange ``candidate`` (_score_exchanges). None when it no longer stands."""
+        _, left_id, right_id, left_key, right_key, *_ = candidate
+        pair = (left_id, right_id)
+        try:
+            row = self.propose({'left_id': left_id, 'right_id': right_id,
+                                'left_key': left_key, 'right_key': right_key, 'request_id': identifier()},
+                               owners={aid: this.owners[aid] for aid in pair},
+                               across=all(this.settings[aid]['across_owners'] for aid in pair))
+        except Ineligible as error:
+            # Offers change while inventories are read (a release, a League visit), so this
+            # is expected now and then. The next pass picks something else.
+            self.ineligible[(error.aid, error.key)] = time.monotonic() + INELIGIBLE_SECONDS
+            log.info('Automatic trade skipped: Pokémon %s of adventure %s left its offers before the exchange',
+                     error.key, error.aid)
+            return None
+        except (Waiting, NoLongerUseful) as error:
+            # An owner or a trading switch changed during the scan, or a catch or a trade since then changed a
+            # Pokédex or a last copy. The next pass scores the fresh inventories.
+            log.info('Automatic trade skipped: %s', error)
+            return None
+        self.last_message = 'A useful exchange is preparing at the Cable Club.'
+        return self.execute(row['id'])
 
     def _kept_candidates(self, candidates, now):
         """The candidates from the best down, after the best ones whose receiver would release what it gets.
