@@ -599,6 +599,20 @@ def test_web_refuses_an_unknown_or_missing_key_with_a_reason(web):
     assert game.pin is None
 
 
+@pytest.mark.parametrize('error', [TimeoutError(), RuntimeError('The adventure is stopped')])
+def test_web_answers_a_busy_or_stopped_game_with_a_reason(web, error):
+    client, game = web
+
+    def busy(*args, **kwargs):
+        raise error
+    game.call = game.still_frame = busy
+    for body in ({'action': 'pin_goal', 'value': 'hunt'}, {'action': 'unpin_goal'}):
+        response = client.post('/api/control', json=body)
+        assert response.status_code == 409 and response.json()['detail']
+    response = client.get('/frame.jpg')
+    assert response.status_code == 503 and response.json()['detail']
+
+
 def test_web_view_only_cannot_read_or_set_goals(web, monkeypatch):
     client, game = web
     monkeypatch.setattr(config, 'VIEWER_ONLY', True)

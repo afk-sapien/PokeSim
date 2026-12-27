@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
-from fastapi import Query
+from fastapi import HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 
 from .. import config
@@ -115,8 +115,11 @@ def install(app, game):
     def frame():
         # The library thumbnail polls this, so skip blank transition frames where the game keeps them.
         still = getattr(emu, 'still_frame', None)
-        return Response(still() if callable(still) else emu.current_frame(), media_type="image/png",
-                        headers={"Cache-Control": "no-store"})
+        try:
+            picture = still() if callable(still) else emu.current_frame()
+        except (TimeoutError, RuntimeError) as error:
+            raise HTTPException(503, 'The game is busy. Try again in a moment.') from error
+        return Response(picture, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     frame_bell = FrameBell(emu)
 
