@@ -319,25 +319,6 @@ def catch_worth(policy, snapshot, dex, level=5, dvs=None, gift=False, boxed=0, r
                          story=bool(dvs) and not getattr(snapshot, 'hall_of_fame_count', 0))
 
 
-def keeps_worst_copy(policy, snapshot, dex):
-    """Whether the battle's catch rule (keeps_another) keeps the worst wild ``dex`` a hunt may meet
-    (pcvalue.WORST_WILD). A hunt for a copy a linked adventure lacks is wanted only while it does
-    (collection.hunt_wanted), so its battles keep every copy they meet. The Pokédex hunt asks hunt_wanted
-    at each decision, so a running hunt ends at the first decision the test says no. Gen I's
-    Collection.keeps_worst_copy is the same test. A room test the hunt asked before let it open with
-    six in the party and one free box slot, where the battle keeps only an upgrade.
-
-    The PC is rated once the hunt's own trip has boxed what peer_store boxes, its trainee included,
-    since a picked hunt drops the training. Counted before, a Gold run withdrew a Kakuna to train, which
-    freed the slot the hunt needed, so the hunt was picked, boxed the Kakuna and lost the slot again.
-    Training and the hunt took turns every minute for nearly three hours.
-
-    The answers are kept in the facts, by species, while the rating, the slots, the open box, the
-    Pokédex and the Hall of Fame mark hold (hunt_keeps). pc_rated hands back the same rated list until
-    rating_key changes, and nothing writes its rows."""
-    return hunt_keeps(policy, snapshot)(dex)
-
-
 # Not measured: a set floor until a hunt's price weighs the chance its catch is kept. A hunt whose
 # battle keeps fewer of the copies it meets is not opened (collection.hunt_refused).
 REFUSED_BELOW = 0.01
@@ -351,16 +332,19 @@ def keeps_share(policy, snapshot, dex, share=REFUSED_BELOW):
 
     The catch rule keeps a copy, a shiny aside, when it is at least as rare as one bar the PC sets. Counted
     over all 65,536 rolls in five PC states, no other copy was kept. So one copy answers for the share:
-    the commonest among the rarest ``share`` (rarity.roll_within), rated as keeps_worst_copy rates the
+    the commonest among the rarest ``share`` (rarity.roll_within), rated as hunt_keeps rates the
     worst, and its answers are kept in the facts on the same inputs."""
     return hunt_keeps(policy, snapshot)(dex, share)
 
 
 def hunt_keeps(policy, snapshot):
-    """keeps_worst_copy as a test of the species, and keeps_share with a ``share``, for every ask of one
-    hunt scan (collection.hunt_wanted). The PC inputs are worked out at the first ask only. A deep Crystal
-    scan asked about 66 species, and each built rating_key again for the same snapshot. Each copy is added
-    to the rating those inputs hold, which needs no key."""
+    """A test of the species for one hunt scan (collection.hunt_wanted): whether the battle's catch rule
+    (keeps_another) keeps the worst wild copy a hunt may meet (pcvalue.WORST_WILD), or with a ``share``,
+    what keeps_share says. Gen I's Collection.keeps_worst_copy is the same test.
+
+    The PC is rated as it stands once the hunt's own trip has boxed what peer_store boxes, its trainee
+    included, since a picked hunt drops the training. Rated before that, training and the hunt take turns.
+    The inputs are worked out at the first ask, and the answers are kept in the facts while they hold."""
     from ..pcvalue import WORST_WILD
 
     @cache
@@ -386,7 +370,7 @@ def pc_digest(policy, snapshot):
 
 
 def _hunt_pc(policy, snapshot):
-    """The party Pokémon a hunt's trip boxes (keeps_worst_copy), and the rating, slots, open box, Pokédex
+    """The party Pokémon a hunt's trip boxes (hunt_keeps), and the rating, slots, open box, Pokédex
     and Hall of Fame mark the hunt's catch tests are kept on."""
     from .collection import peer_store_slots
     boxes = hasattr(snapshot, 'box_counts')
@@ -535,10 +519,3 @@ def request_slots(snapshot, key):
     mons = [*snapshot.party, *snapshot.stored]
     return [None if mons[index].box is None else (mons[index].box, mons[index].position)
             for index in answering(key, *_reader(mons))]
-
-
-def target(snapshot, demand=None, keep=(), preferences=None, partners=(), allowed=None, owners=None,
-           rewards=frozenset(), requested=None):
-    """The next spare to release, or None."""
-    return next((mon for mon in spares(snapshot, demand, keep, preferences, partners, owners, rewards, requested)
-                 if allowed is None or allowed(mon)), None)

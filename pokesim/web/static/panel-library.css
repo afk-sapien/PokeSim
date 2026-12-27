@@ -9,10 +9,9 @@
    Contents
      1  page head, toolbar, notice
      2  adventure cards
-     3  trading
-     4  forms and settings panels
-     5  dialogs
-     6  responsive
+     3  forms and settings panels
+     4  dialogs
+     5  responsive
    ========================================================================== */
 
 
@@ -69,12 +68,6 @@
 .notice.attention > .key { justify-self: start; }
 .attention ul { display: grid; gap: var(--s1); padding: 0; margin: 0; list-style: none; overflow-wrap: anywhere; }
 
-.back-link a {
-  font: var(--f-micro) / 1.4 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-}
-
 .empty-state { display: grid; justify-items: start; gap: var(--s3); padding: var(--s6); }
 .empty-state h2 { font: var(--f-read) / 1.2 var(--font-panel); letter-spacing: 0.04em; text-transform: uppercase; }
 .empty-state p:not(.legend) { max-width: 60ch; color: var(--ink-2); }
@@ -92,8 +85,6 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: var(--s5);
 }
-.adventure-grid--single { grid-template-columns: minmax(0, 420px); }
-
 .adventure-card {
   container: card / inline-size;
   display: grid;
@@ -244,97 +235,7 @@
 
 
 /* ==========================================================================
-   3  TRADING
-   ========================================================================== */
-
-.status-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s2) var(--s5);
-  padding: var(--s3) var(--s4);
-}
-.status-strip .micro { display: inline-flex; align-items: center; gap: var(--s2); color: var(--ink); }
-.status-strip p { font-size: 14px; color: var(--ink-2); }
-
-.block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
-.block > .column-head { position: static; margin-bottom: 0; }
-
-.exchanges { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: var(--s3); color: var(--ink-2); }
-.exchanges > p { grid-column: 1 / -1; }
-.exchange {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  background: var(--panel);
-  border: var(--hair) solid var(--rule);
-  box-shadow: var(--key-inset);
-}
-.exchange-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding: var(--s2) var(--s4);
-  border-bottom: var(--hair) solid var(--rule-faint);
-  background: var(--panel-2);
-}
-.exchange-completed .state-pill { color: var(--ok); border-color: var(--ok); }
-.exchange-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-}
-.exchange-arrow {
-  display: grid;
-  place-items: center;
-  padding: 0 var(--s3);
-  border-inline: var(--hair) solid var(--rule-faint);
-  font: var(--f-read) / 1 var(--font-text);
-  color: var(--ink-3);
-}
-.exchange-partner { display: grid; align-content: start; gap: var(--s3); padding: var(--s4); min-width: 0; }
-.exchange-partner h3 { font: 600 14px / 1.3 var(--font-text); overflow-wrap: anywhere; }
-/* When the half-card is too narrow for a name beside the portrait, the text
-   drops under it instead of breaking the name mid-word. */
-.exchange-pokemon { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: var(--s3) var(--s4); min-width: 0; }
-.plate--trade { flex: none; width: calc(var(--sprite-2x) + 2px); height: calc(var(--sprite-2x) + 2px); }
-.exchange-placeholder .plate-num { color: var(--ink-3); }
-.exchange-text { display: grid; flex: 1 1 140px; gap: var(--s1); min-width: 0; }
-.exchange-text strong {
-  font: var(--f-legend) / 1.2 var(--font-panel);
-  letter-spacing: var(--track-legend);
-  text-transform: uppercase;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.exchange-nickname { font-size: 13px; color: var(--ink-2); }
-.exchange-evolution { font: var(--f-micro) / 1.4 var(--font-mono); letter-spacing: 0.04em; color: var(--signal); }
-.exchange-failed { display: block; padding: var(--s3) var(--s4) 0; font-weight: 600; color: var(--ink); }
-.exchange-reason { padding: var(--s2) var(--s4) var(--s4); font-size: 14px; color: var(--ink-2); }
-
-.disclosure details > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 48px;
-  padding: 0 var(--s4);
-  cursor: pointer;
-  list-style: none;
-  font: var(--f-label) / 1 var(--font-mono);
-  letter-spacing: var(--track-micro);
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-.disclosure details > summary::-webkit-details-marker { display: none; }
-.disclosure details > summary::before { content: "\25B6"; font: 8px / 1 var(--font-panel); color: var(--ink-3); }
-.disclosure details[open] > summary::before { transform: rotate(90deg); }
-.disclosure details[open] > summary { border-bottom: var(--hair) solid var(--rule-faint); }
-.disclosure #trade-failures { padding: var(--s4); }
-
-
-/* ==========================================================================
-   4  FORMS AND SETTINGS PANELS
+   3  FORMS AND SETTINGS PANELS
    ========================================================================== */
 
 /* Every Settings panel spans the page, one per row. Inside, the explanation
@@ -553,7 +454,7 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 
 
 /* ==========================================================================
-   5  DIALOGS
+   4  DIALOGS
    A sheet is a panel lifted off the chassis by a hard offset, like the
    partner detail on the live page.
    ========================================================================== */
@@ -596,7 +497,7 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 
 
 /* ==========================================================================
-   6  RESPONSIVE
+   5  RESPONSIVE
    The rail's own breakpoints live in panel.css. This page has four tabs, so
    they stay in the display face down to 400px.
    ========================================================================== */
@@ -613,7 +514,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
   .page-title h1 { font-size: var(--f-read); }
   .lede { font-size: 14px; }
   .adventure-grid { gap: var(--s4); }
-  .adventure-grid--single { grid-template-columns: minmax(0, 1fr); }
   .status-wrap { grid-template-columns: minmax(0, 1fr); }
   .status-body { padding: var(--s4); gap: var(--s3); }
   .status-headline { font-size: var(--f-read); }
@@ -621,8 +521,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
   .empty-state { padding: var(--s4); }
   .card-actions .key { min-height: 44px; }
 
-  .exchange-pair { grid-template-columns: minmax(0, 1fr); }
-  .exchange-arrow { padding: var(--s1) 0; border-inline: 0; border-block: var(--hair) solid var(--rule-faint); }
   .form-actions .key { flex: 1 1 100%; }
   /* Long key labels wrap rather than push a narrow panel sideways. */
   .panel-body .key,
@@ -637,7 +535,7 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 }
 
 @media (forced-colors: active) {
-  .adventure-card, .exchange, .sheet, .check input, .inline-label input { border: 1px solid CanvasText; box-shadow: none; }
+  .adventure-card, .sheet, .check input, .inline-label input { border: 1px solid CanvasText; box-shadow: none; }
   .check input:checked::after, .inline-label input:checked::after { background: Highlight; }
 }
 
@@ -653,9 +551,6 @@ a.inbox-body:focus-visible { outline-offset: -3px; }
 .sheet-foot .key { padding-block: var(--s2) }
 
 .field textarea { resize: vertical; min-height: 6rem; }
-
-.nickname-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.nickname-actions .key { white-space: normal; }
 
 /* Keep the expanded creation form within narrow phone screens. */
 #create-dialog .sheet-body { grid-template-columns: minmax(0, 1fr) }
@@ -952,8 +847,3 @@ a.game-card-add { color: var(--link); text-decoration: underline; }
 .create-needs-cartridge[hidden] { display: none; }
 #create-form.needs-cartridge .game-picker { display: none; }
 #create-form.needs-cartridge .sheet-body > :not(.create-needs-cartridge):not(.game-picker) { display: none; }
-
-
-/* A failed cancel says why above the line of waiting trades. */
-.exchange-note { font-size: 14px; color: var(--crit); }
-

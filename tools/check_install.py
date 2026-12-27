@@ -98,7 +98,6 @@ REQUIRED = {
     'pokesim/broker/app.py',
     'pokesim/broker/inventory.py',
     'pokesim/broker/negotiation.py',
-    'pokesim/broker/static/board.css',
     'pokesim/trade/execute.py',
     'pokesim/trade/event.py',
     'pokesim/rewards.py',

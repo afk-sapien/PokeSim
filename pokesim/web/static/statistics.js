@@ -14,11 +14,10 @@
     {key: 'average_level', label: 'Average level', max: 100, zoom: true},
     // The counter takes cartridge captures and committed custom gifts, so it is named for both.
     {key: 'captures', label: 'Catches and gifts'},
-    // Gold, Silver and Crystal count every step the cartridge takes. Red, Blue and Yellow sample them.
-    {key: 'steps', label: 'Sampled steps (legacy)', gen2Label: 'Steps walked'},
+    // Gold, Silver and Crystal count every step the cartridge takes. Red, Blue and Yellow only sample them.
+    {key: 'steps', label: 'Steps walked', everyStep: true},
     {key: 'battles', label: 'Battles entered'},
     {key: 'marathons', label: 'Marathons completed', marathon: true},
-    {key: 'recorded_hours', label: 'Sampled game hours (legacy)'},
     {key: 'damage_dealt', label: 'Observed damage dealt'},
     {key: 'damage_taken', label: 'Observed damage taken'},
   ]
@@ -643,8 +642,7 @@
     if (latest?.history?.length > 1) {
       groups.push(['Adventure records', 'stats', records
         // A game with no marathon course sends null, so it gets no marathon history.
-        .filter(series => !series.marathon || latest.marathon !== null)
-        .map(series => countsEveryStep() && series.gen2Label ? {...series, label: series.gen2Label} : series)])
+        .filter(series => (!series.marathon || latest.marathon !== null) && (!series.everyStep || countsEveryStep()))])
     }
     return groups.flatMap(([title, source, list]) => list.map(series => ({title, value: `${source}:${series.key}`, source, series})))
   }

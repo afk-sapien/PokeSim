@@ -14,7 +14,7 @@ from pokecore.gen1 import W_DAY_CARE_IN_USE, W_DAY_CARE_MON, W_DAY_CARE_MON_NAME
 from pokecore.shortcuts import DayCare
 from pokesim import progress_events, statistics, tm_shop, yellow
 from pokesim.events import HIGH, MINIMAL, NORMAL, RunMemory, diff
-from pokesim.invariants import REPEAT_LIMIT, Invariants, Quiet, count, stored_repeats
+from pokesim.invariants import REPEAT_LIMIT, Invariants, Quiet, Repeats, count
 from pokesim.planning import values
 from pokesim.planning.arbiter import Tier
 from pokesim.planning.goals import Abandon
@@ -173,8 +173,10 @@ def test_twenty_dry_rematch_picks_with_a_walked_level_between_each_trip_pick_rep
     report = worker.invariants.report()
     assert report['pick_repeat'] == [19, 'rematch'] and 19 > REPEAT_LIMIT
     assert list(report['tripped']) == ['pick_repeat']
+    repeats = Repeats()
     with store.reading() as db:
-        assert stored_repeats(db) == [20, 'rematch']
+        repeats.read(db, 0)
+    assert repeats.worst == [20, 'rematch']
 
 
 def test_walked_levels_end_no_quiet_stretch():

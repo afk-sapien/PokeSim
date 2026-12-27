@@ -226,6 +226,6 @@ def test_surf_partner_uses_storage_without_releasing_pokemon():
     policy = StrategicPolicy(7)
     policy.goal = goal
     policy.pc.operation = 'deposit'
-    assert policy._pc_target(s) == 1
+    assert policy.pc.target(s, goal.key, None, {}) == 1
     policy.pc.operation = 'withdraw'
-    assert policy._pc_target(replace(s, party=party[:5])) == 0
+    assert policy.pc.target(replace(s, party=party[:5]), goal.key, None, {}) == 0

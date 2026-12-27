@@ -354,14 +354,6 @@ def test_the_board_survives_an_instance_that_is_down():
     assert body['proposals'] == []
 
 
-def test_the_board_serves_its_own_stylesheet():
-    payloads = {'red': status({MAGIKARP}), 'blue': status({ZUBAT}, version='blue')}
-    sheet = client(payloads).get('/static/board.css')
-
-    assert sheet.status_code == 200
-    assert '#f5f3ed' in sheet.text and '#fffef9' in sheet.text and '#dcded3' in sheet.text
-
-
 def test_the_broker_only_ever_issues_reads():
     payloads = {'red': status({MAGIKARP}), 'blue': status({ZUBAT}, version='blue')}
     app = broker.create_app(read=stub(payloads), urls={'red': 'http://red', 'blue': 'http://blue'})

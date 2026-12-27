@@ -130,13 +130,13 @@ def test_fuchsia_mart_does_not_buy_back_the_repels_it_sells_as_spare():
 
 
 def test_crowded_bag_can_sell_a_booster_but_keeps_key_items():
-    from pokesim.policies.strategic import StrategicPolicy
+    from pokesim.policies.shopping import ShoppingController
     keys = tuple((ITEMS[name], 1) for name in ('S_S_TICKET', 'HM01', 'LIFT_KEY', 'SILPH_SCOPE',
         'POKE_FLUTE', 'CARD_KEY', 'HM03', 'HM04', 'HM05', 'SECRET_KEY', 'SUPER_ROD',
         'OLD_ROD', 'GOOD_ROD', 'COIN_CASE', 'REVIVE', 'MAX_REVIVE', 'ESCAPE_ROPE'))
     s = state(items=keys + ((ITEMS['X_ACCURACY'], 1),))
-    assert StrategicPolicy._sale_index(s) == 17
-    assert StrategicPolicy._sale_index(replace(s, items=keys)) is None
+    assert ShoppingController.sale_index(s) == 17
+    assert ShoppingController.sale_index(replace(s, items=keys)) is None
 
 
 def test_a_bag_full_of_key_items_sells_a_spare_repel_for_legendary_supplies():

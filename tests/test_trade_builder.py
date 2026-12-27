@@ -8,7 +8,7 @@ import re
 import pytest
 
 from pokesim import config
-from pokesim.app import trade_requests, trade_settings
+from pokesim.app import trade_settings
 from pokesim.app.registry import identifier
 from pokesim.app.coordinator import BUSY_NOTE, MANUAL_KEY
 from pokesim.app.trade_builder import HardLimit, TradeBuilder, ViewOnlyError
@@ -345,8 +345,8 @@ def test_trading_page_with_accounts_adds_the_offers_tab_and_people_switches(view
 
 def test_automatic_trades_start_on_their_own_whatever_ask_me_first_said(setup):  # noqa: F811
     # A library from rc44 may have Ask me first on and suggestions waiting. Both are ignored.
-    trade_settings.set_ask_first(setup.registry, True)
-    setup.registry.set_setting(trade_requests.KEY, {'requests': [
+    setup.registry.set_setting('trade_auto_library', {'ask_first': True})
+    setup.registry.set_setting('trade_requests', {'requests': [
         {'id': identifier(), 'status': 'pending', 'left_id': setup.data['left_id'], 'left_key': '0',
          'right_id': setup.data['right_id'], 'right_key': '1', 'created_at': 1, 'updated_at': 1}], 'dismissed': {}})
     c = setup.coordinator
