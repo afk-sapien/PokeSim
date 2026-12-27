@@ -725,7 +725,7 @@ class EmulatorBase:
         """Give the game back to the policy."""
 
     def _flush_before_restart(self):
-        """Write what the trackers hold before a restart empties them or the run ends."""
+        """Write what the trackers hold before a restart empties them."""
 
     def _handle_command(self, name, arg) -> bool:
         """Run one queued command. False stops the run loop.
@@ -846,12 +846,10 @@ class EmulatorBase:
         time.sleep(seconds)
 
     def _last_save(self):
+        if getattr(self, 'fatal_error', None):
+            return
         try:
-            self._flush_before_restart()
-            if not getattr(self, 'fatal_error', None):
-                self._autosave()
+            self._autosave()
         except Exception:
-            # The error that ended the run says more than this one.
-            self.fatal_error = getattr(self, 'fatal_error', None) or (
-                'The final save failed. Check disk space and the logs before relaunching.')
+            self.fatal_error = 'The final save failed. Check disk space and the logs before relaunching.'
             log.exception('The final save failed')
