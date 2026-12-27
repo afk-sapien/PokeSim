@@ -58,7 +58,7 @@ checkouts that might not load this file automatically.
 
 - Never use em dashes or semicolons in authored output.
 - Comment only on a non-obvious reason or a hardware or game fact the code cannot show. No history, no restating the code, no justifying a workaround. If a rule can be a test or a check, make it one.
-- `tools/code_checks.py` fails in CI on new copied code, a new or more complicated function and a new or longer comment block. `tools/code-limits.json` and the import list in `pyproject.toml` hold what was there before and only shrink. A split may add functions that together take no more than the listed ones gave up. After removing some, run it with `--write`.
+- `tools/code_checks.py` fails in CI on new copied code, a new or more complicated function and a new or longer comment block. `tools/code-limits.json` and the import list in `pyproject.toml` hold what was there before and only shrink. A split may add functions that together take no more than the listed ones gave up. After removing some, run it with `--write`. A fix or feature that touches a listed function leaves it simpler in the same PR when that is cheap.
 - Pull requests do not edit `CHANGELOG.md`. Say in the description what a user sees. The release pull request writes the version's changelog section from the pull requests merged since the last tag, as [the release guide](docs/publishing.md#the-changelog) says.
 
 ## pokecore

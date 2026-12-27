@@ -21,6 +21,7 @@ def emu(monkeypatch):
     emu.preparation, emu.paused, emu.manual_mode = None, False, False
     emu.fatal_error, emu.stopping = None, False
     emu.pb, emu.steps, emu.policy = Mock(), Mock(), Mock(backing_out=False)
+    emu.statistics, emu.snapshot = Mock(), None
     # The snapshot is out of battle, so a gap is waited out in full.
     emu._read = Mock(return_value=Mock(in_battle=False))
     emu._tick, emu._autosave, emu._report_missed_shiny = Mock(), Mock(), Mock()
@@ -50,6 +51,14 @@ def test_ten_failures_in_a_row_stop_without_overwriting_good_saves(emu):
     assert emu.policy.step.call_count == 10
     assert '10 consecutive errors' in emu.fatal_error
     emu._autosave.assert_not_called()
+    emu.pb.stop.assert_called_once_with(save=False)
+
+
+def test_a_failed_last_save_does_not_hide_the_error_that_ended_the_run(emu):
+    emu.policy.step.side_effect = RuntimeError('always broken')
+    emu.steps.flush.side_effect = OSError('disk full')
+    emu._run()
+    assert '10 consecutive errors' in emu.fatal_error
     emu.pb.stop.assert_called_once_with(save=False)
 
 

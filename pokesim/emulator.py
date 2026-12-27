@@ -24,7 +24,6 @@ from .checkpoints import open_state
 from .events import HIGH, Event, RunMemory, diff, league_wins
 from . import invariants, progress_events, rewards, seeds, stall_truth
 from .legendary import LegendaryRecovery
-from .loop_errors import loop_failed
 from .play_clock import PlayClock
 from .palettes import PALETTES, recolor, validate_palette
 from .planning import pin
@@ -33,14 +32,14 @@ from .policies.battle import BALLS, W_ENEMY_MON, can_leave, read_battler, shiny_
 from .policies.team import storage_headroom
 from .ram import SPECIES_NAMES, Snapshot, end_damaged_nicknames, read_snapshot, start_wild_battle
 from .runtime.game_loop import Decider, GameLoop, gen1_options, write_gen1_options
-from .runtime.policy import BUTTONS, Action
+from .runtime.policy import BUTTONS
 from .runtime import battle_clock, capture, same_battle, trace
 from .runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT, CHUNK,  # noqa: F401
                                LEAGUE_CHECKPOINT, MANUAL_QUEUE, SNAPSHOT_EVERY, WATCH_GRACE, EmulatorBase)
 from .runtime.reload import FRAMES_PER_SECOND
 from .runtime.achievement import GAP
-from .runtime.supervision import CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, PARK, Supervisor, battle_key, hold_report
-from .runtime.supervision import report as stuck_report
+from .runtime.supervision import CANNOT_END, NEVER_ENDED, PARK, Supervisor
+from .runtime.unstick import Unstick
 from .screen import W_OPTIONS
 from .stalls import BEFORE_STALL_CHECKPOINT, GEN1_HELD_RISE, KEY as STALL_KEY, LoopGuard, StallWatch, held, run_ended, worker_watch  # noqa: F401
 from .strategy_data import ITEMS, MAPS
@@ -94,6 +93,55 @@ def boss_attempt(policy, before, snap):
         boss = league.boss_key(goal.key)
     blackout = before is not None and before.valid and snap.all_fainted and not before.all_fainted
     return boss, blackout
+
+
+class Gen1Unstick(Unstick):
+    """What going back to a save means for Red, Blue and Yellow."""
+
+    def event(self, event):
+        self.game._handle_events([event], self.snapshot)
+
+    def reset(self):
+        Emulator._reset_watch(self.game)
+
+    def give_up(self, reloads=None):
+        return Emulator._give_up(self.game, self.why, reloads)
+
+    def in_league(self):
+        return self.snapshot.map in LEAGUE
+
+    def begin(self):
+        self.note_lost_boss()
+
+    def league_over(self):
+        """The entry save is in Lorelei's room and nobody leaves the League part way, so a restart would only
+        begin the same attempt again. A live Red run did that twelve times. The run gives up where it stands,
+        and the battle ends in a black out that sends the team to train."""
+        over = self.game.supervisor.call_off_league(league_wins(self.snapshot, self.game.mem),
+                                                    lambda: self.give_up(self.rung.reloads - 1))
+        if over:
+            log.warning('%s and the League attempt restarted without a new Hall of Fame entry, calling it off', self.why)
+        return over
+
+    def restore(self, paths):
+        live = self.game._state_bytes()
+        try:
+            return self.game._restore_first_valid(paths)
+        except RuntimeError as error:
+            # Each refused save left a fresh boot, a new game on blank battery RAM.
+            log.error('%s', error)
+            self.game.pb.load_state(io.BytesIO(enable_checkpoint_sound(live)))
+            return None
+
+    def booted(self):
+        game = self.game
+        game._audio_enabled = False
+        game.prev_snapshot = None
+        game.supervisor.achievements.restored()
+        game.policy.on_restore()
+        if hasattr(game, 'statistics'):
+            game.statistics.reset_baseline()
+        game.input_epoch += 1
 
 
 class Emulator(EmulatorBase):
@@ -734,122 +782,7 @@ class Emulator(EmulatorBase):
         return True
 
     def _unstick(self, since_frame: int, why: str):
-        """Go back to an autosave from before the trouble started (or power-cycle a game still in its intro).
-
-        ``since_frame`` is the frame the trouble started on. The target is picked by the frame each
-        autosave records, not by file time, so a replay picks the same save at any pace.
-        """
-        pinned = Emulator._drop_pin(self, pin.STUCK)
-        note = getattr(getattr(self, 'policy', None), 'note_boss_loss', None)
-        snapshot = getattr(self, 'snapshot', None)
-        if note is not None and snapshot is not None and (why == CANNOT_END or getattr(snapshot, 'in_battle', 0) == 2):
-            # A boss battle the reload leaves is lost, though not everyone fainted, so the team trains
-            # before it goes back in. note_boss_loss ignores trainers outside a boss gym.
-            note(snapshot)
-        guard = getattr(self, 'loop_guard', None)
-        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), guard)
-        rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why),
-                                     looping=lambda: guard and guard.looping(self.store),
-                                     in_league=lambda: snapshot is not None and snapshot.map in LEAGUE,
-                                     battle=lambda: battle_key(snapshot),
-                                     entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: snapshot.map_name, played=lambda: self.play_clock.frames,
-                                     target=lambda: getattr(Emulator._reload_saves(self, since_frame, False, why)[2],
-                                                            'name', None))
-        invariants.note_climb(self, rung.kind)
-        if rung.kind == GIVE_UP:
-            return
-        if rung.kind == HOLD:
-            # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
-            # stalled, and say so once rather than at every guard check.
-            if rung.first and rung.repeat:
-                log.error('%s in the battle the last reload left, not reloading again', why)
-                capture.keep(self, 'repeat', why)
-            elif rung.first:
-                log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
-            if rung.row:
-                # The battle is marked as having its row in the row's own transaction, so a raise after the
-                # write, as in the push, writes no second row at the next trip.
-                self._handle_events([Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
-                                           on_write=lambda: self.supervisor.wrote(rung))], snapshot)
-            Emulator._reset_watch(self)
-            return
-        all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
-        if entry is not None and self.supervisor.call_off_league(
-                league_wins(snapshot, self.mem), lambda: Emulator._give_up(self, why, rung.reloads - 1)):
-            # The entry save is in Lorelei's room and nobody leaves the League part way, so a restart
-            # would only begin the same attempt again. A live Red run did that twelve times. The run
-            # gives up where it stands, and the battle ends in a black out that sends the team to train.
-            log.warning('%s and the League attempt restarted without a new Hall of Fame entry, calling it off', why)
-            return
-        same = same_battle.of(self)
-        if entry is None and same.spent(snapshot):
-            # Reloads keep landing back in this battle, so this one goes to the newest save from before it, or,
-            # when that is older than any reload goes back, nowhere, and the battle backstop keeps at it.
-            before, refused = same.save_before(self)
-            if before is None:
-                same.refuse(refused)
-                Emulator._reset_watch(self)
-                return
-            target, saves = before, [before]
-        if rung.report and snapshot is not None and snapshot.valid and snapshot.started:
-            title, body = stuck_report(why, snapshot.map_name)
-            self._handle_events([Event('stall', title, body, priority=HIGH)], snapshot)
-        capture.reload_row(self, why, target, pinned)
-        progress_events.reload(self.store, why)
-        if target:
-            log.warning("%s for %.1f game minutes, reloading %s", why,
-                        max(0, self.frame - since_frame) / FRAMES_PER_SECOND / 60, target.name)
-            candidates = [target] + [p for p in reversed(saves) if p != target]
-            clock = self.play_clock.frames
-            live = self._state_bytes()
-            try:
-                with trace.reason(self, 'reload'):
-                    restored = self._restore_first_valid(candidates)
-            except RuntimeError as error:
-                # Each refused save left a fresh boot, a new game on blank battery RAM. The game in
-                # progress goes back in, and the ladder bounds how often this is tried.
-                self.pb.load_state(io.BytesIO(enable_checkpoint_sound(live)))
-                log.error('%s and no save could be restored, playing on from here: %s', why, error)
-                Emulator._reset_watch(self)
-                return
-            self.supervisor.loaded(rung, entry is not None and restored == entry)
-            same.loading()
-            if rung.battle is None and entry is None:
-                self.supervisor.reloaded(restored.name, target.name)
-            # The emulator is deterministic, so the same save and the same choices would replay the
-            # same trouble. Idling a moment drawn from the reload stream moves the game's random
-            # numbers along, the same way in a replay.
-            self._tick(seeds.reload_idle(self.adventure_seed, clock))
-        elif all_saves and not saves:
-            # Every save predates the trade or reward or is damaged. A power-cycle starts a new game on
-            # blank battery RAM, so keep playing from here instead.
-            log.error('%s and every save predates a completed trade or reward or is damaged, playing on from here',
-                      why)
-            Emulator._reset_watch(self)
-            return
-        elif snapshot is None or not snapshot.valid or snapshot.started:
-            # A power-cycle starts a new game on blank battery RAM, so only a game still in its intro
-            # takes one. This is the first minutes after an owner restart, or every save damaged with
-            # no trade or reward, or a game this read cannot place.
-            log.error('%s and no save state to go back to, playing on from here', why)
-            Emulator._reset_watch(self)
-            return
-        else:
-            log.warning("%s and no save state to go back to in the intro; power-cycling", why)
-            self.pb.stop(save=False)
-            self.pb = self._boot(tracer=getattr(self, 'tracer', None))
-            self._audio_enabled = False
-            self.prev_snapshot = None
-            if supervisor := getattr(self, 'supervisor', None):
-                supervisor.achievements.restored()
-            self.policy.on_restore()
-            if hasattr(self, 'statistics'):
-                self.statistics.reset_baseline()
-            self.input_epoch += 1
-        Emulator._reset_watch(self)
-        self.reloads += 1
+        Gen1Unstick(self, since_frame, why).run()
 
     def _check_guards(self):
         """Reload or replan a run that is stuck, glitched or in a battle that never ends.
@@ -975,55 +908,73 @@ class Emulator(EmulatorBase):
         return response['result']
 
     def _trade(self, action, transaction):
+        """One step of an exchange that holds this game. Gold, Silver and Crystal exchange in gen2/trading.py."""
         hold = self.store.get('trade_hold')
         if hold and hold['id'] != transaction:
             raise ValueError('Another exchange holds this game')
         if action == 'prepare':
-            if hold and hold.get('source'):
-                return hold
-            if not hold:
-                s = read_snapshot(self.pb.memory, self.frame)
-                if self.paused or not s.valid or not s.started or s.in_battle or s.textbox or s.start_menu:
-                    raise ValueError('Waiting for an unpaused overworld safe point')
-                self.paused = True
-                self.manual_mode = False
-                self.snapshot = s
-                hold = {'id': transaction, 'source': None, 'phase': 'preparing'}
-                self.store.set('trade_hold', hold)
-            self._autosave(trade_prepare=True)
-            hold.update(source=self.store.latest_state().name, phase='prepared')
-            self.store.set('trade_hold', hold)
-            return hold
+            return self._trade_prepare(hold, transaction)
         if not hold:
             if action in ('load', 'release') and self.store.get('trade_barrier') != transaction:
                 raise ValueError('This exchange has not committed')
             return {'id': transaction, 'phase': 'released'}
         if action == 'load':
-            if hold['phase'] != 'loaded':
-                path = self.store.state_path(f'auto-v1-trade-{transaction}.state')
-                if not path or self.store.get('trade_barrier') != transaction:
-                    raise ValueError('The committed checkpoint is not ready')
-                self._load_state_file(path)
-                events = self.store.events(limit=1, types=('trade', 'obtain'))
-                if events:
-                    self.last_achievement = events[0]
-                hold['phase'] = 'loaded'
-                self.store.set('trade_hold', hold)
-            return hold
+            return self._trade_load(hold, transaction)
         if action == 'release':
             if hold['phase'] != 'loaded':
                 raise ValueError('The exchanged inventory has not loaded')
         elif action == 'abort':
-            if self.store.get('trade_barrier') == transaction:
-                raise ValueError('A committed exchange cannot be cancelled')
-            # From here on only the removed coordinator's records say whether the other game committed.
-            if self.store.state_path(f'auto-v1-trade-{transaction}.state'):
-                raise ValueError('The other game may have traded already, so PokeSim 0.7.18 must finish this exchange')
-            source = self.store.state_path(hold['source']) if hold.get('source') else self.store.latest_state()
-            if source:
-                self._load_state_file(source)
+            self._trade_abort(hold, transaction)
         else:
             raise ValueError('Unknown trade action')
+        return self._trade_release(transaction)
+
+    def _trade_prepare(self, hold, transaction):
+        """Stop the game at a safe point and save it as the exchange's source."""
+        if hold and hold.get('source'):
+            return hold
+        if not hold:
+            s = read_snapshot(self.pb.memory, self.frame)
+            if self.paused or not s.valid or not s.started or s.in_battle or s.textbox or s.start_menu:
+                raise ValueError('Waiting for an unpaused overworld safe point')
+            self.paused = True
+            self.manual_mode = False
+            self.snapshot = s
+            hold = {'id': transaction, 'source': None, 'phase': 'preparing'}
+            self.store.set('trade_hold', hold)
+        self._autosave(trade_prepare=True)
+        hold.update(source=self.store.latest_state().name, phase='prepared')
+        self.store.set('trade_hold', hold)
+        return hold
+
+    def _trade_load(self, hold, transaction):
+        """Load the save the committed exchange wrote."""
+        if hold['phase'] == 'loaded':
+            return hold
+        path = self.store.state_path(f'auto-v1-trade-{transaction}.state')
+        if not path or self.store.get('trade_barrier') != transaction:
+            raise ValueError('The committed checkpoint is not ready')
+        self._load_state_file(path)
+        events = self.store.events(limit=1, types=('trade', 'obtain'))
+        if events:
+            self.last_achievement = events[0]
+        hold['phase'] = 'loaded'
+        self.store.set('trade_hold', hold)
+        return hold
+
+    def _trade_abort(self, hold, transaction):
+        """Go back to the save from before an exchange that did not commit."""
+        if self.store.get('trade_barrier') == transaction:
+            raise ValueError('A committed exchange cannot be cancelled')
+        # From here on only the removed coordinator's records say whether the other game committed.
+        if self.store.state_path(f'auto-v1-trade-{transaction}.state'):
+            raise ValueError('The other game may have traded already, so PokeSim 0.7.18 must finish this exchange')
+        source = self.store.state_path(hold['source']) if hold.get('source') else self.store.latest_state()
+        if source:
+            self._load_state_file(source)
+
+    def _trade_release(self, transaction):
+        """Give the game back to the policy."""
         self.store.set('trade_hold', None)
         self.paused = False
         self.policy.on_restore()
@@ -1133,84 +1084,63 @@ class Emulator(EmulatorBase):
         if not self.manual_mode and not self.paused and not getattr(self, 'preparation', None):
             self._check_guards()
 
-    def _run(self):
-        # The autosave counts game time, so a replay saves on the same frames at any pace. A reload
-        # rewinds the frame and the cadence counts again from there.
+    def _game_loop(self):
         loop = GameLoop(self, Decider(lambda: self.play_clock.frames, write_gen1_options), self._tick, guards=self._guards,
                         autosave=self._autosave)
-        running = True
-        self.consecutive_errors = 0
-        input_epoch = self.input_epoch
-        tracer = getattr(self, 'tracer', None)
-        while running and not getattr(self, "stopping", False):
-            try:
-                if tracer is not None:
-                    tracer.ensure(self._manifest, self.policy)
-                while running and not self.commands.empty():
-                    name, arg = self.commands.get_nowait()
-                    trace.note(self, 'command', trace.command(name, arg))
-                    running = self._handle_command(name, arg)
-                if not running:
-                    break
-                if input_epoch != self.input_epoch:
-                    loop.pending.clear()
-                    input_epoch = self.input_epoch
-                    while not self.manual.empty():
-                        self.manual.get_nowait()
-                if not self.manual.empty():
-                    loop.pending = [self.manual.get_nowait()]
-                elif self.manual_mode:
-                    # One frame at a time, so a press waits at most a frame for the loop to pick it up.
-                    loop.pending = [Action(None, 0, 1)]
-                elif self.paused:
-                    self.last_activity = time.monotonic()
-                    self.consecutive_errors = 0
-                    loop.pending.clear()
-                    time.sleep(0.1)
-                    continue
-                if not loop.pending:
-                    snap = read_snapshot(self.pb.memory, self.frame)
-                    preparation = getattr(self, 'preparation', None)
-                    loop.decide(snap, preparation)
-                    # After the decision, so a reserve refusal it made names itself.
-                    self._report_missed_shiny(snap)
-                    if activity_events := invariants.decided(self, snap, self.mem, preparation):
-                        self._handle_events(activity_events, snap)
-                    if self.paused:
-                        continue
-                act = loop.pending[0]
-                nav = getattr(self.policy, "nav", None) if self.manual_mode else None
-                if nav and act.button in ("up", "down", "left", "right") and not self.pb.memory[W_WALK_COUNTER]:
-                    before = read_snapshot(self.pb.memory, self.frame)
-                    if not before.in_battle and not before.textbox and not before.start_menu:
-                        nav.issued((before.map, before.x, before.y), act.button, self.frame)
-                loop.act()
-                if nav:
-                    after = read_snapshot(self.pb.memory, self.frame)
-                    nav.observe((after.map, after.x, after.y), self.frame, bool(self.pb.memory[W_WALK_COUNTER]),
-                                interrupted=bool(after.in_battle or after.textbox or after.start_menu))
-                if getattr(self, 'isolated_ram', False) and getattr(self.policy, 'tm_plan', None):
-                    from .runtime.tm_purchase import purchase
-                    purchase(self)
-                if getattr(self, 'isolated_ram', False):
-                    from .runtime.reward_delivery import deliver, reward_due, schedule
-                    if reward_due(self):
-                        schedule(self, True)
-                        delivered = deliver(self, league_rewards=config.LEAGUE_REWARDS,
-                                            mew_event=config.MEW_EVENT)
-                        schedule(self, delivered)
-                self.last_activity = time.monotonic()
-                self.consecutive_errors = 0
-            except Exception:  # noqa: BLE001
-                if loop_failed(self, log):
-                    break
-        try:
-            if not getattr(self, "fatal_error", None):
-                self._autosave()
-        except Exception:
-            self.fatal_error = 'The final save failed. Check disk space and the logs before relaunching.'
-            log.exception('Final emulator save failed')
-        finally:
-            if tracer is not None:
-                tracer.close()
-            self.pb.stop(save=False)
+        loop.epoch = self.input_epoch
+        return loop
+
+    def _next_action(self, loop):
+        if loop.epoch != self.input_epoch:
+            loop.pending.clear()
+            loop.epoch = self.input_epoch
+            while not self.manual.empty():
+                self.manual.get_nowait()
+        if self._by_hand(loop):
+            return True
+        if self.paused:
+            loop.pending.clear()
+            self._rest(0.1)
+            return False
+        if loop.pending:
+            return True
+        snap = read_snapshot(self.pb.memory, self.frame)
+        preparation = getattr(self, 'preparation', None)
+        loop.decide(snap, preparation)
+        # After the decision, so a reserve refusal it made names itself.
+        self._report_missed_shiny(snap)
+        if activity_events := invariants.decided(self, snap, self.mem, preparation):
+            self._handle_events(activity_events, snap)
+        return not self.paused
+
+    def _play(self, loop):
+        nav = getattr(self.policy, 'nav', None) if self.manual_mode else None
+        if nav:
+            self._walk_by_hand(loop, nav)
+        else:
+            loop.act()
+        if getattr(self, 'isolated_ram', False):
+            self._deliver()
+
+    def _walk_by_hand(self, loop, nav):
+        """Play a person's press and tell the policy's map where it led."""
+        memory, button = self.pb.memory, loop.pending[0].button
+        if button in ('up', 'down', 'left', 'right') and not memory[W_WALK_COUNTER]:
+            before = read_snapshot(memory, self.frame)
+            if not before.in_battle and not before.textbox and not before.start_menu:
+                nav.issued((before.map, before.x, before.y), button, self.frame)
+        loop.act()
+        memory = self.pb.memory
+        after = read_snapshot(memory, self.frame)
+        nav.observe((after.map, after.x, after.y), self.frame, bool(memory[W_WALK_COUNTER]),
+                    interrupted=bool(after.in_battle or after.textbox or after.start_menu))
+
+    def _deliver(self):
+        """Finish a TM purchase the policy planned and hand over a reward that is due."""
+        from .runtime.reward_delivery import deliver, reward_due, schedule
+        if getattr(self.policy, 'tm_plan', None):
+            from .runtime.tm_purchase import purchase
+            purchase(self)
+        if reward_due(self):
+            schedule(self, True)
+            schedule(self, deliver(self, league_rewards=config.LEAGUE_REWARDS, mew_event=config.MEW_EVENT))

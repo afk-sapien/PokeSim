@@ -16,19 +16,17 @@ from ..cartridges import check_bytes
 from ..checkpoints import open_state
 from ..events import HIGH, LOW
 from ..experimental.gen2 import identify
-from ..loop_errors import loop_failed
 from ..play_clock import PlayClock
 from ..runtime import battle_clock, capture, trace
 from ..runtime.emulator import (BEFORE_LOAD_CHECKPOINT, BEFORE_RESTART_CHECKPOINT,  # noqa: F401
                                 LEAGUE_CHECKPOINT, MANUAL_QUEUE, EmulatorBase)
 from ..runtime.game_loop import GEN2_WAIT, Decider, GameLoop
-from ..runtime.policy import BUTTONS, Action
+from ..runtime.policy import BUTTONS
 from ..runtime.reload import FRAMES_PER_SECOND, reload_target  # noqa: F401
 from ..planning import decide
 from ..runtime import ledger as progress_ledger
-from ..runtime.supervision import (CANNOT_END, GIVE_UP, HOLD, NEVER_ENDED, NO_PROGRESS, PARK, REPEAT_LOADS,
-                                   Supervisor, battle_key)
-from ..runtime.supervision import hold_report, report as stuck_report
+from ..runtime.supervision import CANNOT_END, NEVER_ENDED, NO_PROGRESS, REPEAT_LOADS, Supervisor
+from ..runtime.unstick import Unstick
 from ..stalls import KEY as STALL_KEY, LoopGuard, StallWatch, collected, run_ended, worker_watch
 from pokecore.gen2.clock import boot, clock_elapsed, follow_game_time, host_elapsed, rebase_to_host
 from pokecore.emulator_state import validate_runtime
@@ -179,6 +177,80 @@ def progress_key(tiles, maps, snapshot):
             tuple(sorted((mon.species, mon.level, mon.experience, mon.egg, mon.friendship if mon.egg else None)
                          for mon in snapshot.party)),
             snapshot.step_count if snapshot.breeding_compatible else None)
+
+
+class Gen2Unstick(Unstick):
+    """What going back to a save means for Gold, Silver and Crystal, which can also set the collection's goal
+    aside in place of a reload."""
+
+    def event(self, event):
+        self.game._event(event, self.snapshot)
+
+    def reset(self):
+        self.game._reset_watch()
+
+    def give_up(self):
+        return Emulator._give_up(self.game, self.why)
+
+    def in_league(self):
+        return self.game.policy.in_league(self.snapshot)
+
+    def rules(self):
+        from .collection import league_run_under_way
+        return {'park': Emulator._parking(self.game, self.why), 'reload_after_park': RELOAD_AFTER_PARK,
+                'call_off': lambda: league_run_under_way(self.game.policy)}
+
+    def before_load(self):
+        from .postgame import stalled_kind
+        from .standdown import stalled_objectives
+        self.note_lost_boss()
+        self.stalled = stalled_objectives(self.game.policy, snapshot=self.snapshot)
+        self.kind = stalled_kind(self.game.policy, self.stalled['keys'])
+
+    def restore(self, paths):
+        game = self.game
+        # A save whose body fails part way through the load leaves the emulator holding part of it.
+        running, live = game._clock_reading(), game._state_bytes()
+        for path in paths:
+            try:
+                game._load_state_file(path)
+                return path
+            except (ValueError, OSError, EOFError):
+                log.exception('Cannot reload Gen II checkpoint %s', path.name)
+        game.pb.load_state(io.BytesIO(live))
+        game._sync_clock(running=running)
+        return None
+
+    def loaded(self, at_entry, repeats):
+        from .standdown import carry_over, kind_key
+        policy = self.game.policy
+        if repeats >= REPEAT_LOADS and self.kind:
+            # A second load of one save with no durable progress between stands the search's kind down, so
+            # the next pick takes another kind in place of a new map of the same one.
+            self.stalled['keys'].append(kind_key(self.kind))
+        carry_over(policy, self.stalled)
+        drop_menu(policy)
+        if not at_entry:
+            return False
+        from .collection import call_off_league, league_restarted
+        # A trainee the run took in stands down from League runs, and the run is called off now.
+        # So is a run whose restart the ladder would otherwise not repeat.
+        early = league_restarted(policy, self.snapshot)
+        called_off = self.game.supervisor.call_off_league(
+            getattr(self.snapshot, 'hall_of_fame_count', 0), lambda: call_off_league(policy), now=early or self.rung.call_off)
+        if called_off:
+            log.warning('the League attempt restarted without a new Hall of Fame entry, leaving to prepare the team')
+        return called_off
+
+    def booted(self):
+        game = self.game
+        game._sync_clock()
+        game.options_written = None
+        game.previous = game.snapshot = None
+        game.audio.clear()
+        game.policy.on_restore()
+        game.statistics.previous = None
+        drop_menu(game.policy)
 
 
 class Emulator(EmulatorBase):
@@ -856,155 +928,7 @@ class Emulator(EmulatorBase):
         return guard.reason if guard else None
 
     def _unstick(self, since_frame, why):
-        """Set the collection's goal that stopped aside, or go back to an autosave from before the trouble
-        started, or power-cycle a game still in its intro when there is none."""
-        from ..planning.pin import STUCK
-        from .collection import league_run_under_way
-        pinned = Emulator._drop_pin(self, STUCK)
-        # A reload out of a boss attempt loses it, so the progress it made does not start the ladder again.
-        self.supervisor.lost(getattr(self, 'stall', None), getattr(self, 'loop_guard', None))
-        rung = self.supervisor.climb(why, lambda: Emulator._give_up(self, why), looping=lambda: Emulator._looping(self),
-                                     in_league=lambda: self.snapshot is not None and self.policy.in_league(self.snapshot),
-                                     park=Emulator._parking(self, why), reload_after_park=RELOAD_AFTER_PARK,
-                                     battle=lambda: battle_key(self.snapshot),
-                                     call_off=lambda: league_run_under_way(self.policy),
-                                     entry=lambda: Emulator._league_entry(self) is not None,
-                                     place=lambda: self.snapshot.map_name, played=lambda: self.play_clock.frames,
-                                     target=lambda: getattr(Emulator._reload_saves(self, since_frame, False, why)[2],
-                                                            'name', None))
-        invariants.note_climb(self, rung.kind)
-        if rung.kind in (GIVE_UP, PARK):
-            return
-        if rung.kind == HOLD:
-            # Reloading again would only replay the same trouble. Leave the run as it is, flagged as
-            # stalled, and say so once rather than at every guard check.
-            if rung.first and rung.repeat:
-                log.error('%s in the battle the last reload left, not reloading again', why)
-                capture.keep(self, 'repeat', why)
-            elif rung.first:
-                log.error('%s and %d reloads did not help, not reloading again', why, rung.reloads)
-            if rung.row:
-                # Marked in the row's own transaction, as in Red, Blue and Yellow.
-                self._event(Event('stall', *hold_report(self.supervisor.hold), priority=HIGH,
-                                  on_write=lambda: self.supervisor.wrote(rung)), self.snapshot)
-            self._reset_watch()
-            return
-        if rung.call_off:
-            # The same battle came back, so this restart from the entry save only calls the run off. It is
-            # a repeat all the same, and keeps the one capture, of the battle, before the restart leaves it.
-            log.error('%s in the battle the last reload left, restarting once more to call the League run off', why)
-            capture.keep(self, 'repeat', why)
-        all_saves, saves, target, entry = Emulator._reload_saves(self, since_frame, rung.league, why)
-        same = same_battle.of(self)
-        if entry is None and same.spent(self.snapshot):
-            # Reloads keep landing back in this battle, so this one goes to the newest save from before it, or,
-            # when that is older than any reload goes back, nowhere, and the battle backstop keeps at it.
-            before, refused = same.save_before(self)
-            if before is None:
-                same.refuse(refused)
-                self._reset_watch()
-                return
-            target, saves = before, [before]
-        stuck = self.snapshot
-        # A restart from the League entry save reports after the call-off, so a League run the call-off
-        # frees never asks the owner for help. Any other reload reports first, as in Red, Blue and Yellow.
-        report = rung.report and stuck is not None and stuck.valid and stuck.started
-        if report and entry is None:
-            self._event(Event('stall', *stuck_report(why, stuck.map_name), priority=HIGH), stuck)
-            report = False
-        restored = None
-        clock = self.play_clock.frames
-        from .postgame import stalled_kind
-        from .standdown import carry_over, kind_key, stalled_objectives
-        if self.snapshot is not None and (why == CANNOT_END or getattr(self.snapshot, 'in_battle', 0) == 2):
-            # A boss battle the reload leaves is lost, though not everyone fainted, so the team trains
-            # before it goes back in. note_boss_loss ignores trainers outside a boss room and the League.
-            note = getattr(self.policy, 'note_boss_loss', None)
-            if note is not None:
-                note(self.snapshot)
-        stalled = stalled_objectives(self.policy, snapshot=self.snapshot)
-        kind = stalled_kind(self.policy, stalled['keys'])
-        wins = getattr(self.snapshot, 'hall_of_fame_count', 0)
-        from .. import progress_events
-        capture.reload_row(self, why, target, pinned)
-        progress_events.reload(self.store, why)
-        if target:
-            log.warning('%s for %.1f game minutes, reloading %s', why, max(0, self.frame - since_frame) / 3600, target.name)
-            # A save whose body fails part way through the load leaves the emulator holding part of it,
-            # so the game in progress is kept to go back in when no save loads.
-            running, live = self._clock_reading(), self._state_bytes()
-            for path in [target] + [path for path in reversed(saves) if path != target]:
-                try:
-                    with trace.reason(self, 'reload'):
-                        self._load_state_file(path)
-                    restored = path
-                    break
-                except (ValueError, OSError, EOFError):
-                    log.exception('Cannot reload Gen II checkpoint %s', path.name)
-            if not restored:
-                self.pb.load_state(io.BytesIO(live))
-                self._sync_clock(running=running)
-        called_off = False
-        if restored:
-            self.supervisor.loaded(rung, entry is not None and restored == entry)
-            if (rung.battle is None and entry is None
-                    and self.supervisor.reloaded(restored.name, target.name) >= REPEAT_LOADS and kind):
-                # A second load of one save with no durable progress between stands the search's kind down, so
-                # the next pick takes another kind in place of a new map of the same one.
-                stalled['keys'].append(kind_key(kind))
-            carry_over(self.policy, stalled)
-            if entry is not None and restored == entry:
-                from .collection import call_off_league, league_restarted
-                # A trainee the run took in stands down from League runs, and the run is called off now.
-                # So is a run whose restart the ladder would otherwise not repeat.
-                early = league_restarted(self.policy, stuck)
-                called_off = self.supervisor.call_off_league(wins, lambda: call_off_league(self.policy),
-                                                             now=early or rung.call_off)
-                if called_off:
-                    log.warning('the League attempt restarted without a new Hall of Fame entry, leaving to prepare the team')
-        if report and not called_off:
-            self._event(Event('stall', *stuck_report(why, stuck.map_name), priority=HIGH), stuck)
-        if restored:
-            # The emulator is deterministic, so the same save and choices would replay the same
-            # trouble. Idling a moment drawn from the reload stream moves the game's random numbers
-            # along, the same way in a replay.
-            self._tick(seeds.reload_idle(self.adventure_seed, clock))
-        elif target:
-            # Every save was refused, and the game in progress went back in above. Falling through to a
-            # power-cycle would start a new game on blank battery RAM. The ladder bounds how often this is tried.
-            log.error('%s and no save could be restored, playing on from here', why)
-            self._reset_watch()
-            return
-        elif all_saves and not saves:
-            # Every save predates the trade or reward or is damaged. A power-cycle starts a new game on
-            # blank battery RAM, so keep playing from here instead.
-            log.error('%s and every save predates a completed trade or reward or is damaged, playing on from here',
-                      why)
-            self._reset_watch()
-            return
-        elif stuck is None or not stuck.valid or stuck.started:
-            # A power-cycle starts a new game on blank battery RAM, so only a game still in its intro
-            # takes one. This is the first minutes after an owner restart, or every save damaged with
-            # no trade or reward, or a game this read cannot place.
-            log.error('%s and no save state to go back to, playing on from here', why)
-            self._reset_watch()
-            return
-        else:
-            log.warning('%s and no save state to go back to in the intro, power-cycling', why)
-            self.pb.stop(save=False)
-            self.pb = self._boot(tracer=getattr(self, 'tracer', None))
-            self._sync_clock()
-            self.options_written = None
-            self.previous = self.snapshot = None
-            self.audio.clear()
-            self.policy.on_restore()
-            self.statistics.previous = None
-        drop_menu(self.policy)
-        self.reloads += 1
-        self.last_reload = time.time()
-        if restored:
-            same.loading()
-        self._reset_watch()
+        Gen2Unstick(self, since_frame, why).run()
 
     def _check_guards(self):
         """Escalate from a gentle policy reset, to exploratory buttons, to reloading an older save."""
@@ -1127,77 +1051,43 @@ class Emulator(EmulatorBase):
         self._reset_watch()
         self._autosave()
 
-    def _run(self):
-        # The autosave counts game time, so a replay saves on the same frames at any pace. A reload
-        # rewinds the frame and the cadence counts again from there.
-        loop = GameLoop(self, Decider(lambda: self.play_clock.frames, wait=GEN2_WAIT), self._tick, guards=self._check_guards,
+    def _game_loop(self):
+        return GameLoop(self, Decider(lambda: self.play_clock.frames, wait=GEN2_WAIT), self._tick, guards=self._check_guards,
                         autosave=self._autosave, ready=lambda: not getattr(self.policy, 'backing_out', False))
-        self.consecutive_errors = 0
-        tracer = getattr(self, 'tracer', None)
-        try:
-            running = True
-            while running:
-                try:
-                    if tracer is not None:
-                        # A run that has not saved since power-on or a reboot begins a start segment.
-                        tracer.ensure(self._manifest, self.policy)
-                    while not self.commands.empty():
-                        name, arg = self.commands.get_nowait()
-                        trace.note(self, 'command', trace.command(name, arg))
-                        running = self._handle_command(name, arg)
-                        if not running:
-                            break
-                    if not running:
-                        break
-                    if self.store.read('trade_hold'):
-                        self.last_activity = time.monotonic()
-                        time.sleep(0.03)
-                        continue
-                    if self.frame - getattr(self, '_reward_check_frame', -300) >= 300:
-                        from .rewards import deliver
-                        from .celebi import activate
-                        self._reward_check_frame = self.frame
-                        if activate(self) or deliver(self):
-                            continue
-                    if self.preparation and not self.paused:
-                        snapshot = self._read()
-                        loop.pending = [self.preparation.step(snapshot)]
-                        # A finished preparation clears itself in its step.
-                        invariants.count(self, snapshot, self.preparation and self.preparation.state)
-                    elif not self.manual.empty():
-                        loop.pending = [self.manual.get_nowait()]
-                    elif self.manual_mode:
-                        # One frame at a time, so a press waits at most a frame for the loop to pick it up.
-                        loop.pending = [Action(None, 0, 1)]
-                    elif self.paused:
-                        self.last_activity = time.monotonic()
-                        self.consecutive_errors = 0
-                        time.sleep(0.03)
-                        continue
-                    else:
-                        snapshot = self._read()
-                        loop.decide(snapshot)
-                        invariants.count(self, snapshot)
-                        self._report_missed_shiny(snapshot)
-                        self._report_marathon(snapshot)
-                        self._report_pin(snapshot)
-                    loop.act()
-                    self.consecutive_errors = 0
-                except Exception:
-                    if loop_failed(self, log):
-                        break
-        finally:
-            try:
-                self.steps.flush(force=True)
-                if not self.fatal_error:
-                    self._autosave()
-            except Exception as error:
-                self.fatal_error = f'The final save failed: {error}'
-                log.exception('Gen II final save failed')
-            if tracer is not None:
-                tracer.close()
-            self.pb.stop(save=False)
-            self.stopping = True
+
+    def _next_action(self, loop):
+        if self.store.read('trade_hold'):
+            self._rest(0.03)
+            return False
+        if self._delivered():
+            return False
+        if self.preparation and not self.paused:
+            snapshot = self._read()
+            loop.pending = [self.preparation.step(snapshot)]
+            # A finished preparation clears itself in its step.
+            invariants.count(self, snapshot, self.preparation and self.preparation.state)
+            return True
+        if self._by_hand(loop):
+            return True
+        if self.paused:
+            self._rest(0.03)
+            return False
+        snapshot = self._read()
+        loop.decide(snapshot)
+        invariants.count(self, snapshot)
+        self._report_missed_shiny(snapshot)
+        self._report_marathon(snapshot)
+        self._report_pin(snapshot)
+        return True
+
+    def _delivered(self):
+        """Look every 300 frames for a gift that is due. True when one changed the game."""
+        if self.frame - getattr(self, '_reward_check_frame', -300) < 300:
+            return False
+        from .rewards import deliver
+        from .celebi import activate
+        self._reward_check_frame = self.frame
+        return activate(self) or deliver(self)
 
     def status(self):
         from ..pcvalue import boxes_full
