@@ -6,9 +6,10 @@ on:
   # Every pull request runs it too, documentation only or not, because the ruleset requires its gate.
   # Draft pull requests and feature branch pushes run on Linux x86 only. A pull request out of draft also
   # runs the native tests on Intel macOS, the runner that failed on every macOS or Windows break that main
-  # found in December 2026. A push to main, the nightly run and a manual run cover every platform, so a
-  # platform failure shows on the main commit that caused it and not first on release day. The release
-  # gate requires that full run for the tagged commit.
+  # found in December 2026. A push to main covers every platform but Apple Silicon (macos-15), so a platform
+  # failure shows on the main commit that caused it. GitHub often has no Apple Silicon runner free, so those
+  # jobs run only at night and by hand. The release gate also requires such a run, with every job passed, for
+  # the exact release commit. NOT_ON_PUSH in tools/release.py names the jobs a push leaves out.
   push:
     branches: [main, 'feature/**']
   pull_request:
@@ -53,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '[{"os": "ubuntu-22.04", "shard": "1/1"}, {"os": "ubuntu-24.04-arm", "shard": "1/1"}, {"os": "macos-15", "shard": "1/1"}, {"os": "macos-15-intel", "shard": "1/2"}, {"os": "macos-15-intel", "shard": "2/2"}, {"os": "windows-latest", "shard": "1/4"}, {"os": "windows-latest", "shard": "2/4"}, {"os": "windows-latest", "shard": "3/4"}, {"os": "windows-latest", "shard": "4/4"}]' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) && '[{"os": "ubuntu-22.04", "shard": "1/1"}, {"os": "macos-15-intel", "shard": "1/2"}, {"os": "macos-15-intel", "shard": "2/2"}]' || '[{"os": "ubuntu-22.04", "shard": "1/1"}]') }}
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"os": "ubuntu-22.04", "shard": "1/1"}, {"os": "ubuntu-24.04-arm", "shard": "1/1"}, {"os": "macos-15", "shard": "1/1"}, {"os": "macos-15-intel", "shard": "1/2"}, {"os": "macos-15-intel", "shard": "2/2"}, {"os": "windows-latest", "shard": "1/4"}, {"os": "windows-latest", "shard": "2/4"}, {"os": "windows-latest", "shard": "3/4"}, {"os": "windows-latest", "shard": "4/4"}]' || (github.ref == 'refs/heads/main') && '[{"os": "ubuntu-22.04", "shard": "1/1"}, {"os": "ubuntu-24.04-arm", "shard": "1/1"}, {"os": "macos-15-intel", "shard": "1/2"}, {"os": "macos-15-intel", "shard": "2/2"}, {"os": "windows-latest", "shard": "1/4"}, {"os": "windows-latest", "shard": "2/4"}, {"os": "windows-latest", "shard": "3/4"}, {"os": "windows-latest", "shard": "4/4"}]' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) && '[{"os": "ubuntu-22.04", "shard": "1/1"}, {"os": "macos-15-intel", "shard": "1/2"}, {"os": "macos-15-intel", "shard": "2/2"}]' || '[{"os": "ubuntu-22.04", "shard": "1/1"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -92,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && '["ubuntu-22.04", "ubuntu-24.04-arm", "windows-latest", "macos-15-intel", "macos-15"]' || '["ubuntu-22.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-22.04", "ubuntu-24.04-arm", "windows-latest", "macos-15-intel", "macos-15"]' || (github.ref == 'refs/heads/main') && '["ubuntu-22.04", "ubuntu-24.04-arm", "windows-latest", "macos-15-intel"]' || '["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

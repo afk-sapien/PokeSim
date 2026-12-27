@@ -351,8 +351,8 @@ the app, copies what changed and every database, and starts the new image. Once 
 the copy beside the games at a low CPU weight, tests the archive with `gzip -t` and removes the
 copy. Nothing else in the app folder goes into the backup or is changed. It refuses a commit without that trial, or when the host's `compose.yaml` is not the file the
 trial ran. It refuses a commit that fails `tools/release.py check-gates`, the gate merge, tag and
-publish run: its push runs on `main` must pass, and a release version's GitHub release must be
-published. `--before-release` drops only that last check, so the owner can look at a release version on
+publish run: its push runs on `main` must pass, and a release version also needs a passing nightly or
+manual run of `python-install.yml`, which has the Apple Silicon jobs, and its published GitHub release. `--before-release` drops only that last check, so the owner can look at a release version on
 the host before it is public. Every other check still holds, and it prints `UNRELEASED` and writes it in
 its `deploy.log` line. `main` keeps the released version until the next release, so the script reads the
 tag `v<version>` from GitHub to tell a release from a later commit:
@@ -369,7 +369,8 @@ An ordinary deploy ships only the Linux image, so a macOS or Windows job that ne
 refuse it, and one still queued or running does not hold it up. The log names the job. Every Linux job must
 still pass, and a job that ran and failed on any system still refuses. Once the app runs, the script waits up
 to an hour for the jobs that were still going and warns when one of them failed. The deploy still counts as
-done then. The other deploys need every job.
+done then. The other deploys need every job, the Apple Silicon ones included, which a push to `main` does
+not run. [Publishing](publishing.md) has the command that starts them.
 
 It refuses a commit without a passing `tools/live_soak.py smoke` (see
 [testing](testing.md#live-soak-before-a-deploy)), or a host short of space. It also refuses a commit that does

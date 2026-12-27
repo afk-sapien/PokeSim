@@ -90,8 +90,8 @@ def main(argv=None):
             raise SystemExit('Legacy launch uses environment configuration and accepts no arguments')
         return legacy_main()
     if args and args[0] == '--check-runtime':
-        from .desktop import legacy_main as desktop_check
-        return desktop_check(args)
+        from .desktop import check
+        return check(args)
     if args and args[0] == 'app':
         args.pop(0)
     if args and args[0] == 'desktop':

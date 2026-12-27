@@ -1,19 +1,16 @@
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import threading
 from unittest.mock import Mock
 import zipfile
 
-from fastapi.testclient import TestClient
 import pytest
 
-from pokesim import desktop, desktop_setup, game_data, platform_io
+from pokesim import __main__ as application, desktop, desktop_check, desktop_setup, game_data, platform_io, platform_support
 from pokesim.checkpoints import CheckpointStore
 
 
@@ -30,26 +27,30 @@ def test_user_paths_do_not_depend_on_current_directory(tmp_path, monkeypatch, pl
     assert desktop_setup.user_directory() == tmp_path.joinpath(*expected)
 
 
-def test_rom_install_is_local_verified_and_cannot_replace_an_adventure(tmp_path, monkeypatch):
-    raw = b'private-test-cartridge'
-    monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Test')
-    with pytest.raises(ValueError, match='clean'):
-        desktop_setup.install_rom(tmp_path, b'not-a-ROM', 'random')
-    assert not list(tmp_path.iterdir())
-    desktop_setup.install_rom(tmp_path, raw, 'bulbasaur')
-    assert (tmp_path / 'rom.gb').read_bytes() == raw
-    assert desktop_setup.read_settings(tmp_path) == {'starter': 'bulbasaur'}
-    with pytest.raises(ValueError, match='already'):
-        desktop_setup.install_rom(tmp_path, raw, 'squirtle')
-    assert desktop_setup.read_settings(tmp_path)['starter'] == 'bulbasaur'
+@pytest.mark.parametrize('command', [desktop.main, application.main], ids=['pokesim-desktop', 'pokesim'])
+def test_both_commands_check_the_bundled_runtime(monkeypatch, command):
+    monkeypatch.setattr(platform_support, 'require_emulator', lambda: None)
+    checked = Mock()
+    monkeypatch.setattr(desktop_check, 'check_runtime', checked)
+    command(['--check-runtime', '--reference-archive', 'reference.zip'])
+    command(['--check-runtime'])
+    assert [call.args for call in checked.call_args_list] == [(Path('reference.zip'),), (None,)]
 
 
-def test_bad_settings_are_preserved_and_reported(tmp_path):
-    path = tmp_path / 'settings.json'
-    path.write_text('broken', encoding='utf-8')
-    with pytest.raises(ValueError, match='Restore'):
-        desktop_setup.read_settings(tmp_path)
-    assert path.read_text(encoding='utf-8') == 'broken'
+@pytest.mark.parametrize('args, passed', [
+    ([], ['--desktop']),
+    (['--data-dir', 'games'], ['--desktop', '--data-dir', 'games']),
+    (['--worker'], ['--worker']),
+    (['worker'], ['worker']),
+    (['--link-session', 'x'], ['--link-session', 'x']),
+])
+def test_the_desktop_command_opens_the_library_and_passes_its_own_workers_on(monkeypatch, args, passed):
+    # A bundle has one executable, so the Library starts its workers through this command.
+    monkeypatch.setattr(platform_support, 'require_emulator', lambda: None)
+    started = Mock()
+    monkeypatch.setattr(application, 'main', started)
+    desktop.main(args)
+    started.assert_called_once_with(passed)
 
 
 def test_archive_checksum_failure_does_not_publish_data(tmp_path):
@@ -80,7 +81,7 @@ def test_prepared_adventures_start_without_network(tmp_path, monkeypatch):
 
 
 def test_process_lock_excludes_other_launches_and_releases_on_close(tmp_path):
-    path = tmp_path / 'desktop.lock'
+    path = tmp_path / 'manager.lock'
     script = '''
 import sys
 from pokesim.platform_io import lock_file
@@ -134,124 +135,3 @@ def test_atomic_write_retries_a_briefly_open_file_only_on_windows(tmp_path, monk
             CheckpointStore.atomic_write(path, b'new')
     assert path.read_bytes() == (b'new' if published else b'old')
     assert not list(tmp_path.glob('.pending-*'))
-
-
-@pytest.fixture
-def launcher(tmp_path):
-    adventure = desktop.Adventure(tmp_path, 'http://127.0.0.1:9876')
-    adventure.start = Mock()
-    shutdown = Mock()
-    app = desktop.create_desktop_app(adventure, 'secret', shutdown)
-    with TestClient(app, base_url=adventure.url) as client:
-        yield client, adventure, shutdown
-
-
-def test_first_run_and_browser_assets_work_without_game_data(launcher):
-    client, adventure, _ = launcher
-    assert client.get('/').url.path == '/desktop'
-    page = client.get('/desktop')
-    assert 'content="secret"' in page.text
-    assert 'Your first partner' in page.text
-    assert page.headers['cache-control'] == 'no-store'
-    assert client.get('/desktop/assets/desktop.js').status_code == 200
-    for asset in ('tokens.css', 'panel.css', 'panel.js', 'panel-desktop.css', 'favicon.svg'):
-        assert f'/desktop/assets/{asset}' in page.text
-        assert client.get(f'/desktop/assets/{asset}').status_code == 200
-    # tokens.css names the panel face relative to itself.
-    assert client.get('/desktop/assets/fonts/pokesim-panel.woff2').status_code == 200
-    assert client.get('/desktop/status').json()['state'] == 'setup'
-    adventure.start.assert_not_called()
-
-
-def test_other_websites_cannot_operate_the_launcher(launcher):
-    client, _, shutdown = launcher
-    assert client.get('/desktop', headers={'Host': 'attacker.example:9876'}).status_code == 403
-    assert client.post('/desktop/quit').status_code == 403
-    assert client.post('/desktop/quit', headers={
-        'X-PokeSim-Token': 'secret', 'Origin': 'https://attacker.example'
-    }).status_code == 403
-    assert client.post('/api/control', headers={'Origin': 'https://attacker.example'}).status_code == 403
-    shutdown.assert_not_called()
-
-
-def test_upload_errors_are_actionable_and_start_only_after_valid_install(launcher, monkeypatch):
-    client, adventure, _ = launcher
-    headers = {'X-PokeSim-Token': 'secret'}
-    assert client.post('/desktop/rom', headers=headers, content=b'bad').status_code == 400
-    assert client.post('/desktop/rom', headers=headers, content=b'x' * (desktop.MAX_ROM + 1)).status_code == 413
-    adventure.start.assert_not_called()
-    raw = b'local-cartridge'
-    monkeypatch.setitem(desktop_setup.ROM_NAMES, hashlib.sha1(raw).hexdigest(), 'Test')
-    assert client.post('/desktop/rom?starter=charmander', headers=headers, content=raw).status_code == 200
-    assert desktop_setup.read_settings(adventure.root)['starter'] == 'charmander'
-    adventure.start.assert_called_once()
-
-
-def test_the_page_and_the_launcher_refuse_the_same_rom_size(launcher):
-    # A Gold, Silver or Crystal cartridge is 2 MB. The page stopped any file over 1 MB that the launcher takes.
-    client, _, _ = launcher
-    script = (Path(desktop.__file__).parent / 'web' / 'static' / 'desktop.js').read_text(encoding='utf-8')
-    limit = re.search(r'file\.size > (\d+) \* 1024 \* 1024', script)
-    assert limit and int(limit[1]) * 1024 * 1024 == desktop.MAX_ROM
-    response = client.post('/desktop/rom', headers={'X-PokeSim-Token': 'secret'}, content=b'x' * (desktop.MAX_ROM + 1))
-    assert response.status_code == 413
-    assert '4 MB' in response.json()['detail'] and response.json()['detail'] in script
-
-
-def test_shutdown_waits_for_save_before_exiting(launcher):
-    client, adventure, shutdown = launcher
-    done = threading.Event()
-    adventure.stop = lambda: done.set()
-    shutdown.side_effect = lambda: pytest.fail('Quit before saving') if not done.is_set() else None
-    response = client.post('/desktop/quit', headers={'X-PokeSim-Token': 'secret'})
-    assert response.status_code == 200
-    assert done.is_set()
-    shutdown.assert_called_once()
-
-
-def test_slow_shutdown_keeps_process_running(launcher):
-    client, adventure, shutdown = launcher
-    original = adventure.stop
-    adventure.stop = Mock(side_effect=RuntimeError('Still saving'))
-    try:
-        response = client.post('/desktop/quit', headers={'X-PokeSim-Token': 'secret'})
-        assert response.status_code == 409
-        shutdown.assert_not_called()
-    finally:
-        adventure.stop = original
-
-
-def test_startup_failure_keeps_recovery_ui_available(tmp_path):
-    adventure = desktop.Adventure(tmp_path, 'http://127.0.0.1:9876')
-    (tmp_path / 'rom.gb').write_bytes(b'invalid')
-    adventure.start()
-    adventure.thread.join(5)
-    assert adventure.status()['state'] == 'error'
-    assert 'stored ROM' in adventure.status()['error']
-    assert adventure.game is None
-
-
-def test_existing_instance_must_prove_its_identity(tmp_path, monkeypatch):
-    (tmp_path / 'instance.json').write_text(json.dumps({'port': 9876, 'token': 'ours'}), encoding='utf-8')
-    response = Mock()
-    response.__enter__ = Mock(return_value=io.BytesIO(b'{"token":"someone-else"}'))
-    response.__exit__ = Mock(return_value=False)
-    monkeypatch.setattr(desktop, 'build_opener', lambda *args: Mock(open=Mock(return_value=response)))
-    assert desktop.existing_url(tmp_path) is None
-
-
-def test_live_page_is_the_rendered_game_page_with_a_desktop_link(launcher):
-    from fastapi import FastAPI
-    from fastapi.responses import HTMLResponse
-    client, adventure, _ = launcher
-    game = FastAPI()
-
-    @game.get('/')
-    def live():
-        return HTMLResponse('<nav><a href="/static/app.css">Live</a></nav><nav>Other</nav>',
-                            headers={'Content-Security-Policy': "script-src 'self'"})
-    adventure.game = game
-    page = client.get('/')
-    assert page.text == '<nav><a href="/static/app.css">Live</a><a href="/desktop">Desktop</a></nav><nav>Other</nav>'
-    assert page.headers['content-security-policy'] == "script-src 'self'"
-    assert int(page.headers['content-length']) == len(page.content)
