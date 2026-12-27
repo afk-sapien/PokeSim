@@ -103,14 +103,6 @@ def progress_rows(db, after=0):
                       'WHERE id > ? ORDER BY id', (after,))
 
 
-def counted_from(db):
-    """The first frame by which the store holds both a goal row and a level row that names its Pokémon,
-    or 0. Older stores wrote one kind of row before the other."""
-    return db.execute("SELECT MAX((SELECT COALESCE(MIN(frame), 0) FROM progress_events WHERE kind = 'goal'), "
-                      "(SELECT COALESCE(MIN(frame), 0) FROM progress_events WHERE kind = 'level' "
-                      "AND identity IS NOT NULL AND identity != ''))").fetchone()[0]
-
-
 def durable_progress(db, after):
     """(id, kind, frame, goal, species, identity, score) of the net checkpoint rows and the net improve
     rows without a level after id ``after``, oldest first. The progress ledger reads them."""

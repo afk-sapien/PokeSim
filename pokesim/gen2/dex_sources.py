@@ -14,8 +14,6 @@ from functools import lru_cache
 from ..display_names import place_name
 from .web import FRIENDSHIP_TIMES
 
-KINDS = ('wild', 'breed', 'evolve', 'gift', 'static', 'roamer', 'contest', 'swarm', 'prize', 'npc_trade',
-         'league_reward', 'walking_reset', 'cable_trade', 'time_capsule', 'event')
 GAMES = frozenset({'gold', 'silver', 'crystal'})
 
 
@@ -85,12 +83,6 @@ SOURCES = [
            config='CELEBI_EVENT'),
     *_rows('event', [251], 'Distribution event', 'No in-game source in Gold or Silver', games=GS, external=True),
 ]
-
-
-def register(species, source):
-    """Add a source row. Features that land later call this or append to SOURCES."""
-    SOURCES.append((species, source))
-    _static.cache_clear()
 
 
 def _enabled(source):

@@ -47,7 +47,7 @@ from .runtime.ledger import pokemon_key
 from .runtime.supervision import HOLD
 from .stalls import FRAMES_PER_GAME_MINUTE as MINUTE
 from .stalls import GEN1_HELD_RISE, held, raced
-from .state.journal import best_level, counted_from, last_progress_id, progress_rows
+from .state.journal import best_level, last_progress_id, progress_rows
 from .state.schema import busy
 
 log = logging.getLogger(__name__)
@@ -545,24 +545,6 @@ def look_picks(host, snapshot, repeats):
     repeats.after = after
     repeats.key = watch.key
     repeats.paid(getattr(snapshot, 'money', None) if trusted else None)
-
-
-def stored_repeats(db):
-    """pick_repeat over every progress row a store holds, as [picks, method].
-
-    It counts from when the store writes both goal rows and level rows that name their Pokémon
-    (counted_from), and the rows before only set best levels. The rows hold no purse, so the purse rule
-    is the live worker's only.
-    """
-    start, repeats = counted_from(db), Repeats()
-    for row, frame, kind, goal, net, rewound, species, identity, score in progress_rows(db):
-        if (frame or 0) >= start:
-            if not rewound:
-                repeats.take(row, kind, goal, net, species, identity, score)
-        elif kind in ('level', 'improve') and identity and score is not None:
-            mon = species, identity
-            repeats.levels[mon] = max(score, repeats.levels.get(mon, score))
-    return list(repeats.worst)
 
 
 def count(host, snapshot, trade=None, wins=None):

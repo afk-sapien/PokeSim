@@ -121,7 +121,7 @@ def test_pending_ball_intent_is_cancelled_when_box_is_full():
 def test_no_deposit_when_active_box_is_full():
     p = StrategicPolicy(7)
     p.pc.operation = 'deposit'
-    assert p._pc_target(full_box()) is None
+    assert p.pc.target(full_box(), p.goal.key, None, {}) is None
 
 
 def test_seafoam_current_cannot_be_used_as_a_route_to_the_pc():
@@ -159,7 +159,7 @@ def test_full_source_box_allows_withdrawal_instead_of_switching_away():
     assert p.goal.key == 'party_collection'
     assert p.pc.operation == 'withdraw'
     assert action == PRESS and (shortcuts.last.kind, shortcuts.last.position) == ('withdraw_pokemon', 0)
-    assert p._pc_target(s) == 0
+    assert p.pc.target(s, p.goal.key, p.collection.project, {}, p.collection) == 0
     shortcuts.finish(True)
 
     s = replace(s, frame=s.frame + 100, party=s.party + (mon(species=124, level=8),),
@@ -379,9 +379,9 @@ def test_release_menu_is_only_opened_for_the_release_goal():
     here = stuffed(stored_pokemon=tuple((11, 165, 3 + i, '') for i in range(19)) + ((11, 171, 40, ''),),
                    box_counts=(0,) * 11 + (20,), textbox=True)
     assert p._release_target(here)[0] == here.active_box
-    assert p._pc_target(here) == 0
+    assert p.pc.target(here, p.goal.key, None, {}, p.collection) == 0
     p.goal = Goal('party_box', 'Switch boxes', 'Make room')
-    assert p._pc_target(here) is None
+    assert p.pc.target(here, p.goal.key, None, {}, p.collection) is None
 
 
 def test_release_confirmation_is_refused_unless_the_policy_asked_for_it():

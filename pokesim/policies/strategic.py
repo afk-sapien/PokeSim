@@ -1672,10 +1672,6 @@ class StrategicPolicy(Policy):
     def _preferences(self):
         return self.trade_preferences() if hasattr(self, 'trade_preferences') else {}
 
-    def _shopping_item(self, snapshot, stock):
-        return self.shop.item_for(snapshot, stock, self.goal.key, self.collection.project,
-                                  league_trip=self.shop.league_trip)
-
     def _release_target(self, snapshot):
         # A release that just failed is skipped until its retry time, so another spare goes first
         # instead of the same menu failing again and again.
@@ -1758,11 +1754,6 @@ class StrategicPolicy(Policy):
         return (self.league_marks() if hasattr(self, 'league_marks') else frozenset(),
                 self.release_requests() if hasattr(self, 'release_requests') else {},
                 self.pc_favor() if hasattr(self, 'pc_favor') else None)
-
-    def _pc_target(self, snapshot):
-        return self.pc.target(snapshot, self.goal.key, self.collection.project, self._preferences(), self.collection)
-
-    _sale_index = staticmethod(ShoppingController.sale_index)
 
     def _tm_options(self, s, standing):
         """The owned supplies and TMs the party could use and the purchase it could make, as

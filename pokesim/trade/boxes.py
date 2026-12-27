@@ -232,20 +232,3 @@ def with_species(struct: bytes, species: int, types=None, catch_rate: int | None
 
 def renamed(slot: Slot, nickname: str) -> Slot:
     return replace(slot, nickname=encode_text(nickname))
-
-
-def inventory(mem) -> tuple[dict, ...]:
-    """Every stored Pokémon with the (box, position) a trade proposal needs to name it.
-
-    ram.read_stored_pokemon reports the same Pokémon but not where in the box they sit, and a
-    broker cannot address a slot without that.
-    """
-    out = []
-    for box in range(1, BOX_COUNT + 1):
-        view = BoxView(mem, box)
-        for position in range(1, view.count + 1):
-            slot = read_slot(mem, box, position)
-            if slot.species in SPECIES_NAMES and 1 <= slot.level <= 100:
-                out.append({"box": box, "position": position, "species": slot.species,
-                            "level": slot.level, "nick": slot.nick, "name": slot.name})
-    return tuple(out)
