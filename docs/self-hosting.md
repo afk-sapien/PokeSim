@@ -222,7 +222,18 @@ pokesim import-pair --red /path/to/old-red --blue /path/to/old-blue --red-rom /p
 
 Stop both legacy adventures, their coordinator, and the destination application first. The paired import verifies exact matching completion history, latest trade barriers, verified checkpoints, and retained coordinator evidence before registering either copied adventure. Missing or mismatched evidence fails the import and cannot be bypassed by clearing a protection flag. Source saves, databases, and coordinator evidence remain unchanged. The importer opens coordination lock files, so use writable backup copies when the originals must remain read-only. Keep those original services stopped after migration to avoid running duplicate ownership histories.
 
-The previous single-game Compose file remains at `compose.legacy.yaml`. Its settings are documented in the [legacy operations archive](history/operations-legacy.md). With the new image, its explicit `legacy` command continues to use environment configuration. Existing deployment examples under `deploy/` describe the legacy separate broker and trader. They are not components of the new managed application.
+The previous single-game Compose file remains at `compose.legacy.yaml`. Its settings are documented in the [legacy operations archive](history/operations-legacy.md). With the new image, its explicit `legacy` command continues to use environment configuration. The separate broker and trader that let two single games trade were removed. Finish any exchange that is under way with the old version before you upgrade, then import both games.
+
+#### A single game an old exchange holds
+
+A game that stays paused with "An exchange is holding this adventure" was in the middle of an exchange when its old trader stopped. It is safe while it is held. Do not free one side alone, since the other game may have traded already and one Pokémon would be doubled and another lost. PokeSim refuses to cancel an exchange from the moment the exchanged save is in the game's folder.
+
+1. Stop both games and back up both data folders and the trader's folder.
+2. Start both games and the trader with PokeSim 0.7.18, the last version that has the trader, on the same folders and with the old settings.
+3. Wait until both games run again and `active.json` is gone from the trader's folder. `pokesim import-pair` also refuses while that file is there.
+4. Stop all three, then upgrade.
+
+Both versions read the same store, so going back to 0.7.18 for this needs no restore.
 
 Restore a complete backup into an empty application directory. Recovery needs the registry, adventure files, and interaction decisions together. If a trade had committed before a crash, recovery applies its recorded results instead of rerunning the cable exchange.
 

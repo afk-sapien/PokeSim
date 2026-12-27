@@ -1,14 +1,13 @@
 """Championship claims survive rewinds, full storage, and repeated delivery."""
 import json
 import sqlite3
-import time
 import pytest
 
 from pokesim import rewards
 from pokesim.events import RunMemory, diff
 from pokesim.state import claims
 from pokesim.store import Store
-from pokesim.trade import event, pair, service
+from pokesim.trade import gifts
 from pokesim.strategy_data import SPECIES, MOVES
 from test_events import snap
 from test_strategy import flags
@@ -233,7 +232,7 @@ def test_league_pool_has_only_three_starters_with_playable_level_five_data():
         species = rewards.draw(seed, 1, {'unlocks': list(rewards.UNLOCK_POOLS)})
         assert rewards.draw(seed) == species and rewards.ordinal(seed) == number
         selected.add(species)
-        gift = event.gift_slot(seed, species)
+        gift = gifts.gift_slot(seed, species)
         assert gift.species == species and gift.level == 5
         assert gift.struct[17:27] == bytes(10)
         assert gift.trainer == 'POKESIM'
@@ -243,68 +242,6 @@ def test_league_pool_has_only_three_starters_with_playable_level_five_data():
         expected_xp = {'MEDIUM_SLOW': 135, 'MEDIUM_FAST': 125, 'SLOW': 156, 'FAST': 100}
         assert int.from_bytes(gift.struct[14:17], 'big') == expected_xp[SPECIES[species]['growth']]
     assert selected == set(rewards.POOL)
-
-
-def test_reward_journal_consumes_one_claim_once_and_preserves_next_claim(tmp_path, monkeypatch):
-    monkeypatch.setattr(pair, 'PAIR_ROOT', tmp_path / 'pair')
-    for name in ('red', 'blue'):
-        store = Store(pair.PAIR_ROOT / name)
-        rewards.earn(store, 2)
-        store.close()
-    for ordinal in (1, 2):
-        transaction = str(ordinal)
-        service.write(tmp_path / f'transactions/{transaction}/result.json', {
-            'states': {'red': 'red.state', 'blue': 'blue.state'}, 'kind': 'league_reward',
-            'gifts': [{'instance': 'red', 'name': 'Eevee', 'ordinal': ordinal}],
-        })
-        event.journal(tmp_path, transaction)
-        event.journal(tmp_path, transaction)
-        store = Store(pair.PAIR_ROOT / 'red')
-        assert rewards.status(store)['delivered'] == ordinal
-        from pokesim.catches import status as catches
-        assert catches(store)['counts'] == {'133': ordinal}
-        assert len(store.events()) == ordinal
-        store.close()
-    store = Store(pair.PAIR_ROOT / 'blue')
-    assert rewards.status(store)['pending'] == 2
-    store.close()
-
-
-def test_full_boxes_preserve_pending_reward_without_booting(tmp_path, monkeypatch):
-    monkeypatch.setattr(pair, 'PAIR_ROOT', tmp_path / 'pair')
-    for name in ('red', 'blue'):
-        store = Store(pair.PAIR_ROOT / name)
-        rewards.earn(store, 1)
-        state = store.states / 'auto-v1-1.state'
-        state.write_bytes(b'checkpoint')
-        state.with_suffix('.json').write_text('{}', encoding='utf-8')
-        store.close()
-    monkeypatch.setattr(pair.CheckpointStore, 'latest_state', lambda self: self.states / 'auto-v1-1.state')
-    monkeypatch.setattr(pair, 'inspect', lambda *args: (snap(box_counts=(20,) * 12), {}, {}))
-    event.stage(tmp_path, '1', league_rewards=True)
-    assert json.loads((tmp_path / 'transactions/1/result.json').read_text(encoding='utf-8'))['status'] == 'no_opportunity'
-    for name in ('red', 'blue'):
-        store = Store(pair.PAIR_ROOT / name)
-        assert rewards.status(store)['pending'] == 1
-        store.close()
-
-
-def test_rewards_bypass_trade_cooldown_and_do_not_need_board(tmp_path, monkeypatch):
-    service.write(tmp_path / 'policy.json', {'enabled': True, 'league_rewards': True,
-                  'peers': {'red': {}, 'blue': {}}})
-    service.write(tmp_path / 'public/status.json', {'last_trade': time.time(), 'history': [], 'completed': 0})
-    c = service.Coordinator(tmp_path)
-    state = {'health': {'ok': True}, 'game': {'party': [{}], 'storage': {'box_counts': [0] * 12}},
-             'league_rewards': {'pending': 1}}
-    monkeypatch.setattr(service, 'request', lambda *args: state)
-    monkeypatch.setattr(c, 'control', lambda *args: {'phase': 'prepared'})
-    kinds = []
-    def stage(action, transaction):
-        kinds.append(json.loads(c.active_path.read_text(encoding='utf-8'))['kind'])
-        service.write(tmp_path / f'transactions/{transaction}/result.json', {'status': 'no_opportunity'})
-    monkeypatch.setattr(c, 'worker', stage)
-    c.cycle()
-    assert kinds == ['league_reward']
 
 
 def test_later_eevees_can_fill_remaining_evolutions_and_rematches_stay_available(monkeypatch):
@@ -335,7 +272,7 @@ def test_later_eevees_can_fill_remaining_evolutions_and_rematches_stay_available
 
 def test_mew_is_never_in_any_repeatable_reward_pool():
     from itertools import combinations
-    from pokesim.trade.event import MEW
+    from pokesim.trade.gifts import MEW
     groups = tuple(rewards.UNLOCK_POOLS)
     for size in range(len(groups) + 1):
         for unlocked in combinations(groups, size):
@@ -347,7 +284,7 @@ def test_mew_is_never_in_any_repeatable_reward_pool():
 
 def test_existing_mew_closes_event_claim_even_after_restore(tmp_path):
     from pokesim.runtime.reward_delivery import select_reward
-    from pokesim.trade.event import EVENT_KEY, MEW
+    from pokesim.trade.gifts import EVENT_KEY, MEW
     store = Store(tmp_path)
     rewards.observe_progress(store, snap(owned=frozenset({151})))
     assert store.get(EVENT_KEY)
@@ -364,7 +301,7 @@ def test_existing_mew_closes_event_claim_even_after_restore(tmp_path):
 
 
 def test_existing_mew_event_receipt_is_preserved(tmp_path):
-    from pokesim.trade.event import EVENT_KEY
+    from pokesim.trade.gifts import EVENT_KEY
     store = Store(tmp_path)
     store.set(EVENT_KEY, 'original-transaction')
     rewards.observe_progress(store, snap(owned=frozenset({151})))
@@ -378,14 +315,14 @@ def test_league_gifts_use_random_cartridge_safe_names_without_changing_stats():
     for species in rewards.POOL:
         for number in range(20):
             seed = f'reward-name:{species}:{number}'
-            original = event.gift_slot(seed, species)
-            named = event.gift_slot(seed, species, random_name=True)
+            original = gifts.gift_slot(seed, species)
+            named = gifts.gift_slot(seed, species, random_name=True)
             assert named.nick in POKEMON_NAMES
             assert named.nick != original.nick
             assert 1 <= len(named.nick) <= 10
             assert len(named.nickname) == 11
             assert named.struct == original.struct
             assert named.ot_name == original.ot_name
-            assert named == event.gift_slot(seed, species, random_name=True)
+            assert named == gifts.gift_slot(seed, species, random_name=True)
             names.add(named.nick)
     assert len(names) > 20

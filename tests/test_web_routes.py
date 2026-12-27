@@ -77,7 +77,7 @@ def test_standalone_html_and_redirects_keep_root_routes(tmp_path):
     assert '/static/routes.js' in {url.partition('?')[0] for url in Links(client.get('/').text).urls}
     assert 'id="adventure-switcher"' not in client.get('/').text
     assert client.get('/team', follow_redirects=False).headers['location'] == '/#team'
-    assert client.get('/trading').status_code == 200
+    assert client.get('/trading', follow_redirects=False).headers['location'] == '/pc'
 
 
 def test_managed_redirects_and_feed_keep_identity(tmp_path, monkeypatch):
@@ -115,10 +115,9 @@ def test_manager_templates_render_without_game_setup():
         render_library('trading', {'id': 'red-one'})
 
 
-def test_managed_local_offers_do_not_require_a_legacy_broker(tmp_path, monkeypatch):
+def test_managed_trading_reports_the_library_connection(tmp_path, monkeypatch):
     from pokesim.web import trading
     application = app(tmp_path, base_path='/games/a', adventure_id='a')
-    monkeypatch.setattr(trading, 'board', lambda: pytest.fail('Managed offers must not contact the old broker'))
     monkeypatch.setattr(trading, 'unavailable', lambda payload, instance, message: {
         'connected': False, 'instance': instance, 'offers': [], 'message': message})
     payload = {'version': 'red', 'owned': [], 'seen': [], 'party': [], 'storage': None}

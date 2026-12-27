@@ -127,5 +127,14 @@ def validate():
             raise ValueError("ROM_PATH points to an empty file")
 
 TRADE_TOKEN = _env("TRADE_TOKEN", "")
-TRADING_URL = _env('TRADING_URL', '')
-TRADING_INSTANCE = _env('TRADING_INSTANCE', '')
+REMOVED_TRADING = ('TRADING_URL', 'TRADING_INSTANCE', 'BROKER_INSTANCES', 'BROKER_GAME_URL', 'BROKER_TRADING_DIR',
+                   'BROKER_PREMIUM_LEVEL')
+
+
+def warn_removed_trading(log):
+    """Say once at startup that settings of the removed pair trading are ignored. Names only, never values."""
+    names = [name for name in REMOVED_TRADING if _env(name, '')]
+    if names:
+        log.warning('Automatic trading between separate PokeSim installations was removed, so these settings do nothing '
+                    'and can be deleted: %s. Trading between adventures in one PokeSim library still works.',
+                    ', '.join(names))

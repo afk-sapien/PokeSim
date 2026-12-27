@@ -180,9 +180,9 @@ DOMAINS = (
     _table('activity_receipts', 'pokesim.activity_ledger', SURVIVES),
     _table('pokemon_trade_receipts', 'pokesim.trade_statistics', SURVIVES),
     _table('stall_truth', 'pokesim.stall_truth', SURVIVES),
-    # The legacy pair trade's applied transactions.
-    _table('completed_trades', 'pokesim.trade.pair', SURVIVES),
-    _table('completed_events', 'pokesim.trade.event', SURVIVES),
+    # What the removed two-container pair trade applied. Nothing writes them now, and old stores keep their rows.
+    _table('completed_trades', 'pokesim.state.ledgers', SURVIVES),
+    _table('completed_events', 'pokesim.state.schema', SURVIVES),
 )
 
 KEYS = {domain.key: domain for domain in DOMAINS if domain.kind == KEY}

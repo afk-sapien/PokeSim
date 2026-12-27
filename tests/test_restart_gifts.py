@@ -11,7 +11,7 @@ import pytest
 from pokesim import config, rewards
 from pokesim.runtime.reward_delivery import BARRIER, PENDING, deliver
 from pokesim.store import Store
-from pokesim.trade.event import EVENT_KEY
+from pokesim.trade.gifts import EVENT_KEY
 from test_events import snap
 
 

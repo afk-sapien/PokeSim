@@ -73,6 +73,47 @@ def test_pair_registration_preserves_history_and_unblocks_both(legacy):
     assert len(manager.registry.adventures()) == 2
 
 
+@pytest.mark.parametrize('command', ['import-pair', 'import'])
+def test_the_import_commands_keep_a_past_pair_trade_in_the_journal_and_the_counts(legacy, monkeypatch, capsys, command):
+    from pokesim import activity_ledger, trade_statistics
+    from pokesim.app import cli
+    from pokesim.state import journal, ledgers
+    manager, sources, roms, coordinator = legacy
+    # What the old coordinator wrote to each game when it completed the exchange. Red sent a
+    # Machoke and got a Vulpix.
+    moved = {'red': (41, 82), 'blue': (82, 126)}
+    for name, (sent, received) in moved.items():
+        store = Store(sources[name])
+        with store.transaction() as db:
+            trade_statistics.record(db, 'legacy:12345', sent, received)
+            journal.add(db, 1.0, 'trade', 'Traded with the other game', 'An old pair trade', 1, 4, 'PALLET TOWN')
+        before = activity_ledger.status(store)['pokemon']
+        store.close()
+        assert sum(row['traded_out'] for row in before) == sum(row['traded_in'] for row in before) == 1
+        moved[name] = before
+    manager.close = lambda: None
+    monkeypatch.setattr('pokesim.app.manager.Manager', lambda root: manager)
+    if command == 'import-pair':
+        arguments = ['--red', sources['red'], '--blue', sources['blue'], '--red-rom', roms['red'], '--blue-rom', roms['blue'],
+                     '--coordinator-root', coordinator]
+    else:
+        arguments = [sources['red'], '--rom', roms['red'], '--name', 'Red alone']
+    cli.main([command, *map(str, arguments), '--stopped'])
+    printed = json.loads(capsys.readouterr().out)
+    rows = printed['adventures'] if command == 'import-pair' else [printed]
+    assert [row['version'] for row in rows] == (['red', 'blue'] if command == 'import-pair' else ['red'])
+    for row in rows:
+        store = Store(manager.root / 'adventures' / row['id'])
+        with store.transaction() as db:
+            assert [row[0] for row in db.execute('SELECT id FROM completed_trades')] == ['trade:12345']
+            assert ledgers.legacy_trades(db) == 1
+        assert [(event['title'], event['body']) for event in store.events(types=['trade'])] == [
+            ('Traded with the other game', 'An old pair trade')]
+        assert activity_ledger.status(store)['pokemon'] == moved[row['version']]
+        assert store.get('trade_barrier') == '12345'
+        store.close()
+
+
 def test_a_traded_adventure_imported_alone_says_in_plain_words_why_trading_is_off(legacy):
     from pokesim.app.migration import import_directory
     manager, sources, roms, _ = legacy

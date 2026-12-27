@@ -1,6 +1,5 @@
 """Completed exchanges count once, including the verified received evolution."""
 from contextlib import closing
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -132,21 +131,3 @@ def test_npc_success_repeats_and_post_evolution_species(tmp_path):
         memory[0xda44] = 2
         tracker.completed(('npc_trade', pb))
         assert totals(store, 65)['traded_in'] == 2
-
-
-def test_legacy_completed_journal_updates_once(tmp_path, monkeypatch):
-    from pokesim.trade import pair
-    root = tmp_path / 'coordinator'
-    folder = root / 'transactions' / '42'
-    folder.mkdir(parents=True)
-    peer = tmp_path / 'red'
-    monkeypatch.setattr(pair, 'PAIR_ROOT', tmp_path)
-    with closing(Store(peer)) as store:
-        row = {'instance': 'red', 'sent': {'species': sid(64), 'nick': 'GONE'},
-               'received': {'species': sid(65), 'nick': 'HERE', 'name': 'Alakazam', 'level': 30, 'evolved_from': sid(64)}}
-        (folder / 'result.json').write_text(json.dumps({'moved': [row], 'reason': 'Verified exchange'}), encoding='utf-8')
-        pair.journal(root, '42')
-        pair.journal(root, '42')
-        assert totals(store, 64)['traded_out'] == 1
-        assert totals(store, 65)['traded_in'] == 1
-        assert len(store.events(types=['trade'])) == 1

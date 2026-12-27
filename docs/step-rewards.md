@@ -42,6 +42,11 @@ it. Full storage delays delivery without losing the opportunity. Delivery starts
 the next walking requirement, and saved reward receipts prevent duplicate gifts.
 Previously owned Mew still prevents another *initial* gift.
 
+Each League starter is equally likely, and duplicates are allowed. Gifts have ordinary
+random DVs, no stat experience, and original trainer POKESIM. Only wins earned while
+League rewards are on give a gift. A full PC leaves the gift waiting and never replaces
+a Pokémon.
+
 ## Generation II
 
 | Activity | Default requirement | What happens |

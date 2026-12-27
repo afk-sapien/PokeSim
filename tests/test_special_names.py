@@ -189,7 +189,7 @@ def test_gen2_a_half_typed_special_name_is_finished_after_a_restart():
 # Rewards that already take a pool name.
 
 def test_a_gen1_reward_shows_it_and_repeats_on_a_retry():
-    from pokesim.trade import event
+    from pokesim.trade.gifts import gift_slot
     seeds = {}
     for i in range(1_000_000):
         kind = nicknames.special_kind(hashlib.sha256(str(i).encode()).digest()[:2])
@@ -198,10 +198,10 @@ def test_a_gen1_reward_shows_it_and_repeats_on_a_retry():
         if len(seeds) == 2:
             break
     for kind, dvs in (('shiny', SHINY), ('perfect', PERFECT)):
-        slot = event.gift_slot(seeds[kind], random_name=True)
+        slot = gift_slot(seeds[kind], random_name=True)
         assert nicknames.special_kind(slot.struct[27:29]) == kind and marked(slot.nick, dvs)
-        assert slot == event.gift_slot(seeds[kind], random_name=True)
-        assert event.gift_slot(seeds[kind]).nick == 'MEW'
+        assert slot == gift_slot(seeds[kind], random_name=True)
+        assert gift_slot(seeds[kind]).nick == 'MEW'
 
 
 def test_the_gen2_reward_hands_core_the_special_choice(monkeypatch):

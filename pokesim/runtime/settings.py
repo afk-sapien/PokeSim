@@ -202,7 +202,7 @@ class SimulationSettings:
                 encoded = str(value if value is not None else 0)
             os.environ[name.upper()] = encoded
         if managed:
-            os.environ.update(HOST='127.0.0.1', PORT='8000', TRADING_URL='', TRADING_INSTANCE='', TRADE_TOKEN='')
+            os.environ.update(HOST='127.0.0.1', PORT='8000', TRADE_TOKEN='')
         from .. import config
         for name, value in self.to_dict().items():
             if name == 'game_data_dir':
@@ -213,6 +213,4 @@ class SimulationSettings:
                 value = set(value)
             setattr(config, name.upper(), value)
         if managed:
-            config.TRADING_URL = ''
-            config.TRADING_INSTANCE = ''
             config.TRADE_TOKEN = ''

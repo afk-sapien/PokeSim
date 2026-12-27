@@ -1,8 +1,7 @@
 """Slice R4 of docs/design/adventure-state-store.md: the modules no earlier slice named keep no SQL of their own.
 
-The progress history, the trade settings, the walking returns of both generations and the legacy pair
-trade pass their handle to pokesim/state/kv.py, pokesim/state/tracking.py, pokesim/state/journal.py and
-pokesim/state/ledgers.py. The pair trade opens each adventure through ``state.connect``.
+The progress history, the trade settings and the walking returns of both generations pass their handle to
+pokesim/state/kv.py, pokesim/state/tracking.py and pokesim/state/journal.py.
 """
 import ast
 from contextlib import closing
@@ -11,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from pokesim import progress
-from pokesim.state import journal, kv, ledgers, tracking
+from pokesim.state import journal, kv, tracking
 from pokesim.store import Store
 from pokesim.trade import preferences
 
@@ -24,8 +23,7 @@ LEDGERS = ('runtime/participant.py', 'rewards.py', 'runtime/reward_delivery.py',
            'trade_statistics.py', 'mew_returns.py', 'champion_shop.py', 'trade/partners.py')
 JOURNAL = ('activity_ledger.py', 'league_history.py', 'gen2/activity.py', 'stalls.py', 'progress_events.py',
            'stall_truth.py', 'web/app.py', 'goal_time.py', 'gen2/steps.py', 'runtime/ledger.py')
-REMAINING = ('progress.py', 'trade/preferences.py', 'trade/event.py', 'trade/pair.py', 'trade/service.py',
-             'legendary_returns.py', 'gen2/returns.py')
+REMAINING = ('progress.py', 'trade/preferences.py', 'legendary_returns.py', 'gen2/returns.py')
 # A module that reaches past pokesim.state names one of these.
 RAW = {'execute', 'executemany', 'executescript', 'db', 'lock', 'connect'}
 
@@ -108,11 +106,3 @@ def test_the_journal_reads_every_entry_in_order(store):
     with store.reading() as db:
         assert [tuple(row) for row in journal.every_entry(db)] == [
             (first, 1.0, 'badge', 'Boulder Badge', '1 badges'), (second, 2.0, 'catch', 'Caught Pikachu', '12 owned')]
-
-
-def test_a_pair_trade_and_a_pair_gift_complete_once(store):
-    with store.transaction() as db:
-        assert ledgers.complete_pair_trade(db, 'trade:7') is True
-        assert ledgers.complete_pair_trade(db, 'trade:7') is False
-        assert ledgers.complete_pair_event(db, '7') is True
-        assert ledgers.complete_pair_event(db, '7') is False

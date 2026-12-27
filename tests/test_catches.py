@@ -171,7 +171,7 @@ def test_historical_custom_gifts_backfill_once_without_guessing_other_obtains(tm
 def test_gift_receipts_update_species_stats_and_perfect_milestones_once(tracking):
     from dataclasses import replace
     from pokesim.catches import record_gift
-    from pokesim.trade.event import gift_slot
+    from pokesim.trade.gifts import gift_slot
     from pokesim.milestones import status as milestones
     from pokesim.statistics import StatisticsTracker
     from test_statistics import observe

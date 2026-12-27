@@ -10,10 +10,8 @@ from pokesim import config
 from pokesim.broker import inventory, routine
 from pokesim.store import Store
 from pokesim.trade import preferences
-from pokesim.trade import pair
-from pokesim.web import trading
 from pokesim.web.app import create_app
-from test_broker import status, MAGIKARP, RATTATA, ZUBAT
+from test_broker import status, MAGIKARP
 
 
 def payload(version='red', dex=MAGIKARP):
@@ -53,42 +51,17 @@ def test_withdrawal_excludes_automatic_and_last_copy_offers():
     data = payload()
     key = preferences.identity(data['storage']['pokemon'][0])
     red = normal(data, {key: {'state': 'withdrawn'}})
-    blue = normal(payload('blue', ZUBAT))
-    assert not routine.proposals([red, blue], allow_last_copies=True)
+    assert key not in {copy.trade_key for copy in routine.offers(red, True)}
     assert routine.listings(red)[0]['setting'] == 'keep'
     data['storage']['pokemon'] = data['storage']['pokemon'][:1]
     assert not routine.offers(normal(data, {key: {'state': 'withdrawn'}}), True)
 
 
-def test_manual_duplicate_expands_offers_and_is_selected_automatically():
+def test_manual_duplicate_expands_offers():
     data = payload()
     key = preferences.identity(data['storage']['pokemon'][1])
-    red = normal(data, {key: {'state': 'offered'}})
-    blue = normal(payload('blue', ZUBAT))
-    assert len(routine.offers(red, False)) == 2
-    deal, = routine.proposals([red, blue])
-    assert deal['give']['trade_key'] == key
-    assert deal['spends']['give'] == 'best copy'
-
-
-def test_each_offer_is_rated_once_for_each_adventure_that_could_take_it(monkeypatch):
-    """A side's gain reads only the copy it receives, so a pair is not rated again for every copy
-    the other side could give, and each adventure's PC is built once for all of its ratings."""
-    linked = []
-    for name, dex in (('red', MAGIKARP), ('blue', ZUBAT), ('green', RATTATA)):
-        data = payload(dex=dex)
-        key = preferences.identity(data['storage']['pokemon'][1])
-        linked.append(inventory.normalise(name, '', preferences.apply(data, {key: {'state': 'offered'}})))
-    assert [len(routine.offers(adventure, False)) for adventure in linked] == [2, 2, 2]
-    rated, gain = [], routine.gain
-    monkeypatch.setattr(routine, 'gain', lambda pc, mon: rated.append((pc, mon['instance'], mon['box'], mon['position']))
-                        or gain(pc, mon))
-    assert routine.proposals(linked)
-    # Each adventure rates the two offers of each of the other two.
-    assert len(rated) == 12
-    assert len({(id(pc), *copy) for pc, *copy in rated}) == 12
-    assert len({id(pc) for pc, *_ in rated}) == 3
-    assert linked[0].held is linked[0].held and linked[0].spare_slots is linked[0].spare_slots
+    offers = routine.offers(normal(data, {key: {'state': 'offered'}}), False)
+    assert len(offers) == 2 and key in {copy.trade_key for copy in offers}
 
 
 def test_manual_offer_does_not_bypass_project_or_last_copy_protection():
@@ -138,8 +111,6 @@ def game(tmp_path, monkeypatch):
     emu.set_trade_preference.side_effect = lambda key, state: preferences.update(
         store, live_status(emu.status()['game']), key, state)
     monkeypatch.setattr(config, 'VIEWER_ONLY', False)
-    monkeypatch.setattr(config, 'TRADING_INSTANCE', 'red')
-    monkeypatch.setattr(config, 'TRADING_URL', '')
     with TestClient(create_app(emu, store)) as client:
         yield client, store, emu
     store.close()
@@ -158,34 +129,16 @@ def test_local_preference_endpoint_validates_individual_and_view_only(game, monk
     emu.command.assert_not_called()
 
 
-def test_local_trade_page_navigation_and_disconnected_state(game):
+def test_a_single_game_has_no_trading_page_and_says_trades_need_the_library(game):
     client, _, _ = game
-    page = client.get('/trading')
-    assert page.status_code == 200
-    assert '/static/panel-trading.css' in page.text and '/static/trading.js' in page.text
-    assert 'Trade broker' not in page.text
+    page = client.get('/trading', follow_redirects=False)
+    assert page.status_code == 307 and page.headers['location'] == '/pc'
     for path in ('/', '/pc', '/pokedex', '/journal'):
         assert 'href="/trading"' in client.get(path).text
     data = client.get('/api/trading').json()
     assert data['connected'] is False
     assert data['opportunities'] == []
-    assert 'not connected' in data['message']
-
-
-def test_each_game_sees_its_own_send_receive_and_history():
-    red, blue = normal(payload()), normal(payload('blue', ZUBAT))
-    deal, = routine.proposals([red, blue])
-    moved = [{'instance': 'red', 'sent': deal['give'], 'received': deal['take']},
-             {'instance': 'blue', 'sent': deal['take'], 'received': deal['give']}]
-    board = {'instances': [{**inv.summary(), 'offers': routine.listings(inv)} for inv in (red, blue)],
-             'routine_proposals': [deal], 'trading': {'enabled': True,
-             'history': [{'id': '1', 'ts': 10, 'reason': deal['reason'], 'moved': moved}]}}
-    for name, send in [('red', MAGIKARP), ('blue', ZUBAT)]:
-        result = trading.perspective(payload(name), board, name)
-        assert result['opportunities'][0]['send']['dex'] == send
-        assert result['history'][0]['sent']['dex'] == send
-        assert result['history'][0]['received']['dex'] != send
-        assert result['trading']['enabled']
+    assert 'PokeSim Library' in data['message']
 
 
 def test_a_restart_clears_only_offer_preferences(tmp_path):
@@ -195,54 +148,6 @@ def test_a_restart_clears_only_offer_preferences(tmp_path):
     store.restart(1, {})
     assert store.trade_preferences() == {}
     assert store.get('other_setting') == 12
-    store.close()
-
-
-@pytest.mark.parametrize('state', ['withdrawn', 'locked'])
-def test_checkpoint_staging_rechecks_saved_withdrawals(tmp_path, monkeypatch, state):
-    root = tmp_path / 'coordinator'
-    root.mkdir()
-    (root / 'policy.json').write_text(json.dumps({'allow_last_copies': True}), encoding='utf-8')
-    pair_root = tmp_path / 'pair'
-    monkeypatch.setattr(pair, 'PAIR_ROOT', pair_root)
-    snapshots = {}
-    for name, dex in [('red', MAGIKARP), ('blue', ZUBAT)]:
-        data = payload(name, dex)
-        store = Store(pair_root / name)
-        if name == 'red':
-            for mon in data['storage']['pokemon']:
-                store.set_trade_preference(preferences.identity(mon), {'state': state})
-        (store.states / 'auto-test.state').write_bytes(b'test checkpoint')
-        (store.states / 'auto-test.json').write_text('{}', encoding='utf-8')
-        snapshot = Mock()
-        snapshot.to_dict.return_value = {'party': [], 'storage': data['storage'], 'dex_owned': [dex]}
-        snapshots[name] = snapshot
-        store.close()
-    monkeypatch.setattr(pair, 'inspect', lambda rom, state: (snapshots[state.parent.parent.name],
-                        {'policy_state': {'collection': {}}}, {}))
-    perform = Mock()
-    monkeypatch.setattr(pair, 'perform', perform)
-    pair.stage(root, '123')
-    result = json.loads((root / 'transactions/123/result.json').read_text(encoding='utf-8'))
-    assert result['status'] == 'no_opportunity'
-    perform.assert_not_called()
-
-
-def test_completed_trade_clears_preference_once_with_its_journal(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'pair/red')
-    key = 'selected-partner'
-    store.set_trade_preference(key, {'state': 'offered'})
-    monkeypatch.setattr(pair, 'PAIR_ROOT', tmp_path / 'pair')
-    transaction = tmp_path / 'transactions/123'
-    transaction.mkdir(parents=True)
-    moved = {'instance': 'red', 'sent': {'nick': 'OLD'},
-             'received': {'nick': 'NEW', 'name': 'Zubat', 'level': 8, 'evolved_from': None}}
-    (transaction / 'result.json').write_text(json.dumps({'moved': [moved], 'reason': 'Useful exchange',
-        'proposal': {'give': {'instance': 'red', 'trade_key': key}}}), encoding='utf-8')
-    pair.journal(tmp_path, '123')
-    pair.journal(tmp_path, '123')
-    assert store.trade_preferences() == {}
-    assert len(store.events(types=['trade'])) == 1
     store.close()
 
 
@@ -302,16 +207,12 @@ def test_trade_first_is_refused_for_shiny_and_perfect(tmp_path):
     store.close()
 
 
-def test_locked_partner_cannot_join_any_trade_planner():
-    from pokesim.broker import negotiation
+def test_locked_partner_is_never_offered():
     data = payload()
     key = preferences.identity(data['storage']['pokemon'][0])
     red = normal(data, {key: {'state': 'locked'}})
-    blue = normal(payload('blue', ZUBAT))
     assert key not in {mon.trade_key for mon in red.tradeable}
-    assert not routine.proposals([red, blue], allow_last_copies=True)
-    assert all(side.get('trade_key') != key or side['instance'] != 'red' for deal in negotiation.proposals([red, blue])
-               for side in (deal['give'], deal['take']))
+    assert key not in {mon.trade_key for mon in routine.offers(red, True)}
 
 
 @pytest.mark.parametrize('state', ['locked', 'unlocked'])
@@ -350,7 +251,7 @@ def test_a_lock_left_under_an_older_key_still_locks(current):
     assert not rows[1]['trade_locked']
     red = normal(data, choices)
     assert preferences.identity(mon) not in {partner.trade_key for partner in red.tradeable}
-    assert not routine.proposals([red, normal(payload('blue', ZUBAT))], allow_last_copies=True)
+    assert preferences.identity(mon) not in {partner.trade_key for partner in routine.offers(red, True)}
 
 
 def test_a_lock_left_under_an_older_key_keeps_the_partner_from_release():

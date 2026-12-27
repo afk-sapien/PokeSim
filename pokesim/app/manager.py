@@ -2269,6 +2269,7 @@ def main(argv=None):
                     time.sleep(0.05)
             threading.Thread(target=open_browser, daemon=True).start()
         log.info('PokeSim library: %s', public_url)
+        config.warn_removed_trading(log)
         try:
             server.run(sockets=[listener])
         finally:
