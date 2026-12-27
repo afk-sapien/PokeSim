@@ -78,7 +78,7 @@ markers = [
 ]
 
 [tool.setuptools.package-data]
-pokesim = ["web/static/*", "web/static/fonts/*", "broker/static/*", "_build.json", "story/*.json"]
+pokesim = ["web/static/*", "web/static/fonts/*", "_build.json", "story/*.json"]
 
 [tool.setuptools.packages.find]
 include = ["pokesim*"]

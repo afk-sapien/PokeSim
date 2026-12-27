@@ -169,12 +169,17 @@ def test_a_mismatched_proposal_is_refused_before_anything_is_written():
         _verify(mem, {"box": 1, "position": 2, "species": ABRA, "level": 30}, "red")
 
 
-def test_the_inventory_names_every_stored_pokemon_by_box_and_position():
+def stored_slots(mem):
+    """(box, position, species, level) of every stored Pokémon."""
+    return [(box, position, slot.species, slot.level) for box in range(1, 13)
+            for position in range(1, boxes.BoxView(mem, box).count + 1)
+            for slot in [boxes.read_slot(mem, box, position)]]
+
+
+def test_every_stored_pokemon_is_read_by_box_and_position():
     mem = populate(Memory())
     boxes.write_slot(mem, 1, 2, entry(HAUNTER, 25, nick="SPOOK"))
-    found = boxes.inventory(mem)
-    assert [(row["box"], row["position"], row["species"]) for row in found] == \
-        [(1, 1, ABRA), (1, 2, HAUNTER), (3, 1, MACHOKE)]
+    assert [slot[:3] for slot in stored_slots(mem)] == [(1, 1, ABRA), (1, 2, HAUNTER), (3, 1, MACHOKE)]
 
 
 # ---------------------------------------------------------------- real emulator, real states
@@ -211,7 +216,7 @@ def reread(rom, state):
         pb.set_emulation_speed(0)
         with open(state, "rb") as f:
             pb.load_state(f)
-        return read_stored_pokemon(pb.memory), boxes.inventory(pb.memory)
+        return read_stored_pokemon(pb.memory), stored_slots(pb.memory)
     finally:
         pb.stop(save=False)
 
@@ -221,7 +226,7 @@ def test_a_slot_written_into_a_real_save_state_is_there_when_it_is_reloaded(tmp_
     state = checkpoint(tmp_path, ROM, "red", ((1, ABRA, 30), (3, MACHOKE, 41)))
     stored, found = reread(ROM, state)
     assert stored == ((0, ABRA, 30, "ROCKY"), (2, MACHOKE, 41, "ROCKY"))
-    assert [(row["box"], row["position"], row["level"]) for row in found] == [(1, 1, 30), (3, 1, 41)]
+    assert found == [(1, 1, ABRA, 30), (3, 1, MACHOKE, 41)]
 
 
 @needs_rom

@@ -1,6 +1,7 @@
 """Accounts: setup, login, invites, who sees and controls which adventure, share links and sign-in providers."""
 import ipaddress
 import os
+import threading
 import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -1011,6 +1012,91 @@ def test_oidc_logs_in_with_a_checked_id_token(library, people):
     assert session['authenticated'] and session['user']['username'] == 'erin' and session['role'] == 'member'
     replay = library.browser().get(f'/auth/oidc/callback?state={state}&code=abc', follow_redirects=False)
     assert replay.status_code == 401
+
+
+def second_check(manager, monkeypatch, then):
+    """Run ``then`` in a save that holds the registry's lock, at the check it makes there."""
+    checks, check = [], manager.check_available
+
+    def checked():
+        checks.append(True)
+        if len(checks) == 2:
+            assert manager.registry.lock._is_owned()
+            then()
+        check()
+    monkeypatch.setattr(manager, 'check_available', checked)
+
+
+@pytest.mark.parametrize('name, method, path, body', [
+    ('alice', 'PATCH', '/api/v1/adventures/{aid}/play', {'nicknames': False}),
+    ('admin', 'PUT', '/api/v1/running-caps', {'server': 5})])
+def test_a_save_and_a_new_admins_first_login_do_not_wait_for_each_other(
+        library, people, monkeypatch, name, method, path, body):
+    """The save holds the registry's lock and the login the accounts' lock. Both once wanted the other one next."""
+    manager, provider = library.manager, Provider()
+    manager.oidc = OIDC(provider.issuer, 'pokesim', 'secret', 'http://testserver/auth/oidc/callback',
+                        transport=httpx.MockTransport(provider.handle))
+    saver, browser = library.login(name), library.browser()
+    query = parse_qs(urlsplit(browser.get('/auth/oidc/login', follow_redirects=False).headers['location']).query)
+    now = int(time.time())
+    provider.claims = {'iss': provider.issuer, 'sub': 'u-3', 'aud': 'pokesim', 'exp': now + 300, 'iat': now,
+                       'nonce': query['nonce'][0], 'preferred_username': 'erin', 'groups': ['pokesim-admins']}
+    saving, logging_in, answers = threading.Event(), threading.Event(), {}
+    rebind = manager.auth.rebind_library_owner
+
+    def rebound(*args):
+        logging_in.set()
+        assert saving.wait(10)
+        return rebind(*args)
+    monkeypatch.setattr(manager.auth, 'rebind_library_owner', rebound)
+
+    def both_hold_one():
+        saving.set()
+        assert logging_in.wait(10)
+    second_check(manager, monkeypatch, both_hold_one)
+    requests = {
+        'save': lambda: saver.request(method, path.format(aid=people.red), json=body),
+        'login': lambda: browser.get(f'/auth/oidc/callback?state={query["state"][0]}&code=abc', follow_redirects=False)}
+    threads = [threading.Thread(target=lambda key=key, send=send: answers.update({key: send()}), daemon=True)
+               for key, send in requests.items()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert {key: answer.status_code for key, answer in answers.items()} == {'save': 200, 'login': 200}
+
+
+def test_the_first_admin_a_proxy_names_gets_the_library_without_the_accounts_lock(library, monkeypatch):
+    registry, held = library.manager.registry, []
+    rebind = registry.rebind_owners
+
+    def rebound(*args):
+        held.append(library.manager.auth.lock._is_owned())
+        return rebind(*args)
+    monkeypatch.setattr(registry, 'rebind_owners', rebound)
+    library.manager.proxy_user('carol', 'admin')
+    assert held == [False]
+
+
+def test_a_proxy_role_that_changes_while_a_save_waits_is_not_applied_inside_it(library, people, monkeypatch):
+    """Applying a role takes turns with trades, which take the registry's lock themselves."""
+    from pokesim.app import ownership
+    manager, held = library.manager, []
+    manager.proxy = ProxyAuth('Remote-User', 's' * 20, '198.51.100.5/32', groups_header='Remote-Groups', gateways=set())
+    browser = TestClient(library.app, client=('198.51.100.5', 50000), headers={
+        'Remote-User': 'carol', 'Remote-Groups': 'pokesim-admins', ProxyAuth.SECRET_HEADER: 's' * 20})
+    browser.headers['X-PokeSim-CSRF'] = browser.get('/api/v1/session').json()['csrf_token']
+    carol = manager.auth.identity_user('proxy', 'header', 'carol')
+    change = ownership.change_user
+
+    def changed(*args, **kwargs):
+        held.append(manager.registry.lock._is_owned())
+        return change(*args, **kwargs)
+    monkeypatch.setattr(ownership, 'change_user', changed)
+    second_check(manager, monkeypatch, lambda: manager.auth.update_user(carol['id'], role='member'))
+    assert browser.patch(f'/api/v1/adventures/{people.red}/play', json={'nicknames': False}).status_code == 200
+    assert not any(held)
+    assert browser.get('/api/v1/users').status_code == 200 and held == [False]
 
 
 def test_oidc_refuses_a_token_for_another_login(library, people):

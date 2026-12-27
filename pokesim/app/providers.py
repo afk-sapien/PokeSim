@@ -5,7 +5,6 @@ import base64
 import hashlib
 import hmac
 import ipaddress
-import logging
 import os
 import secrets
 import socket
@@ -18,7 +17,6 @@ import httpx
 
 from .errors import Conflict
 
-log = logging.getLogger(__name__)
 FLOW_SECONDS = 600
 
 

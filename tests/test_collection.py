@@ -342,9 +342,9 @@ def test_evolution_project_does_not_block_restocking_at_another_mart():
     p.collection.project={'method':'evolve','parent':parent,'species':sid(45),'evolution':EVOS[parent][0]}
     p.goal=Goal('collect_stone','Buy a stone','Evolve')
     s=state(map=MAPS['LAVENDER_MART'],money=10000)
-    assert p._shopping_item(s,[ITEMS['SUPER_POTION']])==ITEMS['SUPER_POTION']
+    assert p.shop.item_for(s,[ITEMS['SUPER_POTION']],p.goal.key,p.collection.project)==ITEMS['SUPER_POTION']
     s=replace(s,map=MAPS['CELADON_MART_4F'])
-    assert p._shopping_item(s,[ITEMS['LEAF_STONE']])==ITEMS['LEAF_STONE']
+    assert p.shop.item_for(s,[ITEMS['LEAF_STONE']],p.goal.key,p.collection.project)==ITEMS['LEAF_STONE']
 
 
 def test_stone_vendor_goal_is_reachable_from_the_shop_floor():

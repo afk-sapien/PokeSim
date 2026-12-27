@@ -25,7 +25,7 @@ from pokecore.gen2.ram import calculated_stats, experience_at
 from ..investment import GOOD_TAIL, MIN_UPGRADE, SEARCH_BUDGET
 from ..planning import arbiter, values
 from ..planning.arbiter import Candidate, Tier
-from ..planning.values import QUALITY, quality_catch
+from ..planning.values import quality_catch
 from ..policies.collection import HUNT_TIER
 from .standdown import (DECISIONS_PER_BATTLE, forget, hunt_key, kind_key, search_expected, stand_down, standing_down,
                         train_key)
@@ -33,8 +33,6 @@ from .standdown import bound as standdown_bound
 from . import kinds
 from .ledger import HUNT_BALLS, ball_affordable, hunt_balls
 
-# What a better copy is worth, per unit of drop in the species' best DV tail (planner design S3).
-QUALITY_WEIGHT = QUALITY
 # One wild Pokémon in this many is shiny.
 SHINY_ODDS = 8192
 # A copy below this level with an ordinary DV draw waits for its better-DV hunts before training.

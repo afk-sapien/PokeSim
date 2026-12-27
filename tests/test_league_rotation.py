@@ -33,7 +33,7 @@ def test_rematch_selects_distinct_reserve_and_uses_normal_pc_menus():
     c = Collection()
     c.completed_champion = True
     c.project = {'method': 'rematch', 'hof_count': 2}
-    c.prepare_league_rotation(s)
+    c.league_appearances = c.league_rotation(s, c.project, {})
     assert c.goal(s).key == 'party_league'
     assert c.project['box'] == 2
     pc = StorageController(operation='deposit')
@@ -88,7 +88,7 @@ def test_less_used_reserve_wins_and_missing_target_does_not_block_rematch():
     assert select_reserve(s, {}, used)['nick'] == 'SECOND'
     c = Collection()
     c.project = {'method': 'rematch', 'hof_count': 2}
-    c.prepare_league_rotation(s)
+    c.league_appearances = c.league_rotation(s, c.project, {})
     assert c.goal(with_storage(s, [])).key == 'collect_rematch'
     assert c.project['rotation_ready']
 
@@ -98,7 +98,7 @@ def test_no_rotation_inside_league_or_when_all_storage_is_full():
     c = Collection()
     c.project = {'method': 'rematch', 'hof_count': 2}
     full = replace(s, boxed_pokemon=((131, 80),) * 20, box_counts=(20,) * 12)
-    c.prepare_league_rotation(full)
+    c.league_appearances = c.league_rotation(full, c.project, {})
     assert not c.project.get('league_rotation')
-    c.prepare_league_rotation(s)
+    c.league_appearances = c.league_rotation(s, c.project, c.league_appearances)
     assert c.goal(replace(s, map=MAPS['LORELEIS_ROOM'])).key != 'party_league'

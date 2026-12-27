@@ -204,18 +204,19 @@ number held provide context for those changes.
   seed the total once. Other missing history is not estimated.
 - Marathons completed counts finished races in the durable journal, including
   existing races. Abandoned races are excluded.
-- The legacy sampled-steps chart counts adjacent movement observed on the same map. Map changes,
-  large jumps, observation gaps, menus, and battles do not add distance. Walking,
-  cycling, and surfing all count. Movement between observations can be missed.
+- Steps walked counts every step the cartridge takes in Gold, Silver, and Crystal.
+  Red, Blue, and Yellow have no steps chart. Their recorded step counter only samples
+  adjacent movement on the same map and can miss movement between observations.
 - Battles entered counts observed transitions into wild or trainer battles.
 - Observed damage dealt records reductions in the same opponent's HP.
   Observed damage taken records reductions in the same party members' HP during
   battle. Healing and identity changes do not count. These are sampled HP-loss
   totals, including recoil and status effects, not exact attribution to attacks.
   Fast changes or damage on an unobserved battle exit can be missed.
-- The legacy sampled-game-hours chart counts valid observed emulator frames at 60 frames per
-  second. Pauses, offline time, and gaps are excluded. It does not inherit the
-  cartridge clock's hour limit.
+- Recorded game hours count valid observed emulator frames at 60 frames per
+  second. Pauses, offline time, and gaps are excluded. They do not inherit the
+  cartridge clock's hour limit. They are saved and sent by the statistics API, and
+  the page draws no chart of them.
 
 New activity totals start when tracking starts. They are accumulated outside
 emulator checkpoints. Restoring a checkpoint resets the observation baseline,
