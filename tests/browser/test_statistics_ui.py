@@ -28,7 +28,7 @@ def test_journal_entries_and_stats(page, game, width, theme):
     now = time.time()
     tracker.observe(emu.snapshot, now=now - 3600)
     tracker.observe(replace(emu.snapshot, frame=930, x=6), now=now - 3599)
-    tracker.value['counters']['steps'] = 10_000_000_000
+    tracker.value['counters']['battles'] = 10_000_000_000
     tracker.flush(now=now)
     page.set_viewport_size({'width': width, 'height': 900})
     page.goto(url + '/journal')
@@ -62,7 +62,7 @@ def test_journal_entries_and_stats(page, game, width, theme):
     # The stat-only strongest six stays in the data but leaves the list to Battle Power.
     assert metric.locator('option[value="stats:best_thirty_battle_power"]').count() == 1
     assert metric.locator('option[value="stats:strongest_six_power"]').count() == 0
-    metric.select_option('stats:steps')
+    metric.select_option('stats:battles')
     expect(chart).to_contain_text('10,000,000,000')
     metric.select_option('stats:collection_power')
     expect(chart).to_contain_text('Total collection Stat Power')
@@ -121,20 +121,27 @@ def test_marathons_chart_is_only_for_games_with_the_race(page, game, marathon, s
     expect(page.locator('#marathon-records')).to_be_visible() if shown else expect(page.locator('#marathon-records')).to_be_hidden()
 
 
-@pytest.mark.parametrize('generation, label', [(None, 'Sampled steps (legacy)'), (2, 'Steps walked')])
-def test_steps_chart_names_what_each_generation_counts(page, game, generation, label):
+@pytest.mark.parametrize('generation, shown', [(None, False), (2, True)])
+def test_steps_chart_is_only_for_games_that_count_every_step(page, game, generation, shown):
+    """Red, Blue and Yellow only sample steps, so their chart is gone, and so is the sampled hours chart."""
     url, _, _, _ = game
     now = time.time()
     page.route('**/api/statistics', lambda route: route.fulfill(json={
         'started_at': now - 3600, 'updated_at': now, 'generation': generation, 'marathon': None,
-        'current': {'steps': 40}, 'history': [{'ts': now - 3600, 'steps': 10}, {'ts': now, 'steps': 40}],
+        'current': {'steps': 40, 'recorded_hours': 2},
+        'history': [{'ts': now - 3600, 'steps': 10, 'recorded_hours': 1}, {'ts': now, 'steps': 40, 'recorded_hours': 2}],
     }))
     page.goto(url + '/stats')
-    expect(page.locator('#history-metric option[value="stats:steps"]')).to_have_text(label)
+    metric = page.locator('#history-metric')
+    expect(metric.locator('option[value="stats:captures"]')).to_have_count(1)
+    expect(metric.locator('option[value="stats:recorded_hours"]')).to_have_count(0)
+    expect(metric.locator('option[value="stats:steps"]')).to_have_text(['Steps walked'] if shown else [])
+    if not shown:
+        return
     open_details(page, 'history')
-    page.locator('#history-metric').select_option('stats:steps')
+    metric.select_option('stats:steps')
     chart = page.locator('#history-chart')
-    expect(chart).to_contain_text(label)
+    expect(chart).to_contain_text('Steps walked')
     expect(chart.locator('.ov-fig')).to_have_text('40')
 
 
