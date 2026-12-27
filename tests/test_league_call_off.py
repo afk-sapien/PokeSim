@@ -143,7 +143,8 @@ def test_a_red_league_win_past_the_cartridge_cap_starts_the_restart_count_again(
 
 def test_a_first_league_run_has_nothing_to_call_off_and_reports_as_before():
     steps, supervisor, abandoned = red_league(project=False, wins=0)
-    assert steps[:4] == ['reload', 'restart', 'report', 'restart']
+    # The report of a restart follows it, in every game.
+    assert steps[:4] == ['reload', 'restart', 'restart', 'report']
     assert steps.count('reload') + steps.count('restart') == MAX_RELOADS
     assert supervisor.exhausted and not abandoned
 

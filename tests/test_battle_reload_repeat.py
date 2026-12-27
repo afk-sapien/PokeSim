@@ -19,7 +19,7 @@ from pokesim.emulator import MAPS, Emulator
 from pokesim.gen2.emulator import Emulator as Gen2Emulator
 from pokesim.play_clock import PlayClock
 from pokesim.runtime import capture
-from pokesim.runtime.emulator import LEAGUE_CHECKPOINT
+from pokesim.runtime.emulator import LEAGUE_CHECKPOINT, EmulatorBase
 from pokesim.runtime.supervision import (CANNOT_END, GIVE_UP, GRACE_FRAMES, HOLD, HOLD_TITLE, KEY, MAX_RELOADS,
                                          NEVER_ENDED, RELOAD, Supervisor, battle_key, hold_report)
 from test_league_call_off import crystal_league, red_league
@@ -126,8 +126,8 @@ def red(monkeypatch, map):
     emu._handle_events = lambda events, snapshot: None
     emu._restore_first_valid = lambda candidates: candidates[0]
     emu._tick, emu._state_bytes = lambda frames: None, lambda: b''
-    monkeypatch.setattr(Emulator, '_league_entry', lambda self: ENTRY)
-    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
+    monkeypatch.setattr(EmulatorBase, '_league_entry', lambda self: ENTRY)
+    monkeypatch.setattr(EmulatorBase, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
         [SAVE], [ENTRY, SAVE] if league else [SAVE], ENTRY if league else SAVE, ENTRY if league else None))
     return emu, saves, bundles
 
@@ -154,9 +154,9 @@ def test_red_a_refused_reload_is_not_a_reload_that_changed_nothing(monkeypatch):
     # plays on. The same battle at the next guard trip reloads, and only after a save loaded does it hold.
     emu, saves, bundles = red(monkeypatch, TOWER_4F)
     refused, loads = [True], []
-    monkeypatch.setattr(Emulator, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
+    monkeypatch.setattr(EmulatorBase, '_reload_saves', lambda self, since, league, why: saves.append(league) or (
         ([SAVE], [], None, None) if refused and refused.pop() else ([SAVE], [SAVE], SAVE, None)))
-    emu._restore_first_valid = loads.append
+    emu._restore_first_valid = lambda paths: loads.append(paths) or paths[0]
     for _ in range(3):
         Emulator._unstick(emu, 0, NEVER_ENDED)
     assert saves == [False, False] and len(loads) == 1 and bundles == [('repeat', NEVER_ENDED)]
