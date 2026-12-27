@@ -176,7 +176,7 @@ def test_an_archive_asked_for_during_a_backup_waits_and_neither_blocks_the_other
 
     values = {'archived': True, 'desired_state': 'stopped'}
     archiving = threading.Thread(target=run, daemon=True, args=(
-        'archive', lambda: write_archived(manager, aid, values, 'Stop it first')))
+        'archive', lambda: write_archived(manager, aid, lambda: manager.registry.update(aid, **values), 'Stop it first')))
     saving = threading.Thread(target=run, args=('backup', lambda: create_backup(manager)), daemon=True)
     original_copy = backup.shutil.copytree
 
